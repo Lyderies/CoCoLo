@@ -17,6 +17,10 @@ also retained there. A sealed reader refuses (ValueError, so `launch_block` answ
 record from another project, an older generation put back, a removed record, or an unsealed record once one was
 sealed. A 0.8.85 record (no seal) still reads until the first sealed write. Repair after a lost key: remove
 usage.json and the project's generation file together (every provider is then 'unknown', the cautious rule).
+B0886R1-SEAL (crash safety): a sealed write first retains the new record as pending in the generation file, then
+publishes usage.json, then commits the generation. While a pending record is retained it is the current record,
+whatever the project tree holds (an interruption at any point never lets an older, removed or unsealed record
+authorise a launch), and the next sealed writer completes the publication.
 """
 from contextlib import contextmanager
 import fcntl
@@ -199,10 +203,14 @@ def _usage_record(fd):
     keys = set(record) if type(record) is dict else set()
     providers = record.get('providers') if _version(record) and keys in ({'v', 'providers'},
                                                                          {'v', 'providers', 'seal'}) else None
+    return _checked_providers(providers), record.get('seal')
+
+
+def _checked_providers(providers):
     if (type(providers) is not dict or len(providers) > MAX_PROVIDERS
             or any(not _provider(k) or not _usage_entry(v) for k, v in providers.items())):
         raise ValueError('spiral usage record')
-    return providers, record.get('seal')
+    return providers
 
 
 def _seal_folder(seal_root, create):
@@ -264,19 +272,46 @@ def _generation_name(tag):
 
 
 def _retained(folder, tag):
+    """(committed generation or None, pending record or None) kept outside the project (B0886R1-SEAL)."""
     if folder is None:
-        return None
-    raw = _private_bytes(folder / _generation_name(tag), 256)
+        return None, None
+    raw = _private_bytes(folder / _generation_name(tag), MAX_USAGE_BYTES + 512)
     if raw is None:
-        return None
+        return None, None
     try:
         value = json.loads(raw)
     except (ValueError, RecursionError):
         raise ValueError('usage seal generation') from None
-    if type(value) is not dict or set(value) != {'v', 'g'} or value['v'] != 1 or type(value['g']) is not int \
-            or not 0 < value['g'] <= MAX_GENERATION:
+    keys = set(value) if type(value) is dict else set()
+    generation = value.get('g') if keys else None
+    pending = keys == {'v', 'g', 'pending'}
+    # One range check; with a pending record the committed generation leaves room for its + 1.
+    if type(generation) is not int or not 0 <= generation <= MAX_GENERATION - (1 if pending else 0):
         raise ValueError('usage seal generation')
-    return value['g']
+    if keys == {'v', 'g'} and value['v'] in (1, 2) and generation > 0:
+        return generation, None  # committed (v1: a write finished before B0886R1-SEAL)
+    if pending and value['v'] == 2:
+        return generation, value['pending']
+    raise ValueError('usage seal generation')
+
+
+def _write_generation(folder, tag, value):
+    """Durably replace the project's generation file (fsync of the file and of the seal folder)."""
+    temp = folder / ('.gen-' + secrets.token_hex(8) + '.tmp')
+    descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write(json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, folder / _generation_name(tag))
+        directory = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def _mac(key, providers, generation, tag):
@@ -288,29 +323,41 @@ def _mac(key, providers, generation, tag):
     return hmac.new(key, body, hashlib.sha256).hexdigest()
 
 
-def _verified_generation(directory, providers, seal, seal_root):
-    """The record's generation when the seal holds (0: no sealed record yet), else ValueError (fail closed)."""
-    folder = _seal_folder(seal_root, False)
-    tag = _project_tag(directory)
-    retained = _retained(folder, tag)
-    if providers is None:
-        if retained is not None:
-            raise ValueError('spiral usage record removed after it was sealed')
-        return 0
-    if seal is None:
-        if retained is not None:
-            raise ValueError('spiral usage record is no longer sealed')
-        return 0  # a 0.8.85 record: read until the first sealed write
-    key = _seal_key(folder, False) if folder is not None else None
+def _check_seal(key, providers, seal, tag):
     if (key is None or type(seal) is not dict or set(seal) != {'g', 'project', 'mac'}
             or type(seal['g']) is not int or not 0 < seal['g'] <= MAX_GENERATION
             or type(seal['project']) is not str or seal['project'] != tag
             or type(seal['mac']) is not str or _HEX64.fullmatch(seal['mac']) is None
             or not hmac.compare_digest(seal['mac'], _mac(key, providers, seal['g'], tag))):
         raise ValueError('spiral usage record seal')
-    if seal['g'] not in ((retained or 0), (retained or 0) + 1):  # +1: a crash between the two writes
+
+
+def _verified(directory, providers, seal, seal_root):
+    """(providers, generation) of the current record when the seal holds (generation 0: no sealed record yet), else
+    ValueError (fail closed). A retained pending record (an interrupted sealed write) is the current record."""
+    folder = _seal_folder(seal_root, False)
+    tag = _project_tag(directory)
+    committed, pending = _retained(folder, tag)
+    if pending is not None:
+        if type(pending) is not dict or set(pending) != {'v', 'providers', 'seal'} or pending['v'] != 1:
+            raise ValueError('usage seal pending record')
+        retained_providers = _checked_providers(pending['providers'])
+        _check_seal(_seal_key(folder, False), retained_providers, pending['seal'], tag)
+        if pending['seal']['g'] != committed + 1:
+            raise ValueError('usage seal pending record')
+        return retained_providers, committed + 1
+    if committed is None:
+        if seal is not None:
+            raise ValueError('spiral usage record sealed without its retained generation')
+        return providers or {}, 0  # none yet, or a 0.8.85 record: read until the first sealed write
+    if providers is None:
+        raise ValueError('spiral usage record removed after it was sealed')
+    if seal is None:
+        raise ValueError('spiral usage record is no longer sealed')
+    _check_seal(_seal_key(folder, False), providers, seal, tag)
+    if seal['g'] != committed:
         raise ValueError('spiral usage record replayed')
-    return seal['g']
+    return providers, committed
 
 
 def read_usage(directory, *, dir_fd=None, seal_root=None):
@@ -319,7 +366,7 @@ def read_usage(directory, *, dir_fd=None, seal_root=None):
     def read(fd):
         providers, seal = _usage_record(fd)
         if seal_root is not None:
-            _verified_generation(directory, providers, seal, seal_root)
+            providers = _verified(directory, providers, seal, seal_root)[0]
         return providers or {}
     return _reading(directory, dir_fd, read) or {}
 
@@ -327,8 +374,10 @@ def read_usage(directory, *, dir_fd=None, seal_root=None):
 def _sealed_usage(directory, fd, seal_root):
     """For a writer under the lock: (providers, generation, seal) of the current record."""
     providers, seal = _usage_record(fd)
-    generation = _verified_generation(directory, providers, seal, seal_root) if seal_root is not None else 0
-    return providers or {}, generation, seal
+    if seal_root is None:
+        return providers or {}, 0, seal
+    providers, generation = _verified(directory, providers, seal, seal_root)
+    return dict(providers), generation, seal
 
 
 def _rows(fd, name, limit, row_limit, parse):
@@ -497,21 +546,15 @@ def _publish_usage(fd, providers, directory=None, seal_root=None, generation=0):
         return
     folder = _seal_folder(seal_root, True)
     key = _seal_key(folder, True)
-    tag, generation = _project_tag(directory), generation + 1
-    _publish(fd, 'usage.json', dict(v=1, providers=providers,
-                                    seal=dict(g=generation, project=tag, mac=_mac(key, providers, generation, tag))),
-             MAX_USAGE_BYTES)
-    # Retained outside the project after the record: a crash in between leaves generation + 1, which still reads.
-    temp = folder / ('.gen-' + secrets.token_hex(8) + '.tmp')
-    descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    try:
-        with os.fdopen(descriptor, 'wb') as stream:
-            stream.write(json.dumps(dict(v=1, g=generation)).encode())
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temp, folder / _generation_name(tag))
-    finally:
-        temp.unlink(missing_ok=True)
+    tag, new = _project_tag(directory), generation + 1
+    record = dict(v=1, providers=providers, seal=dict(g=new, project=tag, mac=_mac(key, providers, new, tag)))
+    if len(json.dumps(record, allow_nan=False).encode()) > MAX_USAGE_BYTES:
+        raise ValueError('spiral record size')
+    # B0886R1-SEAL: retained as pending outside the project first, so an interruption at any later point leaves
+    # this record current; then published; then the generation is committed.
+    _write_generation(folder, tag, dict(v=2, g=generation, pending=record))
+    _publish(fd, 'usage.json', record, MAX_USAGE_BYTES)
+    _write_generation(folder, tag, dict(v=2, g=new))
 
 
 def _room(providers, name):
@@ -536,6 +579,11 @@ def write_project(directory, record, *, seal_root=None):
         _publish(fd, 'priority.json', dict(v=1, steps=record['steps']), drift.MAX_PRIORITY_BYTES)
         if record['usage']:
             providers, generation, seal = _sealed_usage(directory, fd, seal_root)
+            if seal_root is not None and generation == 0:
+                # V4 (b0886r1): a snapshot never starts the seal. Only the runner seals, with its own --state-root,
+                # so a snapshot naming another state root cannot seal under a key the runner does not hold (which
+                # would stop every launch); once sealed, another root fails verification here and nothing is written.
+                seal_root = None
             if seal is not None and seal_root is None:
                 # Without the seal only the hand-off plan of providers already recorded changes (it is not sealed).
                 for name, given in record['usage'].items():

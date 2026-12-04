@@ -1,4 +1,4 @@
-"""Accepted B4t Draft 2 tests, written on ce81bd96 before implementation.
+"""Accepted B4t Draft 2 tests, written on 6521c40e before implementation.
 
 Boundary tests use a deterministic operations port and real durable journal files.
 Store/kernel/archive tests belong below or in the explicitly named integration modules;
@@ -585,7 +585,7 @@ class MigrationCutsTests(unittest.TestCase):
         cls.archive = cls.root / 'old'
         cls.archive.mkdir()
         top = Path(__file__).parents[3]
-        packed = subprocess.run(['git', '-C', str(top), 'archive', 'afb6f610', 'packages/codex-agents', 'scripts'],
+        packed = subprocess.run(['git', '-C', str(top), 'archive', '07ed7d14', 'packages/codex-agents', 'scripts'],
                                 capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.archive)], input=packed.stdout, check=True)
         cls.source = cls.root / 'source'

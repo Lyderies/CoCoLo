@@ -650,7 +650,13 @@
  "codex:tests.test_audit_a2": "scenario",
  "codex:tests.test_audit_a3_records": "scenario",
  "codex:tests.test_s1_child_launch": "unit",
+ "codex:tests.test_s1_launch_inventory": "component",
  "root:test_s1_launch_metadata": "scenario",
  "root:test_s53g_enforce": "scenario",
- "codex:tests.test_s53g_health_enforce": "scenario"
+ "root:test_s53g_enforce_install": "scenario",
+ "root:test_s53g_enforce_lifecycle": "scenario",
+ "codex:tests.test_s53g_health_enforce": "component",
+ "codex:tests.test_upgrade_0885_preservation": "scenario",
+ "root:test_s53g_enforce_r2": "scenario",
+ "root:test_s53g_off": "scenario"
 }

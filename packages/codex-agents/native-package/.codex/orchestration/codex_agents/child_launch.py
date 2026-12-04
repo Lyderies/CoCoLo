@@ -1,6 +1,7 @@
 """S-1: the sole provider-child configuration boundary, with no import-time I/O.
 
-Callers retain their task arguments, sandbox, credentials and process custody.
+Callers retain their task arguments, sandbox, provider credentials and process custody.
+No child receives CoCoLo's own credentials or endpoints (A2M1-1).
 Existing launch contracts remain stable, including resumed turns.
 Diagnostics and interactive owner login cannot execute a model turn.
 """
@@ -17,11 +18,22 @@ CODEX_SUBAGENT_TOOLS_SETTING = 'features.multi_agent_v2={enabled=false,disable_n
 CODEX_WEB_SEARCH_SETTING = 'web_search="disabled"'
 CODEX_APPROVAL_SETTING = 'approval_policy="never"'
 CLAUDE_DENIED_TOOLS = 'Agent,Task,TeamCreate,TeamDelete,SendMessage,WebFetch,WebSearch,ToolSearch'
+# A2M1-1: the only CoCoLo variables a child keeps. Each is a process-custody marker that grants nothing: the per-run
+# tag (process_tree.RUN_TAG_VARIABLE) and the test runner's custody marker and unit number, by which a stop or a
+# leak check finds every descendant. Every other COCOLO_* name (the owner token, the core socket, any later one)
+# is removed (docs/requirements/a2m1/REQUIREMENTS.md).
+CHILD_COCOLO_VARIABLES = frozenset({'COCOLO_RUN_TAG', 'COCOLO_TEST_CUSTODY', 'COCOLO_TEST_UNIT_TOKEN'})
 
 
 class ChildLaunch(NamedTuple):
     argv: list[str]
     environment: dict[str, str]
+
+
+def without_cocolo_variables(environment):
+    """A copy without CoCoLo's own variables (any case), except the listed custody markers."""
+    return {key: value for key, value in environment.items()
+            if not str(key).upper().startswith('COCOLO_') or key in CHILD_COCOLO_VARIABLES}
 
 
 def child_launch(provider, argv, environ=None, *, purpose='model', path='restricted', command_prefix=None):
@@ -37,6 +49,8 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
     if path not in {'restricted', 'bridge', 'runner', 'billing', 'container', 'gate', 'observation'}:
         raise ValueError('unknown provider child path')
     arguments, environment = list(argv), dict(environ or {})
+    # Once, before any return: an owner token or the core socket must never reach a child (A2M1-1).
+    environment = without_cocolo_variables(environment)
     # The billing execution helper accepts already-prepared argv; its callers
     # construct the command. Keep its mocked empty-argv contract as well.
     if (not arguments and path != 'billing') or not all(isinstance(arg, str) and '\0' not in arg for arg in arguments):

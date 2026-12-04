@@ -598,3 +598,44 @@ A run of the orchestration has not finished, or its result was never recorded.
   more while the project's service still runs; it returns the same result, which you then record.
 - From 0.3.4, once the account has released the run, close works even if its result was never
   recorded, and the run is counted abandoned. A run still running blocks close until it ends.
+
+## Every agent call is refused by "CoCoLo guard refused the call" (the guard's Python or file is gone)
+
+Agent-side enforcement (S53g) is not active in 0.8.86: setup installs no guard. This applies only to a project where an
+earlier test build installed the orchestration guard; setup reports that install and prints the rollback command below.
+The guard fails closed: when the Python its hooks name or the guard file is gone or changed (for example after a Python
+upgrade), every call in a guarded Claude session is refused, even reading a file. To recover:
+
+1. Quit the agent session.
+
+2. Roll the guard back without Python, from a plain terminal (not inside Claude or Codex):
+
+   ```sh
+   sh /path/to/CoCoLo/scripts/enforce-rollback.sh /path/to/project
+   ```
+
+   It moves the project's `.claude/settings.local.json` (which holds the guard hooks) aside to
+   `.claude/settings.local.json.cocolo-off-<time>`, deleting nothing (and first keeps that copy out of commits through
+   the repository's `.git/info/exclude`, since it names this machine's paths), and tells you when an installed managed policy
+   names the guard; that one needs admin rights: `sudo mv` it aside as printed. Copy any other local settings back
+   from the moved file if you need them. Setup in 0.8.86 does not put the guard back.
+
+The guard refuses an agent that runs the rollback script or `scripts/enforce.py exception-revoke`: only you, outside any
+agent session, can switch it off.
+
+## The health monitor reports `spiral_input_invalid` and review rounds stop being recorded
+
+Since 0.8.86 the project's review history (`.orch/records/reviews.jsonl`) is read strictly: one malformed row, or a
+row of an unknown version, refuses the whole history (audit A3). The health check reports `spiral_input_invalid`,
+and new review rounds are not added (the reviews themselves still run). CoCoLo itself never writes such a row: every
+version that keeps this file rewrites it whole, from checked rows only, with an atomic
+replace. So a bad row means the file was edited outside CoCoLo or damaged on disk; look at it before you repair it.
+
+To repair, in a plain terminal (not inside Claude or Codex), move the file aside; nothing is deleted:
+
+```sh
+mv /path/to/project/.orch/records/reviews.jsonl "/path/to/project/.orch/records/reviews.jsonl.bad-$(date +%Y%m%d-%H%M%S)"
+```
+
+The next review round starts a new history. The moved file stays for you to inspect; copy good rows back by hand
+only if you need them counted (one JSON object per line, as the other rows show).

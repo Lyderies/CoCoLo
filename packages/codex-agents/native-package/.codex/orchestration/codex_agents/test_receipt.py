@@ -946,6 +946,22 @@ def _tampered():
     return _refused('receipt_tampered', 'The stored receipt is not the one that was sealed.')
 
 
+KEPT_FOLDER = 'kept-receipts'
+
+
+def _sync_directory(folder):
+    """fsync one directory (its entries: a new or removed name in it survives a crash)."""
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+class KeptAsideError(OSError):
+    """An unusable older receipt could not be moved aside; it stays in the store and the move is retried."""
+
+
 class ReceiptStore:
     """Sealed receipts in an owner-only folder (0700, owned, no symlinks) beside the HMAC key that seals them.
 
@@ -1074,14 +1090,20 @@ class ReceiptStore:
 
     def _redact_legacy_locked(self):
         """A3-RECEIPT-PRIVACY upgrade: once per store, every receipt written before the audit is rewritten redacted
-        (bounded by MAX_RECEIPTS; a receipt that does not verify is removed, never kept raw)."""
+        (bounded by MAX_RECEIPTS; a receipt that fails its seal or can never be loaded is moved whole to the owner's
+        kept folder, never deleted; the marker is written only once every move is confirmed)."""
         marker = self.root / 'receipt.redacted'
         if marker.exists():
             return
+        complete = True
         for _, name in self._entries()[-MAX_RECEIPTS:]:
-            self._migrate_locked(name)
-        descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        os.close(descriptor)
+            try:
+                self._migrate_locked(name)
+            except KeptAsideError:
+                complete = False  # still in the store, unusable: moved on a later save, never deleted
+        if complete:
+            descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            os.close(descriptor)
 
     def _migrate_locked(self, name):
         path = self.root / name
@@ -1091,19 +1113,77 @@ class ReceiptStore:
             return None
         with os.fdopen(descriptor, 'rb') as stream:
             info = os.fstat(stream.fileno())
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > MAX_RECEIPT_BYTES):
-                return None
-            raw = stream.read(MAX_RECEIPT_BYTES + 1)
+            unusable = (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                        or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > MAX_RECEIPT_BYTES)
+            raw = None if unusable else stream.read(MAX_RECEIPT_BYTES + 1)
+        if unusable:
+            # V2 (b0886r1): a receipt that can never be loaded (not a private regular file, or oversized) may hold raw
+            # output from before redaction: it is moved whole out of the store into the owner's kept folder (never
+            # deleted, never left in the store). A failed move raises KeptAsideError: no marker, retried next save.
+            self._keep_aside(path, info)
+            return None
         found = self.parse(raw)
         if not found.ok:
-            path.unlink(missing_ok=True)
+            self._keep_aside(path, info)  # b0886r1 (lose nothing): fails its seal, moved whole, never deleted
             return None
         if found.body.get('redaction') == REDACTION:
             return found
         migrated = self.sign(redacted_body(found.body))
         self._write_locked(name, migrated.to_bytes(), info.st_mtime_ns)
         return migrated
+
+    def _kept_folder(self):
+        """The dated, owner-only folder for receipts moved aside: kept-receipts/YYYYMMDD/ beside the store (0700)."""
+        folder = self.root.parent / KEPT_FOLDER
+        dated = folder / time.strftime('%Y%m%d', time.gmtime())
+        for part in (folder, dated):
+            try:
+                os.mkdir(part, 0o700)
+            except FileExistsError:
+                pass
+            info = os.lstat(part)
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise KeptAsideError('the kept-receipts folder must be owned by this user, mode 0700, and not a link')
+        return dated
+
+    def _keep_aside(self, path, info):
+        """Move one unusable older receipt whole into the kept folder (0600, never overwriting a name), one log line."""
+        try:
+            if info.st_uid != os.geteuid() or not stat.S_ISREG(info.st_mode):
+                raise KeptAsideError('the receipt is not a regular file owned by this user')
+            dated = self._kept_folder()
+            for number in range(MAX_RECEIPTS + 1):
+                target = dated / (path.name if number == 0 else '%s.%d' % (path.name, number))
+                try:
+                    os.link(path, target, follow_symlinks=False)  # never replaces an existing name
+                    break
+                except FileExistsError:
+                    if os.path.samefile(path, target):
+                        break  # an earlier attempt linked it already (its sync failed): no second copy
+                    continue
+            else:
+                raise KeptAsideError('no free name in the kept-receipts folder')
+            # B0886R2-N1: every directory entry on the kept path is durable before the source goes: the dated folder's
+            # new link, the dated folder in kept-receipts, kept-receipts beside the store. Then the removal itself.
+            for folder in (dated, dated.parent, self.root.parent):
+                _sync_directory(folder)
+            os.unlink(path)  # the kept copy is durable: only now does it leave the store
+            _sync_directory(self.root)
+            # Only now 0600: the link shares the store file's inode, so an earlier chmod would have changed the store's
+            # copy too (inside the 0700 kept folder it is private either way).
+            descriptor = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                os.fchmod(descriptor, 0o600)
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        except KeptAsideError:
+            raise
+        except OSError as error:
+            raise KeptAsideError('the older receipt could not be moved aside') from error
+        from .host_paths import redact_home
+        print(redact_home('CoCoLo moved an older test receipt it could not rewrite or verify (it may hold raw test output) out of '
+                          'the receipt store, unchanged, to ' + str(target)), file=sys.stderr)
 
     def count(self):
         return len(self._entries()) if self._directory(False) else 0

@@ -1,6 +1,5 @@
 """S-1 argv contracts; no provider calls or real-CLI evidence claimed."""
 import importlib
-import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -9,7 +8,6 @@ from unittest import mock
 
 from tests.support import ORCHESTRATION_ROOT
 from tests.learning_support import assignment
-from tests.s1_launch_structure import inventory
 from test_framework import requirements
 from codex_agents import bridge
 from codex_agents.adapters.codex import CodexAdapter
@@ -179,6 +177,87 @@ def launches(root):
     return rows
 
 
+# A2M1-1: CoCoLo's own credentials and endpoints never reach a provider child. Synthetic values only.
+SYNTHETIC_TOKEN = 'a2m1-synthetic-owner-token-0123456789abcdef'
+CREDENTIALS = {'COCOLO_TOKEN': SYNTHETIC_TOKEN, 'COCOLO_CORE_SOCKET': '/fixture/a2m1/core.sock',
+               'COCOLO_FUTURE_ENDPOINT': 'unix:///fixture/a2m1/next.sock', 'cocolo_token': SYNTHETIC_TOKEN}
+# The only CoCoLo variables a child keeps (docs/requirements/a2m1/REQUIREMENTS.md): process-custody markers.
+MARKERS = {'COCOLO_RUN_TAG': '0' * 32, 'COCOLO_TEST_CUSTODY': 'a2m1-custody', 'COCOLO_TEST_UNIT_TOKEN': '7'}
+PATHS = ('restricted', 'bridge', 'runner', 'billing', 'container', 'gate', 'observation')
+
+
+def cocolo_leaks(environment):
+    """CoCoLo variables in a child environment other than the listed custody markers, or the token's value anywhere."""
+    names = {key for key in environment if key.upper().startswith('COCOLO_')} - set(MARKERS)
+    return sorted(names | {'value:' + key for key, value in environment.items() if SYNTHETIC_TOKEN in str(value)})
+
+
+def profile_rows(provider, purpose, path):
+    if purpose == 'diagnostic':
+        return [provider, '--version']
+    if purpose == 'login':
+        return ['codex', 'login', '--device-auth'] if provider == 'codex' else ['claude', 'auth', 'login']
+    if provider == 'claude':
+        return ['claude', '-p', '--', 'fixture']
+    if path in {'gate', 'observation'}:
+        return ['codex', 'app-server', '--listen', 'stdio://']
+    return ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '-'] if path == 'bridge' else ['codex', 'exec', '-']
+
+
+def credential_sweep(profile):
+    """Every provider x purpose x path profile, fed the synthetic credentials: (row, leaks, kept-markers, caller-intact)."""
+    rows = []
+    for provider in ('codex', 'claude'):
+        for purpose in ('model', 'diagnostic', 'login'):
+            for path in PATHS:
+                caller = {'HOME': '/fixture', 'PATH': '/usr/bin:/bin', **CREDENTIALS, **MARKERS}
+                before = dict(caller)
+                launch = profile(provider, profile_rows(provider, purpose, path), caller, purpose=purpose, path=path)
+                kept = {key: launch.environment.get(key) for key in MARKERS} == MARKERS and \
+                    launch.environment.get('HOME') == '/fixture'
+                rows.append(((provider, purpose, path), cocolo_leaks(launch.environment)
+                             + ['argv:' + part for part in launch.argv if SYNTHETIC_TOKEN in part], kept, caller == before))
+    return rows
+
+
+def production_child_environments():
+    """The process-bound environment of every builder that passes on its caller's environment (not the minimal client
+    environment): the Codex and Claude runners, the runner's Codex version diagnostic and the checked Claude gate."""
+    import hashlib
+    import os
+    from codex_agents import runner as runner_module
+    from codex_agents.adapters import claude as claude_module, claude_runner
+    rows = []
+    with mock.patch.dict(os.environ, {**CREDENTIALS, **MARKERS}):
+        transport = CodexTransport({})
+        transport.start('fixture', 'high', '/fixture')
+        rows.append(('codex', 'runner', transport._env))
+        with mock.patch.object(claude_runner.orch_proc, 'ProcGroup') as group, \
+                mock.patch.object(claude_runner.threading, 'Thread'):
+            ClaudeTransport({}).start('fixture', 'high', '/fixture')
+            rows.append(('claude', 'runner', group.call_args.kwargs['env']))
+        runner = runner_module.Runner.__new__(runner_module.Runner)
+        runner.policy, runner.codex_unavailable, runner._codex_version = (
+            {'codex_version_min': '0.1.0', 'codex_command': ['/fake/codex']}, None, None)
+        runner.project = '/fixture'
+        with mock.patch.object(runner_module.orch_codex_usage, 'valid_threshold', return_value=True), \
+                mock.patch.object(runner_module.orch_codex_usage, 'valid_weights', return_value=True), \
+                mock.patch.object(runner_module.orch_proc, 'run', side_effect=OSError('unit boundary')) as run:
+            runner.codex_unavailable_reason()
+            rows.append(('codex', 'runner-version', run.call_args.kwargs['env']))
+    with tempfile.TemporaryDirectory() as directory:
+        captured = []
+        argv = ('/fake/claude', '-p')
+        caller = {'HOME': directory, **CREDENTIALS, **MARKERS}
+        gated = claude_module.GatedLaunch(ClaudeAdapter(), 'fixture', directory, argv, directory, caller,
+                                          hashlib.sha256(b'gate').hexdigest())
+        with mock.patch('codex_agents.hook_config.read_gate_settings', return_value=b'gate'), \
+                mock.patch.object(ClaudeAdapter, 'gated_command', return_value=argv):
+            gated.spawn(popen=lambda argv, **options: captured.append(options['env']))
+        rows.append(('claude', 'gate', captured[0]))
+    return rows
+
+
 class ChildLaunchTests(unittest.TestCase):
     __why_not_scenario__ = 'Pure built-argv contracts and mocked process boundaries, with no services or provider calls.'
 
@@ -299,39 +378,54 @@ class ChildLaunchTests(unittest.TestCase):
             self.assertIn(text, note)
 
 
-class StructureTests(unittest.TestCase):
-    __why_not_scenario__ = 'AST inventory and negative source controls do not execute package code.'
+class CredentialEnvironmentTests(unittest.TestCase):
+    __why_not_scenario__ = 'Synthetic credentials through the profile and mocked process boundaries; no process starts.'
 
-    def sources(self):
-        return {str(p.relative_to(PACKAGE)): p.read_text() for p in PACKAGE.rglob('*.py')}
+    @requirements('A2M1-1')
+    def test_A2M1_1_no_profile_passes_a_cocolo_credential_or_endpoint(self):
+        profile = importlib.import_module('codex_agents.child_launch').child_launch
+        rows = credential_sweep(profile)
+        self.assertEqual(2 * 3 * len(PATHS), len(rows))
+        for row, leaks, kept, intact in rows:
+            with self.subTest(profile=row):
+                self.assertEqual([], leaks)
+                self.assertTrue(kept, 'custody markers and ordinary variables pass unchanged')
+                self.assertTrue(intact, "the caller's own environment is not changed")
 
-    @requirements('S1-1', 'S1-2')
-    def test_package_launch_inventory(self):
-        actual, missing = inventory(self.sources())
-        expected = json.loads((Path(__file__).parent/'fixtures/s1-launch-inventory.json').read_text())
-        self.assertEqual(expected, actual, 'Review every new process sink/provider builder; no implicit exemption.')
-        self.assertEqual([], missing, 'Every provider builder must use child_launch.')
+    @requirements('A2M1-1')
+    def test_A2M1_1_production_builders_bind_no_cocolo_credential(self):
+        rows = production_child_environments()
+        self.assertEqual({('codex', 'runner'), ('claude', 'runner'), ('codex', 'runner-version'), ('claude', 'gate')},
+                         {(provider, path) for provider, path, _ in rows})
+        for provider, path, environment in rows:
+            with self.subTest(provider=provider, path=path):
+                self.assertEqual([], cocolo_leaks(environment))
+                self.assertEqual(MARKERS, {key: environment.get(key) for key in MARKERS})
 
-    @requirements('S1-2')
-    def test_new_launch_and_bypass_controls(self):
-        sources = self.sources()
-        base, _ = inventory(sources)
-        for source in ('def drift():\n return subprocess.Popen([binary, "exec", "-"])\n',
-                       'def drift():\n return subprocess.run(["codex", "exec", "-"])\n',
-                       'from subprocess import Popen as start\ndef drift():\n return start([binary, "exec"])\n',
-                       'start = subprocess.Popen\ndef drift():\n return start([binary, "exec"])\n',
-                       'payload = ' + repr('import subprocess\nsubprocess.Popen([binary, "exec"])') + '\n',
-                       'def drift():\n return ["claude", "--print"]\n'):
-            changed, missing = inventory({**sources, 'new_path.py': source})
-            self.assertTrue(changed != base or missing)
-        path = 'adapters/codex_runner.py'
-        changed = sources[path].replace('child_launch(', 'bypassed_profile(')
-        self.assertNotEqual(sources[path], changed, 'Negative control needs a real profile call.')
-        _, missing = inventory({**sources, path: changed})
-        self.assertIn(path + ':CodexTransport.argv_for', missing)
-        # A decorative profile call must not excuse passing the old raw argv.
-        path = 'adapters/app_server.py'
-        changed = sources[path].replace('popen(launch.argv,', 'popen(raw_argv,')
-        self.assertNotEqual(sources[path], changed)
-        _, missing = inventory({**sources, path: changed})
-        self.assertIn(path + ':ReadOnlyAppServerSession.__init__:unprofiled-process-argv', missing)
+    @requirements('A2M1-1')
+    def test_A2M1_1_the_marker_list_names_the_process_custody_markers(self):
+        from codex_agents import child_launch, process_tree
+        self.assertEqual(set(MARKERS), set(child_launch.CHILD_COCOLO_VARIABLES))
+        self.assertIn(process_tree.RUN_TAG_VARIABLE, child_launch.CHILD_COCOLO_VARIABLES)
+
+    @requirements('A2M1-1')
+    def test_A2M1_1_negative_control_a_reintroduced_variable_is_caught(self):
+        module = importlib.import_module('codex_agents.child_launch')
+
+        def reintroduced(name, value):
+            def profile(*args, **kwargs):
+                launch = module.child_launch(*args, **kwargs)
+                return launch._replace(environment={**launch.environment, name: value})
+            return profile
+
+        def unfiltered(provider, argv, environ=None, **kwargs):
+            return module.ChildLaunch(list(argv), dict(environ or {}))  # the pre-fix behaviour: a plain copy
+
+        for profile in (reintroduced('COCOLO_TOKEN', SYNTHETIC_TOKEN), reintroduced('COCOLO_CORE_SOCKET', '/x.sock'),
+                        reintroduced('OTHER', SYNTHETIC_TOKEN), unfiltered):
+            rows = credential_sweep(profile)
+            with self.subTest(profile=profile):
+                self.assertTrue(all(leaks for _, leaks, _, _ in rows), [row for row, leaks, _, _ in rows if not leaks])
+        with mock.patch.object(module, 'without_cocolo_variables', side_effect=lambda environment: dict(environment)):
+            rows = production_child_environments()
+        self.assertTrue(rows and all(cocolo_leaks(environment) for _, _, environment in rows))

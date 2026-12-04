@@ -29,7 +29,7 @@ class StoreTests(unittest.TestCase):
         cls.archive = cls.root / 'old'
         cls.archive.mkdir()
         here = Path(__file__).parent
-        packed = subprocess.run(['git', '-C', str(here.parents[2]), 'archive', 'afb6f610',
+        packed = subprocess.run(['git', '-C', str(here.parents[2]), 'archive', '07ed7d14',
                                  'packages/codex-agents', 'scripts'], capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.archive)], input=packed.stdout, check=True)
         cls.source = cls.root / 'source'
@@ -1166,7 +1166,7 @@ class MemoryTakeoverTests(unittest.TestCase):
         cls.root = Path(cls.temp.name).resolve()
         cls.archive = cls.root / 'old'
         cls.archive.mkdir()
-        packed = subprocess.run(['git', '-C', str(Path(__file__).parents[3]), 'archive', 'ce81bd96',
+        packed = subprocess.run(['git', '-C', str(Path(__file__).parents[3]), 'archive', '6521c40e',
                                  'packages/codex-agents', 'scripts'],
                                  capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.archive)], input=packed.stdout, check=True)
@@ -1334,7 +1334,7 @@ class AccountLineageTests(unittest.TestCase):
         cls.archive = cls.root / 'old'
         cls.archive.mkdir()
         here = Path(__file__).parent
-        packed = subprocess.run(['git', '-C', str(here.parents[2]), 'archive', 'afb6f610',
+        packed = subprocess.run(['git', '-C', str(here.parents[2]), 'archive', '07ed7d14',
                                  'packages/codex-agents', 'scripts'], capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.archive)], input=packed.stdout, check=True)
         cls.source = cls.root / 'source'
@@ -1582,7 +1582,7 @@ class FloorTests(unittest.TestCase):
             learning_store.LearningLedger(state).close()
             top = Path(__file__).parents[3]
             env = {k: v for k, v in os.environ.items() if not k.startswith(('CODEX_', 'PYTHON', 'CLAUDE'))}
-            for revision in ('afb6f610', 'v0.3.4'):
+            for revision in ('07ed7d14', 'v0.3.4'):
                 archive = root / revision
                 archive.mkdir()
                 packed = subprocess.run(['git', '-C', str(top), 'archive', revision,
