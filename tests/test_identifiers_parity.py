@@ -99,7 +99,10 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "scripts" / "qa-security.templa
 def fill_template() -> str:
     """The shipped wrapper as a project saves it: interpreter and the approved scanner's digest filled in."""
 
-    return (TEMPLATE.read_text(encoding="utf-8").replace("@QA_PYTHON@", sys.executable)
+    # Resolve the venv link to the installed interpreter so the committed fixture
+    # does not contain the test runner's private home path. run_template also
+    # invokes this interpreter explicitly rather than executing the shebang.
+    return (TEMPLATE.read_text(encoding="utf-8").replace("@QA_PYTHON@", str(Path(sys.executable).resolve()))
             .replace("@SCANNER_SHA256@", hashlib.sha256(_SCRIPT.read_bytes()).hexdigest()))
 
 

@@ -361,8 +361,12 @@ def fake_child_source() -> str:
     """The repository's fake provider client, read from its own test support (no second copy)."""
     tree = ast.parse((ROOT / "packages" / "codex-agents" / "tests" / "learning_support.py").read_text())
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "FAKE_CHILD" for t in node.targets):
-            return ast.literal_eval(node.value)
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "FAKE_CHILD_BODY" for t in node.targets):
+            orchestration = ROOT / "packages" / "codex-agents" / "native-package" / ".codex" / "orchestration"
+            return ("import sys\nsys.dont_write_bytecode = True\n"
+                    f"sys.path.insert(0, {str(orchestration)!r})\n"
+                    "from codex_agents.strict_schema import accepts_strict_schema as strict\n"
+                    + ast.literal_eval(node.value))
     raise HarnessError("the repository's fake provider client was not found")
 
 
