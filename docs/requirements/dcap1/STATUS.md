@@ -122,3 +122,12 @@ Requirements: REQUIREMENTS.md; analysis: ANALYSIS.md; assertion changes: asserti
     writer, so only the next service's lost-run sweep settles it.
   - `worker_failed`'s deeper exception category (still not recorded; no exception text by design).
 - Done elsewhere: tools/cocolo-review.sh now closes or collects after a refusal at any stage (primary, control repo).
+
+## Split for the scenario budget (batch/0887, after the 0.8.87 affected run: test_dcap1_dispatch 110 s > 60 s)
+- tests.test_dcap1_dispatch (round 1 integration + every unit class) 17 tests 29 s; tests.test_dcap1_dispatch_publication
+  (PublicationGapTests, PublicationRetryTests, ClientCausePersistedTests, ResultHoldersTests) 6 tests 33 s;
+  tests.test_dcap1_dispatch_recovery (LateSubmissionTests, SettlementRestartTests) 2 tests 46 s. Same tests and
+  assertions (class bodies byte-identical; the new modules subclass `test_dcap1_dispatch.DcapHarness` through a module
+  import, so no test runs twice). Registered (layers scenario, stages integration, timings); the 9 moved check IDs
+  renamed in the catalogue (stale ones removed before regenerating, GEN-1 keeps committed checks), regenerated twice
+  byte-identical; every DCAP1-1..10 still maps. root test_generate_test_metadata 8 OK, test_s1_launch_metadata 1 OK.

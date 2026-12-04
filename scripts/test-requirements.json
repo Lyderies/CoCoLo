@@ -1181,7 +1181,7 @@
  },
  "DCAP1-10": {
   "checks": [
-   "codex:tests.test_dcap1_dispatch.ResultHoldersTests.test_DCAP1_10_learning_status_names_each_holder_of_result_capacity"
+   "codex:tests.test_dcap1_dispatch_publication.ResultHoldersTests.test_DCAP1_10_learning_status_names_each_holder_of_result_capacity"
   ],
   "source": "tests/requirements/dcap1.json#DCAP1-10",
   "statement": "learning-status reports result capacity by holder (live, committed but its orchestration unclosed, retiring) so a result_capacity_busy refusal explains itself."
@@ -1190,18 +1190,18 @@
   "checks": [
    "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_2_a_ready_run_never_dispatched_is_failed_and_settled",
    "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_4_two_refused_reviews_then_a_third_is_admitted_without_a_restart",
-   "codex:tests.test_dcap1_dispatch.LateSubmissionTests.test_DCAP1_2_a_submission_racing_the_prepare_wait_boundary_launches_nothing_after_settlement",
    "codex:tests.test_dcap1_dispatch.PendingCloseStepTests.test_DCAP1_2_a_pending_close_says_the_same_service_settles_it_so_retry_shortly",
-   "codex:tests.test_dcap1_dispatch.SettlementRestartTests.test_DCAP1_3_a_settlement_cut_after_the_account_finishes_once_after_a_restart",
-   "codex:tests.test_dcap1_dispatch.TimeLimitTests.test_DCAP1_2_a_ready_run_counts_as_never_submitted_only_from_the_prepare_wait_on"
+   "codex:tests.test_dcap1_dispatch.TimeLimitTests.test_DCAP1_2_a_ready_run_counts_as_never_submitted_only_from_the_prepare_wait_on",
+   "codex:tests.test_dcap1_dispatch_recovery.LateSubmissionTests.test_DCAP1_2_a_submission_racing_the_prepare_wait_boundary_launches_nothing_after_settlement",
+   "codex:tests.test_dcap1_dispatch_recovery.SettlementRestartTests.test_DCAP1_3_a_settlement_cut_after_the_account_finishes_once_after_a_restart"
   ],
   "source": "tests/requirements/dcap1.json#DCAP1-2",
   "statement": "A dispatch refused before its run's result was published releases every reservation it took (account slot, result-in-flight, run slot) and leaves its orchestration closable without a service restart; results_in_flight never keeps counting such a run."
  },
  "DCAP1-3": {
   "checks": [
-   "codex:tests.test_dcap1_dispatch.SettlementRestartTests.test_DCAP1_3_a_settlement_cut_after_the_account_finishes_once_after_a_restart",
-   "codex:tests.test_dcap1_dispatch.StuckAttemptTests.test_DCAP1_3_an_already_stuck_attempt_is_settled_at_the_next_check_with_process_proof"
+   "codex:tests.test_dcap1_dispatch.StuckAttemptTests.test_DCAP1_3_an_already_stuck_attempt_is_settled_at_the_next_check_with_process_proof",
+   "codex:tests.test_dcap1_dispatch_recovery.SettlementRestartTests.test_DCAP1_3_a_settlement_cut_after_the_account_finishes_once_after_a_restart"
   ],
   "source": "tests/requirements/dcap1.json#DCAP1-3",
   "statement": "An already stuck attempt (run ready with a dead dispatch job, run status cleanup_confirmed) is settled at the next status or admission check, not only at the next service start, and only with the launch journal's proof that no child process of it exists."
@@ -1222,19 +1222,19 @@
  },
  "DCAP1-6": {
   "checks": [
-   "codex:tests.test_dcap1_dispatch.PublicationGapTests.test_DCAP1_6_a_job_gone_unknown_partway_through_publication_never_holds_the_run",
-   "codex:tests.test_dcap1_dispatch.PublicationGapTests.test_DCAP1_6_a_run_whose_publication_is_refused_for_good_is_settled_not_held",
    "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_6_a_job_ended_retired_without_a_result_is_detected_like_unknown",
    "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_6_a_surviving_descendant_keeps_the_run_held_and_asked_again",
-   "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_6_no_release_without_the_journals_process_proof"
+   "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_6_no_release_without_the_journals_process_proof",
+   "codex:tests.test_dcap1_dispatch_publication.PublicationGapTests.test_DCAP1_6_a_job_gone_unknown_partway_through_publication_never_holds_the_run",
+   "codex:tests.test_dcap1_dispatch_publication.PublicationGapTests.test_DCAP1_6_a_run_whose_publication_is_refused_for_good_is_settled_not_held"
   ],
   "source": "tests/requirements/dcap1.json#DCAP1-6",
   "statement": "A dispatch job that ended retired (or any ended state) without a committed result, and a run whose publication stopped after its lane left the unpublished states, are detected and settled by the same proof-gated path (or the lane carries them to commit); no run holds capacity in this service until a restart, and nothing is released without the launch journal's process proof."
  },
  "DCAP1-7": {
   "checks": [
-   "codex:tests.test_dcap1_dispatch.PublicationRetryTests.test_DCAP1_7_a_valid_result_whose_handover_fails_once_is_retried_and_returned",
-   "codex:tests.test_dcap1_dispatch.PublicationRetryTests.test_DCAP1_7_the_retries_end_at_the_assignment_deadline_then_the_run_is_failed_and_settled"
+   "codex:tests.test_dcap1_dispatch_publication.PublicationRetryTests.test_DCAP1_7_a_valid_result_whose_handover_fails_once_is_retried_and_returned",
+   "codex:tests.test_dcap1_dispatch_publication.PublicationRetryTests.test_DCAP1_7_the_retries_end_at_the_assignment_deadline_then_the_run_is_failed_and_settled"
   ],
   "source": "tests/requirements/dcap1.json#DCAP1-7",
   "statement": "A valid child result whose hand-over for publication fails transiently is retried within the assignment deadline before the run is failed; it is never discarded on the first transient failure."
@@ -1242,7 +1242,7 @@
  "DCAP1-8": {
   "checks": [
    "codex:tests.test_dcap1_dispatch.CauseCatalogueTests.test_DCAP1_8_a_detail_is_a_member_of_the_fixed_catalogue_never_any_identifier",
-   "codex:tests.test_dcap1_dispatch.ClientCausePersistedTests.test_DCAP1_8_a_client_cause_is_kept_in_run_status_and_learning_status_and_after_never_submitted"
+   "codex:tests.test_dcap1_dispatch_publication.ClientCausePersistedTests.test_DCAP1_8_a_client_cause_is_kept_in_run_status_and_learning_status_and_after_never_submitted"
   ],
   "source": "tests/requirements/dcap1.json#DCAP1-8",
   "statement": "Client-side dispatch causes (prepare, submit, status, transport) are kept in the run status and learning-status of that attempt, dispatch_never_submitted keeps the earlier client cause, and every cause detail is a member of a fixed approved code catalogue, not any identifier."

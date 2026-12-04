@@ -8,7 +8,6 @@ own steps. The service is never restarted in these tests (`self.replacements` st
 """
 import sqlite3
 import tempfile
-import threading
 import time
 import unittest
 from concurrent.futures import Future
@@ -20,12 +19,9 @@ from test_framework import requirements
 
 from tests import test_review_runner
 from tests.test_host_slots import HostSlotHarness
-from tests.test_project_driver import DriverHarness
 
 from codex_agents import (client_runtime, codex_worker, dispatch_api, launch_journal, prepared_dispatch, project_driver,
-                          result_persistence, review_runner)
-from codex_agents.history_contracts import HistoryError
-from codex_agents.service_transport import ServiceTransportError
+                          review_runner)
 
 
 def child_returns_no_result():
@@ -392,118 +388,6 @@ class SettlementFailsClosedTests(unittest.TestCase):
                 self.assertEqual(expected, failure(service, 'hrn_x', 1))
 
 
-class PublicationGapTests(DcapHarness):
-    @requirements('DCAP1-6', why_not_scenario='Real services: the lane left reserved, its publication refused for good.')
-    def test_DCAP1_6_a_run_whose_publication_is_refused_for_good_is_settled_not_held(self):
-        from codex_agents import project_history
-        run = self.open_run()
-        self.succeed()
-        with mock.patch.object(project_history.ProjectHistory, 'publish_result',
-                               side_effect=HistoryError('history_conflict')):
-            code, refused = self.dispatch(run)
-        self.assertEqual((2, 'dispatch_unavailable'), (code, refused.get('reason_code')), refused)
-        # Before: `run_failed` with an admitted claim kept every reservation until the next service.
-        self.wait_for(lambda: self.account_slots() == 0, seconds=60)
-        self.wait_for(lambda: self.attempt('learning-close-orchestration', '--orchestration-handle', run[2],
-                                           '--status', 'failed', '--expected-sequence', '1')[0] == 0, seconds=60)
-        self.wait_for(lambda: self.in_flight() == 0, seconds=60)
-        self.assertEqual([], self.replacements)
-
-    @requirements('DCAP1-6', why_not_scenario='Real services: the job goes unknown partway through its publication.')
-    def test_DCAP1_6_a_job_gone_unknown_partway_through_publication_never_holds_the_run(self):
-        """The lane already holds the result once the job hands it over, so the run commits and releases."""
-        original, failed = prepared_dispatch.PreparedDispatchService._advance, []
-
-        def advance(service, job):
-            if job.state == 'publishing' and not failed:
-                failed.append(job.state)
-                raise prepared_dispatch.DispatchError('dispatch_conflict')
-            return original(service, job)
-        run = self.open_run()
-        self.succeed()
-        with mock.patch.object(prepared_dispatch.PreparedDispatchService, '_advance', advance):
-            code, refused = self.dispatch(run)
-        self.assertEqual(['publishing'], failed)
-        self.assertEqual((2, 'dispatch_unavailable'), (code, refused.get('reason_code')), refused)
-        self.wait_for(lambda: self.account_slots() == 0, seconds=60)
-        self.wait_for(lambda: self.attempt('learning-close-orchestration', '--orchestration-handle', run[2],
-                                           '--status', 'failed', '--expected-sequence', '1')[0] == 0, seconds=60)
-        self.assertEqual([], self.replacements)
-
-
-class PublicationRetryTests(DcapHarness):
-    @requirements('DCAP1-7', why_not_scenario='Real services: the lane refuses the valid result once, transiently.')
-    def test_DCAP1_7_a_valid_result_whose_handover_fails_once_is_retried_and_returned(self):
-        original, calls = result_persistence.ResultPersistenceLane.submit, []
-
-        def submit(lane, handle):
-            calls.append(1)
-            if len(calls) == 1:
-                raise HistoryError('history_service_unavailable')
-            return original(lane, handle)
-        launched, execute = [], codex_worker._execute
-
-        def counted(*arguments, **options):
-            launched.append(1)
-            return execute(*arguments, **options)
-        self.succeed()
-        run = self.open_run()
-        with mock.patch.object(result_persistence.ResultPersistenceLane, 'submit', submit), \
-                mock.patch.object(codex_worker, '_execute', counted):
-            code, dispatched = self.dispatch(run)
-        self.assertEqual((0, 'result'), (code, dispatched.get('bridge_report', {}).get('outcome')), dispatched)
-        self.assertGreaterEqual(len(calls), 2)
-        self.assertEqual([1], launched, 'the child is never launched again')
-
-    @requirements('DCAP1-7', why_not_scenario="Real services: the hand-over keeps failing until the run's deadline.")
-    def test_DCAP1_7_the_retries_end_at_the_assignment_deadline_then_the_run_is_failed_and_settled(self):
-        calls, clock = [], []
-
-        def submit(lane, handle):
-            calls.append(1)
-            raise HistoryError('history_service_unavailable')
-
-        def wall_ms():
-            clock.append(1)
-            return 0 if len(clock) <= 2 else 1 << 62  # inside the deadline twice, then past it
-        self.succeed()
-        run = self.open_run()
-        with mock.patch.object(result_persistence.ResultPersistenceLane, 'submit', submit), \
-                mock.patch.object(prepared_dispatch, '_wall_ms', wall_ms, create=True):
-            code, refused = self.dispatch(run)
-        self.assertGreaterEqual(len(calls), 2, 'retried before the deadline')
-        self.assertEqual(('dispatch_stopped', 'history_service_unavailable'),
-                         (refused.get('cause'), refused.get('detail')), refused)
-        self.wait_for(lambda: self.account_slots() == 0, seconds=60)
-        self.close(run[2])
-
-
-class ClientCausePersistedTests(DcapHarness):
-    @requirements('DCAP1-8', why_not_scenario='Real CLI and services: the submit exchange refused at the transport.')
-    def test_DCAP1_8_a_client_cause_is_kept_in_run_status_and_learning_status_and_after_never_submitted(self):
-        run = self.open_run()
-        self.succeed()
-        with mock.patch.object(dispatch_api, 'exchange_frame', side_effect=ServiceTransportError('transport_unavailable')):
-            code, refused = self.dispatch(run)
-        self.assertEqual(('submit_unreachable', 'transport_unavailable'),
-                         (refused.get('cause'), refused.get('detail')), refused)
-        client = {'cause': 'submit_unreachable', 'detail': 'transport_unavailable'}
-        _, status = self.attempt('learning-run-status', '--orchestration-handle', run[2], '--run-handle', run[3])
-        self.assertEqual(client, status.get('client_failure'), status)
-        failure = self.cli('learning-status')['project_service'].get('last_dispatch_failure') or {}
-        self.assertEqual(('dispatch_unavailable', 'submit_unreachable', 'transport_unavailable'),
-                         (failure.get('reason_code'), failure.get('cause'), failure.get('detail')), failure)
-        with mock.patch.object(project_driver, 'PREPARE_WAIT_SECONDS', 0):
-            self.wait_for(lambda: self.account_slots() == 0, seconds=60)
-        _, status = self.attempt('learning-run-status', '--orchestration-handle', run[2], '--run-handle', run[3])
-        self.assertEqual({'reason_code': 'run_dispatch_failed', 'cause': 'dispatch_never_submitted'},
-                         status.get('run_failure'), status)
-        self.assertEqual(client, status.get('client_failure'), status)  # the earlier client cause is kept
-        failure = self.cli('learning-status')['project_service'].get('last_dispatch_failure') or {}
-        self.assertEqual(('run_dispatch_failed', 'dispatch_never_submitted', 'submit_unreachable'),
-                         (failure.get('reason_code'), failure.get('cause'), failure.get('detail')), failure)
-
-
 class CauseCatalogueTests(unittest.TestCase):
     @requirements('DCAP1-8', why_not_scenario='Unit: the catalogue membership rule, each source of codes placed exactly.')
     def test_DCAP1_8_a_detail_is_a_member_of_the_fixed_catalogue_never_any_identifier(self):
@@ -547,96 +431,3 @@ class StopCauseDeadlineTests(unittest.TestCase):
         for started, timeout in exchanges:
             self.assertLessEqual(started + timeout, limit + 1e-6, exchanges)
         self.assertLessEqual(clock.now, limit + 0.1 + 1e-6)
-
-
-class ResultHoldersTests(DcapHarness):
-    @requirements('DCAP1-10', why_not_scenario='Real services: a committed unclosed result and a held running one.')
-    def test_DCAP1_10_learning_status_names_each_holder_of_result_capacity(self):
-        self.finished_unclosed_review()
-        holders = self.cli('learning-status')['project_service'].get('result_holders')
-        self.assertEqual({'live': 0, 'committed_unclosed': 1, 'retiring': 0}, holders)
-        with mock.patch.object(project_driver.RunDriver, '_dispatch_stopped', return_value=None):
-            self.refused_review()  # held `ready`, as the 0.8.85 service holds them
-            service = self.cli('learning-status')['project_service']
-        self.assertEqual({'live': 1, 'committed_unclosed': 1, 'retiring': 0}, service.get('result_holders'), service)
-
-
-class LateSubmissionTests(DcapHarness):
-    @requirements('DCAP1-2', why_not_scenario='Real services: a submit that arrives after the never-submitted settlement.')
-    def test_DCAP1_2_a_submission_racing_the_prepare_wait_boundary_launches_nothing_after_settlement(self):
-        run = self.open_run()
-        self.succeed()
-        launched, execute = [], codex_worker._execute
-
-        def counted(*arguments, **options):
-            launched.append(1)
-            return execute(*arguments, **options)
-        original = client_runtime._run_driver
-
-        def late(contexts, control, operation, *arguments, **options):
-            reply = original(contexts, control, operation, *arguments, **options)
-            if operation == 'run.prepare' and reply.get('state') == 'ready':
-                # The client is delayed past the boundary: the driver fails and settles the run first.
-                with mock.patch.object(project_driver, 'PREPARE_WAIT_SECONDS', 0):
-                    self.wait_for(lambda: self.account_slots() == 0, seconds=60)
-            return reply
-        with mock.patch.object(client_runtime, '_run_driver', late), mock.patch.object(codex_worker, '_execute', counted):
-            code, refused = self.dispatch(run)
-        self.assertEqual((2, 'dispatch_not_authorized'), (code, refused.get('reason_code')), refused)
-        time.sleep(1)
-        self.assertEqual([], launched, 'nothing is launched after its settlement')
-        self.assertEqual(0, self.account_slots())
-        self.close(run[2])
-
-
-class SettlementRestartTests(DcapHarness):
-    """A settlement cut between the account and the store, then a service restart: finished once, never twice."""
-
-    def setUp(self):
-        self._host_stop = threading.Event()
-        original = DriverHarness.start_project_host
-
-        def first(harness, project, stop=None):
-            return original(harness, project, stop or self._host_stop)
-        with mock.patch.object(DriverHarness, 'start_project_host', first):
-            super().setUp()
-
-    def stop_host(self):
-        host = [t for t in self.threads if t.name.startswith('test-project-host-')][0]
-        self._host_stop.set()
-        host.join(20)
-        self.assertFalse(host.is_alive())
-        self.threads.remove(host)
-        self._host_stop = threading.Event()
-
-    def released_at(self, bridge_run_id):
-        return self.collector_ledger._connection.execute(
-            'SELECT released_at_ms FROM active_run_capacity WHERE bridge_run_id=?', (bridge_run_id,)).fetchall()
-
-    @requirements('DCAP1-2', 'DCAP1-3', why_not_scenario='Real services and a real restart, the store closure refused.')
-    def test_DCAP1_3_a_settlement_cut_after_the_account_finishes_once_after_a_restart(self):
-        original, cut = project_driver.RunDriver._settlement_step, []
-
-        def store_closure_refused(driver, operation, *arguments, **options):
-            if operation == 'record_account_settlement':
-                cut.append(operation)
-                raise HistoryError('history_service_unavailable')
-            return original(driver, operation, *arguments, **options)
-        with mock.patch.object(project_driver.RunDriver, '_settlement_step', store_closure_refused):
-            run, _ = self.refused_review()
-            self.wait_for(lambda: cut, seconds=60)
-            held = [r for r in self.hosts[-1]._driver._runs.values() if r.key[0] == run[3]][0]
-            bridge_run_id = held.receipt['bridge_run_id']
-            self.assertFalse(held.own_settled)
-            # The account released the slot; the store's closure did not commit.
-            self.assertEqual(0, self.account_slots())
-            first = self.released_at(bridge_run_id)
-            self.assertEqual(1, len(first))
-            self.stop_host()  # cut here: its own exit settlement is refused the same way
-        self.start_project_host(self.project, self._host_stop)
-        # The next service finishes it from the same requests: the orchestration closes, nothing is released twice.
-        self.wait_for(lambda: self.attempt('learning-close-orchestration', '--orchestration-handle', run[2],
-                                           '--status', 'failed', '--expected-sequence', '1')[0] == 0, seconds=60)
-        self.assertEqual(first, self.released_at(bridge_run_id))
-        self.assertEqual(0, self.account_slots())
-        self.wait_for(lambda: self.in_flight() == 0, seconds=60)
