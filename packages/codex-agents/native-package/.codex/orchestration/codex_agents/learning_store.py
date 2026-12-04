@@ -14323,8 +14323,9 @@ class CollectorServer:
                                   vm=lambda: container_launch.vm_disk(self.state.root))
         # S19b-3 (HM-5): CoCoLo's machine, only while the container switch is on (off as shipped: no podman call).
         health_vm.register(self.health_monitor, self.state, spec=lambda: container_launch.vm_spec(self.state.root))
-        # S53g EN-7: the bypass alarm from the orchestration guard's records, once setup installed the guard's folder.
-        health_enforce.register_if_installed(self.health_monitor, self.state.root)
+        # S53g EN-7 / R2-M2: the bypass alarm from the orchestration guard's records, always registered (quiet on a
+        # machine setup never installed the guard on; `enforcement_not_installed` once its folder is lost).
+        health_enforce.register_always(self.health_monitor, self.state.root)
         self._clients = client_capabilities or load_client_capabilities(
             Path(__file__).resolve().parent.parent / "config" / "learning-clients.json"
         )

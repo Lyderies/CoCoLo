@@ -4001,7 +4001,6 @@
    "ends": "One page (LIMIT 16) of eligible unclosed orchestrations per pass, after a stable cursor; eligibility is applied before the limit.",
    "test": "test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported"
   },
-
   "spiral_records.py::_room": {
    "checks": 1,
    "kind": "count",
@@ -4085,11 +4084,6 @@
    "kind": "validation",
    "ends": "A path shape test (at least two components) for .claude/settings*.json; nothing is counted or kept."
   },
-  "enforce_guard.py::_config_hooks_paths": {
-   "checks": 1,
-   "kind": "validation",
-   "ends": "A quoted-value shape test in one git configuration line, and includes followed at most two deep; nothing is counted or kept."
-  },
   "enforce_guard.py::_git_component": {
    "checks": 1,
    "kind": "validation",
@@ -4111,9 +4105,9 @@
    "ends": "MAX_CANDIDATES bounds how many texts one shell word can resolve to (variables assigned in the same call); more is treated as unknown, which refuses the call where it matters (fail closed). Per call; nothing is kept."
   },
   "health_enforce.py::bypass_findings": {
-   "checks": 2,
+   "checks": 3,
    "kind": "time",
-   "ends": "Windows, not stores: only log records of the last LOOKBACK_MS (24 h) are judged, and an exception use excuses a start only within RECONCILE_MS; the records themselves are bounded by the guard log rotation (append_log).",
+   "ends": "Windows, not stores: only log records of the last LOOKBACK_MS (24 h) are judged, and an exception use excuses a start only within RECONCILE_MS; the records themselves are bounded by the guard log rotation (append_log). Legacy exception uses (no kind) are reported over the same LOOKBACK_MS window.",
    "test": "test_refused_attempts_in_the_last_day_are_one_finding_with_the_count"
   },
   "test_receipt.py::_sweep_leftovers": {
@@ -4132,6 +4126,21 @@
    "kind": "bytes",
    "ends": "Owner 927: at most 1 MiB of task stdin per call. Oversized input refuses before spawning; temporary bytes/files end on delivery, refusal or cleanup. The next call has its own independent budget.",
    "test": "test_guarded_podman_input_uses_an_inherited_file_and_closes_it"
+  },
+  "enforce_guard.py::read": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "GitConfiguration.read follows include and includeIf targets at most MAX_INCLUDE_DEPTH (10, git's own limit) deep; deeper makes the configuration uncertain, which refuses a writing call (R2-H4). Per hook call; nothing is counted or kept."
+  },
+  "enforce_guard.py::git_alias": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A git alias is expanded at most MAX_ALIAS_DEPTH times in one call; deeper is unreadable and refused (R2-H4). Per hook call; nothing is counted or kept."
+  },
+  "enforce_guard.py::_find_can_delete": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "find -delete predicates are checked against at most MAX_FIND_ENTRIES files of one protected folder; past that the folder counts as deletable and the call is refused (fail closed, R2-F). Per hook call; nothing is counted or kept."
   }
  }
 }

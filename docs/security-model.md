@@ -160,9 +160,25 @@ Setup installs a blocking guard that refuses every other way to start agent work
   why and names `learning-review` / dispatch. It fails closed on what it cannot read: unparseable text, a program,
   option, git setting or code known only when it runs (variables it cannot follow, substitutions, aliases, generated
   code piped into a shell), a script it cannot read fully, and a file change whose target it cannot resolve.
-- **The publication gate.** It also refuses `--no-verify`, hooks-path and other git configuration outside a short
-  allowlist, hook-skipping plumbing (`send-pack`, `commit-tree`, `update-ref`), another git configuration source, and any
-  change to `.git/hooks`, `.git/config` or the configured hooks folders.
+- **The publication gate.** It also refuses `--no-verify` / `-n` (found by git's own option grammar for each command,
+  so `-S` or `-m x` before it does not hide it), hooks-path and other git configuration outside a short allowlist in
+  every `git config` form (options or subcommands, any scope), alias definitions, running a configured alias whose
+  definition hides one of these (aliases are expanded and decided again), hook-skipping plumbing (`send-pack`,
+  `commit-tree`, `update-ref`), another git configuration source, and any change to `.git/hooks`, the configured hooks
+  folders or any configuration file git reads (repository, worktree, global, XDG, system and every include target),
+  whether by git or by an editor, `sed -i`, a redirection, `mv`, `cp` or `ln`. Configuration it cannot parse as git does
+  refuses every call that changes files until it is fixed.
+- **Paths and folders.** A changed file is resolved the way the kernel does (each symlink followed before a later
+  `..`); one it cannot resolve is refused. Deleting or moving a folder above a protected file (the project's `.claude`,
+  `.git`, the records folder) counts as changing the file. Normal work still passes: `find . -name '*.pyc' -delete`,
+  `rm -rf *` (a `*` does not match `.git`), `git rm -r --cached .`, reading, linting or committing the owner tool's
+  source, and `scripts/enforce.py status`. A committed `.claude/settings.json` is yours to edit in your own editor; the
+  guard refuses an agent that changes it, saying so.
+- **Scripts.** A script run by path, by a shell or by `source` is read with the call's own arguments, so a script that
+  passes them on (`exec "$@"`) does not hide `./run.sh codex exec x`. A launch reached through any script is never
+  covered by an exception grant. Text typed into a running Codex session (`write_stdin`) is limited to answers
+  (y/n/yes/no/q) and control keys, because each piece arrives on its own and a command split across pieces cannot be
+  seen.
 - **Where it lives.** The guard is a read-only copy in your records folder (`enforce/guard-<digest>.py`), outside
   every project. Claude gets it as a PreToolUse hook in the project's `.claude/settings.local.json` (never committed:
   it names this machine's paths). Setup also writes managed-policy files in `enforce/managed/` for you to install
@@ -172,9 +188,15 @@ Setup installs a blocking guard that refuses every other way to start agent work
   probe shows Codex runs the hook and refuses before the call. Setup also keeps `.claude/settings.local.json` out of
   commits through `.git/info/exclude`, and names a Python path that survives upgrades.
 - **Fail closed.** Bad input, an unreadable policy, any error, a signal or the guard's own 4 s deadline refuse the
-  call; the hook command ends in `|| exit 2`, so a missing interpreter or guard file refuses too (every guarded
-  call, until setup runs again; docs/troubleshooting.md has the rollback that needs no Python). Codex runs a call if
-  the host itself kills a hook at its timeout; the guard's deadline is set well below it.
+  call; the hook command ends in `|| exit 2`, so a missing interpreter refuses too. Before the guard runs, the hook's
+  launcher checks the guard file against the digest recorded at install and runs exactly the bytes it checked; a
+  missing or changed guard refuses every guarded call and says how to get back (run setup again, or the rollback in
+  docs/troubleshooting.md, which needs no Python). Codex runs a call if the host itself kills a hook at its timeout;
+  the guard's deadline is set well below it.
+- **Readiness.** Verify says Codex is `managed` only when a recorded live probe names the `codex` executable found now
+  and the version it reports now; after an upgrade it says `managed-unprobed` until the owner probes again. Setup
+  repairs a guard hook it finds under the wrong event, matcher, `async` or disabled. The managed Claude file setup
+  writes keeps the managed hooks already there; managed-only hooks turn your project and user hooks off.
 - **Exceptions.** Only you make them, in your own terminal: `scripts/enforce.py exception-add --reason ...
   --end-condition ...` prints a one-time grant for a named launch (for example a code-writing builder). It expires,
   has a use limit and is recorded on use; `scripts/enforce.py status` lists them. A granted call must be exactly one
@@ -183,11 +205,18 @@ Setup installs a blocking guard that refuses every other way to start agent work
   run inside an agent session.
 - **The bypass alarm.** The guard records refusals, exception uses, sub-agent starts and sessions started inside
   another agent session (codes and digests only). The collector's health check raises `bypass_subagent_start` /
-  `bypass_nested_session` for unexcused ones (an exception use excuses one start of the matching kind, by the same
-  session or parent agent), counts refused attempts, and reports as degraded a missing interpreter, a missing or
-  changed guard file, guard hooks removed or turned off, and an unreadable or truncated log.
-- **What it cannot see.** Effects inside a program it allowed (a script that starts a client after it was read),
-  work a primary does itself with no child, and a launch from outside any guarded session.
+  `bypass_nested_session` for unexcused ones (an exception use excuses one start of the matching kind and host, by the
+  same session or parent agent), counts refused attempts, and reports as degraded a missing interpreter, a missing or
+  changed guard file, a lost guard folder on a machine where setup installed it, guard hooks removed or turned off,
+  missing or unreadable project records, a managed policy that no longer holds the guard, and a log that is
+  unreadable, truncated, edited (a hash chain over its lines) or whose record was deleted.
+- **What it cannot see.** Effects inside a program it allowed (a script that starts a client after it was read, a
+  program that is not a shell script), work a primary does itself with no child, and a launch from outside any
+  guarded session. A determined process of your user outside an agent session can rewrite the guard's records, its
+  log and the log's hash chain together (there is no secret key); the guard stops the agent sessions it guards from
+  doing that, not other programs. The Codex host's own hook timeout runs the call (fail-open), Codex's handling of
+  the managed requirement and of child hooks is unproven until the owner's live probe, and installing the managed
+  policy files is the owner's admin step.
 
 ## Trusted installation folders
 

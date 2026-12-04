@@ -4293,5 +4293,6 @@
  "root:test_s53g_enforce_install": 40.0,
  "root:test_s53g_enforce_lifecycle": 36.0,
  "codex:tests.test_s53g_health_enforce": 0.05,
- "codex:tests.test_upgrade_0885_preservation": 3.0
+ "codex:tests.test_upgrade_0885_preservation": 3.0,
+ "root:test_s53g_enforce_r2": 32.0
 }

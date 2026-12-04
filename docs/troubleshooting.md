@@ -601,9 +601,11 @@ A run of the orchestration has not finished, or its result was never recorded.
 
 ## Every agent call is refused by "CoCoLo guard refused the call" (the guard's Python or file is gone)
 
-The orchestration guard fails closed: when the Python its hooks name or the guard file is gone (for example after a
-Python upgrade), every call in a guarded Claude session is refused, even reading a file. Setup names a Python path
-that survives Homebrew upgrades (the `opt` alias, never a versioned `Cellar` path), so this should be rare. To recover:
+The orchestration guard fails closed: when the Python its hooks name or the guard file is gone or changed (for example
+after a Python upgrade), every call in a guarded Claude session is refused, even reading a file; a missing or changed
+guard file says so and names this page. Setup names a Python path that survives Homebrew upgrades (the `opt` alias,
+never a versioned `Cellar` path) and refuses a pyenv, uv, asdf, mise or rye interpreter (their versioned folders go
+away on upgrade), so this should be rare. To recover:
 
 1. Quit the agent session. In a plain terminal (not inside Claude or Codex), run setup again:
 
@@ -621,7 +623,8 @@ that survives Homebrew upgrades (the `opt` alias, never a versioned `Cellar` pat
    ```
 
    It moves the project's `.claude/settings.local.json` (which holds the guard hooks) aside to
-   `.claude/settings.local.json.cocolo-off-<time>`, deleting nothing, and tells you when an installed managed policy
+   `.claude/settings.local.json.cocolo-off-<time>`, deleting nothing (and first keeps that copy out of commits through
+   the repository's `.git/info/exclude`, since it names this machine's paths), and tells you when an installed managed policy
    names the guard; that one needs admin rights: `sudo mv` it aside as printed. Then fix Python and run setup again to
    put the guard back. Copy any other local settings back from the moved file if you need them.
 

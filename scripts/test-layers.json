@@ -656,5 +656,6 @@
  "root:test_s53g_enforce_install": "scenario",
  "root:test_s53g_enforce_lifecycle": "scenario",
  "codex:tests.test_s53g_health_enforce": "component",
- "codex:tests.test_upgrade_0885_preservation": "scenario"
+ "codex:tests.test_upgrade_0885_preservation": "scenario",
+ "root:test_s53g_enforce_r2": "scenario"
 }
