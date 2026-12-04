@@ -155,5 +155,9 @@ test_receipt.py are runtime files: the primary's `--affected 11392eda` run is st
   - runner_proc.py `record` (2 checks, 1 listed), `release_check` (2, 1 listed) and a new `__init__` site (2): already on
     the pre-merge head 83be330f (A4-T custody fix round 1, 547a9b6f, lines 895/906/1287 and 185/1160): the A4-T owner or
     the primary registers them (ends + past-limit tests).
+    DONE (primary asked this builder): `record` restructured into one helper `_listed_descendants` (both record
+    methods), `release_check` 2 checks and RecordedGroup `__init__` 2 checks listed as validation (assertions.md A17).
+    test_lifetime_cap_guard now fails only on the six spiral_records entries (2bb817c0); test_a4t_custody 23 s and
+    test_runtime_release 15 s rc 0, metadata_errors []. 0.8.87 digest refreshed in place.
   - test_receipt.py `_kept_folder`: its docstring's `<YYYYMMDD>` matched the guard's pattern; fixed here with the exact
     text of 2bb817c0 (so that merge is clean). 0.8.87 digest refreshed in place again.

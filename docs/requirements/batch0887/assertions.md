@@ -135,3 +135,14 @@ packages/codex-agents/tests/test_s1_child_launch.py unless named.
 - ProcGroup.record compares its started processes with CUSTODY_DESCENDANTS_MAX to mark a cut group; registered with
   its end and test `test_a_group_past_the_descendant_limit_is_marked_and_custody_is_unknown`. New tests only
   (tests/test_a4t_custody.py TruncatedDescendants); no existing assertion changed or removed.
+
+## A17 (A4-T fix round 1 seams, merge of batch/0886): tests/lifetime_caps.json follows the runner_proc.py checks (no test assertion changed)
+- `runner_proc.py::record` (count, 1 check) -> `runner_proc.py::_listed_descendants` (count, 1 check, same test
+  `test_a_group_past_the_descendant_limit_is_marked_and_custody_is_unknown`): A4-T fix round 1 gave RecordedGroup.record
+  the same descendant cut as ProcGroup.record (2 checks under one key); both now call the one helper
+  `_listed_descendants` (behaviour unchanged: same list, same `descendants_truncated` mark, a restored group's existing
+  mark still wins).
+- `runner_proc.py::release_check`: checks 1 -> 2 (validation): the oversized descendant list refusal is added to its
+  `ends`; test `test_release_checks_every_descendant_and_refuses_malformed_records` named.
+- new `runner_proc.py::__init__` (validation, 2 checks): RecordedGroup refuses an oversized descendant or uncertainty
+  list as unreadable (unknown custody); test `test_release_checks_every_descendant_and_refuses_malformed_records`.

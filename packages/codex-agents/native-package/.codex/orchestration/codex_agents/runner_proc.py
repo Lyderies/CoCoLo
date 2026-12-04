@@ -187,6 +187,15 @@ def snapshot():
     return data
 
 
+def _listed_descendants(desc):
+    """A4T-6: the started processes one group record lists (at most CUSTODY_DESCENDANTS_MAX) and, past that, the
+    mark the record carries (`descendants_truncated`: the limit and how many there are), else None. The one rule
+    behind both a live group's record and a restored group's record."""
+    if len(desc) > CUSTODY_DESCENDANTS_MAX:
+        return desc[:CUSTODY_DESCENDANTS_MAX], {"limit": CUSTODY_DESCENDANTS_MAX, "descendants": len(desc)}
+    return desc, None
+
+
 def _cut_group_reason(entry):
     """A4T-6: the plain reason a group record whose started processes were cut can never be trusted."""
     cut = entry.get("descendants_truncated")
@@ -534,11 +543,11 @@ class ProcGroup:
         """The custody record (journal entry) of this group."""
         with self._track_lock:
             desc = [{"pid": p, "birth": b} for p, b in self.tracked.items() if p != self.pid]
+        listed, cut = _listed_descendants(desc)
         out = {"leader": {"pid": self.pid, "birth": self.birth}, "pgid": self.pid, "sid": self.sid,
-               "parent": self.parent, "boot": self.boot, "descendants": desc[:CUSTODY_DESCENDANTS_MAX],
-               "lost": self.lost}
-        if len(desc) > CUSTODY_DESCENDANTS_MAX:     # A4T-6: the record says it leaves processes out
-            out["descendants_truncated"] = {"limit": CUSTODY_DESCENDANTS_MAX, "descendants": len(desc)}
+               "parent": self.parent, "boot": self.boot, "descendants": listed, "lost": self.lost}
+        if cut is not None:                         # A4T-6: the record says it leaves processes out
+            out["descendants_truncated"] = cut
         with self._track_lock:
             uncertain = dict(self.uncertain)
         if uncertain:                               # A4-T fix round 1: uncertainty survives a crash
@@ -932,15 +941,16 @@ class RecordedGroup:
         with self._track_lock:
             desc = [{"pid": p, "birth": b} for p, b in self.descendants.items()]
             uncertain = dict(self.uncertain)
+        listed, cut = _listed_descendants(desc)
         if self.why is not None and self.birth is None:
             out = {"leader": {"pid": self.pid, "birth": None}, "unverified": self.why}
             if desc:
-                out["descendants"] = desc[:CUSTODY_DESCENDANTS_MAX]
+                out["descendants"] = listed
         else:
             out = {"leader": {"pid": self.pid, "birth": self.birth}, "pgid": self.pid, "sid": self.pid,
-                   "boot": self.boot, "lost": self.why, "descendants": desc[:CUSTODY_DESCENDANTS_MAX]}
-        if len(desc) > CUSTODY_DESCENDANTS_MAX and self.cut is None:
-            self.cut = {"limit": CUSTODY_DESCENDANTS_MAX, "descendants": len(desc)}
+                   "boot": self.boot, "lost": self.why, "descendants": listed}
+        if cut is not None and self.cut is None:
+            self.cut = cut
         if self.cut is not None:
             out["descendants_truncated"] = self.cut     # A4T-6: the mark survives every restart
         if uncertain:
