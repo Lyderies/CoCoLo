@@ -19,7 +19,7 @@
     },
     {
       "id": "B0886R2-N1",
-      "statement": "The receipt move-aside is crash-durable: the kept copy, its dated folder, kept-receipts and the folder holding it are fsynced before the source receipt is unlinked, then the source directory is fsynced; a failed directory sync leaves the source in place and the move is retried."
+      "statement": "The receipt move-aside is crash-durable: the kept copy, its dated folder, kept-receipts and the folder holding it are fsynced before the source receipt is unlinked, then the source directory is fsynced; a failed sync before the unlink leaves the source in place and the move is retried."
     }
   ]
 }

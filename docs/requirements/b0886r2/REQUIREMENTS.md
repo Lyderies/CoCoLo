@@ -36,5 +36,6 @@ S53g redesign input in docs/requirements/s53g/R3-INPUT.md.
 ## B0886R2-N1 receipt move-aside is crash-durable (MED)
 Before the source receipt is unlinked, the kept copy and every directory entry on its path are durable: the dated
 folder, kept-receipts and the folder holding kept-receipts are fsynced (each newly created directory's parent), then the
-source is unlinked and its directory fsynced. A failure of any directory sync leaves the source in place (no marker,
-retried). Fault-injection test for the directory-sync step.
+source is unlinked and its directory fsynced. A failure of a sync BEFORE the unlink leaves the source in place (no marker,
+retried); after the unlink the kept copy is already durable. A retry on a later day may leave a second name (a hard link to the
+same file, not a second copy) in another dated folder; nothing is lost (LOW follow-up, confirm review 2026-12-05). Fault-injection test for the directory-sync step.

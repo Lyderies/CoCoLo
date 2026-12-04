@@ -495,7 +495,7 @@
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_every_directory_on_the_kept_path_is_synced_before_the_source_is_unlinked"
   ],
   "source": "tests/requirements/b0886r2.json#B0886R2-N1",
-  "statement": "The receipt move-aside is crash-durable: the kept copy, its dated folder, kept-receipts and the folder holding it are fsynced before the source receipt is unlinked, then the source directory is fsynced; a failed directory sync leaves the source in place and the move is retried."
+  "statement": "The receipt move-aside is crash-durable: the kept copy, its dated folder, kept-receipts and the folder holding it are fsynced before the source receipt is unlinked, then the source directory is fsynced; a failed sync before the unlink leaves the source in place and the move is retried."
  },
  "B0886R2-OFF1": {
   "checks": [
