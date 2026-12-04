@@ -71,6 +71,13 @@ def phase_b_violations(provider, path, argv, model_child):
             missing.append('native collaboration tools not disabled')
         if 'web_search="disabled"' not in configs:
             missing.append('web search not disabled')
+        # Codex exec children must not load the owner's config or execpolicy rules
+        # (an inherited allow rule could run a command outside the sandbox).
+        # app-server (the gate) does not offer these switches (CODEX-0.169-HELP.md).
+        if len(argv) > 1 and argv[1] == 'exec':
+            for flag in ('--ignore-user-config', '--ignore-rules'):
+                if flag not in argv:
+                    missing.append('Codex child does not ignore user config and rules: ' + flag)
         for value in configs:
             key = value.split('=', 1)[0].strip()
             if key == 'web_search' and value != 'web_search="disabled"' or \
@@ -274,6 +281,12 @@ class ChildLaunchTests(unittest.TestCase):
                                            '--setting-sources', 'user,project'])):
             with self.subTest(argv=argv):
                 self.assertNotEqual([], phase_b_violations(provider, 'runner', argv, True))
+        # Launches lacking either ignore flag are rejected on every Codex exec path.
+        for flag in ('--ignore-user-config', '--ignore-rules'):
+            for path, built in (('runner', CodexTransport({}).argv_for('fixture', 'high')),
+                                ('container', list(CodexAdapter().container_command({'prompt': 'fixture'})))):
+                self.assertEqual([], phase_b_violations('codex', path, built, True), (path, flag))
+                self.assertNotEqual([], phase_b_violations('codex', path, [p for p in built if p != flag], True))
         self.assertNotEqual([], phase_b_violations('codex', 'version', ['codex', 'exec', '-'], False))
         self.assertNotEqual([], phase_b_violations('codex', 'observation',
                                                    ['codex', 'app-server', '--listen', 'stdio://', '-c', 'x'], True))

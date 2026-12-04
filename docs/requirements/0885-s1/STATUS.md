@@ -190,3 +190,8 @@ blanket deny-by-default feature switch; `features={}` retains built-in defaults,
 and wildcard disable is rejected. Future feature safety requires rejecting an
 unreviewed CLI/feature inventory, plus tool/network boundary checks. No such home
 or upgrade-policy design was built.
+
+## Fix round 3 (HIGH: Codex container lacked --ignore-user-config/--ignore-rules)
+- child_launch adds both flags to every Codex exec path except the bridge (which already has them, argv unchanged): runner, resume, container. App-server (gate/observation) has no such switches (CODEX-0.169-HELP.md).
+- phase_b_violations now requires both on every Codex exec launch; negative controls for runner and container with either flag removed. Red before the fix (7 failures), green after.
+- No existing assertion changed or removed.

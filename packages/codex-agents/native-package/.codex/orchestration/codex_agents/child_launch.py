@@ -101,6 +101,10 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
                     for part in ('--disable', feature)]
         controls += [part for setting in settings if not any((flag, setting) in pairs for flag in ('-c', '--config'))
                      for part in ('-c', setting)]
+        # exec children never load the owner's config or execpolicy rules; the
+        # bridge already carries both in its original position, app-server has no such switches.
+        if arguments[command] == 'exec' and path != 'bridge':
+            controls = [flag for flag in ('--ignore-user-config', '--ignore-rules') if flag not in arguments] + controls
         boundary = arguments.index('--ignore-rules') + 1 if path == 'bridge' else command + 1
         if path == 'runner' and arguments[command+1:command+2] == ['resume']:
             boundary += 1
