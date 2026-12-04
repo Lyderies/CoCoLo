@@ -38,3 +38,32 @@ packages/codex-agents/tests/test_s1_child_launch.py unless named.
 - why: S26's launcher checks run workspaces against the config's base, else the host scratch base; the fixture's run
   folder is in the machine's base, so the host-dependent default (None in the S26 builder sandbox, the per-user cache
   folder natively) made 9 tests error natively.
+
+# Round 2 (brief-r2.md; affected run on 1263498a, 11 failed units)
+
+## A6 (S26 S20-6 admission x C3): tests/test_hold_lifecycle.py `ContainerRunHoldTests` fixture
+- old: `ContainerLaunchConfig(image, seccomp_profile, grace_seconds=1)`, no run-network engine.
+- new: the same plus `login_names=(('codex', 'reader'),)`, and the fake run-network engine wired exactly as the S26
+  C4 fixture (tests/test_container_recovery.py, decision 996). Fixture input only; no assertion changed.
+- why: S26 (S20-6, MED-1) refuses a contained dispatch at admission without the selected CoCoLo login
+  (`cocolo_login_unavailable`, before any slot); a production S26 launcher always selects one and always prepares the
+  run's network. S26 fix round 2 gave its own C4 fixture both; this C3 fixture had neither (logs 69, 211).
+
+## A7 (S26 MED-2 x RS-B-B4): recovery entries name their container
+- tests/test_account_settlement_driver.py `test_B4_4_the_container_recovery_writes_its_journal_only_after_the_settlement_returned`
+  and tests/test_account_settlement_recovery.py `test_r1_M2_the_container_recovery_writes_no_journal_while_the_workspace_remains`.
+- old: entry `{'token', 'bridge_run_id', 'workspace'}`.
+- new: the same plus `'container_name': 'cocolo-run-' + '1' * 32`. Both assertions (return value, call order) unchanged.
+- why: S26 MED-2 (accepted, e65732e8) recovers the gone container's login writer (`recover_login(entry['container_name'])`)
+  before settling; every recorded container entry carries `container_name` (launch_journal `_CONTAINER_FIELDS`,
+  validated by `_CONTAINER_NAME`). The minimal entry raised KeyError, which the recovery treats as "ask again later",
+  so it never settled. The order required by RS-B-B4 (settle, workspace, journal) is right and kept; the product is
+  right on both sides (A4-D did not touch container_recovery.py).
+
+## A8 (A3X4-1): tests/test_b2_service_outcome_round2.py `AlteredRowStatusTests.test_an_altered_terminal_delivery`
+- old: `status=({}, 0, [])` (the status skipped a run whose own delivery no longer verifies).
+- new: `status=({'binding_unreadable': 1}, 0, [])`.
+- why: A3X4-1 (a2a3-followups/REQUIREMENTS.md) deliberately changes this: `recording_status` counts a context whose
+  lease binding cannot be read under `unrecordable["binding_unreadable"]` instead of hiding it. Every other assertion
+  in the case (exact refusal reason on both entries, nothing written, the sweep's `{reason: 1}`, one integrity note)
+  is kept verbatim.

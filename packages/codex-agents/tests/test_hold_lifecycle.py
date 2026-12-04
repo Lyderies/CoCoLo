@@ -180,12 +180,34 @@ class ContainerRunHoldTests(HoldLifecycleTests):
                                           workspace_base=self.project.parent,
                                           state_root=container_launch.journal_state_root(journal))
             config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
-                                                            grace_seconds=1)
+                                                            grace_seconds=1, login_names=(('codex', 'reader'),))
             return container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
 
         patcher = mock.patch.object(container_launch, 'launcher_for', launcher_for)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # S26 (S20-6 admission): a production S26 launcher selects its CoCoLo login and always prepares the run's network;
+        # supply both as the C4 recovery fixture does (test_container_recovery; decision 996: fixture only, no assertion change).
+        from tests.test_run_network import FakeNetPodman
+        from codex_agents import run_network
+        self.netpod = FakeNetPodman()
+        networks = {}
+
+        def networks_for(launcher, runtime):
+            if 'run' not in networks:
+                records = Path(runtime.state_root) / 'test-network-records'
+                records.mkdir(mode=0o700, exist_ok=True)
+                networks['run'] = run_network.RunNetworks(runtime.project_id, str(records), launcher.config.image,
+                                                          runner=self.netpod, state_root=str(runtime.state_root))
+            return networks['run']
+        self.enterContext(mock.patch.object(container_launch.ContainerLauncher, 'networks_for', networks_for))
+        original = type(self.podman).__call__
+
+        def call(runner, args, timeout):
+            if list(args[:2]) == ['network', 'inspect']:
+                return self.netpod(args, timeout)
+            return original(runner, args, timeout)
+        self.enterContext(mock.patch.object(type(self.podman), '__call__', call))
         super().setUp()
 
     def attached(self, started):
