@@ -1,0 +1,6 @@
+{
+ "requirements": [
+  {"id": "GOAL-EVIDENCE-LIVE", "statement": "Owner 993: a live goal check requires linked live evidence, never test_green alone; the stale-collector digest guard remains. Authority: DESIGN-0.4.0-goal-loop.md section 3 iteration 6, GL-11/GL-21; LIFECYCLE-0.4.0-PLAN.md section 3; docs/requirements/goal-evidence/STATUS.md."},
+  {"id": "GOAL-EVIDENCE-CAP", "statement": "Owner 993: automatic review fixes stop after two rounds per goal step, persist across restart and compaction, and leave a plain owner decision block without stopping independent steps. Authority: PROCESS-0.4.0-builds.md section 8; docs/requirements/goal-evidence/STATUS.md."}
+ ]
+}
