@@ -39,8 +39,9 @@ import sys
 import time
 from pathlib import Path
 
-from .enforce_guard import (INSTALL_NAME, INSTALLED_MARKER, LOG_NAME, LOG_ROTATE_BYTES, NESTED_KINDS, OLD_LOG_NAME,
-                            SUBAGENT_KINDS, blocking_handler_present, chain_of, hook_command, parse_log_line, read_seq)
+from .enforce_guard import (ENFORCEMENT_OFFERED, INSTALL_NAME, INSTALLED_MARKER, LOG_NAME, LOG_ROTATE_BYTES,
+                            NESTED_KINDS, OLD_LOG_NAME, SUBAGENT_KINDS, blocking_handler_present, chain_of,
+                            hook_command, parse_log_line, read_seq)
 from .health_monitor import Check, Finding
 
 CHECK_NAME = 'enforcement'
@@ -56,6 +57,8 @@ GUARD_PRE = re.compile(r"/(guard-[0-9a-f]{16}\.py)'( [0-9a-f]{64})? --host claud
 CLAUDE_MANAGED = (Path('/Library/Application Support/ClaudeCode/managed-settings.json') if sys.platform == 'darwin'
                   else Path('/etc/claude-code/managed-settings.json'))
 CODEX_MANAGED = Path('/etc/codex/requirements.toml')
+# D1067 (b0886r2): what the collector's check says, as information, while S53g is not offered.
+NOT_OFFERED_SUMMARY = 'Agent-side enforcement (S53g) is not offered in this release.'
 REFUSED = frozenset({'launch_refused', 'grant_invalid', 'input_invalid', 'guard_error', 'protected_path',
                      'owner_tool'})
 
@@ -142,13 +145,18 @@ def bypass_findings(records, *, now_ms):
 class EnforcementCheck(Check):
     name = CHECK_NAME
 
-    def __init__(self, state_root, *, clock=None, quiet_if_never_installed=False):
+    def __init__(self, state_root, *, clock=None, quiet_if_never_installed=False, offered=True):
         self.folder = Path(state_root) / FOLDER
         self.marker = Path(state_root) / INSTALLED_MARKER
         self.clock = clock or (lambda: int(time.time() * 1000))
         self.quiet_if_never_installed = quiet_if_never_installed
+        self.offered = offered
+        if not offered:  # D1067: information in the health summary, never a finding or degraded health
+            self.status_summary = lambda: NOT_OFFERED_SUMMARY
 
     def run(self, context):
+        if not self.offered:
+            return []  # S53g is not offered in this release: nothing to alarm on, also for an earlier test install
         now = self.clock() if context is None else context.now_ms
         if self.quiet_if_never_installed and not os.path.lexists(self.folder) and not os.path.lexists(self.marker):
             return []  # setup never installed the guard on this machine
@@ -353,7 +361,8 @@ def register(monitor, state_root, **options):
 def register_always(monitor, state_root, **options):
     """The collector's wiring (R2-M2): always registered. A machine where setup installed the guard (the marker
     beside the state folder) reports `enforcement_not_installed` when the guard's folder is gone; one never set up
-    reports nothing."""
+    reports nothing. While S53g is not offered (D1067, 0.8.86) it reports only that, as information."""
+    options.setdefault('offered', ENFORCEMENT_OFFERED)
     monitor.register(EnforcementCheck(state_root, quiet_if_never_installed=True, **options))
 
 

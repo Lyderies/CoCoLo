@@ -739,6 +739,23 @@ def commit_status(status: int) -> tuple[str, str]:
     return "failed", ""
 
 
+def enforcement_lines(reply) -> list[str]:
+    """D1067 (b0886r2): what setup tells the owner about S53g, from the installer's reply: that it is not offered in
+    this release and, when an earlier test install is still there, what remains and the plain rollback command."""
+    report = reply.get('enforcement') if isinstance(reply, dict) else None
+    if not isinstance(report, dict) or report.get('action') != 'not_offered':
+        return []
+    existing = [item for item in report.get('existing') or [] if isinstance(item, str)]
+    if not existing:
+        return []  # nothing to say on a normal install: the release notes and security model say it is off
+    lines = ['Agent-side enforcement (S53g) is not offered in this release, and an earlier test install of it is still '
+             'here. Setup left it as it is: ' + '; '.join(existing) + '.']
+    if isinstance(report.get('rollback'), str):
+        lines.append('To take it out, run this in a plain terminal (it moves the settings aside, deleting nothing):')
+        lines.append(report['rollback'])
+    return lines
+
+
 def status_warnings(reply) -> list[str]:
     """Plain status warnings for the terminal list, without paths or command output."""
     service = reply.get('project_service') if isinstance(reply, dict) else None

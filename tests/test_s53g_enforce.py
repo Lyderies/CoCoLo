@@ -172,6 +172,13 @@ class LaunchDetectionTests(unittest.TestCase):
 
 
 class _InstalledBase(ti.UmbrellaInstallTestsBase):
+    def setUp(self):
+        super().setUp()
+        # D1067 (b0886r2): S53g is not offered in 0.8.86; these tests exercise the dormant installer step directly.
+        patcher = mock.patch.object(installer, 'ENFORCEMENT_OFFERED', True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def installed(self):
         summary = self.install(apply=True)
         self.assertTrue(summary['ok'], summary)

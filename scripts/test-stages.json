@@ -657,5 +657,6 @@
  "root:test_s53g_enforce_lifecycle": "e2e",
  "codex:tests.test_s53g_health_enforce": "integration",
  "codex:tests.test_upgrade_0885_preservation": "e2e",
- "root:test_s53g_enforce_r2": "e2e"
+ "root:test_s53g_enforce_r2": "e2e",
+ "root:test_s53g_off": "e2e"
 }

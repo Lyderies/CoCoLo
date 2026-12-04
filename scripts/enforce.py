@@ -3,11 +3,13 @@
 """CoCoLo orchestration enforcement (S53g, owner decision 1019): the guard's files and the owner's exceptions.
 
     enforce.py status
-    enforce.py exception-add --reason TEXT --end-condition TEXT [--kinds K,K] [--hours N] [--uses N]
-                             [--folder PATH] [--owner NAME]
+    enforce.py install            (not offered in 0.8.86: refuses, D1067)
+    enforce.py exception-add      (not offered in 0.8.86: refuses, D1067)
+               --reason TEXT --end-condition TEXT [--kinds K,K] [--hours N] [--uses N] [--folder PATH] [--owner NAME]
     enforce.py exception-revoke ID
 
-Setup (scripts/install.py) installs the guard: a read-only copy of codex_agents/enforce_guard.py in the owner's state
+In 0.8.86 S53g is switched off (D1067): setup installs nothing, `install` and `exception-add` refuse with one plain
+line, `status` still reports. When offered, setup (scripts/install.py) installs the guard: a read-only copy of codex_agents/enforce_guard.py in the owner's state
 folder (`<state>/enforce/guard-<digest>.py`), the install record, an empty exceptions policy when there is none, and
 the managed-policy fragments the owner installs with admin rights (Claude managed settings, Codex requirements).
 Nothing here writes outside the owner's state folder.
@@ -510,8 +512,10 @@ def status(*, now_ms: int | None = None) -> dict:
     """Exceptions (never their secrets) with their uses, recent decisions and each host's enforcement level."""
     now = int(time.time() * 1000) if now_ms is None else now_ms
     folder = state_dir()
-    report: dict = {'state': str(folder) if folder else None,
+    report: dict = {'state': str(folder) if folder else None, 'offered': guard.ENFORCEMENT_OFFERED,
                     'hosts': {host: host_status(host, project_level=None) for host in guard.HOSTS}}
+    if not guard.ENFORCEMENT_OFFERED:
+        report['note'] = guard.NOT_OFFERED
     if folder is None:
         report['exceptions'] = []
         return report
@@ -535,6 +539,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('status', help='enforcement level per host, exceptions and recent decisions')
+    commands.add_parser('install', help='install the guard files (not offered in 0.8.86)')
     add = commands.add_parser('exception-add', help='owner only: allow named launches (prints the grant once)')
     add.add_argument('--reason', required=True)
     add.add_argument('--end-condition', required=True)
@@ -549,6 +554,13 @@ def main(argv=None) -> int:
     try:
         if args.command == 'status':
             result = status()
+        elif not guard.ENFORCEMENT_OFFERED and args.command in ('install', 'exception-add'):
+            if args.command == 'exception-add':
+                owner_terminal()  # an agent is still told it is the owner's tool
+            print(guard.NOT_OFFERED, file=sys.stderr)  # D1067: one plain line, nothing written
+            return 2
+        elif args.command == 'install':
+            result = install_guard(stable_interpreter(sys.executable))
         elif args.command == 'exception-add':
             result = exception_add(reason=args.reason, end_condition=args.end_condition,
                                    kinds=[kind for kind in args.kinds.split(',') if kind], hours=args.hours,

@@ -601,22 +601,14 @@ A run of the orchestration has not finished, or its result was never recorded.
 
 ## Every agent call is refused by "CoCoLo guard refused the call" (the guard's Python or file is gone)
 
-The orchestration guard fails closed: when the Python its hooks name or the guard file is gone or changed (for example
-after a Python upgrade), every call in a guarded Claude session is refused, even reading a file; a missing or changed
-guard file says so and names this page. Setup names a Python path that survives Homebrew upgrades (the `opt` alias,
-never a versioned `Cellar` path) and refuses a pyenv, uv, asdf, mise or rye interpreter (their versioned folders go
-away on upgrade), so this should be rare. To recover:
+Agent-side enforcement (S53g) is not active in 0.8.86: setup installs no guard. This applies only to a project where an
+earlier test build installed the orchestration guard; setup reports that install and prints the rollback command below.
+The guard fails closed: when the Python its hooks name or the guard file is gone or changed (for example after a Python
+upgrade), every call in a guarded Claude session is refused, even reading a file. To recover:
 
-1. Quit the agent session. In a plain terminal (not inside Claude or Codex), run setup again:
+1. Quit the agent session.
 
-   ```sh
-   cd /path/to/CoCoLo && ./setup.sh /path/to/project
-   ```
-
-   and choose Configure, then "Update the install and walk through every step". This installs the guard for the
-   Python setup runs on.
-
-2. If setup itself cannot run, roll the guard back without Python, from the same plain terminal:
+2. Roll the guard back without Python, from a plain terminal (not inside Claude or Codex):
 
    ```sh
    sh /path/to/CoCoLo/scripts/enforce-rollback.sh /path/to/project
@@ -625,11 +617,11 @@ away on upgrade), so this should be rare. To recover:
    It moves the project's `.claude/settings.local.json` (which holds the guard hooks) aside to
    `.claude/settings.local.json.cocolo-off-<time>`, deleting nothing (and first keeps that copy out of commits through
    the repository's `.git/info/exclude`, since it names this machine's paths), and tells you when an installed managed policy
-   names the guard; that one needs admin rights: `sudo mv` it aside as printed. Then fix Python and run setup again to
-   put the guard back. Copy any other local settings back from the moved file if you need them.
+   names the guard; that one needs admin rights: `sudo mv` it aside as printed. Copy any other local settings back
+   from the moved file if you need them. Setup in 0.8.86 does not put the guard back.
 
-The guard refuses an agent that runs the rollback script or `scripts/enforce.py exception-add` / `exception-revoke`:
-only you, outside any agent session, can switch it off or make an exception.
+The guard refuses an agent that runs the rollback script or `scripts/enforce.py exception-revoke`: only you, outside any
+agent session, can switch it off.
 
 ## The health monitor reports `spiral_input_invalid` and review rounds stop being recorded
 
