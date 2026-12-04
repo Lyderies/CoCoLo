@@ -4205,6 +4205,18 @@
    "kind": "count",
    "ends": "A4T-6: one group's custody record lists at most CUSTODY_DESCENDANTS_MAX started processes; past it the group is marked (`descendants_truncated`), outstanding() counts its custody as unknown (no new session starts), a restored marked group stays unknown and release-custody refuses it. The tracked processes themselves end with their group.",
    "test": "test_a_group_past_the_descendant_limit_is_marked_and_custody_is_unknown"
+  },
+  "client_runtime.py::_dispatch_stop_cause": {
+   "checks": 1,
+   "ends": "D-CAP-1: a time bound, not a population. The dispatch command waits for its run driver to name why a stopped dispatch ended and to settle the run for at most DISPATCH_STOP_WAIT_SECONDS (30 s), and gives up after DISPATCH_CAUSE_WAIT_SECONDS (5 s) when no cause is named; each wait ends with its one command, nothing accumulates.",
+   "kind": "time",
+   "test": "test_DCAP1_1_the_wait_for_a_stopped_dispatchs_cause_ends_at_its_limits"
+  },
+  "project_driver.py::_dispatch_stopped": {
+   "checks": 1,
+   "ends": "D-CAP-1: a time bound, not a population. A ready run with no dispatch accepted counts as never submitted once PREPARE_WAIT_SECONDS (600 s) have passed since it became ready; just under it is still waited for. The run then fails run_dispatch_failed and its own service settles it (_settle_dispatch_failed), which ends it.",
+   "kind": "time",
+   "test": "test_DCAP1_2_a_ready_run_counts_as_never_submitted_only_from_the_prepare_wait_on"
   }
  }
 }
