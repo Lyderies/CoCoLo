@@ -157,25 +157,35 @@ Setup installs a blocking guard that refuses every other way to start agent work
   MCP tools, and `codex exec` / `claude -p` in any shell form (quoted, with options first, behind `env`, `nohup`,
   `timeout`, `sudo`, `xargs`, `npx`, inside `sh -c`, `eval`, `$(...)`, heredocs, piped text or a script run by
   path). Text that only mentions the commands (`grep`, `echo`, commit messages) is not refused. Each refusal says
-  why and names `learning-review` / dispatch.
+  why and names `learning-review` / dispatch. It fails closed on what it cannot read: unparseable text, a program,
+  option, git setting or code known only when it runs (variables it cannot follow, substitutions, aliases, generated
+  code piped into a shell), a script it cannot read fully, and a file change whose target it cannot resolve.
+- **The publication gate.** It also refuses `--no-verify`, hooks-path and other git configuration outside a short
+  allowlist, hook-skipping plumbing (`send-pack`, `commit-tree`, `update-ref`), another git configuration source, and any
+  change to `.git/hooks`, `.git/config` or the configured hooks folders.
 - **Where it lives.** The guard is a read-only copy in your records folder (`enforce/guard-<digest>.py`), outside
   every project. Claude gets it as a PreToolUse hook in the project's `.claude/settings.local.json` (never committed:
   it names this machine's paths). Setup also writes managed-policy files in `enforce/managed/` for you to install
   with admin rights: Claude's managed settings and Codex's `requirements.toml`. Only those make the guard
   independent of project settings and of Codex workspace trust; until then verify reports Claude as `project` and
-  Codex as `not_enforced`. Check the Codex requirement with a live probe before relying on it.
+  Codex as `not_enforced`. With the Codex requirement installed, verify says `managed-unprobed` until a recorded live
+  probe shows Codex runs the hook and refuses before the call. Setup also keeps `.claude/settings.local.json` out of
+  commits through `.git/info/exclude`, and names a Python path that survives upgrades.
 - **Fail closed.** Bad input, an unreadable policy, any error, a signal or the guard's own 4 s deadline refuse the
   call; the hook command ends in `|| exit 2`, so a missing interpreter or guard file refuses too (every guarded
-  call, until setup runs again). Codex runs a call if the host itself kills a hook at its timeout; the guard's
-  deadline is set well below it.
+  call, until setup runs again; docs/troubleshooting.md has the rollback that needs no Python). Codex runs a call if
+  the host itself kills a hook at its timeout; the guard's deadline is set well below it.
 - **Exceptions.** Only you make them, in your own terminal: `scripts/enforce.py exception-add --reason ...
   --end-condition ...` prints a one-time grant for a named launch (for example a code-writing builder). It expires,
-  has a use limit and is recorded on use; `scripts/enforce.py status` lists them. A marker or a made-up grant is
-  refused, and the guard refuses an agent that tries to make an exception or edit the guard's files.
+  has a use limit and is recorded on use; `scripts/enforce.py status` lists them. A granted call must be exactly one
+  plain launch in the granted folder. A marker or a made-up grant is refused, and the guard refuses an agent that
+  tries to make or revoke an exception or change the guard's files, in any spelling; the owner tool also refuses to
+  run inside an agent session.
 - **The bypass alarm.** The guard records refusals, exception uses, sub-agent starts and sessions started inside
   another agent session (codes and digests only). The collector's health check raises `bypass_subagent_start` /
-  `bypass_nested_session` for unexcused ones, counts refused attempts, and reports a missing guard, interpreter or
-  unreadable log as degraded.
+  `bypass_nested_session` for unexcused ones (an exception use excuses one start of the matching kind, by the same
+  session or parent agent), counts refused attempts, and reports as degraded a missing interpreter, a missing or
+  changed guard file, guard hooks removed or turned off, and an unreadable or truncated log.
 - **What it cannot see.** Effects inside a program it allowed (a script that starts a client after it was read),
   work a primary does itself with no child, and a launch from outside any guarded session.
 

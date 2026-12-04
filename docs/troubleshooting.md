@@ -598,3 +598,32 @@ A run of the orchestration has not finished, or its result was never recorded.
   more while the project's service still runs; it returns the same result, which you then record.
 - From 0.3.4, once the account has released the run, close works even if its result was never
   recorded, and the run is counted abandoned. A run still running blocks close until it ends.
+
+## Every agent call is refused by "CoCoLo guard refused the call" (the guard's Python or file is gone)
+
+The orchestration guard fails closed: when the Python its hooks name or the guard file is gone (for example after a
+Python upgrade), every call in a guarded Claude session is refused, even reading a file. Setup names a Python path
+that survives Homebrew upgrades (the `opt` alias, never a versioned `Cellar` path), so this should be rare. To recover:
+
+1. Quit the agent session. In a plain terminal (not inside Claude or Codex), run setup again:
+
+   ```sh
+   cd /path/to/CoCoLo && ./setup.sh /path/to/project
+   ```
+
+   and choose Configure, then "Update the install and walk through every step". This installs the guard for the
+   Python setup runs on.
+
+2. If setup itself cannot run, roll the guard back without Python, from the same plain terminal:
+
+   ```sh
+   sh /path/to/CoCoLo/scripts/enforce-rollback.sh /path/to/project
+   ```
+
+   It moves the project's `.claude/settings.local.json` (which holds the guard hooks) aside to
+   `.claude/settings.local.json.cocolo-off-<time>`, deleting nothing, and tells you when an installed managed policy
+   names the guard; that one needs admin rights: `sudo mv` it aside as printed. Then fix Python and run setup again to
+   put the guard back. Copy any other local settings back from the moved file if you need them.
+
+The guard refuses an agent that runs the rollback script or `scripts/enforce.py exception-add` / `exception-revoke`:
+only you, outside any agent session, can switch it off or make an exception.

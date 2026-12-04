@@ -1181,8 +1181,8 @@ def plan_enforcement(target: Path, operation: str) -> dict:
     desired: dict = {}
     interpreter = None
     if operation != "remove":
-        interpreter = _python()
         try:
+            interpreter = enforce.stable_interpreter(_python())
             desired = enforce.claude_hooks(interpreter, enforce.state_path())
         except (enforce.EnforceError, ValueError) as exc:
             raise InstallRefused(f"the orchestration guard cannot be set up: {exc}") from None
@@ -1282,7 +1282,37 @@ def apply_enforcement(target: Path, plan: dict) -> dict:
     finally:
         owner.close()
         project.close()
+    if plan["operation"] != "remove":
+        report = {**report, **local_settings_excluded(target)}
     return report
+
+
+LOCAL_EXCLUDE_LINE = "/" + CLAUDE_LOCAL_SETTINGS
+
+
+def local_settings_excluded(target: Path) -> dict:
+    """Keep .claude/settings.local.json (it names this machine's paths) out of every commit: one line in the
+    repository's own .git/info/exclude (local, never committed; added once), and a warning when it is tracked already."""
+    warnings: list[str] = []
+    result = _git_run(target, "rev-parse", "--git-common-dir")
+    if result.returncode != 0 or not result.stdout.strip():
+        return {"warnings": [f"{CLAUDE_LOCAL_SETTINGS} could not be excluded from commits: not a git checkout"]}
+    common = Path(result.stdout.strip())
+    common = common if common.is_absolute() else Path(target) / common
+    exclude = common / "info" / "exclude"
+    try:
+        existing = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
+    except (OSError, UnicodeDecodeError) as exc:
+        raise InstallRefused(f"the repository's info/exclude cannot be read: {exc}") from None
+    if LOCAL_EXCLUDE_LINE not in existing.splitlines():
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with open(exclude, "a", encoding="utf-8") as handle:
+            handle.write(("" if not existing or existing.endswith("\n") else "\n") + LOCAL_EXCLUDE_LINE + "\n")
+    tracked = _git_run(target, "ls-files", "--", CLAUDE_LOCAL_SETTINGS)
+    if tracked.returncode == 0 and tracked.stdout.strip():
+        warnings.append(f"{CLAUDE_LOCAL_SETTINGS} is committed in this repository, but it names this machine's paths: "
+                        f"remove it from the index (git rm --cached {CLAUDE_LOCAL_SETTINGS}) and commit")
+    return {"warnings": warnings} if warnings else {}
 
 
 def restore_enforcement(target: Path, plan: dict) -> None:
@@ -1308,6 +1338,14 @@ def _project_disables_hooks(target: Path) -> str | None:
                 return f"{name} turns all hooks off (disableAllHooks)"
     finally:
         project.close()
+    user = Path(os.environ.get("HOME") or os.path.expanduser("~")) / ".claude" / "settings.json"
+    try:
+        raw = enforce._read(user, MAX_SETTINGS_BYTES)
+        data = json.loads(raw.decode("utf-8")) if raw is not None else None
+    except (enforce.EnforceError, UnicodeDecodeError, ValueError):
+        return "your user Claude settings (~/.claude/settings.json) cannot be read"
+    if isinstance(data, dict) and data.get("disableAllHooks") is True:
+        return "your user Claude settings (~/.claude/settings.json) turn all hooks off (disableAllHooks)"
     return None
 
 
@@ -1328,8 +1366,9 @@ def verify_enforcement(target: Path) -> dict:
         disabled = _project_disables_hooks(target)
         if expected is None:
             reason = "the guard is not installed"
-        elif expected not in _handlers((data or {}).get("hooks")):
-            reason = "the project's local Claude settings do not hold the guard hook; run setup (Update the install)"
+        elif not enforce.guard.blocking_handler_present((data or {}).get("hooks"), expected):
+            reason = ("the project's local Claude settings do not hold the guard as a synchronous PreToolUse hook for "
+                      "every tool; run setup (Update the install)")
         elif disabled:
             reason = disabled
         else:
@@ -1339,6 +1378,7 @@ def verify_enforcement(target: Path) -> dict:
     hosts = {"claude": enforce.host_status("claude", project_level=project_level, project_reason=reason),
              "codex": enforce.host_status("codex", project_level=None,
                                           project_reason="Codex has no project-level guard")}
+    # Codex 'managed-unprobed' or 'not_enforced' never blocks readiness: it needs the owner's admin step and live probe.
     return {"hosts": hosts, "ready": hosts["claude"]["level"] in ("project", "managed")}
 
 
@@ -2059,8 +2099,10 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
     def enforcement_step() -> bool:
         try:
             plan = plan_enforcement(target, operation)
-            files = apply_enforcement(target, plan)
-            summary["enforcement"] = {**_settings_report(plan), **({"files": files} if files else {})}
+            files = dict(apply_enforcement(target, plan))
+            warnings = files.pop("warnings", [])
+            summary["enforcement"] = {**_settings_report(plan), **({"files": files} if files else {}),
+                                      **({"warnings": warnings} if warnings else {})}
         except (InstallRefused, OSError) as exc:
             summary["enforcement"] = {**summary["enforcement"], "error": str(exc)}
             return False
