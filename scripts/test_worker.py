@@ -4,6 +4,7 @@ from __future__ import annotations
 import faulthandler
 import json
 import os
+import resource
 from pathlib import Path
 import select
 import selectors
@@ -225,6 +226,8 @@ def main(names=None):
         print(f'{layer} test {guard.module}: prohibited {violation["operation"]}', file=sys.stderr)
     if destination:
         Path(destination).write_text(json.dumps({'tests': result.testsRun, 'outcomes': result.outcomes,
-                                                 'violations': guard.violations}) + '\n')
+                                                 'violations': guard.violations,
+                                                 'peak_rss_bytes': int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) *
+                                                 (1 if sys.platform == 'darwin' else 1024)}) + '\n')
     faulthandler.cancel_dump_traceback_later()
     return 0 if result.wasSuccessful() and not guard.violations else 1

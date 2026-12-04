@@ -1,0 +1,8 @@
+...TEST PROCESS LEAK: pid=26483 identity=1796354795:425905 unit=run-end; stopped
+TEST PROCESS LEAK: pid=26491 identity=1796354795:539583 unit=run-end; stopped
+....TEST PROCESS LEAK: pid=101 identity=birth-a unit=unit; stopped
+.......
+----------------------------------------------------------------------
+Ran 14 tests in 2.848s
+
+OK

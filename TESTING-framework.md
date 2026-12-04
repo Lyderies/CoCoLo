@@ -93,8 +93,8 @@ affected runs do not enable coverage. Recording preserves each worker's short TM
 The runner retains unittest, per-worker temporary directories and stripped environments,
 module/stage selection, five resource layers, process/socket/sleep guards, hard timeouts,
 Hypothesis profiles, golden provenance, exclusive crash-campaign scheduling, complete
-module budgets (enforced in CI, report-only locally), and disjoint complete shard/combine checks. Current non-ceiling budget
-debt files retain existing measured limits; changes receive ordinary review. No tests
+module budgets (enforced in CI, report-only locally), and disjoint complete shard/combine checks. The single budget-debt
+authority retains measured limits; changes receive ordinary review. No tests
 or helpers need a legacy-baseline migration to be edited.
 
 ## Release-gate replays (soak layer)
@@ -136,3 +136,49 @@ Known limits of affected selection (review of step 4): tests that only read sour
 selected through their own file or an "unseen file" full run, not through coverage; modules that fail under
 coverage or start children with a reduced environment are selected on every Python change. Any non-Python change
 except Markdown outside tests/ runs everything. The reduced-environment check reads only the module's own source: an env dict built in a helper is not seen. The full run before every merge and install stays the backstop.
+
+## Phase A1 runner custody (owner 977)
+
+The sole budget-debt authority is `scripts/test-budget-debt-0850.json`. Phase A1 merged
+both former files using the lower ceiling for each overlapping module, retaining every
+unique entry; there is no fallback path. Discovery and inventory each have a 60-second
+subprocess timeout and report the suite name on failure.
+
+The parent translates GitHub CI into `COCOLO_TEST_CI=1`; workers and nested runners read
+that control instead of GitHub platform variables. The environment guard scans literal
+`os.environ`/`getenv` reads, including import aliases, in all test modules. Three explicit
+fixture-local reads are exempt: install's isolated XDG_STATE_HOME, verified-bytecode's
+COCOLO_SETUP_COMPILED and billing-gate's synthetic ANTHROPIC_API_KEY. These are supplied
+inside the tests and are never inherited from the launching shell. Four existing benign
+test opt-in controls are now explicitly allowlisted rather than silently dropped.
+
+Automatic `--jobs` is max(1, min(cpu-2, available RAM / worker RSS reservation)). The
+recorded initial reservation is 1024 MiB per worker (`DEFAULT_WORKER_RSS_MIB`), including
+headroom for descendants. `--worker-rss-mib` supplies a measured reservation for another
+machine/workload. Each completed worker records its measured `peak_rss_bytes` in the run
+record for calibration. The Phase A1 named run measured worker peaks of 44–138 MiB;
+the sequential named-process checks peaked at 163 MiB (171147264 bytes, macOS
+getrusage). The 1024 MiB initial reservation rounds up with headroom for descendants
+and heavier modules. This initial reservation is conservative, not a claim that the
+small runner fixtures represent the heaviest modules. If available RAM cannot be read,
+auto-sizing falls back to one worker. Explicit `--jobs` remains authoritative.
+A full/stage/affected run refuses swap above 50% used, or unavailable swap telemetry;
+`--ignore-swap` is an explicit override for CI hosts where swap is not meaningful.
+On the shared Mac, owner decision 943 still requires heavy runs at `--jobs 4`, one at a
+time, with no named-module tests in parallel; this supersedes the earlier overlap advice.
+
+A fresh random `COCOLO_TEST_CUSTODY` marks each run, including discovery; a unit token
+separates concurrent workers. After each unit, after the worker-group/registered-World
+cleanup, and on every run exit, the runner scans initial process environments for the
+exact marker, verifies kernel birth identity, stops matching PIDs, rescans and reports
+each leak. Nested runners get independent markers and restore their caller's marker.
+No executable name or argument pattern grants ownership. Descendants that deliberately
+replace their entire environment must still use the existing registered-World mechanism;
+marker custody cannot discover a marker that was discarded.
+
+Partial CI reruns remain unsupported: run records carry an attempt-specific invocation
+identity and plan digest, but no trusted workflow-run/commit provenance with which to
+validate cross-attempt replacement. Accepting a new invocation ID alone would weaken
+the gate's existing evidence guarantees. On mixed records the gate now immediately
+fails with `rerun the whole workflow (Re-run all jobs)`, before budget processing.
+A full rerun's records share the later invocation identity and remain accepted.
