@@ -8,7 +8,7 @@ reviews/040-batch0886-fix-r1/brief.md in the control project; verifier additions
 | R1 B0886R1-GATE | DROPPED (moved to the S53g round-2 builder) | probe findings in REQUIREMENTS.md |
 | R2 B0886R1-HOOK-UPGRADE | done | root:test_publish_gate `test_an_older_installed_forwarding_hook_never_loops_with_the_new_tracked_hook` red (both subtests hung, killed by group at 10 s) -> green |
 | R3 B0886R1-SEAL | todo | |
-| R4 B0886R1-GROUP | todo | |
+| R4 B0886R1-GROUP | done | codex:tests.test_audit_a2 `LeaderlessGroupTests` (real setsid leader exits, its `sleep` keeps the group) red (claim finished service_ended at once) -> green; project_start `_child_alive`/`_proven`/`_stop_child`: an exited leader (reaped or zombie) with a live group keeps custody and the slot, never signalled, ends child_unverified once the group is gone; one existing assertion mapped (assertions.md). project_start_* modules: one TimeoutSlotTests failure in a loaded 7-module run, then 3/3 module passes alone |
 | R5 B0886R1-HOME | done | codex:tests.test_result_diagnostics `AccountHomeAliasTests` red (alias spelling missing, stored summary kept it) -> green; host_paths.home_spellings adds the raw pw_dir |
 | R6 B0886R1-UPGRADE | todo | |
 | V1 CHANGELOG | todo | |
