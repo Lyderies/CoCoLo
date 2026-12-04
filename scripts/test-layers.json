@@ -641,5 +641,6 @@
  "root:test_e2e_version_jump": "scenario",
  "root:test_cancel_effects": "scenario",
  "codex:tests.test_stale_pending_binding": "scenario",
- "root:test_s50a_terminal_source": "scenario"
+ "root:test_s50a_terminal_source": "scenario",
+ "codex:tests.test_audit_a3_records": "scenario"
 }

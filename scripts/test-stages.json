@@ -641,5 +641,6 @@
  "root:test_e2e_version_jump": "integration",
  "root:test_cancel_effects": "integration",
  "codex:tests.test_stale_pending_binding": "integration",
- "root:test_s50a_terminal_source": "integration"
+ "root:test_s50a_terminal_source": "integration",
+ "codex:tests.test_audit_a3_records": "integration"
 }

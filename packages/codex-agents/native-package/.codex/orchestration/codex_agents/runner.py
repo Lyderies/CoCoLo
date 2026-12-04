@@ -1294,7 +1294,9 @@ class Runner:
                        and spiral_records.runner_alive(row['runner_pid']))
         except (OSError, ValueError, InputInvalid):
             return 'USAGE LIMIT: the launch records could not be read safely, so no launch starts'
-        return spiral_records.launch_block(self.core.dir, now, provider, self.spiral_limits(), live)
+        # A3-USAGE-SEAL: with the account state folder the usage record is sealed; a tampered one stops the launch.
+        return spiral_records.launch_block(self.core.dir, now, provider, self.spiral_limits(), live,
+                                           seal_root=self._settings_root)
 
     def _close_orphan_launches(self):
         """MED-2: this runner holds the project's runner lock, so an open interval of another runner process is a
@@ -1321,7 +1323,7 @@ class Runner:
         now = int(self.clock() * 1000)
         provider = self.session.provider
         try:
-            entry = spiral_records.read_usage(self.core.dir).get(provider)
+            entry = spiral_records.read_usage(self.core.dir, seal_root=self._settings_root).get(provider)
         except (OSError, ValueError, InputInvalid):
             entry = None
         step = self.records.state().get('step')
@@ -1389,7 +1391,8 @@ class Runner:
         from . import spiral_records
         from .health_spiral_drift import InputInvalid
         try:
-            spiral_records.note_usage(self.core.dir, self.session.provider, reading, int(self.clock() * 1000))
+            spiral_records.note_usage(self.core.dir, self.session.provider, reading, int(self.clock() * 1000),
+                                      seal_root=self._settings_root)
         except (OSError, ValueError, InputInvalid):
             self.alert('usage_record_incomplete', 'The plan usage check could not be saved to the project records.')
         if reading is None:
@@ -2122,7 +2125,7 @@ def main(argv=None):
             from . import spiral_records
             from .health_spiral_drift import InputInvalid
             try:
-                spiral_records.write_project(sd / 'records', json.loads(rest))
+                spiral_records.write_project(sd / 'records', json.loads(rest), seal_root=a.state_root)
             except (ValueError, OSError, InputInvalid, RecursionError):
                 ap.error('record project needs a valid versioned project JSON object')
         elif kind == 'settings':

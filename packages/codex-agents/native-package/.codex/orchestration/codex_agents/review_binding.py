@@ -304,6 +304,10 @@ def read_review(history, target):
                 or any(receipt.get(k) != expected[k] for k in (
                     'base_commit', 'base_manifest_digest', 'manifest_digest', 'patch_digest', 'envelope_digest'))):
             raise ValueError('stored binding does not verify')
+        if receipt.get('redaction') != tr.REDACTION:
+            # A3-RECEIPT-PRIVACY: a bundle published before redaction is shown with its receipt redacted (its byte
+            # digest was checked above against the stored original).
+            bundle['receipt'] = tr.redacted_body(receipt)
         return bundle
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError, binascii.Error):
         raise HistoryError('history_invalid_input') from None

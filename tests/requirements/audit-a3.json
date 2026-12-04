@@ -1,0 +1,40 @@
+{
+ "authority": "docs/requirements/audit-a3/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "A3-RECEIPT-PRIVACY",
+   "source": "tests/requirements/audit-a3.json#A3-RECEIPT-PRIVACY",
+   "statement": "Test receipts never durably store raw output or literal private arguments: output_tail keeps only fixed-shape runner summary lines, the stored command has credential-shaped text and the home folder redacted (the binding key still covers the exact command), older receipts are rewritten redacted before use, and shown or exported receipts are redacted."
+  },
+  {
+   "id": "A3-USAGE-SEAL",
+   "source": "tests/requirements/audit-a3.json#A3-USAGE-SEAL",
+   "statement": "Launch-authorising plan usage written by a runner with an account state folder is sealed (HMAC key and retained generation outside the project, bound to the records folder); an edited, replayed, removed, unsealed or foreign record stops launches, and unsealed writers cannot lower a sealed reading."
+  },
+  {
+   "id": "A3-LITERAL-CAP",
+   "source": "tests/requirements/audit-a3.json#A3-LITERAL-CAP",
+   "statement": "A binary patch literal whose declared size exceeds the per-file cap is refused before any decompression or allocation."
+  },
+  {
+   "id": "A3-REVIEW-CORRUPT",
+   "source": "tests/requirements/audit-a3.json#A3-REVIEW-CORRUPT",
+   "statement": "Malformed or unknown-version review history rows are refused (reported by the spiral health check) and never silently dropped or rewritten away."
+  },
+  {
+   "id": "A3-RECORDER-UNKNOWN",
+   "source": "tests/requirements/audit-a3.json#A3-RECORDER-UNKNOWN",
+   "statement": "A recorded result with no trustworthy recorder evidence is shown as recorded by an unknown recorder, never guessed or counted as the primary's."
+  },
+  {
+   "id": "A3-RECEIPT-LEFTOVERS",
+   "source": "tests/requirements/audit-a3.json#A3-RECEIPT-LEFTOVERS",
+   "statement": "Crash-left temporary receipt files are removed under the store lock with a bounded number per save, and a save that cannot finish the cleanup is refused."
+  },
+  {
+   "id": "A3-UPGRADE",
+   "source": "tests/requirements/audit-a3.json#A3-UPGRADE",
+   "statement": "Records written by 0.8.85 (receipts without redaction, unsealed usage.json, review history) still read after the upgrade; new fields are optional."
+  }
+ ]
+}

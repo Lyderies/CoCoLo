@@ -9,14 +9,25 @@ Files in a project's `.orch/records` (all owner-only, published via fsync and re
 - reviews.jsonl: one row per review round the CoCoLo review command ran (step, time, highest severity).
 Limits are not stored here: they are the user's, in the shared user-settings.json (`user_settings`).
 No plan filename is assumed and nothing is read or written at import.
+
+A3-USAGE-SEAL (audit A3 HIGH): usage.json lives in the editable project tree, so when the caller names the account
+state folder (`seal_root`, the runner's --state-root) the record is sealed: an HMAC under a key kept in
+`<seal_root>/usage-seal/` (outside the project), bound to this records folder, with a generation number that is
+also retained there. A sealed reader refuses (ValueError, so `launch_block` answers 'stop') an edited record, a
+record from another project, an older generation put back, a removed record, or an unsealed record once one was
+sealed. A 0.8.85 record (no seal) still reads until the first sealed write. Repair after a lost key: remove
+usage.json and the project's generation file together (every provider is then 'unknown', the cautious rule).
 """
 from contextlib import contextmanager
 import fcntl
+import hashlib
+import hmac
 import json
 import math
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import time
 
@@ -43,6 +54,10 @@ BRANCH = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,127}')
 SEVERITY_WORDS = re.compile(r'\b(CRITICAL|HIGH|MEDIUM|MED|LOW)\b')
 SEVERITY_LEVELS = {'LOW': 1, 'MED': 2, 'MEDIUM': 2, 'HIGH': 3, 'CRITICAL': 4}
 TEMPORARY = re.compile(r'\.spiral-[0-9a-f]{24}\.tmp')
+SEAL_FOLDER = 'usage-seal'
+SEAL_KEY = 'usage.key'
+MAX_GENERATION = 2 ** 53
+_HEX64 = re.compile(r'[0-9a-f]{64}')
 
 
 class LockBusy(BlockingIOError):
@@ -176,18 +191,144 @@ def read_project(directory, *, dir_fd=None):
     return _reading(directory, dir_fd, read)
 
 
-def read_usage(directory, *, dir_fd=None):
-    """{provider: {used_pct, checked_ms, handoff_planned, resets_ms, unknown_ms}}; {} when none is recorded."""
+def _usage_record(fd):
+    """(providers, seal) from usage.json; (None, None) when there is none. The seal is optional (A3-USAGE-SEAL)."""
+    record = _read(fd, 'usage.json', MAX_USAGE_BYTES)
+    if record is None:
+        return None, None
+    keys = set(record) if type(record) is dict else set()
+    providers = record.get('providers') if _version(record) and keys in ({'v', 'providers'},
+                                                                         {'v', 'providers', 'seal'}) else None
+    if (type(providers) is not dict or len(providers) > MAX_PROVIDERS
+            or any(not _provider(k) or not _usage_entry(v) for k, v in providers.items())):
+        raise ValueError('spiral usage record')
+    return providers, record.get('seal')
+
+
+def _seal_folder(seal_root, create):
+    folder = Path(seal_root) / SEAL_FOLDER
+    if create:
+        Path(seal_root).mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            os.mkdir(folder, 0o700)
+        except FileExistsError:
+            pass
+    try:
+        info = os.lstat(folder)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+        raise ValueError('usage seal folder')
+    return folder
+
+
+def _private_bytes(path, limit):
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise ValueError('usage seal file') from None
+    with os.fdopen(descriptor, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077
+                or info.st_size > limit):
+            raise ValueError('usage seal file')
+        return stream.read(limit + 1)
+
+
+def _seal_key(folder, create):
+    path = folder / SEAL_KEY
+    if create:
+        try:
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(descriptor, 'wb') as stream:
+                stream.write(secrets.token_bytes(32))
+                stream.flush()
+                os.fsync(stream.fileno())
+    key = _private_bytes(path, 32)
+    if key is not None and len(key) != 32:
+        raise ValueError('usage seal key')
+    return key
+
+
+def _project_tag(directory):
+    return hashlib.sha256(os.path.realpath(directory).encode('utf-8', 'surrogateescape')).hexdigest()
+
+
+def _generation_name(tag):
+    return 'gen-' + tag + '.json'
+
+
+def _retained(folder, tag):
+    if folder is None:
+        return None
+    raw = _private_bytes(folder / _generation_name(tag), 256)
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ValueError('usage seal generation') from None
+    if type(value) is not dict or set(value) != {'v', 'g'} or value['v'] != 1 or type(value['g']) is not int \
+            or not 0 < value['g'] <= MAX_GENERATION:
+        raise ValueError('usage seal generation')
+    return value['g']
+
+
+def _mac(key, providers, generation, tag):
+    """Over every launch-authorising field; the hand-off plan (a health note only, the snapshot's own fact) is not."""
+    authorising = {name: {k: v for k, v in entry.items() if k != 'handoff_planned'}
+                   for name, entry in providers.items()}
+    body = json.dumps(dict(v=1, providers=authorising, g=generation, project=tag), sort_keys=True,
+                      separators=(',', ':'), allow_nan=False).encode()
+    return hmac.new(key, body, hashlib.sha256).hexdigest()
+
+
+def _verified_generation(directory, providers, seal, seal_root):
+    """The record's generation when the seal holds (0: no sealed record yet), else ValueError (fail closed)."""
+    folder = _seal_folder(seal_root, False)
+    tag = _project_tag(directory)
+    retained = _retained(folder, tag)
+    if providers is None:
+        if retained is not None:
+            raise ValueError('spiral usage record removed after it was sealed')
+        return 0
+    if seal is None:
+        if retained is not None:
+            raise ValueError('spiral usage record is no longer sealed')
+        return 0  # a 0.8.85 record: read until the first sealed write
+    key = _seal_key(folder, False) if folder is not None else None
+    if (key is None or type(seal) is not dict or set(seal) != {'g', 'project', 'mac'}
+            or type(seal['g']) is not int or not 0 < seal['g'] <= MAX_GENERATION
+            or type(seal['project']) is not str or seal['project'] != tag
+            or type(seal['mac']) is not str or _HEX64.fullmatch(seal['mac']) is None
+            or not hmac.compare_digest(seal['mac'], _mac(key, providers, seal['g'], tag))):
+        raise ValueError('spiral usage record seal')
+    if seal['g'] not in ((retained or 0), (retained or 0) + 1):  # +1: a crash between the two writes
+        raise ValueError('spiral usage record replayed')
+    return seal['g']
+
+
+def read_usage(directory, *, dir_fd=None, seal_root=None):
+    """{provider: {used_pct, checked_ms, handoff_planned, resets_ms, unknown_ms}}; {} when none is recorded.
+    With `seal_root` the record must carry a valid, current seal (A3-USAGE-SEAL), else ValueError."""
     def read(fd):
-        record = _read(fd, 'usage.json', MAX_USAGE_BYTES)
-        if record is None:
-            return {}
-        providers = record.get('providers') if _version(record) and set(record) == {'v', 'providers'} else None
-        if (type(providers) is not dict or len(providers) > MAX_PROVIDERS
-                or any(not _provider(k) or not _usage_entry(v) for k, v in providers.items())):
-            raise ValueError('spiral usage record')
-        return providers
+        providers, seal = _usage_record(fd)
+        if seal_root is not None:
+            _verified_generation(directory, providers, seal, seal_root)
+        return providers or {}
     return _reading(directory, dir_fd, read) or {}
+
+
+def _sealed_usage(directory, fd, seal_root):
+    """For a writer under the lock: (providers, generation, seal) of the current record."""
+    providers, seal = _usage_record(fd)
+    generation = _verified_generation(directory, providers, seal, seal_root) if seal_root is not None else 0
+    return providers or {}, generation, seal
 
 
 def _rows(fd, name, limit, row_limit, parse):
@@ -242,9 +383,18 @@ def _review_row(line):
     return {k: row[k] for k in ('review_id', 'step_id', 'ended_ms', 'severity')}
 
 
+def _strict_review_row(line):
+    """A3-REVIEW-CORRUPT: a retained review row that is malformed or of an unknown version is corruption: the whole
+    history is refused (the health check reports it as spiral_input_invalid) and write_review never rewrites it."""
+    row = _review_row(line)
+    if row is None:
+        raise ValueError('spiral review history corrupt')
+    return row
+
+
 def read_reviews(directory, *, dir_fd=None):
     def read(fd):
-        return _rows(fd, 'reviews.jsonl', MAX_REVIEW_BYTES, MAX_REVIEW_ROWS, _review_row)
+        return _rows(fd, 'reviews.jsonl', MAX_REVIEW_BYTES, MAX_REVIEW_ROWS, _strict_review_row)
     return _reading(directory, dir_fd, read) or []
 
 
@@ -341,8 +491,27 @@ def _publish(fd, name, data, limit):
             pass
 
 
-def _publish_usage(fd, providers):
-    _publish(fd, 'usage.json', dict(v=1, providers=providers), MAX_USAGE_BYTES)
+def _publish_usage(fd, providers, directory=None, seal_root=None, generation=0):
+    if seal_root is None:
+        _publish(fd, 'usage.json', dict(v=1, providers=providers), MAX_USAGE_BYTES)
+        return
+    folder = _seal_folder(seal_root, True)
+    key = _seal_key(folder, True)
+    tag, generation = _project_tag(directory), generation + 1
+    _publish(fd, 'usage.json', dict(v=1, providers=providers,
+                                    seal=dict(g=generation, project=tag, mac=_mac(key, providers, generation, tag))),
+             MAX_USAGE_BYTES)
+    # Retained outside the project after the record: a crash in between leaves generation + 1, which still reads.
+    temp = folder / ('.gen-' + secrets.token_hex(8) + '.tmp')
+    descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write(json.dumps(dict(v=1, g=generation)).encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, folder / _generation_name(tag))
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def _room(providers, name):
@@ -356,23 +525,33 @@ def _empty_usage():
     return dict(used_pct=None, checked_ms=None, handoff_planned=False, resets_ms=None, unknown_ms=None)
 
 
-def write_project(directory, record):
+def write_project(directory, record, *, seal_root=None):
     """Publish a snapshot. Its usage entries merge into usage.json: a reading older than the one recorded
-    never replaces it (HIGH-2); the hand-off plan is the snapshot's own fact and is always taken."""
+    never replaces it (HIGH-2); the hand-off plan is the snapshot's own fact and is always taken.
+    A3-USAGE-SEAL: a sealed usage record takes a snapshot's readings only with the seal (`seal_root`), and then a
+    snapshot can raise a provider's usage but never lower it; without the seal only the hand-off plan is taken."""
     validate_project(record)
     with _writer(directory) as fd:
         _publish(fd, 'project.json', record, MAX_PROJECT_BYTES)
         _publish(fd, 'priority.json', dict(v=1, steps=record['steps']), drift.MAX_PRIORITY_BYTES)
         if record['usage']:
-            providers = read_usage(directory, dir_fd=fd)
+            providers, generation, seal = _sealed_usage(directory, fd, seal_root)
+            if seal is not None and seal_root is None:
+                # Without the seal only the hand-off plan of providers already recorded changes (it is not sealed).
+                for name, given in record['usage'].items():
+                    if name in providers:
+                        providers[name]['handoff_planned'] = given['handoff_planned']
+                _publish(fd, 'usage.json', dict(v=1, providers=providers, seal=seal), MAX_USAGE_BYTES)
+                return
             for name, given in record['usage'].items():
                 _room(providers, name)
                 entry = providers.get(name) or _empty_usage()
                 entry['handoff_planned'] = given['handoff_planned']
-                if entry['checked_ms'] is None or given['checked_ms'] > entry['checked_ms']:
+                if entry['checked_ms'] is None or given['checked_ms'] > entry['checked_ms'] and (
+                        seal_root is None or given['used_pct'] >= entry['used_pct']):
                     entry.update(used_pct=given['used_pct'], checked_ms=given['checked_ms'], resets_ms=None)
                 providers[name] = entry
-            _publish_usage(fd, providers)
+            _publish_usage(fd, providers, directory, seal_root, generation)
 
 
 def sync_priority(directory, wait_s=LOCK_WAIT_SECONDS):
@@ -454,7 +633,7 @@ def runner_alive(pid):
     return True
 
 
-def note_usage(directory, provider, reading, now_ms):
+def note_usage(directory, provider, reading, now_ms, *, seal_root=None):
     """Record one provider's plan reading. A missing or unusable reading keeps the last known value and its
     time and only notes when the reading was unknown (HIGH-2); an older reading never replaces a newer one."""
     if not _provider(provider):
@@ -475,7 +654,9 @@ def note_usage(directory, provider, reading, now_ms):
             used, reset_ms = max(values, key=lambda item: item[0])
             found = dict(used_pct=used, checked_ms=int(observed * 1000), resets_ms=reset_ms)
     with _writer(directory) as fd:
-        providers = read_usage(directory, dir_fd=fd)
+        providers, generation, seal = _sealed_usage(directory, fd, seal_root)
+        if seal is not None and seal_root is None:
+            raise ValueError('spiral usage record is sealed: only the sealing runner records readings')
         _room(providers, provider)
         entry = providers.get(provider) or _empty_usage()
         if found is None:
@@ -483,7 +664,7 @@ def note_usage(directory, provider, reading, now_ms):
         elif entry['checked_ms'] is None or found['checked_ms'] >= entry['checked_ms']:
             entry.update(found)
         providers[provider] = entry
-        _publish_usage(fd, providers)
+        _publish_usage(fd, providers, directory, seal_root, generation)
 
 
 def usage_state(entry, limits, now_ms):
@@ -501,11 +682,12 @@ def usage_state(entry, limits, now_ms):
     return 'known'
 
 
-def launch_block(directory, now_ms, provider, limits=None, live_on_provider=0):
-    """The reason a new launch on `provider` may not start, or None. Only that provider's own usage counts."""
+def launch_block(directory, now_ms, provider, limits=None, live_on_provider=0, *, seal_root=None):
+    """The reason a new launch on `provider` may not start, or None. Only that provider's own usage counts.
+    With `seal_root` an edited, replayed or removed sealed record stops the launch (A3-USAGE-SEAL)."""
     limits = DEFAULTS if limits is None else limits
     try:
-        entry = read_usage(directory).get(provider)
+        entry = read_usage(directory, seal_root=seal_root).get(provider)
     except (OSError, ValueError, drift.InputInvalid):
         return 'USAGE LIMIT: the plan usage record could not be read safely, so no launch starts'
     state = usage_state(entry, limits, now_ms)

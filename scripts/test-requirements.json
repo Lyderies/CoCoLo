@@ -1,4 +1,62 @@
 {
+ "A3-LITERAL-CAP": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.LiteralCapTests.test_an_oversized_declared_literal_is_refused_before_decompression"
+  ],
+  "source": "tests/requirements/audit-a3.json#A3-LITERAL-CAP",
+  "statement": "A binary patch literal whose declared size exceeds the per-file cap is refused before any decompression or allocation."
+ },
+ "A3-RECEIPT-LEFTOVERS": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptLeftoverTests.test_crash_leftovers_are_removed_under_the_lock_and_bounded"
+  ],
+  "source": "tests/requirements/audit-a3.json#A3-RECEIPT-LEFTOVERS",
+  "statement": "Crash-left temporary receipt files are removed under the store lock with a bounded number per save, and a save that cannot finish the cleanup is refused."
+ },
+ "A3-RECEIPT-PRIVACY": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_new_receipt_keeps_only_redacted_summary_and_command",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt"
+  ],
+  "source": "tests/requirements/audit-a3.json#A3-RECEIPT-PRIVACY",
+  "statement": "Test receipts never durably store raw output or literal private arguments: output_tail keeps only fixed-shape runner summary lines, the stored command has credential-shaped text and the home folder redacted (the binding key still covers the exact command), older receipts are rewritten redacted before use, and shown or exported receipts are redacted."
+ },
+ "A3-RECORDER-UNKNOWN": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.RecorderAttributionTests.test_missing_attribution_is_unknown_and_never_counted_as_the_primary"
+  ],
+  "source": "tests/requirements/audit-a3.json#A3-RECORDER-UNKNOWN",
+  "statement": "A recorded result with no trustworthy recorder evidence is shown as recorded by an unknown recorder, never guessed or counted as the primary's."
+ },
+ "A3-REVIEW-CORRUPT": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReviewHistoryTests.test_corrupt_review_history_is_refused_reported_and_never_rewritten"
+  ],
+  "source": "tests/requirements/audit-a3.json#A3-REVIEW-CORRUPT",
+  "statement": "Malformed or unknown-version review history rows are refused (reported by the spiral health check) and never silently dropped or rewritten away."
+ },
+ "A3-UPGRADE": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt",
+   "codex:tests.test_audit_a3_records.ReviewHistoryTests.test_corrupt_review_history_is_refused_reported_and_never_rewritten",
+   "codex:tests.test_audit_a3_records.UsageSealTests.test_a_0885_usage_record_reads_until_the_first_sealed_write"
+  ],
+  "source": "tests/requirements/audit-a3.json#A3-UPGRADE",
+  "statement": "Records written by 0.8.85 (receipts without redaction, unsealed usage.json, review history) still read after the upgrade; new fields are optional."
+ },
+ "A3-USAGE-SEAL": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.UsageSealTests.test_a_0885_usage_record_reads_until_the_first_sealed_write",
+   "codex:tests.test_audit_a3_records.UsageSealTests.test_a_replayed_removed_downgraded_or_foreign_record_stops_launches",
+   "codex:tests.test_audit_a3_records.UsageSealTests.test_an_edited_usage_record_stops_launches",
+   "codex:tests.test_audit_a3_records.UsageSealTests.test_the_runner_seals_with_its_account_state_folder",
+   "codex:tests.test_audit_a3_records.UsageSealTests.test_unsealed_writers_cannot_lower_a_sealed_record"
+  ],
+  "source": "tests/requirements/audit-a3.json#A3-USAGE-SEAL",
+  "statement": "Launch-authorising plan usage written by a runner with an account state folder is sealed (HMAC key and retained generation outside the project, bound to the records folder); an edited, replayed, removed, unsealed or foreign record stops launches, and unsealed writers cannot lower a sealed reading."
+ },
  "AP3": {
   "checks": [
    "codex:tests.test_candidate_evidence_lookup.CandidateEvidenceLookupTests.test_AP3_digest_index_is_additive_on_first_open",

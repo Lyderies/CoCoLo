@@ -501,9 +501,13 @@ def _lines(status) -> list:
     service = sum(1 for entry in status["recorded"] if entry["automatic"])
     if service:
         lines.append(f"{service} result(s) recorded by the service, not reviewed by the primary.")
-    mine = [entry for entry in status["recorded"] if not entry["automatic"]]
+    # A3-RECORDER-UNKNOWN: a result with no trustworthy recorder is shown as unknown, never counted as the primary's.
+    unknown = sum(1 for entry in status["recorded"] if entry["recorded_by"] == "unknown")
+    mine = [entry for entry in status["recorded"] if not entry["automatic"] and entry["recorded_by"] != "unknown"]
     if mine:
         lines.append(f"{len(mine)} result(s) recorded by the primary.")
+    if unknown:
+        lines.append(f"{unknown} result(s) recorded by an unknown recorder: the record of who recorded them is missing.")
     if status["awaiting_record"]:
         lines.append(f"{status['awaiting_record']} finished result(s) waiting to be recorded; the service records them on its next pass.")
     for label, count in sorted(status["unrecordable"].items()):
@@ -519,11 +523,14 @@ def _receipt_id(history, binding) -> str:
 
 
 def _legacy_label(history, identity: str) -> str:
-    """`primary (before B2)` only for a receipt older than step 20; one written since with no row is `unknown`."""
+    """`primary (before B2)` only for a receipt older than step 20; one written since with no row is `unknown`.
+    A3-RECORDER-UNKNOWN: a receipt whose own record is missing has no evidence of its age, so it is `unknown`."""
     row = history._connection.execute(
         "SELECT ingested_at_ms FROM records WHERE project_id=? AND record_id=?", (history.project_id, identity)).fetchone()
+    if row is None:
+        return "unknown"
     stamp = history._connection.execute(
         "SELECT MIN(recorded_at_ms) FROM project_result_recorders WHERE project_id=?", (history.project_id,)).fetchone()[0]
-    if row is not None and stamp is not None and row[0] >= stamp:
+    if stamp is not None and row[0] >= stamp:
         return "unknown"
     return "primary (before B2)"
