@@ -201,3 +201,10 @@ validate cross-attempt replacement. Accepting a new invocation ID alone would we
 the gate's existing evidence guarantees. On mixed records the gate now immediately
 fails with `rerun the whole workflow (Re-run all jobs)`, before budget processing.
 A full rerun's records share the later invocation identity and remain accepted.
+
+## Public evidence policy
+
+Store raw timings, `.run.json` records, logs and red/green/run transcripts outside the repo,
+under `$RUNNER_TEMP` in CI or `~/.local/state/cocolo-evidence` locally. Pass an external path to
+`parallel_tests.py --save-timings`; its sibling `.run.json` also stays there. Commit only short scrubbed summaries.
+`scripts/publish-policy.json` lists prohibited additions and existing files awaiting owner cleanup.

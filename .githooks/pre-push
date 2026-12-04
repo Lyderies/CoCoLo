@@ -1,0 +1,12 @@
+#!/bin/sh
+# Thin forwarder to the pre-publication gate (owner decision 1034). This tracked file never scans: it runs the
+# owner's protected, digest-checked copy installed outside the repository by scripts/install-publish-hook.py,
+# which always requires the private term list. Missing protected copy: the push is refused.
+# (A checked-out branch can edit this file; `install-publish-hook.py --set-hooks-path` takes it out of the path.)
+set -eu
+hook="${HOME:?}/.config/codex-claude-agent-orchestration/publish-gate/hooks/pre-push"
+if [ ! -x "$hook" ]; then
+    echo "REFUSED: the protected publish gate is not installed. From a reviewed checkout run once: python3 -I scripts/install-publish-hook.py --set-hooks-path" >&2
+    exit 2
+fi
+exec "$hook" "$@"

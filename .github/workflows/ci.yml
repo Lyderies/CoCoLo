@@ -27,6 +27,52 @@ permissions:
 # the setup wizard and the installer as programs. A pull request runs unit tests on both
 # systems and integration tests on Ubuntu; main, tags and the nightly run add the rest.
 jobs:
+  # OWNER: add publish-hygiene to required checks after this candidate is reviewed.
+  # Design A (owner decision 1034): CI holds NO secret. This job scans every commit in the range, plus messages,
+  # identities, an annotated tag at the head and the ref name, with the GENERAL patterns only. The owner's private
+  # terms are checked locally by the protected pre-push gate (scripts/install-publish-hook.py), never here.
+  # The scanner and policy come from trusted code: the default branch, or for a push to the default branch its
+  # protected previous tip; a tag or any other ref uses the default branch. Candidate commits are fetched as git
+  # objects only and read through git plumbing; nothing from them is checked out or run. A pull_request run uses
+  # the candidate's own workflow file, so this check is a backstop that does not authorize publication.
+  publish-hygiene:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || github.event.repository.default_branch }}
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.14"
+      - name: Scan every published commit (general patterns only)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PUSH_BASE: ${{ github.event.before }}
+          PUSH_HEAD: ${{ github.event.after }}
+          REF_NAME: ${{ github.head_ref || github.ref }}
+        run: |
+          echo 'NOTE: general patterns only. The owner'"'"'s private terms are checked locally by the protected pre-push gate (CONTRIBUTING.md), never in CI. This check does not authorize publication.'
+          case "$EVENT_NAME" in
+            pull_request) base="$PR_BASE"; head="$PR_HEAD"
+              # Candidate commits arrive as objects only; nothing from them is checked out or run.
+              git fetch --no-tags --no-recurse-submodules origin "+refs/pull/$PR_NUMBER/head:refs/publish-gate/candidate" ;;
+            push) base="$PUSH_BASE"; head="$PUSH_HEAD"
+              git cat-file -e "$head^{commit}" 2>/dev/null || git fetch --no-tags --no-recurse-submodules origin "$head" ;;
+            *) echo 'REFUSED: unsupported publish event.' >&2; exit 2 ;;
+          esac
+          # PG-17: a new branch or tag (all-zero base) scans only commits the default branch (the trusted
+          # checkout, HEAD) does not already have; commits already public are never rescanned.
+          known=""
+          case "$base" in *[!0]*) ;; *) known="$(git rev-parse HEAD)" ;; esac
+          python scripts/check_identifiers.py --range "$base..$head" ${known:+--not "$known"} --ref "$REF_NAME" --policy scripts/publish-policy.json --general-only </dev/null
+
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10

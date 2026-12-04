@@ -3917,6 +3917,141 @@
   "source": "tests/requirements/p9b.json#P9b-3",
   "statement": "### P9b-3 \u2014 Record deletion restores surviving predecessors\n\nDeleting a billing attestation by any record-deletion path rebuilds the derived\nsupersession state for its project/account/provider. Deleting the newest valid\nrow immediately restores the latest surviving verified predecessor as a capture\ncandidate, without restart or re-verification. Other accounts and providers\nremain independent. Deleting superseded rows must preserve bounded sweep work."
  },
+ "PG-1": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg1_added_lines_only_and_allowlists",
+   "root:test_publish_gate.PublishGateTests.test_pg1_binary_and_oversize_files_are_not_skipped",
+   "root:test_publish_gate.PublishGateTests.test_pg1_hostile_path_is_redacted_and_rename_is_scanned",
+   "root:test_publish_gate.PublishGateTests.test_pg1_intermediate_commit_is_scanned_without_values",
+   "root:test_publish_gate.PublishGateTests.test_pg1_literal_pathspec_cannot_hide_content",
+   "root:test_publish_gate.PublishGateTests.test_pg1_merge_resolution_and_nonfirst_parent_are_scanned",
+   "root:test_publish_gate.PublishGateTests.test_pg1_shallow_history_refuses",
+   "root:test_publish_gate.PublishGateTests.test_pg1_truncated_git_output_refuses",
+   "root:test_publish_gate.PublishGateTests.test_pg1_unlistable_and_malformed_ranges_refuse_without_echo"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-1",
+  "statement": "`check_identifiers.py --range BASE..HEAD` scans added lines in every commit, including intermediate commits later cleaned and merge resolutions; reuses scan_text, allowlists and private terms. Findings name commit, safe file and category without values; findings exit 1, unlistable or incomplete ranges exit 2."
+ },
+ "PG-10": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg10_no_workflow_references_a_secret_and_ci_says_private_terms_are_local"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-10",
+  "statement": "CI holds no secret (decision 1034, S1): no workflow references `secrets.` or AO_IDENTIFIER_DENYLIST; `publish-hygiene` scans every commit in the range plus messages, identities, tags and ref names with the general patterns only (`--general-only`), runs the trusted base scanner and policy over candidate objects as data, and its output states that the owner's private terms are checked locally."
+ },
+ "PG-11": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg11_push_events_check_out_only_trusted_default_branch_code"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-11",
+  "statement": "Push events select trusted code (S2): `publish-hygiene` checks out `github.event.before` only for a push to the default branch (its protected previous tip); a tag push, an updated tag or any other ref checks out the default branch; the pushed candidate is never checked out."
+ },
+ "PG-12": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg12_all_message_text_and_header_values_are_scanned"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-12",
+  "statement": "All message text and header values are scanned (C1): commit and tag messages line by line with no signature-shaped exemption (BEGIN/END markers, Version:/Comment: lines, base64-looking words), `gpgsig` continuation lines, `encoding` and any unknown header; only tree/parent/object headers holding a valid object ID and `type` headers holding an object type are not text."
+ },
+ "PG-13": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg13_general_only_ci_is_not_authorizing_and_owner_scans_pull_requests_locally"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-13",
+  "statement": "General-only CI does not authorize publication (C2): the job output and CONTRIBUTING say general patterns only and that the check does not authorize publication; the owner scans any pull request (forks included) with the protected copy and private terms via `publish-gate/hooks/scan-range` before merging."
+ },
+ "PG-14": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg14_any_added_content_in_a_legacy_raw_file_is_refused"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-14",
+  "statement": "A modified legacy raw-evidence file may only lose lines (C3): any added line in an M/T change to a file matching `forbidden_additions` is refused as raw-evidence (verbose test lines, timing JSON, prose); deletion-only clean-up passes."
+ },
+ "PG-15": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg15_raw_evidence_paths_match_regardless_of_case"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-15",
+  "statement": "Raw-evidence paths match regardless of case (C4): paths and patterns are casefolded before matching (RED.txt, RUN.TXT, DOCS/...); tracked files matched only because of case are inventoried in `known_case_variant_exceptions`."
+ },
+ "PG-16": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg16_missing_or_mismatched_protected_copy_and_missing_terms_refuse",
+   "root:test_publish_gate.PublishGateDesignATests.test_pg16_pre_push_runs_only_the_protected_copy_never_the_working_tree"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-16",
+  "statement": "The pre-push gate runs only a protected copy (P1): `scripts/install-publish-hook.py` copies the reviewed scanner, policy and runner to an owner-only folder outside the repository named by their manifest digest and installs owner-only hooks (`--set-hooks-path` sets core.hooksPath to them); every run verifies the digest and ownership, runs only that copy with `--require-denylist` and stdin closed; a working-tree scanner or policy is never executed or read; a missing or mismatched copy, or a missing or empty term list, refuses (exit 2); the tracked `.githooks/pre-push` only forwards and refuses when the gate is not installed."
+ },
+ "PG-17": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg17_new_ref_scans_only_commits_the_remote_lacks",
+   "root:test_publish_gate.PublishGateTests.test_pg17_scanner_not_option_excludes_known_commits_only",
+   "root:test_publish_gate.PublishGateTests.test_pg17_unreadable_remote_refs_refuse_a_new_ref"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-17",
+  "statement": "A new branch or tag scans exactly the commits the remote does not already have: pre-push lists the remote's advertised refs (`git ls-remote --refs`) and scans `new --not <those commits>` (`check_identifiers.py --not COMMIT`); unreadable remote refs refuse (exit 2, fail closed); CI on a new ref (all-zero base) excludes the trusted default-branch tip. Public commits are never rescanned, a new bad commit or raw-evidence file is still refused, a deletion scans nothing."
+ },
+ "PG-2": {
+  "checks": [
+   "root:test_ci_stages.CiStageTests.test_pg2_publish_hygiene_scans_full_event_range"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-2",
+  "statement": "CI job `publish-hygiene` checks the PR base SHA through head SHA, or the pushed before/after range, with fetch-depth 0. It is a required-check candidate; only the owner changes rulesets."
+ },
+ "PG-3": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg3_hook_scans_all_refs_and_blocks_intermediate_leak",
+   "root:test_publish_gate.PublishGateTests.test_pg3_last_ref_without_newline_is_still_scanned",
+   "root:test_publish_gate.PublishGateTests.test_pg3_new_refs_scan_history_deletions_skip_and_missing_base_refuses"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-3",
+  "statement": "Executable `.githooks/pre-push` scans each updated ref's new commits; any finding or refusal blocks the push, including new refs; deletions have no new commits."
+ },
+ "PG-4": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg4_known_exceptions_are_complete_and_never_allow_readdition",
+   "root:test_publish_gate.PublishGateTests.test_pg4_missing_or_malformed_policy_refuses_and_guidance_keeps_raw_outside",
+   "root:test_publish_gate.PublishGateTests.test_pg4_policy_blocks_raw_additions_even_if_later_removed"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-4",
+  "statement": "`scripts/publish-policy.json` forbids added raw docs run timings, requirement logs and red/green/run transcripts. Existing tracked matches are enumerated for later cleanup, not deleted or exempted on re-addition. Runner and builder guidance stores raw evidence outside the repo; only short scrubbed summaries are committed."
+ },
+ "PG-5": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg5_both_hooks_documented_and_precommit_still_blocks"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-5",
+  "statement": "Pre-commit still scans staged bytes and identity; CONTRIBUTING documents installation and behavior of both hooks."
+ },
+ "PG-6": {
+  "checks": [
+   "root:test_publish_gate.PublishGateReviewTests.test_pg6_ci_never_runs_candidate_code_with_the_secret"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-6",
+  "statement": "The secret-bearing `publish-hygiene` scan never executes candidate code: the scanner and `scripts/publish-policy.json` come from a trusted default-branch (or pre-push main) checkout without persisted credentials, candidate commits are fetched as git objects only, and the temporary private-term file is deleted on exit (trap). A candidate's own policy edits cannot narrow the trusted scan."
+ },
+ "PG-7": {
+  "checks": [
+   "root:test_publish_gate.PublishGateReviewTests.test_pg7_missing_secret_fails_in_repo_and_forks_say_general_only"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-7",
+  "statement": "In this repository a missing or empty `AO_IDENTIFIER_DENYLIST` secret fails `publish-hygiene` with a plain message (exit 2), and `--require-denylist` refuses a term list with no terms; fork pull requests and fork repositories scan the general patterns only and say so."
+ },
+ "PG-8": {
+  "checks": [
+   "root:test_publish_gate.PublishGateReviewTests.test_pg8_commit_messages_identities_and_ref_names_are_scanned",
+   "root:test_publish_gate.PublishGateReviewTests.test_pg8_hook_blocks_private_ref_names_and_docs_name_the_gate"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-8",
+  "statement": "`--range` also scans commit messages, author and committer names and emails, an annotated tag's message and tagger at the head, and published ref names (`--ref`; the pre-push hook passes each remote ref, CI the PR head ref or pushed ref), without echoing values. The pre-push hook is the pre-publication gate; CONTRIBUTING says a post-push CI scan cannot undo disclosure and that the owner's ruleset requiring `publish-hygiene` blocks merges to main."
+ },
+ "PG-9": {
+  "checks": [
+   "root:test_publish_gate.PublishGateReviewTests.test_pg9_raw_evidence_lines_added_to_legacy_files_are_refused"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-9",
+  "statement": "In files already matching a raw-evidence path (the legacy files), added lines matching the policy's `forbidden_added_lines` (absolute home or machine temp paths, including placeholder accounts, and test-run transcript lines) are refused as `raw-evidence`; deletions and such lines in ordinary summaries are not."
+ },
  "PP-1.1": {
   "checks": [
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_context_is_reused_and_explicit_config_does_not_replace_it",

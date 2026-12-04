@@ -20,11 +20,20 @@ Usage:
     check_identifiers.py --staged        scan staged content (pre-commit)
     check_identifiers.py --identity      check the configured commit identity
     check_identifiers.py --commits REV   check author/committer emails reachable from REV
+    check_identifiers.py --range A..B    scan every commit's added lines, raw-evidence additions, messages
+                                         and identities, and an annotated tag at B (an all-zero A means all
+                                         history reachable from B for a new ref)
+        [--ref NAME ...]                 also scan the ref names being published
+        [--policy PATH]                  the publish policy (default scripts/publish-policy.json in the
+                                         current directory; the protected pre-push gate passes its own copy)
+        [--require-denylist]             refuse unless $AO_IDENTIFIER_DENYLIST names a file with private terms
+        [--general-only]                 read no private term list (CI, which holds no secret)
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -35,6 +44,7 @@ import threading
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -53,9 +63,10 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("home-path", re.compile(r"\b[A-Za-z]:\\+Users\\+[A-Za-z0-9._-]+", re.IGNORECASE)),
     ("hostname", re.compile(r"\b[A-Za-z0-9-]+\.local\b(?!\.)")),
     ("hostname", re.compile(r"\b[A-Za-z0-9]+-MacBook(?:-[A-Za-z0-9]+)*\b")),
-    # The local part starts at a letter or digit: a unified-diff marker before a decorator (+@dataclasses.dataclass)
-    # is not an address, and an address after a marker (+alice@...) is matched from its first letter (R0886-S2).
-    ("email", re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
+    # Start only at a candidate boundary (linear time on long non-email lines), or right after a unified-diff '+' marker, and
+    # the local part starts at a letter or digit: a marker before a decorator (+@dataclasses.dataclass) is not an address,
+    # and an address after a marker (+alice@...) is matched from its first letter (R0886-S2 combined with the publish gate).
+    ("email", re.compile(r"(?:(?<![A-Za-z0-9._%+-])|(?<=\+))[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
 )
 ALLOWED_EMAILS = (
     re.compile(r"^\d+\+[A-Za-z0-9-]+@users\.noreply\.github\.com$"),
@@ -502,6 +513,211 @@ def check_commits(revision: str, denylist: tuple[str, ...]) -> list[Finding]:
     return findings
 
 
+def _range_git(*args: str | bytes) -> bytes:
+    """Bounded, configuration-independent reads; replacement objects cannot hide history."""
+    status, data, over = _run_git(
+        ('--no-replace-objects', '--literal-pathspecs', *args), root=Path.cwd(), limit=MAX_MANIFEST_BYTES,
+    )
+    if status != 0 or over:
+        raise ScanRefused('git could not completely list or read the publish range')
+    return data
+
+
+def _commit_oid(revision: str) -> str:
+    data = _range_git('rev-parse', '--verify', '--end-of-options', revision + '^{commit}').strip()
+    if not re.fullmatch(rb'[0-9a-f]{40}|[0-9a-f]{64}', data):
+        raise ScanRefused('git did not resolve a publish range endpoint')
+    return data.decode('ascii')
+
+
+@dataclass(frozen=True)
+class PublishPolicy:
+    forbidden_additions: tuple[str, ...]
+    forbidden_added_lines: tuple[re.Pattern[str], ...]
+
+    def matches(self, raw_path: bytes) -> bool:
+        """Raw-evidence paths match regardless of case (RED.txt, RUN.TXT; decision 1034 C4)."""
+        path = os.fsdecode(raw_path).casefold()
+        return any(fnmatchcase(path, pattern.casefold()) for pattern in self.forbidden_additions)
+
+
+DEFAULT_POLICY = Path('scripts/publish-policy.json')
+
+
+def load_publish_policy(path: Path = DEFAULT_POLICY) -> PublishPolicy:
+    """Exceptions inventory legacy files; they never exempt re-additions.
+
+    By default the policy is read from the working tree the scanner runs in: CI runs the scanner in a
+    trusted default-branch checkout. The owner's protected pre-push gate passes ``--policy`` with its own
+    digest-checked copy, so a checked-out candidate's edits to this file cannot narrow either scan.
+    """
+    try:
+        with Path(path).open('rb') as handle:
+            data = handle.read(MAX_MANIFEST_BYTES + 1)
+        if len(data) > MAX_MANIFEST_BYTES:
+            raise ValueError
+        policy = json.loads(data)
+        patterns = policy['forbidden_additions']
+        if (policy['version'] != 1 or not isinstance(patterns, list) or not patterns
+                or any(not isinstance(p, str) or not p.startswith('docs/') for p in patterns)
+                or not isinstance(policy['known_exceptions'], list)
+                or any(not isinstance(p, str) for p in policy['known_exceptions'])
+                or not isinstance(policy.get('known_case_variant_exceptions', []), list)
+                or any(not isinstance(p, str) for p in policy.get('known_case_variant_exceptions', []))):
+            raise ValueError
+        lines = policy['forbidden_added_lines']
+        if not isinstance(lines, list) or not lines or any(not isinstance(p, str) or not p for p in lines):
+            raise ValueError
+        return PublishPolicy(tuple(patterns), tuple(re.compile(p) for p in lines))
+    except (OSError, ValueError, KeyError, TypeError, re.error):
+        raise ScanRefused('the publish policy is missing or invalid') from None
+
+
+def _added_lines(patch: bytes, location: str, denylist: tuple[str, ...],
+                 raw_lines: tuple[re.Pattern[str], ...] = (), refuse_all: bool = False) -> list[Finding]:
+    """Read zero-context hunks; filenames and diff headers are never content.
+
+    ``raw_lines`` applies to files already matching a raw-evidence path (legacy files): an added line
+    that looks like raw evidence (a home path, a run transcript) is refused there even when the
+    general patterns allow it. ``refuse_all`` (a modified legacy raw-evidence file) refuses every added
+    line, so only deletion-only clean-up passes (decision 1034 C3).
+    """
+    findings: list[Finding] = []
+    number: int | None = None
+    for line in patch.split(b'\n'):
+        if line.startswith(b'@@ '):
+            match = re.match(rb'@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@', line)
+            if match is None:
+                raise ScanRefused('git produced an unreadable publish diff')
+            number = int(match[1])
+        elif number is not None:
+            if line.startswith(b'+'):
+                # scan_text owns allowlists and private-term matching. Map its offsets to the
+                # actual added line; even huge or binary blobs are never silently skipped.
+                text = line[1:].decode('utf-8', 'replace')
+                findings.extend(Finding(f.category, f'{location}:{number}')
+                                for f in scan_text(text, location, denylist))
+                if refuse_all or any(pattern.search(text) for pattern in raw_lines):
+                    findings.append(Finding('raw-evidence', f'{location}:{number}'))
+                number += 1
+            elif line.startswith(b' '):
+                number += 1
+    return findings
+
+
+PERSON_LINE = re.compile(r'(author|committer|tagger) (.*) <([^<>]*)> -?[0-9]+ [+-][0-9]{4}')
+OBJECT_ID_HEADER = re.compile(r'(?:tree|parent|object) (?:[0-9a-f]{40}|[0-9a-f]{64})|type (?:commit|tree|blob|tag)')
+
+
+def _scan_object(raw: bytes, where: str, denylist: tuple[str, ...]) -> list[Finding]:
+    """Scan a commit or tag object's identities, every other header value and all message text.
+
+    Nothing is skipped as "signature-shaped" (decision 1034 C1): signatures are not verified here, so a
+    signature block, its Version:/Comment: lines, an encoding header and any unknown header are scanned
+    like any other text. Only structural headers whose whole value is a valid object ID or object type
+    are not text.
+    """
+    text = raw.decode('utf-8', 'replace')
+    header, _, message = text.partition('\n\n')
+    findings: list[Finding] = []
+    for number, line in enumerate(header.split('\n'), start=1):
+        continued = line.startswith(' ')
+        body = line[1:] if continued else line
+        person = None if continued else PERSON_LINE.fullmatch(body)
+        if person:
+            findings.extend(check_person(person[2], person[3], f'{where} {person[1]}', denylist))
+        elif continued or not OBJECT_ID_HEADER.fullmatch(line):
+            findings.extend(Finding(f.category, f'{where} header:{number}')
+                            for f in scan_text(body, where, denylist))
+    for number, body in enumerate(message.split('\n'), start=1):
+        findings.extend(Finding(f.category, f'{where} message:{number}')
+                        for f in scan_text(body, where, denylist))
+    return findings
+
+
+def scan_refs(names: list[str], denylist: tuple[str, ...]) -> list[Finding]:
+    """Ref names are published too; a finding names only the ref's position, never the name."""
+    findings: list[Finding] = []
+    for index, name in enumerate(names, start=1):
+        if '\n' in name or '\r' in name:
+            raise ScanRefused('a ref name holds a line break')
+        findings.extend(Finding(f.category, f'ref name {index}')
+                        for f in scan_text(name, 'ref', denylist, strict=True))
+    return findings
+
+
+def scan_range(revision: str, denylist: tuple[str, ...], policy_path: Path = DEFAULT_POLICY,
+               exclude: tuple[str, ...] = ()) -> list[Finding]:
+    """Scan each commit against EACH parent (root commits against the empty tree).
+
+    Intermediate leaks remain findings after a scrub/delete. Rename detection is disabled so
+    paths cannot launder raw evidence. Missing objects, timeouts and truncated output refuse.
+    ``exclude`` lists commits the remote already has (PG-17): everything they reach is never rescanned.
+    """
+    if revision.count('..') != 1 or '...' in revision:
+        raise ScanRefused('the publish range must have two endpoints')
+    base, head = revision.split('..')
+    if not base or not head or base.startswith('-') or head.startswith('-'):
+        raise ScanRefused('the publish range must have two endpoints')
+    top = _range_git('rev-parse', '--show-toplevel').rstrip(b'\n')
+    if os.path.realpath(os.fsdecode(top)) != os.path.realpath(Path.cwd()):
+        raise ScanRefused('the publish scan must run at the repository root')
+    if _range_git('rev-parse', '--is-shallow-repository').strip() != b'false':
+        raise ScanRefused('the publish range needs complete history')
+    policy = load_publish_policy(policy_path)
+    end = _commit_oid(head)
+    findings: list[Finding] = []
+    # An annotated tag at the head is published with its own message and tagger (nested tags too).
+    tagged = _range_git('rev-parse', '--verify', '--end-of-options', head).strip().decode('ascii', 'replace')
+    for _ in range(16):
+        if _range_git('cat-file', '-t', tagged).strip() != b'tag':
+            break
+        raw = _range_git('cat-file', 'tag', tagged)
+        findings.extend(_scan_object(raw, f'tag {tagged}', denylist))
+        target = re.match(rb'object ([0-9a-f]{40}|[0-9a-f]{64})\n', raw)
+        if target is None:
+            raise ScanRefused('git produced an unreadable tag')
+        tagged = target[1].decode('ascii')
+    else:
+        raise ScanRefused('the published tag chain is too deep')
+    start = None if re.fullmatch(r'0{40}|0{64}', base) else _commit_oid(base)
+    skipped = ['^' + start] if start else []
+    skipped += ['^' + _commit_oid(known) for known in exclude]
+    listed = _range_git('rev-list', '--reverse', end, *skipped, '--')
+    commits = listed.splitlines()
+    if any(not re.fullmatch(rb'[0-9a-f]{40}|[0-9a-f]{64}', c) for c in commits):
+        raise ScanRefused('git produced an unreadable publish commit list')
+    for raw_commit in commits:
+        commit = raw_commit.decode('ascii')
+        findings.extend(_scan_object(_range_git('cat-file', 'commit', commit), f'commit {commit}', denylist))
+        parents = _range_git('show', '-s', '--format=%P', commit).decode('ascii').split()
+        for parent in parents or [None]:
+            endpoints = (parent, commit) if parent else (commit,)
+            changes = _range_git('diff-tree', '--root', '--no-commit-id', '-r', '--no-renames',
+                                 '--raw', '-z', *endpoints, '--').split(b'\0')
+            if changes[-1] != b'' or (len(changes) - 1) % 2:
+                raise ScanRefused('git produced an unreadable publish file list')
+            for header, raw_path in zip(changes[:-1:2], changes[1::2], strict=True):
+                fields = header.split()
+                if len(fields) != 5 or fields[4] not in (b'A', b'M', b'D', b'T'):
+                    raise ScanRefused('git produced an unreadable publish change')
+                if fields[4] == b'D':
+                    continue
+                location = f'commit {commit} {_display_name(raw_path, denylist)}'
+                findings.extend(Finding(f.category, f'commit {commit} {f.location}')
+                                for f in _scan_named(raw_path, lambda: None, denylist))
+                raw_file = policy.matches(raw_path)
+                if fields[4] == b'A' and raw_file:
+                    findings.append(Finding('raw-evidence', location + ':0'))
+                diff = _range_git('diff-tree', '--root', '--no-commit-id', '-r', '--no-renames',
+                                  '--no-ext-diff', '--no-textconv', '--text', '--unified=0',
+                                  '-p', *endpoints, '--', raw_path)
+                findings.extend(_added_lines(diff, location, denylist,
+                                             policy.forbidden_added_lines if raw_file else (),
+                                             refuse_all=raw_file and fields[4] != b'A'))
+    return findings
+
+
 def report(findings: list[Finding], denylist_terms: int = 0) -> int:
     """Print value-free findings; the exit status is 1 with any finding, else 0."""
 
@@ -519,16 +735,49 @@ def refuse(reason: ScanRefused) -> int:
     return 2
 
 
+class ScanArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        # argparse's default echoes attacker-controlled arguments (which can contain private values).
+        self.exit(2, 'REFUSED: invalid scan arguments. Nothing was scanned.\n')
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = ScanArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--staged", action="store_true", help="scan staged content")
     parser.add_argument("--identity", action="store_true", help="check the configured commit identity")
     parser.add_argument("--commits", metavar="REV", help="check commit identities reachable from REV")
+    parser.add_argument("--range", metavar="BASE..HEAD", help="scan every commit added to a pushed range")
+    parser.add_argument("--not", dest="known", action="append", default=[], metavar="COMMIT",
+                        help="a commit the remote already has; with --range it and its history are not scanned")
+    parser.add_argument("--ref", action="append", default=[], metavar="NAME", help="a ref name being published")
+    parser.add_argument("--policy", metavar="PATH", help="the publish policy for --range (default scripts/publish-policy.json)")
+    parser.add_argument("--general-only", action="store_true",
+                        help="general patterns only: read no private term list (CI; decision 1034)")
+    parser.add_argument("--require-denylist", action="store_true",
+                        help="refuse unless $AO_IDENTIFIER_DENYLIST names a file with private terms")
     args = parser.parse_args(argv)
 
     try:
-        denylist = load_denylist()
-        findings = scan_paths(args.staged, denylist)
+        if args.general_only and args.require_denylist:
+            raise ScanRefused('--general-only and --require-denylist cannot be combined')
+        if args.general_only:
+            denylist: tuple[str, ...] = ()
+        elif args.require_denylist:
+            denylist = load_required_denylist()
+            if not denylist:
+                raise ScanRefused('the private denylist named by AO_IDENTIFIER_DENYLIST holds no terms')
+        else:
+            denylist = load_denylist()
+        if args.range is not None and (args.staged or args.identity or args.commits):
+            raise ScanRefused('the publish range cannot be combined with other scan modes')
+        if (args.ref or args.policy) and args.range is None:
+            raise ScanRefused('ref names and a policy are used only with a publish range')
+        if args.known and args.range is None:
+            raise ScanRefused('known commits are used only with a publish range')
+        policy = Path(args.policy) if args.policy else DEFAULT_POLICY
+        findings = (scan_range(args.range, denylist, policy, tuple(args.known)) if args.range is not None
+                    else scan_paths(args.staged, denylist))
+        findings += scan_refs(args.ref, denylist)
         if args.identity:
             findings += check_identity(denylist)
         if args.commits:
