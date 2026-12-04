@@ -2249,7 +2249,12 @@
   "statement": "On that same long-history project, opening, dispatching and upgrading work with runs left by 0.2.x (including leftovers blocking updates) and a protected copy without role files; a busy billing probe reports its busy reason without masking it."
  },
  "L12.7": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_both_fence_routes_require_a_recorded_launch_observation",
+   "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_container_fence_rejects_a_mismatched_launch_observation",
+   "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_matching_fence_routes_replay_the_same_stored_settlement",
+   "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_process_fence_rejects_a_mismatched_launch_observation"
+  ],
   "lifecycle_checks": [
    "lifecycle:l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_closes_by_itself_on_this_build",
    "lifecycle:l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_is_closed_by_the_next_service"
