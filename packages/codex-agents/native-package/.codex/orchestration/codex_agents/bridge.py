@@ -1444,7 +1444,11 @@ def codex_schemas(schema: bytes) -> tuple[dict[str, Any], bytes]:
         original_schema = json.loads(schema)
     except (ValueError, RecursionError) as exc:
         raise BridgeRefused("result schema is invalid") from exc
-    return original_schema, json.dumps(strict_output_schema(original_schema), sort_keys=True).encode()
+    try:
+        strict = strict_output_schema(original_schema)
+    except (ValueError, TypeError, AttributeError, RecursionError) as exc:
+        raise BridgeRefused("result schema is not accepted by provider strict mode") from exc
+    return original_schema, json.dumps(strict, sort_keys=True).encode()
 
 
 def run_codex(*, ledger: Any, project_id: str, route: dict[str, Any], assignment: dict[str, Any], export: Path, control: Path, schema: bytes, environ: Mapping[str, str], deadline_seconds: float, executable: str, worker_result_path: str | None=None, role_prompt: str, _execution: ExecutionTicket | None=None, raw_answer: dict[str, Any] | None=None) -> tuple[dict[str, Any] | None, dict[str, Any]]:

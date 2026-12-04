@@ -138,8 +138,8 @@ def validate_metadata(*, inventory, stages, layers, catalogue):
             errors.append(f'{requirement}: requirement has no statement or source')
         if row.get('status', 'active') not in REQUIREMENT_STATES:
             errors.append(f'{requirement}: unknown requirement status {row["status"]!r}')
-        elif row.get('status') == 'planned' and row.get('checks'):
-            errors.append(f'{requirement}: planned requirement lists checks; remove the planned status once it has proof')
+        elif row.get('status') in ('planned', 'retired') and (row.get('checks') or row.get('lifecycle_checks')):
+            errors.append(f'{requirement}: {row["status"]} requirement lists checks; checks must belong to an active requirement')
         if len(row.get('checks', [])) != len(set(row.get('checks', []))):
             errors.append(f'{requirement}: duplicate check')
         for name in row.get('performance_checks', []):
@@ -165,13 +165,13 @@ def coverage(catalogue, outcomes):
         result[requirement] = ('no_evidence' if not states else
                                'failed' if any(s not in ('passed', 'not_run', 'skipped') for s in states) else
                                'no_evidence' if 'not_run' in states else
-                               'only_skipped' if 'skipped' in states else 'demonstrated')
+                               ('partly_skipped' if 'passed' in states else 'only_skipped') if 'skipped' in states else 'demonstrated')
     return result
 
 
 def evidence_summary(catalogue, result):
     summary = {}
-    for state in ('no_evidence', 'only_skipped'):
+    for state in ('no_evidence', 'only_skipped', 'partly_skipped'):
         ids = sorted(name for name, value in result.items() if value == state)
         summary[state + '_requirement_ids'] = ids
         summary[state + '_requirement_count'] = len(ids)
@@ -367,7 +367,7 @@ def combine_run_records(reports, release=False, *, lifecycle_reports=()):
     result = profile_coverage(first['plan']['catalogue'], outcomes, first['plan']['layers'], profile)
     # Same rule as a local run (decision 126.2): skipped-only requirements are reported, not failures.
     failures = {name: status for name, status in result.items()
-                if status not in ('demonstrated', 'no_evidence', 'only_skipped', 'awaiting_soak',
+                if status not in ('demonstrated', 'no_evidence', 'only_skipped', 'partly_skipped', 'awaiting_soak',
                                   'planned', 'retired', 'superseded', 'deferred')}
     # Missing ordinary outcomes in a complete stage record are structurally incomplete evidence.
     # Keep that rejection independent of reporting a requirement honestly as no_evidence.
@@ -379,11 +379,11 @@ def combine_run_records(reports, release=False, *, lifecycle_reports=()):
     if release:  # A planned requirement never ships: the release gate fails on it (decision 420).
         failures.update({name: status for name, status in result.items()
                          if status == 'planned' or (first['plan']['catalogue'][name].get('status', 'active') == 'active'
-                                                   and status in ('no_evidence', 'only_skipped'))})
+                                                   and status in ('no_evidence', 'only_skipped', 'partly_skipped'))})
     if failures:
         raise ValueError('requirements failed/not_run: ' + repr(failures) + '; ' + '; '.join(
             f'{state} ({sum(v == state for v in result.values())}): ' + ', '.join(sorted(k for k, v in result.items() if v == state))
-            for state in ('no_evidence', 'only_skipped')))
+            for state in ('no_evidence', 'only_skipped', 'partly_skipped')))
     return {'invocation_id': first['invocation_id'], 'requirements': result, 'profile': profile,
             'awaiting_soak': sorted(k for k, v in result.items() if v == 'awaiting_soak'),
             'planned': sorted(k for k, v in result.items() if v == 'planned'),

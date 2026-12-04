@@ -8,26 +8,28 @@ This is the structural gap list, not a claim that the other requirements were de
 
 ## Product gaps (18)
 
+The plan labels below preserve provenance. Those plan documents are outside this checkout; their links open the checked-in lifecycle statements and original source fields in `tests/e2e/requirements.json`. Other links open the authored requirement files.
+
 | ID | Requirement source |
 |---|---|
-| API-26 | [PLAN-0.4.0-terminal.md section 9](../../../PLAN-0.4.0-terminal.md section 9#API-26) |
-| API-27 | [PLAN-0.4.0-terminal.md section 9](../../../PLAN-0.4.0-terminal.md section 9#API-27) |
-| API-3 | [PLAN-0.4.0-terminal.md section 9](../../../PLAN-0.4.0-terminal.md section 9#API-3) |
-| GL-25 | [tests/requirements/s36a.json#GL-25](../../../tests/requirements/s36a.json#GL-25) |
-| L12.2 | [PLAN-0.4.0.md T7](../../../PLAN-0.4.0.md T7#L12.2) |
-| L12.6b | [PLAN-0.4.0.md T7](../../../PLAN-0.4.0.md T7#L12.6b) |
-| L17.1 | [PLAN-0.4.0-v2.md SW-15](../../../PLAN-0.4.0-v2.md SW-15#L17.1) |
-| L17.2 | [PLAN-0.4.0-v2.md SW-15](../../../PLAN-0.4.0-v2.md SW-15#L17.2) |
-| L17.3 | [PLAN-0.4.0-v2.md SW-15](../../../PLAN-0.4.0-v2.md SW-15#L17.3) |
-| L17.4 | [PLAN-0.4.0-v2.md SW-15](../../../PLAN-0.4.0-v2.md SW-15#L17.4) |
-| L18.1 | [PLAN-0.4.0-v2.md SW-15](../../../PLAN-0.4.0-v2.md SW-15#L18.1) |
-| L6.3 | [PLAN-0.4.0-v2.md SW-15](../../../PLAN-0.4.0-v2.md SW-15#L6.3) |
-| ONE-9c | [tests/requirements/one-exe-u2.json#ONE-9c](../../../tests/requirements/one-exe-u2.json#ONE-9c) |
-| P4-REPORT | [docs/requirements/rsd-s3/requirements.md#P4-REPORT](../../../docs/requirements/rsd-s3/requirements.md#P4-REPORT) |
-| PP-3.2 | [tests/requirements/s17c.json#PP-3.2](../../../tests/requirements/s17c.json#PP-3.2) |
-| RS-B-B6-6 | [docs/requirements/b6.md#RS-B-B6-6](../../../docs/requirements/b6.md#RS-B-B6-6) |
-| TERM-17 | [PLAN-0.4.0-terminal.md section 4](../../../PLAN-0.4.0-terminal.md section 4#TERM-17) |
-| TERM-5 | [PLAN-0.4.0-terminal.md section 4](../../../PLAN-0.4.0-terminal.md section 4#TERM-5) |
+| API-26 | [PLAN-0.4.0-terminal.md section 9](../../../tests/e2e/requirements.json) |
+| API-27 | [PLAN-0.4.0-terminal.md section 9](../../../tests/e2e/requirements.json) |
+| API-3 | [PLAN-0.4.0-terminal.md section 9](../../../tests/e2e/requirements.json) |
+| GL-25 | [tests/requirements/s36a.json#GL-25](../../../tests/requirements/s36a.json) |
+| L12.2 | [PLAN-0.4.0.md T7](../../../tests/e2e/requirements.json) |
+| L12.6b | [PLAN-0.4.0.md T7](../../../tests/e2e/requirements.json) |
+| L17.1 | [PLAN-0.4.0-v2.md SW-15](../../../tests/e2e/requirements.json) |
+| L17.2 | [PLAN-0.4.0-v2.md SW-15](../../../tests/e2e/requirements.json) |
+| L17.3 | [PLAN-0.4.0-v2.md SW-15](../../../tests/e2e/requirements.json) |
+| L17.4 | [PLAN-0.4.0-v2.md SW-15](../../../tests/e2e/requirements.json) |
+| L18.1 | [PLAN-0.4.0-v2.md SW-15](../../../tests/e2e/requirements.json) |
+| L6.3 | [PLAN-0.4.0-v2.md SW-15](../../../tests/e2e/requirements.json) |
+| ONE-9c | [tests/requirements/one-exe-u2.json#ONE-9c](../../../tests/requirements/one-exe-u2.json) |
+| P4-REPORT | [docs/requirements/rsd-s3/requirements.md#P4-REPORT](../../../docs/requirements/rsd-s3/requirements.md) |
+| PP-3.2 | [tests/requirements/s17c.json#PP-3.2](../../../tests/requirements/s17c.json) |
+| RS-B-B6-6 | [docs/requirements/b6.md#RS-B-B6-6](../../../docs/requirements/b6.md) |
+| TERM-17 | [PLAN-0.4.0-terminal.md section 4](../../../tests/e2e/requirements.json) |
+| TERM-5 | [PLAN-0.4.0-terminal.md section 4](../../../tests/e2e/requirements.json) |
 
 ## Machinery gaps (10)
 
@@ -50,7 +52,7 @@ This is the structural gap list, not a claim that the other requirements were de
 
 S13 B1 remains linked to its measured test, selected with `--stage performance --jobs 1` and by the nightly/manual performance workflow. Without that executed evidence it is `no_evidence`, not demonstrated. Its 5 ms assertions remain enforced. The measured slowdown control runs in that lane too; the cheap threshold control remains in ordinary CI.
 
-A partially skipped proof is `only_skipped` whenever all executed results are passes/skips and at least one required check skipped. Unexecuted required checks are `no_evidence`, including ordinary checks. Missing ordinary outcomes in a purportedly complete stage record remain a structural error; failed and incomplete stage evidence still fail the aggregate gate. Normal runs report `no_evidence` and `only_skipped`; release mode rejects them for every active product or machinery requirement, and still rejects planned requirements.
+A pass+skip proof is `partly_skipped`; an all-skipped proof is `only_skipped`. Unexecuted required checks are `no_evidence`, including ordinary checks. Missing ordinary outcomes in a purportedly complete stage record remain a structural error; failed and incomplete stage evidence still fail the aggregate gate. Normal runs report `no_evidence`, `only_skipped` and `partly_skipped`; release mode rejects them for every active product or machinery requirement, and still rejects planned requirements.
 
 Planned, retired, superseded and deferred states are explicit in the authored Markdown status comments or JSON rows and validated against the catalogue; they are not inferred from statements. Existing independent soak-profile enforcement remains in place.
 

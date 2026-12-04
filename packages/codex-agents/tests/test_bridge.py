@@ -1012,6 +1012,61 @@ class SecurityReviewFixTests(BridgeTestCase):
 
 
 class StrictSchemaTests(unittest.TestCase):
+    def test_review_m1_provider_schema_refusal_is_a_bridge_refusal(self):
+        schema = {'type': 'object', 'properties': {}, 'not': {'required': ['forbidden']}}
+        with self.assertRaisesRegex(BridgeRefused, 'result schema is not accepted by provider strict mode'):
+            bridge.codex_schemas(json.dumps(schema).encode())
+        with self.assertRaisesRegex(BridgeRefused, 'result schema is invalid'):
+            bridge.codex_schemas(b'{')
+
+    def test_review_l3_documented_subset_including_pattern_properties(self):
+        from codex_agents.strict_schema import accepts_strict_schema
+        def root(child):
+            return {'type': 'object', 'properties': {'value': child}, 'required': ['value'],
+                    'additionalProperties': False}
+        supported = [
+            {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False,
+             'patternProperties': {'^x': {'type': 'string'}}},
+            {'type': 'string', 'minLength': 1, 'maxLength': 10, 'pattern': '^x'},
+            {'type': 'number', 'minimum': 0, 'maximum': 10, 'exclusiveMinimum': -1,
+             'exclusiveMaximum': 11, 'multipleOf': 0.5},
+            {'type': 'array', 'items': {'type': 'boolean'}, 'minItems': 0, 'maxItems': 3},
+            {'type': ['integer', 'null'], 'enum': [1, None], 'title': 'Value', 'description': 'An integer'},
+            {'anyOf': [{'type': 'string'}, {'type': 'null'}]},
+            {'$ref': '#/$defs/value'},
+            {'const': 'fixed'},
+        ]
+        supported += [{'type': 'string', 'format': f} for f in
+                      ('date-time', 'time', 'date', 'duration', 'email', 'hostname', 'ipv4', 'ipv6', 'uuid')]
+        for child in supported:
+            schema = {**root(child), '$defs': {'value': {'type': 'string'}}}
+            with self.subTest(child=child):
+                self.assertTrue(accepts_strict_schema(schema))
+        recursive = root({'$ref': '#'})
+        self.assertTrue(accepts_strict_schema(recursive))
+        for keyword in ('not', 'allOf', 'oneOf', 'default', 'definitions', 'dependentRequired',
+                        'dependentSchemas', 'if', 'then', 'else'):
+            with self.subTest(keyword=keyword):
+                self.assertFalse(accepts_strict_schema({**root({'type': 'string'}), keyword: {}}))
+        self.assertFalse(accepts_strict_schema(root(True)))
+
+    def test_review_l3_malformed_schema_returns_false(self):
+        from codex_agents.strict_schema import accepts_strict_schema
+        base = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}
+        malformed = [None, True, [], {**base, '$defs': []}, {**base, '$defs': None},
+                     {**base, 'required': None}, {**base, 'required': [[]]},
+                     {**base, 'required': ''}, {**base, 'anyOf': None},
+                     {**base, 'anyOf': {}}, {**base, 'properties': []},
+                     {**base, 'patternProperties': []}, {**base, 'type': {}},
+                     {**base, 'minItems': 'many'}, {**base, 'enum': [object()]},
+                     {**base, 'const': float('nan')}]
+        cyclic = dict(base)
+        cyclic['$defs'] = {'cycle': cyclic}
+        malformed.append(cyclic)
+        for schema in malformed:
+            with self.subTest(schema=repr(schema)):
+                self.assertIs(False, accepts_strict_schema(schema))
+
     def test_owner_977_fake_refuses_not_as_real_codex_did_in_decision_836(self):
         from tests.learning_support import FAKE_CHILD
         namespace = {'__name__': 'schema_probe'}

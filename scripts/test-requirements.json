@@ -1321,7 +1321,9 @@
  "GEN-3": {
   "checks": [
    "root:test_generate_test_metadata.GeneratorTests.test_owner_977_unsupported_speed_claims_are_not_evidence",
-   "root:test_generate_test_metadata.GeneratorTests.test_requirement_json_sources_are_included"
+   "root:test_generate_test_metadata.GeneratorTests.test_requirement_json_sources_are_included",
+   "root:test_generate_test_metadata.GeneratorTests.test_review_l1_retired_rows_have_no_checks_and_x2_is_active",
+   "root:test_generate_test_metadata.GeneratorTests.test_review_l4_no_evidence_source_links_resolve"
   ],
   "source": "tests/requirements/gen.json#GEN-3",
   "statement": "Requirements whose source is tests/requirements/<name>.json (for example ap5-lookup, s14e, s15) are included in the generated catalogue with that source and statement."
@@ -11318,12 +11320,7 @@
   "status": "retired"
  },
  "TF-24": {
-  "checks": [
-   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_exclusive_campaigns_are_queued_as_one_leading_block",
-   "root:test_test_framework_integration.ReleaseIntegration.test_discovery_imports_framework_and_preserves_package_names",
-   "root:test_test_framework_integration.ReleaseIntegration.test_exclusive_campaigns_wait_for_empty_pool_and_block_other_launches",
-   "root:test_test_framework_integration.ReleaseIntegration.test_existing_resource_modules_have_correct_layers_and_reasons"
-  ],
+  "checks": [],
   "source": "REQUIREMENTS-test-framework.md#TF-24",
   "statement": "**TF-24 \u2014 Release governance bindings.** Retired (decision 126, test reset A).\n<!-- requirement-status: retired -->\nReplacement: ordinary release PR review, CODEOWNERS and assertion-diff. Keep supported discovery\nimports and qualified errors, resource layer/reason assignments, and exclusive crash-campaign\nscheduling under TF-1/2/8/10\u201313. Release legacy overlays, immutable introductions, historical\nbudget baselines and mandatory trusted-base checks are removed.",
   "status": "retired"
@@ -11348,6 +11345,14 @@
  },
  "TF-3": {
   "checks": [
+   "root:test_assertion_diff.AssertionDiffTests.test_added_removed_and_changed_assertions_have_locations",
+   "root:test_assertion_diff.AssertionDiffTests.test_ci_is_a_new_report_only_job_and_codeowners_cover_the_scope",
+   "root:test_assertion_diff.AssertionDiffTests.test_comments_strings_and_line_shifts_do_not_report_assertion_changes",
+   "root:test_assertion_diff.AssertionDiffTests.test_commit_report_handles_added_deleted_files_and_parse_errors",
+   "root:test_assertion_diff.AssertionDiffTests.test_deleted_file_includes_every_test_and_helper_assertion",
+   "root:test_assertion_diff.AssertionDiffTests.test_multiline_async_context_and_plain_asserts",
+   "root:test_assertion_diff.AssertionDiffTests.test_owner_977_collection_detects_none_shadow_and_load_tests_filter",
+   "root:test_assertion_diff.AssertionDiffTests.test_path_filter_covers_root_and_package_tests",
    "root:test_test_framework.MetadataTests.test_decorator_inheritance_and_override_follow_the_actual_implementation",
    "root:test_test_framework.MetadataTests.test_unknown_and_empty_tags_and_missing_tagged_rationale_are_rejected",
    "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation",
@@ -11363,6 +11368,7 @@
   "checks": [
    "root:test_test_framework.MetadataTests.test_owner_977_inactive_state_cannot_be_inferred_or_forged",
    "root:test_test_framework.MetadataTests.test_requirement_and_check_links_are_checked_in_both_directions",
+   "root:test_test_framework.MetadataTests.test_review_l1_retired_requirements_reject_checks",
    "root:test_test_framework.ReviewCoreTests.test_A11_empty_method_rationale_falls_back_to_class",
    "root:test_test_framework.ReviewCoreTests.test_A2_C4_dependency_scan_covers_shipped_roots_and_bad_pins",
    "root:test_test_framework.ReviewCoreTests.test_A5_A12_authority_ids_and_EOF_splitter",
@@ -11379,7 +11385,7 @@
    "root:test_test_framework_review.ReviewTests.test_catalogue_statement_must_equal_its_exact_cited_source"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-4",
-  "statement": "**TF-4 \u2014 Validate the requirement catalogue and report missing coverage.** Maintain unique\nIDs, exact source statements, and valid reciprocal check links. Empty statements, bad source\nlinks, unknown IDs, duplicate checks and dangling links fail metadata validation. Requirements\nwith no execution evidence are `no_evidence`: report their count and IDs, and those of\n`only_skipped`, in run records and the runner summary. Normal runs report these states;\nrelease mode rejects either state for an active requirement (owner 977).\nReport product and test-machinery requirements separately. Catalogue membership alone never claims passing coverage.\nRegistered planned checks remain declarations, not evidence that a test ran."
+  "statement": "**TF-4 \u2014 Validate the requirement catalogue and report missing coverage.** Maintain unique\nIDs, exact source statements, and valid reciprocal check links. Empty statements, bad source\nlinks, unknown IDs, duplicate checks and dangling links fail metadata validation. Requirements\nwith no execution evidence are `no_evidence`: report their count and IDs, and those of\n`only_skipped` and `partly_skipped`, in run records and the runner summary. Normal runs report these states;\nrelease mode rejects all three states for an active requirement (owner 977).\nReport product and test-machinery requirements separately. Catalogue membership alone never claims passing coverage.\nRegistered planned checks remain declarations, not evidence that a test ran."
  },
  "TF-5": {
   "checks": [
@@ -11389,6 +11395,7 @@
    "root:test_test_framework.MetadataTests.test_owner_977_lifecycle_report_needs_matching_invocation_and_executed_check",
    "root:test_test_framework.MetadataTests.test_owner_977_performance_selection_preserves_ordinary_checks",
    "root:test_test_framework.MetadataTests.test_owner_977_product_and_machinery_summaries_are_separate",
+   "root:test_test_framework.MetadataTests.test_review_l2_partly_skipped_keeps_gate_semantics",
    "root:test_test_framework.MetadataTests.test_shards_preserve_metadata_failures_and_reject_duplicate_tests_and_invalid_time",
    "root:test_test_framework.ReviewCoreTests.test_A11_empty_method_rationale_falls_back_to_class",
    "root:test_test_framework.ReviewCoreTests.test_A2_C4_dependency_scan_covers_shipped_roots_and_bad_pins",
@@ -11423,7 +11430,7 @@
    "root:test_test_framework_r3.RoundThree.test_p05_CI_selects_trusted_bases_for_supported_events"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-5",
-  "statement": "**TF-5 \u2014 Coverage metadata is not a passing outcome.** Requirements without evidence are reported as `no_evidence`. A full gate reports a requirement `demonstrated` only when\nevery registered required check has run and passed. A requirement whose only results are passes and skips is reported as `only_skipped` (not proved here). Owner 977 supersedes decision 126.2 for releases: active `no_evidence` and `only_skipped` requirements block release; normal runs report them. Planned requirements still block release. Retired, superseded and deferred requirements are exempt only with an explicit status in their authored source; prose is not a status. Lifecycle links alone prove nothing: a lifecycle-only requirement needs its checks' executed outcomes in the evidence being judged, with the same invocation identity. Missing, errored, assertion-free lifecycle checks,\nand unexpected successes cannot establish a passing requirement. Partial runs report unselected requirements\nas not run, never green; global structural validation still runs, and the selected checks determine runtime\nresults. Expected failures also cannot count as a passing proof. Preserve `Phase.expect` assertion counting and requirement-level AND across all scenario parts,\nincluding G1\u2013G9 checks selected for every affected flow. Witness: two checks for one ID, one failing or\nmissing from a shard result, cannot aggregate to pass; skipped-only proofs report `only_skipped` and expected-failure-only proofs fail;\nneither is coverage. An assertion-free lifecycle proof and an unexpected success both fail the coverage gate. Assertion counting\nis not proof of semantic correctness: review against the statement and fault sensitivity are also required."
+  "statement": "**TF-5 \u2014 Coverage metadata is not a passing outcome.** Requirements without evidence are reported as `no_evidence`. A full gate reports a requirement `demonstrated` only when\nevery registered required check has run and passed. A requirement with both pass and skip results is `partly_skipped`; an all-skipped proof is `only_skipped` (neither is proved here). Owner 977 supersedes decision 126.2 for releases: active `no_evidence`, `only_skipped` and `partly_skipped` requirements block release; normal runs report them. Planned requirements still block release. Retired, superseded and deferred requirements are exempt only with an explicit status in their authored source; prose is not a status. Lifecycle links alone prove nothing: a lifecycle-only requirement needs its checks' executed outcomes in the evidence being judged, with the same invocation identity. Missing, errored, assertion-free lifecycle checks,\nand unexpected successes cannot establish a passing requirement. Partial runs report unselected requirements\nas not run, never green; global structural validation still runs, and the selected checks determine runtime\nresults. Expected failures also cannot count as a passing proof. Preserve `Phase.expect` assertion counting and requirement-level AND across all scenario parts,\nincluding G1\u2013G9 checks selected for every affected flow. Witness: two checks for one ID, one failing or\nmissing from a shard result, cannot aggregate to pass; skipped-only proofs report `only_skipped` and expected-failure-only proofs fail;\nneither is coverage. An assertion-free lifecycle proof and an unexpected success both fail the coverage gate. Assertion counting\nis not proof of semantic correctness: review against the statement and fault sensitivity are also required."
  },
  "TF-6": {
   "checks": [
@@ -11433,33 +11440,7 @@
   "statement": "**TF-6 \u2014 Make duplicate slow proof reviewable.** Every non-unit new or migrated test declares a nonempty\n`why_not_scenario` rationale (class-level rationale may cover inherited cases) naming the boundary, fault,\nconcurrency or edge condition a named lifecycle check cannot prove, or records that it IS the canonical\nscenario check. Enforce presence; review truth against the requirement. Witness: a tagged non-unit test (including a fast one) without\nthe rationale fails and names its ID. Untagged tests do not claim requirement coverage and need no rationale metadata.\nRationale alone never authorizes deleting another proof."
  },
  "TF-7": {
-  "checks": [
-   "root:test_assertion_diff.AssertionDiffTests.test_added_removed_and_changed_assertions_have_locations",
-   "root:test_assertion_diff.AssertionDiffTests.test_ci_is_a_new_report_only_job_and_codeowners_cover_the_scope",
-   "root:test_assertion_diff.AssertionDiffTests.test_comments_strings_and_line_shifts_do_not_report_assertion_changes",
-   "root:test_assertion_diff.AssertionDiffTests.test_commit_report_handles_added_deleted_files_and_parse_errors",
-   "root:test_assertion_diff.AssertionDiffTests.test_deleted_file_includes_every_test_and_helper_assertion",
-   "root:test_assertion_diff.AssertionDiffTests.test_multiline_async_context_and_plain_asserts",
-   "root:test_assertion_diff.AssertionDiffTests.test_owner_977_collection_detects_none_shadow_and_load_tests_filter",
-   "root:test_assertion_diff.AssertionDiffTests.test_path_filter_covers_root_and_package_tests",
-   "root:test_test_framework.ReviewCoreTests.test_A11_empty_method_rationale_falls_back_to_class",
-   "root:test_test_framework.ReviewCoreTests.test_A2_C4_dependency_scan_covers_shipped_roots_and_bad_pins",
-   "root:test_test_framework.ReviewCoreTests.test_A5_A12_authority_ids_and_EOF_splitter",
-   "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper",
-   "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine",
-   "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt",
-   "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
-   "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
-   "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation",
-   "root:test_test_framework.ReviewEvidenceTests.test_C13_inactive_and_duplicate_requirements_are_rejected",
-   "root:test_test_framework.ReviewEvidenceTests.test_C13_reason_codes_and_golden_diff_are_exact_and_bounded",
-   "root:test_test_framework.ReviewEvidenceTests.test_C6_overridden_and_generated_cases_keep_optional_requirement_tags",
-   "root:test_test_framework.ReviewLifecycleTests.test_A12_unknown_registry_id_is_a_diagnostic_not_a_key_error",
-   "root:test_test_framework.ReviewLifecycleTests.test_B6_complete_shard_labels_cannot_hide_a_missing_worker",
-   "root:test_test_framework.ReviewLifecycleTests.test_B6_stage_records_must_share_source_and_layer_plans",
-   "root:test_test_framework.ReviewLifecycleTests.test_C9_assertion_free_lifecycle_check_fails_the_real_gate",
-   "root:test_test_framework.WorkflowTests.test_ci_prepares_hashed_dependencies_and_combines_complete_shards"
-  ],
+  "checks": [],
   "source": "REQUIREMENTS-test-framework.md#TF-7",
   "statement": "**TF-7 \u2014 Test edit review.** Retired (decision 126, test reset A).\n<!-- requirement-status: retired -->\nReplacement: ordinary PR review with `.github/CODEOWNERS` covering tests and framework/CI\nsources, plus the stdlib `scripts/assertion_diff.py BASE HEAD` report of added, removed and\nchanged assertions and deleted test methods. No legacy source/dependency/value fingerprints,\nshrink-only lists, migration approval or trusted-base gate remain. `--base` is accepted for CI\ncompatibility and has no validation effect.",
   "status": "retired"

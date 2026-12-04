@@ -480,8 +480,36 @@ jobs:
           path: ${{ runner.temp }}/linux-limits.json
           if-no-files-found: ignore
 
+  release-evidence:
+    # Phase A2: tags must supply both proofs to the same invocation's release gate.
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install --require-hashes -r requirements-test.txt
+      - name: Performance proof (B1 retains its fixed 5 ms bound)
+        run: python -B scripts/parallel_tests.py --stage performance --jobs 1 --enforce-budgets --include-ci-only --save-timings "$RUNNER_TEMP/performance.json"
+      - name: Complete lifecycle proof
+        run: python3 -I -B scripts/e2e_lifecycle.py --all --jobs 4 --report "$RUNNER_TEMP/release-lifecycle.json"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: gate-performance
+          path: ${{ runner.temp }}/performance.json.run.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: release-lifecycle
+          path: ${{ runner.temp }}/release-lifecycle.json
+          if-no-files-found: error
+
   requirements:
-    needs: [unit, integration, full, pr-e2e]
+    needs: [unit, integration, full, pr-e2e, release-evidence]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -505,6 +533,21 @@ jobs:
           pattern: integration-timings-*
           path: gate
           merge-multiple: true
+      - uses: actions/download-artifact@v7.0.0
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: gate-performance
+          path: gate
+      - uses: actions/download-artifact@v7.0.0
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: release-lifecycle
+          path: lifecycle
+      - uses: actions/download-artifact@v7.0.0
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: gate-performance
+          path: budget/gate-performance
       # T-FAST review r1 finding 3: the budget history takes every enforced record of the ci profile (both systems,
       # every stage) in its own folder per artifact; the requirement combiner above keeps its own records only. The
       # soak profile keeps its own history in the release-replay job (budget-history-soak).
@@ -529,14 +572,17 @@ jobs:
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: python scripts/budget_history.py --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --workflow ci.yml --current-run "$GITHUB_RUN_ID" --out "$RUNNER_TEMP/previous-budget-history.json"
       - name: Enforce every requirement from complete run evidence
+        shell: bash
         env:
           RELEASE: ${{ startsWith(github.ref, 'refs/tags/') && '--release' || '' }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
+          LIFECYCLE=()
+          if [ -n "$RELEASE" ]; then LIFECYCLE=(--lifecycle-evidence lifecycle/release-lifecycle.json); fi
           SUITE=""
           # Weekly (Monday's nightly run): total suite job seconds against suite_job_seconds_target.
           if [ "$EVENT_NAME" = schedule ] && [ "$(date -u +%u)" = 1 ]; then SUITE=--suite-target; fi
-          python scripts/parallel_tests.py --requirement-gate gate/*.run.json $RELEASE $SUITE --budget-records budget/*/*.run.json --budget-history "$RUNNER_TEMP/previous-budget-history.json" --budget-history-out "$RUNNER_TEMP/budget-history.json"
+          python scripts/parallel_tests.py --requirement-gate gate/*.run.json $RELEASE $SUITE "${LIFECYCLE[@]}" --budget-records budget/*/*.run.json --budget-history "$RUNNER_TEMP/previous-budget-history.json" --budget-history-out "$RUNNER_TEMP/budget-history.json"
       - name: Keep this run's budget over-limit list for the next run
         if: always()
         uses: actions/upload-artifact@v7.0.2

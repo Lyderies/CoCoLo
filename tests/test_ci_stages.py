@@ -25,6 +25,31 @@ class CiStageTests(unittest.TestCase):
         self.text = WORKFLOW.read_text()
         self.jobs = jobs(self.text)
 
+    def test_review_m2_tags_feed_performance_and_lifecycle_to_release_gate(self):
+        self.assertIn('COCOLO_TEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}', self.text.split('jobs:', 1)[0])
+        evidence = self.jobs.get('release-evidence', '')
+        self.assertIn("if: startsWith(github.ref, 'refs/tags/')", evidence)
+        self.assertIn('runs-on: macos-latest', evidence)
+        self.assertNotIn('continue-on-error:', evidence)
+        self.assertNotIn('COCOLO_TEST_RUN_ID:', evidence)
+        self.assertIn('pip install --require-hashes -r requirements-test.txt', evidence)
+        self.assertIn('--stage performance --jobs 1', evidence)
+        self.assertIn('--save-timings "$RUNNER_TEMP/performance.json"', evidence)
+        self.assertIn('scripts/e2e_lifecycle.py --all', evidence)
+        self.assertIn('--report "$RUNNER_TEMP/release-lifecycle.json"', evidence)
+        for artifact, path in [('gate-performance', 'performance.json.run.json'),
+                               ('release-lifecycle', 'release-lifecycle.json')]:
+            self.assertIn('name: ' + artifact, evidence)
+            self.assertIn('path: ${{ runner.temp }}/' + path, evidence)
+        gate = self.jobs['requirements']
+        self.assertIn('release-evidence', gate.split('steps:', 1)[0])
+        for artifact, path in [('gate-performance', 'gate'), ('release-lifecycle', 'lifecycle')]:
+            self.assertIn('name: ' + artifact + '\n          path: ' + path, gate)
+        self.assertIn('--lifecycle-evidence lifecycle/release-lifecycle.json', gate)
+        self.assertIn('--requirement-gate gate/*.run.json', gate)
+        self.assertIn('$RELEASE', gate)
+        self.assertNotIn('COCOLO_TEST_RUN_ID:', gate)
+
     def test_nightly_run_is_scheduled(self):
         self.assertRegex(self.text, r"\n  schedule:\n    - cron: ")
 

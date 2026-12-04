@@ -1,5 +1,6 @@
 """GEN-1..3: the requirement catalogue generator is a no-op on the committed tree."""
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,25 @@ class GeneratorTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temp.cleanup()
+
+    @requirements('GEN-3')
+    def test_review_l1_retired_rows_have_no_checks_and_x2_is_active(self):
+        catalogue = json.loads(self.first)
+        for name, row in catalogue.items():
+            if row.get('status') == 'retired':
+                self.assertEqual([], row['checks'], name)
+        witness = 'root:test_assertion_diff.AssertionDiffTests.test_owner_977_collection_detects_none_shadow_and_load_tests_filter'
+        self.assertIn(witness, catalogue['TF-3']['checks'])
+
+    @requirements('GEN-3')
+    def test_review_l4_no_evidence_source_links_resolve(self):
+        document = ROOT / 'docs/requirements/phase-a/NO-EVIDENCE.md'
+        destinations = re.findall(r'\[[^\]]+\]\(([^)]+)\)', document.read_text())
+        self.assertTrue(destinations)
+        for destination in destinations:
+            with self.subTest(destination=destination):
+                self.assertNotRegex(destination, r'\s')
+                self.assertTrue((document.parent / destination.split('#', 1)[0]).is_file())
 
     @requirements('GEN-3')
     def test_owner_977_unsupported_speed_claims_are_not_evidence(self):

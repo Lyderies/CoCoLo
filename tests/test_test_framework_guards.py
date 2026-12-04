@@ -602,7 +602,7 @@ class RunnerIntegrationTests(unittest.TestCase):
                 with self.subTest(failing=step), self.assertRaises(subprocess.CalledProcessError):
                     fetch(fake([8], {8}, fail=step))
 
-    @requirements('TF-24', 'TF-8', why_not_scenario='Verify exclusive campaigns are queued as one block, using isolated framework fixtures.')
+    @requirements('TF-8', why_not_scenario='Verify exclusive campaigns are queued as one block, using isolated framework fixtures.')
     def test_T_FAST_exclusive_campaigns_are_queued_as_one_leading_block(self):
         queue = [(90., 'root', 'test_long', []), (50., 'codex', 'tests.test_merge_library_kills', []),
                  (40., 'root', 'test_mid', []), (20., 'codex', 'tests.test_merge_library_contract', []),
