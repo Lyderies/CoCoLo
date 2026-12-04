@@ -1,0 +1,40 @@
+ CoCoLo   ◆ Tūī (orch)
+ F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings
+╭─ Runs & data ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 4 active · 2 finished · Enter opens any run · c Changes                                                              │
+│ > U-0150    Build console B1 (UI-1)                                                     RUNNING native               │
+│   U-0151    Review RT-18j runner diff                                                   RUNNING child                │
+│   U-0152    Verify history_conflict                                                     WAITING child                │
+│   U-0153    CI watch 0.8.41                                                             RUNNING command              │
+│   U-0090    Earlier review                                                              DONE child                   │
+│   U-0091    Earlier command                                                             FAILED command               │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+ ↑↓ select   Enter details   c changes   Esc Home   Ctrl+C quit

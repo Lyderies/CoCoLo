@@ -10388,7 +10388,16 @@
    "root:test_s33d_terminal_release.TerminalReleaseTests.test_entry_refuses_unlisted_executable_before_running_it",
    "root:test_s33d_terminal_release.TerminalReleaseTests.test_installer_refuses_unknown_and_changed_digest_without_writing",
    "root:test_s33d_terminal_release.TerminalReleaseTests.test_plain_runs_without_go_or_binary_or_catalogue",
-   "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_catalogue_covers_all_four_static_targets"
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_catalogue_covers_all_four_static_targets",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_candidate_build_does_not_change_reviewed_catalogue_or_pin",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_catalogue_parses_and_names_in_repository_source",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_ci_build_is_optional_pinned_and_uses_same_script",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_download_layout_refuses_binary_absent_from_catalogue",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_imported_source_matches_recorded_origin",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_imported_tree_identifiers_scan_clean",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_isolated_cli_can_load_the_release_builder",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_two_builds_have_identical_digests_and_update_reviewed_source_pin",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_wrong_toolchain_and_nondeterministic_build_leave_pins_untouched"
   ],
   "source": "tests/requirements/s33d.json#SW-12",
   "statement": "Release CI builds static binaries; installer refuses unlisted or changed digests; users need no Go and --plain remains stdlib."
@@ -10511,7 +10520,16 @@
   "checks": [
    "root:test_s33d_terminal_release.TerminalReleaseTests.test_entry_refuses_unlisted_executable_before_running_it",
    "root:test_s33d_terminal_release.TerminalReleaseTests.test_installer_refuses_unknown_and_changed_digest_without_writing",
-   "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_catalogue_covers_all_four_static_targets"
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_catalogue_covers_all_four_static_targets",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_candidate_build_does_not_change_reviewed_catalogue_or_pin",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_catalogue_parses_and_names_in_repository_source",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_ci_build_is_optional_pinned_and_uses_same_script",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_download_layout_refuses_binary_absent_from_catalogue",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_imported_source_matches_recorded_origin",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_imported_tree_identifiers_scan_clean",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_isolated_cli_can_load_the_release_builder",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_two_builds_have_identical_digests_and_update_reviewed_source_pin",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_wrong_toolchain_and_nondeterministic_build_leave_pins_untouched"
   ],
   "source": "tests/requirements/s33d.json#TERM-39",
   "statement": "Static macOS and Linux terminal binaries built from pinned modules, digest-recorded and checked by the installer."

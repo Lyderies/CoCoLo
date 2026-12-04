@@ -1,0 +1,184 @@
+--- FAIL: TestS33fR2SavedRoutingReadOnly (0.00s)
+    s33f_round2_test.go:54: saved table retained: missing "CoCoLo could not show this routing table here; it is unchanged" in:
+         CoCoLo   ◆ Tūī (orch)
+        ╭─ Set up CoCoLo · 3 of 4 · Providers ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+        │ Which providers may CoCoLo use? They are found from the command-line tools installed on this computer; CoCoLo does not check sign-in yet.                                        │
+        │                                                                                                                                                                                  │
+        │ ▶ [ ] Claude  off                                                                                                                                                                │
+        │     Claude was not found on this computer. Install it, sign in, then leave setup and press a to reopen it.                                                                       │
+        │                                                                                                                                                                                  │
+        │   [ ] Codex  off                                                                                                                                                                 │
+        │     Codex was not found on this computer. Install it, sign in, then leave setup and press a to reopen it.                                                                        │
+        │                                                                                                                                                                                  │
+        │   [ ] Local  later release                                                                                                                                                       │
+        │     Local models come in a later release.                                                                                                                                        │
+        │                                                                                                                                                                                  │
+        │ No saved core routing is available. Choose providers, then a profile; only the core can save it.                                                                                 │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        │                                                                                                                                                                                  │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context unknown │ no project · session unknown │ windows unknown │ tokens unknown │ Health: Health: unknown — the core did not provide readable findings.
+         Enter next   Esc back   Space on/off   ↑↓ move   Ctrl+O mouse: on   q quit / Ctrl+C
+--- FAIL: TestS33fR2RoutingCurrentModels (0.00s)
+    s33f_round2_test.go:76: saved custom models were discarded
+--- FAIL: TestS33fR2RoutingReadFailure (0.00s)
+    s33f_round2_test.go:83: routing read lost the rest of F5: [token]f[token]a[token]i[token]l[token]e[token]d[token]
+--- FAIL: TestS33fR2PrefsRecovery (0.00s)
+    s33f_round2_test.go:97: damaged preferences reopen setup
+    s33f_round2_test.go:98: missing owner recovery choice
+--- FAIL: TestS33fR2LoadAllowlist (0.00s)
+    s33f_round2_test.go:120: unfiltered preferences: {Panes:[Conversation] Columns:[model state state] StatusItems:[unknown] Density:tiny Colour:<nil> Mouse:<nil> RoleBirds:map[builder:kea unknown:kea] FileViewers:map[text:bad unknown:builtin] FileOpener: LastProject: TerminalApp:bad SetupDone:false RoutingProviders:[] RoutingProfile: RoutingCustom:[] ProviderModels:map[]}
+--- FAIL: TestS33fR2SafeToasts (0.00s)
+    s33f_round2_test.go:136: toast home: unexpected "\x1b]2;owned" in:
+         ▄▀▀▀       ▄▀▀▀       █        
+         █    ▄▀▀▄  █    ▄▀▀▄  █    ▄▀▀▄    ◆ Tūī (orch)
+         ▀▄▄▄ ▀▄▄▀  ▀▄▄▄ ▀▄▄▀  █▄▄▄ ▀▄▄▀
+         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        
+         F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q quit
+        ╭─ Conversation ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+        │ Not connected to a core. Start one, then pick the project again (Tab outside the input).                                                                     │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+        
+        ╭─ CoBits ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+        │                                                                                                                                                              │
+        │  DONE  0 finished                                                                                                                                            │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+        
+        ╭─ Type to the orchestrator, Enter to send ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+        │ > █                                                                                                                                                          │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         before]2;ownedafter
+        next        
+         Enter send   Tab CoBits   Ctrl+T density: comfy   Ctrl+O mouse: on   Ctrl+D decision   Ctrl+C quit
+--- FAIL: TestS33fR2HelpfulPickLists (0.00s)
+    s33f_round2_test.go:145: terminal guidance: missing "nothing to install" in:
+         CoCoLo   ◆ Tūī (orch)
+         F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q quit
+        ╭─ Settings · Terminal app ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+        │ Terminal is recommended on macOS. VS Code terminal windows come in a later update; using macOS Terminal for now.                                                                                                         │
+        │                                                                                                                                                                                                                          │
+        │ > Terminal (macOS)                                                                                                                                                                                                       │
+        │   iTerm2                                                                                                                                                                                                                 │
+        │   Ghostty                                                                                                                                                                                                                │
+        │   VS Code terminal                                                                                                                                                                                                       │
+        │ ↑↓ choose · Enter select · Esc back                                                                                                                                                                                      │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        │                                                                                                                                                                                                                          │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context unknown │ no project · session unknown │ windows unknown │ tokens unknown
+         ? help   Tab pick   a setup   g changes   F1–F5 / 1–5 screens   Esc Home   q quit / Ctrl+C
+--- FAIL: TestS33fR2ThemeOnlyOnChange (0.00s)
+    s33f_round2_test.go:155: Render rebuilds theme each frame
+--- FAIL: TestS33fR2CompleteCoreCapture (0.00s)
+    s33f_round2_test.go:159: open docs/s33f/round2-core-contract.json: no such file or directory
+FAIL
+FAIL	cocolo-terminal-proto	0.407s
+FAIL
+Host-tool shim attempts: []

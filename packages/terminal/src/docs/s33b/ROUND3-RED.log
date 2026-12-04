@@ -1,0 +1,123 @@
+--- FAIL: TestRound3KeysWithoutMouse (0.03s)
+    --- FAIL: TestRound3KeysWithoutMouse/home/? (0.00s)
+        round3_test.go:39: ?: got home want help
+    --- FAIL: TestRound3KeysWithoutMouse/home/tab (0.00s)
+        round3_test.go:39: tab: got home want picker
+    --- FAIL: TestRound3KeysWithoutMouse/home/g (0.00s)
+        round3_test.go:39: g: got home want changes
+    --- FAIL: TestRound3KeysWithoutMouse/home/a (0.00s)
+        round3_test.go:39: a: got home want setup
+    --- FAIL: TestRound3KeysWithoutMouse/home/q (0.00s)
+        round3_test.go:33: q did not quit
+    --- FAIL: TestRound3KeysWithoutMouse/runs/? (0.00s)
+        round3_test.go:39: ?: got runs want help
+    --- FAIL: TestRound3KeysWithoutMouse/runs/tab (0.00s)
+        round3_test.go:39: tab: got runs want picker
+    --- FAIL: TestRound3KeysWithoutMouse/runs/g (0.00s)
+        round3_test.go:39: g: got runs want changes
+    --- FAIL: TestRound3KeysWithoutMouse/runs/a (0.00s)
+        round3_test.go:39: a: got runs want setup
+    --- FAIL: TestRound3KeysWithoutMouse/runs/q (0.00s)
+        round3_test.go:33: q did not quit
+    --- FAIL: TestRound3KeysWithoutMouse/usage/? (0.00s)
+        round3_test.go:39: ?: got usage want help
+    --- FAIL: TestRound3KeysWithoutMouse/usage/tab (0.00s)
+        round3_test.go:39: tab: got usage want picker
+    --- FAIL: TestRound3KeysWithoutMouse/usage/g (0.00s)
+        round3_test.go:39: g: got usage want changes
+    --- FAIL: TestRound3KeysWithoutMouse/usage/a (0.00s)
+        round3_test.go:39: a: got usage want setup
+    --- FAIL: TestRound3KeysWithoutMouse/usage/q (0.00s)
+        round3_test.go:33: q did not quit
+    --- FAIL: TestRound3KeysWithoutMouse/install/? (0.00s)
+        round3_test.go:39: ?: got install want help
+    --- FAIL: TestRound3KeysWithoutMouse/install/tab (0.00s)
+        round3_test.go:39: tab: got install want picker
+    --- FAIL: TestRound3KeysWithoutMouse/install/g (0.00s)
+        round3_test.go:39: g: got install want changes
+    --- FAIL: TestRound3KeysWithoutMouse/install/a (0.00s)
+        round3_test.go:39: a: got install want setup
+    --- FAIL: TestRound3KeysWithoutMouse/install/q (0.00s)
+        round3_test.go:36: q did not return QuitMsg
+    --- FAIL: TestRound3KeysWithoutMouse/settings/? (0.00s)
+        round3_test.go:39: ?: got settings want help
+    --- FAIL: TestRound3KeysWithoutMouse/settings/tab (0.00s)
+        round3_test.go:39: tab: got settings want picker
+    --- FAIL: TestRound3KeysWithoutMouse/settings/g (0.00s)
+        round3_test.go:39: g: got settings want changes
+    --- FAIL: TestRound3KeysWithoutMouse/settings/a (0.00s)
+        round3_test.go:39: a: got settings want setup
+    --- FAIL: TestRound3KeysWithoutMouse/settings/q (0.00s)
+        round3_test.go:36: q did not return QuitMsg
+    --- FAIL: TestRound3KeysWithoutMouse/details/? (0.00s)
+        round3_test.go:39: ?: got details want help
+    --- FAIL: TestRound3KeysWithoutMouse/details/tab (0.00s)
+        round3_test.go:39: tab: got details want picker
+    --- FAIL: TestRound3KeysWithoutMouse/details/g (0.00s)
+        round3_test.go:39: g: got details want changes
+    --- FAIL: TestRound3KeysWithoutMouse/details/a (0.00s)
+        round3_test.go:39: a: got details want setup
+    --- FAIL: TestRound3KeysWithoutMouse/details/q (0.00s)
+        round3_test.go:33: q did not quit
+    --- FAIL: TestRound3KeysWithoutMouse/cobit/? (0.00s)
+        round3_test.go:39: ?: got cobit want help
+    --- FAIL: TestRound3KeysWithoutMouse/cobit/tab (0.00s)
+        round3_test.go:39: tab: got cobit want picker
+    --- FAIL: TestRound3KeysWithoutMouse/cobit/g (0.00s)
+        round3_test.go:39: g: got cobit want changes
+    --- FAIL: TestRound3KeysWithoutMouse/cobit/a (0.00s)
+        round3_test.go:39: a: got cobit want setup
+    --- FAIL: TestRound3KeysWithoutMouse/cobit/q (0.00s)
+        round3_test.go:36: q did not return QuitMsg
+    --- FAIL: TestRound3KeysWithoutMouse/changes/? (0.00s)
+        round3_test.go:39: ?: got changes want help
+    --- FAIL: TestRound3KeysWithoutMouse/changes/tab (0.00s)
+        round3_test.go:39: tab: got changes want picker
+    --- FAIL: TestRound3KeysWithoutMouse/changes/a (0.00s)
+        round3_test.go:39: a: got changes want setup
+    --- FAIL: TestRound3KeysWithoutMouse/changes/q (0.00s)
+        round3_test.go:33: q did not quit
+    --- FAIL: TestRound3KeysWithoutMouse/diff/? (0.00s)
+        round3_test.go:39: ?: got diff want help
+    --- FAIL: TestRound3KeysWithoutMouse/diff/tab (0.00s)
+        round3_test.go:39: tab: got diff want picker
+    --- FAIL: TestRound3KeysWithoutMouse/diff/a (0.00s)
+        round3_test.go:39: a: got diff want setup
+    --- FAIL: TestRound3KeysWithoutMouse/diff/q (0.00s)
+        round3_test.go:36: q did not return QuitMsg
+    --- FAIL: TestRound3KeysWithoutMouse/help/tab (0.00s)
+        round3_test.go:39: tab: got help want picker
+    --- FAIL: TestRound3KeysWithoutMouse/help/g (0.00s)
+        round3_test.go:39: g: got help want changes
+    --- FAIL: TestRound3KeysWithoutMouse/help/a (0.00s)
+        round3_test.go:39: a: got help want setup
+    --- FAIL: TestRound3KeysWithoutMouse/help/q (0.00s)
+        round3_test.go:33: q did not quit
+--- FAIL: TestRound3TypingOwnsShortcuts (0.00s)
+    round3_test.go:70: Tab without text focus must pick a project and preserve draft
+--- FAIL: TestRound3UnsafeControlKeys (0.02s)
+    --- FAIL: TestRound3UnsafeControlKeys/home/0/Ctrl+h (0.00s)
+        round3_test.go:85: Ctrl+h caused an action: view=help calls=[]
+    --- FAIL: TestRound3UnsafeControlKeys/home/0/Ctrl+s (0.00s)
+        round3_test.go:85: Ctrl+s caused an action: view=setup calls=[]
+    --- FAIL: TestRound3UnsafeControlKeys/home/1/Ctrl+h (0.00s)
+        round3_test.go:85: Ctrl+h caused an action: view=help calls=[]
+    --- FAIL: TestRound3UnsafeControlKeys/home/1/Ctrl+s (0.00s)
+        round3_test.go:85: Ctrl+s caused an action: view=setup calls=[]
+    --- FAIL: TestRound3UnsafeControlKeys/runs/0/Ctrl+h (0.00s)
+        round3_test.go:85: Ctrl+h caused an action: view=help calls=[]
+    --- FAIL: TestRound3UnsafeControlKeys/runs/0/Ctrl+s (0.00s)
+        round3_test.go:85: Ctrl+s caused an action: view=setup calls=[]
+    --- FAIL: TestRound3UnsafeControlKeys/runs/1/Ctrl+h (0.00s)
+        round3_test.go:85: Ctrl+h caused an action: view=help calls=[]
+    --- FAIL: TestRound3UnsafeControlKeys/runs/1/Ctrl+s (0.00s)
+        round3_test.go:85: Ctrl+s caused an action: view=setup calls=[]
+    --- FAIL: TestRound3UnsafeControlKeys/help/0/Ctrl+s (0.00s)
+        round3_test.go:85: Ctrl+s caused an action: view=setup calls=[]
+    --- FAIL: TestRound3UnsafeControlKeys/help/1/Ctrl+s (0.00s)
+        round3_test.go:85: Ctrl+s caused an action: view=setup calls=[]
+--- FAIL: TestRound3ShortcutBarsAndGuards (0.00s)
+    round3_test.go:101: unsafe key advertised: {label:Ctrl+H help key:ctrl+h}
+FAIL
+FAIL	cocolo-terminal-proto	0.442s
+FAIL

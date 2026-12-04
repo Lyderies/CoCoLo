@@ -1,0 +1,7 @@
+--- FAIL: TestS36gEvidenceReferencesCanOpenFiles (0.00s)
+    s36g_test.go:460: core evidence reference was not offered to the trusted viewer
+FAIL
+FAIL	cocolo-terminal-proto	0.311s
+FAIL
+Wall seconds: 0.858
+Host-tool shim attempts: []

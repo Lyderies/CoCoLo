@@ -1,0 +1,40 @@
+ ▄▀▀▀       ▄▀▀▀       █        
+ █    ▄▀▀▄  █    ▄▀▀▄  █    ▄▀▀▄    ◆ Tūī (orch)
+ ▀▄▄▄ ▀▄▄▀  ▀▄▄▄ ▀▄▄▀  █▄▄▄ ▀▄▄▀
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings
+╭─ Conversation ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                      │
+│ you            14:02  Go with the console for v1, and start CoBit B1.                                                │
+│                                                                                                                      │
+│ ◆ Tūī (orch)   14:02  Understood. Launching a builder for B1.                                                        │
+│                                                                                                                      │
+│ you            14:05  How is CI?                                                                                     │
+│                                                                                                                      │
+│ ◆ Tūī (orch)   14:05  B1 is running. While it works I am reading the release notes.                                  │
+│                                                                                                                      │
+│ now   ⠋ Reading RELEASE-NOTES-0.3.4.md                                                                               │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ CoBits ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                      │
+│   ⠋ Build console B1 (UI-1)                                                           native    [RUNNING]  6 m 00 s  │
+│     ◆ Kōtare (builder) · running · last: edited 3 files                                                              │
+│   ⠋ Review RT-18j runner diff                                                         child     [RUNNING]  11 m 00 s │
+│     ◆ Kōtare (verifier) · running · last: pytest 41/60                                                               │
+│   ● Verify history_conflict                                                           child     [WAITING]  1 m 30 s  │
+│     ◆ Kōtare (verifier) · waiting for you · last: reading RESULT file                                                │
+│   ⠋ CI watch 0.8.41                                                                   command   [RUNNING]  4 m 00 s  │
+│     ◆ CoCoLo (system) · running · last: 7 of 9 checks                                                                │
+│ [DONE] 2 finished                                                                                                    │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ Type to the orchestrator, Enter to send ────────────────────────────────────────────────────────────────────────────╮
+│ > █                                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+ Enter send   Tab CoBits   Ctrl+T density: comfy   Ctrl+O mouse: on   Ctrl+D decision   Ctrl+G changes   Ctrl+C quit

@@ -1,0 +1,113 @@
+=== RUN   TestR4_1_PrefsAncestorLinkRefused
+    r4_test.go:34: wrote through a link two folders up
+--- FAIL: TestR4_1_PrefsAncestorLinkRefused (0.01s)
+=== RUN   TestR4_2a_PollCompletionKeepsMutationSlot
+    r4_test.go:112: the poll's completion released the slot the answer still holds
+--- FAIL: TestR4_2a_PollCompletionKeepsMutationSlot (0.00s)
+=== RUN   TestR4_2b_MutationsRunOneAtATime
+    r4_test.go:156: the ask reached the core while the answer was still in flight: [answer-start ask snap]
+--- FAIL: TestR4_2b_MutationsRunOneAtATime (0.01s)
+=== RUN   TestR4_2c_SupersededDiffDropped
+    r4_test.go:212: a superseded diff replaced the current one: "a.go" [diff of a.go]
+--- FAIL: TestR4_2c_SupersededDiffDropped (0.00s)
+=== RUN   TestR4_3_RelativeAndAbsoluteShareIdentity
+    r4_test.go:226: "proj" has another identity than "/tmp/cocolo-fixture/T/TestR4_3_RelativeAndAbsoluteShareIdentity2003068429/001/proj"
+--- FAIL: TestR4_3_RelativeAndAbsoluteShareIdentity (0.00s)
+=== RUN   TestR4_4_EnvOnlyTokenRefusedPlainly
+    r4_test.go:247: a new window was started although its token could only be passed unsafely: err <nil> ran 1
+--- FAIL: TestR4_4_EnvOnlyTokenRefusedPlainly (0.00s)
+=== RUN   TestR4_5a_OpenNeedsChildReadiness
+    r4_test.go:300: reported opened although the new window never started: 1 <nil>
+--- FAIL: TestR4_5a_OpenNeedsChildReadiness (0.00s)
+=== RUN   TestR4_5b_UniqueWindowIdentity
+    r4_test.go:313: two projects with the same folder name share the window title "CoCoLo — app"
+--- FAIL: TestR4_5b_UniqueWindowIdentity (0.00s)
+=== RUN   TestR4_5c_RaiseNeedsConfirmedMatch
+    r4_test.go:289: no launch id passed to the new window: "-e tell application \"Terminal\"\nactivate\ndo script \"printf '\\\\033]0;%s\\\\007' 'CoCoLo — app'; exec '/bin/x' --project '/work/one/app'\"\nend tell"
+--- FAIL: TestR4_5c_RaiseNeedsConfirmedMatch (0.00s)
+=== RUN   TestR4_6_SelectedTerminalHonoured
+    r4_test.go:289: no launch id passed to the new window: "-e tell application \"Terminal\"\nactivate\ndo script \"printf '\\\\033]0;%s\\\\007' 'CoCoLo — app'; exec '/bin/x' --project '/work/one/app'\"\nend tell"
+--- FAIL: TestR4_6_SelectedTerminalHonoured (0.00s)
+=== RUN   TestR4_7_SignInNotClaimedFromPath
+    r4_test.go:382: providers: missing "sign-in unknown" in:
+         CoCoLo   ◆ Tūī (orch)
+        ╭─ Set up CoCoLo · 3 of 4 · Providers ───────────────────────────────────────────────────────────────────────────────────────────╮
+        │ Which providers may CoCoLo use? They are found from the command-line tools installed on this computer.                         │
+        │                                                                                                                                │
+        │ ▶ [x] Claude  on                                                                                                               │
+        │     Found on this computer.                                                                                                    │
+        │                                                                                                                                │
+        │   [x] Codex  on                                                                                                                │
+        │     Found on this computer.                                                                                                    │
+        │                                                                                                                                │
+        │   [ ] Local  later release                                                                                                     │
+        │     Local models come in a later release.                                                                                      │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 140k/250k [#####-----] ok │ Hand-off ~34 │ no project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+         Enter next   Esc back   Space on/off   ↑↓ move   Ctrl+O mouse: on   Ctrl+C quit
+--- FAIL: TestR4_7_SignInNotClaimedFromPath (0.01s)
+=== RUN   TestR4_8a_FixedRowsFallbackFixed
+    r4_test.go:400: Review: fallback changed to "wait"
+--- FAIL: TestR4_8a_FixedRowsFallbackFixed (0.01s)
+=== RUN   TestR4_8b_SavedCustomValidated
+    r4_test.go:426: a saved table that breaks the rules was used: {Task:Review Provider:Claude Model:Sonnet Effort:medium Fallback:any third provider; else wait} / {Task:Code with a clear spec Provider:Codex Model:gpt-99 Effort:medium Fallback:Claude Sonnet high; Local: later release}
+--- FAIL: TestR4_8b_SavedCustomValidated (0.01s)
+=== RUN   TestR4_8c_ModelsFromReplaceableList
+    r4_test.go:457: row "Code with a clear spec" offers "gpt-6-luna", which the provider list does not have
+--- FAIL: TestR4_8c_ModelsFromReplaceableList (0.01s)
+=== RUN   TestR4_8d_FinishRefusesBrokenTable
+    r4_test.go:474: a table that breaks the review rule was saved: [{Profile:Custom Providers:[Claude Codex] Rows:[{Task:Code with a clear spec Provider:Codex Model:gpt-6.1-sol (build mode) Effort:medium Fallback:Claude Sonnet high; Local: later release} {Task:Mechanical Provider:Codex or Claude Model:gpt-6-luna or Haiku Effort:low Fallback:the other of the two; Local: later release} {Task:Research Provider:Claude Model:Sonnet Effort:medium Fallback:Codex gpt-6.1-sol medium} {Task:Review Provider:Claude Model:Sonnet Effort:medium Fallback:any third provider; else wait} {Task:Planning / design Provider:Claude Model:Sonnet Effort:high Fallback:Codex gpt-6.1-sol high} {Task:Unknown-cause or recurring bug Provider:Claude Model:Opus (reason stated) Effort:high Fallback:Codex gpt-6.1-sol high} {Task:Security review Provider:Claude Model:Opus (reason stated) Effort:high Fallback:Codex gpt-6.1-sol high, by another provider than the author} {Task:Orchestrator routine turn Provider:Claude Model:Sonnet Effort:medium Fallback:Codex gpt-6.1-sol medium} {Task:Orchestrator planning Provider:Claude Model:Opus (reason stated) Effort:high Fallback:Sonnet high}]}]
+--- FAIL: TestR4_8d_FinishRefusesBrokenTable (0.02s)
+=== RUN   TestR4_9a_SavedProfilesMatchApprovedDraft
+--- PASS: TestR4_9a_SavedProfilesMatchApprovedDraft (0.05s)
+=== RUN   TestR4_9b_CustomEditsExact
+--- PASS: TestR4_9b_CustomEditsExact (0.01s)
+=== RUN   TestR4_9c_EverySetupViewFitsAndIsReadable
+    r4_test.go:602: details: missing "the last 20% is kept for the orchestrator." in:
+        CoCoLo ◆ Tūī (orch) Routing profile · Recommended · details Recommended: Planning and risky work get the strongest model; routine work g Task Provider Model Effort Fallback at 80% Code with a clea Codex gpt-6.1-sol (bu medium Claude Sonnet hig Mechanical Codex or Cla gpt-6-luna or H low the other of the Research Claude Sonnet medium Codex gpt-6.1-sol Review The other pr Sonnet or gpt-6 medium any third provide Planning / desig Claude Sonnet high Codex gpt-6.1-sol Unknown-cause or Claude Opus (reason st high Codex gpt-6.1-sol Security review Claude Opus (reason st high Codex gpt-6.1-sol Orchestrator rou Claude Sonnet medium Codex gpt-6.1-sol Orchestrator pla Claude Opus (reason st high Sonnet high At 80% of a provider's window no new child starts on it; the last 20% is kep Review is always by a different provider than the author. Opus only with a s Esc closes this view. Context 140k/250k [#####-----] ok Hand-off ~34 Claude unknown tokens 90k Enter choose Esc back ? details ↑↓ move Ctrl+O mouse: on Ctrl+C quit
+--- FAIL: TestR4_9c_EverySetupViewFitsAndIsReadable (0.02s)
+=== RUN   TestR4_9d_LayoutChecksTheIntendedView
+--- PASS: TestR4_9d_LayoutChecksTheIntendedView (0.03s)
+=== RUN   TestR4_9e_CoBitsOverflowScrolls
+--- PASS: TestR4_9e_CoBitsOverflowScrolls (0.00s)
+=== RUN   TestR4_10a_ConcurrentUpdatesKeepBothKeys
+    r4_test.go:707: a save was lost: map[a:true]
+--- FAIL: TestR4_10a_ConcurrentUpdatesKeepBothKeys (0.01s)
+=== RUN   TestR4_10b_ModelSavesSerialised
+    r4_test.go:769: saves lost or out of order: map[terminal_app:iTerm2]
+--- FAIL: TestR4_10b_ModelSavesSerialised (0.01s)
+=== RUN   TestR4_10c_SetupAdvancesAfterSave
+    r4_test.go:781: setup moved to step 1 before the choice was saved
+--- FAIL: TestR4_10c_SetupAdvancesAfterSave (0.00s)
+FAIL
+FAIL	cocolo-terminal-proto	0.567s
+FAIL

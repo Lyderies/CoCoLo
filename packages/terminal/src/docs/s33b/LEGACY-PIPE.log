@@ -1,0 +1,38 @@
+--- FAIL: TestPickerRenderAndSelect (0.00s)
+    projects_test.go:62: picker missing "/var/":
+         CoCoLo   ◆ Tūī (orch)
+         1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+        ╭─ Choose a project (CoCoLo installed) ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+        │   Name      Version  Last used  Path                                                                                                                         │
+        │   alpha     v0.8.40  -          ~/Code/temp/cocolo-terminal-s33b/.gocache/tmp/TestPickerRenderAndSelect472123096/001/alpha                   │
+        │ ▶ beta      v0.8.40  -          ~/Code/temp/cocolo-terminal-s33b/.gocache/tmp/TestPickerRenderAndSelect472123096/001/beta                    │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        │                                                                                                                                                              │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 140k/250k [#####-----] ok │ Hand-off ~34 │ no project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+         ↑↓ move   Enter open   Ctrl+O mouse: on   Ctrl+C quit
+--- FAIL: TestR4_9c_EverySetupViewFitsAndIsReadable (0.01s)
+    r4_test.go:751: details: missing "Esc closes this view." in:
+        CoCoLo ◆ Tūī (orch) 1 Home 2 Runs 3 Usage 4 Install 5 Settings (Alt+number) Routing profile · Recommended · details Recommended: Planning and risky work get the strongest model; routine work gets a lighter one. Task Provider Model Effort Fallback at 80% Code with a clea Codex gpt-6.1-sol (bu medium Claude Sonnet hig Mechanical Codex or Cla gpt-6-luna or H low the other of the Research Claude Sonnet medium Codex gpt-6.1-sol Review The other pr Sonnet or gpt-6 medium any third provide Planning / desig Claude Sonnet high Codex gpt-6.1-sol Unknown-cause or Claude Opus (reason st high Codex gpt-6.1-sol Security review Claude Opus (reason st high Codex gpt-6.1-sol Orchestrator rou Claude Sonnet medium Codex gpt-6.1-sol Orchestrator pla Claude Opus (reason st high Sonnet high At 80% of a provider's window no new child starts on it; the last 20% is kept for the orchestrator. Review is always by a different provider than the author. Opus only with a stated reason. Context 140k/250k [#####-----] ok Hand-off ~34 Claude unknown tokens 90k Enter choose Esc back ? details ↑↓ move Ctrl+O mouse: on Ctrl+C quit
+FAIL
+FAIL	cocolo-terminal-proto	0.898s
+FAIL

@@ -1,0 +1,153 @@
+{
+  "core": "~/Code/temp/orchestrator-child-liveness/.codex/orchestration/codex_agents/core_api.py",
+  "sha256": "5280068ff96f2e98fd3b0994aa34fc3323c612593fcd61f27234b79761ce0cd0",
+  "routing": {
+    "profile": "Custom",
+    "providers": [
+      "Claude",
+      "Codex"
+    ],
+    "rows": [
+      {
+        "effort": "medium",
+        "fallback": "Claude Sonnet high; Local: later release",
+        "model": "gpt-6.1-sol (build mode)",
+        "provider": "Codex",
+        "task": "Code with a clear spec"
+      },
+      {
+        "effort": "low",
+        "fallback": "the other of the two; Local: later release",
+        "model": "gpt-6-luna or Haiku",
+        "provider": "Codex or Claude",
+        "task": "Mechanical"
+      },
+      {
+        "effort": "medium",
+        "fallback": "Codex gpt-6.1-sol medium",
+        "model": "Sonnet",
+        "provider": "Claude",
+        "task": "Research"
+      },
+      {
+        "effort": "medium",
+        "fallback": "any third provider; else wait",
+        "model": "Sonnet or gpt-6.1-sol",
+        "provider": "The other provider than the author",
+        "task": "Review"
+      },
+      {
+        "effort": "high",
+        "fallback": "Codex gpt-6.1-sol high",
+        "model": "Sonnet",
+        "provider": "Claude",
+        "task": "Planning / design"
+      },
+      {
+        "effort": "high",
+        "fallback": "Codex gpt-6.1-sol high",
+        "model": "Opus (reason stated)",
+        "provider": "Claude",
+        "task": "Unknown-cause or recurring bug"
+      },
+      {
+        "effort": "high",
+        "fallback": "Codex gpt-6.1-sol high, by another provider than the author",
+        "model": "Opus (reason stated)",
+        "provider": "Claude",
+        "task": "Security review"
+      },
+      {
+        "effort": "medium",
+        "fallback": "Codex gpt-6.1-sol medium",
+        "model": "Sonnet",
+        "provider": "Claude",
+        "task": "Orchestrator routine turn"
+      },
+      {
+        "effort": "high",
+        "fallback": "Sonnet high",
+        "model": "Opus (reason stated)",
+        "provider": "Claude",
+        "task": "Orchestrator planning"
+      }
+    ]
+  },
+  "outcome": "saved",
+  "read_back": {
+    "profile": "Custom",
+    "providers": [
+      "Claude",
+      "Codex"
+    ],
+    "rows": [
+      {
+        "effort": "medium",
+        "fallback": "Claude Sonnet high; Local: later release",
+        "model": "gpt-6.1-sol (build mode)",
+        "provider": "Codex",
+        "task": "Code with a clear spec"
+      },
+      {
+        "effort": "low",
+        "fallback": "the other of the two; Local: later release",
+        "model": "gpt-6-luna or Haiku",
+        "provider": "Codex or Claude",
+        "task": "Mechanical"
+      },
+      {
+        "effort": "medium",
+        "fallback": "Codex gpt-6.1-sol medium",
+        "model": "Sonnet",
+        "provider": "Claude",
+        "task": "Research"
+      },
+      {
+        "effort": "medium",
+        "fallback": "any third provider; else wait",
+        "model": "Sonnet or gpt-6.1-sol",
+        "provider": "The other provider than the author",
+        "task": "Review"
+      },
+      {
+        "effort": "high",
+        "fallback": "Codex gpt-6.1-sol high",
+        "model": "Sonnet",
+        "provider": "Claude",
+        "task": "Planning / design"
+      },
+      {
+        "effort": "high",
+        "fallback": "Codex gpt-6.1-sol high",
+        "model": "Opus (reason stated)",
+        "provider": "Claude",
+        "task": "Unknown-cause or recurring bug"
+      },
+      {
+        "effort": "high",
+        "fallback": "Codex gpt-6.1-sol high, by another provider than the author",
+        "model": "Opus (reason stated)",
+        "provider": "Claude",
+        "task": "Security review"
+      },
+      {
+        "effort": "medium",
+        "fallback": "Codex gpt-6.1-sol medium",
+        "model": "Sonnet",
+        "provider": "Claude",
+        "task": "Orchestrator routine turn"
+      },
+      {
+        "effort": "high",
+        "fallback": "Sonnet high",
+        "model": "Opus (reason stated)",
+        "provider": "Claude",
+        "task": "Orchestrator planning"
+      }
+    ],
+    "set_by": "owner:617d64d5",
+    "ts": 1795876473.3203561
+  },
+  "sockets": 0,
+  "external_processes": 0
+}

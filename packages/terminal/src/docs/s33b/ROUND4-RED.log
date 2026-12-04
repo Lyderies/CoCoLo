@@ -1,0 +1,32 @@
+--- FAIL: TestRound4QBack (0.01s)
+    --- FAIL: TestRound4QBack/details/runs (0.00s)
+        round4_test.go:30: q: view=details want=runs cmd=true calls=[]
+    --- FAIL: TestRound4QBack/details/home (0.00s)
+        round4_test.go:30: q: view=details want=home cmd=true calls=[]
+    --- FAIL: TestRound4QBack/details/ (0.00s)
+        round4_test.go:30: q: view=details want=home cmd=true calls=[]
+    --- FAIL: TestRound4QBack/cobit/runs (0.00s)
+        round4_test.go:30: q: view=cobit want=details cmd=true calls=[]
+    --- FAIL: TestRound4QBack/changes/runs (0.00s)
+        round4_test.go:30: q: view=changes want=runs cmd=true calls=[]
+    --- FAIL: TestRound4QBack/changes/details (0.00s)
+        round4_test.go:30: q: view=changes want=details cmd=true calls=[]
+    --- FAIL: TestRound4QBack/changes/ (0.00s)
+        round4_test.go:30: q: view=changes want=home cmd=true calls=[]
+    --- FAIL: TestRound4QBack/changes/changes (0.00s)
+        round4_test.go:30: q: view=changes want=home cmd=true calls=[]
+    --- FAIL: TestRound4QBack/diff/runs (0.00s)
+        round4_test.go:30: q: view=diff want=changes cmd=true calls=[]
+    --- FAIL: TestRound4QBack/help/runs (0.00s)
+        round4_test.go:30: q: view=help want=home cmd=true calls=[]
+--- FAIL: TestRound4BackBars (0.00s)
+    round4_test.go:81: details keys: missing "q back" in:
+         ? help   Tab pick   a setup   g changes   Enter open CoBit   q quit / Ctrl+C
+--- FAIL: TestRound4CoBitsTab (0.00s)
+    round4_test.go:107: CoBits key bar: missing "Tab type" in:
+         ? help   Tab pick   a setup   g changes   Enter/d details   z density   c changes   q quit / Ctrl+C
+--- FAIL: TestRound4CoBitsTabReturnsToInput (0.00s)
+    round4_test.go:129: CoBits Tab: view=picker focus=1 input="draft" calls=[]
+FAIL
+FAIL	cocolo-terminal-proto	0.355s
+FAIL

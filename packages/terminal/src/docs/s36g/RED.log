@@ -1,0 +1,22 @@
+Command: python3 docs/s33f/check_go.py --run ^TestGL25_(GoalView|GreenOnly|StepView|DecisionsInbox|NoMoney)
+--- FAIL: TestGL25_GoalViewShowsGoalStepsAndWaiting (0.00s)
+    goal_test.go:66: goal view: missing "Release CoCoLo 0.4.0 inside the cut line" in:
+--- FAIL: TestGL25_GoalViewNoColourUsesLabels (0.00s)
+    goal_test.go:76: no-colour goal view: missing "[DONE]" in:
+--- FAIL: TestGL25_GoalViewTruecolourAnd16Colours (0.00s)
+    goal_test.go:87: truecolour output has no 24-bit colour
+--- FAIL: TestGL25_GreenOnlyOnEvidenceCompleteSteps (0.00s)
+    goal_test.go:116: the evidence-complete DONE step is not green
+--- FAIL: TestGL25_StepViewShowsChecksEvidenceCoBitsAndLog (0.00s)
+    goal_test.go:128: step view: missing "Step S-2" in:
+--- FAIL: TestGL25_DecisionsInboxOrderRecommendationAndAnswered (0.00s)
+    goal_test.go:145: inbox: missing "Q-3" in:
+--- FAIL: TestGL25_NoMoneyAndNoModelChoice (0.00s)
+    goal_test.go:160: the screens are empty
+FAIL
+FAIL	cocolo-terminal-proto	0.308s
+FAIL
+Host-tool shim attempts: []
+
+Exit: 1
+Wall seconds: 3.009

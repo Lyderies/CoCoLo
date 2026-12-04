@@ -1,0 +1,12 @@
+--- a/model.go	2026-11-29 00:07:29
++++ b/model.go	2026-11-29 00:07:29
+@@ -1084,6 +1084,9 @@
+ 	for _, h := range uh2 {
+ 		m.st.hits = append(m.st.hits, rowHit{base + h.y0, base + h.y1, h.idx})
+ 	}
++	if !m.modal { // mutation: Home without a decision on top loses its CoBits box
++		return append(out, make([]string, uh)...)
++	}
+ 	return append(out, m.box("CoBits", m.th.PillKotare, ul, m.w, uh, c.pad, false)...)
+ }
+ 

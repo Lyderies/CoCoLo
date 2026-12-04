@@ -1,0 +1,7 @@
+# RED: new tests run on base a5ffe60 + scaffold.patch (test knobs only, no behaviour change), before the fix.
+# Command: go test -count=1 -v -run 'TestR4_' .  (excerpt of RED-base.log)
+# The fix it fails without is the round-4 change listed for this finding in STATUS.md.
+
+=== RUN   TestR4_3_RelativeAndAbsoluteShareIdentity
+    r4_test.go:226: "proj" has another identity than "/tmp/cocolo-fixture/T/TestR4_3_RelativeAndAbsoluteShareIdentity2003068429/001/proj"
+--- FAIL: TestR4_3_RelativeAndAbsoluteShareIdentity (0.00s)

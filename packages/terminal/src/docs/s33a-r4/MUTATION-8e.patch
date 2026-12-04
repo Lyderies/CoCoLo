@@ -1,0 +1,12 @@
+--- a/setup.go	2026-11-29 00:08:50
++++ b/setup.go	2026-11-29 00:08:50
+@@ -234,9 +234,6 @@
+ 	case len(provs) == 0:
+ 		p := firstOn(on)
+ 		row.Provider, row.Model = p, defaultModel(caps, p)
+-		if row.Task == "Security review" {
+-			row.Model = strongest(caps, p)
+-		}
+ 	case len(provs) < len(strings.Split(row.Provider, " or ")):
+ 		row.Provider = provs[0]
+ 	}

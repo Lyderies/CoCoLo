@@ -1,0 +1,70 @@
+{
+  "unit": "s33f",
+  "test_files": [
+    "s33f_test.go",
+    "s33f_round2_test.go"
+  ],
+  "requirements": {
+    "TERM-20": [
+      "TestS33fAllowlist",
+      "TestS33fBrokenPrefsPreserved",
+      "TestS33fAtomicReadersAndFailure",
+      "TestS33fQueuedCustomisationsKeepEveryChoice"
+    ],
+    "TERM-30": [
+      "TestS33fCustomisationsRoundTrip",
+      "TestS33fSettingsPickLists",
+      "TestS33fQuickTogglesPersist",
+      "TestS33fAllCustomisationChoicesAffectRendering"
+    ],
+    "TERM-34": [
+      "TestS33fCustomisationsRoundTrip",
+      "TestS33fViewerDispatch",
+      "TestS33fFirstRunPersonalPreferences"
+    ],
+    "TERM-17": [
+      "TestS33fRoutingWireContract",
+      "TestS33fRoutingEditorCoreOnly",
+      "TestS33fRuntimeSetupRoutingUsesCore",
+      "TestS33fLimitsReadThroughCore"
+    ],
+    "TERM-35": [
+      "TestS33fNewRoutingCanBeConfigured",
+      "TestS33fRoutingEditorCoreOnly"
+    ],
+    "TERM-35.R2.MED1": [
+      "TestS33fR2SavedRoutingReadOnly",
+      "TestS33fR2RoutingCurrentModels",
+      "TestS33fR2RoutingReadFailure",
+      "TestS33fR2RoutingDeadlineKeepsSettings",
+      "TestS33fR2ReadonlyIgnoresSetupShortcut",
+      "TestS33fR2NineRowUnsupportedModelsRetained",
+      "TestS33fR2PluginTableAndProvenance"
+    ],
+    "TERM-20.R2.MED2": [
+      "TestS33fR2PrefsRecovery",
+      "TestS33fR2RecoveryCannotSaveBeforeChoice",
+      "TestS33fR2DamageDuringSessionRecovery"
+    ],
+    "TERM-20.R2.LOAD": [
+      "TestS33fR2LoadAllowlist"
+    ],
+    "TERM-21.R2.TOAST": [
+      "TestS33fR2SafeToasts"
+    ],
+    "TERM-34.R2.PICKS": [
+      "TestS33fR2HelpfulPickLists",
+      "TestS33fR2PickReasonsAt80Columns"
+    ],
+    "TERM-30.R2.THEME": [
+      "TestS33fR2ThemeOnlyOnChange"
+    ],
+    "TERM-17.R2.CAPTURE": [
+      "TestS33fR2CompleteCoreCapture",
+      "TestS33fR2TerminalPayload"
+    ]
+  },
+  "test_count": 32,
+  "metadata_registration": "Standalone Go module has no scripts/test-layers.json, test-stages.json, test-timings.json or parallel_tests.py; register here as the S33b precedent. Primary owns any integration into the package runner.",
+  "metadata_errors": []
+}

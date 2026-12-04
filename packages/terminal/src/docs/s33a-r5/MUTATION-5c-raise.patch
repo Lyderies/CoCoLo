@@ -1,0 +1,11 @@
+--- a/launcher.go	2026-11-29 00:25:47
++++ b/launcher.go	2026-11-29 00:25:47
+@@ -330,7 +330,7 @@
+ 		if err != nil {
+ 			return 0, err
+ 		}
+-		if strings.TrimSpace(out) != "raised" {
++		if false && strings.TrimSpace(out) != "raised" {
+ 			return 0, fmt.Errorf("%s is open in another window, but %s did not find that window to bring it to the front", p.Name, name)
+ 		}
+ 		return WindowRaised, nil

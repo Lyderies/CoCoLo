@@ -1,0 +1,6 @@
+# RED: round-5 tests (new or changed) run on head 0f3dacf + docs/s33a-r5/scaffold.patch (stubs, no behaviour change), before the fix.
+# Excerpt of RED-base.log. Tests marked PASS here are existing tests whose assertions changed (see docs/s33a-r4/assertions.md); they still passed on head.
+
+=== RUN   TestR5_5_EscDuringSaveDoesNotStick
+    r5_test.go:79: setup is stuck on step 0 ("")
+--- FAIL: TestR5_5_EscDuringSaveDoesNotStick (0.01s)

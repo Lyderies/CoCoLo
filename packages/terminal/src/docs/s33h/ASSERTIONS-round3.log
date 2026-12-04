@@ -1,0 +1,12 @@
+decision 646: sole Go change is TestS33hReadOnlyCoreSettings 75% -> 80%; all other bytes unchanged.
+--- round2/s33h_test.go
++++ round3/s33h_test.go
+@@ -65,7 +65,7 @@
+ 	}
+ 	m.settingsPage = "budgets"
+ 	view := screen(m, 80, 24)
+-	mustContain(t, "record budgets", view, "At most 3", "75%", "not available yet", "Read only")
++	mustContain(t, "record budgets", view, "At most 3", "80%", "not available yet", "Read only")
+ 	for _, page := range []string{"owner_ask", "budgets"} {
+ 		m.settingsPage = page
+ 		before := rawPrefs(t, m.prefsFile)

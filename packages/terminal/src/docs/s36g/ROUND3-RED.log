@@ -1,0 +1,216 @@
+--- FAIL: TestS36gR3DraftCancelExplainsHistory (0.00s)
+    s36g_round3_test.go:16: cancel consequence: missing "The draft is kept in the goal history as stopped; nothing has run." in:
+         CoCoLo   ◆ Tūī (orch)
+         F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q back
+        ╭─ Cancel this draft? ───────────────────────────────────────────────────────────────────────────────────────╮
+        │ The core asks for your confirmation before requesting this action.                                         │
+        │ Goal: G-1                                                                                                  │
+        │                                                                                                            │
+        │ Enter confirm   Esc back                                                                                   │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 0k (window unknown) ok │ Hand-off ~0 │ no project · session unknown │ windows unknown │ tokens 0
+         Enter confirm   Esc back   q quit / Ctrl+C
+--- FAIL: TestS36gR3AbsentGoalInvitesNewOrImport (0.00s)
+    --- FAIL: TestS36gR3AbsentGoalInvitesNewOrImport/unavailable (0.00s)
+        s36g_round3_test.go:42: first goal invitation: missing "No goal yet. Press n for a new goal or i to import one." in:
+            ╭─ Goal ─────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ ↑↓ select · PgUp/PgDown scroll · Esc back                                                                  │
+            │ Goal could not be read: the goal records are missing or unreadable                                         │
+            │ Waiting for a successful goal read from the core.                                                          │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+    --- FAIL: TestS36gR3AbsentGoalInvitesNewOrImport/missing (0.00s)
+        s36g_round3_test.go:42: first goal invitation: missing "No goal yet. Press n for a new goal or i to import one." in:
+            ╭─ Goal ─────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ ↑↓ select · PgUp/PgDown scroll · Esc back                                                                  │
+            │ Goal could not be read: the goal records are missing or unreadable                                         │
+            │ Waiting for a successful goal read from the core.                                                          │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+    --- FAIL: TestS36gR3AbsentGoalInvitesNewOrImport/not_found (0.00s)
+        s36g_round3_test.go:42: first goal invitation: missing "No goal yet. Press n for a new goal or i to import one." in:
+            ╭─ Goal ─────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ ↑↓ select · PgUp/PgDown scroll · Esc back                                                                  │
+            │ Goal could not be read: the goal records are missing or unreadable                                         │
+            │ Waiting for a successful goal read from the core.                                                          │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            │                                                                                                            │
+            ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+--- FAIL: TestS36gR3GoalAndStepShareEvidenceGate (0.00s)
+    --- FAIL: TestS36gR3GoalAndStepShareEvidenceGate/status_alone (0.00s)
+        s36g_round3_test.go:97: goal evidence state: missing "[RUNNING] S-1" in:
+            Goal G-1 ·  · iteration 0
+            
+            Done when · 0 of 0 checks have evidence
+            CoBits 0/0 · next:
+            Child content · goal, steps and questions from the core
+            Steps
+            [DONE] S-1  Evidence gate
+              0 CoBits ·
+            Waiting for you (0)
+            No open questions.
+    --- FAIL: TestS36gR3GoalAndStepShareEvidenceGate/status_alone_opened (0.00s)
+        s36g_round3_test.go:97: goal evidence state: missing "[RUNNING] S-1" in:
+            Goal G-1 ·  · iteration 0
+            
+            Done when · 0 of 0 checks have evidence
+            CoBits 0/0 · next:
+            Child content · goal, steps and questions from the core
+            Steps
+            [DONE] S-1  Evidence gate
+              0 CoBits ·
+            Waiting for you (0)
+            No open questions.
+    --- FAIL: TestS36gR3GoalAndStepShareEvidenceGate/detail_supplies_evidence (0.00s)
+        s36g_round3_test.go:97: goal evidence state: missing "[DONE] S-1" in:
+            Goal G-1 ·  · iteration 0
+            
+            Done when · 0 of 0 checks have evidence
+            CoBits 0/0 · next:
+            Child content · goal, steps and questions from the core
+            Steps
+            [RUNNING] S-1  Evidence gate
+              0 CoBits ·
+            Waiting for you (0)
+            No open questions.
+    --- FAIL: TestS36gR3GoalAndStepShareEvidenceGate/detail_removes_bulk_evidence (0.00s)
+        s36g_round3_test.go:97: goal evidence state: missing "[RUNNING] S-1" in:
+            Goal G-1 ·  · iteration 0
+            
+            Done when · 0 of 0 checks have evidence
+            CoBits 0/0 · next:
+            Child content · goal, steps and questions from the core
+            Steps
+            [DONE] S-1  Evidence gate
+              0 CoBits ·
+            Waiting for you (0)
+            No open questions.
+--- FAIL: TestS36gR3LargeGoalsScrollAllSteps (0.00s)
+    --- FAIL: TestS36gR3LargeGoalsScrollAllSteps/41 (0.00s)
+        s36g_round3_test.go:135: 41-step goal did not load: The step list is incomplete. Waiting for a complete core reply.
+    --- FAIL: TestS36gR3LargeGoalsScrollAllSteps/100 (0.00s)
+        s36g_round3_test.go:135: 100-step goal did not load: The step list is incomplete. Waiting for a complete core reply.
+FAIL
+FAIL	cocolo-terminal-proto	0.411s
+FAIL
+Wall seconds: 0.959
+Host-tool shim attempts: []

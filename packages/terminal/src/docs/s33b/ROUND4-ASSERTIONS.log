@@ -1,0 +1,7 @@
+fixes_test.go: all 49 existing assertion call lines retained verbatim (ignoring indentation).
+projects_test.go: all 21 existing assertion call lines retained verbatim (ignoring indentation).
+r4_test.go: all 103 existing assertion call lines retained verbatim (ignoring indentation).
+round3_test.go: all 21 existing assertion call lines retained verbatim (ignoring indentation).
+term_test.go: all 70 existing assertion call lines retained verbatim (ignoring indentation).
+Six picker-navigation inputs now use Esc, F2, Tab instead of Esc, Tab, Tab.
+Round-3 expectations contradicted by decision 583 are explicitly skipped in narrow subtests; replacements are in round4_test.go. Other assertions and guards still execute.

@@ -1,0 +1,129 @@
+=== RUN   TestR3_10_PrefsDirSymlinkRefused
+--- PASS: TestR3_10_PrefsDirSymlinkRefused (0.00s)
+=== RUN   TestR4_1_PrefsAncestorLinkRefused
+    r4_test.go:36: a link to the person's own private folder was refused: a folder on the way to the settings file is a link, so nothing was written through it
+--- FAIL: TestR4_1_PrefsAncestorLinkRefused (0.00s)
+=== RUN   TestR4_4_EnvOnlyTokenHandedOffPrivately
+    r4_test.go:300: the new window for an environment token was not opened: 0 this window got its access token from the COCOLO_TOKEN variable, which CoCoLo does not pass to new windows (it would be visible to other programs); start CoCoLo with --token-file and an owner-only file to open projects in their own windows
+--- FAIL: TestR4_4_EnvOnlyTokenHandedOffPrivately (0.00s)
+=== RUN   TestR4_6_SelectedTerminalHonoured
+    r4_test.go:453: iTerm2 was chosen but the script is ["-e tell application \"iTerm2\"\nactivate\nset w to (create window with default profile)\ntell current session of w to write text \"printf '\\\\033]0;%s\\\\007' 'CoCoLo — app [e99ec8b7]'; exec '/bin/x' --project '/work/one/app' --launch-id '7eb0ef141a2a543df708aed7ccf763c5'\"\nend tell"]
+--- FAIL: TestR4_6_SelectedTerminalHonoured (0.03s)
+=== RUN   TestR4_8b_SavedCustomValidated
+    r4_test.go:539: an unknown Review model was used: {Task:Review Provider:The other provider than the author Model:foo-model Effort:medium Fallback:any third provider; else wait} ""
+--- FAIL: TestR4_8b_SavedCustomValidated (0.03s)
+=== RUN   TestR4_8d_FinishRefusesBrokenTable
+    r4_test.go:597: a Review row with an unknown model was saved: [{Profile:Custom Providers:[Claude Codex] Rows:[{Task:Code with a clear spec Provider:Codex Model:gpt-6.1-sol (build mode) Effort:medium Fallback:Claude Sonnet high; Local: later release} {Task:Mechanical Provider:Codex or Claude Model:gpt-6-luna or Haiku Effort:low Fallback:the other of the two; Local: later release} {Task:Research Provider:Claude Model:Sonnet Effort:medium Fallback:Codex gpt-6.1-sol medium} {Task:Review Provider:The other provider than the author Model:foo-model Effort:medium Fallback:any third provider; else wait} {Task:Planning / design Provider:Claude Model:Sonnet Effort:high Fallback:Codex gpt-6.1-sol high} {Task:Unknown-cause or recurring bug Provider:Claude Model:Opus (reason stated) Effort:high Fallback:Codex gpt-6.1-sol high} {Task:Security review Provider:Claude Model:Opus (reason stated) Effort:high Fallback:Codex gpt-6.1-sol high, by another provider than the author} {Task:Orchestrator routine turn Provider:Claude Model:Sonnet Effort:medium Fallback:Codex gpt-6.1-sol medium} {Task:Orchestrator planning Provider:Claude Model:Opus (reason stated) Effort:high Fallback:Sonnet high}]}] "Saving..."
+--- FAIL: TestR4_8d_FinishRefusesBrokenTable (0.03s)
+=== RUN   TestR4_9c_EverySetupViewFitsAndIsReadable
+--- PASS: TestR4_9c_EverySetupViewFitsAndIsReadable (0.03s)
+=== RUN   TestR5_3a_OnlyWorkingTerminalsOffered
+    r5_test.go:19: terminal step: unexpected "Ghostty" in:
+         CoCoLo   ◆ Tūī (orch)
+        ╭─ Set up CoCoLo · 1 of 4 · Terminal app ────────────────────────────────────────────────────────────────────────────────────────╮
+        │ Which terminal app should CoCoLo use when it opens a new window for a command?                                                 │
+        │                                                                                                                                │
+        │ ▶ Terminal (macOS)  (recommended)                                                                                              │
+        │     It comes with every Mac, nothing to install.                                                                               │
+        │                                                                                                                                │
+        │   iTerm2                                                                                                                       │
+        │     A popular Mac terminal with tabs and splits. Not installed on this Mac.                                                    │
+        │                                                                                                                                │
+        │   Ghostty                                                                                                                      │
+        │     A fast, modern terminal. Not installed on this Mac.                                                                        │
+        │                                                                                                                                │
+        │   VS Code terminal                                                                                                             │
+        │     Opens commands inside the VS Code window you already use.                                                                  │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 140k/250k [#####-----] ok │ Hand-off ~34 │ no project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+         Enter next   Esc later   ↑↓ move   Ctrl+O mouse: on   Ctrl+C quit
+--- FAIL: TestR5_3a_OnlyWorkingTerminalsOffered (0.00s)
+=== RUN   TestR5_3b_ITermFoundByBundleID
+    r5_test.go:38: iTerm2 in another folder was not found
+--- FAIL: TestR5_3b_ITermFoundByBundleID (0.00s)
+=== RUN   TestR5_5_EscDuringSaveDoesNotStick
+    r5_test.go:79: setup is stuck on step 0 ("")
+--- FAIL: TestR5_5_EscDuringSaveDoesNotStick (0.01s)
+=== RUN   TestR5_6_DeadlineCoversScripts
+    r5_test.go:110: open: still waiting on the script past the 300ms deadline
+--- FAIL: TestR5_6_DeadlineCoversScripts (1.80s)
+=== RUN   TestT5Term34a_FirstRunTerminalStep
+    setup_test.go:87: terminal step: unexpected "Ghostty" in:
+         CoCoLo   ◆ Tūī (orch)
+        ╭─ Set up CoCoLo · 1 of 4 · Terminal app ────────────────────────────────────────────────────────────────────────────────────────╮
+        │ Which terminal app should CoCoLo use when it opens a new window for a command?                                                 │
+        │                                                                                                                                │
+        │ ▶ Terminal (macOS)  (recommended)                                                                                              │
+        │     It comes with every Mac, nothing to install.                                                                               │
+        │                                                                                                                                │
+        │   iTerm2                                                                                                                       │
+        │     A popular Mac terminal with tabs and splits. Not installed on this Mac.                                                    │
+        │                                                                                                                                │
+        │   Ghostty                                                                                                                      │
+        │     A fast, modern terminal. Not installed on this Mac.                                                                        │
+        │                                                                                                                                │
+        │   VS Code terminal                                                                                                             │
+        │     Opens commands inside the VS Code window you already use.                                                                  │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        │                                                                                                                                │
+        ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 140k/250k [#####-----] ok │ Hand-off ~34 │ no project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+         Enter next   Esc later   ↑↓ move   Ctrl+O mouse: on   Ctrl+C quit
+--- FAIL: TestT5Term34a_FirstRunTerminalStep (0.01s)
+=== RUN   TestT5Term34d_DoneAndReopen
+--- PASS: TestT5Term34d_DoneAndReopen (0.02s)
+=== RUN   TestT5Term35h_BackAndMouse
+--- PASS: TestT5Term35h_BackAndMouse (0.02s)
+FAIL
+FAIL	cocolo-terminal-proto	2.381s
+FAIL

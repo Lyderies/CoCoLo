@@ -1,0 +1,32 @@
+--- a/round3_test.go
++++ b/round3_test.go
+@@ -21,6 +21,7 @@
+ 			if view == "diff" && tc.key == "g" { // g already means top in a diff.
+ 				continue
+ 			}
++			if view=="home" && tc.key=="g" {tc.want="goal"} // decision 620
+ 			t.Run(view+"/"+tc.key, func(t *testing.T) {
+ 				if (view == "home" && tc.key == "tab") || (tc.key == "q" && (view == "details" || view == "cobit" || view == "changes" || view == "diff" || view == "help")) {
+ 					t.Skip("Decision 583 supersedes this round-3 expectation; covered by TestRound4QBack and TestRound4CoBitsTab")
+@@ -112,8 +113,8 @@
+ 			if view == "home" || view == "details" || view == "cobit" || view == "changes" || view == "help" {
+ 				t.Skip("Decision 583 changes q/Tab labels; covered by TestRound4BackBars and TestRound4CoBitsTab")
+ 			}
+-			mustContain(t, view+" shortcuts", labels, "? help", "q quit", "Tab pick", "g changes", "a setup")
+-			mustContain(t, view+" visible shortcuts", strip(m.keyBar()), "? help", "q quit", "Tab pick", "g changes", "a setup")
++			mustContain(t, view+" shortcuts", labels, "? help", "q quit", "Tab pick", "c changes", "a setup")
++			mustContain(t, view+" visible shortcuts", strip(m.keyBar()), "? help", "q quit", "Tab pick", "c changes", "a setup")
+ 		})
+ 	}
+ 	m.view, m.focus, m.locked = "home", 1, true
+--- a/round4_test.go
++++ b/round4_test.go
+@@ -110,7 +110,7 @@
+ 				if wantFocus == 1 {
+ 					mustContain(t, "CoBits key bar", strip(m.keyBar()), "Tab type")
+ 					mustNotContain(t, "CoBits key bar", strip(m.keyBar()), "Tab pick")
+-					mustContain(t, "CoBits other shortcuts", strip(m.keyBar()), "? help", "a setup", "g changes", "q quit")
++					mustContain(t, "CoBits other shortcuts", strip(m.keyBar()), "? help", "a setup", "g Goal", "c changes", "q quit")
+ 				}
+ 			}
+ 		}

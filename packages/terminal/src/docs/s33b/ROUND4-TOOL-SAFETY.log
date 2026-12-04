@@ -1,0 +1,3 @@
+All round-4 runs: zero real-tool calls and zero attempts reached failure shims.
+procStart/spotlight, opener startCmd and launcher fakes retained.
+RPC/UI acceptance uses FakeCore over net.Pipe; no installed core or providers ran.

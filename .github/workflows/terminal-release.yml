@@ -7,62 +7,29 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, repository's existing immutable pin
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.14"
-      - name: Read reviewed source pins
-        id: source
-        run: |
-          python3 -I -B -S - <<'PY' >> "$GITHUB_OUTPUT"
-          import re, sys
-          sys.path.insert(0, 'scripts')
-          from setup_wizard import terminal_release as release
-          release.read_catalogue()
-          assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', release.SOURCE_REPOSITORY), 'Owner must commit the terminal repository pin first'
-          assert re.fullmatch(r'[0-9a-f]{40}', release.SOURCE_COMMIT)
-          print('repository=' + release.SOURCE_REPOSITORY)
-          print('commit=' + release.SOURCE_COMMIT)
-          PY
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.source.outputs.repository }}
-          ref: ${{ steps.source.outputs.commit }}
-          path: terminal-source
-          persist-credentials: false
-      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0; immutable action source
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
         with:
           go-version: '1.27.4'
           cache: false
-      - name: Build twice from pinned modules and compare
-        working-directory: terminal-source
+      - name: Build twice from in-repository pinned modules and compare
         env:
           GOTOOLCHAIN: local
           CGO_ENABLED: '0'
           GOFLAGS: -mod=readonly
-          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
-          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
-          test "$(go env GOVERSION)" = go1.27.4
-          go mod verify
-          mkdir -p ../terminal-release ../terminal-repeat
-          for os in darwin linux; do
-            for arch in amd64 arm64; do
-              GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags='-s -w' -o "../terminal-release/cocolo-terminal-$os-$arch" .
-              GOOS="$os" GOARCH="$arch" go build -a -trimpath -buildvcs=false -ldflags='-s -w' -o "../terminal-repeat/cocolo-terminal-$os-$arch" .
-              cmp "../terminal-release/cocolo-terminal-$os-$arch" "../terminal-repeat/cocolo-terminal-$os-$arch"
-            done
-          done
-          git diff --exit-code -- go.mod go.sum
-      - name: Record candidate release catalogue for review
-        env:
-          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
-        run: python3 -I -B -S scripts/build_terminal_catalogue.py terminal-release "$SOURCE_COMMIT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, repository's existing pin
+          (cd packages/terminal/src && go mod verify)
+          cp packages/terminal/catalogue.json "$RUNNER_TEMP/terminal-catalogue-before.json"
+          python -I -B -S scripts/build_terminal_release.py terminal-release --candidate --repeat
+          cmp packages/terminal/catalogue.json "$RUNNER_TEMP/terminal-catalogue-before.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: terminal-release-candidate
           path: terminal-release/

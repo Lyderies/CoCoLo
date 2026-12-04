@@ -1,0 +1,98 @@
+{
+  "unit": "s36g",
+  "go_test_file": "goal_test.go",
+  "source_commit": "c0c71fd",
+  "requirements": {
+    "GL-25": [
+      "TestGL25_GoalViewShowsGoalStepsAndWaiting",
+      "TestGL25_GoalViewNoColourUsesLabels",
+      "TestGL25_GoalViewTruecolourAnd16Colours",
+      "TestGL25_GreenOnlyOnEvidenceCompleteSteps",
+      "TestGL25_StepViewShowsChecksEvidenceCoBitsAndLog",
+      "TestGL25_DecisionsInboxOrderRecommendationAndAnswered",
+      "TestGL25_NoMoneyAndNoModelChoice",
+      "TestGL25_GKeyOpensTheGoalViewFromHome"
+    ],
+    "TERM-17.GOAL": [
+      "TestS36gCoreGoalFlow",
+      "TestS36gGoalCommandsUseCoreConfirmation",
+      "TestS36gGoalWritesNeverRetryLostReplies",
+      "TestS36gEvidenceReferencesCanOpenFiles"
+    ],
+    "GL-25.SCREENS": [
+      "TestS36gSafeScreensAndColourModes",
+      "TestS36gHomeChangesAndInput",
+      "TestS36gScreenSnapshots",
+      "TestS36gMissingGoalPlainRecovery"
+    ],
+    "GL-25.FLOWS": [
+      "TestS36gOwnerFlowsAndBoundConfirmation",
+      "TestS36gSelectedInboxQuestionSurvivesPoll",
+      "TestS36gStepFocusAndCoBitReturn"
+    ],
+    "GL-25.INTERACTION": [
+      "TestS36gStepReorderThroughCore",
+      "TestS36gLongStepAndScroll"
+    ],
+    "TERM-35.619": [
+      "TestS36gInherited619RoutingNextStep"
+    ],
+    "TERM-20.619": [
+      "TestS36gInherited619RecoveryDoesNotCompleteSetup",
+      "TestS36gInherited619UnreadablePrefsActions"
+    ],
+    "GL-25.MED-1": [
+      "TestS36gR2DraftChoicesAndCancel"
+    ],
+    "TERM-17.MED-2": [
+      "TestS36gR2BoundedPollAndEvidence",
+      "TestS36gR2PollFailureKeepsCompleteState",
+      "TestS36gR2CoreBulkCheckStatus",
+      "TestS36gR2IncompletePollKeepsCompleteState"
+    ],
+    "GL-25.LOW-1": [
+      "TestS36gR2GetErrorWithoutGoalHasReason"
+    ],
+    "GL-25.LOW-2": [
+      "TestS36gR2IntegerRecommendation"
+    ],
+    "GL-25.LOW-3": [
+      "TestS36gR2StopReasonByteCap"
+    ],
+    "GL-25.LOW-4": [
+      "TestS36gR2EvidenceRowsSeparated"
+    ],
+    "GL-25.LOW-5": [
+      "TestS36gR2SelectedStepRowMarker"
+    ],
+    "GL-25.LOW-6": [
+      "TestS36gR2CleanKeepsWordBoundaries"
+    ],
+    "GL-25.LOW-7": [
+      "TestS36gR2EmptyDecisionsClearStale"
+    ],
+    "TERM-17.LOW-8": [
+      "TestS36gR2OverCapReorderBlocked"
+    ],
+    "GL-25.R3.MED-1": [
+      "TestS36gR3DraftCancelExplainsHistory"
+    ],
+    "GL-25.R3.MED-2": [
+      "TestS36gR3AbsentGoalInvitesNewOrImport"
+    ],
+    "GL-25.R3.LOW": [
+      "TestS36gR3GoalAndStepShareEvidenceGate",
+      "TestS36gR3LargeGoalsScrollAllSteps"
+    ]
+  },
+  "status": "implemented; socket-free validation; G0 socket key test primary-only",
+  "socket_tests": [
+    "TestGL25_GKeyOpensTheGoalViewFromHome"
+  ],
+  "test_files": [
+    "goal_test.go",
+    "s36g_test.go",
+    "s36g_round2_test.go",
+    "s36g_round3_test.go"
+  ]
+}

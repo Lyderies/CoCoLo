@@ -1,0 +1,68 @@
+diff --git a/launcher.go b/launcher.go
+index 05bfb16..11cd0f8 100644
+--- a/launcher.go
++++ b/launcher.go
+@@ -10,6 +10,7 @@ import (
+ 	"strconv"
+ 	"strings"
+ 	"syscall"
++	"time"
+ )
+ 
+ // One terminal window per project (owner decision 2026-11-21). The picker opens a window running
+@@ -141,9 +142,14 @@ type osLauncher struct {
+ 	lockDir, exe string
+ 	run          func(name string, args ...string) error
+ 	alive        func(int) bool
+-	forward      []string // --socket / --token-file the new window must be started with
++	forward      []string                                          // --socket / --token-file the new window must be started with
++	query        func(name string, args ...string) (string, error) // runs a script and returns its output
++	apps         func(path string) bool                            // is this app installed?
+ }
+ 
++// launchReadyWait is how long a new window has to report that it started.
++var launchReadyWait = 10 * time.Second
++
+ func newOSLauncher() *osLauncher {
+ 	exe, _ := os.Executable()
+ 	return &osLauncher{lockDir: lockDir(), exe: exe, alive: pidAlive, forward: forwardFlags(os.Args[1:]),
+diff --git a/model.go b/model.go
+index 5daf4f9..f13106c 100644
+--- a/model.go
++++ b/model.go
+@@ -105,8 +105,9 @@ type Model struct {
+ 	prefsFile  string    // where "last_project" is saved ("" = nowhere)
+ 	su         setupState
+ 	routing    RoutingStore
+-	exists     func(string) bool // app installed? (nil = look on disk)
+-	haveCLI    func(string) bool // provider CLI installed? (nil = look on PATH)
++	exists     func(string) bool   // app installed? (nil = look on disk)
++	haveCLI    func(string) bool   // provider CLI installed? (nil = look on PATH)
++	caps       map[string][]string // models each provider offers (nil = the built-in list)
+ 	st         *uiState
+ }
+ 
+diff --git a/prefs.go b/prefs.go
+index 305369d..6912848 100644
+--- a/prefs.go
++++ b/prefs.go
+@@ -60,6 +60,9 @@ func writeFileAtomic(path string, data []byte) error {
+ 	return nil
+ }
+ 
++// prefsReadHook runs between the read and the write of updatePrefs (tests only).
++var prefsReadHook func()
++
+ // updatePrefs reads the prefs file (keeping every key), applies fn and writes it back atomically.
+ func updatePrefs(path string, fn func(map[string]any)) error {
+ 	if path == "" {
+@@ -69,6 +72,9 @@ func updatePrefs(path string, fn func(map[string]any)) error {
+ 	if b, err := os.ReadFile(path); err == nil {
+ 		_ = json.Unmarshal(b, &raw)
+ 	}
++	if prefsReadHook != nil {
++		prefsReadHook()
++	}
+ 	fn(raw)
+ 	b, err := json.MarshalIndent(raw, "", "  ")
+ 	if err != nil {

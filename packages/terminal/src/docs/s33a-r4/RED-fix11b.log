@@ -1,0 +1,6 @@
+# mutation: docs/s33a-r4/MUTATION-fix11b.patch applied (round-4 code otherwise); records the red check the review found missing for 037c6b4
+    fixes_test.go:411: cursor 1 after the decision was replaced
+--- FAIL: TestFix11_BackoffAndCursor (0.00s)
+FAIL
+FAIL	cocolo-terminal-proto	0.300s
+FAIL

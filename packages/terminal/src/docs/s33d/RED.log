@@ -1,0 +1,4 @@
+# cocolo-terminal-proto [cocolo-terminal-proto.test]
+./s33d_test.go:15:4: l.openWindow undefined (type *osLauncher has no field or method openWindow)
+FAIL	cocolo-terminal-proto [build failed]
+FAIL

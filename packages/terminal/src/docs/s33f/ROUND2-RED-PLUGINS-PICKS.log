@@ -1,0 +1,32 @@
+--- FAIL: TestS33fR2PluginTableAndProvenance (0.00s)
+    s33f_round2_test.go:377: registered plugin/provenance rejected
+--- FAIL: TestS33fR2PickReasonsAt80Columns (0.00s)
+    s33f_round2_test.go:390: 80-column viewer guidance: missing "Not installed on this Mac." in:
+         CoCoLo   ◆ Tūī (orch)
+         F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ?
+        ╭─ Settings · File viewer · text ──────────────────────────────────────────────╮
+        │                                                                              │
+        │ > VS Code · Opens files in the editor you already use. Not installed on this │
+        │ Mac.                                                                         │
+        │   System default (recommended) · Opens each file with the app already chosen │
+        │ on this computer.                                                            │
+        │   Built-in reader · A reader inside CoCoLo.                                  │
+        │ ↑↓ choose · Enter select · Esc back                                          │
+        │                                                                              │
+        │                                                                              │
+        │                                                                              │
+        │                                                                              │
+        │                                                                              │
+        │                                                                              │
+        │                                                                              │
+        │                                                                              │
+        │                                                                              │
+        │                                                                              │
+        │                                                                              │
+        ╰──────────────────────────────────────────────────────────────────────────────╯
+         Context unknown │ no project · session unknown │ tokens unknown
+         ? help   Tab pick   a setup   g changes   F1–F5 / 1–5 screens   q quit / Ctrl+C
+FAIL
+FAIL	cocolo-terminal-proto	0.333s
+FAIL
+Host-tool shim attempts: []

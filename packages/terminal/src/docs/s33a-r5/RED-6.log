@@ -1,0 +1,6 @@
+# RED: round-5 tests (new or changed) run on head 0f3dacf + docs/s33a-r5/scaffold.patch (stubs, no behaviour change), before the fix.
+# Excerpt of RED-base.log. Tests marked PASS here are existing tests whose assertions changed (see docs/s33a-r4/assertions.md); they still passed on head.
+
+=== RUN   TestR5_6_DeadlineCoversScripts
+    r5_test.go:110: open: still waiting on the script past the 300ms deadline
+--- FAIL: TestR5_6_DeadlineCoversScripts (1.80s)

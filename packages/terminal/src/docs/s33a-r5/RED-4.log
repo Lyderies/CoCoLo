@@ -1,0 +1,9 @@
+# RED: round-5 tests (new or changed) run on head 0f3dacf + docs/s33a-r5/scaffold.patch (stubs, no behaviour change), before the fix.
+# Excerpt of RED-base.log. Tests marked PASS here are existing tests whose assertions changed (see docs/s33a-r4/assertions.md); they still passed on head.
+
+=== RUN   TestR4_8b_SavedCustomValidated
+    r4_test.go:539: an unknown Review model was used: {Task:Review Provider:The other provider than the author Model:foo-model Effort:medium Fallback:any third provider; else wait} ""
+--- FAIL: TestR4_8b_SavedCustomValidated (0.03s)
+=== RUN   TestR4_8d_FinishRefusesBrokenTable
+    r4_test.go:597: a Review row with an unknown model was saved: [{Profile:Custom Providers:[Claude Codex] Rows:[{Task:Code with a clear spec Provider:Codex Model:gpt-6.1-sol (build mode) Effort:medium Fallback:Claude Sonnet high; Local: later release} {Task:Mechanical Provider:Codex or Claude Mode
+--- FAIL: TestR4_8d_FinishRefusesBrokenTable (0.03s)

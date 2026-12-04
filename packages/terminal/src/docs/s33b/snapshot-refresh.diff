@@ -1,0 +1,50 @@
+diff --git a/docs/s33b/snapshots/home.txt b/docs/s33b/snapshots/home.txt
+index ae39d40..9b72367 100644
+--- a/docs/s33b/snapshots/home.txt
++++ b/docs/s33b/snapshots/home.txt
+@@ -6 +6 @@
+- 1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
++ F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q quit
+@@ -40 +40 @@
+- Enter send   Tab CoBits   Ctrl+T density: comfy   Ctrl+O mouse: on   Ctrl+D decision   F2 changes   Ctrl+C quit
++ Enter send   Tab CoBits   Ctrl+T density: comfy   Ctrl+O mouse: on   Ctrl+D decision   Ctrl+C quit
+diff --git a/docs/s33b/snapshots/install.txt b/docs/s33b/snapshots/install.txt
+index ccc2449..811a917 100644
+--- a/docs/s33b/snapshots/install.txt
++++ b/docs/s33b/snapshots/install.txt
+@@ -2 +2 @@
+- 1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
++ F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q quit
+@@ -40 +40 @@
+- Alt+1–5 screens   Esc Home   Ctrl+C quit
++ ? help   Tab pick   a setup   g changes   F1–F5 / 1–5 screens   Esc Home   q quit / Ctrl+C
+diff --git a/docs/s33b/snapshots/runs.txt b/docs/s33b/snapshots/runs.txt
+index 23c80a5..51c9422 100644
+--- a/docs/s33b/snapshots/runs.txt
++++ b/docs/s33b/snapshots/runs.txt
+@@ -2 +2 @@
+- 1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
++ F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q quit
+@@ -40 +40 @@
+- ↑↓ select   Enter details   c changes   Esc Home   Ctrl+C quit
++ ? help   Tab pick   a setup   g changes   ↑↓ select   Enter details   c changes   Esc Home   q quit / Ctrl+C
+diff --git a/docs/s33b/snapshots/settings.txt b/docs/s33b/snapshots/settings.txt
+index e65834c..39d39f4 100644
+--- a/docs/s33b/snapshots/settings.txt
++++ b/docs/s33b/snapshots/settings.txt
+@@ -2 +2 @@
+- 1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
++ F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q quit
+@@ -40 +40 @@
+- Alt+1–5 screens   Esc Home   Ctrl+C quit
++ ? help   Tab pick   a setup   g changes   F1–F5 / 1–5 screens   Esc Home   q quit / Ctrl+C
+diff --git a/docs/s33b/snapshots/usage.txt b/docs/s33b/snapshots/usage.txt
+index 3a8251a..aa4b61f 100644
+--- a/docs/s33b/snapshots/usage.txt
++++ b/docs/s33b/snapshots/usage.txt
+@@ -2 +2 @@
+- 1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
++ F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q quit
+@@ -40 +40 @@
+- Alt+1–5 screens   Esc Home   Ctrl+C quit
++ ? help   Tab pick   a setup   g changes   F1–F5 / 1–5 screens   Esc Home   q quit / Ctrl+C

@@ -1,0 +1,6 @@
+# mutation: docs/s33a-r4/MUTATION-fix11a.patch applied (round-4 code otherwise); records the red check the review found missing for 037c6b4
+    fixes_test.go:403: 7 blocking reads in 7 ticks
+--- FAIL: TestFix11_BackoffAndCursor (0.00s)
+FAIL
+FAIL	cocolo-terminal-proto	0.305s
+FAIL

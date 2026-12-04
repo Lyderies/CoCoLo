@@ -1,0 +1,19 @@
+# Run from the s33b worktree. No server/provider/network/app commands.
+export GOCACHE="$PWD/.gocache" GOTMPDIR="$PWD/.gocache/tmp/var" TMPDIR="$PWD/.gocache/tmp/var" GOPROXY=off GOTOOLCHAIN=local
+export PATH="$PWD/.gocache/safe-bin:$PATH" S33B_BLOCKED_TOOLS="$PWD/.gocache/round3-blocked-tools.log"
+# Existing failure shims are a final guard; all tool entry points use test fakes.
+go test -timeout 240s -run '^TestRound3' -count=1 ./... # RED, before implementation
+go test -timeout 240s -run '^TestRound3PlanBarHelpQuitClicks$' -count=1 ./... # RED, before plan help/quit labels
+go test -timeout 240s -run '^TestRound[23]' -count=1 ./... # GREEN
+S33B_UPDATE_SNAPSHOTS=1 go test -timeout 240s -run '^TestS33bScreens$' -count=1 ./...
+# The update was immediately byte-compared with HEAD: only bar lines [6,40]
+# for Home, [2,40] for the other four; all other bytes identical.
+git diff --no-ext-diff --unified=0 -- docs/s33b/snapshots > docs/s33b/snapshot-refresh.diff
+go test -timeout 240s -count=1 ./...
+go test -race -timeout 240s -count=1 ./...
+python3 docs/s33b/check-legacy-pipe.py
+go test -overlay .gocache/legacy-overlay.json -timeout 240s -count=1 -skip 'TestFix3|TestR3_(1_|2_|9|20_|21_)|TestT1Home7|TestT1Conn1|TestT1Pick1' ./...
+go test -race -overlay .gocache/legacy-overlay.json -timeout 240s -count=1 -skip 'TestFix3|TestR3_(1_|2_|9|20_|21_)|TestT1Home7|TestT1Conn1|TestT1Pick1' ./...
+git diff --check
+# Primary: rerun the two FULL commands natively, with short TMPDIR, for sockets.
+# No commits. Every existing Go assertion retained; only enumerated inputs changed.

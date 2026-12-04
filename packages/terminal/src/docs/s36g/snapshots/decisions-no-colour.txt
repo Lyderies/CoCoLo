@@ -1,0 +1,6 @@
+[1mDecisions inbox[m
+Child content · questions from the core · oldest first
+[1mQ-12  Install 0.8.41 into the control project now?[m
+  1 Yes, after CI is green (recommended)
+  2 Later
+[1m  Enter answer · ? why[m

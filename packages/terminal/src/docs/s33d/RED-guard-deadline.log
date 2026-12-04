@@ -1,0 +1,5 @@
+--- FAIL: TestS33dLOW2GuardDeadline (0.58s)
+    s33d_test.go:170: guard wait escaped deadline: 1 <nil> 575.051209ms
+FAIL
+FAIL	cocolo-terminal-proto	0.887s
+FAIL

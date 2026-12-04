@@ -1,0 +1,15 @@
+[94mStep S-2 · Runner fix round 2, r3 review, Codex adapter[m
+[94m[RUNNING] · 70%[m
+[36mChild content · checks, evidence, CoBits and log from the core[m
+[94mDone when[m
+[93m✓ C-4  r2 findings fixed, tests red then green[m
+[94m  E-31 37736f9 (121/121)[m
+[93m· C-5  r3 review ready, by Codex[m
+[94m  waiting: U-212 review (Codex, running)[m
+[93m· C-6  two automatic hand-offs on the real project[m
+[94m  not started[m
+[94mCoBits[m
+[94mU-212  review  Codex  medium[m
+[93m  running 14 min · author was Claude[m
+[94mLog[m
+[93m21:04 U-209 merged after review U-208 (Codex, ready)[m
