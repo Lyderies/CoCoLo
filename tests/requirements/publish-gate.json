@@ -1,0 +1,30 @@
+{
+ "authority": "Owner decision 1017 items 4 and 5; AUDIT A1",
+ "requirements": [
+  {
+   "id": "PG-1",
+   "statement": "`check_identifiers.py --range BASE..HEAD` scans added lines in every commit, including intermediate commits later cleaned and merge resolutions; reuses scan_text, allowlists and private terms. Findings name commit, safe file and category without values; findings exit 1, unlistable or incomplete ranges exit 2.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-1"
+  },
+  {
+   "id": "PG-2",
+   "statement": "CI job `publish-hygiene` checks the PR base SHA through head SHA, or the pushed before/after range, with fetch-depth 0. It is a required-check candidate; only the owner changes rulesets.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-2"
+  },
+  {
+   "id": "PG-3",
+   "statement": "Executable `.githooks/pre-push` scans each updated ref's new commits; any finding or refusal blocks the push, including new refs; deletions have no new commits.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-3"
+  },
+  {
+   "id": "PG-4",
+   "statement": "`scripts/publish-policy.json` forbids added raw docs run timings, requirement logs and red/green/run transcripts. Existing tracked matches are enumerated for later cleanup, not deleted or exempted on re-addition. Runner and builder guidance stores raw evidence outside the repo; only short scrubbed summaries are committed.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-4"
+  },
+  {
+   "id": "PG-5",
+   "statement": "Pre-commit still scans staged bytes and identity; CONTRIBUTING documents installation and behavior of both hooks.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-5"
+  }
+ ]
+}

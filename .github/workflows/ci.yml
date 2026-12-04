@@ -27,6 +27,34 @@ permissions:
 # the setup wizard and the installer as programs. A pull request runs unit tests on both
 # systems and integration tests on Ubuntu; main, tags and the nightly run add the rest.
 jobs:
+  # OWNER: add publish-hygiene to required checks after this candidate is reviewed.
+  publish-hygiene:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.event.after }}
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.14"
+      - name: Scan every published commit
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+          PUSH_HEAD: ${{ github.event.after }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request) base="$PR_BASE"; head="$PR_HEAD" ;;
+            push) base="$PUSH_BASE"; head="$PUSH_HEAD" ;;
+            *) echo 'REFUSED: unsupported publish event.' >&2; exit 2 ;;
+          esac
+          python scripts/check_identifiers.py --range "$base..$head"
+
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10

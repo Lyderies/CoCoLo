@@ -25,7 +25,7 @@ public issue.
 Turn on the repository's hooks once, then run the checks before every pull request:
 
 ```sh
-git config core.hooksPath .githooks          # identifier guard on every commit
+git config core.hooksPath .githooks          # enables pre-commit and pre-push in this checkout
 python3 scripts/check_identifiers.py         # scan tracked files
 ruff check .
 python3 scripts/parallel_tests.py            # all three suites, in parallel
@@ -78,6 +78,22 @@ are allowed. Terms specific
 to you can go in a private denylist outside the repository, one per line:
 `~/.config/codex-claude-agent-orchestration/identifier-denylist.txt`, or the file `$AO_IDENTIFIER_DENYLIST`
 names.
+
+The `pre-commit` hook checks staged content and the configured commit identity. The executable
+`pre-push` hook runs `python3 scripts/check_identifiers.py --range BASE..HEAD` for each updated ref,
+using the remote's old object ID and the pushed new object ID. It scans every commit's added lines,
+so a later scrub or deletion cannot hide a leak. New refs scan all reachable history; deleted refs
+have no new commits. Missing history or an unreadable policy refuses the push. Findings report the
+commit, safe file path, line and category, never a matched value. The private denylist above applies.
+
+CI's `publish-hygiene` job uses the full PR base/head or push before/after range with complete history.
+OWNER step: make `publish-hygiene` required in the branch ruleset after review; this change does not
+alter rulesets. Install both hooks in every publishing checkout and worktree before publication.
+
+Keep raw evidence outside the repo (`~/.local/state/cocolo-evidence` locally, `$RUNNER_TEMP` in CI).
+Commit only short scrubbed summaries. `scripts/publish-policy.json` blocks new raw docs timings,
+requirement logs and red/green/run transcripts. Its known exceptions inventory existing files for
+follow-up cleanup; it never authorizes re-adding them. See the [builder guidance](docs/requirements/publish-gate/BUILDER.md).
 
 ## Documentation
 

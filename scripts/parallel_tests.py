@@ -33,6 +33,10 @@ campaigns that do run start first, as one block, so the pool drains once instead
 
 Builders: `parallel_tests.py --affected <base>` runs only the modules whose recorded dependencies
 changed since <base> (coverage map, see scripts/test_affected.py and TESTING-framework.md).
+
+Raw evidence belongs outside the repo: use --save-timings with a path under $RUNNER_TEMP or
+~/.local/state/cocolo-evidence, and keep logs and red/green/run transcripts there too.
+Commit only short scrubbed summaries; scripts/publish-policy.json blocks new raw evidence files.
 """
 
 from __future__ import annotations

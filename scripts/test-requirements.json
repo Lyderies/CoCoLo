@@ -3706,6 +3706,53 @@
   "source": "tests/requirements/p9b.json#P9b-3",
   "statement": "### P9b-3 \u2014 Record deletion restores surviving predecessors\n\nDeleting a billing attestation by any record-deletion path rebuilds the derived\nsupersession state for its project/account/provider. Deleting the newest valid\nrow immediately restores the latest surviving verified predecessor as a capture\ncandidate, without restart or re-verification. Other accounts and providers\nremain independent. Deleting superseded rows must preserve bounded sweep work."
  },
+ "PG-1": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg1_added_lines_only_and_allowlists",
+   "root:test_publish_gate.PublishGateTests.test_pg1_binary_and_oversize_files_are_not_skipped",
+   "root:test_publish_gate.PublishGateTests.test_pg1_hostile_path_is_redacted_and_rename_is_scanned",
+   "root:test_publish_gate.PublishGateTests.test_pg1_intermediate_commit_is_scanned_without_values",
+   "root:test_publish_gate.PublishGateTests.test_pg1_literal_pathspec_cannot_hide_content",
+   "root:test_publish_gate.PublishGateTests.test_pg1_merge_resolution_and_nonfirst_parent_are_scanned",
+   "root:test_publish_gate.PublishGateTests.test_pg1_shallow_history_refuses",
+   "root:test_publish_gate.PublishGateTests.test_pg1_truncated_git_output_refuses",
+   "root:test_publish_gate.PublishGateTests.test_pg1_unlistable_and_malformed_ranges_refuse_without_echo"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-1",
+  "statement": "`check_identifiers.py --range BASE..HEAD` scans added lines in every commit, including intermediate commits later cleaned and merge resolutions; reuses scan_text, allowlists and private terms. Findings name commit, safe file and category without values; findings exit 1, unlistable or incomplete ranges exit 2."
+ },
+ "PG-2": {
+  "checks": [
+   "root:test_ci_stages.CiStageTests.test_pg2_publish_hygiene_scans_full_event_range"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-2",
+  "statement": "CI job `publish-hygiene` checks the PR base SHA through head SHA, or the pushed before/after range, with fetch-depth 0. It is a required-check candidate; only the owner changes rulesets."
+ },
+ "PG-3": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg3_hook_scans_all_refs_and_blocks_intermediate_leak",
+   "root:test_publish_gate.PublishGateTests.test_pg3_last_ref_without_newline_is_still_scanned",
+   "root:test_publish_gate.PublishGateTests.test_pg3_new_refs_scan_history_deletions_skip_and_missing_base_refuses"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-3",
+  "statement": "Executable `.githooks/pre-push` scans each updated ref's new commits; any finding or refusal blocks the push, including new refs; deletions have no new commits."
+ },
+ "PG-4": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg4_known_exceptions_are_complete_and_never_allow_readdition",
+   "root:test_publish_gate.PublishGateTests.test_pg4_missing_or_malformed_policy_refuses_and_guidance_keeps_raw_outside",
+   "root:test_publish_gate.PublishGateTests.test_pg4_policy_blocks_raw_additions_even_if_later_removed"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-4",
+  "statement": "`scripts/publish-policy.json` forbids added raw docs run timings, requirement logs and red/green/run transcripts. Existing tracked matches are enumerated for later cleanup, not deleted or exempted on re-addition. Runner and builder guidance stores raw evidence outside the repo; only short scrubbed summaries are committed."
+ },
+ "PG-5": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg5_both_hooks_documented_and_precommit_still_blocks"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-5",
+  "statement": "Pre-commit still scans staged bytes and identity; CONTRIBUTING documents installation and behavior of both hooks."
+ },
  "PP-1.1": {
   "checks": [
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_context_is_reused_and_explicit_config_does_not_replace_it",

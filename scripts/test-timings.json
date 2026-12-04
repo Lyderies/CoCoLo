@@ -1,4 +1,5 @@
 {
+ "root:test_publish_gate": 4.0,
  "codex:tests.test_prompt_stdin": 0.3,
  "claude:tests.test_contracts": 0.23,
  "claude:tests.test_job_read_tool": 0.25,

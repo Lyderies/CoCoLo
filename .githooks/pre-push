@@ -1,0 +1,14 @@
+#!/bin/sh
+# Check every updated ref before any objects leave the local repository.
+# All-zero remote IDs (new refs) scan all reachable history; deletions add nothing.
+set -eu
+while read -r local_ref local_oid remote_ref remote_oid extra || [ -n "$local_ref$local_oid$remote_ref$remote_oid$extra" ]; do
+    if [ -z "$local_ref" ] || [ -z "$local_oid" ] || [ -z "$remote_ref" ] || [ -z "$remote_oid" ] || [ -n "$extra" ]; then
+        echo 'REFUSED: malformed pre-push ref record.' >&2
+        exit 2
+    fi
+    case "$local_oid" in
+        0000000000000000000000000000000000000000|0000000000000000000000000000000000000000000000000000000000000000) continue ;;
+    esac
+    python3 scripts/check_identifiers.py --range "$remote_oid..$local_oid" || exit "$?"
+done

@@ -8,6 +8,8 @@ import re
 import unittest
 from pathlib import Path
 
+from test_framework import requirements
+
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
 
 
@@ -24,6 +26,23 @@ class CiStageTests(unittest.TestCase):
     def setUp(self):
         self.text = WORKFLOW.read_text()
         self.jobs = jobs(self.text)
+
+    @requirements('PG-2')
+    def test_pg2_publish_hygiene_scans_full_event_range(self):
+        job = self.jobs.get('publish-hygiene', '')
+        self.assertIn('runs-on: ubuntu-latest', job)
+        self.assertIn('fetch-depth: 0', job)
+        self.assertIn('github.event.pull_request.base.sha', job)
+        self.assertIn('github.event.pull_request.head.sha', job)
+        self.assertIn('github.event.before', job)
+        self.assertIn('github.event.after', job)
+        self.assertIn('github.event_name', job)
+        self.assertIn('pull_request)', job)
+        self.assertIn('push)', job)
+        self.assertIn('python scripts/check_identifiers.py --range "$base..$head"', job)
+        self.assertNotIn('merge-base', job)
+        self.assertNotIn('continue-on-error', job)
+        self.assertNotIn('|| true', job)
 
     def test_review_m2_tags_feed_performance_and_lifecycle_to_release_gate(self):
         self.assertIn('COCOLO_TEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}', self.text.split('jobs:', 1)[0])
