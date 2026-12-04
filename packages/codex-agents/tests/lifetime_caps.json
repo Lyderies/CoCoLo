@@ -3663,9 +3663,9 @@
    "test": "test_lifetime_record_byte_bounds"
   },
   "runner_lifetime.py::start": {
-   "checks": 1,
+   "checks": 0,
    "kind": "bytes",
-   "ends": "One byte beyond the cursor bound refuses without changing the record.",
+   "ends": "One byte beyond the cursor bound refuses without changing the record. A4R-5: the bound is now applied by runner_records.read_bounded(path, STATE_MAX) (size checked before reading, no link or FIFO), so this function holds no comparison of its own.",
    "test": "test_lifetime_record_byte_bounds"
   },
   "runner_records.py::resume_packet": {
@@ -4001,7 +4001,6 @@
    "ends": "One page (LIMIT 16) of eligible unclosed orchestrations per pass, after a stable cursor; eligibility is applied before the limit.",
    "test": "test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported"
   },
-
   "spiral_records.py::_room": {
    "checks": 1,
    "kind": "count",
@@ -4138,6 +4137,57 @@
    "kind": "bytes",
    "ends": "S26: one bounded bridge stdin buffer and its path-mapped copy live only for this launch; neither is persisted or counted across runs. Both use the existing owner-927 MAX_STDIN_BYTES bound.",
    "test": "test_bridge_stdin_cap_rejects_oversize_before_and_after_path_mapping"
+  },
+  "adapters/codex_runner.py::_keep_text": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "A4R-5: agent text of one turn is kept up to TEXTS_MAX bytes in that turn's own buffer, then one truncation marker and nothing more; the buffer is released when the turn's assistant message is emitted, nothing is counted across turns.",
+   "test": "test_codex_keeps_a_bounded_amount_of_agent_text"
+  },
+  "adapters/runner_usage.py::read": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "A4R-5: each meter read takes at most ROLLOUT_READ_MAX bytes from the rollout file; a line longer than one read is skipped whole and the next line is still read. Only a file offset is kept, nothing accumulates.",
+   "test": "test_rollout_reads_are_bounded_and_a_fifo_never_blocks"
+  },
+  "launch_journal.py::entries": {
+   "checks": 1,
+   "kind": "read_only",
+   "ends": "A4D-1: compares the folder's entry count with MAX_ENTRIES only to report whether this one listing held every entry (`complete`); nothing is counted or kept, and the rotating window (`_window`) reaches every entry over successive passes. A listing past the limit makes no clean stop, it is not refused (test_an_empty_mapping_is_clean_only_when_the_sweep_reached_every_entry)."
+  },
+  "runner.py::log_event": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "events.jsonl past EVENTS_LOG_MAX keeps its newest 500 lines (A4R-5: only the newest EVENTS_LOG_MAX bytes are read back, through read_tail); the log is rewritten whole, so it never grows past the bound plus one event.",
+   "test": "test_events_log_past_its_bound_keeps_its_newest_lines"
+  },
+  "runner.py::_unanswered": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "A4R-8: an owner question whose turn failed is re-sent at most TURN_REQUEUE_MAX times, then stays pending for the hand-off packet; its count leaves with it when the question is answered (batch 0.8.87), and pending questions are bounded by OWNER_PENDING_MAX. The count lives only in the running runner.",
+   "test": "test_a_requeue_count_ends_with_its_answered_question"
+  },
+  "runner_proc.py::__iter__": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "A4R-5: one child stdout line is buffered up to LINE_MAX bytes; a longer line is dropped whole and the next line is still delivered. The buffer lives in one reader of one process group.",
+   "test": "test_an_over_long_stdout_line_is_dropped_not_buffered"
+  },
+  "runner_proc.py::release_check": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A4T-4: a custody.json with more groups than its writer ever records (snapshot keeps at most CUSTODY_GROUPS_MAX) is refused as unreadable and blocks the release with a plain reason; nothing is counted or kept."
+  },
+  "runner_proc.py::restore": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A4-T custody: a custody.json with more groups than its writer ever records (snapshot keeps at most CUSTODY_GROUPS_MAX) is read as one unreadable record that holds the runner for the owner; nothing is counted or kept."
+  },
+  "test_receipt.py::_set_aside_locked": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "A3X4-1: at most MAX_UNSOUND_KEPT unsound (tampered or unsafe) stored receipts are kept aside as evidence; past it that save is refused (receipt_not_stored) and nothing is overwritten. By the requirement the evidence is never removed automatically: it ends only when the owner removes the kept `.unsound-*` files. Sound receipts are unaffected.",
+   "test": "test_a_tampered_stored_receipt_is_kept_aside_and_reported"
   }
  }
 }

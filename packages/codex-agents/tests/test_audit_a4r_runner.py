@@ -603,6 +603,27 @@ class BoundedReads(Base):
         self.assertLessEqual(sum(len(x.encode()) for x in texts), limit + 64)
 
     @requirements('A4R-5')
+    def test_events_log_past_its_bound_keeps_its_newest_lines(self):
+        """Lifetime-cap guard (batch 0.8.87): events.jsonl past EVENTS_LOG_MAX is cut to its newest lines, read back
+        only through its newest bytes, so it never grows past the bound plus one event."""
+        from codex_agents import runner as runner_mod, runner_records as orch_records
+        r = self.runner()
+        path = r.state_dir / 'events.jsonl'
+        limit = 2048
+        with mock.patch.object(runner_mod, 'EVENTS_LOG_MAX', limit), \
+                mock.patch.object(Path, 'read_text', side_effect=AssertionError('the whole log was read')), \
+                mock.patch.object(orch_records, 'read_tail', wraps=orch_records.read_tail) as tail:
+            for number in range(200):
+                r.log_event('bound_probe', number=number)
+                line = len(json.dumps({'kind': 'bound_probe'})) + 256  # one event's line, generously
+                self.assertLessEqual(path.stat().st_size, limit + line)
+        self.assertTrue(tail.called, 'the log never passed its bound')
+        self.assertTrue(all(call.args[1] == limit for call in tail.call_args_list))
+        rows = [json.loads(row) for row in path.read_bytes().decode().splitlines()]
+        self.assertEqual(199, rows[-1]['number'], 'the newest event is kept')
+        self.assertLess(len(rows), 200, 'older events were cut')
+
+    @requirements('A4R-5')
     def test_rollout_reads_are_bounded_and_a_fifo_never_blocks(self):
         from codex_agents.adapters import runner_usage
         path = self.project / 'rollout.jsonl'
@@ -864,6 +885,31 @@ class FailedResults(Base):
         r.feed({'type': 'result', 'subtype': 'error_max_turns', 'is_error': True})
         self.assertIn(qid, r._owner_q)
         self.assertEqual([], r.held, 'a question is re-sent at most once; it stays pending for the packet')
+
+    @requirements('A4R-8')
+    def test_a_requeue_count_ends_with_its_answered_question(self):
+        """Lifetime-cap guard (batch 0.8.87): the per-question re-send count past TURN_REQUEUE_MAX ends when its question
+        is answered; it never outlives the pending question (pending questions are bounded by OWNER_PENDING_MAX)."""
+        r = self.runner()
+        t = self.transport(r)
+        r._stage('Which way?')
+        qid = next(iter(r._owner_q))
+        r.flush_held()
+        r.feed({'type': 'result', 'subtype': 'error_max_turns', 'is_error': True})
+        self.assertEqual(['Which way?'], r.held)
+        r.flush_held()
+        r.feed(self.assistant('m1', 'This way.'))
+        r.feed({'type': 'result', 'subtype': 'success', 'is_error': False})
+        self.assertNotIn(qid, r._owner_q, 'the re-sent question was answered')
+        self.assertNotIn(qid, r._requeued, 'its re-send count ended with it')
+        r._stage('And then?')
+        second = next(q for q in r._owner_q if q != qid)
+        r.session.idle = True
+        r.flush_held()
+        r.feed({'type': 'result', 'subtype': 'error_max_turns', 'is_error': True})
+        self.assertEqual(['And then?'], r.held, 'a later question still gets its own re-send')
+        self.assertEqual({second: 1}, r._requeued)
+        self.assertEqual(3, t.send.call_count)
 
 
 class HandoffRetryCap(Base):

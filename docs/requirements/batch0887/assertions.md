@@ -81,3 +81,24 @@ packages/codex-agents/tests/test_s1_child_launch.py unless named.
   runs only in container mode; process mode registers exactly as before S26 (S26-OFF). It used to read the route's
   provider even with containers off, so the M11-1 registration tests' context (no route) errored. The container-mode
   order (admission before the registration slot) is unchanged.
+
+## A11 (lifetime-cap guard, log 624): registry entries, one product line, two new tests; no assertion changed
+- tests/lifetime_caps.json: `runner_lifetime.py::start` checks 1 -> 0 (A4R-5 moved its bound into
+  `runner_records.read_bounded(path, STATE_MAX)`; same test). New entries, each with kind, end and (count/bytes) a
+  past-the-limit test: adapters/codex_runner.py::_keep_text, adapters/runner_usage.py::read, runner.py::log_event,
+  runner_proc.py::__iter__ (A4R-5); runner.py::_unanswered (A4R-8); runner_proc.py::restore and ::release_check
+  (A4-T custody, validation); launch_journal.py::entries (A4D-1, read_only); test_receipt.py::_set_aside_locked (A3X4-1).
+- product (runner.py `_answer_turn`): the A4R-8 re-send count (`_requeued`) is removed when its question is answered;
+  before, it was never removed for the runner's life. New test `test_a_requeue_count_ends_with_its_answered_question`
+  (A4R-8): red on this branch (count kept after the answer) -> green.
+- new test `test_events_log_past_its_bound_keeps_its_newest_lines` (A4R-5): the events log past a reduced
+  EVENTS_LOG_MAX is cut to its newest lines, read only through `read_tail`; green on the A4-R code (registration evidence).
+- for the primary/owner: `test_receipt.py::_set_aside_locked` (A3X4-1) has no automatic end by its requirement: once
+  MAX_UNSOUND_KEPT (8) unsound receipts are kept, a further tampered receipt refuses that save until the owner removes
+  the kept `.unsound-*` files. Registered as accepted; flagged.
+
+## A12 (A4D-4 x S35-R2-H3, log 628): tests/test_s35_health_spiral.py `test_R2_H3_review_rounds_come_from_the_review_runner_records`
+- old: each review round ran the review runner stages ('worker', 'verify').
+- new: ('worker', 'verify', 'finish'). Every assertion unchanged.
+- why: A4D-4 (accepted) writes the review record in `finish`, after both stage bindings verified, never in `verify`;
+  without `finish` no round was recorded, so the spiral check saw none. (Not a new count limit, as first read.)

@@ -252,6 +252,7 @@
    "codex:tests.test_audit_a4r_runner.BoundedReads.test_an_oversize_records_file_is_refused_before_reading",
    "codex:tests.test_audit_a4r_runner.BoundedReads.test_codex_keeps_a_bounded_amount_of_agent_text",
    "codex:tests.test_audit_a4r_runner.BoundedReads.test_event_queues_are_bounded_with_reader_backpressure",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_events_log_past_its_bound_keeps_its_newest_lines",
    "codex:tests.test_audit_a4r_runner.BoundedReads.test_lifetime_record_is_size_checked_before_reading_and_never_a_fifo",
    "codex:tests.test_audit_a4r_runner.BoundedReads.test_orch_records_that_are_fifos_never_block",
    "codex:tests.test_audit_a4r_runner.BoundedReads.test_rollout_reads_are_bounded_and_a_fifo_never_blocks"
@@ -281,7 +282,8 @@
  "A4R-8": {
   "checks": [
    "codex:tests.test_audit_a4r_runner.FailedResults.test_a_failed_or_textless_result_never_answers_a_query",
-   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_failed_result_keeps_the_owner_question_pending"
+   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_failed_result_keeps_the_owner_question_pending",
+   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_requeue_count_ends_with_its_answered_question"
   ],
   "source": "tests/requirements/audit-a4r.json#A4R-8",
   "statement": "A failed or is_error provider result, or one whose turn produced no new text, is never reported as an answer: API queries stay replayable and owner questions stay pending (re-sent at most once)."

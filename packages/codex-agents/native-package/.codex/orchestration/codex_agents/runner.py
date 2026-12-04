@@ -465,6 +465,7 @@ class Runner:
                         self.log_event('query_reply_refused', query_id=qid[4:], reason=error.code)
                 if self._owner_q.pop(qid, None) is not None:
                     done.append(qid)
+                self._requeued.pop(qid, None)   # A4R-8: the re-send count ends with its answered question
         self.save_state()
         for qid in done:
             self._record(self.records.resolve_question, qid)
