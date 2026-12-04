@@ -15,20 +15,29 @@ import parallel_tests  # noqa: E402
 from test_framework import requirements  # noqa: E402
 
 
-def setUpModule():
-    # Each worker still gets its own interpreter and sticky guards. Compile the
-    # common framework/Hypothesis imports once into a private module fixture;
-    # -B children can read these caches without writing into the checkout/venv.
+_worker_cache = None
+
+
+def _cache():
+    """The private bytecode cache, created on first use: other modules reuse this module's test classes
+    (test_e2e_process_cleanup imports RunnerIntegrationTests) without running this module's setUpModule."""
     global _worker_cache
-    _worker_cache = tempfile.TemporaryDirectory(prefix='tf-worker-pyc-')
-    unittest.addModuleCleanup(_worker_cache.cleanup)
-    environment = {key: value for key, value in os.environ.items() if key != 'PYTHONDONTWRITEBYTECODE'}
-    subprocess.run([sys.executable, '-X', f'pycache_prefix={_worker_cache.name}', '-c',
-                    f'import sys; sys.path.insert(0, {str(ROOT / "scripts")!r}); '
-                    'import asyncio, parallel_tests, test_worker; from test_profiles import activate; activate()'],
-                   env=environment, capture_output=True, check=True, timeout=15)
+    if _worker_cache is None:
+        # Each worker still gets its own interpreter and sticky guards. Compile the common framework/Hypothesis
+        # imports once into a private cache; -B children can read it without writing into the checkout/venv.
+        _worker_cache = tempfile.TemporaryDirectory(prefix='tf-worker-pyc-')
+        unittest.addModuleCleanup(_worker_cache.cleanup)
+        environment = {key: value for key, value in os.environ.items() if key != 'PYTHONDONTWRITEBYTECODE'}
+        subprocess.run([sys.executable, '-X', f'pycache_prefix={_worker_cache.name}', '-c',
+                        f'import sys; sys.path.insert(0, {str(ROOT / "scripts")!r}); '
+                        'import asyncio, parallel_tests, test_worker; from test_profiles import activate; activate()'],
+                       env=environment, capture_output=True, check=True, timeout=15)
+    return _worker_cache
+
+
+def setUpModule():
     from unittest.mock import patch
-    unittest.enterModuleContext(patch.dict(os.environ, PYTHONPYCACHEPREFIX=_worker_cache.name))
+    unittest.enterModuleContext(patch.dict(os.environ, PYTHONPYCACHEPREFIX=_cache().name))
 
 
 class WorkerTests(unittest.TestCase):
@@ -81,7 +90,7 @@ class WorkerTests(unittest.TestCase):
             environment = {**os.environ, 'COCOLO_TEST_STAGE': 'unit' if layer == 'unit' else 'integration',
                            'COCOLO_TEST_LAYER': layer, 'COCOLO_TEST_MODULE': 'root:test_probe',
                            'COCOLO_TEST_RESULTS': str(root / 'results.json'), 'TMPDIR': folder,
-                           'PYTHONPYCACHEPREFIX': _worker_cache.name}
+                           'PYTHONPYCACHEPREFIX': _cache().name}
             completed = subprocess.run([sys.executable, '-B', '-c', bootstrap + '\n' + parallel_tests._RUNNER, 'test_probe'],
                                        cwd=root, env=environment, capture_output=True, text=True, timeout=15)
             result = json.loads((root / 'results.json').read_text()) if (root / 'results.json').exists() else None
@@ -418,7 +427,7 @@ class RunnerIntegrationTests(unittest.TestCase):
                       # Reuse only compiled imports, including in discovery and
                       # the fixture's real workers. Test sources remain private.
                       "p.WORKER_ENVIRONMENT |= {'PYTHONPYCACHEPREFIX'}\n"
-                      f"p.shared_pycache_environment=lambda *args: {{'PYTHONPYCACHEPREFIX': {_worker_cache.name!r}}}\n"
+                      f"p.shared_pycache_environment=lambda *args: {{'PYTHONPYCACHEPREFIX': {_cache().name!r}}}\n"
                       f"p.ROOT=Path({str(root)!r}); p.SUITES={{'root':p.ROOT}}\n"
                       "p.STAGES=p.ROOT/'scripts/test-stages.json'; p.TIMINGS=p.ROOT/'scripts/test-timings.json'\n"
                       + interruption + (f"p.framework.BUDGETS[{layer!r}]={budget!r}\n" if budget is not None else '')
