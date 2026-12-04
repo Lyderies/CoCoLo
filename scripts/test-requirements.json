@@ -1240,6 +1240,7 @@
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_later_findings_revoke_ready_for_the_same_commit",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_ready_review_queues_one_merge",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_review_evidence_on_another_step_cannot_authorize_merge",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_two_review_fixes_then_owner_decision_across_restart",
    "codex:tests.test_s36d_goal_engine.RoundFour.test_third_catalogue_provider_reviews_exact_commit_but_author_and_unknown_cannot"
   ],
   "source": "tests/requirements/s36a.json#GL-10",
@@ -1251,7 +1252,8 @@
    "codex:tests.test_orch_16_goal.GL11EvidenceOnlyDone.test_GL11_no_evidence_never_done_and_a_failing_rerun_keeps_running",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failed_executable_check_escalates_only_once_across_restart",
-   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_wrong_evidence_kind_cannot_finish_a_step"
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_wrong_evidence_kind_cannot_finish_a_step",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_live_requires_live_record_and_stale_collector_still_blocks"
   ],
   "source": "tests/requirements/s36a.json#GL-11",
   "statement": "Evidence-only DONE. Test: a step with one check lacking evidence never shows DONE; a \"check\" kind is re-run by the runner and a failing re-run keeps it RUNNING; DONE writes a ledger `goal_evidence` record."
@@ -1384,6 +1386,7 @@
    "codex:tests.test_orch_16_goal_caps.GL19Caps.test_GL19_finished_units_beyond_200_become_one_line_rows",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_full_ended_payloads_age_out_but_five_identities_remain",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_fix_cap_survives_compaction_backup_restore_and_new_goal",
    "codex:tests.test_s36e_goal_runner.Round2Archive.test_the_round_two_fields_survive_backup_restore_and_upgrade",
    "codex:tests.test_s36e_goal_runner.Round2Bounds.test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs",
    "codex:tests.test_s36e_goal_runner.Round3CreateImport.test_goal_create_past_the_check_cap_is_refused_and_creates_nothing"
@@ -1466,7 +1469,8 @@
  },
  "GL-21": {
   "checks": [
-   "codex:tests.test_orch_16_goal.GL21StaleCollector.test_GL21_an_older_collector_blocks_live_checks_and_asks_once"
+   "codex:tests.test_orch_16_goal.GL21StaleCollector.test_GL21_an_older_collector_blocks_live_checks_and_asks_once",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_live_requires_live_record_and_stale_collector_still_blocks"
   ],
   "source": "tests/requirements/s36a.json#GL-21",
   "statement": "Stale collector. Test: a fake collector digest older than the merged one blocks live checks, asks the install question once, and clears after the digest matches."
@@ -1599,7 +1603,8 @@
   "checks": [
    "codex:tests.test_orch_16_goal.GL5AskOnce.test_GL5_at_most_ten_open_questions",
    "codex:tests.test_orch_16_goal.GL5AskOnce.test_GL5_off_list_kind_and_repeat_are_refused_and_the_next_step_is_picked",
-   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_long_question_is_still_asked_once"
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_long_question_is_still_asked_once",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_cap_waits_for_allowed_question_and_question_room_without_silent_drop"
   ],
   "source": "tests/requirements/s36a.json#GL-5",
   "statement": "Ask once, listed kinds only. Test: a question kind off the ask-list is refused; a repeated ask is refused; the step goes BLOCKED (owner) and the next step is picked in the same iteration."
@@ -1669,6 +1674,23 @@
   ],
   "source": "tests/requirements/s36a.json#GL-9",
   "statement": "80% reserve. Test: fake windows at 79/80/95%; at 80% the fallback is used; all at 80% -> wait + one alert; the orchestrator still gets turns."
+ },
+ "GOAL-EVIDENCE-CAP": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_cap_waits_for_allowed_question_and_question_room_without_silent_drop",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_fix_cap_survives_compaction_backup_restore_and_new_goal",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_legacy_summarized_fixes_seed_cap_without_replaying_old_findings",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_two_review_fixes_then_owner_decision_across_restart"
+  ],
+  "source": "tests/requirements/goal-evidence.json#GOAL-EVIDENCE-CAP",
+  "statement": "Owner 993: automatic review fixes stop after two rounds per goal step, persist across restart and compaction, and leave a plain owner decision block without stopping independent steps. Authority: PROCESS-0.4.0-builds.md section 8; docs/requirements/goal-evidence/STATUS.md."
+ },
+ "GOAL-EVIDENCE-LIVE": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_live_requires_live_record_and_stale_collector_still_blocks"
+  ],
+  "source": "tests/requirements/goal-evidence.json#GOAL-EVIDENCE-LIVE",
+  "statement": "Owner 993: a live goal check requires linked live evidence, never test_green alone; the stale-collector digest guard remains. Authority: DESIGN-0.4.0-goal-loop.md section 3 iteration 6, GL-11/GL-21; LIFECYCLE-0.4.0-PLAN.md section 3; docs/requirements/goal-evidence/STATUS.md."
  },
  "H1c-1": {
   "checks": [

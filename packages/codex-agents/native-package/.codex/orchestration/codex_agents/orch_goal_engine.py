@@ -22,6 +22,7 @@ REFUSAL_TRIES_MAX = 3            # launch attempts for one unit that a coded ref
 REFUSAL_RETRY_SECONDS = 3600     # wait after the first coded refusal; doubles with each further one
 SWEEP_SECONDS = 300              # the idle sweep: results, due blocks and lost units are looked at, no session turn
 REFUSED_PROPOSALS_PAUSE = 10     # refused proposals in one orchestrator session pause the goal
+REVIEW_FIX_ROUNDS_MAX = 2        # owner 993 / PROCESS §8: automatic review fixes per step, distinct from review alarms
 DECIDED_PROPOSALS_KEPT = 300     # decided proposal ids remembered (the core keeps at most 100 open + 100 closed rows)
 DECIDED_COMMANDS_KEPT = 200      # performed goal command ids remembered, so a replayed command never applies twice
 MESSAGE_BYTES = 1500             # the one digest message (a UTF-8 byte bound is conservative for 1.5k tokens)
@@ -755,17 +756,71 @@ class GoalEngine:
         check['evidence'].append(eid)
         check['status'] = 'evidence'
 
+    def _review_fix(self, data, step, evidence):
+        """Reserve rounds before launching; evidence links survive unit compaction and replay.
+
+        Older records have no counter or fix_unit link. Seed from their fix units
+        (individual summaries still retain step/task_kind), without changing the
+        accepted record vocabulary or requiring a migration.
+        """
+        if evidence.get('fix_unit') or evidence.get('fix_decision'):
+            return
+        fixes = [u for u in data['units'] if u.get('step') == step['id'] and u.get('task_kind') == 'fix']
+        step['review_fix_rounds'] = max(step.get('review_fix_rounds', 0), len(fixes))
+        existing = next((u for u in fixes if u.get('fixes_evidence') == evidence['id']), None)
+        if existing is None:
+            # Old compaction removed fixes_evidence. Match those individual
+            # summaries to the oldest unlinked findings, in stored order.
+            linked = {e.get('fix_unit') for e in data['evidence']}
+            existing = next((u for u in fixes if u.get('summary') and u['id'] not in linked), None)
+        if existing is not None:
+            evidence['fix_unit'] = existing['id']
+            return
+        if step['review_fix_rounds'] >= REVIEW_FIX_ROUNDS_MAX:
+            self._fix_owner(data, step, evidence)
+            return
+        unit = self._unit(data, step['id'], 'fix', 'Write failing tests, then fix review findings',
+                          fixes_evidence=evidence['id'], test_first_plan='reproduce findings red before fixing')
+        step['review_fix_rounds'] += 1
+        evidence['fix_unit'] = unit['id']
+
+    def _fix_owner(self, data, step, evidence):
+        reason = 'Review findings remain after 2 fix rounds; the owner must review them and decide how to proceed.'
+        ref = 'review-fix-limit'
+        question = next((q for q in data['questions'] if q.get('step') == step['id']
+                         and q.get('why') == reason and q.get('state', 'open') == 'open'), None)
+        # Preserve GL-5's ask-list and open-question cap. If either prevents asking
+        # now, retain the owner block and plain reason, then retry next iteration.
+        if (question is None and 'design_choice' in data['goal']['ask_list']
+                and sum(q.get('state', 'open') == 'open' for q in data['questions']) < QUESTIONS_MAX):
+            question = {'id': self.store._id(data, 'Q'), 'kind': 'design_choice', 'step': step['id'],
+                        'text': 'Review findings need your decision after 2 fix rounds.', 'why': reason,
+                        'options': ['Review findings and revise the step', 'Stop the goal'],
+                        'state': 'open', 'ts': self.clock()}
+            data['questions'].append(question)
+        block = next((b for b in step['blocks'] if b['kind'] == 'owner'
+                      and b['ref'] in (ref, question['id'] if question else ref)), None)
+        if block is None:
+            if len(step['blocks']) < self.store._cap('blocks', BLOCKS_MAX):
+                block = {'id': self.store._id(data, 'B'), 'kind': 'owner', 'ref': ref, 'since': self.clock()}
+                step['blocks'].append(block)
+            if step.get('review_fix_reason') != reason:
+                step['review_fix_reason'] = reason
+                self._alert(data, reason, step['id'])
+        if question is not None and block is not None:
+            block['ref'] = question['id']
+            evidence['fix_decision'] = question['id']
+        step['state'] = 'BLOCKED'
+
     def _gates(self, data):
         for evidence in data['evidence']:
             if evidence.get('kind') != 'review':
                 continue
             step = next((s for s in data['steps'] if evidence['check'] in s['checks']), None)
-            if not step:
+            if not step or step['state'] == 'DONE':
                 continue
-            if evidence.get('verdict') == 'findings' and not any(
-                    u.get('fixes_evidence') == evidence['id'] for u in data['units']):
-                self._unit(data, step['id'], 'fix', 'Write failing tests, then fix review findings',
-                           fixes_evidence=evidence['id'], test_first_plan='reproduce findings red before fixing')
+            if evidence.get('verdict') == 'findings':
+                self._review_fix(data, step, evidence)
             commit = evidence.get('commit')
             if (evidence.get('verdict') == 'ready' and self._cross_review(data, step['id'], commit)
                     and not any(u.get('merge') and u.get('step') == step['id'] and u.get('commit') == commit
@@ -774,7 +829,7 @@ class GoalEngine:
 
     @staticmethod
     def _has_evidence(data, check):
-        kinds = {'check': {'test_green'}, 'live': {'test_green', 'live'}, 'review': {'review'},
+        kinds = {'check': {'test_green'}, 'live': {'live'}, 'review': {'review'},
                  'owner': {'owner', 'owner_decision'}, 'record': {'record', 'merge', 'merge_commit'}}
         return any(e['id'] in check['evidence'] and e['check'] == check['id']
                    and e['kind'] in kinds.get(check['kind'], set())

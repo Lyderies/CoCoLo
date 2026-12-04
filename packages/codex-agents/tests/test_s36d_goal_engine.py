@@ -7,6 +7,162 @@ from tests.goal_support import GoalBase, step
 from test_framework import requirements
 
 
+class GoalEvidence(GoalBase):
+    __why_not_scenario__ = 'Deterministic evidence records and fake adapters exercise goal policy without live clients.'
+
+    @requirements('GOAL-EVIDENCE-LIVE', 'GL-11', 'GL-21')
+    def test_live_requires_live_record_and_stale_collector_still_blocks(self):
+        self.prepare_goal()
+        self.new_goal(step('Live', {'text': 'real installed run', 'kind': 'live'}))
+        self.store.set_step_state('S-1', 'RUNNING')
+        green = self.engine.record_evidence('C-1', 'test_green', 'unit-tests')
+        self.engine.iterate()
+        self.assertEqual('RUNNING', self.step_state('S-1'))
+        self.assertIn(green, self.data()['goal']['checks'][0]['evidence'])
+        self.collector.running_digest = 'old'
+        self.collector.merged_digest = 'new'
+        self.engine.record_evidence('C-1', 'live', 'real-install-run')
+        self.engine.iterate()
+        self.assertEqual('BLOCKED', self.step_state('S-1'))
+        self.collector.running_digest = 'new'
+        self.engine.iterate()
+        self.store.set_step_state('S-1', 'RUNNING')
+        self.engine.iterate()
+        self.assertEqual('DONE', self.step_state('S-1'))
+
+    def findings(self, number, check='C-1'):
+        return self.engine.record_evidence(check, 'review', 'review-' + str(number),
+                                           provider='claude', commit='c' + str(number), verdict='findings')
+
+    @requirements('GOAL-EVIDENCE-CAP', 'GL-10')
+    def test_two_review_fixes_then_owner_decision_across_restart(self):
+        self.prepare_goal()
+        self.new_goal(step('Fix'), step('Independent'))
+        for number in (1, 2):
+            self.findings(number)
+            self.engine.iterate()
+            fixes = [u for u in self.data()['units'] if u.get('fixes_evidence')]
+            self.assertEqual(number, len(fixes))
+            self.assertIn('red', fixes[-1]['test_first_plan'])
+            self.launcher.finish(fixes[-1]['id'])
+            self.engine.iterate()
+            self.engine = self.make_engine()
+        self.findings(3)
+        self.engine.iterate()
+        self.assertEqual(2, len([u for u in self.data()['units'] if u['task_kind'] == 'fix']))
+        self.assertEqual('BLOCKED', self.step_state('S-1'))
+        question = next(q for q in self.data()['questions'] if q['step'] == 'S-1')
+        self.assertEqual('design_choice', question['kind'])
+        self.assertIn('2 fix rounds', question['why'])
+        self.assertIn('owner', question['why'].lower())
+        self.queue('S-2', 'research')
+        self.assertIn('S-2', self.engine.iterate()['picked'])
+        self.engine = self.make_engine()
+        self.findings(4)
+        self.engine.iterate()
+        self.assertEqual(1, len(self.data()['questions']))
+        self.assertEqual(2, len([u for u in self.data()['units'] if u['task_kind'] == 'fix']))
+
+    @requirements('GOAL-EVIDENCE-CAP', 'GL-19')
+    def test_fix_cap_survives_compaction_backup_restore_and_new_goal(self):
+        self.prepare_goal()
+        self.new_goal(step('Fix'))
+        for number in (1, 2):
+            self.findings(number)
+            self.engine.iterate()
+            fix = next(u for u in reversed(self.data()['units']) if u['task_kind'] == 'fix')
+            self.launcher.finish(fix['id'])
+            self.engine.iterate()
+        self.store.caps['units'] = 1
+        with self.store.transaction():
+            pass
+        self.assertTrue(any(u.get('summary') for u in self.data()['units']))
+        archive = importlib.import_module('codex_agents.runner_archive')
+        archive.backup(self.root.parent, self.tmp / 'backup.json')
+        archive.restore(self.tmp / 'backup.json', self.tmp / 'restored')
+        restored = self.goal_mod.GoalStore(self.tmp / 'restored' / 'goal', self.clock)
+        restored.upgrade()
+        self.assertEqual(self.data(), restored.load())
+        self.store = restored
+        self.engine = self.make_engine()
+        self.engine.iterate()
+        self.assertEqual([], self.data()['questions'])
+        self.findings(3)
+        self.engine.iterate()
+        self.assertEqual('BLOCKED', self.step_state('S-1'))
+        self.assertEqual(2, self.data()['steps'][0]['review_fix_rounds'])
+        self.store.finish('stopped')
+        self.new_goal(step('Fresh'))
+        self.findings(1)
+        self.engine.iterate()
+        self.assertEqual(1, sum(u['task_kind'] == 'fix' for u in self.data()['units']))
+
+    @requirements('GOAL-EVIDENCE-CAP')
+    def test_legacy_summarized_fixes_seed_cap_without_replaying_old_findings(self):
+        self.prepare_goal()
+        self.new_goal(step('Legacy'))
+        for number in (1, 2):
+            eid = self.findings(number)
+            with self.store.transaction() as data:
+                self.engine._unit(data, 'S-1', 'fix', 'Old completed fix', fixes_evidence=eid)
+                data['units'][-1].update(state='done')
+        self.store.caps['units'] = 1
+        with self.store.transaction():
+            pass
+        before = self.data()
+        self.assertNotIn('review_fix_rounds', before['steps'][0])
+        legacy = self.goal_mod.GoalStore(self.root, self.clock)
+        self.assertEqual(before, legacy.load())
+        self.engine = self.make_engine(store=legacy)
+        self.engine.iterate()
+        self.assertEqual([], self.data()['questions'])
+        self.findings(3)
+        self.engine.iterate()
+        self.assertEqual('BLOCKED', self.step_state('S-1'))
+        self.assertEqual(2, sum(u['task_kind'] == 'fix' for u in self.data()['units']))
+
+    @requirements('GOAL-EVIDENCE-CAP', 'GL-5')
+    def test_cap_waits_for_allowed_question_and_question_room_without_silent_drop(self):
+        self.prepare_goal()
+        self.new_goal(step('Fix'), ask_list=[])
+        with self.store.transaction() as data:
+            data['steps'][0]['review_fix_rounds'] = 2
+        self.findings(3)
+        self.engine.iterate()
+        self.assertEqual('BLOCKED', self.step_state('S-1'))
+        self.assertEqual([], self.data()['questions'])
+        self.assertEqual(1, len(self.alerts))
+        self.assertIn('owner', self.alerts[0])
+        self.engine.iterate()
+        self.assertEqual(1, len(self.alerts))
+        self.store.update({'ask_list': ['design_choice']})
+        with self.store.transaction() as data:
+            for _ in range(self.goal_mod.QUESTIONS_MAX):
+                data['questions'].append({'id': self.store._id(data, 'Q'), 'kind': 'design_choice',
+                                          'text': 'Other decision', 'step': None, 'state': 'open'})
+            data['steps'][0]['blocks'] = [
+                {'id': self.store._id(data, 'B'), 'kind': 'external', 'ref': 'hold-' + str(n), 'since': self.clock()}
+                for n in range(self.goal_mod.BLOCKS_MAX)]
+        self.checker.results.update({'hold-' + str(n): False for n in range(self.goal_mod.BLOCKS_MAX)})
+        self.engine.iterate()
+        self.assertEqual(self.goal_mod.QUESTIONS_MAX, len(self.data()['questions']))
+        self.assertEqual('BLOCKED', self.step_state('S-1'))
+        self.engine.answer(self.data()['questions'][0]['id'], 'Later')
+        self.engine.iterate()
+        question = next(q for q in self.data()['questions'] if q.get('step') == 'S-1')
+        self.assertIn('2 fix rounds', question['why'])
+        self.assertEqual(self.goal_mod.BLOCKS_MAX, len(self.data()['steps'][0]['blocks']))
+        self.assertEqual('BLOCKED', self.step_state('S-1'))
+        self.checker.results['hold-0'] = True
+        self.engine.iterate()
+        self.assertTrue(any(b['ref'] == question['id'] for b in self.data()['steps'][0]['blocks']))
+        self.engine.answer(question['id'], 'Review findings and revise the step')
+        self.checker.results.update({'hold-' + str(n): True for n in range(self.goal_mod.BLOCKS_MAX)})
+        self.engine.iterate()
+        self.assertEqual('TODO', self.step_state('S-1'))
+        self.assertEqual([], self.data()['units'])
+
+
 class RoundFour(GoalBase):
     __why_not_scenario__ = 'Installed catalogue snapshots and fake children exercise provider policy without clients.'
 
