@@ -4290,5 +4290,6 @@
  "root:test_s1_launch_metadata": 12.0,
  "root:test_s53g_enforce": 55.0,
  "codex:tests.test_s53g_health_enforce": 0.05,
- "codex:tests.test_audit_a4r_runner": 40.0
+ "codex:tests.test_audit_a4r_runner": 40.0,
+ "codex:tests.test_a4t_custody": 30.0
 }
