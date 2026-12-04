@@ -1,0 +1,48 @@
+{
+  "audits": {
+    "modules": {
+      "codex:tests.test_lifetime_cap_guard": 1.244824375025928,
+      "codex:tests.test_s14g_hold_queries": 2.2599152501206845,
+      "root:test_ci_stages": 0.37671320885419846,
+      "root:test_download_layout": 2.632308708038181,
+      "root:test_generate_test_metadata": 8.15822987514548,
+      "root:test_s33d_terminal_release": 0.5421006251126528,
+      "root:test_test_framework": 1.4376431670971215
+    },
+    "elapsed_seconds": 16.672464666888118,
+    "metadata_errors": []
+  },
+  "final": {
+    "modules": {
+      "root:test_generate_test_metadata": 8.054201707942411,
+      "root:test_s50a_terminal_source": 1.9481198331341147
+    },
+    "elapsed_seconds": 10.017265916103497,
+    "metadata_errors": []
+  },
+  "native_go_compile": {
+    "go_version": "1.27.4",
+    "returncode": 0,
+    "elapsed_seconds": 4.55
+  },
+  "go_fixture_test": {
+    "name": "TestEngineFixtureFromTheRealEngineParsesAndAnswersOnce",
+    "returncode": 0,
+    "elapsed_seconds": 7.81
+  },
+  "catalogue_twice_byte_identical": {
+    "sha256": "005a78dcffd4f9f7d46993298bf043436c0a033dabc4806032047d8f428b06f4"
+  },
+  "identifier_scan": {
+    "returncode": 0,
+    "private_denylist_terms": 6
+  },
+  "ruff": {
+    "returncode": 0
+  },
+  "new_tests": {
+    "count": 9,
+    "result": "passed"
+  },
+  "existing_assertions_changed": []
+}

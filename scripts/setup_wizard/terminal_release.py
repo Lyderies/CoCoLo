@@ -12,8 +12,8 @@ import terminal_supervisor
 from . import terminal_launch_cleanup as cleanup
 
 # Reviewed package pins: update these and catalogue.json together in a reviewed commit.
-SOURCE_REPOSITORY = 'UNCONFIGURED'
-SOURCE_COMMIT = 'ecfa2a5fc3a839fc3e1d93bb614c353895ae5fdd'
+SOURCE_REPOSITORY = 'Lyderies/CoCoLo//packages/terminal/src'
+SOURCE_COMMIT = '601207c0e0ee1e3e07caca9b166a38ced90e8f07'
 GO_VERSION = '1.27.4'
 # CATALOGUE_PATH (S33d, TERM-39.MED-1) is resolved on first use, not at import, preserving import-time I/O
 # isolation (S33E-CLEANUP, decision 603 TERM-11.R2.PATH); a value set on the module (a test patch) takes precedence.

@@ -1,0 +1,1377 @@
+{
+  "local_source_commit": "50180c91a93ea7ba27a9079aa28d426633a993a2",
+  "files": {
+    ".gitignore": "7efc27021b456c05a435bc03d9bc5304a24760d24beefcaa5d8712bc11d9b164",
+    "async.go": "5886243a122d1df580a614872caff5ac35efb8f37b01058a39458cc29d77b54a",
+    "changes.go": "75685135fbdd9dbe0f670673e29220846d11ea96d5c43bcd872c7cf4f6600fce",
+    "changes_v2_test.go": "d11adebd964e908667e20611d3e6e3d1f0dfbfea4788f6501846f355b7bb90a3",
+    "clients.go": "57e5df4168918a4136869bc590e37ad1a6cdef671302b8b18e62034f99cbf3ae",
+    "cobit.go": "9581ac3d9f9d62ed42c793ad01bfb835e429970330231f06e3ab276fe513cf33",
+    "cobit_test.go": "6e008ce2774eaf95c3c6e4efb116dc9b9348815252bf3f109fce76b098085871",
+    "controls.go": "231d72e10c240829bc3aa6b9ce0f26c425ffe444706cba400a9d7408d73a0f24",
+    "core.go": "6600b5eebc356d1b0dfbcfb1b0f763440e2e91a65cab4e3085abff1b598d5cb7",
+    "core_settings.go": "80009fe33289c8cca536b1891240597c968573f228588c26252d32c552e5db19",
+    "docs/s33b/snapshots/home.txt": "9a1a169120b117ced22f2b5190f4c61b6f2ac9aeafc9ca7cecd4e1a3e31d5dae",
+    "docs/s33b/snapshots/install.txt": "4327263e9b265c983fad667e0d4adff4d2b2467cfdcf1384a08e26143f12421d",
+    "docs/s33b/snapshots/runs.txt": "a28cda2e6f70b9b29701782d16871a4790e280de538c2ab31738cb7453cf4638",
+    "docs/s33b/snapshots/settings.txt": "f1ef7c3891c81a77823327fb00ed566ee6760d382a2b8daec8c3a89efd6eff28",
+    "docs/s33b/snapshots/usage.txt": "8ca8e23cdce14fc80fa9c9f78df0e4fc1205434e34d6609c31c745b9c3597e78",
+    "docs/s33f/round2-core-contract.json": "ad4a55476ddcd6ef84b18b334f32c322511835f62b143a0455172b9711b0210a",
+    "docs/s36g/core-replies.json": "5fe454683767ab583bbc1954bed032efcaeed4424d531d9092e3791c28a83f81",
+    "docs/s36g/snapshots/decisions-ansi.txt": "214e73ce68fba5b9bd676afc7729bffb30948ec5d06281694d95582dff7f1e9c",
+    "docs/s36g/snapshots/decisions-no-colour.txt": "fc8b7bb5860cb59da652864434e4c9f653ef74c6447c94221931bf92c594b4e3",
+    "docs/s36g/snapshots/decisions-truecolour.txt": "3c65c1905e17f67f739a722eeef029a9d6e179ab14266997e4e08fc45c06565d",
+    "docs/s36g/snapshots/goal-ansi.txt": "5fd912f48159811e3dd8527829a7520838601a96b4ea7afb74729756cb2b37f4",
+    "docs/s36g/snapshots/goal-no-colour.txt": "2fd7c515478c30761788139701f4053482fd95abb64f5fefb3cd63ad05d43b2d",
+    "docs/s36g/snapshots/goal-truecolour.txt": "2e89d575dfc6939b273a568fb082647124ce22459c3699e049729401308a11a2",
+    "docs/s36g/snapshots/step-ansi.txt": "ed48d234fda041c5f330c9903ebf70da2acbd8a7cdbb7670d126eddf7f75a234",
+    "docs/s36g/snapshots/step-no-colour.txt": "30557b60628a9490f3c09895e8b2211ae1c6b2fa28e5bea14c87934864187604",
+    "docs/s36g/snapshots/step-truecolour.txt": "b7f908d6b13cd0ed9884e92fc75a69dc149f8c4ce7c0e74f67fb9dad40b18303",
+    "e2e_boundary_test.go": "50b4dc0f240c1dcef1a12186208efe2438b995b4b17d2bff5b4ebdc511869717",
+    "e2e_first_run_test.go": "7652e0d0cd9f1987b0de8fe5c941a3b2f6f03dd9c80d5d1b7888308e460b0e86",
+    "e2e_launch_test.go": "8b29a6aed237099a02b984450c4cf8fa9e7caaf86cc23f73e1f13ff6b8bfb074",
+    "e2e_test.go": "2d1335b366030203d563d30c9ff6a41f50f37135f688ea6cd16b5e1f42d85515",
+    "engine_client.go": "3f3bd6d549286de739386032fb03a96a43855df188cfa1a56637adb7669b9033",
+    "engine_pty_test.go": "c94ef91ef0b62758cc07fe730236c6ab2e5a73027c8de5eff2fd63dd55fd6b3e",
+    "engine_screen.go": "9638bdf8d74c1f1b4b0d551a7d46c408ab8fe3def579e3c6e09acd7058a2dfe4",
+    "engine_test.go": "eda4f226413145a787652b9901179f91139db97d5ddb8404621e5efe88207283",
+    "f4one_test.go": "5cc21fd40a058bad33d56986f97bc5a971d8392fd5f5f4ed0e787020af675907",
+    "fakecore_test.go": "e815467a6ab41c102eb4bb3d1f25960a25878b8aa494ba003a9f07d881bfde00",
+    "fixes_test.go": "20ee67d9c986b20f292e53ca64d6ec8119309e672abdd777fab0e03436c127b4",
+    "flow.go": "32ab1bbcdba5bae2fc8ad7d9e02d37663d688ca644d027cc9f8828884c4bc042",
+    "flow_fix_test.go": "e6ed6be4b0e8db80854a3f419e91e2e8f526adc66036fac22c1bc10eadd1f01d",
+    "flow_test.go": "fdc3abfdd62494b1ebc8d1c0bb8a1b7b6e39a45fca17e31c5dbbccee87fc0e3e",
+    "go.mod": "9fb1666711cfbd651d6355e65ac0bf4a5ee0cc709a5c1efc3477a08a506a22ee",
+    "go.sum": "ad80c1dd875e013a82f6178b9819a6090c37d8224932f90cd6adc96f6429e0f0",
+    "goal.go": "a4f060972e4264cd76bbfe89e69df768e97f217c0a1b4b6acc2e8c12793bd478",
+    "goal_rpc.go": "7580405f5acd951eebd97009fa8451aa8a3c9f6086a92af00b76061ffc532bfa",
+    "goal_test.go": "05dcd3962d3ea9bfef390579d6fe55c8e70a71d8e7b641af70fd6c67192c49aa",
+    "goal_ui.go": "44aa07b4dab1e06eccb02a7576cd64aa020772eba6264bacf323963adc472f8a",
+    "install.go": "5d8643572085234484488cfc78613c732e305d3389c519930618b58fda7baedd",
+    "launch_copy.go": "93bc2161967b3e2224388c2d23dd9bd19c382ff5fc0d57be98131e6ca426f738",
+    "launcher.go": "be42a18a03c22e557dd10d2887883ae4c29594dd373d3114d89b353c4ede5867",
+    "live.go": "c0067b07f20f5ebb135328c5b0e9b53b4972dcff08ca26ca4006a6d4530ca008",
+    "main.go": "d587190bbf378484130f5fa132c95bd40ff4d4012fdb3b0fe91279a442ff5061",
+    "model.go": "19dca9e9cd26c31100146558c2c7d6149d751aa28e8e35533af1abee4a4a71bc",
+    "model_test.go": "6955a2c9340eb6cc9cdd73d0dbb0d4d74f029d480cfd82e85b345b5533ebcf07",
+    "money.go": "7a88b5c47a4d60c6e3313acc58ffdfdfd864f138ff7eaceaf687005692814795",
+    "opener.go": "a4e071e62ba622f8b5f4c569844a9847983b06ecf8c2e2115d87c2d8f55da8f8",
+    "peer_darwin.go": "1cceb19523283821ccabcaf53d6bf51ce58409a0f11bedaa4d129930baa00f24",
+    "peer_linux.go": "e87e207b70832bb80748845f59a720d4a4ec0edd0be59b8845b6d8caab448230",
+    "prefs.go": "9b948868fa8c581db743cd439c775f051e42bbdf0d7c6d37cab067ec7dab4e38",
+    "prefs_recovery.go": "e471f0838d0b62abfe9eab07bb3f1d01c7c18b2693ea50701010231368d50a72",
+    "projects.go": "e7dce9b89d86e235a3bca86fdc3a177f462ec654095dc28bc117ccc308b20f4b",
+    "projects_test.go": "58eb20eeaae4aba830b7f3cdf615ae66a4fe75f6996f51429c2ce1f02e2c59f3",
+    "pty_darwin_test.go": "a6437892fd9f0903c0cacd74fc245768c47012a9439e5106d651091a181c8ef0",
+    "pty_linux_test.go": "f5b7fc4d410fb7ca38197e70791ab6adbd4852436f8a823f3b7430d715024897",
+    "r3_test.go": "39fcc63abad701eed0771ae97534fa355660d42cd6c3459bd61b3b9aa9152c2c",
+    "r4_test.go": "ca817e44f71fab745ed1aa3f214d77b825898ba53d992ddac4bb47d6c0acffa4",
+    "r5_test.go": "8bb67475df5cbfbb3aa54780b3de083de0f9a63b8130027359bad971cb2f62ac",
+    "render_boundary_test.go": "6ff2d9fb1313b5532cedb96f01f2340025254d1cf94ad96bbf0922f7ad7ba40d",
+    "reports.go": "84a1c1da11298026d4bcfab7e4e8eb5ee8d0720d1dfce787eebe9cf7e8f56259",
+    "round2_test.go": "85811159b2b6a5f17b257a086f775167e92d4bd84d2e9023219a3e104e2e3115",
+    "round3_test.go": "96911606eb99a61249f99e0a44843ac1be8acb364ee123388e64bf1b94e0c640",
+    "round4_test.go": "40a84fb3f20e6d89a3a0c60993fd96ba2b539ee1898e53155c31ea0f687ee546",
+    "routing_settings.go": "273635dab933b26504c73598494ed4feca376e9f5b5b1f16d9da8a1b1024939b",
+    "rpc.go": "2c5ae2fa173a8926d4397b20d50e34de1b7b9a8cd489ef26de01f1aa3479bdef",
+    "s33b_test.go": "64127eb704fa94d5a358f47ea163e0607bd8dad00b6b88cfab7b6a64628684ab",
+    "s33c_round2_test.go": "876c1c0d31f26ded12cc4cf958965737d0a6891a811837089bf8e93fd74a57ce",
+    "s33c_test.go": "6284ef89e82148829bdd6e9010cdada92d39485434207314c5488328e944b7a9",
+    "s33d_process_test.go": "7307f555c5fabb1b0889384d6182475adba7f73533719f3ce4d50d94551bea07",
+    "s33d_test.go": "6a7ef71610a1e20d55ff140db953b3dfe21398ad2ed2ef74bccb3f83bd6e811e",
+    "s33e_round2_test.go": "1181c560e4dc378f4f737f72d515175c138396a0bf51d956538202c785b8054a",
+    "s33e_test.go": "8cbb79b450cc35638786d1419b17ee27684401479ec8eff4cf3d78dba0098f0a",
+    "s33f_round2_test.go": "e0ef383d6f8e10878aaed9c83b066b222709b8f852d8ef8873e67bcd613e0ac8",
+    "s33f_test.go": "ec16c08ffed8fd32475f300f8ba29357df9316fc17ae1ece905d1fef296a0bb4",
+    "s33g_test.go": "baf195c72c826bf0d1f3f57a20a59dbbeafcc8cfc17dcac0154a078a42733e62",
+    "s33h_test.go": "d8a4804abffcc700c194970441def75661b2eaa6684e421d3860c31a00c8625a",
+    "s36g_round2_test.go": "a64918674f007ad4a7655f7c35209595960ca391a57f2bba2910e7b038a727f2",
+    "s36g_round3_test.go": "cad9a4e8c7daa913bd78a113442b6a94a617ada8e579b1cc3f559204fb94bffe",
+    "s36g_test.go": "3b53aac6c6e81753a56151faedfa6bd418489e76c8905c1a082ac93811632d04",
+    "screens.go": "2df1b9e989db5f173334e1d9ed36201e6acddb717b1ca7ba13e2350c34d85304",
+    "settings.go": "49debc153cd1e0838ac3c0286433a4751195bbd8bcb3aa4bfd0d288b7d4b3ac5",
+    "setup.go": "1716e501a203f971ea2b7928f5b71ff4e155861ce3e50f2666402a08dc83ce16",
+    "setup_test.go": "db874992ca229accd1c3039615a10907474a0bf45d5abcc642fa62d71fcb259b",
+    "term_test.go": "6baab1a9571e5f8fc8330ccc7cc3479377f5df3ecc727463248a69d16e3cda97",
+    "testdata/core-replies.json": "42eadc8e2a4fcf1eefc387ce02bd1e09bf94cb18a9ebcd022f213ebc5e1fa3ac",
+    "testdata/engine-fixture.jsonl": "b7be122c431fa0c1b36740db45b0ad82e346277281bf6b053ad5ac7e43673835",
+    "testdata/prepare_engine_project.py": "fe402f379750725b9fc64aad450f868006b259a51f42b5157020c267ba46b414",
+    "testdata/session-cases.json": "9c856d9ae0dfb17d534aa330c091aae12e3791e3a47e24b7e6246c45a8e66836",
+    "theme.go": "f6e1f9c338e3eeb14b83900cfbd020e9dc6aa2af954f627403dc474905dcfeb8",
+    "u3b_round2_test.go": "9bfee3d5f5264393d372da6705c4f31d69acd8990faa0a379f01bde4fc36d7f2",
+    "viewer_settings.go": "78b3dc9440262b3392e3a6cd233a9013355adb03b8df1e1859f81193751eebaa",
+    "window_test.go": "dd435b145a480851bf7e090caa80f309057b6a593cda153ffd9bf6b626487657"
+  },
+  "identifier_redactions": {
+    "testdata/engine-fixture.jsonl": {
+      "category": "machine temporary path prefix",
+      "replacement": "/tmp/cocolo-fixture",
+      "count": 22,
+      "imported_sha256": "08ab070b2fed4695f8128043c6520a34fc79d38039979659bce0cc41d163cfe0"
+    }
+  },
+  "dropped": [
+    {
+      "path": "OWNER-DECISIONS-0.4.0.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/one-exe-u3a/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/one-exe-u3b/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/one-exe-u4/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/requirements/changes-screen/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/requirements/changes-screen/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/requirements/f4-one/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/requirements/f4-one/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/requirements/one-exe-u0/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/requirements/s33d/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/requirements/s33d/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/requirements/term-batch-0880/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/MUTATION-8e.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/MUTATION-9a.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/MUTATION-9b.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/MUTATION-9d.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/MUTATION-9e.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/MUTATION-fix1.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/MUTATION-fix11a.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/MUTATION-fix11b.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-1.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-10.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-3.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-4.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-5.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-6.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-7.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-8.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-8e.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-9a.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-9b.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-9c.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-9d.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-9e.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-base-repro.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-base.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-fix1.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-fix11a.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/RED-fix11b.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/r4_test.base-snapshot.go.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r4/scaffold.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/GREEN-r5b.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/GREEN-r5c.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/MUTATION-5c-raise.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/MUTATION-6-terminal.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-1.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-3.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-4.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-5.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-5c-raise.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-6-terminal.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-6.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-base.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-r5b.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/RED-r5c.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33a-r5/scaffold.patch",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/API-GAPS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/FULL-final.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/FULL.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/GREEN-screens.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ITERATION-1.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ITERATION-2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/LEGACY-PIPE-GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/LEGACY-PIPE-final.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/LEGACY-PIPE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/RED-alerts-summaries.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/RED-controls-refresh.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/RED-run-selection.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/RED-status-width.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND2-FULL-RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND2-FULL.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND2-GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND2-LEGACY-PIPE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND2-PIPE-ALL-RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND2-PIPE-ALL.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND2-RED-boundary.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND2-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND2-SCREEN-CANDIDATES.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-FULL-RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-FULL.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-INPUT-PROOF.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-PIPE-ALL-RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-PIPE-ALL.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-RED-plan-bar.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-SNAPSHOT-PROOF.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-SNAPSHOTS.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND3-TOOL-SAFETY.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND4-ASSERTIONS.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND4-FULL-RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND4-FULL.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND4-GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND4-PIPE-ALL-RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND4-PIPE-ALL.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND4-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/ROUND4-TOOL-SAFETY.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/capture_core_replies.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/check-commands.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/check-legacy-pipe.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/requirements.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round2-commands.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round2-requirements.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round2-snapshots/home.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round2-snapshots/install.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round2-snapshots/runs.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round2-snapshots/settings.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round2-snapshots/usage.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round2-socket-tests.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round3-commands.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round3-requirements.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round3-socket-tests.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round4-commands.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/round4-requirements.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/shortcut-inputs.diff",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/snapshot-refresh.diff",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33b/socket-tests.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/BOUNDARIES-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/R2-CAPTURE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/R2-FULL.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/R2-GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/R2-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/R2-SANDBOX.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/REGRESSION-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/REGRESSION.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/SCROLL-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/STORES-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/capture_reports.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/check_go.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33c/socket-tests.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/BUILD.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/FULL-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/GREEN-round2-initial.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/GREEN-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/GREEN-socket-free.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/GREEN-targeted.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/RED-guard-deadline.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/RED-native-id-mutation.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/RED-partial-write.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/RED-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/SOCKET-FREE-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/SOCKET-RERUN-round2.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/SOCKET-RERUN.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33d/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/BUILD-round2.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/BUILD.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/GREEN-cleanup.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/GREEN-followups.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/GREEN-initial.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/GREEN-project-refresh.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/GREEN-round2-targeted.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/GREEN-small-screen.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/RACE-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/RED-cleanup.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/RED-followups.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/RED-project-refresh.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/RED-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/RED-small-screen.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/REGRESSION-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/REGRESSION.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/install-contract.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/round2-requirements.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33e/socket-tests.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/API-GAPS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ASSERTIONS.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/BUILD.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/CORE-CAPTURE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/GREEN-followups.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/GREEN-initial.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/METADATA.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/RED-capacity.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/RED-first-run.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/RED-followups.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/RED-queued.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/RED-setup-routing.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/REGRESSION-initial.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/REGRESSION.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ROUND2-CORE-CAPTURE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ROUND2-METADATA.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ROUND2-PAYLOAD.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ROUND2-RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ROUND2-RED-FOLLOWUPS.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ROUND2-RED-PLUGINS-PICKS.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ROUND2-RED-RUNTIME.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ROUND2-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/ROUND2-TEST.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/capture_round2.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/capture_routing.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/check_go.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/core-contract.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/requirements.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/round2-requirements.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33f/socket-tests.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/GREEN-initial.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/GREEN-round2-probe.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/GREEN-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/GREEN-targeted.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/RED-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/REGRESSION-final.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/REGRESSION-fixed.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/REGRESSION.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/capture_clients.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/requirements.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/socket-tests.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33g/test-list.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/ASSERTIONS-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/ASSERTIONS-round3.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/CAPTURE-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/CAPTURE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/FIXTURE-AUDIT-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/FIXTURE-AUDIT.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/GREEN-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/GREEN.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/LINT-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/LINT-round3.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/LINT.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/METADATA-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/METADATA-round3.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/RED-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/RED-scroll.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/REGRESSION-round2.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/REGRESSION-round3.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/REGRESSION.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/VET.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/capture_round2.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/capture_settings.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/check_go.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/core-replies.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/requirements.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/requirements.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/round2-core-replies.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/run_capture.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s33h/socket-tests.txt",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/AFFECTED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/AUDIT.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/CORE-CAPTURE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/EVIDENCE-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/FOLLOWUP-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/IMPLEMENT.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/INTERACTION-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/LINT.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/METADATA.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/RESTART-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND2-AFFECTED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND2-INCOMPLETE-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND2-METADATA.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND2-RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND2-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND2-TEST.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND3-AFFECTED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND3-METADATA.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND3-RACE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND3-RED.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/ROUND3-TEST.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/SNAPSHOT-CAPTURE.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/STATUS.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/TEST.log",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/accepted-restart.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/assertions.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/audit.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/audit_round2.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/audit_round3.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/capture_goals.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/check_go.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/proposed-legacy-key-assertions.diff",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/requirements.json",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/round2-requirements.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/round3-requirements.md",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/run_capture.py",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/snapshot-refresh.diff",
+      "reason": "working notes, not published"
+    },
+    {
+      "path": "docs/s36g/socket-tests.txt",
+      "reason": "working notes, not published"
+    }
+  ],
+  "comment_updates": {
+    "r4_test.go": {
+      "original_sha256": "5e654ede46b71ad540701ded8a1359d83bf9e8bad14e729004c0bbda2e20e4fd",
+      "reason": "replace unpublished working-note citation"
+    },
+    "r5_test.go": {
+      "original_sha256": "4698a3fae6576f69414b509378a8c39a45b4a58f95af4911d7369b49ce579bdb",
+      "reason": "replace unpublished working-note citation"
+    },
+    "flow_test.go": {
+      "original_sha256": "cd0fec05eee286058b979de63c7709e7fe54957e177c8df29136bacf9e69586b",
+      "reason": "replace unpublished working-note citation"
+    },
+    "engine_client.go": {
+      "original_sha256": "66950e1ba034bfe49193d247c8d33c958dc8e5eace74f0829d686c2b9b107c79",
+      "reason": "replace unpublished working-note citation"
+    }
+  }
+}
