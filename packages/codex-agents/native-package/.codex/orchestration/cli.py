@@ -860,8 +860,16 @@ def _service_slots(slots):
         # D-CAP-1 (DCAP1-1): the last dispatch this service ended without a result, and why (fixed codes only).
         report['last_dispatch_failure'] = failure
         minutes = failure['age_ms'] // 60_000
-        report['summary'] += (f" Last dispatch ended without a result {minutes} min ago ({failure['cause']}); "
-                              "the service settles such a run itself once its process is proven gone.")
+        if failure['reason_code'] == 'run_dispatch_failed':
+            report['summary'] += (f" Last dispatch ended without a result {minutes} min ago ({failure['cause']}); "
+                                  "the service settles such a run itself once its process is proven gone.")
+        else:
+            # D-CAP-1 round 2 (DCAP1-8): a refusal its client reported (prepare, submit, status or transport).
+            detail = f": {failure['detail']}" if failure['detail'] else ''
+            report['summary'] += f" Last dispatch was refused at its client {minutes} min ago ({failure['cause']}{detail})."
+    if slots.get('result_holders') is not None:
+        # D-CAP-1 round 2 (DCAP1-10): who holds the space for results (live, committed but unclosed, retiring).
+        report['result_holders'] = slots['result_holders']
     return report
 
 

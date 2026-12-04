@@ -40,3 +40,18 @@ def capacity_report(history):
                                          (project,)).fetchone()[0], MAX_CHECK_RECEIPTS),
     }
     return {name: {'live': live, 'limit': limit} for name, (live, limit) in counts.items()}
+
+
+def result_holders(history):
+    """D-CAP-1 round 2 (DCAP1-10): the store's result reservations by holder, so a busy refusal explains itself.
+
+    `live`: not yet written (a running child, or a run still holding its reservation), each charged a whole body;
+    `committed_unclosed`: written, kept until its orchestration closes or retention ends (its bytes count);
+    `retiring`: settled or closed, given back at the store's next expiry pass."""
+    history._require_owner()
+    row = history._connection.execute(
+        "SELECT SUM(CASE WHEN state='reserved' OR (state='committed' AND body_size IS NULL) THEN 1 ELSE 0 END),"
+        "SUM(CASE WHEN state='committed' AND body_size IS NOT NULL THEN 1 ELSE 0 END),"
+        "SUM(CASE WHEN state='retiring' THEN 1 ELSE 0 END) "
+        "FROM result_reservations WHERE project_id=?", (history.project_id,)).fetchone()
+    return {'live': row[0] or 0, 'committed_unclosed': row[1] or 0, 'retiring': row[2] or 0}

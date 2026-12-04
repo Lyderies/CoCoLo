@@ -91,10 +91,19 @@ def _warm_up_shape(value):
 
 
 def _dispatch_failure_shape(value):
-    """D-CAP-1: the last dispatch the project service ended without a result: fixed codes and an age, nothing else."""
-    return (type(value) is dict and set(value) == {'reason_code', 'cause', 'age_ms'}
-            and value['reason_code'] == 'run_dispatch_failed' and valid_integer(value['age_ms'], maximum=1 << 40)
-            and type(value['cause']) is str and re.fullmatch(r'[a-z][a-z0-9_]{0,63}', value['cause']) is not None)
+    """D-CAP-1: the last dispatch the project service ended without a result (`run_dispatch_failed`), or its client
+    reported refused (`dispatch_unavailable`, round 2): approved codes and an age, nothing else."""
+    from .dispatch_api import cause_detail
+    return (type(value) is dict and set(value) == {'reason_code', 'cause', 'detail', 'age_ms'}
+            and value['reason_code'] in {'run_dispatch_failed', 'dispatch_unavailable'}
+            and valid_integer(value['age_ms'], maximum=1 << 40) and cause_detail(value['cause']) is not None
+            and (value['detail'] is None or cause_detail(value['detail']) is not None))
+
+
+def _result_holders_shape(value):
+    """D-CAP-1 round 2 (DCAP1-10): the store's result reservations by holder, counts only."""
+    return (type(value) is dict and set(value) == {'live', 'committed_unclosed', 'retiring'}
+            and all(valid_integer(count, maximum=1 << 32) for count in value.values()))
 
 
 def _closed(value: object, fields: set[str]) -> bool:
@@ -422,14 +431,16 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
                        or not valid_integer(value['live'], maximum=1 << 32)
                        or (value['limit'] is not None and not valid_integer(value['limit'], minimum=1, maximum=1 << 32))
                        for name, value in result.items() if name != 'run_slots')
-                or ('run_slots' in result and (type(slots) is not dict or set(slots) - {'warm_up', 'cleanup_pending', 'cleanup_unlocated', 'last_dispatch_failure'} != {'stuck', 'limit'}
+                or ('run_slots' in result and (type(slots) is not dict or set(slots) - {'warm_up', 'cleanup_pending', 'cleanup_unlocated', 'last_dispatch_failure', 'result_holders'} != {'stuck', 'limit'}
                                                or not valid_integer(slots['stuck'], maximum=64)
                                                or not valid_integer(slots['limit'], minimum=1, maximum=64)
                                                or ('cleanup_pending' in slots and not valid_integer(slots['cleanup_pending'], maximum=64))
                                                or ('cleanup_unlocated' in slots and not valid_integer(slots['cleanup_unlocated'], maximum=64))
                                                or ('warm_up' in slots and not _warm_up_shape(slots['warm_up']))
                                                or ('last_dispatch_failure' in slots
-                                                   and not _dispatch_failure_shape(slots['last_dispatch_failure']))))):
+                                                   and not _dispatch_failure_shape(slots['last_dispatch_failure']))
+                                               or ('result_holders' in slots
+                                                   and not _result_holders_shape(slots['result_holders']))))):
             raise HistoryError('history_invalid_response')
     elif operation == 'history.orchestration_report':
         if (type(result) is not dict or result.get('orchestration_id') != request.payload['orchestration_id']

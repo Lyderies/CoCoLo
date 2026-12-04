@@ -74,3 +74,46 @@ Requirements: REQUIREMENTS.md; analysis: ANALYSIS.md; assertion changes: asserti
   S15-O0C-GUARD (the guard's requirement) clears with (2). Runs: ownership_audit + lifetime_cap_guard + dcap1_dispatch
   52 OK 34 s; root test_generate_test_metadata + test_s1_launch_metadata 9 OK; parallel_tests --module on the three:
   failed_units [], metadata_errors [], requirement_failures [], S15-O0C-GUARD demonstrated; catalogue twice identical.
+
+## Round 2 (brief reviews/040-dcap1-fix-r2, before 0.8.87 installs): DCAP1-5..10
+- Tests first: c4ab7bb4 (tests/test_dcap1_dispatch.py, new classes SettlementFailsClosedTests, PublicationGapTests,
+  PublicationRetryTests, ClientCausePersistedTests, CauseCatalogueTests, StopCauseDeadlineTests, ResultHoldersTests,
+  LateSubmissionTests, SettlementRestartTests; requirement IDs in tests/requirements/dcap1.json; catalogue regenerated
+  twice byte-identical). Not run at commit time: a heavy run was on the machine (brief: no tests until the primary says).
+- RED on c4ab7bb4 code (tests.test_dcap1_dispatch, 91 s): 11 failures + 1 error, every DCAP1-5..10 test (DCAP1-5
+  snapshot, DCAP1-6 retired + refused-for-good publication, DCAP1-7 both, DCAP1-8 catalogue + client cause, DCAP1-9,
+  DCAP1-10). Green already on the base (characterisation, as the brief asked): no release without journal proof, a
+  surviving descendant, job unknown partway through publication, late submission, settlement cut + restart.
+- GREEN with the code below: tests.test_dcap1_dispatch 25/25 OK (107 s).
+- Regression so far (tools/run-tests.sh, one module at a time): test_lifetime_cap_guard 7 OK, test_service_ownership_audit
+  34 OK, test_refusal_steps 15 OK, test_s14g_hold_queries 11 OK. Stopped there (a 0.8.86 full run started; the primary
+  holds all tests). Still to run when allowed: test_publication_retry, test_run_driver_retries,
+  test_dispatch_client_runtime, test_reply_shape_compatibility, test_result_lifetime_b, test_holds_report,
+  test_health_hygiene, test_host_slots, test_host_slots_2, test_s38_usage_recovery, test_project_driver (two class
+  chunks), root test_generate_test_metadata and test_s1_launch_metadata.
+- New evidence (primary, 10:22, installed 0.8.85, reviews/040-a4t1-design-r2b-run-20261205-101955 in the control
+  repo): a child ran about 2m45s, then dispatch_unavailable with no cause; status cleanup_confirmed, terminal_observed,
+  stop_requested false; close refused history_orchestration_pending. Same signature as D1044/D1057: the job went
+  `unknown` at its `running -> publishing` step after the child returned (a packet without a body, or a failed
+  hand-over). On 0.8.87 with this round: a failed hand-over of a valid body is retried (DCAP1-7); a packet without a
+  body is named in the reply, run status and learning-status (`detail`, e.g. worker_failed) and settled in service.
+- Code (committed after the green run):
+  - project_driver.py: DCAP1-5 a pool snapshot error holds the run and asks again (capped backoff), never "absent";
+    DCAP1-6 settlement keys on `dispatch_cause` (set for `run_dispatch_failed` and for a publication given up at its
+    deadline or refused for good, `publication_failed`; that run still fails `run_failed`, the D4 tests unchanged),
+    such a run keeps answering dispatch status reads; DCAP1-8 `run.dispatch_cause` (a client's refusal cause, kept
+    per attempt in `client_failure`, in the run view and in the service's last failure), a never-submitted failure
+    names the earlier client cause as its detail; `dispatch_failure()` is (reason, cause, detail, ms).
+  - prepared_dispatch.py: DCAP1-6 `failure()` reports a `retired` job (`dispatch_retired`); DCAP1-7 a valid result
+    whose hand-over failed for a passing reason is handed over again (0.25 s doubling, max 5 s) until the run's
+    hard deadline (`pending.deadline_ms`); dispatch refusals and `_HANDOVER_REFUSALS` end the job at once.
+  - dispatch_api.py: DCAP1-8 `CAUSE_DETAILS` (fixed catalogue), `cause_detail` is membership only (regex removed).
+  - client_runtime.py: DCAP1-8 `_report_client_cause` after any client-side refusal with a cause (not
+    `dispatch_stopped`); `_run_driver` accepts the view's `client_failure`; learning-run-status adds `client_failure`;
+    DCAP1-9 `_dispatch_stop_cause` passes `min(5, remaining)` into each run.describe.
+  - history_service.py / history_api.py / cli.py / project_capacity_report.py: last_dispatch_failure gains `detail`
+    and reason `dispatch_unavailable`; DCAP1-10 `run_slots.result_holders` {live, committed_unclosed, retiring} ->
+    learning-status `project_service.result_holders`.
+- Not done (scope): a lane whose writer faulted (`run_unavailable`) still waits for the next service (no store closure
+  can be written without its writer); `worker_failed`'s deeper exception category; tools/cocolo-review.sh close after
+  verify/finish-stage refusals (tool fix, outside this worktree).
