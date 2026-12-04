@@ -1,0 +1,29 @@
+..F..
+======================================================================
+FAIL: test_legacy_summarized_fixes_seed_cap_without_replaying_old_findings (tests.test_s36d_goal_engine.GoalEvidence.test_legacy_summarized_fixes_seed_cap_without_replaying_old_findings)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 118, in test_legacy_summarized_fixes_seed_cap_without_replaying_old_findings
+    self.assertEqual([], self.data()['questions'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [{'id': 'Q-1', 'kind': 'design_choice', 's[284 chars]0.0}]
+
+Second list contains 1 additional elements.
+First extra element 0:
+{'id': 'Q-1', 'kind': 'design_choice', 'step': 'S-1', 'text': 'Review findings need your decision after 2 fix rounds.', 'why': 'Review findings remain after 2 fix rounds; the owner must review them and decide how to proceed.', 'options': ['Review findings and revise the step', 'Stop the goal'], 'state': 'open', 'ts': 1000000.0}
+
+- []
++ [{'id': 'Q-1',
++   'kind': 'design_choice',
++   'options': ['Review findings and revise the step', 'Stop the goal'],
++   'state': 'open',
++   'step': 'S-1',
++   'text': 'Review findings need your decision after 2 fix rounds.',
++   'ts': 1000000.0,
++   'why': 'Review findings remain after 2 fix rounds; the owner must review '
++          'them and decide how to proceed.'}]
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.240s
+
+FAILED (failures=1)
