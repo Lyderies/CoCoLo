@@ -268,6 +268,12 @@ def checked_entry(value):
     return value
 
 
+class Listing(list):
+    """One listing of journal entries; `complete` is True only when it holds every entry file (A4D-1)."""
+
+    complete = False
+
+
 class LaunchJournal:
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -630,9 +636,14 @@ class LaunchJournal:
         """At most MAX_ENTRIES entries; one that cannot be read is {'bridge_run_id', 'state': None}.
 
         Each call goes on where the last one stopped, so successive calls go round
-        every entry file however many there are (O10 D6).
+        every entry file however many there are (O10 D6). The list's `complete` says
+        whether this one listing holds every entry file (A4D-1): False when the folder
+        could not be listed or held more than MAX_ENTRIES files.
         """
-        return self._window('entries')
+        names = self._names()
+        listing = Listing(self._window('entries', [] if names is None else names))
+        listing.complete = names is not None and len(names) <= MAX_ENTRIES
+        return listing
 
     def _names(self):
         """Every entry file's name, sorted; None when the folder cannot be listed."""
@@ -648,9 +659,9 @@ class LaunchJournal:
             value = None  # An entry that kept changing is unknown here, as an unreadable one always was.
         return value if value is not None else {'bridge_run_id': name[:-5], 'state': None}
 
-    def _window(self, purpose):
+    def _window(self, purpose, names=None):
         """The next MAX_ENTRIES entries after this purpose's cursor, wrapping round to the first."""
-        names = self._names() or []
+        names = (self._names() if names is None else names) or []
         if len(names) > MAX_ENTRIES:
             cursor = self._cursors.get(purpose)
             start = 0 if cursor is None else next((index for index, name in enumerate(names) if name > cursor), 0)
