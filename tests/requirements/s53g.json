@@ -42,6 +42,11 @@
    "statement": "The S53g test matrix covers both providers' payloads, untrusted/nested/worktree folders, hook crash, signal and deadline through the real hook command, upgrade from 0.8.85, forged, replayed, expired and alternate-syntax bypass attempts and false positives; stored log codes follow the shrinking-vocabulary rule (current and LEGACY_* readable, anything else counted unreadable)."
   },
   {
+   "id": "EN-10",
+   "source": "tests/requirements/s53g.json#EN-10",
+   "statement": "In an agent session the guard refuses, with a plain reason, any git command that skips or replaces the publication gate: --no-verify (and -n on commit), a core.hooksPath override by -c, --config-env, GIT_CONFIG_* variables or git config, and a different git dir or work tree (--git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE) for push or commit, in any shell syntax (quoting, options before the subcommand, env prefixes, wrappers, sh -c). Ordinary git commands and text that only mentions the flags are not refused. An owner grant for the git-gate kind still allows one such command and is recorded."
+  },
+  {
    "id": "EN-9",
    "source": "tests/requirements/s53g.json#EN-9",
    "status": "planned",

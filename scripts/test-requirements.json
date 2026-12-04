@@ -1231,6 +1231,16 @@
   "source": "tests/requirements/s53g.json#EN-1",
   "statement": "Before a tool call that would start agent work runs in a primary Claude Code or Codex session, CoCoLo's installed guard decides: an unauthorised launch exits 2 with one plain reason naming learning-review/dispatch and nothing starts; every other call passes with no answer printed."
  },
+ "EN-10": {
+  "checks": [
+   "root:test_s53g_enforce.PublicationGateBypassTests.test_an_owner_grant_for_the_git_gate_kind_allows_one_command_and_is_recorded",
+   "root:test_s53g_enforce.PublicationGateBypassTests.test_every_syntax_that_skips_or_replaces_the_gate_is_refused_with_a_plain_reason",
+   "root:test_s53g_enforce.PublicationGateBypassTests.test_ordinary_git_and_text_that_only_mentions_the_flags_are_not_refused",
+   "root:test_s53g_enforce.PublicationGateBypassTests.test_the_real_hook_process_refuses_it_for_both_providers"
+  ],
+  "source": "tests/requirements/s53g.json#EN-10",
+  "statement": "In an agent session the guard refuses, with a plain reason, any git command that skips or replaces the publication gate: --no-verify (and -n on commit), a core.hooksPath override by -c, --config-env, GIT_CONFIG_* variables or git config, and a different git dir or work tree (--git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE) for push or commit, in any shell syntax (quoting, options before the subcommand, env prefixes, wrappers, sh -c). Ordinary git commands and text that only mentions the flags are not refused. An owner grant for the git-gate kind still allows one such command and is recorded."
+ },
  "EN-2": {
   "checks": [
    "codex:tests.test_s53g_health_enforce.ChildSpawnToolsTests.test_cocolo_children_are_started_without_spawn_tools",

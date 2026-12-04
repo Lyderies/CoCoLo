@@ -46,7 +46,7 @@ POLICY_NAME = 'policy.json'
 INSTALL_NAME = 'install.json'
 HOSTS = ('claude', 'codex')
 EVENTS = ('pre-tool-use', 'subagent-start', 'session-start')
-KINDS = ('agent-tool', 'codex-launch', 'claude-launch', 'mcp-agent', 'inline-code')
+KINDS = ('agent-tool', 'codex-launch', 'claude-launch', 'mcp-agent', 'inline-code', 'git-gate')
 # The stored log's reason codes. A reader accepts these and LEGACY_REASON_CODES (codes an earlier release wrote and this
 # one no longer writes: shrinking-vocabulary rule) and counts anything else as unreadable, never as "no bypass".
 REASON_CODES = frozenset({
@@ -65,6 +65,9 @@ REASONS = {
     'launch_refused': 'CoCoLo refused this agent launch ({what}). ' + WAY,
     'grant_invalid': ('CoCoLo refused this agent launch ({what}): the grant is unknown, expired, revoked, used up or not '
                       'for this kind of launch or folder. ' + WAY),
+    'git_gate': ('CoCoLo refused this git command ({what}): it would skip or replace the publication gate, which only the '
+                 'owner may do. Run the ordinary `git push` / `git commit` so the gate runs; an owner exception for the '
+                 '`git-gate` kind comes from `scripts/enforce.py exception-add --kinds git-gate`.'),
     'marker': ('CoCoLo refused this agent launch ({what}): a COCOLO-EXCEPTION marker is text, not an exception. ' + WAY),
     'input_invalid': 'CoCoLo guard refused the call: its hook input could not be read ({what}).',
     'guard_error': 'CoCoLo guard refused the call: the guard failed ({what}), so it fails closed.',
@@ -538,6 +541,119 @@ def _skip_options(args, value_options):
     return i
 
 
+# --- publication gate (EN-10) --------------------------------------------------------------------------------------
+GIT_GLOBAL_VALUE_OPTIONS = frozenset({'-C', '--namespace', '--exec-path', '--super-prefix', '--attr-source'})
+GIT_ENV_GATE = re.compile(r'^(GIT_DIR|GIT_WORK_TREE|GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_[0-9]+)=(.*)$',
+                          re.S)
+GIT_PATH_SUBCOMMANDS = frozenset({'push', 'commit', 'merge', 'cherry-pick', 'revert', 'rebase', 'am'})
+GIT_NO_VERIFY_SUBCOMMANDS = frozenset({'push', 'commit', 'merge', 'cherry-pick', 'revert', 'rebase', 'am'})
+GIT_COMMIT_VALUE_LETTERS = frozenset('mFCctS')
+HOOKS_KEY = re.compile(r'core\.hookspath', re.I)
+
+
+def _no_verify_flag(arg):
+    return len(arg) >= 6 and '--no-verify'.startswith(arg) and arg.startswith('--no-v')
+
+
+def _git_gate_assignments(assigns):
+    """A reason when leading VAR=value words replace git's directory, work tree or hooks configuration."""
+    for word in assigns:
+        match = GIT_ENV_GATE.match(word)
+        if not match:
+            continue
+        name, value = match.groups()
+        if name in ('GIT_DIR', 'GIT_WORK_TREE'):
+            return 'a different git directory through ' + name
+        if name.startswith('GIT_CONFIG_KEY_') and not HOOKS_KEY.fullmatch(value.strip()):
+            continue
+        if name == 'GIT_CONFIG_COUNT':
+            continue
+        if name == 'GIT_CONFIG_PARAMETERS' and not HOOKS_KEY.search(value):
+            continue
+        return 'a hooks path override through ' + name
+    return None
+
+
+def git_gate_bypass(args, assigns=()):
+    """A short description when this git command (args after `git`) skips or replaces the publication gate, else None."""
+    found = _git_gate_assignments(assigns)
+    path_change = None
+    sub = None
+    sub_index = len(args)
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in ('-c', '--config-env'):
+            value = args[i + 1] if i + 1 < len(args) else ''
+            if HOOKS_KEY.fullmatch(value.split('=', 1)[0].strip()):
+                return 'a hooks path override with git ' + arg
+            i += 2
+            continue
+        if arg.startswith('--config-env=') or (arg.startswith('-c') and len(arg) > 2 and not arg.startswith('--')):
+            value = arg.split('=', 1)[1] if arg.startswith('--') else arg[2:]
+            if HOOKS_KEY.fullmatch(value.split('=', 1)[0].strip()):
+                return 'a hooks path override with git ' + arg.split('=', 1)[0]
+            i += 1
+            continue
+        if arg in ('--git-dir', '--work-tree'):
+            path_change = path_change or 'a different git directory through ' + arg
+            i += 2
+            continue
+        if arg.startswith(('--git-dir=', '--work-tree=')):
+            path_change = path_change or 'a different git directory through ' + arg.split('=', 1)[0]
+            i += 1
+            continue
+        if arg in GIT_GLOBAL_VALUE_OPTIONS:
+            i += 2
+            continue
+        if arg.startswith('-'):
+            i += 1
+            continue
+        sub, sub_index = arg, i
+        break
+    rest = args[sub_index + 1:]
+    if found and (sub is None or sub in GIT_PATH_SUBCOMMANDS or 'hooks path' in found):
+        return found
+    if sub is None:
+        return None
+    if path_change and sub in GIT_PATH_SUBCOMMANDS:
+        return path_change
+    if sub == 'config':
+        words = [word for word in rest if word != '--']
+        keys = [word for word in words if HOOKS_KEY.fullmatch(word.strip())]
+        readonly = any(word in ('--get', '--get-all', '--get-regexp', '--list', '-l', '--get-urlmatch', '--show-origin',
+                                '--show-scope') for word in words)
+        if keys and not readonly:
+            index = words.index(keys[0])
+            after = [w for w in words[index + 1:] if not w.startswith('-')]
+            unsetting = any(w in ('--unset', '--unset-all', '--replace-all', '--add') for w in words)
+            if after or unsetting:
+                return 'a change of core.hooksPath with git config'
+        return None
+    if sub in GIT_NO_VERIFY_SUBCOMMANDS:
+        j = 0
+        while j < len(rest):
+            arg = rest[j]
+            if arg == '--':
+                break
+            if sub == 'commit' and arg in ('-m', '-F', '-C', '-c', '-t', '-S', '--message', '--file', '--author', '--date',
+                                           '--reuse-message', '--reedit-message', '--template', '--cleanup', '--fixup',
+                                           '--squash', '--pathspec-from-file'):
+                j += 2
+                continue
+            if arg.startswith('--'):
+                if _no_verify_flag(arg.split('=', 1)[0]):
+                    return 'git ' + sub + ' --no-verify'
+            elif sub == 'commit' and arg.startswith('-') and len(arg) > 1:
+                for letter in arg[1:]:
+                    if letter == 'n':
+                        return 'git commit -n (no-verify)'
+                    if letter in GIT_COMMIT_VALUE_LETTERS:
+                        break
+            j += 1
+    return None
+
+
 class _Analysis:
     def __init__(self, cwd, depth, root_text=''):
         self.cwd = cwd
@@ -557,7 +673,10 @@ class _Analysis:
 
     def command(self, words, depth, command=None):
         words = list(words)
+        assigns = []
         while words and (re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*\+?=.*', words[0], re.S) or words[0] in RESERVED):
+            if words[0] not in RESERVED:
+                assigns.append(words[0])
             words.pop(0)
         if not words:
             return
@@ -597,6 +716,7 @@ class _Analysis:
                             j += 1
                             continue
                         if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*=.*', arg, re.S):
+                            assigns.append(arg)
                             j += 1
                             continue
                         rest = args[j:]
@@ -676,6 +796,16 @@ class _Analysis:
                 return
             if name in SHELLS:
                 self.shell(args, depth, command)
+                return
+            if name == 'git':
+                what = git_gate_bypass(args, assigns)
+                if what:
+                    self.found.append(('git-gate', what))
+                return
+            if name in ('export', 'declare', 'typeset', 'readonly'):
+                what = _git_gate_assignments([arg for arg in args if not arg.startswith('-')])
+                if what:
+                    self.found.append(('git-gate', what))
                 return
             if name == 'eval':
                 self.text(' '.join(args), depth + 1)
@@ -1040,7 +1170,8 @@ def decide(payload, *, host, state_dir, now_ms):
                 return 0, None, _record(host, 'pre-tool-use', 'exception_used', session, now_ms, kind, tool_name, used)
             return 2, REASONS['grant_invalid'].format(what=what), _record(
                 host, 'pre-tool-use', 'grant_invalid', session, now_ms, kind, tool_name)
-        reason = REASONS['marker' if OLD_MARKER in text else 'launch_refused'].format(what=what)
+        reason = REASONS['git_gate' if kind == 'git-gate' else 'marker' if OLD_MARKER in text
+                         else 'launch_refused'].format(what=what)
         return 2, reason, _record(host, 'pre-tool-use', guarded or 'launch_refused', session, now_ms, kind, tool_name)
     except Unparseable as exc:
         return 2, REASONS['input_invalid'].format(what='shell text: ' + str(exc)), _record(

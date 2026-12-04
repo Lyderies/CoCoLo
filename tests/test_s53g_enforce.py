@@ -415,6 +415,81 @@ class OwnerExceptionTests(unittest.TestCase):
         self.assertIn('Bash(*enforce.py*exception-add*)', installer.deny_rules())
 
 
+GATE_BYPASS = [
+    'git push --no-verify', 'git push --no-verify origin main', 'git push origin main --no-verify', "git push '--no-verify'",
+    'git push --no-ver', 'git commit --no-verify -m x', 'git commit -n -m x', 'git commit -nm x', 'git commit -anm x',
+    'git -c core.hooksPath=/dev/null push', 'git -c core.hookspath=/x commit -m y', 'git -ccore.hooksPath=/x push',
+    'git -c "core.hooksPath=/x" push', 'git --config-env=core.hooksPath=HP push', 'git --config-env core.hooksPath=HP push',
+    'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git push',
+    'GIT_CONFIG_PARAMETERS="\'core.hooksPath=/x\'" git push',
+    'git config core.hooksPath /dev/null', 'git config --global core.hooksPath /x', 'git config --unset core.hooksPath',
+    'git config --local core.hookspath ""', 'git -C repo config core.hooksPath /x',
+    'git --git-dir=/other/.git push', 'git --git-dir /other/.git push origin main', 'git --work-tree=/o push',
+    'GIT_DIR=/other/.git git push', 'GIT_WORK_TREE=/o git push', 'env GIT_DIR=/o git push',
+    'env -i GIT_DIR=/o git commit -m x', 'export GIT_DIR=/o; git push', 'cd /tmp && git push --no-verify',
+    'sh -c "git push --no-verify"', "bash -lc 'git -c core.hooksPath=/x push'", 'timeout 30 git push --no-verify',
+    'sudo git push --no-verify', 'echo x | xargs git push --no-verify', 'eval "git push --no-verify"',
+    '(git push --no-verify)', 'echo $(git push --no-verify)', 'command git push --no-verify', '/usr/bin/git push --no-verify',
+    'g""it push --no-verify', "git push --no-verify && echo done", 'ls\ngit push --no-verify',
+    'git merge --no-verify x',
+]
+GATE_BENIGN = [
+    'git push', 'git push origin main', 'git push -n', 'git push --dry-run', 'git push -u origin feat', 'git status',
+    'git commit -m "mention --no-verify here"', 'git commit -m "core.hooksPath"', 'git log --oneline',
+    'git diff --no-index a b', 'git config --get core.hooksPath', 'git config --list', 'git config user.name x',
+    'git config core.hooksPath', 'git -C repo push', 'git -c user.name=x commit -m y', 'git branch -n',
+    'grep -rn -- "--no-verify" docs', 'grep "core.hooksPath" CONTRIBUTING.md', 'echo "git push --no-verify"',
+    'echo git -c core.hooksPath=/x push', "printf '%s' 'GIT_DIR=/x git push'", 'cat docs/git-hooks.md',
+    'git commit -m "x" -- --no-verify', 'GIT_DIR=/x git log', 'git --git-dir=/x log', 'git commit -am "fix -n"',
+    'git push --no-thin', 'rg "no-verify"', 'git add -n .', 'git clean -n',
+]
+
+
+@requirements('EN-10')
+class PublicationGateBypassTests(unittest.TestCase):
+    def test_every_syntax_that_skips_or_replaces_the_gate_is_refused_with_a_plain_reason(self):
+        state = StateFolder(self)
+        for command in GATE_BYPASS:
+            with self.subTest(command=command):
+                self.assertEqual('git-gate', (guard.tool_launch('Bash', {'command': command}, '/tmp') or ('',))[0])
+                code, reason, record = guard.decide(payload('Bash', {'command': command}), host='claude',
+                                                    state_dir=str(state.dir), now_ms=1)
+                self.assertEqual(2, code)
+                self.assertIn('publication gate', reason)
+                self.assertEqual(('launch_refused', 'git-gate'), (record['code'], record['kind']))
+
+    def test_the_real_hook_process_refuses_it_for_both_providers(self):
+        state = StateFolder(self)
+        for host, data in (('claude', payload('Bash', {'command': 'git push --no-verify'})),
+                           ('codex', payload('Bash', {'command': ['git', '-c', 'core.hooksPath=/x', 'push']}))):
+            with self.subTest(host=host):
+                result = state.run(data, host=host)
+                self.assertEqual((2, b''), (result.returncode, result.stdout))
+                self.assertIn(b'publication gate', result.stderr)
+
+    def test_ordinary_git_and_text_that_only_mentions_the_flags_are_not_refused(self):
+        for command in GATE_BENIGN:
+            with self.subTest(command=command):
+                self.assertIsNone(guard.tool_launch('Bash', {'command': command}, '/tmp'))
+
+    def test_an_owner_grant_for_the_git_gate_kind_allows_one_command_and_is_recorded(self):
+        home = Path(os.path.realpath(tempfile.mkdtemp(prefix='s53gg')))
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        ti.isolate_home(self, home / 'home')
+        now = 1_800_000_000_000
+        default = enforce.exception_add(reason='r', end_condition='e', now_ms=now, require_terminal=False)
+        owner = enforce.exception_add(reason='owner pushes past the gate', end_condition='gate is fixed', kinds=['git-gate'],
+                                      now_ms=now, require_terminal=False)
+
+        def decide(command):
+            return guard.decide(payload('Bash', {'command': command}), host='claude', state_dir=str(enforce.state_dir()),
+                                now_ms=now + 1000)
+        self.assertEqual(2, decide(f'git push --no-verify # {default["grant"]}')[0])  # the default kinds do not cover it
+        code, _reason, record = decide(f'git push --no-verify # {owner["grant"]}')
+        self.assertEqual((0, 'exception_used', owner['id']), (code, record['code'], record['exception']))
+        self.assertEqual(2, decide(f'git push --no-verify # {owner["grant"]}')[0])  # single use
+
+
 @requirements('EN-6')
 class LifecycleTests(_InstalledBase):
     def test_a_second_install_changes_nothing(self):

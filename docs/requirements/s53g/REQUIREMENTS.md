@@ -109,6 +109,21 @@ closed) through the real hook command; upgrade from 0.8.85; forged-marker, repla
 attempts; false positives; nested-child tool lists. New stored record (log.jsonl, policy.json): readers accept the current
 and LEGACY_* codes and count anything else as unreadable (shrinking-vocabulary rule).
 
+## EN-10 Publication-gate bypass is refused in an agent session (decision 1040)
+The guard also refuses, with a plain reason ("it would skip or replace the publication gate"), a git command that skips or
+replaces the gate, decided from the parsed command (any quoting, global options before the subcommand, env prefixes,
+`env`/`sudo`/`timeout`/`xargs`/`eval`/`sh -c` wrappers, exported variables): `--no-verify` (and unambiguous prefixes such as
+`--no-ver`) on push/commit/merge/cherry-pick/revert/rebase/am, and `-n` on `commit` only (on `push` it means dry run);
+`core.hooksPath` set through `git -c`, `--config-env`, `GIT_CONFIG_PARAMETERS` / `GIT_CONFIG_KEY_n`, or `git config` (writes
+and unsets; reads such as `--get` and `--list` pass); and a different git directory or work tree (`--git-dir`,
+`--work-tree`, `GIT_DIR`, `GIT_WORK_TREE`) for push/commit and the other history writers. Ordinary `git push` / `status` /
+`commit -m "..."`, and text that only mentions the flags (`grep`, `echo`, commit messages, docs), are not refused.
+The launch kind is `git-gate`. An owner exception still applies and is recorded as for any kind, but it is NOT in the default
+kinds: the owner asks for it with `exception-add --kinds git-gate`.
+Residual (documented): an agent that writes a script file and runs it later, or sets the variable in a separate earlier
+shell call, is not seen (same limit as EN-2); the guard is accident and agent protection, not a guarantee against the owner.
+Observable: tests/test_s53g_enforce.py PublicationGateBypassTests (47 refused syntaxes, 30 allowed, real hook process, grant use).
+
 ## EN-9 (planned, not built here) Inline read-only work with no child
 (V) A primary can do a review inline with no child; no spawn hook sees it. Proposed: review/QA/close records come only from
 a CoCoLo run, and status flags review artifacts with no CoCoLo run behind them. Needs its own step.

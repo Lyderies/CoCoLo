@@ -24,3 +24,7 @@ changed, the design was moved instead, and the stricter option is left here as a
    SessionStart the record handlers. Today Codex is `not_enforced` until the managed requirement is installed.
 3. **Verify readiness.** New behaviour, no existing assertion changed: `install.py verify` is ready only when the Claude
    guard is on (`project` or `managed`). Codex `not_enforced` does not block readiness (it needs the owner's admin step).
+
+## EN-10 (decision 1040)
+No existing assertion changed or removed. `guard.KINDS` gained `git-gate` (the exception-add kinds check reads it; the default
+kinds are unchanged, so existing exceptions and their tests are unaffected).

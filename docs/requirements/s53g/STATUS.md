@@ -42,3 +42,9 @@ Requirements: REQUIREMENTS.md (EN-1..EN-8 built, EN-9 planned). Assertions: asse
 - Residual risks (documented, not solved): Codex host timeout kill is fail-open; effects inside allowed programs; inline
   work with no child (EN-9); `.claude/settings.local.json` is not added to the project's .gitignore by setup.
 - Retire the control project's temporary tools/hooks/block-cocolo-bypass.py only after this is installed and verified.
+
+## EN-10 (decision 1040, branch feat/s53g-enforce)
+- Built: `git_gate_bypass` + `_git_gate_assignments` in enforce_guard.py, new launch kind `git-gate` (KINDS; reason
+  `git_gate`); red first (47 refused syntaxes + real hook + grant test), green after. Tests: PublicationGateBypassTests.
+- Needs the owner: nothing new; a git-gate exception must be requested explicitly (`--kinds git-gate`).
+- Residual: script files and variables set in an earlier shell call are not seen (as EN-2).
