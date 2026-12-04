@@ -3,7 +3,9 @@
 A check that asserts nothing fails; a check that raises anything fails; a requirement with no check
 fails; a selected flow's requirement left undecided fails; and the report carries no private value.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import shutil
 import subprocess
@@ -84,12 +86,27 @@ class FakeChildSourceTests(unittest.TestCase):
             with mock.patch.object(e2e_support, "ROOT", root):
                 source = e2e_support.fake_child_source()
             # Version mode needs no provider files and still imports the shared rule.
-            probe = ("import sys\nsys.argv = ['fake', '.', 'codex', '--version']\n" + source
-                     + "\nprint(strict.__code__.co_filename)\n")
-            done = subprocess.run([sys.executable, "-I", "-B", "-c", probe], cwd=root,
-                                  capture_output=True, text=True, check=False, timeout=5)
-            self.assertEqual(0, done.returncode, done.stderr)
-            self.assertEqual(["codex-cli 0.164.0", str(root / rule)], done.stdout.splitlines())
+            output = io.StringIO()
+            namespace = {}
+            # Isolate imports as the former -I child did, even when another test loaded codex_agents.
+            modules = {name: module for name, module in sys.modules.items()
+                       if name == "codex_agents" or name.startswith("codex_agents.")}
+            with mock.patch.object(sys, "path", list(sys.path)), \
+                    mock.patch.object(sys, "argv", ["fake", str(root), "codex", "--version"]), \
+                    mock.patch.object(sys, "dont_write_bytecode", True), \
+                    mock.patch.object(subprocess, "Popen", side_effect=AssertionError("unit tests must not start a process")), \
+                    contextlib.redirect_stdout(output):
+                try:
+                    for name in modules:
+                        del sys.modules[name]
+                    exec(compile(source, "<e2e-fake>", "exec"), namespace)
+                    print(namespace["strict"].__code__.co_filename)
+                finally:
+                    for name in list(sys.modules):
+                        if name == "codex_agents" or name.startswith("codex_agents."):
+                            del sys.modules[name]
+                    sys.modules.update(modules)
+            self.assertEqual(["codex-cli 0.164.0", str(root / rule)], output.getvalue().splitlines())
 
 
 SCRIPTS = ROOT / "scripts"

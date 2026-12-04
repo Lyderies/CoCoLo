@@ -119,17 +119,17 @@ def process_samples():
     for pid in pids:
         if pid <= 1 or pid == os.getpid():
             continue
-        birth = identity(pid)
-        if birth in (None, UNINSPECTABLE):
-            continue
         try:
+            birth = identity(pid)
+            if birth in (None, UNINSPECTABLE):
+                continue
             env = (_darwin_environment(pid) if sys.platform == 'darwin' else
                    dict(part.decode(errors='surrogateescape').split('=', 1)
                         for part in Path(f'/proc/{pid}/environ').read_bytes().split(b'\0') if b'=' in part))
+            if identity(pid) == birth:
+                result[pid] = birth, env
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue  # Other users' processes grant no ownership; vanished PIDs are already gone.
-        if identity(pid) == birth:
-            result[pid] = birth, env
     return result
 
 
