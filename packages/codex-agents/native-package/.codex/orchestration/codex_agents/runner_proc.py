@@ -907,6 +907,113 @@ def restore(data, legacy_pids=()):
     return groups
 
 
+def release_check(data, legacy_pids=()):
+    """A4T-4: may the owner release the recorded custody (custody.json content, parsed; None when there is none)?
+    Returns (released, blockers). `released` lists {"pid", "birth", "proof"} for every recorded process proven gone:
+    'absent' (no process has that pid, and no process is left in a group or session with that id), 'different' (the
+    pid now has another kernel start time: the kernel does not hand out a pid still used as a live group or session
+    id) or 'restarted' (recorded in an earlier boot). `blockers` lists (pid, plain reason) for every recorded process
+    that may still live or cannot be checked; the owner may release only when it is empty. Nothing is signalled."""
+    released, blockers = [], []
+    sids = []                           # lazily: {pid: session id} of this user's processes, or None (unreadable)
+
+    def session_left(sid):
+        if not sids:
+            table = process_tree.process_table()
+            found = None
+            if table is not None:
+                found = {}
+                for pid in table:
+                    try:
+                        found[pid] = os.getsid(pid)
+                    except ProcessLookupError:
+                        continue
+                    except OSError:
+                        found = None
+                        break
+            sids.append(found)
+        if sids[0] is None:
+            return "the process list could not be read"
+        left = sorted(p for p, s in sids[0].items() if s == sid and p != sid)
+        return "its session still has processes (pid %s)" % ", ".join(map(str, left[:10])) if left else None
+
+    def absent(pid):
+        """None when no process has `pid` and none is left in a group or session with that id; else a reason."""
+        if not _gone(pid):
+            return "it could not be inspected"
+        if not process_tree.group_empty(pid):
+            return "its process group (pid %d) still has processes" % pid
+        return session_left(pid)
+
+    def check(ident, prior_boot):
+        pid, birth = ident["pid"], ident["birth"]
+        if prior_boot:
+            released.append({"pid": pid, "birth": birth, "proof": "restarted"})
+            return
+        rec = _record(pid)
+        if rec is not None and rec[2] != birth:
+            released.append({"pid": pid, "birth": birth, "proof": "different"})
+        elif rec is not None:
+            blockers.append((pid, "pid %d is the recorded process and %s" % (
+                pid, "has exited but was not yet collected" if rec[3] else "is still running")))
+        else:
+            why = absent(pid)
+            if why is None:
+                released.append({"pid": pid, "birth": birth, "proof": "absent"})
+            else:
+                blockers.append((pid, "pid %d: %s" % (pid, why)))
+
+    def check_bare(pid, what):
+        """A pid recorded without its start time: proven gone only when absent with its group and session empty."""
+        if type(pid) is not int or pid <= 1:
+            blockers.append((0, "%s, so nothing in it can be checked" % what))
+            return
+        if _record(pid) is not None:
+            blockers.append((pid, "pid %d was recorded without its start time and a process has that pid now" % pid))
+            return
+        why = absent(pid)
+        if why is None:
+            released.append({"pid": pid, "birth": None, "proof": "absent"})
+        else:
+            blockers.append((pid, "pid %d was recorded without its start time and %s" % (pid, why)))
+
+    if data is not None:
+        if (not isinstance(data, dict) or data.get("version") != CUSTODY_VERSION
+                or not isinstance(data.get("groups"), list) or len(data["groups"]) > CUSTODY_GROUPS_MAX):
+            blockers.append((0, "the record of earlier sessions' processes (custody.json) could not be read, so "
+                             "nothing in it can be checked"))
+            return released, blockers
+        now = boot_id()
+        top = data.get("boot") if isinstance(data.get("boot"), str) else None
+        for entry in data["groups"]:
+            if not isinstance(entry, dict):
+                blockers.append((0, "an entry of custody.json could not be read, so it cannot be checked"))
+                continue
+            boot = entry.get("boot") if isinstance(entry.get("boot"), str) else top
+            prior = boot is not None and now is not None and boot != now
+            leader = entry.get("leader") if isinstance(entry.get("leader"), dict) else {}
+            if isinstance(entry.get("unverified"), str) or not _valid_identity(leader):
+                pid = leader.get("pid", entry.get("pid"))
+                if prior and type(pid) is int and pid > 1:
+                    released.append({"pid": pid, "birth": None, "proof": "restarted"})
+                else:
+                    check_bare(pid, str(entry.get("unverified") or "an entry was recorded without an identity")[:200])
+                continue
+            check(leader, prior)
+            desc = entry.get("descendants")
+            for d in (desc if isinstance(desc, list) else [])[:CUSTODY_DESCENDANTS_MAX]:
+                if _valid_identity(d):
+                    check(d, prior)
+                else:
+                    blockers.append((leader["pid"], "a process recorded under pid %d has no verifiable identity"
+                                     % leader["pid"]))
+    known = {r["pid"] for r in released} | {p for p, _ in blockers}
+    for pid in legacy_pids or ():
+        if type(pid) is int and pid > 1 and pid not in known:
+            check_bare(pid, "an earlier runner recorded it without its identity")
+    return released, blockers
+
+
 class Result:
     def __init__(self, rc, out, err, timed_out, cut):
         self.returncode, self.stdout, self.stderr, self.timed_out, self.cut = rc, out, err, timed_out, cut

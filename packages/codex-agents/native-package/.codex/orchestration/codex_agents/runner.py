@@ -3,7 +3,7 @@
 (RT-18a) and starts the next session on the model and effort the hand-off names (RT-18g).
 
   orch_runner.py run [--project DIR] [--policy FILE] (--message TEXT | --message-file F | --handoff FILE)
-  orch_runner.py say "text" | status | stop | pause | resume | phase-done | handoff-now   [--project DIR]
+  orch_runner.py say "text" | status | stop | pause | resume | phase-done | handoff-now | release-custody   [--project DIR]
 
 State lives in <project>/.orch: state.json, inbox.jsonl, STOP, PAUSE, runner.pid, handoffs/, events.jsonl.
 """
@@ -1697,22 +1697,7 @@ class Runner:
     def _restore_custody(self):
         """A4T-2: the groups an earlier runner recorded (custody.json) and the numeric pids an older state.json kept
         are restored as owned groups; from now on every group this runner starts is recorded there at launch."""
-        path = self.state_dir / "custody.json"
-        data = None
-        try:
-            data = json.loads(orch_records.read_bounded(path, RUNNER_STATE_MAX))
-        except FileNotFoundError:
-            data = None
-        except (OSError, ValueError, RecursionError):
-            data = {"unreadable": True}         # restore() turns this into one unknown entry: it blocks
-        legacy = []
-        try:
-            st = json.loads(orch_records.read_bounded(self.state_dir / "state.json", RUNNER_STATE_MAX))
-            legacy = [p for p in st.get("unfinished_groups") or [] if type(p) is int] if isinstance(st, dict) else []
-        except (OSError, ValueError, RecursionError, TypeError, AttributeError):
-            legacy = []
-        if isinstance(data, dict) and data.get("version") == orch_proc.CUSTODY_VERSION:
-            legacy = []                         # custody.json supersedes the numeric list
+        data, legacy = read_custody(self.state_dir)
         orch_proc.set_journal(None)
         orch_proc.restore(data, legacy)
         orch_proc.set_journal(self._write_custody)
@@ -1748,8 +1733,9 @@ class Runner:
             pids = [pid for pid, _ in left]
             self._cleanup_alerted.update(pids)
             self.alert("cleanup_failed", "Processes of an earlier session may still be running (%s). No new session "
-                       "starts until they have ended. Stop them, then start the runner again; if you are sure they "
-                       "have ended, delete .orch/custody.json first." % "; ".join(
+                       "starts until they have ended. Stop them, then start the runner again; once they have ended, "
+                       "`orch_runner.py release-custody` releases the record after checking that they are gone."
+                       % "; ".join(
                            "pid %d: %s" % (pid, c.reason) for pid, c in left[:5]), pids=pids)
             self.stop_run("cleanup_failed", 1)
         return False
@@ -2315,6 +2301,69 @@ def cmd_say(state_dir, text):
             os.fsync(fh.fileno())
 
 
+def read_custody(state_dir):
+    """(custody.json content or None when there is none, legacy numeric pids from an older state.json). Unreadable
+    content is {"unreadable": True}: restore() and release_check() treat it as one entry that cannot be checked."""
+    state_dir = Path(state_dir)
+    try:
+        data = json.loads(orch_records.read_bounded(state_dir / "custody.json", RUNNER_STATE_MAX))
+    except FileNotFoundError:
+        data = None
+    except (OSError, ValueError, RecursionError):
+        data = {"unreadable": True}
+    legacy = []
+    try:
+        st = json.loads(orch_records.read_bounded(state_dir / "state.json", RUNNER_STATE_MAX))
+        legacy = [p for p in st.get("unfinished_groups") or [] if type(p) is int] if isinstance(st, dict) else []
+    except (OSError, ValueError, RecursionError, TypeError, AttributeError):
+        legacy = []
+    if isinstance(data, dict) and data.get("version") == orch_proc.CUSTODY_VERSION:
+        legacy = []                         # custody.json supersedes the numeric list
+    return data, legacy
+
+
+def cmd_release_custody(state_dir, project):
+    """A4T-4: the owner's release of an earlier runner's recorded custody (replaces deleting custody.json by hand).
+    Under the runner lock (refused while a runner holds the project), every recorded process must be proven gone
+    (runner_proc.release_check); otherwise nothing changes. Nothing is signalled. Returns (exit code, plain text)."""
+    state_dir = Path(state_dir)
+    if not state_dir.is_dir():
+        return 0, "Nothing is recorded: no earlier session's processes are held."
+    try:
+        fd = orch_records.open_lock(state_dir / "runner.lock", Path(project))
+    except OSError:
+        return 1, "The runner's lock file could not be opened, so nothing was released."
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 1, ("A runner is running for this project and looks after its own processes, so nothing was "
+                       "released. Stop it first, then run release-custody again.")
+        data, legacy = read_custody(state_dir)
+        if data is None and not legacy:
+            return 0, "Nothing is recorded: no earlier session's processes are held."
+        released, blockers = orch_proc.release_check(data, legacy)
+        if blockers:
+            return 1, ("Nothing was released: processes of an earlier session may still be running.\n"
+                       + "\n".join("  - " + why for _, why in blockers[:20])
+                       + "\nStop them, then run release-custody again.")
+        orch_records.atomic_write(state_dir / "custody.json", {"version": orch_proc.CUSTODY_VERSION,
+                                  "boot": orch_proc.boot_id(), "groups": []}, durable=True, anchor=Path(project))
+        event = {"ts": datetime.now().isoformat(timespec="seconds"), "kind": "custody_released", "by": "owner",
+                 "released": released[:orch_proc.CUSTODY_DESCENDANTS_MAX]}
+        efd = orch_records.open_append(state_dir / "events.jsonl", Path(project))
+        try:
+            os.write(efd, (json.dumps(event) + "\n").encode())
+        finally:
+            os.close(efd)
+        plain = {"absent": "ended", "different": "ended (its pid now belongs to another process)",
+                 "restarted": "ended by a restart of the computer"}
+        return 0, ("Released the record of %d earlier process(es); each was checked first:\n" % len(released)
+                   + "\n".join("  - pid %d: %s" % (r["pid"], plain[r["proof"]]) for r in released[:20]))
+    finally:
+        os.close(fd)
+
+
 def _touch(state_dir, name, content=""):
     state_dir = Path(state_dir)     # A4R-6: replaced atomically, never written through a link
     orch_records.atomic_write(state_dir / name, content, anchor=state_dir.parent)
@@ -2334,7 +2383,8 @@ def cmd_status(state_dir):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="orch")
-    ap.add_argument("cmd", choices=["run", "record", "handoff-get", "say", "status", "stop", "pause", "resume", "phase-done", "handoff-now"])
+    ap.add_argument("cmd", choices=["run", "record", "handoff-get", "say", "status", "stop", "pause", "resume", "phase-done", "handoff-now",
+                                        "release-custody"])
     ap.add_argument("text", nargs="?")
     ap.add_argument("--project", default=os.getcwd())
     ap.add_argument("--policy")
@@ -2390,6 +2440,10 @@ def main(argv=None):
         _touch(sd, "PHASE_DONE")
     elif a.cmd == "handoff-now":
         _touch(sd, "HANDOFF_NOW")
+    elif a.cmd == "release-custody":       # A4T-4: only with proof that every recorded process is gone
+        rc, text = cmd_release_custody(sd, a.project)
+        print(text)
+        return rc
     else:
         msg = a.message or (Path(a.message_file).read_text() if a.message_file else None)
         if not msg and not a.handoff:
