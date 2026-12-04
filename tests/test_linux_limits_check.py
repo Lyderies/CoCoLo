@@ -571,8 +571,9 @@ class FakeRuntimeModule:
         self.cgroup_path = ""
 
         class ContainerRuntime:
-            def __init__(self, project, *, name_prefix, runner, host_files):
+            def __init__(self, project, *, name_prefix, runner, host_files, workspace_base=None, state_root=None):
                 module.hosts.append(host_files)
+                module.workspace_base, module.state_root = workspace_base, state_root
 
             def identity(self, run_id):
                 return types.SimpleNamespace(name="cocolo-s29a-" + run_id)
@@ -636,6 +637,114 @@ class RealEnvLogicTests(unittest.TestCase):
                 self.assertIn(["rm", "--force", "--time=0", f"cocolo-s29a-s29a-{cap}"], env.runner.calls)
                 self.assertFalse(Path(cr.specs[0].workspace).exists())
                 self.assertTrue(cr.specs[0].workspace_writable)
+
+    @requirements("S29a-6")
+    def test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image(self):
+        for message in ("image not reviewed yet", "the image differs from the reviewed recipe output digest"):
+            for require in ((), ("--require-enforced",)):
+                with self.subTest(message=message, require=require):
+                    env = self.env(FakeRuntimeModule(refuse=message))
+                    env.git_version = lambda: "git version 2.51.0"
+                    env.close = lambda: None
+                    code, text, report = run_main(env, *require)
+                    self.assertEqual(llc.EXIT_FAIL, code)
+                    self.assertEqual("setup_error", report["caps"][0]["status"])
+                    self.assertIn(env.image, report["failures"][0])
+                    self.assertIn(message, report["failures"][0])
+                    self.assertIn("setup error", text)
+                    self.assertNotIn("unknown", text)
+                    self.assertEqual(1, len(env.cr.specs))
+                    self.assertFalse(any(self.folder.rglob("ws-*")))
+
+    @requirements("S29a-6")
+    def test_S29a_6_environment_setup_failure_is_reported_as_json(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as output:
+            report = Path(folder) / "report.json"
+            with mock.patch.object(llc, "RealEnv", side_effect=RuntimeError("image not reviewed yet")):
+                code = llc.main(["--image", "unreviewed:tag", "--report", str(report)], platform="linux")
+            data = json.loads(report.read_text())
+        self.assertEqual(llc.EXIT_FAIL, code)
+        self.assertEqual("fail", data["status"])
+        self.assertEqual([], data["caps"])
+        self.assertIn("unreviewed:tag", data["failures"][0])
+        self.assertIn("image not reviewed yet", output.getvalue())
+
+    @requirements("S29a-8", "S20-1a", "S20-2a")
+    def test_S29a_8_isolated_recipe_uses_product_review_without_changing_production(self):
+        source = llc.ORCHESTRATION / "codex_agents"
+        original = (source / "child-image-recipe.json").read_bytes()
+        runtime = llc.reviewed_probe_runtime(self.folder)
+        self.addCleanup(llc.unload_probe_runtime, runtime)
+        recipe = json.loads(llc.PROBE_RECIPE.read_text())
+        self.assertEqual(recipe, runtime.reviewed_recipe())
+        self.assertIsNone(json.loads(original)["output_image"])
+        self.assertEqual(original, (source / "child-image-recipe.json").read_bytes())
+        self.assertEqual((source / "container_runtime.py").read_bytes(), Path(runtime.__file__).read_bytes())
+        self.assertEqual([], runtime.reviewed_image_problems(recipe["output_image"]))
+        for image in ("python:3.12-slim", "other@sha256:" + "b" * 64):
+            self.assertTrue(runtime.reviewed_image_problems(image))
+        self.assertEqual([], runtime.effective_start_problems(
+            {"HostConfig": {"Init": True}, "Config": {"Env": [f"{k}={v}" for k, v in recipe["environment"].items()]}}, {}))
+        self.assertTrue(runtime.effective_start_problems(
+            {"HostConfig": {"Init": True}, "Config": {"Env": ["EVIL=extra"]}}, {}))
+        self.assertRegex(recipe["output_image"], r"^docker.io/library/python@sha256:[0-9a-f]{64}$")
+        self.assertTrue(runtime.reviewed_start_arguments(recipe["output_image"], runtime.BUNDLED_SECCOMP_PATH))
+
+    @requirements("S29a-8", "S20-1a", "S20-2a", "S20-4a")
+    def test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots(self):
+        runtime = llc.reviewed_probe_runtime(self.folder)
+        self.addCleanup(llc.unload_probe_runtime, runtime)
+        calls = []
+
+        class Podman:
+            def __init__(self, path):
+                calls.append(path)
+
+            def __call__(self, args, timeout):
+                calls.append(args)
+
+        with mock.patch.object(llc, "reviewed_probe_runtime", return_value=runtime), \
+                mock.patch.object(runtime, "PODMAN_PATHS", (sys.executable,)), \
+                mock.patch.object(runtime, "SubprocessPodman", Podman):
+            env = llc.RealEnv(None)
+        self.addCleanup(env.close)
+        self.assertEqual(runtime.reviewed_recipe()["output_image"], env.image)
+        self.assertEqual(runtime.BUNDLED_SECCOMP_SHA256, env.seccomp_sha256)
+        self.assertEqual((llc.ORCHESTRATION / "codex_agents/child-seccomp.json").read_bytes(), env.seccomp.read_bytes())
+        env.runner(["create", "--name=test"], 30)
+        self.assertEqual(["create", "--hostname=" + llc.PROBE_HOSTNAME, "--name=test"], calls[-1])
+        self.assertEqual(llc.PROBE_HOSTNAME, runtime.reviewed_recipe()["environment"]["HOSTNAME"])
+        fake = FakeRuntimeModule(refuse="start check failed: memory.max is max")
+        fake_env = self.env(fake)
+        fake_env.run_cap("memory")
+        workspace = Path(fake.specs[0].workspace)
+        self.assertTrue(workspace.is_relative_to(fake.workspace_base))
+        self.assertFalse(workspace.is_relative_to(fake.state_root))
+        self.assertEqual(0o700, Path(fake.state_root).stat().st_mode & 0o777)
+        # The same product validator accepts these actual paths/profile/image without using Podman.
+        workspace.mkdir()
+        spec = runtime.ContainerSpec(run_id="test", image=env.image, command=("sleep", "1"),
+                                     workspace=str(workspace), seccomp_profile=str(env.seccomp))
+        check = runtime.ContainerRuntime("test", workspace_base=fake.workspace_base, state_root=fake.state_root)
+        self.assertEqual([], check._spec_problems(spec))
+        prefix = runtime.__package__
+        env.close()
+        self.assertFalse(env.folder.exists())
+        self.assertFalse(any(key == prefix or key.startswith(prefix + ".") for key in sys.modules))
+
+    @requirements("S29a-6", "S29a-8")
+    def test_S29a_8_unreviewed_candidate_is_rejected_before_podman_and_cleans_setup(self):
+        runtime = llc.reviewed_probe_runtime(self.folder)
+        self.addCleanup(llc.unload_probe_runtime, runtime)
+        temporary = self.folder / "setup"
+        temporary.mkdir()
+        with mock.patch.object(llc, "reviewed_probe_runtime", return_value=runtime), \
+                mock.patch.object(runtime, "SubprocessPodman") as podman, \
+                mock.patch("tempfile.mkdtemp", return_value=str(temporary)):
+            with self.assertRaisesRegex(RuntimeError, "image unreviewed:tag.*reviewed recipe output digest"):
+                llc.RealEnv("unreviewed:tag")
+        podman.assert_not_called()
+        self.assertFalse(temporary.exists())
 
     HOST_PID = 4242  # the container's first process (the probe) as the host sees it; pid 1 inside
 
@@ -986,6 +1095,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("git --version", job)
         self.assertNotIn("sudo podman", job)  # rootless: podman never runs as root
         self.assertNotIn("continue-on-error", job)
+
+    @requirements("S29a-8")
+    def test_S29a_8_job_pulls_only_the_checked_in_reviewed_digest(self):
+        job = self.jobs["linux-limits"]
+        self.assertIn("images/ci-limits/recipe.json", job)
+        self.assertIn('podman pull "$image"', job)
+        self.assertNotIn("python:3.12-slim", job)
+        self.assertNotIn("--image docker.io/library/python", job)
 
     @requirements("S29a-8")
     def test_S29a_8_the_linux_limits_job_pins_its_actions_to_commit_shas(self):

@@ -1,3 +1,55 @@
+# Owner 954: S29a 0.8.83 CI setup correction
+
+Worktree `cocolo-s29a-0883`, branch `fix/s29a-0883`, base `601207c0` (0.8.83).
+Changes are uncommitted; no push, Linux, Podman, install or service operation was performed.
+The primary must push/run GitHub. **Keep `linux-limits` non-required until two successful runs**, then the owner
+owns any ruleset change. The historical instructions below are superseded by that two-run condition.
+
+## Cause and fix
+
+Run 47246522923 used a moving Python tag, resolved it locally, then launched against the production S20 recipe,
+whose `output_image` is deliberately null. The runtime correctly refused; no cap was exercised.
+`images/ci-limits/recipe.json` now pins the Python 3.12.12 slim-bookworm index and declared ENV; provenance and the
+narrow probe-only review are in `images/ci-limits/README.md`. The workflow pulls only that reference.
+The checker installs that fixed recipe as `child-image-recipe.json` beside an isolated, byte-unchanged product package
+and imports it in a private namespace. The ordinary product review/allowlist and effective-start checks remain active.
+The repository's production recipe/copy remain null; no product code or child-accessible bypass was added.
+No observed image/ENV is promoted to authority. A fixed Podman hostname accounts for the declared HOSTNAME.
+The checker also supplies the bundled profile/digest and private 0700 state/workspace roots required since S20;
+the old derived-host profile and missing roots would independently prevent an ordinary product start.
+
+Image refusal is a `setup_error` naming the candidate and real runtime message; it ends the run before further caps or
+refusal controls can be misreported. Environment-construction exceptions also produce a failing JSON artifact.
+Healthy setup still runs both original refusal controls, requiring cap-specific refusal and container removal.
+Temporary package imports, workspace/state files and setup failures are cleaned. Existing assertions changed: **none**
+(the fake constructor accepts/captures the real product's additional path keywords). No module/requirement IDs added.
+
+## Evidence
+
+- Requirement amendment precedes tests/code in `docs/requirements/s29a.md` (S29a-6/8, existing S20 review IDs).
+- Red first: `red-0883.txt`, four new tests against unchanged code: 5 assertion failures (including subtests),
+  2 expected missing/setup API errors. In particular the fake runtime's unreviewed result was `unknown`, not `setup_error`.
+- Green: 187 tests across 11 named modules, **one process at a time**, about 15.1 s unittest execution total.
+  Includes the complete checker/probes, S20 image/security/test-safety modules and all four workflow-triggered audits,
+  plus CI-stages and metadata-generator checks. Exact names/counts/times/environment: `verification-0883.json`.
+- Registered checker run: 61 tests, 0.7 s worker; metadata_errors [], failed_units [], requirement_failures []
+  (`verification-0883.log`). No full/affected run: the owner's named-module-only brief overrides that general process.
+- Catalogue generated twice byte-identically: `catalogue-0883-first.sha256` and `catalogue-0883-second.sha256`.
+  `root:test_generate_test_metadata` also verifies deterministic regeneration against the committed catalogue.
+- Ruff, identifier scanner and `git diff --check` pass. Red evidence paths were sanitized for publication. All commands/worker sessions started here have completed; no tests left in flight.
+  Process-table enumeration is unavailable in this sandbox (`ps`: operation not permitted); no pattern-kill was attempted.
+
+## What GitHub must prove
+
+Only the Ubuntu 24.04 job can prove the digest remains pullable, the runner's exact Podman-added environment and
+required probe tools match the review, the bundled seccomp/init work there, cgroup delegation/readability/layout,
+actual memory/pids/tmpfs enforcement, both negative refusal controls, and runner git >=2.50.1.
+The existing strict first-process/probe identity contract remains unchanged: verify its interaction with S20's `--init`
+on the real runner; a mismatch still fails closed and requires follow-up rather than weakening attribution.
+No Linux-green or production-image acceptance is claimed by these fake-only tests.
+
+---
+
 # S29a status (Linux rootless-limits CI job)
 
 Branch `feat/s29a-linux-limits` (base `version/0.4.0` 0cfa25cd). Committed locally; NOT pushed; no podman touched on the Mac.

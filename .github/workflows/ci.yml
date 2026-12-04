@@ -438,7 +438,7 @@ jobs:
   linux-limits:
     # S29a (docs/requirements/s29a.md): rootless podman on a real Linux runner must enforce the memory, pids and
     # disk caps through the product's own ContainerRuntime, or refuse the start; git in this image must be 2.50.1 or
-    # newer (GA-12). Not a required check yet: adding it to the main ruleset is the owner's decision
+    # newer (GA-12). Stays non-required until two green runs; adding it to the main ruleset is the owner's decision
     # (docs/requirements/s29a/STATUS.md). Not in the requirements job's needs. Its actions are pinned to commit
     # SHAs (tag in the comment); the other jobs keep their version tags (owner choice, required checks).
     runs-on: ubuntu-24.04
@@ -466,12 +466,13 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
           cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" || true
-      - name: Pull the probe image (the product never pulls)
+      - name: Pull the reviewed CI probe digest (the product never pulls)
         run: |
-          podman pull docker.io/library/python:3.12-slim
+          image=$(python -B -c 'import json; print(json.load(open("images/ci-limits/recipe.json"))["output_image"])')
+          podman pull "$image"
           podman info --format 'cgroups {{.Host.CgroupsVersion}} manager {{.Host.CgroupManager}} rootless {{.Host.Security.Rootless}}'
       - name: Memory, pids and disk caps enforced, an unenforceable cap refused, git at the floor
-        run: python -B scripts/linux_limits_check.py --image docker.io/library/python:3.12-slim --require-enforced --report "$RUNNER_TEMP/linux-limits.json"
+        run: python -B scripts/linux_limits_check.py --require-enforced --report "$RUNNER_TEMP/linux-limits.json"
       - name: Retain the limits report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

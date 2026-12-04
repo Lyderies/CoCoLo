@@ -7175,7 +7175,9 @@
   "checks": [
    "codex:tests.test_s20_security.SecurityTests.test_installed_recipe_matches_review_source_and_null_stays_closed",
    "codex:tests.test_s20_security.SecurityTests.test_proxy_shares_reviewed_builder_and_refuses_null_before_effects",
-   "codex:tests.test_s20_security.SecurityTests.test_recipe_null_wrong_image_and_forged_profile_digest_refuse"
+   "codex:tests.test_s20_security.SecurityTests.test_recipe_null_wrong_image_and_forged_profile_digest_refuse",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_isolated_recipe_uses_product_review_without_changing_production",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots"
   ],
   "source": "tests/requirements/s20.json#S20-1a",
   "statement": "Every start requires the exact output_image of the bundled reviewed recipe. A null output_image refuses with image not reviewed yet before container effects; seccomp_sha256 must equal BUNDLED_SECCOMP_SHA256."
@@ -7193,7 +7195,9 @@
  "S20-2a": {
   "checks": [
    "codex:tests.test_s20_security.SecurityTests.test_engine_consumes_exact_hashed_private_profile_copy",
-   "codex:tests.test_s20_security.SecurityTests.test_installed_recipe_matches_review_source_and_null_stays_closed"
+   "codex:tests.test_s20_security.SecurityTests.test_installed_recipe_matches_review_source_and_null_stays_closed",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_isolated_recipe_uses_product_review_without_changing_production",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots"
   ],
   "source": "tests/requirements/s20.json#S20-2a",
   "statement": "Hash the exact private seccomp copy supplied to the engine, keep it owner-only through create/start checks, and never permit caller-selected trusted digests."
@@ -7238,7 +7242,8 @@
    "codex:tests.test_s20_security.SecurityTests.test_agent_socket_prefixes_are_case_insensitive",
    "codex:tests.test_s20_security.SecurityTests.test_allow_roots_and_real_macos_linux_secret_locations",
    "codex:tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded",
-   "codex:tests.test_s20_security.SecurityTests.test_missing_allow_root_and_foreign_login_state_refuse"
+   "codex:tests.test_s20_security.SecurityTests.test_missing_allow_root_and_foreign_login_state_refuse",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots"
   ],
   "source": "tests/requirements/s20.json#S20-4a",
   "statement": "Workspace mounts are allowed only inside the configured workspace_base, and login mounts only in the configured CoCoLo state layout. Both exclude owner home, Library, config/data, GnuPG, SSH, provider homes and agent-socket folders, including ancestors containing them."
@@ -7970,6 +7975,9 @@
  "S29a-6": {
   "checks": [
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_6_a_container_that_never_finishes_is_an_error_not_a_pass",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_6_environment_setup_failure_is_reported_as_json",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_unreviewed_candidate_is_rejected_before_podman_and_cleans_setup",
    "root:test_linux_limits_check.VerdictTests.test_S29a_5_git_below_the_floor_or_missing_fails_the_check",
    "root:test_linux_limits_check.VerdictTests.test_S29a_6_a_probe_that_raises_fails_the_check_never_passes_it",
    "root:test_linux_limits_check.VerdictTests.test_S29a_6_a_refused_start_is_safe_but_not_a_pass_under_require_enforced",
@@ -7989,7 +7997,11 @@
  },
  "S29a-8": {
   "checks": [
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_isolated_recipe_uses_product_review_without_changing_production",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_unreviewed_candidate_is_rejected_before_podman_and_cleans_setup",
    "root:test_linux_limits_check.WorkflowTests.test_S29a_8_existing_job_names_are_unchanged_and_the_new_job_is_not_required_yet",
+   "root:test_linux_limits_check.WorkflowTests.test_S29a_8_job_pulls_only_the_checked_in_reviewed_digest",
    "root:test_linux_limits_check.WorkflowTests.test_S29a_8_the_linux_limits_job_pins_its_actions_to_commit_shas",
    "root:test_linux_limits_check.WorkflowTests.test_S29a_8_the_linux_limits_job_runs_the_check_on_ubuntu_24_04_with_rootless_podman"
   ],
