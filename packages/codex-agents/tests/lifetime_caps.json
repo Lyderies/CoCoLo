@@ -4020,10 +4020,20 @@
    "ends": "Counts live launches on a provider with unknown usage; each launch ends and closes its interval, and a crashed runner's intervals are closed by the next runner (MED-2), or a reading makes the usage known.",
    "test": "test_R2_H2_unknown_is_the_cautious_two_launch_rule_never_zero"
   },
-  "spiral_records.py::read": {
+  "spiral_records.py::_usage_record": {
    "checks": 1,
    "kind": "validation",
-   "ends": "A usage record with more provider entries than any writer keeps is refused as invalid at read."
+   "ends": "A usage record with more provider entries than any writer keeps is refused as invalid at read. (A3-USAGE-SEAL moved this check from read into _usage_record, which every reader and the sealed writer share; unchanged otherwise.)"
+  },
+  "spiral_records.py::_retained": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A range check on one read value, not a store: the retained seal generation must be 1..2**53 (the largest integer JSON keeps exactly); one file per project is replaced on each sealed write. At one sealed write per millisecond 2**53 is about 285,000 years, so no real install reaches it; a value outside the range is refused as a corrupt seal."
+  },
+  "spiral_records.py::_verified_generation": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A range check on the record's seal generation (1..2**53, as _retained), refused as an invalid seal before the MAC check; nothing is counted or kept."
   },
   "spiral_records.py::write_review": {
    "checks": 1,
@@ -4048,6 +4058,54 @@
    "kind": "bytes",
    "ends": "Owner 927: at most 1 MiB of task stdin per call. Oversized input refuses before spawning; temporary bytes/files end on delivery, refusal or cleanup. The next call has its own independent budget.",
    "test": "test_prompt_bound_applies_to_utf8_and_encoded_claude_message"
+  },
+  "enforce_guard.py::_no_verify_flag": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A spelling check on one git argument (git accepts unique abbreviations of --no-verify, at least --no-v); nothing is counted or kept."
+  },
+  "enforce_guard.py::text": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "MAX_DEPTH bounds how deeply one hook call follows nested shell text (substitutions, sh -c, eval, scripts); deeper text is unreadable, which refuses the call when it names an agent (EN-2/EN-4). Per call; nothing is kept."
+  },
+  "enforce_guard.py::script": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "MAX_SCRIPT_BYTES bounds the bytes one hook call reads of a script run by path; a larger or non-regular file is not read, so a launch inside it is not seen (like a script the guard cannot open; listed for the primary as a residual to confirm against EN-2). Per call; nothing is kept."
+  },
+  "enforce_guard.py::tool_launch": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "MAX_INPUT_BYTES bounds one command string; a longer one is refused (GuardError, exit 2: fail closed, EN-4). Per call; nothing is kept."
+  },
+  "enforce_guard.py::main": {
+   "checks": 2,
+   "kind": "validation",
+   "ends": "Per hook call: the --deadline-ms option must lie in 50..DEADLINE_MS and the hook input must not exceed MAX_INPUT_BYTES; anything else is refused (exit 2, EN-4). Nothing is counted or kept."
+  },
+  "enforce_guard.py::append_log": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "The guard log is rotated past LOG_ROTATE_BYTES: the current log becomes log.1 (replacing the previous one) and recording continues in a fresh log, so at most two files of about 1 MiB each are kept and older records are dropped; the health check reads both.",
+   "test": "test_the_guard_log_past_its_size_limit_rotates_and_keeps_recording"
+  },
+  "health_enforce.py::bypass_findings": {
+   "checks": 2,
+   "kind": "time",
+   "ends": "Windows, not stores: only log records of the last LOOKBACK_MS (24 h) are judged, and an exception use excuses a start only within RECONCILE_MS; the records themselves are bounded by the guard log rotation (append_log).",
+   "test": "test_refused_attempts_in_the_last_day_are_one_finding_with_the_count"
+  },
+  "test_receipt.py::_sweep_leftovers": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "At most MAX_LEFTOVERS_SWEPT crash leftovers are removed per save (under the store lock); more than that refuses this save as capacity and the next save removes the rest, so leftovers never accumulate.",
+   "test": "test_crash_leftovers_are_removed_under_the_lock_and_bounded"
+  },
+  "test_receipt.py::_migrate_locked": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A file larger than MAX_RECEIPT_BYTES (more than any receipt the store writes) is not read during the one-time redaction upgrade; the receipt readers refuse it the same way. Per file; nothing is counted or kept."
   },
   "container_runtime.py::run_guarded": {
    "checks": 1,

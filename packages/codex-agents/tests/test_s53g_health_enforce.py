@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import tests.support  # noqa: F401
 from codex_agents import bridge, enforce_guard, health_enforce
@@ -100,6 +101,26 @@ class BypassAlarmTests(unittest.TestCase):
         first = self.codes()
         self.assertEqual(first, self.codes())  # a new check over the same files: the file is the store
         self.assertEqual({'session-old', 'session-new'}, {subject for _, subject in first})
+
+    def test_the_guard_log_past_its_size_limit_rotates_and_keeps_recording(self):
+        # Lifetime-cap rule (O0c): LOG_ROTATE_BYTES bounds the log; past it the guard keeps recording into a fresh log,
+        # the previous one is kept once (log.1) and anything older is dropped, and the check reads both files.
+        self.install()
+        sessions = ['r%02d' % number for number in range(12)]
+        with mock.patch.object(enforce_guard, 'LOG_ROTATE_BYTES', 400):
+            for number, session in enumerate(sessions):
+                enforce_guard.append_log(str(self.folder), record('subagent_start', session=session, at=NOW - 1000 + number))
+        longest = max(len(json.dumps(record('subagent_start', session=s), separators=(',', ':'))) + 1 for s in sessions)
+        self.assertEqual({enforce_guard.INSTALL_NAME, enforce_guard.LOG_NAME, enforce_guard.OLD_LOG_NAME},
+                         {path.name for path in self.folder.iterdir()})
+        for name in (enforce_guard.LOG_NAME, enforce_guard.OLD_LOG_NAME):
+            self.assertLessEqual((self.folder / name).stat().st_size, 400 + longest, name)
+        kept = [line for name in (enforce_guard.OLD_LOG_NAME, enforce_guard.LOG_NAME)
+                for line in (self.folder / name).read_bytes().splitlines()]
+        self.assertLess(len(kept), len(sessions))  # older records were dropped, not kept for ever
+        reported = [subject for code, subject in self.codes() if code == 'bypass_subagent_start']
+        self.assertIn('session-' + sessions[-1], reported)  # the newest record, written past the limit, is read
+        self.assertEqual(['session-' + json.loads(line)['session'] for line in kept], reported)
 
     def test_the_guard_writes_what_the_check_reads(self):
         self.install()
