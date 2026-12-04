@@ -72,33 +72,38 @@ class ReceiptPrivacyTests(Candidate):
         # Reuse goes through the redacted, reloaded receipt.
         self.assertTrue(self.ensure(command=command, runner=FakeRunner()).reused)
 
-    def legacy(self, store, issued, home):
-        """A 0.8.85 receipt: no `redaction`, the raw tail and the literal command, sealed with the store's key."""
+    def legacy(self, store, issued, home, command=None):
+        """A 0.8.85 receipt: no `redaction`, the raw tail and the literal command it was made for (so its binding key
+        still matches it: B0886R1-UPGRADE), sealed with the store's key."""
         body = {k: v for k, v in issued.body.items() if k != 'redaction'}
         body.update(output_tail='%s\n%s\nRan 3 tests in 0.001s\nOK' % (SECRET_LINE, home),
-                    command=list(COMMAND) + ['--token=supersecretvalue123'])
+                    command=list(issued.body['command'] if command is None else command))
         return store.sign(body)
 
-    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', why_not_scenario=WHY)
+    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', 'B0886R1-UPGRADE', why_not_scenario=WHY)
     def test_a_0885_receipt_still_reads_and_is_rewritten_redacted(self):
         module = tr()
-        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
-        issued = self.ensure()
-        store, home = self.store(), os.path.expanduser('~')
-        old = self.legacy(store, issued, home)
+        issued, command, home = self.private_run()  # made for a command with private arguments (literal in 0.8.85)
+        store = self.store()
+        old = self.legacy(store, issued, home, command)
+        self.assertIn('--token=supersecretvalue123', old.body['command'])
         self.assertTrue(store.parse(old.to_bytes()).ok, 'an older receipt still parses')
         path = self.store_root / (issued.body['key'] + '.json')
         path.write_bytes(old.to_bytes())
         self.assertIn(SECRET_LINE.encode(), path.read_bytes())
         # Not usable or exportable as it is.
         verified = module.verify_envelope(self.envelope())
-        self.assertEqual('receipt_not_redacted', store.verify(old, verified, COMMAND, IMAGE).reason)
+        self.assertEqual('receipt_not_redacted', store.verify(old, verified, command, IMAGE).reason)
         loaded = store.load(issued.body['key'])
         self.assertTrue(loaded.ok, repr(loaded))
         self.assertEqual(module.REDACTION, loaded.body['redaction'])
         self.assertEqual('Ran 3 tests in 0.001s\nOK', loaded.body['output_tail'])
         self.assert_private_free(path.read_bytes(), home)
         self.assert_private_free(loaded.to_bytes(), home)
+        # B0886R1-UPGRADE: after migration it verifies for the very command it was made for, and is reused.
+        self.assertTrue(store.verify(loaded, verified, command, IMAGE).ok)
+        reused = self.ensure(command=command, runner=FakeRunner())
+        self.assertTrue(reused.ok and reused.reused, repr(reused))
         # Shown records are redacted too (a review bundle published before the audit).
         shown = module.redacted_body(json.loads(old.to_bytes()))
         self.assert_private_free(json.dumps(shown).encode(), home)
@@ -117,6 +122,51 @@ class ReceiptPrivacyTests(Candidate):
         self.ensure(command=COMMAND + ('-v',))
         self.assert_private_free(path.read_bytes(), home)
         self.assertEqual(tr().REDACTION, json.loads(path.read_bytes())['redaction'])
+
+
+    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', 'B0886R1-RECEIPT-SKIPPED', why_not_scenario=WHY)
+    def test_an_older_receipt_the_upgrade_cannot_rewrite_is_removed_never_kept_raw(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        paths = {}
+        for name, mode, padding in (('shared', 0o644, 0), ('oversized', 0o600, tr().MAX_RECEIPT_BYTES)):
+            key = ('a' if name == 'shared' else 'b') * 64
+            raw = self.legacy(store, dict_receipt(issued, key=key), home).to_bytes()
+            path = paths[name] = self.store_root / (key + '.json')
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(raw + b' ' * padding)
+            os.chmod(path, mode)
+        (self.store_root / 'receipt.redacted').unlink()  # the store as 0.8.85 left it
+        self.assertTrue(self.ensure(command=COMMAND + ('-v',)).ok)
+        for name, path in paths.items():
+            with self.subTest(receipt=name):
+                self.assertFalse(path.exists() and SECRET_LINE.encode() in path.read_bytes(),
+                                 'an unusable older receipt kept its raw output')
+        self.assertTrue((self.store_root / 'receipt.redacted').exists())
+
+    @requirements('A3-RECEIPT-PRIVACY', 'B0886R1-RECEIPT-SKIPPED', why_not_scenario=WHY)
+    def test_the_upgrade_marker_is_not_written_while_an_older_receipt_remains_unrewritten(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        path = self.store_root / ('c' * 64 + '.json')
+        path.write_bytes(self.legacy(store, dict_receipt(issued, key='c' * 64), home).to_bytes())
+        os.chmod(path, 0o644)
+        (self.store_root / 'receipt.redacted').unlink()
+        real_unlink = Path.unlink
+
+        def refuse(self_path, *args, **kwargs):
+            if self_path == path:
+                raise PermissionError('not removable')
+            return real_unlink(self_path, *args, **kwargs)
+        with mock.patch.object(Path, 'unlink', refuse):
+            self.ensure(command=COMMAND + ('-w',))
+        self.assertFalse((self.store_root / 'receipt.redacted').exists())  # retried on the next save
+        self.assertTrue(self.ensure(command=COMMAND + ('-x',)).ok)
+        self.assertFalse(path.exists())
+        self.assertTrue((self.store_root / 'receipt.redacted').exists())
 
 
 def dict_receipt(receipt, **changes):

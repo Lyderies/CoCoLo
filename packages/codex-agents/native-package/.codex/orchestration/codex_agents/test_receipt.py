@@ -1074,7 +1074,8 @@ class ReceiptStore:
 
     def _redact_legacy_locked(self):
         """A3-RECEIPT-PRIVACY upgrade: once per store, every receipt written before the audit is rewritten redacted
-        (bounded by MAX_RECEIPTS; a receipt that does not verify is removed, never kept raw)."""
+        (bounded by MAX_RECEIPTS; a receipt that does not verify or can never be loaded is removed, never kept raw;
+        the marker is written only once every one was rewritten or removed)."""
         marker = self.root / 'receipt.redacted'
         if marker.exists():
             return
@@ -1091,10 +1092,15 @@ class ReceiptStore:
             return None
         with os.fdopen(descriptor, 'rb') as stream:
             info = os.fstat(stream.fileno())
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > MAX_RECEIPT_BYTES):
-                return None
-            raw = stream.read(MAX_RECEIPT_BYTES + 1)
+            unusable = (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                        or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > MAX_RECEIPT_BYTES)
+            raw = None if unusable else stream.read(MAX_RECEIPT_BYTES + 1)
+        if unusable:
+            # V2 (b0886r1): a receipt that can never be loaded (not a private regular file, or oversized) may hold raw
+            # output from before redaction: it is removed, never skipped and kept. A failed removal raises, so the
+            # upgrade marker is not written and the next save tries again.
+            path.unlink()
+            return None
         found = self.parse(raw)
         if not found.ok:
             path.unlink(missing_ok=True)

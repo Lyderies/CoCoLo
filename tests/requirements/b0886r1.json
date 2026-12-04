@@ -20,6 +20,14 @@
     {
       "id": "B0886R1-UPGRADE",
       "statement": "Data produced by real 0.8.85 code (ledger with backup and open, receipts and published bundles, usage, review history, an outstanding claim) is opened by 0.8.86 and verified and reused, not only loaded; the A3 legacy receipt fixture keeps a consistent original command and binding key and is verified and reused after migration."
+    },
+    {
+      "id": "B0886R1-RECEIPT-SKIPPED",
+      "statement": "An older receipt the redaction upgrade cannot rewrite (not a private regular file, or oversized) is removed, never kept with raw output; the upgrade marker is written only once every older receipt was rewritten or removed, so a failed removal is retried on the next save."
+    },
+    {
+      "id": "B0886R1-REVIEW-REPAIR",
+      "statement": "A 0.8.85 review history with a malformed or unknown-version row never silently locks out review recording: the refusal names the owner repair command, which moves the bad rows aside into a kept file (never deletes) and leaves the valid rows recording again; a troubleshooting entry describes it."
     }
   ]
 }

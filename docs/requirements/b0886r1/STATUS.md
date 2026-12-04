@@ -12,7 +12,7 @@ reviews/040-batch0886-fix-r1/brief.md in the control project; verifier additions
 | R5 B0886R1-HOME | done | codex:tests.test_result_diagnostics `AccountHomeAliasTests` red (alias spelling missing, stored summary kept it) -> green; host_paths.home_spellings adds the raw pw_dir |
 | R6 B0886R1-UPGRADE | todo | |
 | V1 CHANGELOG | todo | |
-| V2 skipped legacy receipts | todo | |
+| V2 skipped legacy receipts | done | codex:tests.test_audit_a3_records `test_an_older_receipt_the_upgrade_cannot_rewrite_is_removed_never_kept_raw` and `test_the_upgrade_marker_is_not_written_while_an_older_receipt_remains_unrewritten` red -> green; test_receipt `_migrate_locked` removes an unloadable older receipt (a failed removal raises, so no marker) |
 | V3 reviews.jsonl lockout | todo | |
 | V4 seal root | done | codex:tests.test_audit_a3_records `SealRootTests` red (a snapshot with another --state-root sealed first; the runner then answered USAGE LIMIT) -> green; write_project never starts the seal (only the runner, whose `run` requires --state-root); another root after the seal fails verification and writes no usage |
 
