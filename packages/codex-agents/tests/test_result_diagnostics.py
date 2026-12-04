@@ -27,6 +27,7 @@ from codex_agents.learning_contracts import (
 )
 from codex_agents.learning_store import MAX_WORKER_RESULT_BYTES
 from tests.learning_support import assignment, result
+from test_framework import requirements
 
 
 class ResultDiagnosticTests(unittest.TestCase):
@@ -564,6 +565,81 @@ class VerifierInvalidResultTests(unittest.TestCase):
                     _, report, fenced, _, terminal, code = self.prepared(self.axes(**changes), assigned)
                     self.assertEqual((True, "failed", reason), (fenced, terminal, code))
                     self.assertNotIn("host_set_fields", report)
+
+
+
+# Assembled at runtime so this file holds no home-shaped literal (the identifier scan would flag one).
+FAKE_HOME = "/" + "Users" + "/fixtureowner"
+
+
+class HomeRedactionTests(unittest.TestCase):
+    """R0886-P1-HOST: a dispatched result and report show the home folder as ~ before anything digests them."""
+
+    def setUp(self) -> None:
+        from codex_agents import host_paths
+        for patch in (mock.patch.object(host_paths, "account_home", lambda: __import__("pathlib").Path(FAKE_HOME)),
+                      mock.patch.dict("os.environ", {"HOME": FAKE_HOME})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @requirements("R0886-P1-HOST")
+    def test_every_home_spelling_becomes_a_tilde_and_look_alikes_are_kept(self) -> None:
+        from codex_agents.host_paths import redact_home
+        cases = {
+            FAKE_HOME: "~",
+            FAKE_HOME + "/Library/Caches/x/export/reviews/a.md:3": "~/Library/Caches/x/export/reviews/a.md:3",
+            "see (" + FAKE_HOME + "/p), and " + FAKE_HOME + ".": "see (~/p), and ~.",
+            "file://" + FAKE_HOME + "/p": "file://~/p",
+            "/System/Volumes/Data" + FAKE_HOME + "/q": "~/q",
+            FAKE_HOME + "othy/x": FAKE_HOME + "othy/x",
+            FAKE_HOME + "-2/x": FAKE_HOME + "-2/x",
+            "/opt" + FAKE_HOME + "/x": "/opt" + FAKE_HOME + "/x",
+            "plain text": "plain text",
+        }
+        for raw, shown in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(shown, redact_home(raw))
+        nested = {"a": [FAKE_HOME + "/x", 1, None, True, {"b": FAKE_HOME}], FAKE_HOME + "/k": 2.5}
+        self.assertEqual({"a": ["~/x", 1, None, True, {"b": "~"}], "~/k": 2.5}, redact_home(nested))
+
+    @requirements("R0886-P1-HOST")
+    def test_a_root_or_relative_home_redacts_nothing(self) -> None:
+        from codex_agents import host_paths
+        for home in ("/", "", "relative/home"):
+            with self.subTest(home=home), mock.patch.object(host_paths, "account_home",
+                                                            lambda: __import__("pathlib").Path(home or "/")), \
+                    mock.patch.dict("os.environ", {"HOME": home}):
+                self.assertEqual("/usr/bin and relative/home/x", host_paths.redact_home("/usr/bin and relative/home/x"))
+
+    @requirements("R0886-P1-HOST")
+    def test_the_prepared_result_and_report_hold_no_home_path_and_validate_as_before(self) -> None:
+        value = result()
+        value["summary"] = "Read " + FAKE_HOME + "/Library/Caches/s/export/reviews/a.md line 3"
+        value["artifacts"] = ["/System/Volumes/Data" + FAKE_HOME + "/q"]
+        value["evidence"][0]["details"] = "file://" + FAKE_HOME + "/p; kept: /opt" + FAKE_HOME + "/x"
+        report = {"outcome": "result", "rerouted": False, "note": FAKE_HOME + "/work"}
+        finished, report, fenced, reviewed, terminal, reason = bridge.prepare_dispatch_result(
+            assignment(), deepcopy(value), report)
+        self.assertEqual((False, True, None, None), (fenced, reviewed, terminal, reason))
+        self.assertEqual("Read ~/Library/Caches/s/export/reviews/a.md line 3", finished["summary"])
+        self.assertEqual(["~/q"], finished["artifacts"])
+        self.assertEqual("file://~/p; kept: /opt" + FAKE_HOME + "/x", finished["evidence"][0]["details"])
+        self.assertEqual("~/work", report["note"])
+        self.assertNotIn(FAKE_HOME + "/", json.dumps(finished).replace("/opt" + FAKE_HOME, ""))
+        # Validation runs on the redacted result: what the host digests and records validates.
+        validate_result(finished, assignment=assignment())
+        self.assertEqual(finished, json.loads(canonical_json(finished)))
+
+    @requirements("R0886-P1-HOST")
+    def test_validation_is_not_weakened_an_invalid_result_with_a_home_path_is_still_fenced(self) -> None:
+        value = result()
+        value["summary"] = FAKE_HOME + "/x"
+        value["semantic_verdict"] = None
+        finished, report, fenced, _, terminal, reason = bridge.prepare_dispatch_result(
+            {**assignment(), "role": "codex_agents_security_reviewer"}, value,
+            {"outcome": "result", "rerouted": False})
+        self.assertEqual((True, "failed", "missing_required_fields"), (fenced, terminal, reason))
+        self.assertNotIn(FAKE_HOME, json.dumps([finished, report]))
 
 
 if __name__ == "__main__":

@@ -4185,6 +4185,31 @@
   "source": "tests/requirements/0885.json#R0885-RESULT",
   "statement": "Bridged review schemas require an explicit non-null verdict on both providers; correct positive/negative reviews validate, missing/null verdicts and missing/duplicate evidence remain refused, and legacy non-review shapes remain compatible."
  },
+ "R0886-P1-HOST": {
+  "checks": [
+   "codex:tests.test_result_diagnostics.HomeRedactionTests.test_a_root_or_relative_home_redacts_nothing",
+   "codex:tests.test_result_diagnostics.HomeRedactionTests.test_every_home_spelling_becomes_a_tilde_and_look_alikes_are_kept",
+   "codex:tests.test_result_diagnostics.HomeRedactionTests.test_the_prepared_result_and_report_hold_no_home_path_and_validate_as_before",
+   "codex:tests.test_result_diagnostics.HomeRedactionTests.test_validation_is_not_weakened_an_invalid_result_with_a_home_path_is_still_fenced"
+  ],
+  "source": "tests/requirements/0886-small.json#R0886-P1-HOST",
+  "statement": "The host shows the account's home folder as ~ in a dispatched child's result and bridge report before the result is validated, digested, recorded or handed to a verifier; longer names and paths that only contain the home path are left alone; validation is unchanged."
+ },
+ "R0886-P1-RUNNER": {
+  "checks": [
+   "codex:tests.test_review_runner.HomeRedactionRunnerTests.test_saved_replies_show_the_home_folder_as_a_tilde_and_the_review_still_finishes"
+  ],
+  "source": "tests/requirements/0886-small.json#R0886-P1-RUNNER",
+  "statement": "learning-review never writes an absolute home path into its work folder: every saved reply shows the home folder as ~ and the stage markers and bindings still verify."
+ },
+ "R0886-S2": {
+  "checks": [
+   "root:test_check_identifiers.EmailDiffMarkerTests.test_diff_lines_holding_a_decorator_are_not_emails",
+   "root:test_check_identifiers.EmailDiffMarkerTests.test_real_addresses_are_still_found_also_after_a_diff_marker"
+  ],
+  "source": "tests/requirements/0886-small.json#R0886-S2",
+  "statement": "The identifier scanner's email rule needs a letter or digit in the local part, so unified-diff decorator lines are not emails, while real addresses are still found."
+ },
  "RECOV-1": {
   "checks": [
    "codex:tests.test_recovery_line.RecoveryTests.test_future_and_null_deadlines_and_clean_stop_are_preserved",

@@ -53,7 +53,9 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("home-path", re.compile(r"\b[A-Za-z]:\\+Users\\+[A-Za-z0-9._-]+", re.IGNORECASE)),
     ("hostname", re.compile(r"\b[A-Za-z0-9-]+\.local\b(?!\.)")),
     ("hostname", re.compile(r"\b[A-Za-z0-9]+-MacBook(?:-[A-Za-z0-9]+)*\b")),
-    ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
+    # The local part starts at a letter or digit: a unified-diff marker before a decorator (+@dataclasses.dataclass)
+    # is not an address, and an address after a marker (+alice@...) is matched from its first letter (R0886-S2).
+    ("email", re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
 )
 ALLOWED_EMAILS = (
     re.compile(r"^\d+\+[A-Za-z0-9-]+@users\.noreply\.github\.com$"),

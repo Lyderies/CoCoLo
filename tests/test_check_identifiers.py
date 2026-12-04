@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from test_framework import requirements
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_identifiers.py"
 _SPEC = importlib.util.spec_from_file_location("check_identifiers", _SCRIPT)
 check = importlib.util.module_from_spec(_SPEC)
@@ -172,6 +174,29 @@ class DenylistTests(unittest.TestCase):
             path = Path(directory) / "denylist.txt"
             path.write_text("# private\n\nJane Example\n", encoding="utf-8")
             self.assertEqual(check.load_denylist(path), ("jane example",))
+
+
+class EmailDiffMarkerTests(unittest.TestCase):
+    """R0886-S2: a unified-diff marker before a decorator is not an email's local part."""
+
+    @requirements("R0886-S2")
+    def test_diff_lines_holding_a_decorator_are_not_emails(self) -> None:
+        at = "@"
+        for line in ("+" + at + "dataclasses.dataclass", "-" + at + "contextlib.contextmanager",
+                     "+" + at + "functools.cached_property", "+-" + at + "typing.overload",
+                     "%" + at + "mailhost.io", "._+-" + at + "mailhost.io"):
+            with self.subTest(line=line):
+                self.assertEqual(categories(line), [])
+
+    @requirements("R0886-S2")
+    def test_real_addresses_are_still_found_also_after_a_diff_marker(self) -> None:
+        at = "@"
+        for line in (f"mail {EMAIL}", "+" + EMAIL, "-" + EMAIL, "+author: " + EMAIL,
+                     "first.last+tag" + at + "mailhost.io", "+.x" + at + "mailhost.io",
+                     "a-b" + at + "mailhost.io", "7" + at + "mailhost.io", "_x_" + at + "mailhost.io"):
+            with self.subTest(line=line):
+                self.assertEqual(categories(line), ["email"])
+        self.assertEqual(categories("+" + NOREPLY), [])
 
 
 if __name__ == "__main__":

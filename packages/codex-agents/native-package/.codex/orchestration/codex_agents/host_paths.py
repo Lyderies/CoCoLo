@@ -14,6 +14,7 @@ import contextlib
 import json
 import os
 import pwd
+import re
 import secrets
 import shutil
 import stat
@@ -149,6 +150,66 @@ def account_home() -> Path:
     """This account's home folder from the system account database, never from HOME."""
 
     return Path(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
+
+
+# R0886-P1: what the host writes into a project or returns to the primary shows the home folder as `~`. A
+# spelling is replaced only as a whole path start: not inside a longer name (home `/Users/user` inside
+# `/Users/username`) and not inside another path (`/opt` followed by the home), except right after a file URL
+# scheme. A dot ends the home only as prose punctuation (`~.` at a sentence end), never before more name (the home
+# followed by `.old`). The macOS data-volume form (`/System/Volumes/Data` followed by the home) is a spelling of its
+# own and becomes `~` as a whole.
+HOME_SHOWN = "~"
+_DARWIN_DATA_VOLUME = "/System/Volumes/Data"
+
+
+def home_spellings() -> tuple[str, ...]:
+    """Every absolute spelling of this account's home folder, longest first; never `/` or a relative path.
+
+    From the account database and from HOME, each as written and resolved, and each under the macOS
+    data volume. Reads no file; a lookup that fails leaves that spelling out."""
+
+    found: set[str] = set()
+    candidates: list[str] = [os.environ.get("HOME") or ""]
+    try:
+        candidates.append(str(account_home()))
+    except (KeyError, OSError, ValueError):
+        pass
+    for raw in candidates:
+        if not raw.startswith("/"):
+            continue  # a relative HOME names no folder (and resolving it would name the current one)
+        for spelling in (raw, os.path.realpath(raw)):
+            spelling = spelling.rstrip("/")
+            if spelling.startswith("/") and len(spelling) > 1:
+                found.update((spelling, _DARWIN_DATA_VOLUME + spelling))
+    return tuple(sorted(found, key=lambda item: (-len(item), item)))
+
+
+def _home_pattern(homes) -> re.Pattern[str] | None:
+    homes = sorted({home for home in homes if home.startswith("/") and len(home) > 1}, key=lambda h: (-len(h), h))
+    if not homes:
+        return None
+    spelled = "|".join(re.escape(home) for home in homes)  # longest first: the data-volume form wins
+    return re.compile(rf"(?:(?<![\w/.-])|(?<=file://))(?:{spelled})(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9_-])")
+
+
+def redact_home(value, homes: tuple[str, ...] | None = None):
+    """`value` (a string, or JSON-shaped lists and dicts of them, keys included) with the home folder as `~`.
+
+    Other values are returned as they are. Only text changes, never a type, a key's place or a number."""
+
+    pattern = _home_pattern(home_spellings() if homes is None else homes)
+    if pattern is None:
+        return value
+
+    def walk(item):
+        if type(item) is str:
+            return pattern.sub(HOME_SHOWN, item)
+        if type(item) is list:
+            return [walk(element) for element in item]
+        if type(item) is dict:
+            return {walk(key): walk(element) for key, element in item.items()}
+        return item
+    return walk(value)
 
 
 # The owner's learning state (ledger, digest key, collector authorization, the
