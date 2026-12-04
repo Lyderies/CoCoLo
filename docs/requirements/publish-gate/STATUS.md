@@ -35,3 +35,29 @@ Code-writing builder exception; no commits permitted by the task. Independent se
 other-provider reviews remain acceptance steps for the primary, through installed CoCoLo.
 Owner steps: enable both hooks in publishing checkouts, make `publish-hygiene` required after review,
 schedule legacy cleanup and authorize publication from the cleaned public history.
+
+## Security review 040-0885fast fixes (H1, H2, H3, M1)
+
+Red first: `PublishGateReviewTests`, 5 tests, 0.803 s, 7 failing assertions/subtests (H1 checkout ref was
+the candidate head; H2 missing secret did not fail, no fork notice; H3 messages, identities, tags and ref
+names unscanned; M1 raw lines in legacy files accepted). Green: `test_publish_gate` 21 tests 6.2 s;
+`test_ci_stages` 13, `test_check_identifiers` 19, `test_identifiers_parity` 33 (1 skip),
+`test_generate_test_metadata` 8 (7.7 s), `test_test_framework` 45, `test_s33d_terminal_release` 17,
+codex `test_s14g_hold_queries` + `test_lifetime_cap_guard` 18 tests: all passed. Metadata errors: none.
+Catalogue twice byte-identical; ruff, `sh -n`, YAML parse, `git diff --check`, tree identifier scan passed.
+
+- PG-6 (H1): CI checks out the default branch (push: main before the push) with no persisted credentials,
+  fetches the candidate as objects (`refs/pull/N/head`), runs the trusted scanner and policy; trap deletes
+  the term file. Test runs the real step shell against a hostile candidate scanner and narrowed policy.
+- PG-7 (H2): same-repo missing/blank secret exits 2 with a plain message; forks print
+  "general patterns only"; `--require-denylist` refuses an empty term list.
+- PG-8 (H3): commit/tag objects scanned (identities via check_person, headers, messages; signature
+  bodies skipped); `--ref` scans pushed ref names; hook passes remote refs; CONTRIBUTING documents the
+  pre-push hook as the pre-publication gate and the ruleset blocking merges to main.
+- PG-9 (M1): `forbidden_added_lines` in the policy applies to added lines of legacy raw-evidence files.
+
+Residual for owner/primary: (1) bootstrap: until main carries this scanner, `publish-hygiene` fails on
+the PR that introduces it (main's scanner lacks `--range`); admin bypass needed once. (2) A same-repo
+`pull_request` run uses the candidate's workflow file; only collaborators with write access can do that,
+and fork PRs get no secrets. `pull_request_target` was not used (it is the riskier pattern).
+(3) The owner must add the `AO_IDENTIFIER_DENYLIST` secret before the job can pass in this repository.

@@ -1,5 +1,5 @@
 {
- "authority": "Owner decision 1017 items 4 and 5; AUDIT A1",
+ "authority": "Owner decision 1017 items 4 and 5; AUDIT A1; security review 040-0885fast (H1, H2, H3, M1)",
  "requirements": [
   {
    "id": "PG-1",
@@ -25,6 +25,26 @@
    "id": "PG-5",
    "statement": "Pre-commit still scans staged bytes and identity; CONTRIBUTING documents installation and behavior of both hooks.",
    "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-5"
+  },
+  {
+   "id": "PG-6",
+   "statement": "The secret-bearing `publish-hygiene` scan never executes candidate code: the scanner and `scripts/publish-policy.json` come from a trusted default-branch (or pre-push main) checkout without persisted credentials, candidate commits are fetched as git objects only, and the temporary private-term file is deleted on exit (trap). A candidate's own policy edits cannot narrow the trusted scan.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-6"
+  },
+  {
+   "id": "PG-7",
+   "statement": "In this repository a missing or empty `AO_IDENTIFIER_DENYLIST` secret fails `publish-hygiene` with a plain message (exit 2), and `--require-denylist` refuses a term list with no terms; fork pull requests and fork repositories scan the general patterns only and say so.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-7"
+  },
+  {
+   "id": "PG-8",
+   "statement": "`--range` also scans commit messages, author and committer names and emails, an annotated tag's message and tagger at the head, and published ref names (`--ref`; the pre-push hook passes each remote ref, CI the PR head ref or pushed ref), without echoing values. The pre-push hook is the pre-publication gate; CONTRIBUTING says a post-push CI scan cannot undo disclosure and that the owner's ruleset requiring `publish-hygiene` blocks merges to main.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-8"
+  },
+  {
+   "id": "PG-9",
+   "statement": "In files already matching a raw-evidence path (the legacy files), added lines matching the policy's `forbidden_added_lines` (absolute home or machine temp paths, including placeholder accounts, and test-run transcript lines) are refused as `raw-evidence`; deletions and such lines in ordinary summaries are not.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-9"
   }
  ]
 }

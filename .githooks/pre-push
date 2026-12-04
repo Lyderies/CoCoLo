@@ -1,5 +1,6 @@
 #!/bin/sh
-# Check every updated ref before any objects leave the local repository.
+# The pre-publication gate: check every updated ref before any objects leave the local repository.
+# Scans added lines, commit messages, identities, an annotated tag at the tip, and the pushed ref name.
 # All-zero remote IDs (new refs) scan all reachable history; deletions add nothing.
 set -eu
 while read -r local_ref local_oid remote_ref remote_oid extra || [ -n "$local_ref$local_oid$remote_ref$remote_oid$extra" ]; do
@@ -10,5 +11,5 @@ while read -r local_ref local_oid remote_ref remote_oid extra || [ -n "$local_re
     case "$local_oid" in
         0000000000000000000000000000000000000000|0000000000000000000000000000000000000000000000000000000000000000) continue ;;
     esac
-    python3 scripts/check_identifiers.py --range "$remote_oid..$local_oid" || exit "$?"
+    python3 scripts/check_identifiers.py --range "$remote_oid..$local_oid" --ref "$remote_ref" || exit "$?"
 done

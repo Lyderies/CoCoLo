@@ -28,6 +28,12 @@ permissions:
 # systems and integration tests on Ubuntu; main, tags and the nightly run add the rest.
 jobs:
   # OWNER: add publish-hygiene to required checks after this candidate is reviewed.
+  # Security (review 040-0885fast H1): the secret never meets candidate code. The scanner and its policy
+  # come from a trusted checkout (the default branch, or main before a push), and the candidate's commits
+  # are fetched as git objects only and read through git plumbing. Bootstrap: until main carries this
+  # scanner, this job fails on the pull request that introduces it (owner merges with the admin bypass).
+  # A pull_request workflow file itself comes from the candidate; secrets reach it only from branches of
+  # this repository, whose authors already have write access. Fork pull requests get no secrets.
   publish-hygiene:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -36,7 +42,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha || github.event.after }}
+          persist-credentials: false
+          ref: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || github.event.repository.default_branch }}
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: "3.14"
@@ -45,24 +52,42 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           PUSH_BASE: ${{ github.event.before }}
           PUSH_HEAD: ${{ github.event.after }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
+          REPO_IS_FORK: ${{ github.event.repository.fork }}
+          REF_NAME: ${{ github.head_ref || github.ref }}
           # The owner's private term list (owner decision 1023), stored as an encrypted Actions secret; written to an owner-only
-          # temporary file the scanner reads; GitHub masks the value in logs. Absent on forks: the general patterns still apply.
+          # temporary file the trusted scanner reads, deleted on exit; GitHub masks the value in logs. In this repository a
+          # missing or empty secret fails the job (H2); fork pull requests get no secrets and check the general patterns only.
           DENYLIST_SECRET: ${{ secrets.AO_IDENTIFIER_DENYLIST }}
         run: |
-          if [ -n "$DENYLIST_SECRET" ]; then
+          trap 'rm -f "$RUNNER_TEMP/identifier-denylist.txt"' EXIT
+          require=--require-denylist
+          if [ "$EVENT_NAME" = pull_request ] && [ "$HEAD_REPO" != "$THIS_REPO" ] || [ "$REPO_IS_FORK" = true ]; then
+            require=
+            echo 'NOTE: a fork has no access to the private term list; general patterns only.'
+          elif ! printf '%s' "$DENYLIST_SECRET" | grep -q '[^[:space:]]'; then
+            echo 'REFUSED: the AO_IDENTIFIER_DENYLIST secret is missing or empty. This repository must scan with the owner'"'"'s private terms; add the secret under Settings > Secrets and variables > Actions.' >&2
+            exit 2
+          fi
+          if [ -n "$require" ]; then
             umask 077
             printf '%s\n' "$DENYLIST_SECRET" > "$RUNNER_TEMP/identifier-denylist.txt"
             export AO_IDENTIFIER_DENYLIST="$RUNNER_TEMP/identifier-denylist.txt"
           fi
           unset DENYLIST_SECRET
           case "$EVENT_NAME" in
-            pull_request) base="$PR_BASE"; head="$PR_HEAD" ;;
-            push) base="$PUSH_BASE"; head="$PUSH_HEAD" ;;
+            pull_request) base="$PR_BASE"; head="$PR_HEAD"
+              # Candidate commits arrive as objects only; nothing from them is checked out or run.
+              git fetch --no-tags --no-recurse-submodules origin "+refs/pull/$PR_NUMBER/head:refs/publish-gate/candidate" ;;
+            push) base="$PUSH_BASE"; head="$PUSH_HEAD"
+              git cat-file -e "$head^{commit}" 2>/dev/null || git fetch --no-tags --no-recurse-submodules origin "$head" ;;
             *) echo 'REFUSED: unsupported publish event.' >&2; exit 2 ;;
           esac
-          python scripts/check_identifiers.py --range "$base..$head"
+          python scripts/check_identifiers.py --range "$base..$head" --ref "$REF_NAME" $require
 
   checks:
     runs-on: ubuntu-latest

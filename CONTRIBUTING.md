@@ -85,10 +85,21 @@ using the remote's old object ID and the pushed new object ID. It scans every co
 so a later scrub or deletion cannot hide a leak. New refs scan all reachable history; deleted refs
 have no new commits. Missing history or an unreadable policy refuses the push. Findings report the
 commit, safe file path, line and category, never a matched value. The private denylist above applies.
+The range scan also checks every commit message, author and committer name and email, an annotated
+tag's message and tagger, and the pushed ref name (`--ref`). In a file that already matches a raw-evidence
+path (a legacy file), an added line that looks like raw evidence (a home or machine temp path, even a
+placeholder one, or a test-run transcript line) is refused too (`forbidden_added_lines` in the policy).
 
+The `pre-push` hook is the pre-publication gate: it runs before anything leaves your machine. A CI scan
+runs after the push, so it cannot undo disclosure of what was pushed; it is the backstop for merges.
 CI's `publish-hygiene` job uses the full PR base/head or push before/after range with complete history.
-OWNER step: make `publish-hygiene` required in the branch ruleset after review; this change does not
-alter rulesets. Install both hooks in every publishing checkout and worktree before publication.
+It never runs candidate code with the private term list: the scanner and policy come from a trusted
+checkout of the default branch (or main before a push), and the candidate's commits are fetched as
+data. In this repository a missing or empty `AO_IDENTIFIER_DENYLIST` secret fails the job; fork pull
+requests receive no secrets and are checked with the general patterns only, and the job says so.
+OWNER step: make `publish-hygiene` required in the branch ruleset after review; the ruleset that
+requires it blocks merges to main while it fails. This change does not alter rulesets. Install both
+hooks in every publishing checkout and worktree before publication.
 
 Keep raw evidence outside the repo (`~/.local/state/cocolo-evidence` locally, `$RUNNER_TEMP` in CI).
 Commit only short scrubbed summaries. `scripts/publish-policy.json` blocks new raw docs timings,

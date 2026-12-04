@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "No new raw evidence in public branches. Patterns use case-sensitive fnmatch; * includes /. Known exceptions inventory existing files for owner cleanup; they never exempt re-additions.",
+  "description": "No new raw evidence in public branches. Patterns use case-sensitive fnmatch; * includes /. Known exceptions inventory existing files for owner cleanup; they never exempt re-additions. forbidden_added_lines (Python regular expressions) refuse raw-evidence lines added to a file that already matches forbidden_additions (the legacy files): absolute home and machine temp paths, even placeholder accounts, and test-run transcript lines.",
   "forbidden_additions": [
     "docs/*.run.json",
     "docs/*-timings.json",
@@ -59,6 +59,18 @@
     "docs/requirements/*_run.*",
     "docs/requirements/*_run-*",
     "docs/requirements/*_run_*"
+  ],
+  "forbidden_added_lines": [
+    "(?:^|[^A-Za-z0-9._~-])/(?:Users|home)/[^/\\s]+",
+    "\\b[A-Za-z]:\\\\+Users\\\\+[^\\\\\\s]+",
+    "/(?:private/)?var/folders/",
+    "/tmp/claude-[0-9]+/",
+    "^Ran [0-9]+ tests? in [0-9.]+s",
+    "^(?:OK|FAILED)(?: \\(|$)",
+    "^(?:ERROR|FAIL): test",
+    "Traceback \\(most recent call last\\)",
+    "^\\$ \\S",
+    "\\\"(?:returncode|exit_code|elapsed_seconds|wall_seconds)\\\"\\s*:"
   ],
   "known_exceptions": [
     "docs/batch-0868-full-run-timings.json",

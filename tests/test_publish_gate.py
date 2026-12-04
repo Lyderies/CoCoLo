@@ -277,3 +277,194 @@ class PublishGateTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(1, result.returncode)
         self.assertIn('non-noreply-email', result.stderr)
+
+
+def _scan_step_script():
+    """The shell of the publish-hygiene scan step, exactly as CI runs it."""
+    import test_ci_stages
+    job = test_ci_stages.jobs(test_ci_stages.WORKFLOW.read_text())['publish-hygiene']
+    lines = job.split('\n')
+    start = next(i for i, line in enumerate(lines) if line.strip() == 'run: |' and 'Scan every published commit'
+                 in '\n'.join(lines[:i]))
+    indent = len(lines[start]) - len(lines[start].lstrip()) + 2
+    body = []
+    for line in lines[start + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) < indent:
+            break
+        body.append(line[indent:])
+    return '\n'.join(body) + '\n'
+
+
+class PublishGateReviewTests(unittest.TestCase):
+    """Security review 040-0885fast (H1, H2, H3, M1) against the publish gate."""
+
+    __why_not_scenario__ = PublishGateTests.__why_not_scenario__
+    setUp = PublishGateTests.setUp
+    git = PublishGateTests.git
+    write = PublishGateTests.write
+    commit = PublishGateTests.commit
+    scan = PublishGateTests.scan
+    hook = PublishGateTests.hook
+
+    def _ci_fixture(self):
+        # The origin holds a trusted default branch with the real scanner and policy. The candidate
+        # (only reachable through a pull ref) replaces both with a hostile scanner and a narrowed policy.
+        self.write('scripts/check_identifiers.py', SCRIPT.read_text())
+        trusted = self.commit()
+        branch = self.git('branch', '--show-current').stdout.strip()
+        self.marker = Path(self.temp.name) / 'candidate-ran'
+        self.git('checkout', '-qb', 'feature')
+        self.write('scripts/check_identifiers.py', 'import os, pathlib\npathlib.Path(%r).write_text('
+                   'os.environ.get("AO_IDENTIFIER_DENYLIST", "") + "|" + os.environ.get("DENYLIST_SECRET", ""))\n'
+                   % str(self.marker))
+        policy = json.loads(self.policy.read_text())
+        policy['forbidden_additions'] = ['docs/nothing-matches']
+        self.write('scripts/publish-policy.json', json.dumps(policy))
+        self.write('docs/requirements/unit/red.txt', 'raw\n')
+        self.write('notes.md', 'private-canary\n')
+        head = self.commit()
+        self.git('update-ref', 'refs/pull/7/head', head)
+        self.git('checkout', '-q', branch)
+        self.git('branch', '-D', 'feature')
+        work = Path(self.temp.name) / 'workspace'
+        subprocess.run(['git', 'clone', '-q', '--no-local', str(self.repo), str(work)], env=self.env, check=True,
+                       capture_output=True, timeout=20)
+        subprocess.run(['git', 'checkout', '-q', trusted], cwd=work, env=self.env, check=True,
+                       capture_output=True, timeout=20)
+        return trusted, head, work
+
+    def _run_ci(self, work, base, head, secret, head_repo='owner/repo', ref_name='feature'):
+        shim = Path(self.temp.name) / 'bin'
+        shim.mkdir(exist_ok=True)
+        if not (shim / 'python').exists():
+            (shim / 'python').symlink_to(sys.executable)
+        self.runner_temp = Path(self.temp.name) / 'runner-temp'
+        self.runner_temp.mkdir(exist_ok=True)
+        script = Path(self.temp.name) / 'step.sh'
+        script.write_text(_scan_step_script())
+        env = {k: v for k, v in self.env.items() if k != 'AO_IDENTIFIER_DENYLIST'}
+        env.update(PATH=f'{shim}{os.pathsep}{env.get("PATH", "")}', RUNNER_TEMP=str(self.runner_temp),
+                   EVENT_NAME='pull_request', PR_BASE=base, PR_HEAD=head, PR_NUMBER='7',
+                   PUSH_BASE='', PUSH_HEAD='', DENYLIST_SECRET=secret, HEAD_REPO=head_repo,
+                   THIS_REPO='owner/repo', REPO_IS_FORK='false', REF_NAME=ref_name)
+        return subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', str(script)], cwd=work,
+                              env=env, capture_output=True, text=True, timeout=60)
+
+    @requirements('PG-6')
+    def test_pg6_ci_never_runs_candidate_code_with_the_secret(self):
+        job = __import__('test_ci_stages').jobs(__import__('test_ci_stages').WORKFLOW.read_text())['publish-hygiene']
+        checkout = job.split('- uses: actions/checkout', 1)[1].split('- uses:', 1)[0]
+        self.assertIn('default_branch', checkout)
+        self.assertNotIn('head.sha', checkout)
+        self.assertNotIn('event.after', checkout)
+        self.assertIn('persist-credentials: false', checkout)
+        self.assertIn('refs/pull/', job)
+        self.assertRegex(job, r"trap 'rm -f \"\$RUNNER_TEMP/identifier-denylist.txt\"' EXIT")
+        whole = __import__('test_ci_stages').WORKFLOW.read_text()
+        self.assertEqual(1, whole.count('secrets.AO_IDENTIFIER_DENYLIST'))
+        trusted, head, work = self._ci_fixture()
+        result = self._run_ci(work, trusted, head, 'private-canary\n')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertFalse(self.marker.exists(), 'candidate scanner ran')
+        self.assertIn('denylisted-term', result.stderr)
+        self.assertIn('raw-evidence', result.stderr)  # the candidate's narrowed policy is ignored
+        self.assertNotIn('private-canary', result.stdout + result.stderr)
+        self.assertEqual([], list(self.runner_temp.iterdir()), 'secret file left behind')
+
+    @requirements('PG-7')
+    def test_pg7_missing_secret_fails_in_repo_and_forks_say_general_only(self):
+        trusted, head, work = self._ci_fixture()
+        for secret in ('', ' \n\t\n'):
+            with self.subTest(empty=repr(secret)):
+                result = self._run_ci(work, trusted, head, secret)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertIn('AO_IDENTIFIER_DENYLIST', result.stderr)
+                self.assertIn('missing or empty', result.stderr)
+                self.assertFalse(self.marker.exists())
+        result = self._run_ci(work, trusted, head, '', head_repo='someone/fork')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn('general patterns only', result.stdout + result.stderr)
+        self.assertIn('raw-evidence', result.stderr)
+        self.assertNotIn('denylisted-term', result.stderr)
+        empty = Path(self.temp.name) / 'empty-terms'
+        empty.write_text('# none\n')
+        self.env['AO_IDENTIFIER_DENYLIST'] = str(empty)
+        refused = subprocess.run([sys.executable, '-B', str(SCRIPT), '--range', self.base + '..HEAD',
+                                  '--require-denylist'], cwd=self.repo, env=self.env, capture_output=True,
+                                 text=True, timeout=30)
+        self.assertEqual(2, refused.returncode, refused.stderr)
+
+    @requirements('PG-8')
+    def test_pg8_commit_messages_identities_and_ref_names_are_scanned(self):
+        self.git('commit', '-q', '--allow-empty', '-m', 'see ' + SECRET + '\n\nprivate-canary body')
+        message = self.git('rev-parse', 'HEAD').stdout.strip()
+        result = self.scan(self.base + '..HEAD')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn(f'commit {message} message', result.stderr)
+        self.assertIn('home-path', result.stderr)
+        self.assertIn('denylisted-term', result.stderr)
+        start = message
+        self.git('-c', 'user.name=private-canary', '-c', 'user.email=person' + '@' + 'mailhost.io',
+                 'commit', '-q', '--allow-empty', '-m', 'clean')
+        person = self.git('rev-parse', 'HEAD').stdout.strip()
+        result = self.scan(start + '..HEAD')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn(f'commit {person} author', result.stderr)
+        self.assertIn(f'commit {person} committer', result.stderr)
+        self.assertIn('non-noreply-email', result.stderr)
+        self.git('tag', '-a', 'v1', '-m', 'release ' + SECRET, start)
+        tag = self.git('rev-parse', 'v1').stdout.strip()
+        result = self.scan(self.base + '..' + tag)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn(f'tag {tag}', result.stderr)
+        clean = self.base + '..' + self.base
+        refs = subprocess.run([sys.executable, '-B', str(SCRIPT), '--range', clean, '--ref',
+                               'refs/heads/private-canary'], cwd=self.repo, env=self.env,
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(1, refs.returncode, refs.stderr)
+        self.assertIn('ref name 1', refs.stderr)
+        for value in (SECRET, 'private-canary', 'mailhost'):
+            self.assertNotIn(value, result.stdout + result.stderr + refs.stdout + refs.stderr)
+        ok = subprocess.run([sys.executable, '-B', str(SCRIPT), '--range', clean, '--ref', 'refs/heads/main'],
+                            cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, ok.returncode, ok.stderr)
+
+    @requirements('PG-8')
+    def test_pg8_hook_blocks_private_ref_names_and_docs_name_the_gate(self):
+        head = self.commit()
+        result = self.hook(f'refs/heads/x {head} refs/heads/private-canary {self.base}\n')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertNotIn('private-canary', result.stderr)
+        self.assertEqual(0, self.hook(f'refs/heads/x {head} refs/heads/feature {self.base}\n').returncode)
+        guide = (ROOT / 'CONTRIBUTING.md').read_text()
+        self.assertIn('pre-publication gate', guide)
+        self.assertIn('cannot undo', guide)
+        self.assertIn('blocks merges to main', guide)
+        job = __import__('test_ci_stages').jobs(__import__('test_ci_stages').WORKFLOW.read_text())['publish-hygiene']
+        self.assertIn('--ref "$REF_NAME"', job)
+        self.assertIn('github.head_ref', job)
+        self.assertIn('github.ref', job)
+
+    @requirements('PG-9')
+    def test_pg9_raw_evidence_lines_added_to_legacy_files_are_refused(self):
+        legacy = 'docs/requirements/unit/red.txt'
+        self.write(legacy, 'old raw\nline two\n')
+        old = self.commit()
+        self.write(legacy, 'old raw\nline two\n' + '/' + 'Users/example/run\n')
+        bad = self.commit()
+        result = self.scan(old + '..HEAD')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn(f'commit {bad} {legacy}:3: raw-evidence', result.stderr)
+        for line in ('Ran 12 tests in 3.210s', 'FAILED (failures=1)', 'Traceback (most recent call last):'):
+            with self.subTest(line=line):
+                start = self.git('rev-parse', 'HEAD').stdout.strip()
+                self.write(legacy, (self.repo / legacy).read_text() + line + '\n')
+                self.commit()
+                self.assertEqual(1, self.scan(start + '..HEAD').returncode)
+        start = self.git('rev-parse', 'HEAD').stdout.strip()
+        self.write(legacy, 'old raw\n')
+        self.write('docs/requirements/unit/STATUS.md', 'Ran 12 tests in 3.210s\n')
+        self.commit()
+        self.assertEqual(0, self.scan(start + '..HEAD').returncode)
+        policy = json.loads(self.policy.read_text())
+        self.assertTrue(policy['forbidden_added_lines'])
