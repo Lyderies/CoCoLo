@@ -176,8 +176,13 @@ getrusage). The 1024 MiB initial reservation rounds up with headroom for descend
 and heavier modules. This initial reservation is conservative, not a claim that the
 small runner fixtures represent the heaviest modules. If available RAM cannot be read,
 auto-sizing falls back to one worker. Explicit `--jobs` remains authoritative.
-A full/stage/affected run refuses swap above 50% used, or unavailable swap telemetry;
-`--ignore-swap` is an explicit override for CI hosts where swap is not meaningful.
+A full/stage/affected run refuses current free memory below 20%
+(`MIN_FREE_MEMORY_PERCENT`): macOS uses `memory_pressure -Q`'s system-wide free
+percentage; Linux uses `/proc/meminfo` MemAvailable / MemTotal. Stale swap usage
+alone never refuses (decision 1003). Unreadable or invalid telemetry still skips the
+heavy run with a plain refusal (decision 999). `--ignore-memory-check` is the
+explicit CI override, with `--ignore-swap` retained as an alias; GitHub Actions
+continues to bypass admission automatically.
 On the shared Mac, owner decision 943 still requires heavy runs at `--jobs 4`, one at a
 time, with no named-module tests in parallel; this supersedes the earlier overlap advice.
 

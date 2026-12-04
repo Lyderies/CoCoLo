@@ -786,7 +786,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--jobs', type=int, help='workers; default min(cpu-2, available RAM / worker RSS)')
     parser.add_argument('--worker-rss-mib', type=int, default=runner_resources.DEFAULT_WORKER_RSS_MIB,
                         help='measured per-worker memory reservation in MiB (default: %(default)s)')
-    parser.add_argument('--ignore-swap', action='store_true', help='CI override where swap usage is not meaningful')
+    parser.add_argument('--ignore-memory-check', '--ignore-swap', action='store_true',
+                        help='CI override for memory admission (--ignore-swap is a compatibility alias)')
     parser.add_argument("--suite", action="append", choices=sorted(SUITES))
     parser.add_argument("--stage", action="append", choices=STAGE_NAMES, help="run only these stages")
     parser.add_argument("--save-timings", type=Path, help="write this run's measurements here")
@@ -906,7 +907,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.jobs < 1:
         parser.error('--jobs must be positive')
     try:
-        runner_resources.check_heavy_run(not args.module, args.ignore_swap or os.environ.get('GITHUB_ACTIONS') == 'true')
+        runner_resources.check_heavy_run(not args.module, args.ignore_memory_check or os.environ.get('GITHUB_ACTIONS') == 'true')
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 1
