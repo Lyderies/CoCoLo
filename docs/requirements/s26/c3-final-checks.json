@@ -1,0 +1,10 @@
+{
+  "head": "8cfaba02",
+  "switch_off": true,
+  "catalogue_sha256": "3a74771ae11e0a6ff96a8798663f9655283f95564903f36bbb6786acee09288c",
+  "ledger_sha256": "909251ecebb861077381e8e1f584545499f7dfe80936bfe6f6dc3387ccdba8d8",
+  "git_diff_check": "pass",
+  "ruff": "All checks passed!",
+  "managed_sessions_running": 0,
+  "native_process_audit_required": true
+}

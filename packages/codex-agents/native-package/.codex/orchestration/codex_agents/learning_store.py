@@ -8261,9 +8261,9 @@ class LearningLedger:
         if not successor and not (sweep and runtime_digest == COLLECTOR_RUNTIME_DIGEST):
             raise ClaimError('claim_denial_invalid')
         original_runtime = custody
-        if closure.identity_digest is None:
-            # The identity this run was observed with before launch, checked below against the
-            # whole claim request.
+        if fence or closure.identity_digest is None:
+            # Every fence must match the run's recorded observation, even when container
+            # recovery supplies an explicit journal identity. Check the whole claim below too.
             if not fence:
                 raise ClaimError('claim_denial_invalid')
             with self._held():
@@ -8272,6 +8272,8 @@ class LearningLedger:
                     (project_id, keyed_digest(self.state.digest_key(), closure.run_handle))).fetchone()
             if observed is None:
                 raise ClaimError('claim_denial_unavailable')
+            if closure.identity_digest is not None and closure.identity_digest != observed[0]:
+                raise ClaimError('claim_denial_invalid')
             closure = replace(closure, identity_digest=observed[0])
         launch = LaunchClaimInput(closure.run_handle, closure.identity_digest)
         original = AccountRequest(ACCOUNT_PROTOCOL_VERSION, 'account.claim_launch', closure.claim_request_id,

@@ -1,4 +1,67 @@
-# S26 fix round 2 (last) — uncommitted, switch OFF
+# Decision 992 — C3 container fence observation validation
+
+Branch `fix/c3-container-fence`, unchanged HEAD `8cfaba02`; uncommitted as requested. Work is confined to
+this worktree. `container_launch.py:106` remains `SETTINGS = None`; every S26 activation blocker below remains.
+This section supersedes section 3 of the historical round-2 report for the C3 defect only.
+
+## Cause and fix
+
+Container recovery supplies the original journal identity; process recovery supplies None. Previously only
+None caused `LearningLedger._settle_unlaunched` to read `launch_observations`, allowing the explicit container
+identity to bypass an observation mismatch and commit a denied receipt, abandoned binding and settlement.
+At `learning_store.py:8264`, **every fence** now reads the run/project's recorded observation. A differing
+explicit identity refuses `claim_denial_invalid`; an absent observation refuses `claim_denial_unavailable`.
+The process path still derives its identity from that observation and verifies the whole signed claim request.
+Validation precedes receipt/settlement writes. Denial-close handling, record shapes, reason vocabulary and schema
+are unchanged; no migration or activation change is needed.
+
+## Red to green evidence
+
+The standalone reproduction is now four real account/project-store regression tests in
+`tests.test_account_claim_storage.AccountClaimStorageTests`, registered under existing requirement `L12.7` (C3).
+`c3-red.log`: 4 tests / 1.833 s; the container mismatch and missing-observation cases incorrectly succeeded.
+The process mismatch and valid stored-settlement replay already passed. `c3-green.log`: all 4 pass / 1.712 s.
+Both routes now refuse a mismatched observation with a pending binding, no receipts/claims/capacity consumption,
+no denial settlement and the armed project lease unchanged. Both routes refuse a missing observation. Matching
+routes replay identical stored settlement bytes without live project evidence; this positive check passed on
+the original ledger too. Existing C3/C3d assertions and container class selection are untouched.
+
+`c3-assertion-audit.json` proves all 29 existing account-storage assertions retained, 12 added, none changed or
+removed. No new module or requirement ID. `c3-metadata.json` records `metadata_errors: []` and all four links;
+the initial missing rationale was corrected with a class-level explanation (`c3-metadata-red.json`).
+
+## Serial verification and native handoff
+
+All named commands ran separately with the brief's venv, `-B`, `PYTHONPATH=../../scripts:tests`,
+`COCOLO_SKIP_REAL_PODMAN=1`, `TMPDIR=<scratch> Seconds below are unittest elapsed times.
+Full results and rerun command are in `c3-verification.json`; full outputs are the `c3-*.log` files.
+
+| Requested selection | Tests | Seconds | Result |
+| --- | ---: | ---: | --- |
+| `tests.test_account_claim_storage` | 12 | 45.773 | 10 pass; 2 existing deferred signature tests time out, also failing worker-drain cleanup (4 failure events) |
+| `tests.test_lost_run_settlement` | 11 | 2.350 | 3 pass; 8 fail at collector endpoint setup |
+| `tests.test_container_recovery.ContainerRecoveryHoldTests` | 3 | 0.723 | inherited C3/C3d and C4 all fail at collector endpoint setup, before their bodies |
+| `tests.test_lifetime_cap_guard` | 7 | 0.849 | pass |
+
+The four focused C3 checks pass (1.712 s), as do all 18 denial-recovery tests (18.010 s).
+All five audits pass: lifetime-cap guard above, hold-query guard (11 / 1.326 s), test framework (38 / 1.171 s),
+terminal release (17 / 0.147 s), metadata generator (5 / 7.875 s). Final verification selections total 126 tests /
+79.936 s; the three failing selections are **not** claimed green. Native reruns must include the full first
+three requested selections above, including the class-only selection so its inherited C3 tests run.
+
+The two final catalogue generations are byte-identical; SHA-256
+`3a74771ae11e0a6ff96a8798663f9655283f95564903f36bbb6786acee09288c` (`c3-metadata.json`).
+`ruff check .` passes (`c3-ruff.log`). No full or affected run was started: the required `sysctl vm.swapusage`
+preflight was sandbox-denied (memory-pressure query reported 85% free). After the native memory check, the primary
+must run from repo root, with no other heavy run active:
+`COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=<scratch> ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --affected 8cfaba02 --jobs 4`.
+All tool/test sessions started here have ended. No real podman, live service, installation or provider call was
+used. Global `ps` inventory is sandbox-denied; the primary must audit native orphan test processes by explicit PID,
+especially after the signature-worker drain timeouts. No complete process-table verification is claimed.
+
+---
+
+# S26 fix round 2 (last) — uncommitted, switch OFF (historical)
 
 Branch `feat/s26`, HEAD `7a68c185`. No commit, install, real podman, sign-in, provider call, full run or affected run.
 Only this worktree was written. `container_launch.py:106` still has `SETTINGS = None`; activation blockers are unchanged.

@@ -2061,7 +2061,12 @@
   "statement": "On that same long-history project, opening, dispatching and upgrading work with runs left by 0.2.x (including leftovers blocking updates) and a protected copy without role files; a busy billing probe reports its busy reason without masking it."
  },
  "L12.7": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_both_fence_routes_require_a_recorded_launch_observation",
+   "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_container_fence_rejects_a_mismatched_launch_observation",
+   "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_matching_fence_routes_replay_the_same_stored_settlement",
+   "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_process_fence_rejects_a_mismatched_launch_observation"
+  ],
   "source": "DESIGN-0.3.3-claim-capture.md",
   "statement": "A dispatch refused at its claim on a project with long history closes by itself, and after an update from the release before, the next service closes any such run an earlier version left (0.3.3 C2, C3, C3f)."
  },
