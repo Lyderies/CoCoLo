@@ -1,0 +1,78 @@
+{
+  "metadata_errors": [],
+  "discovery_seconds": 3.030569708906114,
+  "preflight_seconds": 10.649993916042149,
+  "budgets_enforced": false,
+  "command": "PYTHONPATH=scripts:tests COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=<scratch> ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --module root:test_linux_limits_check --jobs 1",
+  "failed_units": [],
+  "requirement_failures": [],
+  "tests": {
+    "root": 61
+  },
+  "units": 1,
+  "unit_seconds": 0.7,
+  "named_unittest_modules": [
+    {
+      "module": "test_linux_limits_check",
+      "tests": 61,
+      "seconds": 0.253
+    },
+    {
+      "module": "tests.test_s20_image",
+      "tests": 11,
+      "seconds": 0.308
+    },
+    {
+      "module": "tests.test_s20_security",
+      "tests": 16,
+      "seconds": 0.079
+    },
+    {
+      "module": "test_s20_test_safety",
+      "tests": 2,
+      "seconds": 0.006
+    },
+    {
+      "module": "test_linux_limits_probes",
+      "tests": 9,
+      "seconds": 3.576
+    },
+    {
+      "module": "tests.test_s14g_hold_queries",
+      "tests": 11,
+      "seconds": 1.309
+    },
+    {
+      "module": "tests.test_lifetime_cap_guard",
+      "tests": 7,
+      "seconds": 0.848
+    },
+    {
+      "module": "test_test_framework",
+      "tests": 38,
+      "seconds": 1.066
+    },
+    {
+      "module": "test_s33d_terminal_release",
+      "tests": 17,
+      "seconds": 0.134
+    },
+    {
+      "module": "test_generate_test_metadata",
+      "tests": 5,
+      "seconds": 7.476
+    },
+    {
+      "module": "test_ci_stages",
+      "tests": 10,
+      "seconds": 0.001
+    }
+  ],
+  "unittest_environment": {
+    "cwd": "repository root",
+    "PYTHONPATH": "scripts:tests (append :packages/codex-agents for tests.* codex modules)",
+    "COCOLO_SKIP_REAL_PODMAN": "1",
+    "TMPDIR": "<scratch>",
+    "python": "~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest <one named module>"
+  }
+}
