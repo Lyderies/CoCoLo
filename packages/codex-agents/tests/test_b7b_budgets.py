@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+from unittest import mock
 import statistics
 import tests.support  # noqa: F401
 import sys
@@ -17,7 +18,24 @@ class BudgetMeasurements(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('measure_b7b', path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        measurements = module.measure()
+        original_work, original_elapsed = module.work, module.elapsed
+        counting = False
+
+        def work(db, call):
+            nonlocal counting
+            counting = True
+            try:
+                return original_work(db, call)
+            finally:
+                counting = False
+
+        def elapsed(call):
+            self.assertFalse(counting, 'wall-clock budgets must not time SQLite VM counter callbacks')
+            return original_elapsed(call)
+
+        with mock.patch.object(module, 'work', side_effect=work), \
+                mock.patch.object(module, 'elapsed', side_effect=elapsed):
+            measurements = module.measure()
         self.assertEqual({'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'S3'}, set(measurements))
         for name, value in measurements.items():
             self.assertTrue(value['scope'])

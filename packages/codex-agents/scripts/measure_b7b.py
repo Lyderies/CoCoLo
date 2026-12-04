@@ -345,7 +345,10 @@ def measure():
             lookup_steps, _ = work(db, lookup)
             lookup_ms, lookup_samples = median_elapsed(lookup)
             retirement_samples, retirement_counts, retirement_work = [], [], []
-            for trial in range(4):
+            # Instruction counting calls Python once per VM instruction. Measure
+            # that work separately from wall time, with ten fresh real results
+            # for every destructive pass and one warm-up for each measurement.
+            for trial in range(8):
                 if trial:
                     test.now = 1000 + 120001 * trial
                     from tests import test_record_context as rc
@@ -356,14 +359,18 @@ def measure():
                         test.base.bind(n, hard_deadline_at_ms=test.now + 1000)
                         test.publish(n)
                 test.now = 121000 + 120001 * trial
-                steps, (ms, retired) = work(db, lambda: elapsed(lambda: test.store.expire_results(limit=10)))
+                if trial < 4:
+                    steps, retired = work(db, lambda: test.store.expire_results(limit=10))
+                    if trial:
+                        retirement_work.append(steps)
+                else:
+                    ms, retired = elapsed(lambda: test.store.expire_results(limit=10))
+                    if trial > 4:
+                        retirement_samples.append(ms)
                 retirement_counts.append(retired)
-                retirement_work.append(steps)
-                if trial:
-                    retirement_samples.append(ms)
-            if retirement_counts != [10] * 4:
+            if retirement_counts != [10] * 8:
                 raise RuntimeError('retirement trial did not retire ten real results')
-            retirement_steps = retirement_work[1]
+            retirement_steps = retirement_work[0]
             retirement_ms = statistics.median(retirement_samples)
             plans = [tuple(row) for row in db.execute('EXPLAIN QUERY PLAN SELECT * FROM project_result_contexts '
                 "INDEXED BY project_result_contexts_live WHERE state NOT IN ('ended','expired')")]
@@ -371,7 +378,7 @@ def measure():
                 'reconcile_vm_steps': reconcile_steps, 'lookup_vm_steps': lookup_steps, 'lookup_ms': lookup_ms,
                 'retirement_ms': retirement_ms, 'retirement_samples_ms': retirement_samples,
                 'lookup_samples_ms': lookup_samples, 'warmup_runs': 1,
-                'retirement_vm_steps': retirement_steps, 'retirement_vm_steps_samples': retirement_work[1:],
+                'retirement_vm_steps': retirement_steps, 'retirement_vm_steps_samples': retirement_work,
                 'retired': retired, 'live_index_plan': plans})
         comparisons[-1].update(recovery_work(count))
     equal = all(abs(comparisons[0][key] - comparisons[1][key]) <= 16 for key in
@@ -397,7 +404,7 @@ def measure():
                      'empty_store_open_ms': empty, 'live_64_store_open_ms': live_open,
                      'store_start_overhead_ms': live_open - empty, 'retirement_limit_ms': 50, 'lookup_limit_ms': 5,
                      'service_start_overhead_limit_ms': 200},
-        'scope': 'Real retirement of ten committed bodies/contexts (VM counting enabled, so time includes tracing overhead), absent outcome lookup and context reconciliation at 0/100,000 tombstones; store startup with 64 context files. Median of three after one warm-up. Successful authenticated lookup is measured separately; full ProjectServiceHost startup is measured when sockets bind.'}
+        'scope': 'Real retirement of ten committed bodies/contexts, absent outcome lookup and context reconciliation at 0/100,000 tombstones; store startup with 64 context files. VM work and wall time use separate fresh retirement passes, each with one warm-up then three samples. Successful authenticated lookup is measured separately; full ProjectServiceHost startup is measured when sockets bind.'}
     record_startup(result['S3'], empty_service, populated_service, 200, unavailable)
     return result
 

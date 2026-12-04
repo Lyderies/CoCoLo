@@ -1,0 +1,362 @@
+{
+  "source": "https://github.com/Lyderies/CoCoLo/actions/runs/47232237783/job/144702063931",
+  "interpreter": "3.14.10; runner /opt/hostedtoolcache/Python/3.14.10/x64; installer /usr/local/cocolo-python",
+  "failure": "S3 retirement timing; independent of install-journal failures. B2 also exceeded its real-startup budget in this run.",
+  "measurements": {
+    "B2": {
+      "numbers": {
+        "empty_open_ms": [
+          6.414687,
+          31.794719,
+          112.285339
+        ],
+        "empty_service_startup_ms": [
+          15.210563,
+          12.759833,
+          12.557685
+        ],
+        "held_1064_open_ms": [
+          70.124354,
+          210.937701,
+          35.08053
+        ],
+        "limit_ms": 100,
+        "populated_service_startup_ms": [
+          176.816345,
+          164.158178,
+          41.294686
+        ],
+        "service_start_overhead_limit_ms": 100,
+        "service_start_overhead_ms": 151.398345,
+        "store_overhead_ms": 38.329634999999996
+      },
+      "scope": "Real store reopen proxy; when binding works, complete ProjectServiceHost startup with writer bootstrap, driver, listeners and published hint at empty/1,064 held leases.",
+      "service_startup_status": "failed",
+      "status": "failed"
+    },
+    "B3": {
+      "numbers": {
+        "batch_ms": [
+          15.490492,
+          10.08528,
+          9.550457,
+          9.615855,
+          9.474324,
+          9.42571,
+          9.589436,
+          9.556566,
+          9.504078,
+          9.561724,
+          9.623107,
+          9.707794,
+          10.799701,
+          9.65862,
+          9.708985,
+          9.614965,
+          6.109349
+        ],
+        "batch_samples_ms": [
+          [
+            15.490492,
+            14.874869,
+            17.213025
+          ],
+          [
+            10.08528,
+            9.963547,
+            10.11923
+          ],
+          [
+            9.531669,
+            9.550457,
+            9.974123
+          ],
+          [
+            9.454103,
+            9.615855,
+            15.740197
+          ],
+          [
+            9.394704,
+            9.474324,
+            16.537883
+          ],
+          [
+            9.42571,
+            9.407503,
+            9.566111
+          ],
+          [
+            9.469866,
+            9.589436,
+            112.941406
+          ],
+          [
+            9.422305,
+            9.556566,
+            10.138879
+          ],
+          [
+            9.334544,
+            11.975072,
+            9.504078
+          ],
+          [
+            9.561724,
+            153.105027,
+            9.543667
+          ],
+          [
+            9.488645,
+            10.193171,
+            9.623107
+          ],
+          [
+            9.588755,
+            9.707794,
+            10.605549
+          ],
+          [
+            9.621104,
+            10.799701,
+            12.131176
+          ],
+          [
+            9.37836,
+            14.762841,
+            9.65862
+          ],
+          [
+            9.49912,
+            9.708985,
+            12.839478
+          ],
+          [
+            9.649647,
+            9.472811,
+            9.614965
+          ],
+          [
+            6.011533,
+            6.109349,
+            6.216339
+          ]
+        ],
+        "limit_ms": 50,
+        "maximum_ms": 15.490492,
+        "warmup_runs": 1
+      },
+      "scope": "Real release_earlier_unarmed_leases(limit=64), durable transactions included; maximum per-batch median of three identical drain passes after one warm-up pass.",
+      "status": "met"
+    },
+    "B4": {
+      "numbers": {
+        "comparisons": [
+          {
+            "context_sweep_vm_steps": 199,
+            "has_holds": 1,
+            "has_holds_vm_steps": 412,
+            "holds_vm_steps": 993,
+            "live_index_plan": [
+              [
+                3,
+                0,
+                0,
+                "SCAN project_result_contexts USING INDEX project_result_contexts_live"
+              ]
+            ],
+            "lookup_ms": 0.007601,
+            "lookup_samples_ms": [
+              0.009164,
+              0.007601,
+              0.00715
+            ],
+            "lookup_vm_steps": 15,
+            "pending_settlement": 1,
+            "reconcile_vm_steps": 157,
+            "recovery_pending_vm_steps": 512,
+            "released_leases": 0,
+            "released_reservations": 0,
+            "retired": 10,
+            "retirement_ms": 589.387551,
+            "retirement_samples_ms": [
+              615.084872,
+              589.387551,
+              37.718717
+            ],
+            "retirement_vm_steps": 38797,
+            "retirement_vm_steps_samples": [
+              38797,
+              39108,
+              39428
+            ],
+            "tombstones": 0,
+            "warmup_runs": 1
+          },
+          {
+            "context_sweep_vm_steps": 199,
+            "has_holds": 1,
+            "has_holds_vm_steps": 412,
+            "holds_vm_steps": 993,
+            "live_index_plan": [
+              [
+                3,
+                0,
+                0,
+                "SCAN project_result_contexts USING INDEX project_result_contexts_live"
+              ]
+            ],
+            "lookup_ms": 0.007421,
+            "lookup_samples_ms": [
+              0.008823,
+              0.007421,
+              0.007101
+            ],
+            "lookup_vm_steps": 15,
+            "pending_settlement": 1,
+            "reconcile_vm_steps": 157,
+            "recovery_pending_vm_steps": 512,
+            "released_leases": 100000,
+            "released_reservations": 100000,
+            "retired": 10,
+            "retirement_ms": 54.204365,
+            "retirement_samples_ms": [
+              35.019299,
+              56.110365,
+              54.204365
+            ],
+            "retirement_vm_steps": 38797,
+            "retirement_vm_steps_samples": [
+              38797,
+              39108,
+              39428
+            ],
+            "tombstones": 100000,
+            "warmup_runs": 1
+          }
+        ]
+      },
+      "scope": "Actual hold report, context candidate sweep, reconciliation, absent outcome lookup and recovery_pending/has_holds at 0/100,000 custody/context and valid sealed released lease/reservation tombstones. VM work must differ by at most 16 instructions.",
+      "status": "met"
+    },
+    "B5": {
+      "numbers": {
+        "batches": 17,
+        "blocked": 64,
+        "eligible": 1000,
+        "limit_batches": 18,
+        "released": 1000
+      },
+      "scope": "Real unarmed-lease start pass; 1,000 eligible leases behind 64 live leases. Does not establish memory-kind drain.",
+      "status": "met"
+    },
+    "S3": {
+      "numbers": {
+        "comparisons": [
+          {
+            "context_sweep_vm_steps": 199,
+            "has_holds": 1,
+            "has_holds_vm_steps": 412,
+            "holds_vm_steps": 993,
+            "live_index_plan": [
+              [
+                3,
+                0,
+                0,
+                "SCAN project_result_contexts USING INDEX project_result_contexts_live"
+              ]
+            ],
+            "lookup_ms": 0.007601,
+            "lookup_samples_ms": [
+              0.009164,
+              0.007601,
+              0.00715
+            ],
+            "lookup_vm_steps": 15,
+            "pending_settlement": 1,
+            "reconcile_vm_steps": 157,
+            "recovery_pending_vm_steps": 512,
+            "released_leases": 0,
+            "released_reservations": 0,
+            "retired": 10,
+            "retirement_ms": 589.387551,
+            "retirement_samples_ms": [
+              615.084872,
+              589.387551,
+              37.718717
+            ],
+            "retirement_vm_steps": 38797,
+            "retirement_vm_steps_samples": [
+              38797,
+              39108,
+              39428
+            ],
+            "tombstones": 0,
+            "warmup_runs": 1
+          },
+          {
+            "context_sweep_vm_steps": 199,
+            "has_holds": 1,
+            "has_holds_vm_steps": 412,
+            "holds_vm_steps": 993,
+            "live_index_plan": [
+              [
+                3,
+                0,
+                0,
+                "SCAN project_result_contexts USING INDEX project_result_contexts_live"
+              ]
+            ],
+            "lookup_ms": 0.007421,
+            "lookup_samples_ms": [
+              0.008823,
+              0.007421,
+              0.007101
+            ],
+            "lookup_vm_steps": 15,
+            "pending_settlement": 1,
+            "reconcile_vm_steps": 157,
+            "recovery_pending_vm_steps": 512,
+            "released_leases": 100000,
+            "released_reservations": 100000,
+            "retired": 10,
+            "retirement_ms": 54.204365,
+            "retirement_samples_ms": [
+              35.019299,
+              56.110365,
+              54.204365
+            ],
+            "retirement_vm_steps": 38797,
+            "retirement_vm_steps_samples": [
+              38797,
+              39108,
+              39428
+            ],
+            "tombstones": 100000,
+            "warmup_runs": 1
+          }
+        ],
+        "empty_service_startup_ms": [
+          12.51328,
+          12.544917,
+          73.316322
+        ],
+        "empty_store_open_ms": 6.306554,
+        "live_64_store_open_ms": 7.925482,
+        "lookup_limit_ms": 5,
+        "populated_service_startup_ms": [
+          13.057866,
+          13.163685,
+          12.871035
+        ],
+        "retirement_limit_ms": 50,
+        "service_start_overhead_limit_ms": 200,
+        "service_start_overhead_ms": 0.5129490000000008,
+        "store_start_overhead_ms": 1.6189279999999995
+      },
+      "scope": "Real retirement of ten committed bodies/contexts (VM counting enabled, so time includes tracing overhead), absent outcome lookup and context reconciliation at 0/100,000 tombstones; store startup with 64 context files. Median of three after one warm-up. Successful authenticated lookup is measured separately; full ProjectServiceHost startup is measured when sockets bind.",
+      "service_startup_status": "met",
+      "status": "failed"
+    }
+  }
+}
