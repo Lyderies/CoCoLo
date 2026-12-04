@@ -161,3 +161,13 @@ test_receipt.py are runtime files: the primary's `--affected 11392eda` run is st
     test_runtime_release 15 s rc 0, metadata_errors []. 0.8.87 digest refreshed in place.
   - test_receipt.py `_kept_folder`: its docstring's `<YYYYMMDD>` matched the guard's pattern; fixed here with the exact
     text of 2bb817c0 (so that merge is clean). 0.8.87 digest refreshed in place again.
+
+# Merge of the published 0.8.86 (batch/0886 0f80f0d8, after the decision-1069 history rewrite) into batch/0887
+- Merge commit c28632f9: seams (spiral_records lifetime-cap entries), round 2 (S53g switched off, decision 1067; 0.8.87
+  never touched the S53g files since the merge base, so it is off here too), doc correction. Conflicts: test_receipt.py
+  keeps 0.8.87's `_kept_folder` (private_kept_folder) and `moved_aside` (0.8.86's crash-durable `_keep_aside`, N1,
+  merged cleanly); test_audit_a3_records.py keeps both sides' tests; runtime-releases 0.8.86 = 9d0d760f (batch/0886),
+  0.8.87 refreshed in place. test-requirements.json regenerated twice, byte-identical.
+- Module runs, one at a time (rc 0, metadata_errors []): test_lifetime_cap_guard 15 s (now fully green),
+  root:test_s53g_enforce 18, _r2 34, _install 34, _lifecycle 33, root:test_publish_gate 32, test_audit_a3_records,
+  test_runtime_release 14, test_verified_bytecode 23, root:test_generate_test_metadata 22. ruff clean.
