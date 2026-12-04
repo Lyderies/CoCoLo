@@ -96,7 +96,8 @@ from . import codex_preparation, container_launch, health_resources, user_settin
 from .container_recovery import ContainerRecovery
 from .recovery_report import EXPIRY_SECONDS, RECOVERY_REASONS
 from .control_api import ControlScope
-from .dispatch_api import DISPATCH_SETTLED_SUFFIX, DISPATCH_STOPPED_MESSAGE, dispatch_request_digest
+from .dispatch_api import (DISPATCH_CAUSES, DISPATCH_SETTLED_SUFFIX, DISPATCH_STOPPED_MESSAGE, cause_detail,
+                           dispatch_request_digest)
 from .execution_grant import ExecutionRegistrationInput, checked_execution_grant
 from .history_contracts import AttemptBinding, HistoryError, _DIGEST, _ID, matches
 from .project_holds_schema import attempt_identity
@@ -476,6 +477,8 @@ class _Run:
     # D-CAP-1: when it became `ready`, and why its dispatch can no longer publish (a fixed identifier).
     ready_at: float | None = None
     dispatch_cause: str | None = None
+    # D-CAP-1 round 2 (DCAP1-8): (cause, detail) its client last reported for this attempt, approved codes only.
+    client_failure: tuple | None = None
 
 
 class _Call(local):
@@ -552,8 +555,9 @@ class _RateLimitRecorder:
 
 
 # run.check (S10): may a new run open, asked before the account admits it.
+# run.dispatch_cause (D-CAP-1 round 2, DCAP1-8): a client says why its dispatch of the run was refused at its end.
 _OPERATIONS = frozenset({'run.check', 'run.register', 'run.prepare', 'run.recorded', 'run.describe', 'run.abandon',
-                         'run.wait', 'run.usage_cancel'})
+                         'run.wait', 'run.usage_cancel', 'run.dispatch_cause'})
 
 
 class RunDriver:
@@ -799,6 +803,18 @@ class RunDriver:
             # receipt or run state yet). Its run handle names the orchestration; the account gives the run's later.
             self._reply(connection, self._check_new_run(request['run_handle'], request['attempt'], request['inputs_digest'],
                                                         enrolled.host_client))
+            return
+        if request['operation'] == 'run.dispatch_cause':
+            # D-CAP-1 round 2 (DCAP1-8): kept on this attempt's run (one, the latest) and as the service's last
+            # dispatch failure; approved codes only, anything else is ignored.
+            run = self._runs.get(key)
+            if run is None:
+                self._reply(connection, self._unheld_reply(request['run_handle'], enrolled.host_client))
+            elif run.host_client != enrolled.host_client:
+                self._reply(connection, {'state': 'refused', 'reason_code': 'history_not_authorized'})
+            else:
+                self._client_cause(run, context)
+                self._reply(connection, self._view(run))
             return
         if request['operation'] == 'run.prepare':
             failed = self._late_failure(key, request['inputs_digest'], enrolled.host_client)
@@ -1118,6 +1134,10 @@ class RunDriver:
             # D-CAP-1: a fixed identifier only, and whether this service has settled it yet.
             view['message'] = (DISPATCH_STOPPED_MESSAGE + run.dispatch_cause
                                + (DISPATCH_SETTLED_SUFFIX if run.own_settled else ''))
+        client = getattr(run, 'client_failure', None)
+        if client is not None:
+            # D-CAP-1 round 2 (DCAP1-8): why its client's dispatch was refused, kept for this attempt.
+            view['client_failure'] = {'cause': client[0], 'detail': client[1]}
         return view
 
     @staticmethod
@@ -1252,6 +1272,10 @@ class RunDriver:
         now = self._clock()
         if reason in _PUBLISH_REFUSALS or _wall_ms() >= run.receipt['deadline_at_ms']:
             run.publish_at = None
+            # D-CAP-1 round 2 (DCAP1-6): its result can never be published here, so this service settles it with
+            # the same proof-gated steps (`_settle_dispatch_failed`; the writer's arbitration first) instead of
+            # holding it until the next one. It fails `run_failed` as before.
+            run.dispatch_cause = 'publication_failed'
             self._fail(run, 'run_failed')
             return
         if run.publish_at is None:
@@ -1463,7 +1487,8 @@ class RunDriver:
         run = self._runs.get((request.run_handle, request.attempt))
         # D-CAP-1: a run whose dispatch ended keeps answering status reads of its job (which says `unknown`), never a
         # submit: nothing of it can be launched again.
-        stopped = run is not None and run.state == 'failed' and run.reason == 'run_dispatch_failed'
+        stopped = (run is not None and run.state == 'failed'
+                   and (run.reason == 'run_dispatch_failed' or getattr(run, 'dispatch_cause', None) is not None))
         if (run is None or run.context is None or (run.state not in _AFTER - {'released'} and not stopped)
                 or (stopped and request.operation != 'dispatch.status')):
             return None
@@ -2526,8 +2551,11 @@ class RunDriver:
                     if stopped is not None:
                         # D-CAP-1 (DCAP1-2): nothing can publish this run any more; it fails with its cause, and this
                         # service settles it (`_settle_dispatch_failed`) instead of holding it until a restart.
+                        # Round 2 (DCAP1-8): a cause its client reported first is kept, as the failure's detail.
                         run.dispatch_cause = stopped
-                        self._last_dispatch_failure = ('run_dispatch_failed', stopped, self._clock())
+                        self._last_dispatch_failure = ('run_dispatch_failed', stopped,
+                                                       None if run.client_failure is None else run.client_failure[0],
+                                                       self._clock())
                         self._fail(run, 'run_dispatch_failed')
                 return
             run.state = 'reporting'
@@ -2980,11 +3008,24 @@ class RunDriver:
         return None
 
     def dispatch_failure(self):
-        """D-CAP-1: (reason, cause, ms since) of the last dispatch this service ended without a result, or None."""
+        """D-CAP-1: (reason, cause, detail, ms since) of the last dispatch this service ended without a result
+        (`run_dispatch_failed`) or its client reported refused (`dispatch_unavailable`), or None."""
         last = self._last_dispatch_failure
         if last is None:
             return None
-        return last[0], last[1], max(0, int((self._clock() - last[2]) * 1000))
+        return last[0], last[1], last[2], max(0, int((self._clock() - last[3]) * 1000))
+
+    def _client_cause(self, run, context):
+        """D-CAP-1 round 2 (DCAP1-8): keep why the run's client refused its dispatch (one of DISPATCH_CAUSES, its
+        detail from the approved catalogue). A stopped job's cause is the driver's own, never taken from a client."""
+        if type(context) is not dict or context.keys() != {'cause', 'detail'}:
+            return
+        cause, detail = context['cause'], context['detail']
+        if cause not in DISPATCH_CAUSES or cause == 'dispatch_stopped' or (detail is not None
+                                                                          and cause_detail(detail) is None):
+            return
+        run.client_failure = (cause, detail)
+        self._last_dispatch_failure = ('dispatch_unavailable', cause, detail, self._clock())
 
     _last_dispatch_failure = None
 
@@ -3002,7 +3043,7 @@ class RunDriver:
         """
         now = self._clock()
         for run in self._runs.values():
-            if (run.state != 'failed' or run.reason != 'run_dispatch_failed' or run.own_settled
+            if (run.state != 'failed' or getattr(run, 'dispatch_cause', None) is None or run.own_settled
                     or run.receipt is None or run.launch_token is not None or run.future is not None):
                 continue
             if run.own_settle is not None:
@@ -3029,7 +3070,12 @@ class RunDriver:
             try:
                 worker = self._runtime.pool.snapshot(run.prepared_inputs.worker)['state']
             except Exception:
-                worker = None  # Retired or unknown to the pool: nothing of it is queued or running here.
+                # Round 2 (DCAP1-5): fail closed. A worker that cannot be read may still be queued, so the run is
+                # held and asked again later, never taken as absent.
+                run.own_settle_failures += 1
+                run.own_settle_at = now + min(SETTLE_RETRY_MAX_SECONDS,
+                                              SETTLE_RETRY_SECONDS * 2 ** min(run.own_settle_failures - 1, 16))
+                continue
             if worker in {'queued', 'active', 'finishing'}:
                 continue  # Its stop was asked; the worker returns first.
             try:

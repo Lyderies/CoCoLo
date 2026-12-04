@@ -20,6 +20,36 @@
    "id": "DCAP1-4",
    "source": "tests/requirements/dcap1.json#DCAP1-4",
    "statement": "Tonight's sequence is reproduced red first: a refused dispatch, then a second refused retry, then a third review admitted without a restart (refused result_capacity_busy before the fix)."
+  },
+  {
+   "id": "DCAP1-5",
+   "source": "tests/requirements/dcap1.json#DCAP1-5",
+   "statement": "Settlement of a run whose dispatch ended fails closed when the worker-pool snapshot raises: it is skipped and asked again later, never treated as an absent worker, so nothing is released while the worker may be queued."
+  },
+  {
+   "id": "DCAP1-6",
+   "source": "tests/requirements/dcap1.json#DCAP1-6",
+   "statement": "A dispatch job that ended retired (or any ended state) without a committed result, and a run whose publication stopped after its lane left the unpublished states, are detected and settled by the same proof-gated path (or the lane carries them to commit); no run holds capacity in this service until a restart, and nothing is released without the launch journal's process proof."
+  },
+  {
+   "id": "DCAP1-7",
+   "source": "tests/requirements/dcap1.json#DCAP1-7",
+   "statement": "A valid child result whose hand-over for publication fails transiently is retried within the assignment deadline before the run is failed; it is never discarded on the first transient failure."
+  },
+  {
+   "id": "DCAP1-8",
+   "source": "tests/requirements/dcap1.json#DCAP1-8",
+   "statement": "Client-side dispatch causes (prepare, submit, status, transport) are kept in the run status and learning-status of that attempt, dispatch_never_submitted keeps the earlier client cause, and every cause detail is a member of a fixed approved code catalogue, not any identifier."
+  },
+  {
+   "id": "DCAP1-9",
+   "source": "tests/requirements/dcap1.json#DCAP1-9",
+   "statement": "The bounded wait for a stopped dispatch's cause passes only the remaining wait into each run.describe, so a blocking exchange never runs past its limit."
+  },
+  {
+   "id": "DCAP1-10",
+   "source": "tests/requirements/dcap1.json#DCAP1-10",
+   "statement": "learning-status reports result capacity by holder (live, committed but its orchestration unclosed, retiring) so a result_capacity_busy refusal explains itself."
   }
  ]
 }

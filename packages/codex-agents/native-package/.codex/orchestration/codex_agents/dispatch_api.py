@@ -12,15 +12,18 @@ from pathlib import Path
 import re
 import time
 
-from .control_api import ControlScope, scope_data
+from .control_api import CONTROL_REASON_CODES, ControlScope, scope_data
 from .contracts import RESULT_DIAGNOSTIC_REASON_CODES
-from .history_contracts import AttemptBinding, TerminalDelivery, _DIGEST, _RUN, matches, valid_integer
+from .history_contracts import (HISTORY_REASON_CODES, AttemptBinding, TerminalDelivery, _DIGEST, _RUN, matches,
+                                valid_integer)
 from .learning_contracts import (
     CLIENT_TOOL_NAMES,
     SUPPORTED_EFFORTS, SUPPORTED_MODELS, canonical_json, parse_bounded_json, validate_client_diagnostics,
 )
 from .result_contracts import MAX_RESULT_BODY_BYTES
 from .result_read_api import ResultReadClient
+from .preparation_reasons import PREPARATION_STAGE_REASONS
+from .service_transport import REASON_CODES as TRANSPORT_REASON_CODES
 from .service_transport import MAX_TIMEOUT_SECONDS, ServiceTransportError, exchange_frame
 
 MAX_DISPATCH_FRAME_BYTES = 16_384
@@ -60,15 +63,34 @@ DISPATCH_CAUSES = frozenset({
     'interrupted',  # the waiting command was interrupted; a cancel was sent
     'unclassified',  # a refusal no step above named (kept so no refusal is ever without a cause)
 })
-_CAUSE_DETAIL = re.compile(r'[a-z][a-z0-9_]{0,63}')
+# D-CAP-1 round 2 (DCAP1-8): `detail` is one of these approved codes and nothing else (no identifier-shaped text is
+# taken on its form alone): every fixed code a step of the dispatch path can name. A new code is added here, never
+# passed through; tests/test_dcap1_dispatch.py checks each source of codes against it.
+CAUSE_DETAILS = (HISTORY_REASON_CODES | CONTROL_REASON_CODES | TRANSPORT_REASON_CODES | DISPATCH_REASONS | DISPATCH_STATES
+                 | DISPATCH_CAUSES | PREPARATION_STAGE_REASONS | frozenset({
+    # the run driver's own refusals and failure reasons (project_driver.REASON_CODES beyond the history codes)
+    'result_capacity_busy', 'result_capacity_full', 'run_abandoned', 'run_account_call_failed',
+    'run_cleanup_unconfirmed', 'run_client_changed', 'run_closed', 'run_conflict', 'run_dispatch_failed', 'run_failed',
+    'run_full', 'run_invalid_request', 'run_lost', 'run_lost_held', 'run_not_found', 'run_settling', 'run_unavailable',
+    'usage_exhausted', 'waiting_for_usage', 'resource_low', 'cocolo_login_unavailable', 'cocolo_login_busy',
+    # the worker: its packet's error codes and its own refusals
+    'worker_input_invalid', 'worker_failed', 'worker_interrupted', 'worker_unavailable', 'worker_result_discarded',
+    'worker_busy', 'worker_invalid_handle',
+    # why the project service's saved connection details could not be used (client_runtime._hint_cause)
+    'open_service_not_running', 'open_service_hint_refused', 'open_service_other_version', 'service_connection_refused',
+    # fixed step names of the dispatch path
+    'dispatch_step_failed', 'dispatch_never_submitted', 'dispatch_retired', 'publication_failed', 'dispatch_submit',
+    'dispatch_status', 'unreadable_reply', 'read_failed', 'unparseable', 'signal', 'preparing', 'ready', 'failed',
+    'refused',
+}))
 # The run driver's view of a run whose dispatch it ended (`run_dispatch_failed`) says why in this one fixed line.
 DISPATCH_STOPPED_MESSAGE = 'the dispatch stopped: '
 DISPATCH_SETTLED_SUFFIX = '; its reservations are released'  # added once this service settled the run
 
 
 def cause_detail(value):
-    """A fixed identifier for `detail`, or None: never exception text, paths or input."""
-    return value if type(value) is str and _CAUSE_DETAIL.fullmatch(value) is not None else None
+    """A member of CAUSE_DETAILS for `detail`, or None: never exception text, paths, input or any other identifier."""
+    return value if type(value) is str and value in CAUSE_DETAILS else None
 
 
 class DispatchError(RuntimeError):

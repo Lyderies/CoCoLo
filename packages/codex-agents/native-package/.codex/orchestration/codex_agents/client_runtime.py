@@ -30,8 +30,8 @@ from .collector_runtime import client_health_snapshot
 from .control_api import ControlClient, ControlScope
 from .contracts import effective_dispatch_bounds, effective_dispatch_limits
 from .admission_metadata import api_keys_present
-from .dispatch_api import (DISPATCH_REASONS, DISPATCH_SETTLED_SUFFIX, DISPATCH_STOPPED_MESSAGE, DispatchClient,
-                           DispatchError, cause_detail)
+from .dispatch_api import (DISPATCH_CAUSES, DISPATCH_REASONS, DISPATCH_SETTLED_SUFFIX, DISPATCH_STOPPED_MESSAGE,
+                           DispatchClient, DispatchError, cause_detail)
 from .history_api import HistoryClient
 from .history_contracts import HISTORY_REASON_CODES, AttemptBinding, HistoryError, _DIGEST, _ID, _PROJECT, matches
 from .host_result_contracts import HostResultReference
@@ -1732,8 +1732,15 @@ def _run_driver(contexts, control, operation, run_handle, attempt, inputs_digest
     raw = exchange_frame(driver, canonical_json({'protocol': 1, 'operation': operation, 'run_handle': run_handle,
         'attempt': attempt, 'inputs_digest': inputs_digest}), timeout=timeout, response_limit=4_096)
     value = parse_bounded_json(raw, max_bytes=4_096)
+    # D-CAP-1 round 2 (DCAP1-8): a run view may also carry why its client's dispatch was refused (approved codes).
+    reported = value.get('client_failure') if type(value) is dict else None
+    if reported is not None and (type(reported) is not dict or reported.keys() != {'cause', 'detail'}
+                                 or reported['cause'] not in DISPATCH_CAUSES
+                                 or (reported['detail'] is not None and cause_detail(reported['detail']) is None)):
+        raise ValueError()
+    keys = value.keys() - {'client_failure'} if type(value) is dict else set()
     # S10 / S26: low disk and container admission refusals carry one bounded printable reason.
-    plain = (value.keys() == {'protocol', 'state', 'reason_code', 'message'}
+    plain = (keys == {'protocol', 'state', 'reason_code', 'message'}
              and value['reason_code'] in {'resource_low', 'history_service_unavailable',
                                           'cocolo_login_unavailable', 'cocolo_login_busy', 'run_dispatch_failed'}
              and type(value['message']) is str and 1 <= len(value['message']) <= 1_000 and value['message'].isprintable())
@@ -1751,7 +1758,7 @@ def _run_driver(contexts, control, operation, run_handle, attempt, inputs_digest
                   and re.fullmatch(r'hrn_[0-9a-f]{48}', value['replacement_run_handle']) is not None)))
     if usage:
         return value
-    if ((value.keys() != {'protocol', 'state', 'reason_code'} and not plain) or value['protocol'] != 1
+    if ((keys != {'protocol', 'state', 'reason_code'} and not plain) or value['protocol'] != 1
             or value['state'] not in {'preparing', 'ready', 'failed', 'refused'}):
         raise ValueError()
     return value
@@ -1791,27 +1798,33 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
         return {'ready': False, 'reason_code': reason if type(reason) is str else 'control_unavailable',
                 'error': 'run control refused'}
     report = {'ready': True, 'observed_at_ns': view.observed_at_ns, **view.result}
-    failure = _run_failure(state_root, project_root, run_handle, host_client) if operation == 'project.status' else None
-    if failure is not None:
-        report['run_failure'] = failure  # D-CAP-1 (DCAP1-1): why the run driver ended it, fixed codes only
+    if operation == 'project.status':
+        # D-CAP-1 (DCAP1-1): why the run driver ended it; round 2 (DCAP1-8): why its client's dispatch was refused.
+        report.update(_run_failure(state_root, project_root, run_handle, attempt, host_client))
     if report.get('cancellation_state') == 'stop_requested':
         # S37-POOL-1c: a stop is a request; until the run's tree is proven gone this says so, never "stopped".
         report['cleanup_note'] = CLEANUP_NOT_PROVEN_NOTE
     return report
 
 
-def _run_failure(state_root, project_root, run_handle, host_client):
-    """D-CAP-1: {reason_code, cause} of a run whose dispatch its project service ended, or None (a diagnostic)."""
+def _run_failure(state_root, project_root, run_handle, attempt, host_client):
+    """D-CAP-1 (a diagnostic): `run_failure` {reason_code, cause} of a run whose dispatch its project service ended,
+    and (round 2, DCAP1-8) `client_failure` {cause, detail} its client reported for this attempt; each only if known."""
     try:
         state = CollectorPaths(state_root)
         scope, control, _ = read_runtime_hint(state, project_root)
         contexts = enroll_clients(state, project_root, scope, (control, Path(control).parent / 'run.sock'),
                                   host_client=host_client)
-        reply = _run_driver(contexts, control, 'run.describe', run_handle, 1, '0' * 64, {}, timeout=5)
+        reply = _run_driver(contexts, control, 'run.describe', run_handle, attempt if type(attempt) is int else 1,
+                            '0' * 64, {}, timeout=5)
     except Exception:
-        return None
-    cause = dispatch_stop_cause(reply)
-    return None if cause is None else {'reason_code': reply['reason_code'], 'cause': cause}
+        return {}
+    found, cause = {}, dispatch_stop_cause(reply)
+    if cause is not None:
+        found['run_failure'] = {'reason_code': reply['reason_code'], 'cause': cause}
+    if reply.get('client_failure') is not None:
+        found['client_failure'] = dict(reply['client_failure'])
+    return found
 
 
 def _stopped_usage_recovery(state_root, project_root, run_handle, host_client, orchestration_handle):
@@ -2194,6 +2207,30 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
     client = DispatchClient(endpoint, result_endpoint, scope, timeout=2)
     seconds, _ = effective_dispatch_limits(route, assignment)
     digest = open_inputs_digest(assignment, task, route, parent_grant)
+    try:
+        return _dispatch_enrolled(contexts, scope, endpoint, client, run_handle, route, assignment, digest, seconds,
+                                  expected_export_commit)
+    except DispatchError as error:
+        # D-CAP-1 round 2 (DCAP1-8): the run driver keeps a client-side cause for this attempt (best effort).
+        _report_client_cause(contexts, endpoint, run_handle, assignment['attempt'], digest, error)
+        raise
+
+
+def _report_client_cause(contexts, endpoint, run_handle, attempt, digest, error):
+    """D-CAP-1 round 2 (DCAP1-8): tell the run driver why this client refused its dispatch (approved codes only), so
+    run status and learning-status keep it. A stopped job's cause is the driver's own; any failure is ignored."""
+    if error.cause is None or error.cause == 'dispatch_stopped' or not (Path(endpoint).parent / 'run.sock').exists():
+        return
+    try:
+        _run_driver(contexts, endpoint, 'run.dispatch_cause', run_handle, attempt, digest,
+                    {'cause': error.cause, 'detail': error.detail}, timeout=2)
+    except Exception:
+        pass
+
+
+def _dispatch_enrolled(contexts, scope, endpoint, client, run_handle, route, assignment, digest, seconds,
+                       expected_export_commit):
+    """The dispatch of an enrolled client: wait for the prepared run, submit once, poll, read the result."""
     # The project host prepares the admitted run, claims it and consumes its grant
     # before dispatch can name it. Waiting here never extends a run's own bounds.
     # A runtime without a run driver has prepared the run itself.
@@ -2288,9 +2325,14 @@ def _dispatch_stop_cause(contexts, endpoint, run_handle, attempt, digest):
         return None
     start, cause = time.monotonic(), None
     while True:
+        # Round 2 (DCAP1-9): each exchange gets only what is left of the wait, so a blocking one never overruns it.
+        remaining = (DISPATCH_CAUSE_WAIT_SECONDS if cause is None else DISPATCH_STOP_WAIT_SECONDS) - (
+            time.monotonic() - start)
+        if remaining <= 0:
+            return cause
         try:
             found, settled = dispatch_stop_cause(_run_driver(contexts, endpoint, 'run.describe', run_handle, attempt,
-                                                             digest, {}, timeout=5), settled=True)
+                                                             digest, {}, timeout=min(5.0, remaining)), settled=True)
         except Exception:
             found, settled = None, False
         cause = found or cause
