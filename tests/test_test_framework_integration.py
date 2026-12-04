@@ -339,9 +339,12 @@ class PhaseA1RunnerDefects(unittest.TestCase):
             unrelated = subprocess.Popen([sys.executable, '-B', '-c', 'import time; time.sleep(20)'])
             try:
                 for detach in ('os.setsid()', 'os.setsid(); child=os.fork();\nif child: os._exit(0)'):
+                    pidfile.unlink(missing_ok=True)  # each round reads only its own child's pid (CI run 47274768485)
+                    staged = pidfile.with_name(pidfile.name + '.tmp')
                     code = ('import os,time\nfrom pathlib import Path\n'
                             'if os.fork(): os._exit(0)\n' + detach + '\n'
-                            f'Path({str(pidfile)!r}).write_text(str(os.getpid()))\ntime.sleep(20)\n')
+                            f'Path({str(staged)!r}).write_text(str(os.getpid()))\n'
+                            f'os.replace({str(staged)!r}, {str(pidfile)!r})\ntime.sleep(20)\n')
                     launcher = subprocess.Popen([sys.executable, '-B', '-c', code],
                                                 env={**os.environ, 'COCOLO_TEST_CUSTODY': marker})
                     pid = None
@@ -350,6 +353,7 @@ class PhaseA1RunnerDefects(unittest.TestCase):
                         deadline = time.monotonic() + 3
                         while not pidfile.exists() and time.monotonic() < deadline:
                             time.sleep(.01)
+                        self.assertTrue(pidfile.exists(), 'the detached child never reported its pid')
                         pid = int(pidfile.read_text())
                         leaks = custody.reap_marked_processes(marker)
                         self.assertIn(pid, [row['pid'] for row in leaks])
