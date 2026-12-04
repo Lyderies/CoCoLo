@@ -78,6 +78,7 @@
  "A3-RECEIPT-PRIVACY": {
   "checks": [
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_new_receipt_keeps_only_redacted_summary_and_command",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt",
@@ -103,6 +104,7 @@
  "A3-UPGRADE": {
   "checks": [
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt",
    "codex:tests.test_audit_a3_records.ReviewHistoryTests.test_corrupt_review_history_is_refused_reported_and_never_rewritten",
@@ -456,11 +458,12 @@
  },
  "B0886R1-RECEIPT-SKIPPED": {
   "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_upgrade_marker_waits_until_the_move_is_confirmed_and_a_failed_move_is_retried"
   ],
   "source": "tests/requirements/b0886r1.json#B0886R1-RECEIPT-SKIPPED",
-  "statement": "An older receipt the redaction upgrade cannot rewrite (not a private regular file, or oversized) is never deleted and never left in the store: it is moved whole into a dated, owner-only kept-receipts folder in the owner's state (0700 folders, 0600 file, never overwriting a name) with one plain log line naming where it went; the upgrade marker is written only once every move is confirmed, so a failed move is retried on the next save."
+  "statement": "An older receipt the redaction upgrade cannot rewrite (not a private regular file, oversized, or failing its seal) is never deleted and never left in the store: it is moved whole into a dated, owner-only kept-receipts folder in the owner's state (0700 folders, 0600 file, never overwriting a name) with one plain log line naming where it went; the upgrade marker is written only once every move is confirmed, so a failed move is retried on the next save."
  },
  "B0886R1-SEAL": {
   "checks": [

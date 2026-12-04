@@ -1081,8 +1081,8 @@ class ReceiptStore:
 
     def _redact_legacy_locked(self):
         """A3-RECEIPT-PRIVACY upgrade: once per store, every receipt written before the audit is rewritten redacted
-        (bounded by MAX_RECEIPTS; a receipt that does not verify is removed; one that can never be loaded is moved
-        whole to the owner's kept folder, never deleted; the marker is written only once every move is confirmed)."""
+        (bounded by MAX_RECEIPTS; a receipt that fails its seal or can never be loaded is moved whole to the owner's
+        kept folder, never deleted; the marker is written only once every move is confirmed)."""
         marker = self.root / 'receipt.redacted'
         if marker.exists():
             return
@@ -1115,7 +1115,7 @@ class ReceiptStore:
             return None
         found = self.parse(raw)
         if not found.ok:
-            path.unlink(missing_ok=True)
+            self._keep_aside(path, info)  # b0886r1 (lose nothing): fails its seal, moved whole, never deleted
             return None
         if found.body.get('redaction') == REDACTION:
             return found
@@ -1165,7 +1165,7 @@ class ReceiptStore:
         except OSError as error:
             raise KeptAsideError('the older receipt could not be moved aside') from error
         from .host_paths import redact_home
-        print(redact_home('CoCoLo moved an older test receipt it could not rewrite (it may hold raw test output) out of '
+        print(redact_home('CoCoLo moved an older test receipt it could not rewrite or verify (it may hold raw test output) out of '
                           'the receipt store, unchanged, to ' + str(target)), file=sys.stderr)
 
     def count(self):

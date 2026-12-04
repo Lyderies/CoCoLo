@@ -23,7 +23,7 @@
     },
     {
       "id": "B0886R1-RECEIPT-SKIPPED",
-      "statement": "An older receipt the redaction upgrade cannot rewrite (not a private regular file, or oversized) is never deleted and never left in the store: it is moved whole into a dated, owner-only kept-receipts folder in the owner's state (0700 folders, 0600 file, never overwriting a name) with one plain log line naming where it went; the upgrade marker is written only once every move is confirmed, so a failed move is retried on the next save."
+      "statement": "An older receipt the redaction upgrade cannot rewrite (not a private regular file, oversized, or failing its seal) is never deleted and never left in the store: it is moved whole into a dated, owner-only kept-receipts folder in the owner's state (0700 folders, 0600 file, never overwriting a name) with one plain log line naming where it went; the upgrade marker is written only once every move is confirmed, so a failed move is retried on the next save."
     }
   ]
 }

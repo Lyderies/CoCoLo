@@ -189,6 +189,26 @@ class ReceiptPrivacyTests(Candidate):
         self.assertEqual(raw, kept.read_bytes())
         self.assertTrue((self.store_root / 'receipt.redacted').exists())
 
+    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', 'B0886R1-RECEIPT-SKIPPED', why_not_scenario=WHY)
+    def test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        path, raw = self.unusable_legacy(store, issued, home, 'd' * 64, mode=0o600)
+        raw = raw.replace(SECRET_LINE.encode(), SECRET_LINE.encode()[::-1])  # edited after sealing: fails its seal
+        path.write_bytes(raw)
+        self.assertFalse(store.parse(raw).ok)
+        (self.store_root / 'receipt.redacted').unlink()
+        log = io.StringIO()
+        with mock.patch('sys.stderr', log):
+            self.assertTrue(self.ensure(command=COMMAND + ('-z',)).ok)
+        self.assertFalse(path.exists())
+        (kept,) = self.kept_root().glob('*/' + path.name)
+        self.assertEqual(raw, kept.read_bytes())  # nothing lost
+        self.assertEqual(0o600, stat.S_IMODE(kept.stat().st_mode))
+        self.assertIn(str(kept), log.getvalue())
+        self.assertTrue((self.store_root / 'receipt.redacted').exists())
+
 
 def dict_receipt(receipt, **changes):
     return tr().Receipt({**receipt.body, **changes}, receipt.seal)

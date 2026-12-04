@@ -12,7 +12,7 @@ reviews/040-batch0886-fix-r1/brief.md in the control project; verifier additions
 | R5 B0886R1-HOME | done | codex:tests.test_result_diagnostics `AccountHomeAliasTests` red (alias spelling missing, stored summary kept it) -> green; host_paths.home_spellings adds the raw pw_dir |
 | R6 B0886R1-UPGRADE | done | codex:tests.test_upgrade_0885_preservation (new, e2e stage, ~2.6 s): `git archive 7ef0adf5`, 0.8.85's own code and fixtures in a separate process make a ledger with an outstanding claim, a raw receipt with a literal private command and its sealed envelope, an unsealed usage record and a review history; this build backs the ledger up (check_inventory before and after), opens and migrates it and settles the claim (service_ended, no signal), shows the receipt redacted, loads, verifies and reuses it (no new run), reads the usage and seals it on the runner's next reading, reads and extends the reviews. Evidence journey: green at first run (no defect on this path). First attempt found that a receipt reuses only with the envelope it was made for (key binds envelope_digest), as designed. Plus the consistent A3 fixture (assertions.md). Not covered: a full setup World install of 0.8.85 (the D-UPD-1 journey stays on 0.8.84) |
 | V1 CHANGELOG | done | CHANGELOG.md 0.8.86: EN-10, PG-18..21, A2-M1 and this round's fixes in plain words (codex:tests.test_b4m_compatibility OK) |
-| V2 skipped legacy receipts | done (moved aside, not deleted: primary amendment) | codex:tests.test_audit_a3_records `test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted` and `test_the_upgrade_marker_waits_until_the_move_is_confirmed_and_a_failed_move_is_retried` red against the delete version (3 errors, 1 failure) -> green; test_receipt `_keep_aside`: hard link into `<store parent>/kept-receipts/<YYYYMMDD>/` (never overwrites; `.N` name instead), chmod 0600, fsync both folders, then unlink from the store; one stderr line (home shown as ~); KeptAsideError leaves it in the store and skips the marker. These two tests replace this round's earlier delete tests (7ce7be06, never on the batch). Open for the primary: pre-existing A3 code still DELETES a receipt that fails its seal (`not found.ok`), which the lose-nothing rule may also cover |
+| V2 skipped legacy receipts | done (moved aside, not deleted: primary amendment) | codex:tests.test_audit_a3_records `test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted` and `test_the_upgrade_marker_waits_until_the_move_is_confirmed_and_a_failed_move_is_retried` red against the delete version (3 errors, 1 failure) -> green; test_receipt `_keep_aside`: hard link into `<store parent>/kept-receipts/<YYYYMMDD>/` (never overwrites; `.N` name instead), chmod 0600, fsync both folders, then unlink from the store; one stderr line (home shown as ~); KeptAsideError leaves it in the store and skips the marker. These two tests replace this round's earlier delete tests (7ce7be06, never on the batch). Extended (primary): a receipt that fails its seal (`not found.ok`) is moved aside the same way instead of deleted: `test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted` red (deleted) -> green |
 | V3 reviews.jsonl lockout | done (proof + owner repair entry, no code) | see "V3 proof" below; docs/troubleshooting.md entry `spiral_input_invalid` (move the file aside, never delete) |
 | V4 seal root | done | codex:tests.test_audit_a3_records `SealRootTests` red (a snapshot with another --state-root sealed first; the runner then answered USAGE LIMIT) -> green; write_project never starts the seal (only the runner, whose `run` requires --state-root); another root after the seal fails verification and writes no usage |
 
@@ -27,7 +27,7 @@ protected scanner and does not come back. No loop, no refusal. Only the design-A
 ## Not defects (no code)
 - Runtime digest: the pin 60b7e148 (refreshed after A2-M1 on the batch) NO LONGER matches after this round: runtime files
   host_paths.py (R5), project_start.py (R4), spiral_records.py (R3/V4) and test_receipt.py (V2) changed, and
-  codex:tests.test_runtime_release reports the current runtime as 4724ba0e60a3ab07857609776ed139e7a855eccef4061f0f601bccea0224b12a (after the V2 move-aside change).
+  codex:tests.test_runtime_release reports the current runtime as cf2039b339b5460a12b4a81ba5f3ed33d38127026a59d50c262a338f0d34cd10 (after the V2 move-aside changes).
   Not refreshed here (brief: the primary refreshes it, with test_runtime_release and test_verified_bytecode).
 - Full run on 1263498a passed 812/0 (primary).
 
@@ -55,3 +55,9 @@ docs/troubleshooting.md. B0886R1-REVIEW-REPAIR in tests/requirements/b0886r1.jso
   test_project_qa_check_receipts (83, 52 s), test_b4m_compatibility. ruff clean.
 - Expected failure left for the primary: codex:tests.test_runtime_release (digest pin, above).
 - Not run (primary): `--affected 1263498a` and the audits list.
+
+## For the 0.8.87 merge
+0.8.87's A3X4-2 `cli.py kept-receipts` owner command (lists/moves kept receipts after "yes") must be reconciled with this
+round's layout at the 0.8.87 merge: test_receipt moves unusable or seal-failing older receipts to
+`<receipt store parent>/kept-receipts/<YYYYMMDD>/<key>.json` (a taken name gets `.N`), folders 0700, files 0600
+(`KEPT_FOLDER`, `ReceiptStore._kept_folder` / `_keep_aside`).
