@@ -205,3 +205,18 @@ class ReviewReplyCauseTests(unittest.TestCase):
         with self.assertRaises(review_runner.ReviewError) as stopped:
             self.run_step('worker', Refusing())
         self.assertIsNone(stopped.exception.cause)
+
+
+class PendingCloseStepTests(unittest.TestCase):
+    @requirements('DCAP1-2', why_not_scenario='One fixed text; the sequence test above closes right after a refusal.')
+    def test_DCAP1_2_a_pending_close_says_the_same_service_settles_it_so_retry_shortly(self):
+        """After D-CAP-1 the service that ran a stopped dispatch settles it itself once the launch journal proves no
+        child is left; only a run of an older, stopped service still waits for the next one. The step says so (and,
+        as L8.3 requires, never tells anyone to restart the service)."""
+        from codex_agents import refusal_steps
+        step = refusal_steps.next_step('history_orchestration_pending')
+        for words in ('learning-run-status', 'same service', 'launch journal', 'no child', 'learning-close-orchestration',
+                      'again shortly', 'older'):
+            self.assertIn(words, step)
+        self.assertNotIn('the next service settles a lost one', step)
+        self.assertNotIn('restart', step)
