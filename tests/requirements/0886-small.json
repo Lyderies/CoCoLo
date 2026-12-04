@@ -1,0 +1,17 @@
+{
+ "authority": "docs/requirements/0886-small/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "R0886-P1-HOST",
+   "statement": "The host shows the account's home folder as ~ in a dispatched child's result and bridge report before the result is validated, digested, recorded or handed to a verifier; longer names and paths that only contain the home path are left alone; validation is unchanged."
+  },
+  {
+   "id": "R0886-P1-RUNNER",
+   "statement": "learning-review never writes an absolute home path into its work folder: every saved reply shows the home folder as ~ and the stage markers and bindings still verify."
+  },
+  {
+   "id": "R0886-S2",
+   "statement": "The identifier scanner's email rule needs a letter or digit in the local part, so unified-diff decorator lines are not emails, while real addresses are still found."
+  }
+ ]
+}

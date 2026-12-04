@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 from .collector_paths import CollectorPaths, StateError, default_state_root
+from .host_paths import redact_home
 
 _DIGEST = re.compile(r'[0-9a-f]{64}')
 _SPEC_KEYS = {'id', 'summary', 'packet', 'context', 'objective', 'verify_objective', 'expected_output', 'evidence'}
@@ -195,7 +196,10 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
                 path.unlink()
 
     def call(out, name, *args):
-        reply = cli(name, *args)
+        # R0886-P1: nothing saved here holds an absolute home path. The host already shows the home as `~` in a
+        # dispatched result before digesting it, so this changes no digested body; if it ever did, the record
+        # step refuses the mismatch (the review stops; the path never sits in a passing review).
+        reply = redact_home(cli(name, *args))
         save(out, reply)
         if type(reply) is not dict or reply.get('ready') is False or reply.get('valid') is False:
             code = reply.get('reason_code') if type(reply) is dict else None

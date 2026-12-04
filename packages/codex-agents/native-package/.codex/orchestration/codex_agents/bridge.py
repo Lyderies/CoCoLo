@@ -64,6 +64,7 @@ from .host_paths import (
     host_scratch_base,
     overlaps_untrusted,
     private_directory,
+    redact_home,
     remove_private_directory,
     temp_roots,
 )
@@ -1768,6 +1769,10 @@ def prepare_dispatch_result(assignment, result, report):
     caller, process-cleanup or account-release authority.
     """
     reviewed = True
+    # R0886-P1: the home folder is shown as `~` before anything validates, digests, records or hands on this
+    # result (the ledger's keyed digest, the host outcome digest, a verifier's input and QA's body comparison
+    # all see these same bytes), so nothing the project or the primary receives holds an absolute home path.
+    result, report = redact_home(result), redact_home(report)
     # S38: a usage cutoff retains no partial child work. The host's fixed
     # terminal is the only result that can reach persistence or a verifier.
     if report.get('outcome') in {'provider_rejected', 'usage_exhausted'}:
