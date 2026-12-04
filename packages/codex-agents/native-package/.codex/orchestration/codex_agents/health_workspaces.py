@@ -58,6 +58,7 @@ import os
 import re
 import stat
 import time
+import unicodedata
 from pathlib import Path
 
 from . import host_paths, launch_journal
@@ -97,6 +98,28 @@ _SEARCH_DIRECTORY = (None if getattr(os, 'O_SEARCH', None) is None
 _MARKER_READ = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NONBLOCK', 0)
 _INSTANCE = re.compile(r'[0-9a-f]{32}')
 _MARKER_FIELDS = {'instance', 'kind', 'project_id', 'state_root', 'version'}
+# AUDA1-R3: a write-workspace marker (version 2) is bound to its child id, a random allocation and the identities
+# (device, inode) of its staging container and of the wrapper itself. Version 1 write markers stay readable but are
+# never ownership proof (legacy read, strict default).
+_WRITE_MARKER_FIELDS = _MARKER_FIELDS | {'allocation', 'child_id', 'container', 'wrapper'}
+
+
+def _identity_pair(value):
+    if type(value) is not list or len(value) != 2 or any(type(n) is not int or n < 0 for n in value):
+        return None
+    return tuple(value)
+
+
+def write_marker_bound(value, container, name, ident, *, exact=False):
+    """Whether a parsed write marker is version 2 and bound to this child id (`name`), this staging container
+    (device, inode) and this wrapper. The wrapper's inode must equal the folder's and its device the container's;
+    with `exact`, the folder's device too (the removal pass checks devices itself, refusing a mount)."""
+    if type(value) is not dict or set(value) != _WRITE_MARKER_FIELDS or value['version'] != 2:
+        return False
+    wrapper, recorded = _identity_pair(value['wrapper']), _identity_pair(value['container'])
+    return (type(value['allocation']) is str and _INSTANCE.fullmatch(value['allocation']) is not None
+            and value['child_id'] == name and recorded == tuple(container) and wrapper is not None
+            and wrapper[1] == ident[1] and wrapper[0] == recorded[0] and (not exact or wrapper == tuple(ident)))
 
 
 def workspace_problem(path, container, *, uid=None):
@@ -199,6 +222,40 @@ def journal_live_workspaces(state_root):
     return read
 
 
+def _folded(path):
+    return unicodedata.normalize('NFC', path).casefold()
+
+
+def _protection(paths):
+    """AUDA1-R5: (resolved case-folded spellings, identities) of recorded paths, or None when one cannot be
+    resolved (any error but not found): a record that cannot be compared protects everything that pass."""
+    spellings, identities = set(), set()
+    for path in paths:
+        try:
+            resolved = os.path.realpath(path)
+        except (OSError, ValueError):
+            return None
+        spelling = _folded(resolved)
+        while spelling not in spellings:  # the record and every folder above it: a record inside a folder names it
+            spellings.add(spelling)
+            spelling = os.path.dirname(spelling)
+        try:
+            info = os.lstat(resolved)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return None
+        identities.add((info.st_dev, info.st_ino))
+    return spellings, identities
+
+
+def _protected(protection, path, ident):
+    """Whether a record names this folder (a real folder in the verified, link-free container): the same resolved,
+    case-folded spelling or one inside it, or the same device + inode."""
+    spellings, identities = protection
+    return ident in identities or _folded(str(path)) in spellings
+
+
 def _sentence(text):
     clean = ''.join(character if character.isprintable() else ' ' for character in str(text))
     return clean[:MAX_TEXT]
@@ -289,7 +346,7 @@ def _look_folder(parent, name, ident, uid):
     return None
 
 
-def _open_folder(parent, name, ident, uid):
+def _open_folder(parent, name, ident, uid, budget=None):
     """A listable descriptor of `name` in the pinned `parent`, if it is still the folder that was looked at; None
     otherwise. Only called once the owner is proven gone. An owner-only folder made unlistable gets its mode back
     only through fchmod on a descriptor opened O_NOFOLLOW and verified by fstat (the same device, inode and user),
@@ -310,6 +367,8 @@ def _open_folder(parent, name, ident, uid):
     if search is None:
         return None  # another folder stands there now: it is left exactly as it is
     try:
+        if budget is not None and budget.spent():
+            return None  # AUDA1-R6: no mode change once the pass's budget or deadline is spent
         os.fchmod(search, 0o700)  # the verified folder itself, through its own descriptor
     except OSError:
         return None
@@ -321,20 +380,39 @@ def _open_folder(parent, name, ident, uid):
         return None
 
 
-def _remove_tree(parent, name, ident, uid, budget, depth=0):
+def _in_place(chain):
+    """AUDA1-R2: whether every level (parent descriptor, name, its own descriptor) from the pinned container down is
+    still named by the very folder its descriptor holds (device + inode). A folder moved away is not."""
+    try:
+        for parent, name, descriptor in chain:
+            named, held = os.stat(name, dir_fd=parent, follow_symlinks=False), os.fstat(descriptor)
+            if (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino):
+                return False
+    except OSError:
+        return False
+    return True
+
+
+def _remove_tree(parent, name, ident, uid, budget, depth=0, chain=()):
     """Remove the folder `name` of the pinned `parent` and everything in it, through descriptors only.
 
     True once it is removed; False when the budget or deadline stopped it, or it could not be (a level that is not
     the folder looked at, too deep, an error). At the top level the owner marker is removed last, so a folder that is
-    only partly removed keeps its owner proof for the next pass."""
+    only partly removed keeps its owner proof for the next pass. AUDA1-R2: before every unlink, rmdir and chmod,
+    every level from the pinned container down must still be named by the folder its descriptor holds; a folder
+    moved away keeps what is left in it. AUDA1-R6: nothing is opened for change or chmodded once the budget is
+    spent."""
     if ident[0] != os.fstat(parent).st_dev:
         return False  # a mounted top folder or nested level: never open or chmod it
-    if depth > MAX_REMOVAL_DEPTH:
+    if depth > MAX_REMOVAL_DEPTH or budget.spent():
         return False
-    descriptor = _open_folder(parent, name, ident, uid)
+    descriptor = _open_folder(parent, name, ident, uid, budget)
     if descriptor is None:
         return False
+    here = chain + ((parent, name, descriptor),)
     try:
+        if budget.spent() or not _in_place(here):
+            return False
         os.fchmod(descriptor, 0o700)  # through the pinned descriptor: a read-only level of ours can be emptied
         while True:
             if budget.spent():
@@ -355,9 +433,11 @@ def _remove_tree(parent, name, ident, uid, budget, depth=0):
                 if info.st_dev != ident[0]:
                     return False  # includes mounted files; keep the owner marker for reporting/retry
                 if stat.S_ISDIR(info.st_mode):
-                    if not _remove_tree(descriptor, child, (info.st_dev, info.st_ino), uid, budget, depth + 1):
+                    if not _remove_tree(descriptor, child, (info.st_dev, info.st_ino), uid, budget, depth + 1, here):
                         return False
                     continue
+                if not _in_place(here):
+                    return False
                 try:
                     os.unlink(child, dir_fd=descriptor)  # a link is removed, never followed
                 except FileNotFoundError:
@@ -373,9 +453,12 @@ def _remove_tree(parent, name, ident, uid, budget, depth=0):
         return False
     finally:
         os.close(descriptor)
-    if budget.spent():
+    if budget.spent() or not _in_place(chain):
         return False
     try:
+        named = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if (named.st_dev, named.st_ino) != tuple(ident):
+            return False  # another folder stands at the name now: it is left as it is
         os.rmdir(name, dir_fd=parent)
     except OSError:
         return False
@@ -585,13 +668,18 @@ class WorkspaceCheck(Check):
         except (ValueError, RecursionError):
             return None, None
         root = None if self._state_root is None else os.path.realpath(self._state_root)
-        if (type(value) is not dict or set(value) != _MARKER_FIELDS or value['version'] != 1
+        if (not self._marker_binds(value, container, name, ident)
                 or value['kind'] != self.owner_kind or type(value['state_root']) is not str
                 or (not any_root and not self._root_matches(value['state_root'], root))
                 or type(value['project_id']) is not str or not PROJECT_ID.fullmatch(value['project_id'])
                 or type(value['instance']) is not str or not _INSTANCE.fullmatch(value['instance'])):
             return None, None
         return value, info.st_mtime
+
+    @staticmethod
+    def _marker_binds(value, container, name, ident):
+        """The marker shape of this check's kind (HM-2a preparation markers: version 1)."""
+        return type(value) is dict and set(value) == _MARKER_FIELDS and value['version'] == 1
 
     def _owner(self, container, name, ident, *, owner_journal=None, expected_marker=None):
         """('stopped', marker time) when the folder's owner is proven gone, ('running', None) when its owner holds its
@@ -658,6 +746,10 @@ class WorkspaceCheck(Check):
                                      'rest are looked at in the next checks.'))
         live, live_error = self._records(self._live)
         pending, pending_error = self._records(self._pending)
+        if names and live is not None and (live := _protection(live)) is None:
+            live_error = 'unresolved_record'
+        if names and pending is not None and (pending := _protection(pending)) is None:
+            pending_error = 'unresolved_record'
         if live is None or pending is None:
             what = 'which preparation folders are in use' if live is None else 'which removals a driver still owes'
             error = live_error if live is None else pending_error
@@ -678,7 +770,8 @@ class WorkspaceCheck(Check):
                                          f'A CoCoLo preparation folder ({name}) ' + _UNSAFE.get(
                                              problem, 'cannot be checked. It was left alone.')))
                 continue
-            if pending is not None and str(path) in pending:
+            ident = (info.st_dev, info.st_ino)
+            if pending is not None and _protected(pending, path, ident):
                 passes = min(self.pending_passes.get(name, 0) + 1, PENDING_REPORT_PASSES)
                 seen_pending[name] = passes
                 if passes >= PENDING_REPORT_PASSES:
@@ -687,9 +780,8 @@ class WorkspaceCheck(Check):
                                              f'for {PENDING_REPORT_PASSES} checks. Its service keeps retrying; '
                                              'look at it by hand if it stays.'))
                 continue
-            if live is None or pending is None or str(path) in live:
+            if live is None or pending is None or _protected(live, path, ident):
                 continue
-            ident = (info.st_dev, info.st_ino)
             owner, made = self._owner(fd, name, ident)
             if owner == 'running':
                 continue
@@ -1007,6 +1099,16 @@ class WriteWorkspaceCheck(WorkspaceCheck):
     The caller must register this with complete live/pending readers before enabling write runs.
     Inherits HM-2a's owner lock proof, descriptor safety, scan/removal budgets and retry state.
     """
+
+    @staticmethod
+    def _marker_binds(value, container, name, ident):
+        """AUDA1-R3: only a version 2 marker bound to this name, this pinned container and this wrapper proves
+        ownership; a copied, relocated or version 1 marker is read but reported and kept."""
+        try:
+            pinned = os.fstat(container)
+        except OSError:
+            return False
+        return write_marker_bound(value, (pinned.st_dev, pinned.st_ino), name, ident)
 
     def _root_matches(self, marker_root, root):
         # Read existing absolute-root markers too; all new write markers use a digest.

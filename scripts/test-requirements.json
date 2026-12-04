@@ -243,6 +243,66 @@
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Health. Check: health.get gives each finding with a plain reason code and text."
  },
+ "AUDA1-M3": {
+  "checks": [
+   "codex:tests.test_patch_out.AuditA1PatchOutTests.test_AUDA1_M3_case_variant_temporary_folder_inside_project_refused"
+  ],
+  "source": "tests/requirements/audit-a1.json#AUDA1-M3",
+  "statement": "The patch temporary repository is refused when it or any parent is the project folder by device + inode or NFC case-folded spelling."
+ },
+ "AUDA1-R1": {
+  "checks": [
+   "codex:tests.test_workspace.AuditA1Tests.test_AUDA1_R1_ancestor_swapped_for_a_link_writes_nothing_elsewhere"
+  ],
+  "source": "tests/requirements/audit-a1.json#AUDA1-R1",
+  "statement": "The project folder is opened one path part at a time with O_NOFOLLOW before any Git read and is the only route for writes; if the path no longer names that pinned folder (device + inode) after the snapshot, preparation refuses with workspace_moved and writes nothing anywhere."
+ },
+ "AUDA1-R1b": {
+  "checks": [
+   "codex:tests.test_workspace.AuditA1Tests.test_AUDA1_R1b_failed_open_never_removes_a_replacement",
+   "codex:tests.test_workspace.AuditA1Tests.test_AUDA1_R1b_substituted_reservation_is_never_written_or_deleted"
+  ],
+  "source": "tests/requirements/audit-a1.json#AUDA1-R1b",
+  "statement": "A staging reservation is written into only after it is proven an empty owner-only folder of this user still named by the same device + inode; otherwise preparation refuses and never writes into or removes it; a failed reservation is rmdir'd only by that verified identity and an rmdir error never hides the original error."
+ },
+ "AUDA1-R2": {
+  "checks": [
+   "codex:tests.test_health_workspaces.AuditA1RemovalTests.test_AUDA1_R2_folder_moved_away_mid_removal_keeps_its_files"
+  ],
+  "source": "tests/requirements/audit-a1.json#AUDA1-R2",
+  "statement": "The remover re-checks before every unlink, rmdir and chmod that each level from the pinned container down is still named by the same device + inode; a folder moved away mid-removal keeps its remaining contents."
+ },
+ "AUDA1-R3": {
+  "checks": [
+   "codex:tests.test_health_workspaces.AuditA1RemovalTests.test_AUDA1_R3_version_1_write_marker_is_read_but_never_proof",
+   "codex:tests.test_workspace.AuditA1Tests.test_AUDA1_R3_copied_or_moved_wrapper_is_never_removed_by_hm2b",
+   "codex:tests.test_workspace.AuditA1Tests.test_AUDA1_R3_copied_wrapper_is_never_reclaimed_by_retry"
+  ],
+  "source": "tests/requirements/audit-a1.json#AUDA1-R3",
+  "statement": "Write-workspace owner markers (version 2) bind child id, a random allocation id, the staging container and the wrapper device + inode; retry cleanup and HM-2b removal refuse a copied, relocated or legacy (version 1) marker, which stays readable but is never ownership proof."
+ },
+ "AUDA1-R4": {
+  "checks": [
+   "codex:tests.test_workspace.AuditA1Tests.test_AUDA1_R4_existing_ignore_rules_are_kept"
+  ],
+  "source": "tests/requirements/audit-a1.json#AUDA1-R4",
+  "statement": "Preparation never replaces or edits an existing .cocolo/staging/.gitignore: an absent file is published without replacing anything, an existing exact '*' file is kept, any other existing file refuses with workspace_ignore_conflict before any reservation and stays byte-identical."
+ },
+ "AUDA1-R5": {
+  "checks": [
+   "codex:tests.test_health_workspaces.AuditA1RemovalTests.test_AUDA1_R5_case_link_and_inner_spellings_protect_the_folder",
+   "codex:tests.test_health_workspaces.AuditA1RemovalTests.test_AUDA1_R5_unresolvable_record_removes_nothing"
+  ],
+  "source": "tests/requirements/audit-a1.json#AUDA1-R5",
+  "statement": "Live and pending records protect a folder by resolved NFC case-folded spelling (equal or inside) or device + inode; a record that cannot be resolved removes nothing that pass and is reported."
+ },
+ "AUDA1-R6": {
+  "checks": [
+   "codex:tests.test_health_workspaces.AuditA1RemovalTests.test_AUDA1_R6_spent_budget_changes_no_mode"
+  ],
+  "source": "tests/requirements/audit-a1.json#AUDA1-R6",
+  "statement": "No folder mode is changed once a removal pass's budget or deadline is spent, including the unlistable-folder fallback."
+ },
  "B2-OUTCOME": {
   "checks": [
    "codex:tests.test_b2_service_outcome.AuthorityTests.test_operation_set_unchanged",
