@@ -11,6 +11,7 @@ import io
 import json
 import os
 import sqlite3
+import stat
 import tempfile
 import time
 import unittest
@@ -124,48 +125,68 @@ class ReceiptPrivacyTests(Candidate):
         self.assertEqual(tr().REDACTION, json.loads(path.read_bytes())['redaction'])
 
 
+    def unusable_legacy(self, store, issued, home, key, mode=0o644, padding=0, extra=b''):
+        """An older receipt the upgrade cannot rewrite (not 0600, or oversized), holding raw output."""
+        raw = self.legacy(store, dict_receipt(issued, key=key), home).to_bytes() + b' ' * padding + extra
+        path = self.store_root / (key + '.json')
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(raw)
+        os.chmod(path, mode)
+        return path, raw
+
+    def kept_root(self):
+        return self.store_root.parent / 'kept-receipts'  # in the owner's state, beside the store, never the project
+
     @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', 'B0886R1-RECEIPT-SKIPPED', why_not_scenario=WHY)
-    def test_an_older_receipt_the_upgrade_cannot_rewrite_is_removed_never_kept_raw(self):
+    def test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted(self):
         self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
         issued = self.ensure()
         store, home = self.store(), os.path.expanduser('~')
-        paths = {}
-        for name, mode, padding in (('shared', 0o644, 0), ('oversized', 0o600, tr().MAX_RECEIPT_BYTES)):
-            key = ('a' if name == 'shared' else 'b') * 64
-            raw = self.legacy(store, dict_receipt(issued, key=key), home).to_bytes()
-            path = paths[name] = self.store_root / (key + '.json')
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, 'wb') as stream:
-                stream.write(raw + b' ' * padding)
-            os.chmod(path, mode)
+        made = {name: self.unusable_legacy(store, issued, home, letter * 64, mode, padding)
+                for name, letter, mode, padding in (('shared', 'a', 0o644, 0),
+                                                    ('oversized', 'b', 0o600, tr().MAX_RECEIPT_BYTES))}
         (self.store_root / 'receipt.redacted').unlink()  # the store as 0.8.85 left it
-        self.assertTrue(self.ensure(command=COMMAND + ('-v',)).ok)
-        for name, path in paths.items():
+        log = io.StringIO()
+        with mock.patch('sys.stderr', log):
+            self.assertTrue(self.ensure(command=COMMAND + ('-v',)).ok)
+        for name, (path, raw) in made.items():
             with self.subTest(receipt=name):
-                self.assertFalse(path.exists() and SECRET_LINE.encode() in path.read_bytes(),
-                                 'an unusable older receipt kept its raw output')
+                self.assertFalse(path.exists(), 'an unusable older receipt stayed in the store with its raw output')
+                (kept,) = self.kept_root().glob('*/' + path.name)
+                self.assertEqual(raw, kept.read_bytes())  # nothing lost
+                self.assertEqual(0o600, stat.S_IMODE(kept.stat().st_mode))
+                self.assertEqual(0o700, stat.S_IMODE(kept.parent.stat().st_mode))
+                self.assertRegex(kept.parent.name, r'^[0-9]{8}$')  # dated
+                self.assertIn(str(kept), log.getvalue())
+        self.assertEqual(0o700, stat.S_IMODE(self.kept_root().stat().st_mode))
+        self.assertEqual(2, len([line for line in log.getvalue().splitlines() if 'kept-receipts' in line]))
         self.assertTrue((self.store_root / 'receipt.redacted').exists())
+        # A later one with the same name never overwrites what was kept.
+        path, again = self.unusable_legacy(store, issued, home, 'a' * 64, extra=b'\n')
+        (self.store_root / 'receipt.redacted').unlink()
+        with mock.patch('sys.stderr', io.StringIO()):
+            self.assertTrue(self.ensure(command=COMMAND + ('-y',)).ok)
+        kept = sorted(self.kept_root().glob('*/' + path.name + '*'))
+        self.assertEqual(sorted([made['shared'][1], again]), sorted(item.read_bytes() for item in kept))
 
     @requirements('A3-RECEIPT-PRIVACY', 'B0886R1-RECEIPT-SKIPPED', why_not_scenario=WHY)
-    def test_the_upgrade_marker_is_not_written_while_an_older_receipt_remains_unrewritten(self):
+    def test_the_upgrade_marker_waits_until_the_move_is_confirmed_and_a_failed_move_is_retried(self):
         self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
         issued = self.ensure()
         store, home = self.store(), os.path.expanduser('~')
-        path = self.store_root / ('c' * 64 + '.json')
-        path.write_bytes(self.legacy(store, dict_receipt(issued, key='c' * 64), home).to_bytes())
-        os.chmod(path, 0o644)
+        path, raw = self.unusable_legacy(store, issued, home, 'c' * 64)
         (self.store_root / 'receipt.redacted').unlink()
-        real_unlink = Path.unlink
-
-        def refuse(self_path, *args, **kwargs):
-            if self_path == path:
-                raise PermissionError('not removable')
-            return real_unlink(self_path, *args, **kwargs)
-        with mock.patch.object(Path, 'unlink', refuse):
+        with mock.patch.object(tr().os, 'link', side_effect=PermissionError('not movable')), \
+                mock.patch('sys.stderr', io.StringIO()):
             self.ensure(command=COMMAND + ('-w',))
         self.assertFalse((self.store_root / 'receipt.redacted').exists())  # retried on the next save
-        self.assertTrue(self.ensure(command=COMMAND + ('-x',)).ok)
+        self.assertEqual(raw, path.read_bytes())  # never deleted
+        with mock.patch('sys.stderr', io.StringIO()):
+            self.assertTrue(self.ensure(command=COMMAND + ('-x',)).ok)
         self.assertFalse(path.exists())
+        (kept,) = self.kept_root().glob('*/' + path.name)
+        self.assertEqual(raw, kept.read_bytes())
         self.assertTrue((self.store_root / 'receipt.redacted').exists())
 
 

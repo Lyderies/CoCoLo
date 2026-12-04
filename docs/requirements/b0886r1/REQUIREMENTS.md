@@ -48,8 +48,11 @@ after migration. Budget rules apply (an e2e module within its stage budget).
 ## Verifier additions (vresult.json, primary message 2026-12-05)
 Severity per the verifier: R2 LOW-MED, R3 LOW, R5 LOW (all still fixed); R4 confirmed MEDIUM regression against decision 243.
 - V1: CHANGELOG 0.8.86 lists A2-M1, the EN-10/S53g guard, PG-18..21 and this round's fixes, in plain words.
-- V2: oversized or non-0600 legacy receipts skipped by `_migrate_locked` do not stay unredacted for ever: their raw
-  output and command are redacted or removed (or retried), and receipt.redacted is never written while one is skipped.
+- V2 (amended by the primary: lose nothing, A3X4-2): oversized or non-0600 legacy receipts skipped by `_migrate_locked`
+  do not stay in the store unredacted: each is MOVED whole (never deleted) to `<store parent>/kept-receipts/<YYYYMMDD>/`
+  (0700 folders, 0600 file, never overwriting an existing name; a numbered name instead) with one plain log line on
+  stderr naming where it went; receipt.redacted is written only after every move is confirmed, so a failed move is
+  retried on the next save.
 - V3: the strict reviews.jsonl rule never locks out review recording on a 0.8.85 history with a malformed or
   unknown-version row without a plain refusal naming an owner repair (a CLI command that moves the bad rows aside,
   never deletes) and a troubleshooting entry.
