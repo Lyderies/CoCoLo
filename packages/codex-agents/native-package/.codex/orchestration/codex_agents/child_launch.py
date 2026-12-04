@@ -28,7 +28,9 @@ CLAUDE_DENIED_TOOLS = 'Agent,Task,TeamCreate,TeamDelete,SendMessage,WebFetch,Web
 CHILD_COCOLO_VARIABLES = frozenset({'COCOLO_RUN_TAG', 'COCOLO_TEST_CUSTODY', 'COCOLO_TEST_UNIT_TOKEN'})
 # A2M2-1: every Codex model child that is not the primary carries this marker. A command the owner's rule runs is a
 # fresh process whose environment the model cannot change, so the protected runtime copy refuses the primary-host
-# commands to a caller that has it. The runner path drives the primary itself; observation runs no turn.
+# commands to a caller that has it. The runner path drives the primary itself; observation runs no turn. It is set
+# after the A2M1-1 filter (a caller's copy is removed), only as '1', and grants nothing: the one COCOLO_* name besides
+# the custody markers a child carries (docs/requirements/batch0887/REQUIREMENTS.md, seam S2).
 CHILD_SESSION_MARKER = 'COCOLO_CHILD_SESSION'
 CHILD_SESSION_PATHS = frozenset({'restricted', 'bridge', 'container', 'gate', 'billing'})
 

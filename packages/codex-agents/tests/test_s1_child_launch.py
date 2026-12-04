@@ -184,11 +184,19 @@ CREDENTIALS = {'COCOLO_TOKEN': SYNTHETIC_TOKEN, 'COCOLO_CORE_SOCKET': '/fixture/
 # The only CoCoLo variables a child keeps (docs/requirements/a2m1/REQUIREMENTS.md): process-custody markers.
 MARKERS = {'COCOLO_RUN_TAG': '0' * 32, 'COCOLO_TEST_CUSTODY': 'a2m1-custody', 'COCOLO_TEST_UNIT_TOKEN': '7'}
 PATHS = ('restricted', 'bridge', 'runner', 'billing', 'container', 'gate', 'observation')
+# A2M2-1: the non-primary Codex model children carry this marker (constant '1', set after the credential filter); it
+# grants nothing, it only makes the protected copy refuse the primary-host commands (docs/requirements/batch0887).
+CHILD_SESSION, CHILD_SESSION_PATHS = 'COCOLO_CHILD_SESSION', ('restricted', 'bridge', 'container', 'gate', 'billing')
+# A2M2-1 (b): a Codex app-server model child runs only on the gate path with an isolated CODEX_HOME (as every gate
+# caller passes); the sweep's gate row gets one so the environment check is reached.
+GATE_CODEX_HOME = {'CODEX_HOME': '/fixture/isolated-codex-home'}
 
 
-def cocolo_leaks(environment):
-    """CoCoLo variables in a child environment other than the listed custody markers, or the token's value anywhere."""
-    names = {key for key in environment if key.upper().startswith('COCOLO_')} - set(MARKERS)
+def cocolo_leaks(environment, child_session=False):
+    """CoCoLo variables in a child environment other than the listed custody markers (and, on a child A2M2-1 marks,
+    the child-session marker with the exact value '1'), or the token's value anywhere."""
+    allowed = set(MARKERS) | ({CHILD_SESSION} if child_session and environment.get(CHILD_SESSION) == '1' else set())
+    names = {key for key in environment if key.upper().startswith('COCOLO_')} - allowed
     return sorted(names | {'value:' + key for key, value in environment.items() if SYNTHETIC_TOKEN in str(value)})
 
 
@@ -210,12 +218,14 @@ def credential_sweep(profile):
     for provider in ('codex', 'claude'):
         for purpose in ('model', 'diagnostic', 'login'):
             for path in PATHS:
-                caller = {'HOME': '/fixture', 'PATH': '/usr/bin:/bin', **CREDENTIALS, **MARKERS}
+                caller = {'HOME': '/fixture', 'PATH': '/usr/bin:/bin', **CREDENTIALS, **MARKERS,
+                          **(GATE_CODEX_HOME if path == 'gate' else {})}
                 before = dict(caller)
                 launch = profile(provider, profile_rows(provider, purpose, path), caller, purpose=purpose, path=path)
                 kept = {key: launch.environment.get(key) for key in MARKERS} == MARKERS and \
                     launch.environment.get('HOME') == '/fixture'
-                rows.append(((provider, purpose, path), cocolo_leaks(launch.environment)
+                marked = provider == 'codex' and purpose == 'model' and path in CHILD_SESSION_PATHS
+                rows.append(((provider, purpose, path), cocolo_leaks(launch.environment, marked)
                              + ['argv:' + part for part in launch.argv if SYNTHETIC_TOKEN in part], kept, caller == before))
     return rows
 
@@ -426,6 +436,28 @@ class CredentialEnvironmentTests(unittest.TestCase):
             rows = credential_sweep(profile)
             with self.subTest(profile=profile):
                 self.assertTrue(all(leaks for _, leaks, _, _ in rows), [row for row, leaks, _, _ in rows if not leaks])
-        with mock.patch.object(module, 'without_cocolo_variables', side_effect=lambda environment: dict(environment)):
+        # The A2M2-1 child-session exemption is exact: another value is caught on every row, and the marker on a child
+        # A2M2-1 does not mark (Claude, diagnostics, login, runner, observation) is caught there.
+        rows = credential_sweep(reintroduced(CHILD_SESSION, '2'))
+        self.assertTrue(all(leaks for _, leaks, _, _ in rows), [row for row, leaks, _, _ in rows if not leaks])
+        rows = credential_sweep(reintroduced(CHILD_SESSION, '1'))
+        unmarked = [(row, leaks) for row, leaks, _, _ in rows
+                    if not (row[0] == 'codex' and row[1] == 'model' and row[2] in CHILD_SESSION_PATHS)]
+        self.assertEqual(2 * 3 * len(PATHS) - len(CHILD_SESSION_PATHS), len(unmarked))
+        self.assertTrue(all(leaks == [CHILD_SESSION] for _, leaks in unmarked), unmarked)
+        # A disabled filter is caught on every production row. The runner rows have two barriers since A4-R (the
+        # A4R-1 allowlist, then this filter), so the control disables both there (batch 0.8.87 seam, assertions.md).
+        from codex_agents.adapters import runner_transport
+        plain = mock.patch.object(module, 'without_cocolo_variables', side_effect=lambda environment: dict(environment))
+        with plain:
+            one_barrier = production_child_environments()
+        with plain, mock.patch.object(runner_transport, 'child_environment',
+                                      side_effect=lambda provider, environ, extra=None, scrubbed=():
+                                      {**dict(environ), **dict(extra or {})}):
             rows = production_child_environments()
         self.assertTrue(rows and all(cocolo_leaks(environment) for _, _, environment in rows))
+        # Defence in depth: with only this filter disabled the A4R-1 allowlist still holds the runner rows; the
+        # builders without it leak.
+        self.assertEqual({('codex', 'runner'): False, ('claude', 'runner'): False, ('codex', 'runner-version'): True,
+                          ('claude', 'gate'): True},
+                         {(provider, path): bool(cocolo_leaks(environment)) for provider, path, environment in one_barrier})

@@ -413,7 +413,11 @@ class MachineLaunchCase(StateCase):
         self.seccomp = self.tmp / 'seccomp.json'
         self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-                                                             seccomp_profile=str(self.seccomp), grace_seconds=1)
+                                                             seccomp_profile=str(self.seccomp), grace_seconds=1,
+                                                             # S26: the launcher checks run workspaces against the
+                                                             # config's base, else the host scratch base (which this
+                                                             # fixture's run folder is not in); name it explicitly.
+                                                             workspace_base=str(self.base))
         class Fake(MachineFake, TimeoutPodman):  # TimeoutPodman: inspect reports the configured --timeout
             reported_timeout = None
             down = set()  # machines whose podman service does not answer

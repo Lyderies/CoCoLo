@@ -17,6 +17,7 @@ Base: afc8c409 (batch 0.8.86).
 | `COCOLO_RUN_TAG` | The per-run process-custody marker (`process_tree.RUN_TAG_VARIABLE`): a fresh unguessable value naming the child's own run. Stop and cleanup find every descendant by it; it grants no authority. |
 | `COCOLO_TEST_CUSTODY` | The test runner's custody marker (`scripts/runner_resources.py` `reap_marked_processes`): the leak check finds and stops test-started descendants by it. Test-only; grants nothing. |
 | `COCOLO_TEST_UNIT_TOKEN` | The test runner's unit number (a counter, not a credential) that scopes the same leak check to one test unit. |
+| `COCOLO_CHILD_SESSION` | (batch 0.8.87 seam, A2M2-1) Not a pass-through marker: `child_launch` sets it to `1` AFTER this filter, only on the non-primary Codex model children A2M2-1 names; a caller's copy is still removed. It grants nothing: its only effect is that the protected runtime copy refuses the primary-host commands. See docs/requirements/batch0887/REQUIREMENTS.md. |
 
 Tests: `codex:tests.test_s1_child_launch` `CredentialEnvironmentTests` (every provider x purpose x path profile with
 synthetic `COCOLO_TOKEN`, `COCOLO_CORE_SOCKET`, a later `COCOLO_*` name and a lower-case spelling; the production

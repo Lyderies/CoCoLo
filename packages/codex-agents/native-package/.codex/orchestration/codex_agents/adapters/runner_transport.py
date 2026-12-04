@@ -4,10 +4,14 @@ import queue
 import signal
 import sys
 
+from ..child_launch import CHILD_COCOLO_VARIABLES
+
 # A4R-1: the ONLY variables a runner provider child receives, named here once. Everything else in the runner's
-# environment (COCOLO_* secrets, SSH_AUTH_SOCK, tokens, the other provider's home) stays behind.
+# environment (COCOLO_* secrets, SSH_AUTH_SOCK, tokens, the other provider's home) stays behind. The A2M1-1 process-
+# custody markers (child_launch.CHILD_COCOLO_VARIABLES: run tag, test custody, test unit number) pass: they grant
+# nothing, and stop, cleanup and the leak check find the runner's descendants by them (batch 0.8.87 seam S1).
 CHILD_ENV_COMMON = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR", "USER", "LOGNAME", "SHELL",
-                    "SSL_CERT_FILE")
+                    "SSL_CERT_FILE") + tuple(sorted(CHILD_COCOLO_VARIABLES))
 CHILD_ENV_PROVIDER = {
     "claude": ("HOME", "CLAUDE_CONFIG_DIR", "NODE_EXTRA_CA_CERTS"),
     "codex": ("HOME", "CODEX_HOME"),
