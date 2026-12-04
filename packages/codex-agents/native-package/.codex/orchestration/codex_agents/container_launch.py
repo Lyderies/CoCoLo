@@ -111,15 +111,36 @@ ACTIVATION_BLOCKERS = (
     ('vm_share_layout', 'VM share layout for bridge scratch, logins and egress has not been verified'),
     ('identity_login_binding', 'admitted identity to login binding has not been verified'),
     ('s20_low_d', 'S20 LOW-D environment read-back and ordinary workspace handling remain open'),
+    # S26 review r1 (verifier): every remaining go-live gate is refused in code, not only by SETTINGS staying None.
+    ('s20_low_b', 'S20 LOW-B bind-mounted state and secret descendants are not proven unreadable to the child'),
+    ('s20_low_c', 'S20 LOW-C complete proxy read-back and reuse trust has not been verified'),
+    ('choice6_seccomp_review', 'the Choice 6 seccomp profile security review has not been completed'),
+    ('reviewed_image', 'the reviewed child image digest has not been approved for production'),
+    ('s29a', 'S29a container limits enforcement evidence has not been accepted'),
 )
 # HM-1 and every launcher serialize shared proxy policy edits with the SAME process lock.
 NETWORK_LOCK = threading.RLock()
+# S26 review r1: the policy lock is never waited for without a bound. A launch or HM-1 pass waits at most
+# NETWORK_POLICY_WAIT_SECONDS; a release after proven death waits at most NETWORK_RELEASE_WAIT_SECONDS and then
+# leaves the durable egress records for HM-1 to sweep (death bookkeeping is never held up by the lock).
+NETWORK_POLICY_WAIT_SECONDS = 30.0
+NETWORK_RELEASE_WAIT_SECONDS = 2.0
+NETWORK_POLICY_POLL_SECONDS = 0.05
+
+
+class NetworkPolicyBusy(RuntimeError):
+    """The shared network policy lock was not free within its bound; nothing was changed."""
 
 
 @contextmanager
-def network_policy(manager):
-    """Serialize S26 proxy edits across the project host AND the collector's HM-1 process."""
-    with NETWORK_LOCK:
+def network_policy(manager, *, wait=None):
+    """Serialize S26 proxy edits across the project host AND the collector's HM-1 process, waiting at most `wait`
+    seconds (default NETWORK_POLICY_WAIT_SECONDS, read at each call); NetworkPolicyBusy when the lock stays held."""
+    limit = max(0.0, NETWORK_POLICY_WAIT_SECONDS if wait is None else float(wait))
+    deadline = time.monotonic() + limit
+    if not NETWORK_LOCK.acquire(timeout=limit):
+        raise NetworkPolicyBusy('the network policy lock is held by another thread of this process')
+    try:
         root = Path(manager.records_dir)
         info = root.lstat()
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
@@ -131,10 +152,20 @@ def network_policy(manager):
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_nlink != 1 or info.st_mode & 0o077):
                 raise ValueError('the network policy lock is not private')
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise NetworkPolicyBusy('the network policy lock is held by another process') from None
+                    time.sleep(min(NETWORK_POLICY_POLL_SECONDS, remaining))
             yield
         finally:
             os.close(fd)
+    finally:
+        NETWORK_LOCK.release()
 
 
 # S19b-2: why no machine can be used. A container path given one of these issues no podman command at all.
@@ -472,8 +503,13 @@ class ContainerLauncher:
             with self._network_lock:
                 manager = self.networks_for(runtime)
                 self._network_runs[token] = manager
-                with network_policy(manager):
-                    network = manager.prepare_run(token, provider)
+                try:
+                    with network_policy(manager):
+                        network = manager.prepare_run(token, provider)
+                except NetworkPolicyBusy:
+                    self._network_runs.pop(token, None)  # nothing was prepared: the lock was never taken
+                    raise ContainerLaunchRefused('invalid_spec', 'The CoCoLo network policy stayed busy; retry '
+                                                 'shortly; no child was started.') from None
                 if isinstance(network, Refusal):
                     self._release_network(token)
                     raise ContainerLaunchRefused(network.reason, network.message, network)
@@ -519,7 +555,11 @@ class ContainerLauncher:
         return started
 
     def _release_network(self, token, runtime=None):
-        with self._network_lock:
+        wait = NETWORK_RELEASE_WAIT_SECONDS
+        if not self._network_lock.acquire(timeout=wait):
+            self._network_runs.pop(token, None)
+            return None  # Bounded: HM-1 sweeps the durable egress records later.
+        try:
             manager = self._network_runs.pop(token, None)
             try:
                 if manager is None and runtime is not None:
@@ -528,10 +568,12 @@ class ContainerLauncher:
                         manager = self.networks_for(runtime)  # C4: reconstructed run, no in-memory map
                 if manager is None:
                     return None
-                with network_policy(manager):
+                with network_policy(manager, wait=wait):
                     return manager.release_run(token)
             except Exception:
                 return None  # HM-1 retries leftovers; network trouble cannot erase OS death proof.
+        finally:
+            self._network_lock.release()
 
     def attach_arguments(self, started):
         if self._attach is not None:
@@ -650,10 +692,12 @@ class ContainerLauncher:
         except JournalError:
             pass  # The OS's answer stands; the entry keeps its last recorded state.
         if gone:
-            self._release_network(token, self.runtime_of(record.started))
+            runtime = self.runtime_of(record.started)
+            # Review r1: the death proof is booked before the (bounded) network release, never after it.
             record.gone, record.retry_at = True, None
             with self._stops_lock:
                 self._runtimes.pop(token, None)  # proven gone: its runtime is no longer needed
+            self._release_network(token, runtime)
         else:
             record.retry_at = self._clock() + stop_retry_delay(record.attempts)
         return gone

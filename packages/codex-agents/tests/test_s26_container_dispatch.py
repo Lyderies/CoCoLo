@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 import time
 import threading
@@ -704,16 +705,204 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual({}, self.netpod.containers)
         self.assertEqual(['podman'], list(self.netpod.networks))
 
+    # -- S26 fix round 1 (review 040-s26-review-run-20261205-093608: worker and verifier MEDIUMs, native-adjacent LOWs)
+    @contextlib.contextmanager
+    def held_policy(self):
+        """Another process holding the shared policy flock (an independent open file description)."""
+        fd = os.open(Path(self.networks.records_dir) / 'policy.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def bounded(self, action, seconds=5.0):
+        """Run `action` on a thread for at most `seconds`: (finished, {'value'|'error'}, thread)."""
+        box = {}
+
+        def target():
+            try:
+                box['value'] = action()
+            except BaseException as error:
+                box['error'] = error
+        thread = threading.Thread(target=target, daemon=True)
+        thread.start()
+        thread.join(seconds)
+        return not thread.is_alive(), box, thread
+
+    @requirements('S26-DISPATCH')
+    def test_r1_network_policy_wait_is_bounded_when_another_process_holds_it(self):
+        def enter():
+            with container_launch.network_policy(self.networks):
+                return 'entered'
+        with mock.patch.object(container_launch, 'NETWORK_POLICY_WAIT_SECONDS', 0.2, create=True), \
+                self.held_policy():
+            started = time.monotonic()
+            finished, box, thread = self.bounded(enter)
+            self.assertTrue(finished, 'network_policy blocked past its bound')
+            self.assertLess(time.monotonic() - started, 3.0)
+        thread.join(5)
+        self.assertIsInstance(box.get('error'), container_launch.NetworkPolicyBusy)
+        self.assertFalse(container_launch.NETWORK_LOCK._is_owned())
+
+    @requirements('S26-REFUSAL')
+    def test_r1_busy_network_policy_refuses_launch_without_create_or_held_network(self):
+        with mock.patch.object(container_launch, 'NETWORK_POLICY_WAIT_SECONDS', 0.2, create=True), \
+                self.held_policy():
+            finished, box, thread = self.bounded(lambda: self.start(CodexAdapter()))
+            self.assertTrue(finished, 'a launch waited unbounded on the network policy lock')
+        thread.join(5)
+        self.assertIsInstance(box.get('error'), container_launch.ContainerLaunchRefused)
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertEqual({}, self.launcher._network_runs)
+        self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+        self.assertEqual('intent', self.journal.entry(self.token)['state'])
+        # Nothing was held: the same run launches once the policy is free, and stops clean.
+        started = self.start(CodexAdapter())
+        self.assertTrue(self.launcher.stop(started))
+
+    @requirements('S26-GONE')
+    def test_r1_gone_stop_is_recorded_promptly_and_hm1_keeps_network_retry_when_policy_busy(self):
+        project = self.launcher.runtime.project_id
+        started = self.start(CodexAdapter())
+        network = self.networks.network_name(self.token)
+        with mock.patch.object(container_launch, 'NETWORK_RELEASE_WAIT_SECONDS', 0.2, create=True), \
+                self.held_policy():
+            finished, box, thread = self.bounded(lambda: self.launcher.stop(started))
+            self.assertTrue(finished, 'a proven-gone stop waited unbounded on the network policy lock')
+        thread.join(5)
+        self.assertIs(True, box.get('value'))
+        self.assertEqual('gone', self.journal.entry(self.token)['state'])
+        self.assertIn(network, self.netpod.networks)  # durable retry work kept for HM-1
+        self.assertTrue(self.launcher.stop(started))  # proven gone: never stopped again
+        self.journal.remove(self.token)
+        (self.launcher.runtime.state_root / 'projects' / project / 'egress').mkdir(mode=0o700, exist_ok=True)
+        check = health_containers.ContainerCheck(self.launcher.runtime.state_root, runner=self.podman,
+                                                 host_files=self.host)
+        with mock.patch.object(container_launch, 'networks_for_runtime', return_value=self.networks):
+            check._network_maintenance(self.launcher.config, self.podman, None)
+        self.assertNotIn(network, self.netpod.networks)
+
+    @requirements('S26-GONE')
+    def test_r1_unsafe_login_lock_never_turns_proven_gone_into_stop_failed(self):
+        started = self.start(CodexAdapter())
+        unsafe = self.launcher.runtime.state_root / 'login-locks' / 'claude-other.lock'
+        unsafe.write_text('container:someone-else\n')
+        os.chmod(unsafe, 0o644)
+        self.assertTrue(self.launcher.stop(started))
+        self.assertEqual('gone', self.journal.entry(self.token)['state'])
+        self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+        self.assertEqual('container:someone-else\n', unsafe.read_text())  # skipped, never cleared
+        lease = self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)
+        lease.finish(gone=True)
+
+    @requirements('S26-GONE')
+    def test_r1_login_marker_recovery_failure_never_blocks_c4_settlement(self):
+        from codex_agents.container_recovery import ContainerRecovery
+        (self.launcher.runtime.state_root / 'projects' / self.launcher.runtime.project_id / 'egress').mkdir(mode=0o700)
+        self.start(CodexAdapter())
+        self.journal.release()
+        journal = LaunchJournal(self.journal.directory)
+        self.addCleanup(journal.release)
+        runtime = cr.ContainerRuntime(self.launcher.runtime.project_id, runner=self.podman,
+            host_files=self.host, state_root=self.launcher.runtime.state_root,
+            monotonic=self.clock.monotonic, sleep=self.clock.sleep)
+        launcher = container_launch.ContainerLauncher(runtime, journal, self.launcher.config,
+                                                       clock=self.clock.monotonic)
+        launcher.networks_for = lambda runtime: self.networks
+        settled = []
+        recovery = ContainerRecovery(launcher, journal, fence=lambda entry: None,
+            settle=lambda entry: settled.append(entry['token']) or {'state': 'settled'},
+            remove_workspace=lambda path: True, clock=self.clock.monotonic)
+        with mock.patch.object(cr.ContainerRuntime, 'recover_login', side_effect=OSError('racing lock file')):
+            self.assertEqual({self.token: 'settled'}, recovery.recover(journal.entries(), orphans=False))
+        self.assertEqual([self.token], settled)
+        self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+
+    @requirements('S26-OFF', 'S26-ORPHAN')
+    def test_r1_hm1_switched_off_orphan_stop_never_touches_login_locks(self):
+        project = 'prj_' + 'a' * 32
+        directory = self.launcher.runtime.state_root / 'projects' / project / 'launches'
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (self.launcher.runtime.state_root / 'login-locks').mkdir(mode=0o700, exist_ok=True)
+        orphan = cr.ContainerRuntime(project, runner=self.podman, host_files=self.host).identity('lnc_' + 'd' * 32)
+        self.podman.add_container(orphan.name, orphan.labels)
+        check = health_containers.ContainerCheck(self.launcher.runtime.state_root, settings=lambda: None,
+                                                 runner=self.podman, host_files=self.host)
+        with mock.patch.object(LoginStore, 'recover_container',
+                               side_effect=AssertionError('login-locks touched while switched off')) as recover:
+            findings = check._sweep(None)
+        self.assertIn('orphan_removed', [item.reason_code for item in findings])
+        self.assertIsNone(self.podman.find(orphan.name))
+        recover.assert_not_called()
+
+    def probe_main(self, probe, base):
+        argv = ['probe_s26_container.py', '--workspace-base', str(base), '--machine', 'cocolo',
+                '--image', self.launcher.config.image]
+        environment = {key: value for key, value in os.environ.items() if key != 'COCOLO_SKIP_REAL_PODMAN'}
+        errors = io.StringIO()
+        with mock.patch.object(sys, 'argv', argv), mock.patch.dict(os.environ, environment, clear=True), \
+                mock.patch.object(probe.cr, 'reviewed_image_problems', return_value=[]), \
+                contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()):
+            code = probe.main()
+        return code, errors.getvalue()
+
+    @requirements('S26-ORPHAN')
+    def test_r1_probe_main_keeps_recovery_root_when_cleanup_is_incomplete(self):
+        probe = self.probe()
+        base = Path(self.workspace).parent / 'probe-base'
+        base.mkdir(mode=0o700)
+        with mock.patch.object(probe.cr, 'ContainerRuntime', return_value=self.launcher.runtime), \
+                mock.patch.object(container_launch, 'networks_for_runtime', return_value=self.networks), \
+                mock.patch.object(container_launch.ContainerLauncher, 'start_provider', side_effect=RuntimeError('start')), \
+                mock.patch.object(self.launcher.runtime, 'stop', side_effect=RuntimeError('stop')), \
+                mock.patch.object(self.networks, 'release_run', side_effect=RuntimeError('release')), \
+                mock.patch.object(self.networks, 'stop_proxy', side_effect=RuntimeError('proxy')), \
+                mock.patch.object(container_launch.ContainerLauncher, 'close'), \
+                mock.patch.object(probe.LaunchJournal, 'release'):
+            code, errors = self.probe_main(probe, base)
+        self.assertEqual(1, code)
+        kept = list(base.iterdir())
+        self.assertEqual(1, len(kept), 'the recovery root was deleted with effects possibly alive')
+        self.assertTrue(any((kept[0] / 'state' / 'projects').iterdir()))  # journal records survive
+        self.assertIn('cleanup incomplete', errors)
+        self.assertIn(str(kept[0]), errors)
+
+    @requirements('S26-ORPHAN')
+    def test_r1_probe_main_removes_root_only_after_cleanup_is_proven(self):
+        probe = self.probe()
+        for name, outcome in (('success', 0), ('refused', RuntimeError('ordinary refusal after clean cleanup'))):
+            with self.subTest(outcome=name):
+                base = Path(self.workspace).parent / ('probe-' + name)
+                base.mkdir(mode=0o700)
+
+                def run(args, root, outcome=outcome):
+                    (root / 'state').mkdir(mode=0o700)
+                    if isinstance(outcome, Exception):
+                        raise outcome
+                    return outcome
+                with mock.patch.object(probe, 'run', run):
+                    code, _ = self.probe_main(probe, base)
+                self.assertEqual(0 if outcome == 0 else 1, code)
+                self.assertEqual([], list(base.iterdir()))
+
 
 class DefaultTests(unittest.TestCase):
     __why_not_scenario__ = 'The shipped switch is a source constant, independent of child environment.'
 
     @requirements('S26-OFF')
     def test_default_stays_off_even_with_child_environment_switches(self):
-        with mock.patch.dict(os.environ, {'COCOLO_CONTAINERS': '1', 'COCOLO_CONTAINER_IMAGE': 'evil'}):
-            importlib.reload(container_launch)
-            self.assertIsNone(container_launch.SETTINGS)
-            self.assertIsNone(container_launch.launcher_for('project', None))
+        # A fresh copy of the shipped source, never importlib.reload: a reload would replace the module's classes
+        # and NETWORK_LOCK for every later test in the process (review r1, verifier LOW).
+        name = 'codex_agents._s26_fresh_container_launch'
+        spec = importlib.util.spec_from_file_location(name, container_launch.__file__)
+        fresh = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(os.environ, {'COCOLO_CONTAINERS': '1', 'COCOLO_CONTAINER_IMAGE': 'evil'}), \
+                mock.patch.dict(sys.modules, {name: fresh}):
+            spec.loader.exec_module(fresh)
+            self.assertIsNone(fresh.SETTINGS)
+            self.assertIsNone(fresh.launcher_for('project', None))
+        self.assertIs(sys.modules['codex_agents.container_launch'], container_launch)
 
     @requirements('S26-REFUSAL')
     def test_read_only_configuration_refuses_writable_workspace(self):
@@ -724,7 +913,8 @@ class DefaultTests(unittest.TestCase):
     @requirements('S26-OFF', 'S26-REFUSAL')
     def test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access(self):
         config = container_launch.ContainerLaunchConfig('image', 'profile')
-        self.assertEqual({'vm_share_layout', 'identity_login_binding', 's20_low_d'},
+        self.assertEqual({'vm_share_layout', 'identity_login_binding', 's20_low_d', 's20_low_b', 's20_low_c',
+                          'choice6_seccomp_review', 'reviewed_image', 's29a'},
                          {key for key, _ in container_launch.ACTIVATION_BLOCKERS})
         for blocker, reason in (
                 ('vm_share_layout', 'VM share layout'),
@@ -739,3 +929,36 @@ class DefaultTests(unittest.TestCase):
                     container_launch.launcher_for('project', None)
                 machine.assert_not_called()
                 runtime.assert_not_called()
+
+    @requirements('S26-OFF', 'S26-REFUSAL')
+    def test_r1_review_gates_are_activation_blockers_in_code(self):
+        """Review r1 (verifier): S20 LOW-B/C, the Choice 6 seccomp review, the reviewed image, S29a and the
+        admitted-identity binding are refused in code, not only by SETTINGS staying None."""
+        blockers = dict(container_launch.ACTIVATION_BLOCKERS)
+        for key in ('identity_login_binding', 's20_low_b', 's20_low_c', 'choice6_seccomp_review', 'reviewed_image',
+                    's29a'):
+            self.assertIn(key, blockers)
+            self.assertTrue(blockers[key].strip())
+        config = container_launch.ContainerLaunchConfig('image', 'profile')
+        with mock.patch.object(container_launch, 'SETTINGS', config), \
+                mock.patch.object(container_launch, 'machine_for') as machine, \
+                mock.patch.object(container_launch, 'runtime_for') as runtime:
+            with self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
+                container_launch.launcher_for('project', None)
+        for reason in blockers.values():
+            self.assertIn(reason, str(caught.exception))
+        machine.assert_not_called()
+        runtime.assert_not_called()
+
+    @requirements('S26-OFF')
+    def test_r1_production_launcher_call_never_passes_explicit_settings(self):
+        """Review r1 (verifier LOW): explicit `settings` skips the activation gates (tests and the primary probe
+        only). Every product call of launcher_for passes no settings, so the gates always apply in production."""
+        import ast
+        package = Path(container_launch.__file__).parent
+        calls = []
+        for path in sorted(package.rglob('*.py')):
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                if isinstance(node, ast.Call) and getattr(node.func, 'attr', getattr(node.func, 'id', None)) == 'launcher_for':
+                    calls.append((path.name, len(node.args), [keyword.arg for keyword in node.keywords]))
+        self.assertEqual([('project_driver.py', 2, [])], calls)
