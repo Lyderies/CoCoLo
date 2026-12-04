@@ -1,0 +1,7 @@
+.
+----------------------------------------------------------------------
+Ran 1 test in 1.715s
+
+OK
+DELAYED CLOCK PASSED True
+CAPTURE SCOPES [(7773, SQLReadLimits(max_callbacks=100000, max_duration_ms=1000, max_value_bytes=2097152), None), (7771, SQLReadLimits(max_callbacks=100000, max_duration_ms=1000, max_value_bytes=2097152), None), (7772, SQLReadLimits(max_callbacks=100000, max_duration_ms=1000, max_value_bytes=2097152), None), (7771, SQLReadLimits(max_callbacks=100000, max_duration_ms=1000, max_value_bytes=2097152), None), (7772, SQLReadLimits(max_callbacks=100000, max_duration_ms=1000, max_value_bytes=2097152), None), (7771, SQLReadLimits(max_callbacks=100000, max_duration_ms=1000, max_value_bytes=2097152), None), (7771, SQLReadLimits(max_callbacks=100000, max_duration_ms=1000, max_value_bytes=2097152), None), (7772, SQLReadLimits(max_callbacks=100000, max_duration_ms=1000, max_value_bytes=2097152), None)]

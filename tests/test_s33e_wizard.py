@@ -163,8 +163,9 @@ class EntryBoundaryTests(unittest.TestCase):
         import runpy
         namespace = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/setup-wizard.py'), run_name='s33e_entry_test')
         for args in (['--update', '/control'], []):
-            with patch('os.isatty', return_value=True), patch('signal.signal'), patch.object(namespace['flow'], 'Wizard') as wizard, patch.object(namespace['terminal'], 'Terminal'), patch.object(namespace['terminal'], 'terminal_colours', return_value={}):
+            with patch('os.isatty', return_value=True), patch('signal.signal'), patch('setup_wizard.inproc.preload') as preload, patch.object(namespace['flow'], 'Wizard') as wizard, patch.object(namespace['terminal'], 'Terminal'), patch.object(namespace['terminal'], 'terminal_colours', return_value={}):
                 self.assertEqual(0, namespace['main'](args))
+                preload.assert_called_once_with()
                 self.assertEqual(args != [], wizard.call_args.kwargs['update'])
                 if args:
                     self.assertEqual('/control', wizard.call_args.kwargs['start'])

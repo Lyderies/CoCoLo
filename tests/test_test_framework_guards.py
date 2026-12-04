@@ -15,7 +15,64 @@ import parallel_tests  # noqa: E402
 from test_framework import requirements  # noqa: E402
 
 
+def setUpModule():
+    # Each worker still gets its own interpreter and sticky guards. Compile the
+    # common framework/Hypothesis imports once into a private module fixture;
+    # -B children can read these caches without writing into the checkout/venv.
+    global _worker_cache
+    _worker_cache = tempfile.TemporaryDirectory(prefix='tf-worker-pyc-')
+    unittest.addModuleCleanup(_worker_cache.cleanup)
+    environment = {key: value for key, value in os.environ.items() if key != 'PYTHONDONTWRITEBYTECODE'}
+    subprocess.run([sys.executable, '-X', f'pycache_prefix={_worker_cache.name}', '-c',
+                    f'import sys; sys.path.insert(0, {str(ROOT / "scripts")!r}); '
+                    'import asyncio, parallel_tests, test_worker; from test_profiles import activate; activate()'],
+                   env=environment, capture_output=True, check=True, timeout=15)
+    from unittest.mock import patch
+    unittest.enterModuleContext(patch.dict(os.environ, PYTHONPYCACHEPREFIX=_worker_cache.name))
+
+
 class WorkerTests(unittest.TestCase):
+    def denied_probes(self, bodies, layer, bootstrap=''):
+        """Independent negative cases in one real guarded worker per layer.
+
+        Keep each case's markers and sticky violations separate: another case's
+        denial or a nonzero aggregate exit must never hide an allowed operation.
+        Import/bootstrap/allowed-operation probes still use separate workers.
+        """
+        with tempfile.TemporaryDirectory(prefix='tf-') as folder:
+            root = Path(folder)
+            source = ('import json as _probe_json, os as _probe_os, unittest\n'
+                      'from pathlib import Path as _ProbePath\nclass Probe(unittest.TestCase):\n')
+            names = []
+            for index, body in enumerate(bodies):
+                name = f'test_{index:03}'
+                names.append(f'test_probe.Probe.{name}')
+                case = root / name
+                case.mkdir()
+                source += (f'    def {name}(self):\n        _probe_os.chdir({str(case)!r})\n        try:\n' +
+                           textwrap.indent(body, '            ') + '\n        finally:\n' +
+                           "            _ProbePath('markers.json').write_text(_probe_json.dumps({n: _ProbePath(n).exists() for n in "
+                           "('child', 'reached', 'fixture.sock', 'async-reached', 'elapsed-ok')}))\n")
+            (root / 'test_probe.py').write_text(source)
+            environment = {**os.environ, 'COCOLO_TEST_STAGE': 'unit' if layer == 'unit' else 'integration',
+                           'COCOLO_TEST_LAYER': layer, 'COCOLO_TEST_MODULE': 'root:test_probe',
+                           'COCOLO_TEST_RESULTS': str(root / 'results.json'), 'TMPDIR': folder}
+            completed = subprocess.run([sys.executable, '-B', '-c', bootstrap + '\n' + parallel_tests._RUNNER, 'test_probe'],
+                                       cwd=root, env=environment, capture_output=True, text=True, timeout=15)
+            output = completed.stdout + completed.stderr
+            self.assertTrue((root / 'results.json').is_file(), output)
+            result = json.loads((root / 'results.json').read_text())
+            self.assertEqual(len(bodies), result['tests'], output)
+            self.assertEqual(set(names), set(result['outcomes']), output)
+            replies = []
+            for name in names:
+                violations = [v for v in result['violations'] if v['test'] == name]
+                self.assertTrue(violations, f'{name} did not trigger its own guard: {output}')
+                self.assertEqual('failed', result['outcomes'][name], output)
+                markers = json.loads((root / name.rsplit('.', 1)[-1] / 'markers.json').read_text())
+                replies.append((completed.returncode, output, {'violations': violations, 'markers': markers}))
+            return replies
+
     def probe(self, body, layer, before='', bootstrap=''):
         with tempfile.TemporaryDirectory(prefix='tf-') as folder:
             root = Path(folder)
@@ -23,7 +80,8 @@ class WorkerTests(unittest.TestCase):
                                                '    def test_value(self):\n' + textwrap.indent(body, '        ') + '\n')
             environment = {**os.environ, 'COCOLO_TEST_STAGE': 'unit' if layer == 'unit' else 'integration',
                            'COCOLO_TEST_LAYER': layer, 'COCOLO_TEST_MODULE': 'root:test_probe',
-                           'COCOLO_TEST_RESULTS': str(root / 'results.json'), 'TMPDIR': folder}
+                           'COCOLO_TEST_RESULTS': str(root / 'results.json'), 'TMPDIR': folder,
+                           'PYTHONPYCACHEPREFIX': _worker_cache.name}
             completed = subprocess.run([sys.executable, '-B', '-c', bootstrap + '\n' + parallel_tests._RUNNER, 'test_probe'],
                                        cwd=root, env=environment, capture_output=True, text=True, timeout=15)
             result = json.loads((root / 'results.json').read_text()) if (root / 'results.json').exists() else None
@@ -58,9 +116,8 @@ class WorkerTests(unittest.TestCase):
             if hasattr(os, name):
                 attempts.append('import os\nfrom pathlib import Path\np = os.' + name + '()' + ('[0]' if name == 'forkpty' else '') + "\nif p == 0:\n    Path('child').write_text('started'); os._exit(0)\nelse:\n    os.waitpid(p,0)")
         for layer in ('unit', 'component'):
-            for body in attempts:
+            for body, (code, output, result) in zip(attempts, self.denied_probes(attempts, layer), strict=True):
                 with self.subTest(layer=layer, body=body):
-                    code, output, result = self.probe(body, layer)
                     self.assertIsNotNone(result, output)
                     self.assertFalse(result['markers']['child'], 'prohibited child actually started')
                     self.assertNotEqual(0, code, output)
@@ -73,38 +130,39 @@ class WorkerTests(unittest.TestCase):
             code, output, _ = self.probe('self.assertTrue(True)', layer,
                                        "import subprocess; subprocess.run(['true'])")
             self.assertNotEqual(0, code, output)
-            code, output, result = self.probe(
-                'import socket\ntry:\n    socket.socket()\nexcept Exception:\n    pass\nfrom pathlib import Path\nPath("reached").write_text("yes")\nself.assertTrue(True)', layer)
+            first, second = self.denied_probes([
+                'import socket\ntry:\n    socket.socket()\nexcept Exception:\n    pass\nfrom pathlib import Path\nPath("reached").write_text("yes")\nself.assertTrue(True)',
+                "import subprocess\ntry:\n    subprocess.run(['true'])\nexcept Exception:\n    pass\nfrom pathlib import Path\nPath('reached').write_text('yes')"], layer)
+            code, output, result = first
             self.assertNotEqual(0, code, output)
             self.assertTrue(result['violations'])
             self.assertTrue(result['markers']['reached'])
-            code, output, result = self.probe(
-                "import subprocess\ntry:\n    subprocess.run(['true'])\nexcept Exception:\n    pass\nfrom pathlib import Path\nPath('reached').write_text('yes')", layer)
+            code, output, result = second
             self.assertNotEqual(0, code, output)
             self.assertTrue(result['violations'])
             self.assertTrue(result['markers']['reached'])
 
     @requirements('TF-11', why_not_scenario='Verify socket creation pair bind and resolution are denied using isolated framework fixtures.')
     def test_socket_creation_pair_bind_and_resolution_are_denied(self):
+        bodies = ("import socket; socket.socket()", "import socket; socket.socketpair()",
+                  "import socket; socket.getaddrinfo('localhost', 80)",
+                  "import socket; s=socket.socket(socket.AF_UNIX); s.bind('fixture.sock')")
         for layer in ('unit', 'component'):
-            for body in ("import socket; socket.socket()", "import socket; socket.socketpair()",
-                         "import socket; socket.getaddrinfo('localhost', 80)",
-                         "import socket; s=socket.socket(socket.AF_UNIX); s.bind('fixture.sock')"):
+            for body, (code, output, _) in zip(bodies, self.denied_probes(bodies, layer), strict=True):
                 with self.subTest(layer=layer, body=body):
-                    code, output, _ = self.probe(body, layer)
                     self.assertNotEqual(0, code, output)
                     self.assertIn('socket', output)
 
 
     @requirements('TF-11', why_not_scenario='Verify inherited socket methods and asyncio have no guard exemption using isolated framework fixtures.')
     def test_inherited_socket_methods_and_asyncio_have_no_guard_exemption(self):
-        bootstrap = 'import socket,builtins; builtins.TF_PAIR = socket.socketpair()'
-        for method, arguments in [('listen', '1'), ('accept', ''), ('sendmsg', "[b'fixture']")]:
-            if not hasattr(__import__('socket').socket, method):
-                continue
-            body = ("import builtins\ntry:\n    builtins.TF_PAIR[0]." + method + '(' + arguments +
-                    ")\nexcept Exception:\n    pass\nfinally:\n    [s.close() for s in builtins.TF_PAIR]\nself.assertTrue(True)")
-            code, output, result = self.probe(body, 'component', bootstrap=bootstrap)
+        methods = [(name, args) for name, args in [('listen', '1'), ('accept', ''), ('sendmsg', "[b'fixture']")]
+                   if hasattr(__import__('socket').socket, name)]
+        bootstrap = f'import socket,builtins; builtins.TF_PAIRS = [socket.socketpair() for _ in range({len(methods)})]'
+        bodies = [f'import builtins\nbuiltins.TF_PAIR = builtins.TF_PAIRS[{index}]\ntry:\n    builtins.TF_PAIR[0].' +
+                  method + '(' + args + ')\nexcept Exception:\n    pass\nfinally:\n'
+                  '    [s.close() for s in builtins.TF_PAIR]\nself.assertTrue(True)' for index, (method, args) in enumerate(methods)]
+        for code, output, result in self.denied_probes(bodies, 'component', bootstrap):
             self.assertNotEqual(0, code, output)
             self.assertTrue(result['violations'])
         for layer in ('unit', 'component'):
@@ -122,11 +180,11 @@ class WorkerTests(unittest.TestCase):
 
     @requirements('TF-12', why_not_scenario='Verify blocking unit waits fail but ready events and nonblocking polls pass using isolated framework fixtures.')
     def test_blocking_unit_waits_fail_but_ready_events_and_nonblocking_polls_pass(self):
-        for body in ('import time; time.sleep(.01)', 'import threading; threading.Event().wait(.01)',
-                     'import select; select.select([], [], [], .01)',
-                     'import threading\nc=threading.Condition()\nwith c:\n    c.wait(.01)'):
+        bodies = ('import time; time.sleep(.01)', 'import threading; threading.Event().wait(.01)',
+                  'import select; select.select([], [], [], .01)',
+                  'import threading\nc=threading.Condition()\nwith c:\n    c.wait(.01)')
+        for body, (code, output, _) in zip(bodies, self.denied_probes(bodies, 'unit'), strict=True):
             with self.subTest(body=body):
-                code, output, _ = self.probe(body, 'unit')
                 self.assertNotEqual(0, code, output)
         code, output, _ = self.probe(
             'import threading, select\ne=threading.Event()\ne.set()\nself.assertTrue(e.wait(10))\n'
@@ -156,6 +214,9 @@ class WorkerTests(unittest.TestCase):
         code, output, result = self.probe('pass', 'component', 'raise ValueError("broken import")')
         self.assertNotEqual(0, code)
         self.assertIn('error', result['outcomes'].values())
+        # A failed batch must not hide a case that never hit its own guard.
+        with self.assertRaisesRegex(AssertionError, 'did not trigger its own guard'):
+            self.denied_probes(['import time; time.sleep(.01)', 'pass'], 'unit')
 
     @requirements('TF-17', why_not_scenario='Verify a failing hypothesis machine retains its reproducer and nonzero exit using isolated framework fixtures.')
     def test_a_failing_hypothesis_machine_retains_its_reproducer_and_nonzero_exit(self):
@@ -173,10 +234,10 @@ class WorkerTests(unittest.TestCase):
     def test_review_B1_thread_start_handshake_and_B2_cached_selectors(self):
         code, output, result = self.probe('import threading\nt = threading.Thread(target=lambda: None)\nt.start()\nt.join(0)\nself.assertFalse(t.is_alive())', 'unit')
         self.assertEqual(0, code, output)
-        for selector in ('DefaultSelector', 'SelectSelector', 'PollSelector', 'EpollSelector'):
-            if not hasattr(__import__('selectors'), selector):
-                continue
-            code, output, result = self.probe('import selectors\nwith selectors.' + selector + '() as selector:\n    selector.select(1)', 'unit')
+        selectors = [name for name in ('DefaultSelector', 'SelectSelector', 'PollSelector', 'EpollSelector')
+                     if hasattr(__import__('selectors'), name)]
+        bodies = ['import selectors\nwith selectors.' + name + '() as selector:\n    selector.select(1)' for name in selectors]
+        for code, output, result in self.denied_probes(bodies, 'unit'):
             self.assertNotEqual(0, code, output)
             self.assertTrue(result['violations'])
 
@@ -195,17 +256,20 @@ class WorkerTests(unittest.TestCase):
 
     @requirements('TF-11', why_not_scenario='Verify review C5 inherited and convenience socket apis in both layers using isolated framework fixtures.')
     def test_review_C5_inherited_and_convenience_socket_apis_in_both_layers(self):
-        bootstrap = 'import socket,builtins; builtins.TF_SOCKET=socket.socket(socket.AF_UNIX); builtins.TF_UDP=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)'
         bodies = ["builtins.TF_SOCKET.bind('fixture.sock')", "builtins.TF_SOCKET.connect('absent.sock')",
                   "builtins.TF_SOCKET.connect_ex('absent.sock')", "builtins.TF_UDP.sendto(b'x',('127.0.0.1',9))",
                   "socket.create_connection(('127.0.0.1',9))", "socket.create_server(('127.0.0.1',0))",
                   "socket.fromfd(builtins.TF_SOCKET.fileno(),socket.AF_UNIX,socket.SOCK_STREAM)",
                   "socket.gethostbyname('localhost')", "socket.gethostbyaddr('127.0.0.1')",
                   "socket.getnameinfo(('127.0.0.1',9),0)"]
+        bootstrap = ('import socket,builtins; builtins.TF_SOCKETS=[(socket.socket(socket.AF_UNIX), '
+                     f'socket.socket(socket.AF_INET,socket.SOCK_DGRAM)) for _ in range({len(bodies)})]')
+        cases = [f'import builtins\nbuiltins.TF_SOCKET,builtins.TF_UDP=builtins.TF_SOCKETS[{index}]\n'
+                 'import socket,builtins,asyncio\ntry:\n    ' + body + '\nexcept Exception:\n    pass\nfinally:\n'
+                 '    builtins.TF_SOCKET.close(); builtins.TF_UDP.close()' for index, body in enumerate(bodies)]
         for layer in ('unit', 'component'):
-            for body in bodies:
+            for body, (code, output, result) in zip(bodies, self.denied_probes(cases, layer, bootstrap), strict=True):
                 with self.subTest(layer=layer, body=body):
-                    code, output, result = self.probe('import socket,builtins,asyncio\ntry:\n    ' + body + '\nexcept Exception:\n    pass\nfinally:\n    builtins.TF_SOCKET.close(); builtins.TF_UDP.close()', layer, bootstrap=bootstrap)
                     self.assertNotEqual(0, code, output)
                     self.assertTrue(result['violations'])
                     self.assertFalse(result['markers']['fixture.sock'])
@@ -351,6 +415,10 @@ class RunnerIntegrationTests(unittest.TestCase):
             interruption = ("real_sleep=p.time.sleep\ninterrupted=False\ndef pause(seconds):\n    global interrupted\n    if not interrupted and (p.ROOT/'child-ready').exists():\n        interrupted=True\n        raise KeyboardInterrupt('owned interrupt fixture')\n    return real_sleep(seconds)\np.time.sleep=pause\n") if interrupt else ''
             driver = (f"import sys; sys.path.insert(0,{str(ROOT / 'scripts')!r})\n"
                       "import parallel_tests as p\nfrom pathlib import Path\n"
+                      # Reuse only compiled imports, including in discovery and
+                      # the fixture's real workers. Test sources remain private.
+                      "p.WORKER_ENVIRONMENT |= {'PYTHONPYCACHEPREFIX'}\n"
+                      f"p.shared_pycache_environment=lambda *args: {{'PYTHONPYCACHEPREFIX': {_worker_cache.name!r}}}\n"
                       f"p.ROOT=Path({str(root)!r}); p.SUITES={{'root':p.ROOT}}\n"
                       "p.STAGES=p.ROOT/'scripts/test-stages.json'; p.TIMINGS=p.ROOT/'scripts/test-timings.json'\n"
                       + interruption + (f"p.framework.BUDGETS[{layer!r}]={budget!r}\n" if budget is not None else '')

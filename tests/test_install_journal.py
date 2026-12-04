@@ -56,6 +56,10 @@ sys.exit(module.main())
     'Real disposable installs and wizard step 2 exercise file publication and recovery; '
     'takeover service decisions are injected, with no live provider or account service.'))
 class InstallJournalTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.python_contexts = {}
+
     def setUp(self):
         self.base, _ = installed_base(self, 'codex-install-journal', self.build)
         self.target = self.base / 'target'
@@ -64,12 +68,14 @@ class InstallJournalTests(unittest.TestCase):
         # use its trusted /usr/local copy. In-process fault injection must model
         # that same interpreter, including the cache key and rendered hooks.
         python = installer._python()
-        context = json.loads(subprocess.run(
-            [python, '-I', '-B', '-S', '-c',
-             'import json, sys; sys.path.insert(0, sys.argv[1]); '
-             'import bytecode_runtime; print(json.dumps(dict(identity=bytecode_runtime._identity(), '
-             'prefix=sys.base_prefix)))',
-             str(installer.ORCHESTRATION)], capture_output=True, text=True, check=True, timeout=10).stdout)
+        if python not in self.python_contexts:
+            self.python_contexts[python] = json.loads(subprocess.run(
+                [python, '-I', '-B', '-S', '-c',
+                 'import json, sys; sys.path.insert(0, sys.argv[1]); '
+                 'import bytecode_runtime; print(json.dumps(dict(identity=bytecode_runtime._identity(), '
+                 'prefix=sys.base_prefix)))',
+                 str(installer.ORCHESTRATION)], capture_output=True, text=True, check=True, timeout=10).stdout)
+        context = self.python_contexts[python]
         identity = context['identity']
         runner = self.native.bytecode_runtime._identity()
         self.assertEqual({k: v for k, v in runner.items() if k != 'python'},
@@ -83,8 +89,9 @@ class InstallJournalTests(unittest.TestCase):
                         mock.patch.object(self.native.bytecode_runtime, '_identity', side_effect=lambda: dict(identity))):
             patcher.start()
             self.addCleanup(patcher.stop)
+        # Only the two multi-cut crash tests make a second predecessor copy.
+        # installed_base already restores the shared real install for each test.
         self.saved = self.base / 'saved-target'
-        shutil.copytree(self.target, self.saved)
 
     def build(self, base):
         target, options = make_target(base)
@@ -138,6 +145,7 @@ class InstallJournalTests(unittest.TestCase):
         return wizard
 
     def test_killed_nth_write_resumes_via_wizard_step_two_and_real_install(self):
+        shutil.copytree(self.target, self.saved)
         files = self.native._bundle_files()
         compiled_count = 1 + sum(name.startswith('.codex/orchestration/') and name.endswith('.py')
                                  for name in files)
@@ -387,7 +395,6 @@ class InstallJournalTests(unittest.TestCase):
             target.close()
         git(self.target, 'add', name, schema, installer.CODEX_MANIFEST.as_posix())
         git(self.target, 'commit', '-qm', 'previous runtime cache')
-        shutil.rmtree(self.saved)
         shutil.copytree(self.target, self.saved)
         state_root = self.base / 'takeover-state'
         state_root.mkdir(mode=0o700)

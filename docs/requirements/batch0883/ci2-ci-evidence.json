@@ -1,0 +1,67 @@
+{
+  "run": 47239455432,
+  "head": "aa1721c16364cfb850a1021eaf31cc0742fc2909",
+  "sources": [
+    {
+      "job": 144726907001,
+      "url": "https://github.com/Lyderies/CoCoLo/actions/runs/47239455432/job/144726907001",
+      "module": "root:test_s33e_wizard",
+      "platform": "Darwin",
+      "seconds": 11.749,
+      "limit": 10
+    },
+    {
+      "job": 144726906974,
+      "url": "https://github.com/Lyderies/CoCoLo/actions/runs/47239455432/job/144726906974",
+      "module": "root:test_s33e_wizard",
+      "platform": "Linux",
+      "seconds": 13.465,
+      "limit": 10
+    },
+    {
+      "job": 144736576992,
+      "url": "https://github.com/Lyderies/CoCoLo/actions/runs/47239455432/job/144736576992",
+      "module": "root:test_install_journal",
+      "platform": "Linux",
+      "seconds": 216.2029569130001,
+      "limit": 120,
+      "fragments": [
+        86.73778250800001,
+        129.46517440500008
+      ]
+    },
+    {
+      "job": 144736576992,
+      "url": "https://github.com/Lyderies/CoCoLo/actions/runs/47239455432/job/144736576992",
+      "module": "root:test_test_framework_guards",
+      "platform": "Linux",
+      "seconds": 184.4799831050001,
+      "limit": 120,
+      "fragments": [
+        90.21870470900001,
+        94.26127839600008
+      ]
+    }
+  ],
+  "previous_run": {
+    "run_id": 47203069152,
+    "guards_job": 144611831894,
+    "guards_seconds": 169.70311450500003,
+    "darwin_unit_job": 144599708369,
+    "darwin_wizard_seconds": 8.938318958999986
+  },
+  "excerpts": [
+    {
+      "label": "unit-darwin",
+      "lines": [
+        "2026-12-04T00:57:27.6452020Z OVER CI LIMIT (reported; fails if over again next CI run): root:test_s33e_wizard 11.749s > 10.000s"
+      ]
+    },
+    {
+      "label": "unit-linux",
+      "lines": [
+        "2026-12-04T00:57:50.7129914Z OVER CI LIMIT (reported; fails if over again next CI run): root:test_s33e_wizard 13.465s > 10.000s"
+      ]
+    }
+  ]
+}
