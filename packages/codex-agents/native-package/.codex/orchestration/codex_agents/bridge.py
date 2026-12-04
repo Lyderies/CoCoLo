@@ -21,6 +21,12 @@ import re
 import selectors
 import signal
 import stat as stat
+from .child_launch import (
+    CODEX_DISABLED_FEATURES as CODEX_DISABLED_FEATURES,
+    CODEX_SUBAGENT_TOOLS_SETTING as CODEX_SUBAGENT_TOOLS_SETTING,
+    CODEX_WEB_SEARCH_SETTING as CODEX_WEB_SEARCH_SETTING,
+    CODEX_APPROVAL_SETTING as CODEX_APPROVAL_SETTING,
+)
 import subprocess
 import sys
 import time
@@ -153,26 +159,6 @@ CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # `skill_mcp_dependency_install` lets a skill the prompt mentions install and start
 # its declared MCP server, which would run outside the sandbox; skills from the user's
 # directories and from the export itself are listed to every child.
-CODEX_DISABLED_FEATURES = (
-    "apps", "plugins", "remote_plugin", "multi_agent", "multi_agent_v2",
-    "image_generation", "goals", "browser_use", "browser_use_external",
-    "computer_use", "in_app_browser", "hooks", "skill_mcp_dependency_install",
-)
-# Every model in the Codex catalog turns on its sub-agent tools (spawn_agent and five
-# more, offered as a separate `collaboration` tool namespace) by itself, whatever
-# `--disable multi_agent_v2` says: the catalog names the model's multi-agent version.
-# This table setting removes that namespace. Checked on codex-cli 0.164.0 and 0.169.0
-# with `codex debug prompt-input`, which makes no model call: without it the child is
-# offered `functions`, `clock` and `collaboration`; with it only `functions` and
-# `clock`, in either order with the `--disable` above. The built-in MCP resource
-# tools (`list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource`,
-# reported as `mcp_tool_call` from server "codex") have no such setting on either
-# build; a call to one is fenced below, and the child is told so.
-CODEX_SUBAGENT_TOOLS_SETTING = "features.multi_agent_v2={enabled=false,disable_native_tools=true}"
-CODEX_WEB_SEARCH_SETTING = 'web_search="disabled"'
-# `codex exec` already defaults to never asking; pinning it means no escalation request
-# can ever be granted, whatever a later client or configuration layer defaults to.
-CODEX_APPROVAL_SETTING = 'approval_policy="never"'
 # `--ignore-user-config` skips only config.toml. Without `--ignore-rules` Codex still
 # loads the owner's execpolicy rules, and an `allow` rule (setup writes one for the
 # primary's lifecycle commands) runs a matching command outside the sandbox. A client

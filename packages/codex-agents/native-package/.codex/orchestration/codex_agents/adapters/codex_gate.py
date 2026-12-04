@@ -5,6 +5,7 @@ bounded but inert. Effect permission comes only from the attempt gate, never
 from server-provided labels, execpolicy amendments or session-wide approvals.
 """
 from __future__ import annotations
+from ..child_launch import child_launch
 from copy import deepcopy
 import math
 import os
@@ -564,8 +565,9 @@ def open_session(gate, *, executable, cwd, environ, model, effort, prompt, popen
             if executable != resolved:
                 raise ValueError('app-server executable differs from trusted adapter client')
         check_codex_config_layers(environ, cwd, system=not injected)  # again, immediately before the spawn
-        process = (popen or subprocess.Popen)([executable, 'app-server', '--listen', 'stdio://'], cwd=cwd,
-                    env=dict(environ), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        launch = child_launch('codex', [executable, 'app-server', '--listen', 'stdio://'], environ)
+        process = (popen or subprocess.Popen)(launch.argv, cwd=cwd,
+                    env=launch.environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     start_new_session=True, bufsize=0, close_fds=True)
         if not injected:
             process = OwnedProcess(process)

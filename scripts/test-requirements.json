@@ -6170,6 +6170,46 @@
   "source": "tests/requirements/s32.json#RUN-PKG",
   "statement": "Move runner a92d479 and its records into the installed package."
  },
+ "S1-1": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_conflicting_feature_forms_fail_closed",
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path",
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_single_profile_and_environment",
+   "codex:tests.test_s1_child_launch.StructureTests.test_package_launch_inventory"
+  ],
+  "source": "tests/requirements/0885-s1.json#S1-1",
+  "statement": "One `child_launch` function supplies the argv, configuration overrides and environment for every Codex/Claude child: bridge (including workers/client checks), runner initial/resume, billing probes, preparation diagnostics, observation, gated transport, and container execution/login. Codex model children receive the bridge's plugin and collaboration denial."
+ },
+ "S1-2": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.StructureTests.test_new_launch_and_bypass_controls",
+   "codex:tests.test_s1_child_launch.StructureTests.test_package_launch_inventory",
+   "root:test_s1_launch_metadata.MetadataTests.test_registered_launch_contracts"
+  ],
+  "source": "tests/requirements/0885-s1.json#S1-2",
+  "statement": "Package-wide structural enumeration of provider argv builders and process sinks rejects an unreviewed launch or a builder bypassing the shared profile. Negative controls inject new builders and process launches and remove a profile call."
+ },
+ "S1-3": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_runner_process_argv"
+  ],
+  "source": "tests/requirements/0885-s1.json#S1-3",
+  "statement": "A runner-launched Codex child's actual process-bound argv disables plugins, both multi-agent features, and native collaboration tools, on initial and resumed turns."
+ },
+ "S1-4": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path"
+  ],
+  "source": "tests/requirements/0885-s1.json#S1-4",
+  "statement": "Phase B shaped plain unit cases check \u201cno network beyond the provider endpoint\u201d and \u201cno agent-launching tools\u201d over every built launch argv. Diagnostics/login cannot request a model turn. These are configuration contracts; real network/tool recordings remain a later gate."
+ },
+ "S1-5": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_deny_by_default_note"
+  ],
+  "source": "tests/requirements/0885-s1.json#S1-5",
+  "statement": "Investigate only: document installed Codex 0.169 support and limits for a CoCoLo-owned CODEX_HOME/config with deny-by-default features; cite installed help/config documentation. No implementation of that design."
+ },
  "S1-U9": {
   "checks": [
    "codex:tests.test_collector_first_response.CollectorFirstResponseTests.test_S1_U9_first_account_answer_comes_within_one_second_of_the_sockets_being_up",

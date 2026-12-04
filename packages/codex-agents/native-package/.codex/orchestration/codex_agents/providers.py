@@ -5,6 +5,7 @@ raw email, organisation and account identifiers never leave this module.
 """
 
 from __future__ import annotations
+from .child_launch import child_launch
 
 from .adapters.app_server import ReadOnlyAppServerSession
 from .provider_registry import ConfigurationError
@@ -357,9 +358,10 @@ def read_client_version(
     """
 
     try:
+        launch = child_launch(provider, [executable, "--version"], client_environment(environ, tmpdir), purpose='diagnostic')
         output = _bounded_output(
-            [executable, "--version"],
-            environment=client_environment(environ, tmpdir),
+            launch.argv,
+            environment=launch.environment,
             timeout=timeout,
             popen=popen,
         )

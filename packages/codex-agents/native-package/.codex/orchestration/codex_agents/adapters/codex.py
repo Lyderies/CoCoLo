@@ -1,4 +1,5 @@
 """Codex's existing subscription-only, read-only execution boundary."""
+from ..child_launch import child_launch
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
@@ -29,12 +30,12 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
 
     def container_login_command(self):
         """S20: interactive owner sign-in, using only the mounted CoCoLo login."""
-        return ('/usr/local/bin/codex', 'login', '--device-auth')
+        return tuple(child_launch('codex', ['/usr/local/bin/codex', 'login', '--device-auth'], purpose='login').argv)
 
     def container_command(self, request):
         """S20: fixed in-image command, never the host client's credential environment."""
         self.container_stdin(request)
-        return ('/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-')
+        return tuple(child_launch('codex', ['/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-']).argv)
 
     def container_stdin(self, request):
         from ..bridge import prompt_stdin
@@ -155,9 +156,6 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         """Build the exact bridge launch, also used by the standalone owner-927 probe."""
         CODEX_APPROVAL_SETTING = runtime.CODEX_APPROVAL_SETTING
         CODEX_DEVELOPER_INSTRUCTIONS_KEY = runtime.CODEX_DEVELOPER_INSTRUCTIONS_KEY
-        CODEX_DISABLED_FEATURES = runtime.CODEX_DISABLED_FEATURES
-        CODEX_SUBAGENT_TOOLS_SETTING = runtime.CODEX_SUBAGENT_TOOLS_SETTING
-        CODEX_WEB_SEARCH_SETTING = runtime.CODEX_WEB_SEARCH_SETTING
         model = route["model"]
         original_schema, strict_schema = runtime.codex_schemas(schema, assignment=assignment)
         schema_path = runtime._private_file(
@@ -173,13 +171,6 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             "--ephemeral",
             "--ignore-user-config",
             "--ignore-rules",
-            *(
-                part
-                for feature in CODEX_DISABLED_FEATURES
-                for part in ("--disable", feature)
-            ),
-            "-c", CODEX_SUBAGENT_TOOLS_SETTING,
-            "-c", CODEX_WEB_SEARCH_SETTING,
             "-c", CODEX_APPROVAL_SETTING,
             # The verified instructions of the routed role, as a native child would get.
             "-c", f"{CODEX_DEVELOPER_INSTRUCTIONS_KEY}={runtime._toml_string(role_prompt)}",
@@ -191,7 +182,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             "-",
         ]
         stdin_data = runtime.prompt_stdin(runtime.child_prompt(assignment, worker_result_path=worker_result_path))
-        return arguments, stdin_data, original_schema
+        return child_launch('codex', arguments).argv, stdin_data, original_schema
 
     def bridge_run_codex(self, runtime, *, ledger, project_id, route, assignment, export, control, schema, environ, deadline_seconds, executable, worker_result_path, role_prompt, _execution, raw_answer):
         CODEX_ALLOWED_EVENTS = runtime.CODEX_ALLOWED_EVENTS
@@ -270,11 +261,12 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
 
         shapes = runtime.event_shapes.recorder("codex", requested=route["model"], effort=route["effort"])
         started = runtime.time.monotonic()
+        launch = child_launch('codex', arguments, runtime.client_environment(environ, control.parent / "tmp"))
         try:
             outcome = runtime.run_child(
-                arguments,
+                launch.argv,
                 stdin_data=stdin_data,
-                environment=runtime.client_environment(environ, control.parent / "tmp"),
+                environment=launch.environment,
                 cwd=export,
                 deadline_seconds=deadline_seconds,
                 on_frame=runtime.event_shapes.recorded(shapes, on_frame),
@@ -401,9 +393,11 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         """
 
         try:
+            launch = child_launch('codex', [executable, "exec", "--help"],
+                                  runtime.client_environment(environ, tmpdir), purpose='diagnostic')
             output = runtime._bounded_output(
-                [executable, "exec", "--help"],
-                environment=runtime.client_environment(environ, tmpdir),
+                launch.argv,
+                environment=launch.environment,
                 timeout=timeout,
                 popen=popen,
             )

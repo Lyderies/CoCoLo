@@ -3,6 +3,7 @@
 A stop request uses the owner's execution supervisor. Only the shared lifecycle can
 prove process death and release capacity; a request is never a terminal receipt.
 """
+from ..child_launch import child_launch
 from copy import deepcopy
 from pathlib import Path
 import time
@@ -36,8 +37,10 @@ class ReadOnlyAdapter:
             if remaining <= 0:
                 raise TimeoutError('client resolution deadline')
             with tempfile.TemporaryDirectory(prefix='provider-health-') as directory:
+                launch = child_launch(self.provider_id, [executable, '--version'],
+                    providers.client_environment({}, Path(directory)), purpose='diagnostic')
                 output = providers._bounded_output(
-                    [executable, '--version'], environment=providers.client_environment({}, Path(directory)),
+                    launch.argv, environment=launch.environment,
                     timeout=remaining, popen=providers.subprocess.Popen,
                 )
         except providers.ObservationError as exc:

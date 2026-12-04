@@ -5,6 +5,7 @@ adapters. A transport must retain the returned lease until OS proof of gone; fai
 after create must return a handle, not raise (an exception means no effects occurred).
 Locks sit outside mounted login folders, so a child cannot unlink a writer's lock.
 """
+from .child_launch import child_launch
 
 from dataclasses import dataclass, field, replace
 import fcntl
@@ -306,7 +307,9 @@ class LoginStore:
             selected = replace(selected, writer=lease)
             command = adapter.container_login_command() if login else adapter.container_command(request)
             stdin_data = None if login else adapter.container_stdin(request)
-            plan = ChildPlan(command, child_environment(selected.provider), login_mount(selected), selected, stdin_data)
+            launch = child_launch(selected.provider, command, child_environment(selected.provider),
+                                  purpose='login' if login else 'model')
+            plan = ChildPlan(tuple(launch.argv), launch.environment, login_mount(selected), selected, stdin_data)
             handle = run(plan)
         except BaseException as error:
             refusal = getattr(error, "refusal", None)

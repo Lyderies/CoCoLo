@@ -1,4 +1,5 @@
 """Claude's existing subscription-only, read-only execution boundary."""
+from ..child_launch import child_launch
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
@@ -49,7 +50,8 @@ class GatedLaunch:
         with tempfile.TemporaryFile() as stdin:
             stdin.write(self._stdin_data)
             stdin.seek(0)
-            return popen(list(self.argv), cwd=self.cwd, env=dict(self.env), close_fds=True,
+            launch = child_launch('claude', self.argv, self.env)
+            return popen(launch.argv, cwd=self.cwd, env=launch.environment, close_fds=True,
                          start_new_session=True, stdin=stdin, **streams)
 
 
@@ -71,13 +73,13 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
 
     def container_login_command(self):
         """S20: interactive owner sign-in, using only the mounted CoCoLo login."""
-        return ('/usr/local/bin/claude', 'auth', 'login')
+        return tuple(child_launch('claude', ['/usr/local/bin/claude', 'auth', 'login'], purpose='login').argv)
 
     def container_command(self, request):
         """S20: fixed in-image command, never the host client's credential environment."""
         self.container_stdin(request)
-        return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
-                '--input-format', 'stream-json', '--tools', 'Read,Glob,Grep')
+        return tuple(child_launch('claude', ['/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
+                '--input-format', 'stream-json', '--tools', 'Read,Glob,Grep']).argv)
 
     def container_stdin(self, request):
         from ..bridge import prompt_stdin
@@ -133,11 +135,11 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         from ..bridge import prompt_stdin
         prompt_stdin(prompt, stream_json=True)
         sources = self._gate_settings_sources(cwd=cwd, environ=environ, settings=settings)
-        return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
+        return tuple(child_launch('claude', ['/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
                 '--input-format', 'stream-json',
                 '--tools', 'Read,Glob,Grep,Write,Edit,MultiEdit,NotebookEdit',
                 '--permission-mode', 'dontAsk', '--setting-sources', sources, '--no-session-persistence',
-                '--settings', settings, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}')
+                '--settings', settings, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'], environ).argv)
 
     def client_check_terminal_frame(self, frame):
         return frame.get('type') == 'result' and frame.get('subtype') == 'success'
@@ -377,7 +379,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         # Match claude_runner.ClaudeTransport._write: one user message, then EOF.
         stdin_data = runtime.prompt_stdin(runtime.child_prompt(assignment, worker_result_path=worker_result_path),
                                          stream_json=True)
-        return arguments, stdin_data, original_schema
+        return child_launch('claude', arguments).argv, stdin_data, original_schema
 
     def bridge_run_claude(self, runtime, *, ledger, project_id, run_handle, route, assignment, role_prompt, export, control, environ, deadline_seconds, max_turns, executable, schema, worker_result_path, _execution, raw_answer):
         CLAUDE_HELPER_MODELS = runtime.CLAUDE_HELPER_MODELS
@@ -518,11 +520,12 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         # Off unless the owner asked for frame shapes; then every frame is noted before any fence.
         shapes = runtime.event_shapes.recorder("claude", requested=model, effort=route["effort"], tools=CLAUDE_RUN_TOOLS)
         started = runtime.time.monotonic()
+        launch = child_launch('claude', arguments, runtime.client_environment(environ, control.parent / "tmp"))
         try:
             outcome = runtime.run_child(
-                arguments,
+                launch.argv,
                 stdin_data=stdin_data,
-                environment=runtime.client_environment(environ, control.parent / "tmp"),
+                environment=launch.environment,
                 cwd=export,
                 deadline_seconds=deadline_seconds,
                 on_frame=runtime.event_shapes.recorded(shapes, on_frame),
@@ -699,7 +702,8 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
                     raise runtime._Abort("probe_tool_not_allowed")
 
         try:
-            outcome = runtime.run_child(arguments, environment=environment, cwd=cwd,
+            launch = child_launch('claude', arguments, environment)
+            outcome = runtime.run_child(launch.argv, environment=launch.environment, cwd=cwd,
                 deadline_seconds=deadline_seconds, on_frame=on_frame, _execution=execution)
         except BaseException:
             # run_child still owns actual cleanup. Retaining an observed restriction
@@ -761,9 +765,10 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
                 "--",
                 PROBE_PROMPT,
             ]
+            launch = child_launch('claude', arguments, runtime.client_environment(environ, workspace / "tmp"))
             return runtime._run_claude_billing_probe(
-                arguments,
-                environment=runtime.client_environment(environ, workspace / "tmp"),
+                launch.argv,
+                environment=launch.environment,
                 cwd=empty,
                 deadline_seconds=PROBE_DEADLINE_SECONDS,
             )
@@ -825,9 +830,11 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         caller = runtime.os.environ if environ is None else environ
         runtime._require_no_api_keys(caller)
         executable, client_sha256 = runtime.resolve_client("claude", untrusted=untrusted)
+        launch = child_launch('claude', [executable, "auth", "status", "--json"],
+                              runtime.client_environment(caller, tmpdir), purpose='diagnostic')
         output = runtime._bounded_output(
-            [executable, "auth", "status", "--json"],
-            environment=runtime.client_environment(caller, tmpdir),
+            launch.argv,
+            environment=launch.environment,
             timeout=timeout,
             popen=popen,
         )
@@ -1001,10 +1008,10 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         model = selected_model('billing_probe')
         settings = runtime._private_file(workspace / 'control/settings.json',
                                         canonical_json(runtime.claude_settings(model)))
-        return (executable, '-p', '--model', model, '--effort', runtime.PROBE_EFFORT,
+        return tuple(child_launch('claude', [executable, '-p', '--model', model, '--effort', runtime.PROBE_EFFORT,
             '--tools', '', '--permission-mode', 'dontAsk', '--setting-sources', 'project', '--settings', str(settings),
             '--strict-mcp-config', '--no-session-persistence', '--output-format', 'stream-json', '--verbose',
-            '--max-turns', '1', '--', runtime.PROBE_PROMPT)
+            '--max-turns', '1', '--', runtime.PROBE_PROMPT]).argv)
 
     def rate_limit_records(self, *args, **kwargs):
         from .. import providers

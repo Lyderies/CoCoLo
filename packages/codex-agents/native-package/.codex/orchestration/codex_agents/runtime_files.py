@@ -92,6 +92,7 @@ RUNTIME_FILES = (
     "codex_agents/claim_admission.py",
     "codex_agents/claim_denial.py",
     "codex_agents/claim_storage.py",
+    "codex_agents/child_launch.py",
     "codex_agents/claude_activity.py",
     "codex_agents/claude_host.py",
     "codex_agents/cleanup_contracts.py",

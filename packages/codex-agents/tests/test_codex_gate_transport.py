@@ -141,7 +141,14 @@ class CodexGateTests(unittest.TestCase):
             environ={'CODEX_HOME': '/isolated'}, model='fixture', effort='high', prompt='edit', popen=popen,
             read_chunk=lambda process, timeout: process.chunks.pop(0) if process.chunks else b'')
         argv, kwargs = launches[0]
-        self.assertEqual(argv, ['/trusted/codex', 'app-server', '--listen', 'stdio://'])
+        self.assertEqual(argv, ['/trusted/codex', 'app-server',
+            '--disable', 'apps', '--disable', 'plugins', '--disable', 'remote_plugin',
+            '--disable', 'multi_agent', '--disable', 'multi_agent_v2', '--disable', 'image_generation',
+            '--disable', 'goals', '--disable', 'browser_use', '--disable', 'browser_use_external',
+            '--disable', 'computer_use', '--disable', 'in_app_browser', '--disable', 'hooks',
+            '--disable', 'skill_mcp_dependency_install',
+            '-c', 'features.multi_agent_v2={enabled=false,disable_native_tools=true}',
+            '-c', 'web_search="disabled"', '--listen', 'stdio://'])
         self.assertTrue(kwargs['start_new_session'])
         emitted = self.wire(fake)
         params = next(m['params'] for m in emitted if m.get('method') == 'thread/start')

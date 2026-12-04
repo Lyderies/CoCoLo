@@ -1,4 +1,5 @@
 """RT-18 Claude session transport, ported from a92d479."""
+from ..child_launch import child_launch
 import json
 import queue
 import threading
@@ -26,14 +27,13 @@ class ClaudeTransport(Adapter):
                  "--autocompact", str(pol.get("autocompact_tokens", 320000))]
         if pol.get("session_budget_usd"):
             argv += ["--max-budget-usd", str(pol["session_budget_usd"])]
-        return argv
+        return child_launch('claude', argv).argv
 
     def start(self, model, effort, cwd, extra_env=None):
         env = self.env()
         env.update(extra_env or {})
-        for k in SCRUBBED_ENV:      # extra_env must not bring a scrubbed variable back
-            env.pop(k, None)
-        self.proc = orch_proc.ProcGroup(self.argv_for(model, effort), cwd=str(cwd), env=env,
+        launch = child_launch('claude', self.argv_for(model, effort), env)
+        self.proc = orch_proc.ProcGroup(launch.argv, cwd=str(cwd), env=launch.environment,
                                         linger=self.policy.get("exit_linger_s", 10))
         threading.Thread(target=self._read, args=(self.proc, self.events), daemon=True).start()
 

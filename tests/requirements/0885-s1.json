@@ -1,0 +1,30 @@
+{
+ "authority": "docs/requirements/0885-s1/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "S1-1",
+   "source": "tests/requirements/0885-s1.json#S1-1",
+   "statement": "One `child_launch` function supplies the argv, configuration overrides and environment for every Codex/Claude child: bridge (including workers/client checks), runner initial/resume, billing probes, preparation diagnostics, observation, gated transport, and container execution/login. Codex model children receive the bridge's plugin and collaboration denial."
+  },
+  {
+   "id": "S1-2",
+   "source": "tests/requirements/0885-s1.json#S1-2",
+   "statement": "Package-wide structural enumeration of provider argv builders and process sinks rejects an unreviewed launch or a builder bypassing the shared profile. Negative controls inject new builders and process launches and remove a profile call."
+  },
+  {
+   "id": "S1-3",
+   "source": "tests/requirements/0885-s1.json#S1-3",
+   "statement": "A runner-launched Codex child's actual process-bound argv disables plugins, both multi-agent features, and native collaboration tools, on initial and resumed turns."
+  },
+  {
+   "id": "S1-4",
+   "source": "tests/requirements/0885-s1.json#S1-4",
+   "statement": "Phase B shaped plain unit cases check \u201cno network beyond the provider endpoint\u201d and \u201cno agent-launching tools\u201d over every built launch argv. Diagnostics/login cannot request a model turn. These are configuration contracts; real network/tool recordings remain a later gate."
+  },
+  {
+   "id": "S1-5",
+   "source": "tests/requirements/0885-s1.json#S1-5",
+   "statement": "Investigate only: document installed Codex 0.169 support and limits for a CoCoLo-owned CODEX_HOME/config with deny-by-default features; cite installed help/config documentation. No implementation of that design."
+  }
+ ]
+}

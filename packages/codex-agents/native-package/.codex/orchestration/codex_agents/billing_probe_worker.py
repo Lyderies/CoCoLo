@@ -4,6 +4,7 @@ The coordinator retains admission and native authorization. Input values and
 prepared metadata establish no caller authority. Only fixed data crosses into
 workers; no account owner, callback, ledger or SQLite connection is passed.
 """
+from .child_launch import child_launch
 
 from .installed_catalogue import billing_probe_provider, provider_adapter
 from dataclasses import dataclass
@@ -214,8 +215,9 @@ def _prepare(payload):
             return hashlib.sha256(label.encode()+value['request_key'].encode()).hexdigest()
         key = OwnedExecutionKey(value['project_id'], digest('probe-handle-v1'),
             'run:'+digest('probe-run-v1'), 'brg_'+digest('probe-bridge-v1')[:32])
-        prepared = PreparedBillingProbe(workspace, arguments,
-            tuple(sorted(client_environment(environment, workspace/'tmp').items())), client,
+        launch = child_launch(billing_probe_provider(), arguments, client_environment(environment, workspace/'tmp'))
+        prepared = PreparedBillingProbe(workspace, tuple(launch.argv),
+            tuple(sorted(launch.environment.items())), client,
             canonical_json(identity), key, 'hrn_'+digest('probe-native-v1')[:48], value['deadline_ns'],
             hashlib.sha256(payload).hexdigest())
         return prepared, workspace, False

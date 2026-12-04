@@ -1,4 +1,5 @@
 """Codex read-only account observation wire transport. No approval or write requests."""
+from ..child_launch import child_launch
 
 class ReadOnlyAppServerSession:
     """A stdio app-server session that can send only the allow-listed reads."""
@@ -9,12 +10,13 @@ class ReadOnlyAppServerSession:
         executable, self.client_sha256 = self._runtime.resolve_client('codex', untrusted=untrusted)
         self.client_path = executable
         environment = self._runtime.client_environment(environ, tmpdir)
+        launch = child_launch('codex', [executable, 'app-server', '--listen', 'stdio://'], environment)
         self._timeout = timeout
         self._next_id = 0
         self._buffer = b''
         self._received = 0
         try:
-            self._process = popen([executable, 'app-server', '--listen', 'stdio://'], cwd=project_root, env=environment, stdin=self._runtime.subprocess.PIPE, stdout=self._runtime.subprocess.PIPE, stderr=self._runtime.subprocess.DEVNULL, start_new_session=True)
+            self._process = popen(launch.argv, cwd=project_root, env=launch.environment, stdin=self._runtime.subprocess.PIPE, stdout=self._runtime.subprocess.PIPE, stderr=self._runtime.subprocess.DEVNULL, start_new_session=True)
         except OSError as exc:
             raise self._runtime.ObservationError('Codex app-server is unavailable', 'client_unavailable') from exc
 

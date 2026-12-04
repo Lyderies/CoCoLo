@@ -1,4 +1,5 @@
 """RT-18/19 Codex session transport, ported from a92d479."""
+from ..child_launch import child_launch
 import glob
 import re
 import os
@@ -68,14 +69,13 @@ class CodexTransport(Adapter):
                                                                "-c", "model_reasoning_effort=" + effort,
                                                                "-c", 'sandbox_mode="%s"' % pol.get("codex_sandbox", "workspace-write"),
                                                                "-c", 'approval_policy="never"']
-        return argv + ([thread_id] if thread_id else []) + ["-"]
+        return child_launch('codex', argv + ([thread_id] if thread_id else []) + ["-"]).argv
 
     def start(self, model, effort, cwd, extra_env=None):
         self._model, self._effort, self._cwd = model, effort, str(cwd)
         self._env = self.env()
         self._env.update(extra_env or {})
-        for k in SCRUBBED_ENV:
-            self._env.pop(k, None)
+        self._env = child_launch('codex', self.argv_for(model, effort), self._env).environment
         self._closed = self._dead = False
 
     def is_alive(self):
