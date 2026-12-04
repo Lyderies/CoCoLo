@@ -19,6 +19,24 @@ step(); record written in verify).
   test_s13d_regressions, test_batch2_b4s_integration: 229 tests OK (11 skipped), 154.5 s.
 - One fixture change (test_e2a_wake_wire E2a-8), no assertion changed: assertions.md item 1.
 
-## A4D-5 (tests in test_project_driver.py): written, running next
-D1 crash window restored, l6_2_a specific refusal + committed control, HostRedactionBindingTests (real host),
-codex_primary_only removed (25 Claude-primary variants back).
+## A4D-5 green (test strengthening; the product needed no change for it)
+- codex: tests.test_project_driver: 110 tests OK, 307.3 s (includes the 25 Claude-primary variants back).
+- D1 crash window: first run errored on a wrong class name in the patch (fixed: ResultPersistenceLane), then green:
+  context `committed` with 0 recorders at the stop, one recorder after restart, same digest twice.
+- l6_2_a: the first run showed the old test was weak (its refusal was `export_path_not_granted`, reason_code None,
+  not the uncommitted refusal after route resolution). With the path granted it is `read_path_not_committed` after
+  ['route', 'read_paths']; the committed control reaches the host start.
+- HostRedactionBindingTests: real host digests `~`, runner redaction changes nothing, changed body refused
+  `recheck_result_mismatch`.
+
+## Metadata
+- scripts/test-requirements.json regenerated twice, byte-identical; A4D-1..A4D-5 each have checks.
+- parallel_tests --module codex:tests.test_audit_a4d_driver: metadata_errors has 43 entries, all in
+  root:test_s53g_enforce (33) and codex:tests.test_s53g_health_enforce (10) from the base batch (why_not_scenario
+  missing; stage/layer unit/scenario); none in this unit's modules. For the primary.
+- ruff check . clean.
+
+## For the primary
+- Runtime files changed (project_driver.py, launch_journal.py, review_runner.py): runtime digest NOT refreshed.
+- Path C: needs the affected run (`parallel_tests.py --affected bab8d074`) and the security review.
+- Follow-ups: REQUIREMENTS.md list; sibling test_l6_2 uses the same ungranted path (assertions.md item 3).

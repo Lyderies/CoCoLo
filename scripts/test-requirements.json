@@ -145,7 +145,12 @@
   "statement": "One usage recovery's failure never stops the host step or the other recoveries, a resend reservation is persisted before it shows in memory, and a review's durable record is written only after finish verified both stage bindings."
  },
  "A4D-5": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_project_driver.ClaudeChildDriverTests.test_l6_2_a_supplied_non_bridge_route_that_resolves_to_bridge_is_refused_before_admission",
+   "codex:tests.test_project_driver.ClaudePrimaryClaudeChildTests.test_l6_2_a_supplied_non_bridge_route_that_resolves_to_bridge_is_refused_before_admission",
+   "codex:tests.test_project_driver.HostRedactionBindingTests.test_the_host_digests_the_redacted_body_and_refuses_a_changed_one",
+   "codex:tests.test_project_driver.StoredContextRestartTests.test_D1_a_result_on_disk_before_its_record_is_recorded_by_the_next_service_from_the_stored_context"
+  ],
   "source": "tests/requirements/audit-a4d.json#A4D-5",
   "statement": "Driver tests prove the product path: the committed-but-unrecorded result is recovered once by the next service, the route-resolution read-path refusal is told apart, the real host refuses a changed digested body, and the Claude-primary variants of the inherited driver tests run."
  },

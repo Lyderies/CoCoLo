@@ -41,17 +41,6 @@ from codex_agents.liveness_clock import LivenessLimits
 SECOND = 1_000_000_000
 
 
-def codex_primary_only(cls, names, why):
-    """TFAST3-C: the Claude-primary run of an inherited driver test is dropped where the primary does not change the
-    code path (the test body never reads `primary`, the host client identity or the provider route). The Codex-primary
-    run of the same inherited method, in the parent class, keeps every assertion; the names are checked to exist."""
-    for name in names:
-        assert callable(getattr(cls, name, None)), name
-        setattr(cls, name, None)
-    cls.codex_primary_only = (why, tuple(names))
-    return cls
-
-
 class DriverHarness(ServiceHarness, CliTestCase):
     """In-process collector, account and project hosts; the CLI and run driver are the product."""
     primary = 'codex'  # Which primary host class drives the CLI.
@@ -867,7 +856,6 @@ class ProjectDriverTests(DriverHarness):
         self.assertEqual(0, process.returncode, (output + errors).decode(errors='replace'))
         self.assertEqual('result', json.loads(output)['bridge_report']['outcome'])
         self.assertNotIn(('driver', 'stopping', 'cancelled'), self.stopped_runs)
-
 
 
 class LifecycleBoundaryTests(DriverHarness):
@@ -1798,17 +1786,9 @@ class HostClaudeVerificationTests(HostVerificationTests):
         return digest, recorded['host_outcome_digest'], assigned, dispatched['result']
 
 
-codex_primary_only(HostClaudeVerificationTests, ['test_a_verifier_of_an_unknown_or_unrecorded_outcome_is_refused'],
-    'An outcome-lookup refusal that never reaches the verifier route; the Codex-primary run keeps it.')
-
-
 class ClaudePrimaryDriverTests(ProjectDriverTests):
     """Path B: a Claude primary bridges the same Codex child through the same host."""
     primary = 'claude'
-
-
-codex_primary_only(ClaudePrimaryDriverTests, ['test_a_run_whose_preparation_fails_says_which_stage_stopped_it', 'test_R6_a_run_that_fails_before_its_open_is_in_the_report_as_abandoned_with_its_reason', 'test_R6_a_run_that_fails_reserving_its_lease_is_reported_with_its_reason', 'test_R6_6_a_run_whose_registration_cannot_be_written_is_refused_before_preparation', 'test_R6_a_run_that_fails_with_its_lease_armed_before_its_open_is_reported_with_its_reason', 'test_R6_10_a_failure_after_the_open_committed_is_not_recorded_as_before_the_open', 'test_R6_15_a_registration_that_found_no_room_is_written_without_a_prepare', 'test_R6_16_a_prepare_waiting_on_a_closed_writer_is_refused', 'test_R6_18_a_registered_run_the_host_abandons_is_reported_run_failed', 'test_R6_20_21_abandoning_a_run_waiting_on_its_registration_answers_its_prepare_and_reports_nothing', 'test_R6_a_run_that_opens_is_counted_once_by_its_open', 'test_a_run_refused_before_or_inside_preparation_names_the_refusal', 'test_C8_three_children_of_one_project_run_at_once_a_fourth_is_refused_and_each_can_be_cancelled', 'test_C1_more_than_a_capture_holds_is_refused_plainly_and_changes_nothing', 'test_C2_a_claim_refused_without_a_receipt_settles_by_itself', 'test_a_slow_enrolled_driver_sender_cannot_stall_the_host', 'test_a_service_left_by_another_version_is_replaced_only_when_no_run_is_active', 'test_a_replacement_that_lost_the_race_leaves_the_current_service_alone', 'test_a_service_asked_to_stop_finishes_the_run_it_holds'],
-    'The Codex-primary run of ProjectDriverTests keeps these; they never read the primary or the client identity.')
 
 
 class ClaudeChildHarness(DriverHarness):
@@ -1838,7 +1818,6 @@ class ClaudeChildHarness(DriverHarness):
         with mock.patch.object(self, 'assertEqual', side_effect=lambda *a: unittest.TestCase.assertEqual(
                 self, *a[:2], (a[2] if len(a) > 2 else '') + ' driver stopped at %r' % (self.stopped_runs,))):
             return self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
-
 
 
 class ClaudeChildDriverTests(ClaudeChildHarness):
@@ -1910,27 +1889,63 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
         for table in ('host_run_bindings', 'active_run_capacity'):
             self.assertEqual(0, connection.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0], table)
 
+    @__import__('test_framework').requirements('A4D-5', why_not_scenario='The in-process CLI open with the shape checks stubbed; the route resolution and the read-path check are the product.')
     def test_l6_2_a_supplied_non_bridge_route_that_resolves_to_bridge_is_refused_before_admission(self):
+        from codex_agents.bridge import BridgeRefused
         task = self.write('l6b-task.json', self.task())
         route = self.cli_for(self.project, 'learning-route', '--task', task)
+        # A granted read path that is not committed (an ungranted one is refused as not granted instead).
         (self.project / 'draft-l6b.txt').write_text('uncommitted\n')
         assigned = self.assignment_for(route, context=['draft-l6b.txt'])
+        assigned['permissions'] = {**assigned['permissions'], 'filesystem': [
+            *assigned['permissions']['filesystem'], 'draft-l6b.txt:read']}
         common = ('--task', task, '--assignment', self.write('l6b-assignment.json', assigned),
                   '--parent-grant', self.write('l6b-grant.json', PARENT_GRANT))
         route_path = self.write('l6b-route.json', {**route, 'dispatch': 'native'})
         orchestration = self.cli_for(self.project, 'learning-open-orchestration')['orchestration_handle']
-        started = []
-        # The supplied route is accepted as supplied (shape checks and the changed-route comparison are stubbed);
-        # the installed route it is refreshed to is the bridge route.
-        with mock.patch.object(cli, '_start_project_host', side_effect=lambda *a, **k: started.append(a)), \
-                mock.patch.object(cli, 'validate_assignment'), mock.patch.object(cli, '_same_route', return_value=True):
-            opened = self.cli_for(self.project, 'learning-open-host-run', *common, '--route', route_path,
-                                  '--orchestration-handle', orchestration, expected=2)
+        started, order = [], []
+        resolve, read_paths = cli._installed_route, cli._refuse_uncommitted_read_paths
+
+        def resolved(*a, **k):
+            order.append('route')
+            return resolve(*a, **k)
+
+        def checked(*a, **k):
+            order.append('read_paths')
+            return read_paths(*a, **k)
+
+        def opened(start):
+            # The supplied route is accepted as supplied (shape checks and the changed-route comparison are stubbed);
+            # the installed route it is refreshed to is the bridge route.
+            with mock.patch.object(cli, '_start_project_host', side_effect=start), \
+                    mock.patch.object(cli, 'validate_assignment'), mock.patch.object(cli, '_same_route', return_value=True), \
+                    mock.patch.object(cli, '_installed_route', side_effect=resolved), \
+                    mock.patch.object(cli, '_refuse_uncommitted_read_paths', side_effect=checked):
+                return self.cli_for(self.project, 'learning-open-host-run', *common, '--route', route_path,
+                                    '--orchestration-handle', orchestration, expected=2)
+
+        refused = opened(lambda *a, **k: started.append(a))
         self.assertEqual([], started)
-        self.assertEqual('dispatch refused', opened.get('error'), opened)
+        # A4D-5: the specific refusal, made by the check after the route was resolved to a bridge route.
+        self.assertEqual(('dispatch refused', 'read_path_not_committed'), (refused.get('error'), refused.get('reason_code')),
+                         json.dumps(refused))
+        self.assertEqual(['route', 'read_paths'], order)
         connection = self.collector_ledger._connection
         for table in ('host_run_bindings', 'active_run_capacity'):
             self.assertEqual(0, connection.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0], table)
+        # The same route over a committed context passes that check and reaches the host start (stopped there).
+        git(self.project, 'add', 'draft-l6b.txt')
+        git(self.project, 'commit', '-qm', 'Committed context')
+        order.clear()
+
+        def stop_at_start(*a, **k):
+            started.append(a)
+            raise BridgeRefused('test stop at the host start')
+
+        passed = opened(stop_at_start)
+        self.assertEqual(['route', 'read_paths'], order)
+        self.assertEqual(1, len(started))
+        self.assertNotEqual('read_path_not_committed', passed.get('reason_code'), passed)
 
     def test_a_running_claude_child_reports_live_status_and_stops_on_cancellation(self):
         context, route_path, orchestration, run_handle = self.open_claude_run()
@@ -2038,10 +2053,6 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
 class ClaudePrimaryClaudeChildTests(ClaudeChildDriverTests):
     """Path D: a Claude primary's Claude child is a separate `claude -p` process run by the same host."""
     primary = 'claude'
-
-
-codex_primary_only(ClaudePrimaryClaudeChildTests, ['test_l6_1_a_tool_the_client_denied_is_reported_in_the_dispatch_reply', 'test_l6_2_open_refuses_an_uncommitted_read_path_before_any_admission', 'test_a_prohibited_tool_stops_the_claude_child_at_once', 'test_reasoning_and_tool_content_never_reach_status_or_the_project_store', 'test_a_paid_usage_event_stops_the_claude_child_at_once'],
-    'Child stream handling and open-time refusals that never read the primary; ClaudeChildDriverTests (Codex primary) keeps them.')
 
 
 class ClaudeOnlyVerificationTests(ClaudeChildHarness):
@@ -2271,16 +2282,23 @@ class StoredContextRestartTests(DriverHarness):
                 connection.close()
         return None
 
-    @__import__('test_framework').requirements('B2-OUTCOME', why_not_scenario='Real CLI and service boundaries check stored-result recheck refusals, immediate recording or orchestration counts after recovery (B2, decision 119 A).')
+    @__import__('test_framework').requirements('B2-OUTCOME', 'A4D-5', why_not_scenario='Real CLI and service boundaries check stored-result recheck refusals, immediate recording or orchestration counts after recovery (B2, decision 119 A).')
     def test_D1_a_result_on_disk_before_its_record_is_recorded_by_the_next_service_from_the_stored_context(self):
+        from codex_agents import result_persistence, service_record
         context, route_path, orchestration, run_handle = self.open_run()
         self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
         (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
-        dispatched = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
-        self.assertEqual('result', dispatched['bridge_report']['outcome'])
-        # B2 (decision 92 A / 119 A): the service records the committed result itself, at once.
-        self.assertEqual(('recorded', self.primary + '-host-v1'), self.stored_context(run_handle))
-        self.restart_host()
+        # A4D-5 (the D1 crash window): the service stops after the result body is committed and before its outcome
+        # is recorded. Its own recording (B2: at publish time, and the backstop pass) never runs before the stop.
+        with mock.patch.object(result_persistence.ResultPersistenceLane, '_record_published', lambda *a, **k: None), \
+                mock.patch.object(service_record, 'record_pass', lambda *a, **k: {}):
+            dispatched = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
+            self.assertEqual('result', dispatched['bridge_report']['outcome'])
+            # The child's result body is on disk and committed; nothing has recorded it. The service stops here.
+            self.assertEqual(('committed', self.primary + '-host-v1'), self.stored_context(run_handle))
+            self.assertEqual(0, self.recorder_rows())
+            self.stop_host()
+        self.start_project_host(self.project, self._host_stop)
         observation = self.write('observation.json', {'run_handle': run_handle, 'result_attempts': [
             {'status': 'accepted', 'reason_code': None, 'receipt_id': None}]})
         recorded = self.cli('learning-record-host-result', *context, '--route', route_path,
@@ -2293,6 +2311,20 @@ class StoredContextRestartTests(DriverHarness):
                          '--result', self.write('result.json', dispatched['result']), '--observation', observation)
         self.assertEqual(recorded['host_outcome_digest'], again['host_outcome_digest'])
         self.assertEqual(1, len(self.executions()))
+        self.assertEqual(1, self.recorder_rows())  # exactly one recovered outcome, by whichever recorder came first
+
+    def recorder_rows(self):
+        """How many outcomes the project store holds a recorder for (read without the service)."""
+        count = 0
+        for path in self.state.root.rglob('history.sqlite3'):
+            connection = sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=5)
+            try:
+                count += connection.execute('SELECT COUNT(*) FROM project_result_recorders').fetchone()[0]
+            except sqlite3.Error:
+                pass
+            finally:
+                connection.close()
+        return count
 
     def test_A1_after_restarts_a_verifier_qa_and_routing_evidence_still_find_the_recorded_originals(self):
         orchestration = self.cli('learning-open-orchestration')['orchestration_handle']
@@ -2335,6 +2367,37 @@ class StoredContextRestartTests(DriverHarness):
 
 for _name in ('recorded_worker', 'bound_verifier', 'checks', 'record_qa'):
     setattr(StoredContextRestartTests, _name, getattr(HostVerificationTests, _name))
+
+
+class HostRedactionBindingTests(DriverHarness):
+    """A4D-5 (R0886-P1 with the real host): the host digests the child's result with the home folder shown as `~`,
+    so the review runner's own redaction of the reply changes no digested body; a body that differs from the
+    digested one is refused by the real host's record step (the review stops, it never passes)."""
+
+    @__import__('test_framework').requirements('A4D-5', why_not_scenario='Real CLI, project host and record step; only the provider client is a fake.')
+    def test_the_host_digests_the_redacted_body_and_refuses_a_changed_one(self):
+        home = str(host_paths.account_home())
+        context, route_path, orchestration, run_handle = self.open_run()
+        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        body = null_filled(result())
+        body['summary'] = 'read ' + home + '/notes/a.md:3'
+        (self.tools / 'codex-last-message.json').write_text(json.dumps(body))
+        dispatched = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
+        self.assertEqual('result', dispatched['bridge_report']['outcome'])
+        self.assertEqual('read ~/notes/a.md:3', dispatched['result']['summary'])
+        self.assertNotIn(home + '/', json.dumps(dispatched))
+        # The runner saves the reply through the same redaction: the body it records is the digested one.
+        saved = host_paths.redact_home(dispatched)['result']
+        self.assertEqual(dispatched['result'], saved)
+        observation = self.write('observation.json', {'run_handle': run_handle, 'result_attempts': [
+            {'status': 'accepted', 'reason_code': None, 'receipt_id': None}]})
+        changed = {**saved, 'summary': 'read /elsewhere/notes/a.md:3'}
+        refused = self.cli('learning-record-host-result', *context, '--route', route_path,
+                           '--result', self.write('changed.json', changed), '--observation', observation, expected=2)
+        self.assertEqual('recheck_result_mismatch', refused['reason_code'])
+        recorded = self.cli('learning-record-host-result', *context, '--route', route_path,
+                            '--result', self.write('saved.json', saved), '--observation', observation)
+        self.assertRegex(recorded['host_outcome_digest'], '^[0-9a-f]{64}$')
 
 
 class SharedPoolTests(DriverHarness):
