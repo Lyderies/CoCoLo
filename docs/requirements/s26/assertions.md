@@ -22,3 +22,9 @@
   default-network-only cleanup assertions are retained exactly.
 
 No other assertion present at `da330645` was changed or removed. The additional assertions are new regression coverage.
+
+## Decision 996 (primary): C4 fixture network wiring
+tests/test_container_recovery.py ContainerRecoveryHoldTests.setUp: no assertion changed. The fixture now wires the same FakeNetPodman
+run-network engine the S26 tests use, because S26 makes every contained dispatch prepare its per-run network (production always has
+one). Root cause (Opus): the fixture's fake podman answered `network create` with "unknown command", so the first container never
+started; round 1 had hidden this by refusing earlier at admission.

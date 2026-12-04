@@ -677,6 +677,28 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
         patcher = mock.patch.object(container_launch, 'launcher_for', launcher_for)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # S26: a contained dispatch always prepares its per-run network (container_launch start_provider); production
+        # always has one. Wire the same fake network engine the S26 tests use (decision 996: fixture only, no assertion change).
+        from tests.test_run_network import FakeNetPodman
+        from codex_agents import run_network
+        self.netpod = FakeNetPodman()
+        networks = {}
+
+        def networks_for(launcher, runtime):
+            if 'run' not in networks:
+                records = Path(runtime.state_root) / 'test-network-records'
+                records.mkdir(mode=0o700, exist_ok=True)
+                networks['run'] = run_network.RunNetworks(runtime.project_id, str(records), launcher.config.image,
+                                                          runner=self.netpod, state_root=str(runtime.state_root))
+            return networks['run']
+        self.enterContext(mock.patch.object(container_launch.ContainerLauncher, 'networks_for', networks_for))
+        original = type(self.podman).__call__
+
+        def call(runner, args, timeout):
+            if list(args[:2]) == ['network', 'inspect']:
+                return self.netpod(args, timeout)
+            return original(runner, args, timeout)
+        self.enterContext(mock.patch.object(type(self.podman), '__call__', call))
         super().setUp()
 
     def attached(self, started):
