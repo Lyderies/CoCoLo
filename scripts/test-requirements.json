@@ -6319,16 +6319,16 @@
    "codex:tests.test_s1_child_launch.ChildLaunchTests.test_conflicting_feature_forms_fail_closed",
    "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path",
    "codex:tests.test_s1_child_launch.ChildLaunchTests.test_single_profile_and_environment",
-   "codex:tests.test_s1_child_launch.StructureTests.test_package_launch_inventory"
+   "codex:tests.test_s1_launch_inventory.StructureTests.test_package_launch_inventory"
   ],
   "source": "tests/requirements/0885-s1.json#S1-1",
   "statement": "One `child_launch` function supplies the argv, configuration overrides and environment for every Codex/Claude child: bridge (including workers/client checks), runner initial/resume, billing probes, preparation diagnostics, observation, gated transport, and container execution/login. Codex model children receive the bridge's plugin and collaboration denial."
  },
  "S1-2": {
   "checks": [
-   "codex:tests.test_s1_child_launch.StructureTests.test_listed_detectors_are_exempt_only_while_they_cannot_launch",
-   "codex:tests.test_s1_child_launch.StructureTests.test_new_launch_and_bypass_controls",
-   "codex:tests.test_s1_child_launch.StructureTests.test_package_launch_inventory",
+   "codex:tests.test_s1_launch_inventory.StructureTests.test_listed_detectors_are_exempt_only_while_they_cannot_launch",
+   "codex:tests.test_s1_launch_inventory.StructureTests.test_new_launch_and_bypass_controls",
+   "codex:tests.test_s1_launch_inventory.StructureTests.test_package_launch_inventory",
    "root:test_s1_launch_metadata.MetadataTests.test_registered_launch_contracts"
   ],
   "source": "tests/requirements/0885-s1.json#S1-2",

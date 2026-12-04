@@ -650,6 +650,7 @@
  "codex:tests.test_audit_a2": "integration",
  "codex:tests.test_audit_a3_records": "integration",
  "codex:tests.test_s1_child_launch": "unit",
+ "codex:tests.test_s1_launch_inventory": "integration",
  "root:test_s1_launch_metadata": "integration",
  "root:test_s53g_enforce": "e2e",
  "codex:tests.test_s53g_health_enforce": "integration"
