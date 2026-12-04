@@ -245,6 +245,18 @@ DIFF_UNAVAILABLE = "Line-by-line changes are not available yet in this version."
 CHANGES_MAX_BYTES = 1 << 20
 CHANGE_KINDS = ("written", "edited", "added", "deleted")
 LABEL_MAX_BYTES = 64  # a source label, measured as it is written into a delivered line (JSON-escaped bytes)
+# Audit A2-I1: every method's parameters are one bounded tree of JSON values with finite numbers, checked before any
+# effect; and each state-changing method takes exactly these fields (confirm_id aside), refusing any other before its
+# confirmation, its intent row and its effect. Goal writes keep their own per-method field rules. context.push keeps
+# accepting (and dropping) extra fields: an existing assertion sends some (docs/requirements/audit-a2/assertions.md).
+PARAMS_MAX_DEPTH = GOAL_INPUT_DEPTH
+PARAMS_MAX_NODES = 4096
+CHANGE_FIELDS = {
+    "control.pause": set(), "control.resume": set(), "control.handoff": set(), "control.stop": set(),
+    "unit.cancel": {"id"}, "unit.verdict": {"id", "verdict"}, "unit.message": {"id", "text"},
+    "decision.answer": {"id", "choice"}, "routing.set": {"profile", "providers", "rows"},
+    "query.reply": {"query_id", "text", "tokens_used"}, "query.ask": {"text", "mode"},
+}
 
 
 def _no_constant(name):
@@ -256,6 +268,31 @@ def _finite(value):
         return math.isfinite(value)
     except OverflowError:
         return False
+
+
+def _params_tree(params):
+    """A2-I1: refuse parameters nested deeper than PARAMS_MAX_DEPTH or with more than PARAMS_MAX_NODES values, with
+    a non-string key, a value that is not JSON, or a number that is not finite. Iterative, so deep in-process data is
+    an ordinary refusal."""
+    stack = [(params, 0)]
+    nodes = 0
+    while stack:
+        value, depth = stack.pop()
+        nodes += 1
+        if depth > PARAMS_MAX_DEPTH or nodes > PARAMS_MAX_NODES:
+            raise ApiError("invalid_params", "the parameters are nested too deeply or have too many fields")
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if not isinstance(key, str):
+                    raise ApiError("invalid_params", "field names must be strings")
+                stack.append((child, depth + 1))
+        elif isinstance(value, list):
+            stack.extend((child, depth + 1) for child in value)
+        elif isinstance(value, float):
+            if not _finite(value):
+                raise ApiError("invalid_params", "numbers must be finite")
+        elif value is not None and type(value) not in {str, int, bool}:
+            raise ApiError("invalid_params", "parameters must be JSON values")
 
 
 class ApiError(Exception):
@@ -336,6 +373,13 @@ def _clip(value, limit):
     if isinstance(value, str):
         return value[:limit]
     return value if value is None or isinstance(value, (bool, int, float)) else None
+
+
+def _redacted(value, limit):
+    """A2-A2: free text for a read client: cut to `limit`, then every secret-shaped run (SECRET_VALUE, the pattern
+    event text uses) replaced. Not for ids or digests, which would match it."""
+    value = _clip(value, limit)
+    return SECRET_VALUE.sub(SECRET_REMOVED, value) if isinstance(value, str) else value
 
 
 class _CallState(_thread_local):
@@ -1401,7 +1445,7 @@ class CoreService:
 
     def _handle_line(self, session, line):
         try:
-            request = json.loads(line.decode("utf-8"))
+            request = json.loads(line.decode("utf-8"), parse_constant=_no_constant)  # A2-I1: no NaN/Infinity
         except (ValueError, UnicodeDecodeError, RecursionError):
             return self._transport_refusal(session, None, ApiError("parse_error", "the line is not valid JSON"))
         valid_id = not isinstance(request, dict) or request.get("id") is None or (
@@ -1485,6 +1529,10 @@ class CoreService:
             raise ApiError("method_not_found", "unknown method")
         if _unencodable(params):
             raise ApiError("invalid_params", "text must be valid Unicode")
+        _params_tree(params)
+        allowed = CHANGE_FIELDS.get(method)
+        if allowed is not None and set(params) - allowed - {"confirm_id"}:
+            raise ApiError("invalid_params", "%s does not take some of these fields" % method)
         if method == "initialize":
             return self._initialize(session, params)
         return self._dispatch(session, method, params, _CALL.deadline)
@@ -1980,9 +2028,10 @@ class CoreService:
             mine = [r for r in rows if r.get("unit_id") == unit_id]
 
             def shape(row):
-                out = {"ts": _number(row.get("ts")), "kind": _clip(row.get("kind"), 16), "text": _clip(row.get("text"), 500)}
+                out = {"ts": _number(row.get("ts")), "kind": _clip(row.get("kind"), 16),
+                       "text": _redacted(row.get("text"), 500)}  # A2-A2: process output is free text
                 if isinstance(row.get("name"), str):
-                    out["name"] = _clip(row["name"], 64)
+                    out["name"] = _redacted(row["name"], 64)
                 return out
             return {"id": unit_id, "as_of": self.clock(),
                     "calls": [shape(r) for r in mine if r.get("kind") == "tool"][-ACTIVITY_LIMIT:],
@@ -2015,7 +2064,8 @@ class CoreService:
                 return {"messages": "unknown"}
             if since is not None:
                 rows = [r for r in rows if isinstance(r.get("ts"), (int, float)) and r["ts"] > since]
-            return {"messages": [{k: _clip(r[k], 2000) for k in ("id", "ts", "role", "text", "unit_id") if k in r}
+            return {"messages": [{k: (_redacted if k == "text" else _clip)(r[k], 2000)  # A2-A2
+                                  for k in ("id", "ts", "role", "text", "unit_id") if k in r}
                                  for r in rows[-limit:]]}
 
         @reading("settings.get")

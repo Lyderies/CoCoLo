@@ -225,7 +225,8 @@ def _schema(connection, store):
             rows = cursor.fetchmany(65)
         finally:
             cursor.close()
-        if tuple(r[1] for r in rows) != exact[table] or any(r[6] for r in rows):
+        if (tuple(r[1] for r in rows) not in (exact[table], store.LEGACY_LOCAL_TABLE_COLUMNS.get(table))
+                or any(r[6] for r in rows)):  # A2-P1: a local table from before its additive column is accepted
             raise HistoryError("history_incompatible")
     for table in ("projects", *_KEYS):
         row = _one(connection, "SELECT type FROM sqlite_master WHERE name=?", (table,))

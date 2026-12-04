@@ -221,6 +221,14 @@ These are accepted limits of this release. A report that shows one is worse than
   (`account.settle_lost_run`) on that project's own evidence, its result lease and storage evidence;
   the account cannot check the kernel itself. Each project service runs as you, so this is within the
   same-user trust boundary. A stronger, generic reconcile is planned for 0.4.0.
+- **Owner authority on the local API is a same-user boundary (0.4.0).** The local API socket admits only
+  your user id, and authority is the bearer token in `tokens.json` in the records folder. Minting an owner
+  token checks only that the caller has a controlling terminal, so another process running as you, with its
+  own terminal or with write access to the records folder, can obtain owner authority, record a verdict or
+  confirm a `control.stop` on its own (the confirm step is not a second factor). This is the owner's known
+  boundary for 0.4.0 and is not changed in this release; keeping agents out of the records folder (their
+  sandbox) is what separates them. Audit A2 (AUDIT-0.4.0-since-1124.md, finding A1) recorded it; an approval
+  path outside your user account is future work.
 - **Prompt content and a modified package.** Repository text, and your own `AGENTS.md` and Codex skills,
   reach a child's prompt as instructions (never as authority). The protected copy is checked against
   this package, not against a signature: an owner who installs a modified package gets that package

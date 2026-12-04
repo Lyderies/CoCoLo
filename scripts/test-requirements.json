@@ -1,4 +1,54 @@
 {
+ "A2-A2": {
+  "checks": [
+   "codex:tests.test_audit_a2.ActivityRedactionTests.test_A2_A2_messages_list_redacts_secret_shaped_text",
+   "codex:tests.test_audit_a2.ActivityRedactionTests.test_A2_A2_units_activity_redacts_secret_shaped_output"
+  ],
+  "source": "tests/requirements/audit-a2.json#A2-A2",
+  "statement": "Free text served to read clients by units.activity (text, name) and messages.list (text) has secret-shaped runs replaced by [removed] with the existing SECRET_VALUE pattern; ids and other fields are unchanged."
+ },
+ "A2-I1": {
+  "checks": [
+   "codex:tests.test_audit_a2.ParameterGateTests.test_A2_I1_a_confirmed_stop_with_a_nested_unknown_field_writes_no_command",
+   "codex:tests.test_audit_a2.ParameterGateTests.test_A2_I1_control_methods_refuse_unknown_fields_before_confirmation",
+   "codex:tests.test_audit_a2.ParameterGateTests.test_A2_I1_known_fields_still_work",
+   "codex:tests.test_audit_a2.ParameterGateTests.test_A2_I1_non_finite_numbers_and_deep_trees_are_refused_for_every_method",
+   "codex:tests.test_audit_a2.ParameterGateTests.test_A2_I1_state_changing_methods_refuse_unknown_fields",
+   "codex:tests.test_audit_a2.WireDecoderTests.test_A2_I1_nan_and_infinity_on_the_wire_are_parse_errors"
+  ],
+  "source": "tests/requirements/audit-a2.json#A2-I1",
+  "statement": "The local API wire decoder refuses NaN and Infinity as parse_error; every method's parameters pass a bounded tree check (depth, node count, string keys, JSON values, finite numbers) before any effect; every state-changing method except context.push refuses fields it does not take, before confirmation, intent row and effect."
+ },
+ "A2-P1": {
+  "checks": [
+   "codex:tests.test_audit_a2.LedgerBirthTests.test_A2_P1_a_ledger_from_before_the_column_gains_it_and_its_shape_stays_readable",
+   "codex:tests.test_audit_a2.LedgerBirthTests.test_A2_P1_the_claim_keeps_the_child_s_pid_and_birth_and_a_new_claim_clears_them",
+   "codex:tests.test_audit_a2.RestartRecoveryIdentityTests.test_A2_P1_a_pid_reused_during_the_grace_gets_no_sigkill",
+   "codex:tests.test_audit_a2.RestartRecoveryIdentityTests.test_A2_P1_a_reused_pid_is_never_signalled_and_the_claim_ends_as_the_child_gone",
+   "codex:tests.test_audit_a2.RestartRecoveryIdentityTests.test_A2_P1_a_verified_child_gets_a_graceful_stop_before_sigkill",
+   "codex:tests.test_audit_a2.RestartRecoveryIdentityTests.test_A2_P1_an_adopted_unrecorded_child_is_recorded_with_its_birth",
+   "codex:tests.test_audit_a2.RestartRecoveryIdentityTests.test_A2_P1_an_unprovable_identity_is_left_alone_and_reported_plainly",
+   "codex:tests.test_audit_a2.RestartRecoveryIdentityTests.test_A2_P1_project_ownership_is_rechecked_in_the_ledger_before_a_signal",
+   "codex:tests.test_audit_a2.RestartRecoveryIdentityTests.test_A2_P1_the_starter_records_its_child_s_birth_with_the_pid"
+  ],
+  "source": "tests/requirements/audit-a2.json#A2-P1",
+  "statement": "Restart recovery never signals a process group by a persisted pid alone: the starter records its child's pid and kernel birth time with the claim; before any signal it re-proves project ownership in the ledger and the child's identity in the kernel record; a reused pid is never signalled (the child is gone); an unprovable identity is left alone and reported as child_unverified; a proven group gets SIGTERM and SIGKILL only after a grace and a fresh identity check."
+ },
+ "A2-P2": {
+  "checks": [
+   "codex:tests.test_audit_a2.RecoveryHintTests.test_A2_P2_the_recovery_hint_quotes_the_root_as_one_word"
+  ],
+  "source": "tests/requirements/audit-a2.json#A2-P2",
+  "statement": "The project start recovery hint quotes the project root as one shell word."
+ },
+ "A2-P3": {
+  "checks": [
+   "codex:tests.test_audit_a2.PathFreeErrorTests.test_A2_P3_bytecode_launch_recording_error_carries_no_path",
+   "codex:tests.test_audit_a2.PathFreeErrorTests.test_A2_P3_runtime_copy_problem_carries_no_path"
+  ],
+  "source": "tests/requirements/audit-a2.json#A2-P3",
+  "statement": "Runtime copy verification and bytecode launch recording errors carry fixed, path-free reasons, never exception text."
+ },
  "AP3": {
   "checks": [
    "codex:tests.test_candidate_evidence_lookup.CandidateEvidenceLookupTests.test_AP3_digest_index_is_additive_on_first_open",

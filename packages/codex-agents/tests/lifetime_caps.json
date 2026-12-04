@@ -3767,6 +3767,11 @@
    "kind": "validation",
    "ends": "Per-request iterative depth (16) and node (4096) caps refuse before serialization; traversal memory ends on return."
   },
+  "core_api.py::_params_tree": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "Audit A2-I1: per-request iterative depth (PARAMS_MAX_DEPTH 16) and node (PARAMS_MAX_NODES 4096) caps refuse every method's parameters before any effect; traversal memory ends on return."
+  },
   "core_api.py::_goal_view": {
    "checks": 1,
    "kind": "read_only",

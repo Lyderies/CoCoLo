@@ -232,7 +232,13 @@ LOCAL_TABLE_COLUMNS = {
     "project_wake_instances": ("project_id", "instance", "epoch"),
     "project_starts": ("project_id", "attempt", "claimed_at_ms", "child_pid", "failures", "streak_first_ms",
                        "next_start_at_ms", "parked_reason", "parked_digest", "outcome", "reason", "outcome_at_ms",
-                       "started_at_ms", "probation_attempt", "probation_pid", "probation_until_ms", "updated_at_ms"),
+                       "started_at_ms", "probation_attempt", "probation_pid", "probation_until_ms", "updated_at_ms",
+                       "child_birth"),
+}
+# Audit A2-P1: the machine-local table shapes a ledger written before an additive column may still hold (read only:
+# an exact-column check accepts them; opening the ledger adds the column).
+LEGACY_LOCAL_TABLE_COLUMNS = {
+    "project_starts": LOCAL_TABLE_COLUMNS["project_starts"][:-1],
 }
 # 0.8.60 final fix (decision 249): the tables a ledger holds outside the backup and the learning move besides the
 # machine-local ones, by the exact columns of the product's own CREATE statements (derived, never retyped).
@@ -320,7 +326,7 @@ _START_SCHEMA = (
     "failures INTEGER NOT NULL DEFAULT 0 CHECK(failures>=0),streak_first_ms INTEGER,next_start_at_ms INTEGER,"
     "parked_reason TEXT,parked_digest TEXT,outcome TEXT,reason TEXT,outcome_at_ms INTEGER,started_at_ms INTEGER,"
     "probation_attempt TEXT,probation_pid INTEGER CHECK(probation_pid IS NULL OR probation_pid>1),"
-    "probation_until_ms INTEGER,updated_at_ms INTEGER NOT NULL)",
+    "probation_until_ms INTEGER,updated_at_ms INTEGER NOT NULL,child_birth TEXT)",
     "CREATE INDEX IF NOT EXISTS project_starts_outstanding ON project_starts(attempt) WHERE attempt IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS project_starts_probation ON project_starts(probation_attempt) "
     "WHERE probation_attempt IS NOT NULL",
@@ -4525,6 +4531,9 @@ class LearningLedger:
             self._connection.execute(statement)
         for statement in _START_SCHEMA:  # RS-E E2c
             self._connection.execute(statement)
+        # Audit A2-P1: the claim's child identity (its kernel birth time beside its pid); additive, no version change.
+        if "child_birth" not in {row[1] for row in self._connection.execute("PRAGMA table_info(project_starts)")}:
+            self._connection.execute("ALTER TABLE project_starts ADD COLUMN child_birth TEXT")
 
     def active_project_roots(self) -> list[tuple[str, str]]:
         """(project_id, canonical root) of every active project, in project order."""
@@ -4715,7 +4724,7 @@ class LearningLedger:
                     (row["project_id"], now_ms))
                 unpark = row["parked_reason"] is not None
                 self._connection.execute(
-                    "UPDATE project_starts SET attempt=?,claimed_at_ms=?,child_pid=NULL,outcome='starting',"
+                    "UPDATE project_starts SET attempt=?,claimed_at_ms=?,child_pid=NULL,child_birth=NULL,outcome='starting',"
                     "reason=NULL,outcome_at_ms=?,updated_at_ms=?" + (
                         ",parked_reason=NULL,parked_digest=NULL,failures=0,streak_first_ms=NULL,next_start_at_ms=NULL"
                         if unpark else "") + " WHERE project_id=?",
@@ -4727,11 +4736,19 @@ class LearningLedger:
                                          None if row["bytecode_digest"] is None else str(row["bytecode_digest"])))
         return claims
 
-    def set_start_child(self, project_id: str, attempt: str, pid: int) -> None:
-        """E2c-10: the claim's spawned child, kept so a later collector can reconcile a claim this one left."""
+    def set_start_child(self, project_id: str, attempt: str, pid: int, *, birth: Any = ...) -> None:
+        """E2c-10: the claim's spawned child, kept so a later collector can reconcile a claim this one left. Audit
+        A2-P1: with its identity, the kernel birth time of that pid (`birth`; when not given, read now, which the
+        caller does while the process is its own child), so a later collector never signals a reused pid."""
+        if birth is ...:
+            from .project_start import _leader_birth
+            birth = _leader_birth(int(pid))
+        if birth is not None and (not isinstance(birth, str) or not 0 < len(birth) <= 64):
+            raise LedgerError("start child birth is invalid")
         with self._account_transaction():
-            self._connection.execute("UPDATE project_starts SET child_pid=? WHERE project_id=? AND attempt=?",
-                                     (int(pid), project_id, attempt))
+            self._connection.execute(
+                "UPDATE project_starts SET child_pid=?,child_birth=? WHERE project_id=? AND attempt=?",
+                (int(pid), birth, project_id, attempt))
 
     def _start_row(self, project_id: str) -> dict | None:
         row = self._connection.execute("SELECT * FROM project_starts WHERE project_id=?", (project_id,)).fetchone()
@@ -4774,7 +4791,7 @@ class LearningLedger:
             if row is None or row["attempt"] != attempt:
                 return None
             self._connection.execute(
-                "UPDATE project_starts SET attempt=NULL,claimed_at_ms=NULL,child_pid=NULL WHERE project_id=?",
+                "UPDATE project_starts SET attempt=NULL,claimed_at_ms=NULL,child_pid=NULL,child_birth=NULL WHERE project_id=?",
                 (project_id,))
             if outcome == "failed":
                 self._count_start_failure(project_id, reason or "service_ended", now_ms,
@@ -4803,7 +4820,7 @@ class LearningLedger:
         child) is released as it was claimed: no outcome, no failure."""
         with self._account_transaction():
             self._connection.execute(
-                "UPDATE project_starts SET attempt=NULL,claimed_at_ms=NULL,child_pid=NULL,outcome=NULL,"
+                "UPDATE project_starts SET attempt=NULL,claimed_at_ms=NULL,child_pid=NULL,child_birth=NULL,outcome=NULL,"
                 "updated_at_ms=? WHERE project_id=? AND attempt=?", (now_ms, project_id, attempt))
 
     def start_probation(self, project_id: str, *, survived: bool, now_ms: int, backoff_first_ms: int,
@@ -4835,7 +4852,7 @@ class LearningLedger:
         starter's reconcile, which reads page after page."""
         with self._held():
             return [dict(row) for row in self._connection.execute(
-                "SELECT s.project_id,s.attempt,s.claimed_at_ms,s.child_pid,p.canonical_root FROM project_starts s "
+                "SELECT s.project_id,s.attempt,s.claimed_at_ms,s.child_pid,s.child_birth,p.canonical_root FROM project_starts s "
                 "JOIN projects p ON p.project_id=s.project_id WHERE s.attempt IS NOT NULL AND s.project_id>? "
                 "ORDER BY s.project_id LIMIT ?", (after, limit))]
 

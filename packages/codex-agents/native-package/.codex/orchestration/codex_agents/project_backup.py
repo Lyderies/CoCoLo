@@ -87,6 +87,7 @@ def check_inventory(connection: sqlite3.Connection) -> None:
             continue
         columns = named(table)
         accepted = {expected, store.OTHER_TABLE_COLUMNS.get(table)} if version < 19 else {expected}
+        accepted.add(store.LEGACY_LOCAL_TABLE_COLUMNS.get(table))  # A2-P1: before an additive local column
         if tuple(name for name, _ in columns) not in accepted or any(hidden for _, hidden in columns):
             raise _error(f"project backup cannot represent {table} exactly")
     projects = named("projects")
