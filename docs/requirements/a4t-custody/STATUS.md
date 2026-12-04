@@ -5,6 +5,13 @@ base fix/audit-a4-runner 7c71b022. Requirements: REQUIREMENTS.md here (A4T-2, A4
 assertions.md (none edited). A4T-1 (records/authority) is NOT built: it waits for owner decision 1048.
 
 ## State
+- 2026-12-05 resume (second builder): the first builder's uncommitted product edits were reviewed and kept, with three
+  fixes: (1) ProcGroup identity at launch accepts the leader's record when its parent is this process (an unreaped
+  child, a zombie too) instead of requiring pgid == pid (a fast-exiting child's zombie may not report its group on
+  macOS, which would have made every short git call unknown for good); (2) Runner.shutdown clears the custody journal
+  in a finally (a failed save_state must not leave a dead runner's writer set for later groups); (3)
+  _earlier_sessions_ended first settles restored records already proven ended (released, no longer journalled).
+  Committed as WORK IN PROGRESS, NOT YET RUN (tests paused by the primary for the 0.8.86 full run).
 - Written: requirements, registry source tests/requirements/a4t-custody.json, test module
   packages/codex-agents/tests/test_a4t_custody.py (registered in test-layers/stages/timings), product code
   (runner_proc custody, runner restore/journal/blocking, runner_archive SKIP). ruff clean.
@@ -13,7 +20,9 @@ assertions.md (none edited). A4T-1 (records/authority) is NOT built: it waits fo
      `TMPDIR=<short> COCOLO_SKIP_REAL_PODMAN=1 $PY -B -m unittest tests.test_a4t_custody` from packages/codex-agents;
   2. green with the product files back; then tests.test_audit_a4r_runner, test_s32_runner*, test_s1_child_launch,
      test_s36e_goal_runner, test_codex_gate_transport (named modules, small);
-  3. regenerate scripts/test-requirements.json twice (byte-identical) and parallel_tests --module metadata check.
+  3. regenerate scripts/test-requirements.json twice (byte-identical) and parallel_tests --module metadata check;
+  4. record-shape change (custody.json, runner_archive SKIP): also test_s32_runner_records (backup/restore) and the
+     runtime digest/integrity module the primary names (the runtime digest is NOT refreshed here, by the brief).
 
 ## Design (for review)
 - runner_proc: identity = pid + kernel start time (process_tree.process_record) + parent (runner pid/start time),

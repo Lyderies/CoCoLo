@@ -1671,21 +1671,86 @@ class Runner:
     def _replacement_allowed(self):
         """A4R-3: True when no earlier session's cleanup is outstanding. An unretired adapter is closed again every
         cleanup_retry_s (bounded by cleanup_replace_wait_s, STOP-interruptible); still not empty, the runner stops
-        (cleanup_failed) instead of starting another session beside it."""
-        if self._unretired is None:
+        (cleanup_failed) instead of starting another session beside it. A4T-3: any owned group whose custody is
+        live or unknown (orch_proc.outstanding) blocks too; unknown counts as live."""
+        if self._unretired is None and not orch_proc.outstanding():
             return True
         end = self.mono() + self.policy.get("cleanup_replace_wait_s", 60)
         while not self.stopping():
-            if self._retire_session(self._unretired, (0, 0, 0.5, 1)):
-                return True
+            if self._unretired is None or self._retire_session(self._unretired, (0, 0, 0.5, 1)):
+                orch_proc.retry_unfinished()
+                if not orch_proc.outstanding():
+                    return True
             if self.mono() >= end:
                 break
             pause = self.mono() + self.policy.get("cleanup_retry_s", 2.0)
             while self.mono() < min(pause, end) and not self.stopping():
                 time.sleep(0.05)
         if not self.stopping():
-            self.alert("cleanup_failed", "The previous session's processes did not end, so no new session starts. "
-                       "Stop them, then start the runner again.")
+            left = orch_proc.outstanding()
+            why = (" (%s)" % "; ".join("pid %d: %s" % (pid, c.reason) for pid, c in left[:5])) if left else ""
+            self.alert("cleanup_failed", "The previous session's processes did not end%s, so no new session starts. "
+                       "Stop them, then start the runner again." % why)
+            self.stop_run("cleanup_failed", 1)
+        return False
+
+    def _restore_custody(self):
+        """A4T-2: the groups an earlier runner recorded (custody.json) and the numeric pids an older state.json kept
+        are restored as owned groups; from now on every group this runner starts is recorded there at launch."""
+        path = self.state_dir / "custody.json"
+        data = None
+        try:
+            data = json.loads(orch_records.read_bounded(path, RUNNER_STATE_MAX))
+        except FileNotFoundError:
+            data = None
+        except (OSError, ValueError, RecursionError):
+            data = {"unreadable": True}         # restore() turns this into one unknown entry: it blocks
+        legacy = []
+        try:
+            st = json.loads(orch_records.read_bounded(self.state_dir / "state.json", RUNNER_STATE_MAX))
+            legacy = [p for p in st.get("unfinished_groups") or [] if type(p) is int] if isinstance(st, dict) else []
+        except (OSError, ValueError, RecursionError, TypeError, AttributeError):
+            legacy = []
+        if isinstance(data, dict) and data.get("version") == orch_proc.CUSTODY_VERSION:
+            legacy = []                         # custody.json supersedes the numeric list
+        orch_proc.set_journal(None)
+        orch_proc.restore(data, legacy)
+        orch_proc.set_journal(self._write_custody)
+
+    def _write_custody(self, snapshot):
+        orch_records.atomic_write(self.state_dir / "custody.json", snapshot, durable=True, anchor=self.project)
+
+    def _earlier_sessions_ended(self):
+        """A4T-2: before any session starts, every recorded process of an earlier runner's sessions is stopped by
+        verified identity and proven gone. While any may live (unknown counts as live) nothing starts: after
+        cleanup_replace_wait_s, or three rounds that found only unknowns, the runner stops (cleanup_failed) with a
+        plain reason."""
+        if orch_proc.unfinished():
+            orch_proc.retry_unfinished()        # restored records already proven ended are settled (released)
+        left = orch_proc.outstanding()
+        if not left:
+            return True
+        end = self.mono() + self.policy.get("cleanup_replace_wait_s", 60)
+        unknown_rounds = 0
+        while not self.stopping():
+            orch_proc.retry_unfinished()
+            left = orch_proc.outstanding()
+            if not left:
+                self.log_event("earlier_sessions_ended")
+                return True
+            unknown_rounds = unknown_rounds + 1 if all(c.state == orch_proc.UNKNOWN for _, c in left) else 0
+            if self.mono() >= end or unknown_rounds >= 3:
+                break
+            pause = self.mono() + self.policy.get("cleanup_retry_s", 2.0)
+            while self.mono() < min(pause, end) and not self.stopping():
+                time.sleep(0.05)
+        if not self.stopping():
+            pids = [pid for pid, _ in left]
+            self._cleanup_alerted.update(pids)
+            self.alert("cleanup_failed", "Processes of an earlier session may still be running (%s). No new session "
+                       "starts until they have ended. Stop them, then start the runner again; if you are sure they "
+                       "have ended, delete .orch/custody.json first." % "; ".join(
+                           "pid %d: %s" % (pid, c.reason) for pid, c in left[:5]), pids=pids)
             self.stop_run("cleanup_failed", 1)
         return False
 
@@ -2064,13 +2129,16 @@ class Runner:
         # record, decision 697) as soon as this runner holds its lock, before it can pause or wait for a session.
         self._record(self.core.sync_changes, self.project)
         self.load_state()
-        self._close_orphan_launches()
+        self._restore_custody()
         if threading.current_thread() is threading.main_thread():
             for sig in (signal.SIGTERM, signal.SIGINT):
                 signal.signal(sig, lambda *_: self.request_stop("signal"))
         if console_input:
             threading.Thread(target=self._console, daemon=True).start()
         try:
+            if not self._earlier_sessions_ended():     # A4T-2: launch accounting stays open while they may live
+                return self.rc
+            self._close_orphan_launches()
             if self.lifetime is not None:
                 while self._lifetime_call('start') is None:
                     if self.stopping():
@@ -2211,9 +2279,12 @@ class Runner:
         if s.adapter:
             left = getattr(s.adapter, "unsent", lambda: [])()
             self.held = list(left) + self.held
-        orch_proc.retry_unfinished()
-        self.check_cleanup(force=True)
-        self.save_state()
+        try:
+            orch_proc.retry_unfinished()
+            self.check_cleanup(force=True)
+            self.save_state()
+        finally:
+            orch_proc.clear_journal(self._write_custody)  # what is still owned stays recorded in custody.json
         if self._stop and self._stop not in ("daily_cap", "failed_starts", "stop_after_handoffs", "session_died",
                                              "crash_loop", "cleanup_failed"):
             self.log_event("stopped", reason=self._stop)
