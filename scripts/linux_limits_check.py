@@ -195,7 +195,7 @@ class CgroupEvidence:
 
 @dataclass(frozen=True)
 class Outcome:
-    """What one probe container did. start: "launched", "refused" (the runtime refused the start) or "error"."""
+    """What one probe container did. start: "launched", "refused" (cap refusal), "setup_error" (image refusal), or "error"."""
 
     start: str
     detail: str = ""
@@ -210,7 +210,7 @@ class Outcome:
 @dataclass(frozen=True)
 class CapResult:
     cap: str
-    status: str  # "enforced", "refused", "unenforced" or "unknown"
+    status: str  # "enforced", "refused", "unenforced", "unknown" or "setup_error"
     detail: str
 
 
@@ -225,6 +225,8 @@ _REFUSAL_NAMES = {"memory": ("memory.max",), "pids": ("pids.max",), "disk": ("tm
 
 
 def interpret(cap: str, outcome: Outcome) -> CapResult:
+    if outcome.start == "setup_error":
+        return CapResult(cap, "setup_error", outcome.detail)
     if outcome.start == "refused":
         if any(name in outcome.detail for name in _REFUSAL_NAMES[cap]):
             return CapResult(cap, "refused", outcome.detail)
@@ -438,6 +440,8 @@ class Verdict:
 
 
 def cap_failure(result: CapResult, require_enforced: bool) -> str | None:
+    if result.status == "setup_error":
+        return f"setup error: {result.detail}"
     if result.status == "enforced":
         return None
     if result.status == "unenforced":
@@ -679,30 +683,75 @@ def pinned_local_image(runner, image):
     return pinned
 
 
-class RealEnv:
-    def __init__(self, image: str):
-        sys.path.insert(0, str(ORCHESTRATION))
-        from codex_agents import container_runtime as cr  # noqa: PLC0415
+PROBE_RECIPE = REPOSITORY / "images" / "ci-limits" / "recipe.json"
+PROBE_HOSTNAME = "cocolo-s29a"
 
-        self.cr, self.image = cr, image
-        path = next((p for p in cr.PODMAN_PATHS if Path(p).is_file()), None)
-        if path is None:
-            raise RuntimeError("podman is not installed at any of " + ", ".join(cr.PODMAN_PATHS))
-        self.podman_path = path
-        self.runner = cr.SubprocessPodman(path)
-        self.image = pinned_local_image(self.runner, image)
-        self.host = cr.LocalHostFiles()
-        profile = cr.read_default_seccomp_profile(self.host)
-        if isinstance(profile, cr.Refusal):
-            raise RuntimeError("the host's default seccomp profile is unreadable: " + profile.message)
+
+def unload_probe_runtime(runtime):
+    """Remove only this check's isolated imports, never the product's installed package."""
+    prefix = runtime.__package__
+    for name in list(sys.modules):
+        if name == prefix or name.startswith(prefix + "."):
+            del sys.modules[name]
+
+
+def reviewed_probe_runtime(folder):
+    """Install the repository-reviewed probe recipe through S20's ordinary packaged-file authority.
+
+    Copy product code unchanged, separately from the mounted workspace. No runtime policy is patched and no
+    observed image metadata becomes authority. The production package/recipe are never written or reconfigured.
+    """
+    import importlib.util  # noqa: PLC0415
+    import secrets  # noqa: PLC0415
+    import shutil  # noqa: PLC0415
+
+    name = "_cocolo_s29a_" + secrets.token_hex(8)
+    target = Path(folder) / name
+    shutil.copytree(ORCHESTRATION / "codex_agents", target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copyfile(PROBE_RECIPE, target / "child-image-recipe.json")
+    spec = importlib.util.spec_from_file_location(name, target / "__init__.py")
+    package = importlib.util.module_from_spec(spec)
+    sys.modules[name] = package
+    try:
+        spec.loader.exec_module(package)
+        return importlib.import_module(name + ".container_runtime")
+    except BaseException:
+        for key in list(sys.modules):
+            if key == name or key.startswith(name + "."):
+                del sys.modules[key]
+        raise
+
+
+class RealEnv:
+    def __init__(self, image: str | None):
         import tempfile  # noqa: PLC0415
 
         self.folder = Path(tempfile.mkdtemp(prefix="cocolo-s29a-", dir="/tmp")).resolve()
-        self.seccomp = self.folder / "seccomp.json"
-        self.seccomp.write_text(json.dumps(cr.derive_seccomp_profile(profile)))
-        import hashlib  # noqa: PLC0415
+        try:
+            self.cr = cr = reviewed_probe_runtime(self.folder)
+            self.image = image or cr.reviewed_recipe()["output_image"]
+            problems = cr.reviewed_image_problems(self.image)
+            if problems:
+                raise RuntimeError(f"image {self.image}: {'; '.join(problems)}")
+            path = next((p for p in cr.PODMAN_PATHS if Path(p).is_file()), None)
+            if path is None:
+                raise RuntimeError("podman is not installed at any of " + ", ".join(cr.PODMAN_PATHS))
+            self.podman_path = path
 
-        self.seccomp_sha256 = hashlib.sha256(self.seccomp.read_bytes()).hexdigest()
+            class ProbePodman(cr.SubprocessPodman):
+                def __call__(self, args, timeout):
+                    if args[:1] == ["create"]:
+                        args = ["create", "--hostname=" + PROBE_HOSTNAME, *args[1:]]
+                    return super().__call__(args, timeout)
+
+            self.runner = ProbePodman(path)
+            self.host = cr.LocalHostFiles()
+            self.seccomp = Path(cr.BUNDLED_SECCOMP_PATH)
+            self.seccomp_sha256 = cr.BUNDLED_SECCOMP_SHA256
+            cr.profile_bytes(str(self.seccomp), self.seccomp_sha256)
+        except BaseException:
+            self.close()
+            raise
 
     # -- git
     def git_version(self) -> str | None:
@@ -754,9 +803,14 @@ class RealEnv:
         import time  # noqa: PLC0415
 
         cr = self.cr
-        workspace = Path(tempfile.mkdtemp(prefix="ws-", dir=self.folder)).resolve()
+        workspace_base = self.folder / "workspaces"
+        workspace_base.mkdir(mode=0o700, exist_ok=True)
+        state_root = self.folder / "state"
+        state_root.mkdir(mode=0o700, exist_ok=True)
+        workspace = Path(tempfile.mkdtemp(prefix="ws-", dir=workspace_base)).resolve()
         runtime = cr.ContainerRuntime("cocolo-s29a-" + secrets.token_hex(4), name_prefix="cocolo-s29a-",
-                                      runner=self.runner, host_files=host_files or self.host)
+                                      runner=self.runner, host_files=host_files or self.host,
+                                      workspace_base=str(workspace_base), state_root=str(state_root))
         spec = cr.ContainerSpec(run_id=f"s29a-{cap}", image=self.image, command=command, workspace=str(workspace),
                                 seccomp_profile=str(self.seccomp), workspace_writable=True, limits=limits,
                                 **({"seccomp_sha256": self.seccomp_sha256} if hasattr(self, "seccomp_sha256") else {}))
@@ -765,6 +819,8 @@ class RealEnv:
             launched = runtime.launch(spec, lambda identity: None)
             if isinstance(launched, cr.Refusal):
                 removed = self.runner(["container", "exists", name], 30).returncode == 1
+                if "image" in launched.message.lower():
+                    return Outcome("setup_error", f"image {self.image}: {launched.message}", removed=removed)
                 return Outcome("refused", launched.message, removed=removed)
             container = getattr(launched, "cgroup_path", "") or ""
             result = workspace / "result.txt"
@@ -798,6 +854,8 @@ class RealEnv:
     def close(self) -> None:
         import shutil  # noqa: PLC0415
 
+        if hasattr(self, "cr") and hasattr(self.cr, "__package__"):
+            unload_probe_runtime(self.cr)
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
@@ -835,6 +893,8 @@ def run_checks(env, *, require_enforced: bool, child_image: str | None = None) -
         failure = cap_failure(result, require_enforced)
         if failure:
             verdict.failures.append(failure)
+        if result.status == "setup_error":
+            return verdict
     for cap in ("memory", "pids"):
         outcome = guarded(cap + " refusal control", lambda cap=cap: env.run_refusal_control(cap))
         if outcome is None:
@@ -848,7 +908,7 @@ def run_checks(env, *, require_enforced: bool, child_image: str | None = None) -
 
 def main(argv=None, *, platform: str | None = None, make_env=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--image", default="python:3.12-slim", help="the probe image (never pulled here)")
+    parser.add_argument("--image", help="candidate probe image (default: the checked-in reviewed digest; never pulled here)")
     parser.add_argument("--require-enforced", action="store_true",
                         help="a refused start is safe but not a pass (the CI job sets this)")
     parser.add_argument("--child-image-git", metavar="IMAGE", help="also check git inside this image")
@@ -861,10 +921,14 @@ def main(argv=None, *, platform: str | None = None, make_env=None) -> int:
         if args.report:
             Path(args.report).write_text(json.dumps({"status": "skipped", "reason": f"system is {platform}"}) + "\n")
         return EXIT_SKIPPED
-    env = make_env() if make_env is not None else RealEnv(args.image)
     print("Linux rootless-limits check (S29a)")
+    env = None
     try:
+        env = make_env() if make_env is not None else RealEnv(args.image)
         verdict = run_checks(env, require_enforced=args.require_enforced, child_image=args.child_image_git)
+    except Exception as error:
+        image = args.image or "the checked-in reviewed CI image"
+        verdict = Verdict(failures=[f"setup error for image {image}: {type(error).__name__}: {error}"])
     finally:
         close = getattr(env, "close", None)
         if close is not None:
