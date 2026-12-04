@@ -653,5 +653,7 @@
  "codex:tests.test_s1_launch_inventory": "component",
  "root:test_s1_launch_metadata": "scenario",
  "root:test_s53g_enforce": "scenario",
+ "root:test_s53g_enforce_install": "scenario",
+ "root:test_s53g_enforce_lifecycle": "scenario",
  "codex:tests.test_s53g_health_enforce": "component"
 }

@@ -111,3 +111,12 @@ closed; a general refusal of what the guard cannot read instead of chasing spell
 - Usability changes (fail closed) the owner should know: `eval "$(ssh-agent -s)"`, `find ... | xargs rm`,
   `rm -rf "$tmp"` with `tmp=$(mktemp -d)`, `git push origin "$branch"` and a granted `codex exec "$(cat brief)"` are
   now refused; write them literally (or `find ... -delete`, `codex exec - < brief`).
+
+## Budget split (batch 0.8.86, after the full run)
+root:test_s53g_enforce took 81.8 s against its 60 s scenario budget. Split along its test classes, no assertion changed
+(56 tests and every assertion line identical before and after): test_s53g_enforce (guard decisions, 5.8 s),
+test_s53g_enforce_install (InstalledGuardTests, ReadinessRound1Tests, LockoutSafetyTests; 2 fragments ~22 s / ~20 s) and
+test_s53g_enforce_lifecycle (LifecycleTests; 2 fragments ~20 s / ~19 s), all scenario / e2e. Registered in test-layers,
+test-stages and test-timings; the moved check names replaced in the catalogue (regenerated twice, byte-identical).
+`parallel_tests.py --module ... --enforce-budgets`: budget_failures [], metadata_errors [], failed_units [];
+root test_s1_launch_metadata + test_generate_test_metadata 9 OK; ruff clean.

@@ -4289,6 +4289,8 @@
  "codex:tests.test_s1_child_launch": 1.0,
  "codex:tests.test_s1_launch_inventory": 3.0,
  "root:test_s1_launch_metadata": 12.0,
- "root:test_s53g_enforce": 55.0,
+ "root:test_s53g_enforce": 6.0,
+ "root:test_s53g_enforce_install": 40.0,
+ "root:test_s53g_enforce_lifecycle": 36.0,
  "codex:tests.test_s53g_health_enforce": 0.05
 }
