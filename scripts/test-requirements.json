@@ -107,6 +107,48 @@
   "source": "tests/requirements/audit-a3.json#A3-USAGE-SEAL",
   "statement": "Launch-authorising plan usage written by a runner with an account state folder is sealed (HMAC key and retained generation outside the project, bound to the records folder); an edited, replayed, removed, unsealed or foreign record stops launches, and unsealed writers cannot lower a sealed reading."
  },
+ "A4D-1": {
+  "checks": [
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_an_empty_mapping_is_clean_only_when_the_sweep_reached_every_entry",
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_an_older_intent_that_settles_to_nothing_known_is_not_a_clean_stop",
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_an_older_intent_whose_settlement_meets_an_account_error_is_not_a_clean_stop",
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_an_unreadable_journal_entry_is_not_a_clean_stop",
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_this_instances_leftover_process_intent_is_held_not_a_clean_stop"
+  ],
+  "source": "tests/requirements/audit-a4d.json#A4D-1",
+  "statement": "The project driver reports a clean stop only when its final lost-run sweep reached every journal entry, nothing is pending (no unreadable entry, no outstanding process intent of this or an older instance) and every lost run is released."
+ },
+ "A4D-2": {
+  "checks": [
+   "codex:tests.test_audit_a4d_driver.CutoffRetirementGateTests.test_a_cleaned_preparation_authorises_the_resend",
+   "codex:tests.test_audit_a4d_driver.CutoffRetirementGateTests.test_a_cutoff_entry_without_a_stored_retirement_is_never_resent",
+   "codex:tests.test_audit_a4d_driver.CutoffRetirementGateTests.test_an_unknown_cleanup_never_authorises_a_resend_until_the_preparation_is_retired",
+   "codex:tests.test_audit_a4d_driver.CutoffRetirementGateTests.test_the_gate_survives_a_restart_from_the_stored_identity"
+  ],
+  "source": "tests/requirements/audit-a4d.json#A4D-2",
+  "statement": "A usage cutoff resend starts only after the cut-off run's preparation is durably confirmed retired; an unknown cleanup never authorises it, and after a restart only a stored confirmation does."
+ },
+ "A4D-3": {
+  "checks": [
+   "codex:tests.test_audit_a4d_driver.UsageCancelTests.test_a_usage_cancel_without_a_recovery_is_refused_and_changes_no_run"
+  ],
+  "source": "tests/requirements/audit-a4d.json#A4D-3",
+  "statement": "A usage cancel for a run handle with no usage recovery is refused with its own reason and changes no run."
+ },
+ "A4D-4": {
+  "checks": [
+   "codex:tests.test_audit_a4d_driver.ReviewRecordAfterFinishTests.test_a_finish_that_refuses_a_changed_result_writes_no_record",
+   "codex:tests.test_audit_a4d_driver.ReviewRecordAfterFinishTests.test_the_record_is_written_after_finish_verified_the_bindings",
+   "codex:tests.test_audit_a4d_driver.UsageStepContainmentTests.test_a_failed_persist_is_contained_and_never_leaves_the_recovery_resending"
+  ],
+  "source": "tests/requirements/audit-a4d.json#A4D-4",
+  "statement": "One usage recovery's failure never stops the host step or the other recoveries, a resend reservation is persisted before it shows in memory, and a review's durable record is written only after finish verified both stage bindings."
+ },
+ "A4D-5": {
+  "checks": [],
+  "source": "tests/requirements/audit-a4d.json#A4D-5",
+  "statement": "Driver tests prove the product path: the committed-but-unrecorded result is recovered once by the next service, the route-resolution read-path refusal is told apart, the real host refuses a changed digested body, and the Claude-primary variants of the inherited driver tests run."
+ },
  "AP3": {
   "checks": [
    "codex:tests.test_candidate_evidence_lookup.CandidateEvidenceLookupTests.test_AP3_digest_index_is_additive_on_first_open",
