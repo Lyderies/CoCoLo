@@ -414,7 +414,7 @@ class RunnerIntegrationTests(unittest.TestCase):
             (root / 'source.json').write_text(json.dumps({'requirements': [{'id': 'TF-1', 'statement': 'Retain isolated worker execution.'}]}))
             for name, data in [('test-stages.json', stages), ('test-layers.json', layers),
                                ('test-requirements.json', catalogue), ('test-timings.json', estimates or {'obsolete': 99999}),
-                               ('test-budget-debt.json', {'baseline': 'fixture', 'modules': {}})]:
+                               ('test-budget-debt-0850.json', {'baseline': 'fixture', 'modules': {}})]:
                 (root / 'scripts' / name).write_text(json.dumps(data))
             if ci_only is not None:
                 (root / 'scripts/test-ci-only.json').write_text(json.dumps({'modules': ci_only}))
@@ -430,6 +430,9 @@ class RunnerIntegrationTests(unittest.TestCase):
                       f"p.shared_pycache_environment=lambda *args: {{'PYTHONPYCACHEPREFIX': {_cache().name!r}}}\n"
                       f"p.ROOT=Path({str(root)!r}); p.SUITES={{'root':p.ROOT}}\n"
                       "p.STAGES=p.ROOT/'scripts/test-stages.json'; p.TIMINGS=p.ROOT/'scripts/test-timings.json'\n"
+                      # Fix the memory input so the existing CPU-cap assertion is independent of host load.
+                      "p.runner_resources.available_memory=lambda: 2**60\n"
+                      "p.runner_resources.swap_usage=lambda: (0,0)\n"
                       + interruption + (f"p.framework.BUDGETS[{layer!r}]={budget!r}\n" if budget is not None else '')
                       + f"raise SystemExit(p.main({list(select_args)!r}+['--save-timings',{str(root / 'timings.json')!r}]+{list(extra_args)!r}))\n")
             result = subprocess.run([sys.executable, '-B', '-c', driver], cwd=root,
@@ -883,6 +886,36 @@ class RunnerIntegrationTests(unittest.TestCase):
                 code, output, report=self.run_fixture(module_import=code_text,body=code_text+'self.assertTrue(True)')
             self.assertEqual(0,code,output)
             self.assertEqual(1,report['workers'][0]['tests'])
+
+    @requirements('TF-10', why_not_scenario='The actual discovery and worker must both receive the explicit CI allowance.')
+    def test_phase_a1_ci_flag_reaches_discovery_and_worker(self):
+        control = "import os\nassert os.environ.get('COCOLO_TEST_CI') == '1'\nassert 'GITHUB_ACTIONS' not in os.environ\n"
+        code, output, report = self.run_fixture(module_import=control, body=control + 'self.assertTrue(True)',
+                                              env={'GITHUB_ACTIONS': 'true'})
+        self.assertEqual(0, code, output)
+        self.assertEqual(1, report['workers'][0]['tests'])
+
+    @requirements('TF-9', why_not_scenario='Memory sizing needs recorded worker RSS rather than CPU count alone.')
+    def test_phase_a1_worker_records_measured_peak_rss(self):
+        code, output, report = self.run_fixture()
+        self.assertEqual(0, code, output)
+        self.assertGreater(report['workers'][0].get('peak_rss_bytes', 0), 0)
+
+    @requirements('TF-1', why_not_scenario='Runner custody must stop an unregistered descendant outside the worker group.')
+    def test_phase_a1_runner_reaps_detached_child_after_unit(self):
+        child = ('import signal,time\nfrom pathlib import Path\n'
+                 'def stop(*args):\n    Path("child-stopped").write_text("yes")\n    raise SystemExit(0)\n'
+                 'signal.signal(signal.SIGTERM,stop)\nPath("child-ready").write_text("yes")\ntime.sleep(5)\n')
+        body = (f'import subprocess,sys,time\nfrom pathlib import Path\n'
+                f'subprocess.Popen([sys.executable,"-B","-c",{child!r}], start_new_session=True, '
+                'stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n'
+                'deadline=time.monotonic()+2\n'
+                'while not Path("child-ready").exists() and time.monotonic()<deadline: time.sleep(.01)\n'
+                'self.assertTrue(Path("child-ready").exists())')
+        code, output, report = self.run_fixture(body=body)
+        self.assertEqual(0, code, output)
+        self.assertTrue(report['fixture_child_stopped'], output)
+        self.assertEqual(1, len(report['process_leaks']))
 
 
 if __name__ == '__main__':
