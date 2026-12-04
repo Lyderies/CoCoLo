@@ -1,0 +1,311 @@
+--- FAIL: TestS36gR2DraftChoicesAndCancel (0.00s)
+    s36g_round2_test.go:19: draft choice: missing "> Approve (recommended)" in:
+         CoCoLo   ◆ Tūī (orch)
+         F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q back
+        ╭─ Goal ─────────────────────────────────────────────────────────────────────────────────────────────────────╮
+        │ ↑↓ select · PgUp/PgDown scroll · Esc back                                                                  │
+        │ Draft preview · a Approve (recommended) · Enter inspect step · [ / ] reorder · e Change goal · x Cancel    │
+        │ Selected step: S-0                                                                                         │
+        │ Goal G-1 · draft · iteration 37                                                                            │
+        │ Release CoCoLo 0.4.0 inside the cut line                                                                   │
+        │ Done when · 9 of 14 checks have evidence                                                                   │
+        │ CoBits 3/6 · next: step 2 (runner r3 review)                                                               │
+        │ Child content · goal, steps and questions from the core                                                    │
+        │ Steps                                                                                                      │
+        │ [RUNNING] S-0  RECURRING billing probe returns probe_unavailable                                           │
+        │   1 CoBits · [model hidden] high (recurring)                                                               │
+        │ [DONE] S-1  Routing decisions                                                                              │
+        │   0 CoBits ·                                                                                               │
+        │ [RUNNING] S-2  Runner fix round 2, r3 review, Codex adapter                                                │
+        │   2 CoBits · review by Codex next                                                                          │
+        │ [BLOCKED] S-6  Push and draft PR for real CI                                                               │
+        │   0 CoBits · waiting for you (question Q-12)                                                               │
+        │ [RUNNING] S-9  Claimed done without evidence                                                               │
+        │   0 CoBits ·                                                                                               │
+        │ Waiting for you (1)                                                                                        │
+        │ Q-12  Install 0.8.41 into the control project now?                                                         │
+        │   1 Yes, after CI is green (recommended)                                                                   │
+        │   2 Later                                                                                                  │
+        │   Enter answer · ? why                                                                                     │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        │                                                                                                            │
+        ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 0k (window unknown) ok │ Hand-off ~0 │ no project · session unknown │ windows unknown │ tokens 0
+         Enter step   Ctrl+D decisions   n new   i import   a approve   e change   [ / ] reorder   p pause   Esc Home
+--- FAIL: TestS36gR2BoundedPollAndEvidence (0.00s)
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-0]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-1]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-2]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-3]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-4]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-5]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-6]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-7]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-8]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-9]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-10]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-11]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-12]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-13]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-14]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-15]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-16]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-17]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-18]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-19]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-20]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-21]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-22]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-23]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-24]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-25]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-26]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-27]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-28]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-29]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-30]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-31]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-32]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-33]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-34]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-35]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-36]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-37]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-38]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-39]
+    s36g_round2_test.go:60: poll calls = [goal.get goal.steps goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step], want [goal.get goal.steps]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-0]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-1]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-2]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-3]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-4]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-5]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-6]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-7]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-8]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-9]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-10]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-11]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-12]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-13]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-14]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-15]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-16]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-17]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-18]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-20]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-21]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-22]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-23]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-24]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-25]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-26]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-27]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-28]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-29]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-30]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-31]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-32]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-33]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-34]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-35]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-36]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-37]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-38]
+    s36g_round2_test.go:52: unopened detail fetched: map[id:S-39]
+    s36g_round2_test.go:60: poll calls = [goal.get goal.steps goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.step goal.log], want [goal.get goal.steps goal.step goal.log goal.log]
+--- FAIL: TestS36gR2PollFailureKeepsCompleteState (0.00s)
+    --- FAIL: TestS36gR2PollFailureKeepsCompleteState/goal.get (0.00s)
+        s36g_round2_test.go:87: goal.get replaced complete data with partial: <nil>
+        s36g_round2_test.go:88: read failure: missing "last data" in:
+            No goal is available: the core took too long to answer. Press n to write a goal, or i to import one.
+    --- FAIL: TestS36gR2PollFailureKeepsCompleteState/goal.steps (0.00s)
+        s36g_round2_test.go:87: goal.steps replaced complete data with partial: &{ID:G-1 Text:partial State: Iteration:0 ChecksDone:0 ChecksTotal:0 NextStep: CoBits:0 CoBitCeiling:0 Steps:[] Questions:[]}
+        s36g_round2_test.go:88: read failure: missing "last data" in:
+            Steps could not be read: the core took too long to answer
+    --- FAIL: TestS36gR2PollFailureKeepsCompleteState/goal.step (0.00s)
+        s36g_round2_test.go:87: goal.step replaced complete data with partial: &{ID:G-1 Text:partial State: Iteration:0 ChecksDone:0 ChecksTotal:0 NextStep: CoBits:0 CoBitCeiling:0 Steps:[{ID:S-0 Title: State:DONE Pct:0 CoBits:0 Note: Checks:[{ID:C-1 Text:check Evidence: Path: Waiting:}] Units:[] Log:[] Blocks:[]}] Questions:[]}
+        s36g_round2_test.go:88: read failure: missing "last data" in:
+            Some step evidence could not be read: the core took too long to answer
+    --- FAIL: TestS36gR2PollFailureKeepsCompleteState/goal.log (0.00s)
+        s36g_round2_test.go:87: goal.log replaced complete data with partial: &{ID:G-1 Text:partial State: Iteration:0 ChecksDone:0 ChecksTotal:0 NextStep: CoBits:0 CoBitCeiling:0 Steps:[{ID:S-0 Title: State: Pct:0 CoBits:0 Note: Checks:[{ID:C-1 Text:check Evidence: Path: Waiting:}] Units:[] Log:[] Blocks:[]}] Questions:[]}
+        s36g_round2_test.go:88: read failure: missing "last data" in:
+            The step log could not be read: the core took too long to answer
+--- FAIL: TestS36gR2GetErrorWithoutGoalHasReason (0.00s)
+    s36g_round2_test.go:100: get reason: missing "deadline" in:
+        ╭─[1m Goal [m───────────────────────────────────────────────────────────────────────────────────────────╮
+        │ [1m↑↓ select · PgUp/PgDown scroll · Esc back[m                                                        │
+        │ [1mNo goal is available: the core took too long to answer. Press n to write a goal, or i to import[m  │
+        │ [1mone.[m                                                                                             │
+        │ No goal has been reported yet. Press n for a new goal, or i to import.                           │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+--- FAIL: TestS36gR2IntegerRecommendation (0.00s)
+    s36g_round2_test.go:108: index 0 option 0: {Text:Same Why: Send:Same Recommended:false}
+    s36g_round2_test.go:110: indexed recommendation: missing "1 Same (recommended)" in:
+        Decisions inbox
+        Child content · questions from the core · oldest first
+        Q-1
+          1 Same
+          2 Same
+          Enter answer · ? why
+--- FAIL: TestS36gR2StopReasonByteCap (0.00s)
+    s36g_round2_test.go:119: stop cap bytes=3000 valid=true
+--- FAIL: TestS36gR2EvidenceRowsSeparated (0.00s)
+    s36g_round2_test.go:127: evidence = "E-1 abc  E-2 def "
+--- FAIL: TestS36gR2SelectedStepRowMarker (0.00s)
+    s36g_round2_test.go:134: selected row: missing "> [DONE] S-1" in:
+        ╭─ Goal ───────────────────────────────────────────────────────────────────────────────────────────╮
+        │ ↑↓ select · PgUp/PgDown scroll · Esc back                                                        │
+        │ Selected step: S-1                                                                               │
+        │ Goal G-1 · running · iteration 37                                                                │
+        │ Release CoCoLo 0.4.0 inside the cut line                                                         │
+        │ Done when · 9 of 14 checks have evidence                                                         │
+        │ CoBits 3/6 · next: step 2 (runner r3 review)                                                     │
+        │ Child content · goal, steps and questions from the core                                          │
+        │ Steps                                                                                            │
+        │ [DONE] S-1  Routing decisions                                                                    │
+        │   0 CoBits ·                                                                                     │
+        │ [RUNNING] S-2  Runner fix round 2, r3 review, Codex adapter                                      │
+        │   2 CoBits · review by Codex next                                                                │
+        │ [BLOCKED] S-6  Push and draft PR for real CI                                                     │
+        │   0 CoBits · waiting for you (question Q-12)                                                     │
+        │ [RUNNING] S-9  Claimed done without evidence                                                     │
+        │   0 CoBits ·                                                                                     │
+        │ Waiting for you (1)                                                                              │
+        │ Q-12  Install 0.8.41 into the control project now?                                               │
+        │   1 Yes, after CI is green (recommended)                                                         │
+        │   2 Later                                                                                        │
+        │   Enter answer · ? why                                                                           │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+--- FAIL: TestS36gR2CleanKeepsWordBoundaries (0.00s)
+    s36g_round2_test.go:141: clean = "firstsecondthird"
+--- FAIL: TestS36gR2EmptyDecisionsClearStale (0.00s)
+    s36g_round2_test.go:152: stale inbox: [{ID:stale Text: Options:[] Recommended: Answered: Why: Asked:0} {ID:answered Text: Options:[] Recommended: Answered:Yes Why: Asked:0}]
+--- FAIL: TestS36gR2OverCapReorderBlocked (0.00s)
+    s36g_round2_test.go:158: submitted over-cap step order
+--- FAIL: TestS36gR2CoreBulkCheckStatus (0.00s)
+    s36g_round2_test.go:172: core bulk status lost: calls=3 goal=&{ID:G-1 Text: State: Iteration:0 ChecksDone:0 ChecksTotal:0 NextStep: CoBits:0 CoBitCeiling:0 Steps:[{ID:S-1 Title: State:DONE Pct:0 CoBits:0 Note: Checks:[{ID:C-1 Text: Evidence: Path: Waiting:}] Units:[] Log:[] Blocks:[]}] Questions:[]}
+FAIL
+FAIL	cocolo-terminal-proto	0.349s
+FAIL
+Wall seconds: 0.875
+Host-tool shim attempts: []

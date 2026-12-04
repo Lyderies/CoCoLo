@@ -1,0 +1,5 @@
+packages/codex-agents/tests/test_s33h_settings.py: original file preserved verbatim; only new tests appended
+s33h_test.go: original file preserved verbatim; only new tests appended
+packages/codex-agents/tests/test_core_api_round4.py: unchanged
+docs/s33h/capture_settings.py: unchanged
+Existing assertions changed/removed: zero.

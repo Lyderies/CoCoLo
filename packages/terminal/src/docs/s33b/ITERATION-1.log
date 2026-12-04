@@ -1,0 +1,58 @@
+--- FAIL: TestS33bScreens (0.00s)
+    --- FAIL: TestS33bScreens/home (0.00s)
+        s33b_test.go:87: open docs/s33b/snapshots/home.txt: no such file or directory
+    --- FAIL: TestS33bScreens/runs (0.00s)
+        s33b_test.go:87: open docs/s33b/snapshots/runs.txt: no such file or directory
+    --- FAIL: TestS33bScreens/usage (0.00s)
+        s33b_test.go:87: open docs/s33b/snapshots/usage.txt: no such file or directory
+    --- FAIL: TestS33bScreens/install (0.00s)
+        s33b_test.go:87: open docs/s33b/snapshots/install.txt: no such file or directory
+    --- FAIL: TestS33bScreens/settings (0.00s)
+        s33b_test.go:87: open docs/s33b/snapshots/settings.txt: no such file or directory
+--- FAIL: TestS33bWorktreeDiff (0.00s)
+    s33b_test.go:145: alpha diff: missing "+alpha content" in:
+         CoCoLo   ◆ Tūī (orch)
+         1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+        ╭─ same.go  +? -?  lines 1-1 of 1  feature-a ──────────────────────────────────────────────────────────────────────────╮
+        │ The diff is not available: no diff for that path                                                                     │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+         ↑↓ PgUp/PgDn scroll   g top   G end   o open file   y copy   Esc back   Ctrl+O mouse: on   Ctrl+C quit
+--- FAIL: TestS33bAPIOnlyRendering (0.00s)
+    s33b_test.go:215: TERM-17: rendering reaches os.ReadFile via loadPrefs
+FAIL
+FAIL	cocolo-terminal-proto	0.337s
+FAIL

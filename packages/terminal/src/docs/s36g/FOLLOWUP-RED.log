@@ -1,0 +1,15 @@
+--- FAIL: TestS36gGoalWritesNeverRetryLostReplies (0.00s)
+    s36g_test.go:257: goal.create can be retried after a lost reply
+    s36g_test.go:257: goal.import can be retried after a lost reply
+    s36g_test.go:257: goal.approve can be retried after a lost reply
+    s36g_test.go:257: goal.update can be retried after a lost reply
+    s36g_test.go:257: goal.pause can be retried after a lost reply
+    s36g_test.go:257: goal.resume can be retried after a lost reply
+    s36g_test.go:257: goal.stop can be retried after a lost reply
+    s36g_test.go:275: lost write reply should be uncertain, got *fs.PathError lstat NEVER.sock: no such file or directory
+--- FAIL: TestS36gSelectedInboxQuestionSurvivesPoll (0.00s)
+    s36g_test.go:372: poll replaced selected inbox decision
+FAIL
+FAIL	cocolo-terminal-proto	0.399s
+FAIL
+Host-tool shim attempts: []

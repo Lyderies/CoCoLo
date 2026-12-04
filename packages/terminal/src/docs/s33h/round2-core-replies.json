@@ -1,0 +1,137 @@
+{
+  "cases": [
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "settings": {
+          "limits": {
+            "goal_ceiling": "unknown",
+            "health": "not available yet",
+            "reserve_pct": 80
+          },
+          "owner_ask": "unknown"
+        }
+      },
+      "variant": "missing"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "settings": {
+          "goal_state": "running",
+          "limits": {
+            "goal_ceiling": 3,
+            "health": "not available yet",
+            "reserve_pct": 80
+          },
+          "owner_ask": [
+            "install",
+            "publish",
+            "design_choice",
+            "design-choice",
+            "Install",
+            "claude_login"
+          ]
+        }
+      },
+      "variant": "settings-populated"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "settings": {
+          "limits": {
+            "goal_ceiling": "unknown",
+            "health": "not available yet",
+            "reserve_pct": 80
+          },
+          "owner_ask": []
+        }
+      },
+      "variant": "settings-empty"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "settings": {
+          "limits": {
+            "goal_ceiling": "unknown",
+            "health": "not available yet",
+            "reserve_pct": 80
+          },
+          "owner_ask": "unknown"
+        }
+      },
+      "variant": "settings-unknown"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "settings": {
+          "goal_state": "running",
+          "limits": {
+            "goal_ceiling": "unknown",
+            "health": "not available yet",
+            "reserve_pct": 80
+          },
+          "owner_ask": [
+            "design-choice",
+            "Install"
+          ],
+          "owner_ask_dropped": 3
+        }
+      },
+      "variant": "settings-mixed"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "settings": {
+          "goal_state": "stopped",
+          "limits": {
+            "goal_ceiling": "unknown",
+            "health": "not available yet",
+            "reserve_pct": 80
+          },
+          "owner_ask": [
+            "design-choice"
+          ]
+        }
+      },
+      "variant": "settings-stopped"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "settings": {
+          "goal_state": "draft",
+          "limits": {
+            "goal_ceiling": "unknown",
+            "health": "not available yet",
+            "reserve_pct": 80
+          },
+          "owner_ask": [
+            "design-choice"
+          ]
+        }
+      },
+      "variant": "settings-draft"
+    }
+  ],
+  "contract": "Current settings.get through real in-process core; sockets/tools blocked",
+  "core_sha256": "214a9ed3dfcc1601ff9189fe0e39b3c9e1811989a662f38ee3c552a3e356c8f9"
+}

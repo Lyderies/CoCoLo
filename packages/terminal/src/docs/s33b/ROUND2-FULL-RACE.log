@@ -1,0 +1,380 @@
+--- FAIL: TestCoBitViewRenders (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc23508584/o.sock: bind: operation not permitted
+--- FAIL: TestMessageDisabledForChild (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3814679269/o.sock: bind: operation not permitted
+--- FAIL: TestChangesAndDiff (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2912231314/o.sock: bind: operation not permitted
+--- FAIL: TestChangesClick (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2001042214/o.sock: bind: operation not permitted
+--- FAIL: TestBadgeReplacesSmallSprites (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc784179789/o.sock: bind: operation not permitted
+--- FAIL: TestOpenedToast (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1775380053/o.sock: bind: operation not permitted
+--- FAIL: TestFix3_SocketChecks (0.00s)
+    fixes_test.go:134: listen unix ~/Code/temp/cocolo-terminal-s33b/.gocache/tmp/var/TestFix3_SocketChecks1325720411/001/c.sock: bind: invalid argument
+--- FAIL: TestFix3c_TokenNotInErrors (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2242682142/o.sock: bind: operation not permitted
+--- FAIL: TestFix6_ProviderChoiceRestored (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2583286890/o.sock: bind: operation not permitted
+--- FAIL: TestFix6b_RoutingRules (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2128175917/o.sock: bind: operation not permitted
+--- FAIL: TestFix3d_EchoedTokenRedacted (0.00s)
+    fixes_test.go:462: listen unix ~/Code/temp/cocolo-terminal-s33b/.gocache/tmp/var/TestFix3d_EchoedTokenRedacted719859511/001/e.sock: bind: invalid argument
+--- FAIL: TestPickListWaitsForEmptyInput (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4261594579/o.sock: bind: operation not permitted
+--- FAIL: TestPickListChoose (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1074294993/o.sock: bind: operation not permitted
+--- FAIL: TestSendAndDetails (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1378470106/o.sock: bind: operation not permitted
+--- FAIL: TestLayoutSizes (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc925450160/o.sock: bind: operation not permitted
+--- FAIL: TestNoColourStateReadable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1150029322/o.sock: bind: operation not permitted
+--- FAIL: TestBodyTextUsesNeutralToken (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3968914919/o.sock: bind: operation not permitted
+--- FAIL: TestPanesSeparatedComfortable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4293774944/o.sock: bind: operation not permitted
+--- FAIL: TestCompactFitsMoreRows (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2861856178/o.sock: bind: operation not permitted
+--- FAIL: TestClickSelectsCoBitRow (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1837695660/o.sock: bind: operation not permitted
+--- FAIL: TestClickInputFocusesAndKeyBar (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2389823795/o.sock: bind: operation not permitted
+--- FAIL: TestClickPickListOption (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1457865951/o.sock: bind: operation not permitted
+--- FAIL: TestWheelScrolls (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc925243957/o.sock: bind: operation not permitted
+--- FAIL: TestNoMouseDisablesMouse (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc736566200/o.sock: bind: operation not permitted
+--- FAIL: TestPickerRenderAndSelect (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc790998528/o.sock: bind: operation not permitted
+--- FAIL: TestPickerSingleNoneAndFlag (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3228539262/o.sock: bind: operation not permitted
+--- FAIL: TestNoMoneyAndNoSprites (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc439367877/o.sock: bind: operation not permitted
+--- FAIL: TestR3_1_SnapshotOneDeadline (0.00s)
+    r3_test.go:87: listen unix /tmp/r31021022427/m.sock: bind: operation not permitted
+--- FAIL: TestR3_2_MutexWaitBounded (0.00s)
+    r3_test.go:107: listen unix /tmp/r3573278676/m.sock: bind: operation not permitted
+--- FAIL: TestR3_9_PeerUserChecked (0.00s)
+    r3_test.go:283: listen unix /tmp/r34068046603/m.sock: bind: operation not permitted
+--- FAIL: TestR3_9b_WholePathChecked (0.00s)
+    r3_test.go:308: listen unix /tmp/anc1263811666/shared/mine/c.sock: bind: operation not permitted
+--- FAIL: TestR3_9c_SocketModeChecked (0.00s)
+    r3_test.go:318: listen unix /tmp/md1675545892/c.sock: bind: operation not permitted
+--- FAIL: TestR3_20_LostReplyIsUncertain (0.00s)
+    r3_test.go:552: listen unix /tmp/r3659258773/m.sock: bind: operation not permitted
+--- FAIL: TestR3_21_FractionalIDRefused (0.00s)
+    r3_test.go:600: listen unix /tmp/r335409677/m.sock: bind: operation not permitted
+--- FAIL: TestR3_23_ProbesOffUIGoroutine (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3098510464/o.sock: bind: operation not permitted
+--- FAIL: TestR3_24_ExclusionKept (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4275836529/o.sock: bind: operation not permitted
+--- FAIL: TestR3_25_UsageLabelledProjectWide (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3466189777/o.sock: bind: operation not permitted
+--- FAIL: TestR4_7_SignInNotClaimedFromPath (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1573699241/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8a_FixedRowsFallbackFixed (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1895753588/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8b_SavedCustomValidated (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2319336499/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8c_ModelsFromReplaceableList (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc270170351/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8d_FinishRefusesBrokenTable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2254882862/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8e_ProfilesSaveWithOneProvider (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4050551162/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9a_SavedProfilesMatchApprovedDraft (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3979098512/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9b_CustomEditsExact (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2982285542/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9c_EverySetupViewFitsAndIsReadable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1198770081/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9d_LayoutChecksTheIntendedView (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1149189636/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9e_CoBitsOverflowScrolls (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3999225519/o.sock: bind: operation not permitted
+--- FAIL: TestR4_10c_SetupAdvancesAfterSave (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1928329301/o.sock: bind: operation not permitted
+--- FAIL: TestR5_3a_OfferedTerminalsAllOpen (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1496635465/o.sock: bind: operation not permitted
+--- FAIL: TestR5_5_EscDuringSaveDoesNotStick (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2295994213/o.sock: bind: operation not permitted
+--- FAIL: TestR5_7b_VSCodeTerminalSaysWhatItUses (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4080248700/o.sock: bind: operation not permitted
+--- FAIL: TestS33bScreens (0.04s)
+    --- FAIL: TestS33bScreens/home (0.01s)
+        s33b_test.go:90: home snapshot changed:
+             ▄▀▀▀       ▄▀▀▀       █        
+             █    ▄▀▀▄  █    ▄▀▀▄  █    ▄▀▀▄    ◆ Tūī (orch)
+             ▀▄▄▄ ▀▄▄▀  ▀▄▄▄ ▀▄▄▀  █▄▄▄ ▀▄▄▀
+             ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+            
+             F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings
+            ╭─ Conversation ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │                                                                                                                      │
+            │ you            14:02  Go with the console for v1, and start CoBit B1.                                                │
+            │                                                                                                                      │
+            │ ◆ Tūī (orch)   14:02  Understood. Launching a builder for B1.                                                        │
+            │                                                                                                                      │
+            │ you            14:05  How is CI?                                                                                     │
+            │                                                                                                                      │
+            │ ◆ Tūī (orch)   14:05  B1 is running. While it works I am reading the release notes.                                  │
+            │                                                                                                                      │
+            │ now   ⠋ Reading RELEASE-NOTES-0.3.4.md                                                                               │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ CoBits ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │                                                                                                                      │
+            │   ⠋ Build console B1 (UI-1)                                                           native    [RUNNING]  6 m 00 s  │
+            │     ◆ Kōtare (builder) · running · last: edited 3 files                                                              │
+            │   ⠋ Review RT-18j runner diff                                                         child     [RUNNING]  11 m 00 s │
+            │     ◆ Kōtare (verifier) · running · last: pytest 41/60                                                               │
+            │   ● Verify history_conflict                                                           child     [WAITING]  1 m 30 s  │
+            │     ◆ Kōtare (verifier) · waiting for you · last: reading RESULT file                                                │
+            │   ⠋ CI watch 0.8.41                                                                   command   [RUNNING]  4 m 00 s  │
+            │     ◆ CoCoLo (system) · running · last: 7 of 9 checks                                                                │
+            │ [DONE] 2 finished                                                                                                    │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ Type to the orchestrator, Enter to send ────────────────────────────────────────────────────────────────────────────╮
+            │ > █                                                                                                                  │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+             Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+             Enter send   Tab CoBits   Ctrl+T density: comfy   Ctrl+O mouse: on   Ctrl+D decision   Ctrl+G changes   Ctrl+C quit
+    --- FAIL: TestS33bScreens/runs (0.01s)
+        s33b_test.go:90: runs snapshot changed:
+             CoCoLo   ◆ Tūī (orch)
+             F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings
+            ╭─ Runs & data ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ 4 active · 2 finished · Enter opens any run · c Changes                                                              │
+            │ > U-0150    Build console B1 (UI-1)                                                     RUNNING native               │
+            │   U-0151    Review RT-18j runner diff                                                   RUNNING child                │
+            │   U-0152    Verify history_conflict                                                     WAITING child                │
+            │   U-0153    CI watch 0.8.41                                                             RUNNING command              │
+            │   U-0090    Earlier review                                                              DONE child                   │
+            │   U-0091    Earlier command                                                             FAILED command               │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+             Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+             ↑↓ select   Enter details   c changes   Esc Home   Ctrl+C quit
+    --- FAIL: TestS33bScreens/usage (0.01s)
+        s33b_test.go:90: usage snapshot changed:
+             CoCoLo   ◆ Tūī (orch)
+             F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings
+            ╭─ Usage & health ─────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ Whole project                                                                                                        │
+            │ in 84k  out 6k  cached 51k   window: Claude unknown  Codex 22%                                                       │
+            │                                                                                                                      │
+            │ Context 140k/250k [#####-----] ok                                                                                    │
+            │                                                                                                                      │
+            │ Health                                                                                                               │
+            │ No findings reported by the core.                                                                                    │
+            │                                                                                                                      │
+            │ Run usage is shown inside each CoBit when the core reports it.                                                       │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+             Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+             F1–F5 / 1–5 screens   Esc Home   Ctrl+C quit
+    --- FAIL: TestS33bScreens/install (0.01s)
+        s33b_test.go:90: install snapshot changed:
+             CoCoLo   ◆ Tūī (orch)
+             F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings
+            ╭─ Install & update ───────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ The core does not report install gates yet.                                                                          │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+             Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+             F1–F5 / 1–5 screens   Esc Home   Ctrl+C quit
+    --- FAIL: TestS33bScreens/settings (0.01s)
+        s33b_test.go:90: settings snapshot changed:
+             CoCoLo   ◆ Tūī (orch)
+             F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings
+            ╭─ Settings ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ The core does not report settings yet.                                                                               │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+             Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+             F1–F5 / 1–5 screens   Esc Home   Ctrl+C quit
+--- FAIL: TestT5Term34a_FirstRunTerminalStep (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc595109971/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term34b_ChoicesSaved (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4252974167/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term34c_ViewerStep (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc994853360/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term34d_DoneAndReopen (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2185862918/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35a_ProvidersStep (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2167727051/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35b_ProfileStep (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2846301551/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35d_DetailsView (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3341885692/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35e_ProfileSaved (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3502887154/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35f_Custom (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2484838405/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35g_StoreUnavailable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1693765980/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35h_BackAndMouse (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1111133084/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35i_Fits (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc926988533/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home1_ShowsCoreData (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc883732117/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home2_AnswerDecision (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2709915824/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home3_RefusalKeepsDecision (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3375082640/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home4_TalkToOrchestrator (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3863690236/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home5_UnknownStaysUnknown (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3303603333/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home6_NoMoney (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1124784143/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home7_CoreDownAndBack (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3473227206/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home8_PollsTheCore (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4147150514/o.sock: bind: operation not permitted
+--- FAIL: TestT1Conn1_HandshakeErrors (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4100444609/o.sock: bind: operation not permitted
+--- FAIL: TestT1Cobits1_ListAndStates (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1458293464/o.sock: bind: operation not permitted
+--- FAIL: TestT1Cobit1_ActivityFromCore (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc744544874/o.sock: bind: operation not permitted
+--- FAIL: TestT1Cobit2_NoActivityMethod (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2191191824/o.sock: bind: operation not permitted
+--- FAIL: TestT1Cobit3_MessageRules (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3011260815/o.sock: bind: operation not permitted
+--- FAIL: TestT1Chg1_ChangesAndDiffFromCore (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3544397884/o.sock: bind: operation not permitted
+--- FAIL: TestT1Chg2_NoChangesMethod (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2626313672/o.sock: bind: operation not permitted
+--- FAIL: TestT1Pick1_ProjectConnects (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc848657647/o.sock: bind: operation not permitted
+--- FAIL: TestT1Copy1_CopyKey (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1502100456/o.sock: bind: operation not permitted
+--- FAIL: TestT1Look_AcceptedLookKept (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc742554676/o.sock: bind: operation not permitted
+--- FAIL: TestWin5_LockedHasNoSwitching (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1513214052/o.sock: bind: operation not permitted
+FAIL
+FAIL	cocolo-terminal-proto	5.134s
+FAIL

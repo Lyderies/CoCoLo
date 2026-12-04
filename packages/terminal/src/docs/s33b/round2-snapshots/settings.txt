@@ -1,0 +1,40 @@
+ CoCoLo   ◆ Tūī (orch)
+ F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings
+╭─ Settings ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ The core does not report settings yet.                                                                               │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+ F1–F5 / 1–5 screens   Esc Home   Ctrl+C quit

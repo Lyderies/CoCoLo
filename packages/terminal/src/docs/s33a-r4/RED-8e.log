@@ -1,0 +1,6 @@
+# mutation: docs/s33a-r4/MUTATION-8e.patch applied (fixed code otherwise)
+    r4_test.go:502: only codex, Recommended: not saved: "This routing table cannot be saved: Security review must use the strongest model of one provider."
+--- FAIL: TestR4_8e_ProfilesSaveWithOneProvider (0.09s)
+FAIL
+FAIL	cocolo-terminal-proto	0.429s
+FAIL

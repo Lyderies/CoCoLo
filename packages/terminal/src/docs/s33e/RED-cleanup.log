@@ -1,0 +1,5 @@
+# cocolo-terminal-proto [cocolo-terminal-proto.test]
+./s33e_test.go:205:18: undefined: holdLaunchCopy
+./s33e_test.go:224:15: undefined: holdLaunchCopy
+FAIL	cocolo-terminal-proto [build failed]
+FAIL

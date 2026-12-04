@@ -1,0 +1,7 @@
+# mutation: docs/s33a-r4/MUTATION-9d.patch applied (fixed code otherwise)
+--- PASS: TestLayoutSizes (0.03s)
+    r4_test.go:643: home: missing "╭─ CoBits " in:
+--- FAIL: TestR4_9d_LayoutChecksTheIntendedView (0.00s)
+FAIL
+FAIL	cocolo-terminal-proto	0.351s
+FAIL

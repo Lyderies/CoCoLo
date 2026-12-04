@@ -1,0 +1,3 @@
+Original captured cases unchanged; only new routing cases appended.
+Original test assertions and snapshots unchanged.
+Fixture-only diff: 18	0	fakecore_test.go

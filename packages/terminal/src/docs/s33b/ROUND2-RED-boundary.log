@@ -1,0 +1,9 @@
+--- FAIL: TestRound2RenderBoundaryAdversaries (0.00s)
+    render_boundary_test.go:25: checker missed forbidden read in import "os"; type A struct{}; type B struct{}; func (a A) Render(){ a.ask() }; func (a A) ask(){ os.ReadFile("x") }; func (b B) ask(){}
+    render_boundary_test.go:25: checker missed forbidden read in import "path/filepath"; type M struct{}; func (m M) Render(){ other:=m; other.paint() }; func (x M) paint(){ filepath.Glob("*") }
+    render_boundary_test.go:25: checker missed forbidden read in import old "io/ioutil"; type M struct{}; func (m M) Render(){ m.next().paint() };func(m M)next()M{return m};func(x M)paint(){old.ReadDir("x")}
+    render_boundary_test.go:25: checker missed forbidden read in import fp "path/filepath";func Render(){ fp.EvalSymlinks("x") }
+    render_boundary_test.go:25: checker missed forbidden read in import fs "io/fs";func Render(){ fs.ReadDir(nil,"x") }
+FAIL
+FAIL	cocolo-terminal-proto	0.728s
+FAIL

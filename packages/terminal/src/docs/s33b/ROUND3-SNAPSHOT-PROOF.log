@@ -1,0 +1,5 @@
+home.txt: only bar lines [6, 40]; other 38 lines byte-identical
+install.txt: only bar lines [2, 40]; other 38 lines byte-identical
+runs.txt: only bar lines [2, 40]; other 38 lines byte-identical
+settings.txt: only bar lines [2, 40]; other 38 lines byte-identical
+usage.txt: only bar lines [2, 40]; other 38 lines byte-identical

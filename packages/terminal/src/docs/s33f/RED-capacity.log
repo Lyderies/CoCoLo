@@ -1,0 +1,46 @@
+--- FAIL: TestS33fLimitsReadThroughCore (0.00s)
+    s33f_test.go:478: F5 live capacity: missing "orchestrations: 1/4" in:
+         CoCoLo   ◆ Tūī (orch)
+         F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q quit
+        ╭─ Settings · Limits and bottleneck ───────────────────────────────────────────────────────────────────────────────────╮
+        │ Warnings                                                                                                             │
+        │ Preparation cleanup warnings: unknown                                                                                │
+        │                                                                                                                      │
+        │ Capacity                                                                                                             │
+        │ Capacity: unknown                                                                                                    │
+        │ Bottleneck: unknown                                                                                                  │
+        │ Limit editing is unavailable: the core has no settings writer yet.                                                   │
+        │                                                                                                                      │
+        │ ↑↓ choose · Enter select · Esc back                                                                                  │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 0k/0k [#---------] ok │ no project · contract │ windows unknown │ tokens unknown
+         ? help   Tab pick   a setup   g changes   F1–F5 / 1–5 screens   Esc Home   q quit / Ctrl+C
+FAIL
+FAIL	cocolo-terminal-proto	0.347s
+FAIL
+Host-tool shim attempts: []

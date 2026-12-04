@@ -1,0 +1,31 @@
+diff --git a/launcher.go b/launcher.go
+index 70f1986..94bf6f8 100644
+--- a/launcher.go
++++ b/launcher.go
+@@ -336,3 +336,26 @@ func forwardFlags(args []string) []string {
+ 	}
+ 	return out
+ }
++
++// ---- round 5 scaffold (filled in by the fix) ----
++
++const itermBundle = "com.googlecode.iterm2"
++
++// spotlight runs a Spotlight query (mdfind) and returns its output; replaceable in tests.
++var spotlight = func(query string) (string, error) { return "", nil }
++
++// appDirs are the folders searched for an app before asking Spotlight.
++var appDirs = []string{"/Applications"}
++
++// appByBundle says whether an app with this bundle id is installed.
++func appByBundle(id string) bool { return false }
++
++// makeHandoff writes token to a private one-shot hand-off file and returns its path.
++func makeHandoff(dir, token string, ttl time.Duration) (string, error) {
++	return "", fmt.Errorf("not built yet")
++}
++
++// takeHandoff reads a hand-off file once and deletes it.
++func takeHandoff(path string, uid int, now time.Time) (string, error) {
++	return "", fmt.Errorf("not built yet")
++}

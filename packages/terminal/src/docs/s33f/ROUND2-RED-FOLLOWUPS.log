@@ -1,0 +1,10 @@
+--- FAIL: TestS33fR2RoutingDeadlineKeepsSettings (0.04s)
+    s33f_round2_test.go:297: routing read lost the rest of F5: the core took too long to answer (timeout)
+--- FAIL: TestS33fR2ReadonlyIgnoresSetupShortcut (0.00s)
+    s33f_round2_test.go:305: read-only saved routing opened a blank setup via shortcut
+--- FAIL: TestS33fR2RecoveryCannotSaveBeforeChoice (0.01s)
+    s33f_round2_test.go:315: saved over damaged preferences before recovery choice
+FAIL
+FAIL	cocolo-terminal-proto	0.388s
+FAIL
+Host-tool shim attempts: []

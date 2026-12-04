@@ -1,0 +1,11 @@
+{
+  "base": "17c8309",
+  "round3_tests": 4,
+  "registered_tests": 41,
+  "existing_assertions_changed": 0,
+  "existing_snapshots_changed": 0,
+  "evidence_fixture_changes": 1,
+  "core_capture_hash_matches": true,
+  "socket_tests_for_primary": 84,
+  "metadata_errors": []
+}

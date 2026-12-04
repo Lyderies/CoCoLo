@@ -1,0 +1,44 @@
+--- FAIL: TestS33gF4AndRefreshAreReadOnly (0.00s)
+    s33g_test.go:32: ╭─[1m Install & update [m───────────────────────────────────────────────────────────────────────────────╮
+        │ Project: control · Tab picks a project                                                           │
+        │ Installed: 0.4.0 · Available (reviewed): 0.4.1                                                   │
+        │                                                                                                  │
+        │ > 1 Update this project                                                                          │
+        │   3 Reviewed install (control project only; gated)                                               │
+        │   4 Set up another project                                                                       │
+        │   2 Check clients (recorded results)                                                             │
+        │ PgUp/PgDown scroll · ? details · Enter opens the real wizard                                     │
+        │                                                                                                  │
+        │ Clients: unknown. Run check-client from the owner terminal.                                      │
+        │ The control project updates only through a reviewed install. Choose 3 Reviewed install.          │
+        │                                                                                                  │
+        │ clean clone: ok                                                                                  │
+        │ digest matches: ok                                                                               │
+        │ review verdict: ok                                                                               │
+        │ test suite: ok                                                                                   │
+        │ no child running: ok                                                                             │
+        │ owner allowed the install script: ok                                                             │
+        │ reviewed version is newer: ok                                                                    │
+        │                                                                                                  │
+        │ The wizard owns every setup step; signing stays at its prompt.                                   │
+        │ 5 Back up now: use the reviewed wizard's backup steps.                                           │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        │                                                                                                  │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+FAIL
+FAIL	cocolo-terminal-proto	0.338s
+FAIL

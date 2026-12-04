@@ -1,0 +1,8 @@
+--- FAIL: TestS33fViewerDispatch (0.01s)
+    s33f_test.go:213: TERM-34: selected file viewer is not wired to file actions
+--- FAIL: TestS33fQuickTogglesPersist (0.00s)
+    s33f_test.go:234: open ~/Code/temp/cocolo-terminal-s33f/.gocache/tmp/TestS33fQuickTogglesPersist444489759/001/prefs/prefs.json: no such file or directory
+FAIL
+FAIL	cocolo-terminal-proto	0.482s
+FAIL
+Host-tool shim attempts: []

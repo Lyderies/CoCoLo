@@ -1,0 +1,11 @@
+--- a/setup.go	2026-11-29 00:07:04
++++ b/setup.go	2026-11-29 00:07:04
+@@ -87,7 +87,7 @@
+ var economyRows = []RouteRow{
+ 	r("Code with a clear spec", pCodex, "gpt-6-luna", "medium", "Claude Sonnet medium"),
+ 	r("Mechanical", "Codex or Claude", "gpt-6-luna or Haiku", "low", "the other; Local: later release"),
+-	r("Research", pClaude, "Haiku", "medium", "Codex gpt-6-luna"),
++	r("Research", pClaude, "Sonnet", "medium", "Codex gpt-6-luna"),
+ 	r("Review", otherProvider, "Haiku or gpt-6-luna", "medium", "wait"),
+ 	r("Planning / design", pClaude, "Sonnet", "medium", "Codex gpt-6.1-sol medium"),
+ 	r("Unknown-cause or recurring bug", pClaude, "Sonnet", "high, then Opus once if it fails", "Codex gpt-6.1-sol high"),

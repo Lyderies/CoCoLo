@@ -1,0 +1,7 @@
+--- FAIL: TestS33eWizardFlagForwarding (0.00s)
+    s33e_test.go:158: project window loses wizard: []
+--- FAIL: TestS33eMousePicksInstallAction (0.00s)
+    s33e_test.go:169: mouse did not pick setup
+FAIL
+FAIL	cocolo-terminal-proto	0.336s
+FAIL

@@ -1,0 +1,6 @@
+[38;2;139;83;232mDecisions inbox[m
+[38;2;154;166;184mChild content · questions from the core · oldest first[m
+[1;38;2;255;149;46mQ-12  Install 0.8.41 into the control project now?[m
+[38;2;255;245;225m  1 Yes, after CI is green (recommended)[m
+[38;2;255;245;225m  2 Later[m
+[38;2;22;136;232m  Enter answer · ? why[m

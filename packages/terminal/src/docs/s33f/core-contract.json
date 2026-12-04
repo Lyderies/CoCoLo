@@ -1,0 +1,54 @@
+{
+  "core": "~/Code/temp/orchestrator-child-liveness/.codex/orchestration/codex_agents/core_api.py",
+  "sha256": "5280068ff96f2e98fd3b0994aa34fc3323c612593fcd61f27234b79761ce0cd0",
+  "scope_checks": "routing.get all scopes; routing.set owner + two-step only",
+  "cases": [
+    {
+      "method": "routing.get",
+      "params": {},
+      "variant": "unknown",
+      "result": {
+        "routing": "unknown",
+        "seq_at": 0
+      }
+    },
+    {
+      "method": "routing.set",
+      "params": {
+        "profile": "Custom",
+        "providers": [
+          "Claude"
+        ],
+        "rows": []
+      },
+      "variant": "confirm",
+      "error": {
+        "code": -32000,
+        "message": "repeat the call with this confirm_id to proceed",
+        "data": {
+          "code": "confirm_required",
+          "seq_at": 0,
+          "confirm_id": "8393650ba687c647",
+          "expires_in": 60
+        }
+      }
+    },
+    {
+      "method": "routing.set",
+      "params": {
+        "profile": "Custom",
+        "providers": [
+          "Claude"
+        ],
+        "rows": [],
+        "confirm_id": "8393650ba687c647"
+      },
+      "variant": "confirmed",
+      "result": {
+        "outcome": "saved",
+        "op_id": "2a379b29e206",
+        "seq_at": 1
+      }
+    }
+  ]
+}

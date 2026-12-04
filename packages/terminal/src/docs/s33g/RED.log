@@ -1,0 +1,6 @@
+# cocolo-terminal-proto [cocolo-terminal-proto.test]
+./s33g_test.go:15:25: undefined: clientCheckLines
+./s33g_test.go:36:27: undefined: clientCheckLines
+./s33g_test.go:37:24: undefined: clientCheckLines
+FAIL	cocolo-terminal-proto [build failed]
+FAIL

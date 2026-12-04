@@ -1,0 +1,169 @@
+--- FAIL: TestCoBitViewRenders (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc363582027/o.sock: bind: operation not permitted
+--- FAIL: TestMessageDisabledForChild (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1781318400/o.sock: bind: operation not permitted
+--- FAIL: TestChangesAndDiff (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2372982440/o.sock: bind: operation not permitted
+--- FAIL: TestChangesClick (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3726298067/o.sock: bind: operation not permitted
+--- FAIL: TestBadgeReplacesSmallSprites (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc671515880/o.sock: bind: operation not permitted
+--- FAIL: TestOpenedToast (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc725624142/o.sock: bind: operation not permitted
+--- FAIL: TestFix3_SocketChecks (0.00s)
+    fixes_test.go:134: listen unix ~/Code/temp/cocolo-terminal-s33b/.gocache/tmp/var/TestFix3_SocketChecks119428965/001/c.sock: bind: invalid argument
+--- FAIL: TestFix3c_TokenNotInErrors (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc796497989/o.sock: bind: operation not permitted
+--- FAIL: TestFix6_ProviderChoiceRestored (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1163778503/o.sock: bind: operation not permitted
+--- FAIL: TestFix6b_RoutingRules (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1840625064/o.sock: bind: operation not permitted
+--- FAIL: TestFix3d_EchoedTokenRedacted (0.00s)
+    fixes_test.go:462: listen unix ~/Code/temp/cocolo-terminal-s33b/.gocache/tmp/var/TestFix3d_EchoedTokenRedacted3218972441/001/e.sock: bind: invalid argument
+--- FAIL: TestPickListWaitsForEmptyInput (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3482165918/o.sock: bind: operation not permitted
+--- FAIL: TestPickListChoose (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2898837341/o.sock: bind: operation not permitted
+--- FAIL: TestSendAndDetails (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3884189580/o.sock: bind: operation not permitted
+--- FAIL: TestLayoutSizes (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2452217521/o.sock: bind: operation not permitted
+--- FAIL: TestNoColourStateReadable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1718435515/o.sock: bind: operation not permitted
+--- FAIL: TestBodyTextUsesNeutralToken (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc664640064/o.sock: bind: operation not permitted
+--- FAIL: TestPanesSeparatedComfortable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2819653853/o.sock: bind: operation not permitted
+--- FAIL: TestCompactFitsMoreRows (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4241460048/o.sock: bind: operation not permitted
+--- FAIL: TestClickSelectsCoBitRow (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3629309168/o.sock: bind: operation not permitted
+--- FAIL: TestClickInputFocusesAndKeyBar (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4265756802/o.sock: bind: operation not permitted
+--- FAIL: TestClickPickListOption (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3940118326/o.sock: bind: operation not permitted
+--- FAIL: TestWheelScrolls (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2094750134/o.sock: bind: operation not permitted
+--- FAIL: TestNoMouseDisablesMouse (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc224773405/o.sock: bind: operation not permitted
+--- FAIL: TestPickerRenderAndSelect (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2509265143/o.sock: bind: operation not permitted
+--- FAIL: TestPickerSingleNoneAndFlag (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2698668003/o.sock: bind: operation not permitted
+--- FAIL: TestNoMoneyAndNoSprites (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1528288010/o.sock: bind: operation not permitted
+--- FAIL: TestR3_1_SnapshotOneDeadline (0.00s)
+    r3_test.go:87: listen unix /tmp/r32907565406/m.sock: bind: operation not permitted
+--- FAIL: TestR3_2_MutexWaitBounded (0.00s)
+    r3_test.go:107: listen unix /tmp/r33122243665/m.sock: bind: operation not permitted
+--- FAIL: TestR3_9_PeerUserChecked (0.00s)
+    r3_test.go:283: listen unix /tmp/r33585919222/m.sock: bind: operation not permitted
+--- FAIL: TestR3_9b_WholePathChecked (0.00s)
+    r3_test.go:308: listen unix /tmp/anc3844655056/shared/mine/c.sock: bind: operation not permitted
+--- FAIL: TestR3_9c_SocketModeChecked (0.00s)
+    r3_test.go:318: listen unix /tmp/md961568685/c.sock: bind: operation not permitted
+--- FAIL: TestR3_20_LostReplyIsUncertain (0.00s)
+    r3_test.go:552: listen unix /tmp/r33894595522/m.sock: bind: operation not permitted
+--- FAIL: TestR3_21_FractionalIDRefused (0.00s)
+    r3_test.go:600: listen unix /tmp/r33641179877/m.sock: bind: operation not permitted
+--- FAIL: TestR3_23_ProbesOffUIGoroutine (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc719652510/o.sock: bind: operation not permitted
+--- FAIL: TestR3_24_ExclusionKept (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4005345974/o.sock: bind: operation not permitted
+--- FAIL: TestR3_25_UsageLabelledProjectWide (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2291937510/o.sock: bind: operation not permitted
+--- FAIL: TestR4_7_SignInNotClaimedFromPath (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3661621392/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8a_FixedRowsFallbackFixed (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc792119310/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8b_SavedCustomValidated (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2924449017/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8c_ModelsFromReplaceableList (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4206461546/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8d_FinishRefusesBrokenTable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1052489796/o.sock: bind: operation not permitted
+--- FAIL: TestR4_8e_ProfilesSaveWithOneProvider (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4250457241/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9a_SavedProfilesMatchApprovedDraft (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc42965638/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9b_CustomEditsExact (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3072893494/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9c_EverySetupViewFitsAndIsReadable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1619892090/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9d_LayoutChecksTheIntendedView (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3348326274/o.sock: bind: operation not permitted
+--- FAIL: TestR4_9e_CoBitsOverflowScrolls (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc23580517/o.sock: bind: operation not permitted
+--- FAIL: TestR4_10c_SetupAdvancesAfterSave (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2611671205/o.sock: bind: operation not permitted
+--- FAIL: TestR5_3a_OfferedTerminalsAllOpen (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1118266600/o.sock: bind: operation not permitted
+--- FAIL: TestR5_5_EscDuringSaveDoesNotStick (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3150815139/o.sock: bind: operation not permitted
+--- FAIL: TestR5_7b_VSCodeTerminalSaysWhatItUses (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2215157856/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term34a_FirstRunTerminalStep (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2607956759/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term34b_ChoicesSaved (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4136912060/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term34c_ViewerStep (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc776776583/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term34d_DoneAndReopen (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3254592701/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35a_ProvidersStep (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3795705611/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35b_ProfileStep (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4099317007/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35d_DetailsView (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2464161766/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35e_ProfileSaved (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2036227551/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35f_Custom (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1957881620/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35g_StoreUnavailable (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1630109496/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35h_BackAndMouse (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2957821809/o.sock: bind: operation not permitted
+--- FAIL: TestT5Term35i_Fits (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2168029579/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home1_ShowsCoreData (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1135294469/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home2_AnswerDecision (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4057512378/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home3_RefusalKeepsDecision (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc515206016/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home4_TalkToOrchestrator (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3291410804/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home5_UnknownStaysUnknown (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3201507817/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home6_NoMoney (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3058275639/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home7_CoreDownAndBack (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3754700306/o.sock: bind: operation not permitted
+--- FAIL: TestT1Home8_PollsTheCore (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2062357874/o.sock: bind: operation not permitted
+--- FAIL: TestT1Conn1_HandshakeErrors (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4245932383/o.sock: bind: operation not permitted
+--- FAIL: TestT1Cobits1_ListAndStates (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3216812929/o.sock: bind: operation not permitted
+--- FAIL: TestT1Cobit1_ActivityFromCore (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1559228418/o.sock: bind: operation not permitted
+--- FAIL: TestT1Cobit2_NoActivityMethod (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc4195191115/o.sock: bind: operation not permitted
+--- FAIL: TestT1Cobit3_MessageRules (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1873239282/o.sock: bind: operation not permitted
+--- FAIL: TestT1Chg1_ChangesAndDiffFromCore (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2674464407/o.sock: bind: operation not permitted
+--- FAIL: TestT1Chg2_NoChangesMethod (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1008566440/o.sock: bind: operation not permitted
+--- FAIL: TestT1Pick1_ProjectConnects (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc452518779/o.sock: bind: operation not permitted
+--- FAIL: TestT1Copy1_CopyKey (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc3714585797/o.sock: bind: operation not permitted
+--- FAIL: TestT1Look_AcceptedLookKept (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc1620938834/o.sock: bind: operation not permitted
+--- FAIL: TestWin5_LockedHasNoSwitching (0.00s)
+    fakecore_test.go:125: listen unix /tmp/cc2683115949/o.sock: bind: operation not permitted
+FAIL
+FAIL	cocolo-terminal-proto	4.051s
+FAIL

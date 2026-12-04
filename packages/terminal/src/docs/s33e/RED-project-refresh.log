@@ -1,0 +1,5 @@
+# cocolo-terminal-proto [cocolo-terminal-proto.test]
+./s33e_test.go:234:4: m.discover undefined (type Model has no field or method discover)
+./s33e_test.go:235:38: unknown field action in struct literal of type wizardDoneMsg
+FAIL	cocolo-terminal-proto [build failed]
+FAIL

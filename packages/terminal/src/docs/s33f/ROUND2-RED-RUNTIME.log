@@ -1,0 +1,6 @@
+--- FAIL: TestS33fR2DamageDuringSessionRecovery (0.00s)
+    s33f_round2_test.go:398: damage during the session has no recovery choice
+FAIL
+FAIL	cocolo-terminal-proto	0.335s
+FAIL
+Host-tool shim attempts: []

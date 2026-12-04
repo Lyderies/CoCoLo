@@ -1,0 +1,1053 @@
+{
+  "cases": [
+    {
+      "method": "initialize",
+      "params": {
+        "protocol": "1.0",
+        "token": "owner-token"
+      },
+      "result": {
+        "features": [
+          "events",
+          "resume",
+          "talk",
+          "controls"
+        ],
+        "protocol": "1.0",
+        "scope": "owner",
+        "seq_at": 0
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "state.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "state": {
+          "ctx": "unknown",
+          "handoff_replies": "unknown",
+          "now": "unknown",
+          "phase": "unknown",
+          "session": "unknown",
+          "window": "unknown"
+        }
+      },
+      "variant": "unknown"
+    },
+    {
+      "method": "usage.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "usage": "unknown"
+      },
+      "variant": "unknown"
+    },
+    {
+      "method": "units.list",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "units": "unknown"
+      },
+      "variant": "unknown"
+    },
+    {
+      "method": "decisions.list",
+      "params": {},
+      "result": {
+        "decisions": [],
+        "seq_at": 0
+      },
+      "variant": "unknown"
+    },
+    {
+      "method": "queries.list",
+      "params": {},
+      "result": {
+        "queries": [],
+        "seq_at": 0
+      },
+      "variant": "unknown"
+    },
+    {
+      "method": "health.get",
+      "params": {},
+      "result": {
+        "findings": [
+          {
+            "code": "state_missing",
+            "text": "No state record has been written yet."
+          }
+        ],
+        "seq_at": 0
+      },
+      "variant": "unknown"
+    },
+    {
+      "method": "changes.list",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "worktrees": "unknown"
+      },
+      "variant": "unknown"
+    },
+    {
+      "method": "units.activity",
+      "params": {
+        "id": "U-contract"
+      },
+      "result": {
+        "as_of": 1795269600.0,
+        "calls": "unknown",
+        "id": "U-contract",
+        "seq_at": 0,
+        "tail": "unknown"
+      },
+      "variant": "unknown"
+    },
+    {
+      "method": "state.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "state": {
+          "ctx": 10,
+          "handoff_replies": "unknown",
+          "now": "Contract capture",
+          "phase": "build",
+          "session": "contract",
+          "usage": {
+            "input": 20,
+            "output": 3,
+            "windows": [
+              {
+                "label": "Codex",
+                "pct": 22
+              }
+            ]
+          },
+          "window": 100
+        }
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "usage.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "usage": {
+          "input": 20,
+          "output": 3,
+          "windows": [
+            {
+              "label": "Codex",
+              "pct": 22
+            }
+          ]
+        }
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "units.list",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "units": [
+          {
+            "extra": {},
+            "id": "U-contract",
+            "kind": "child",
+            "last": "finished",
+            "result": "RESULT.txt",
+            "role": "verifier",
+            "started": 1795269600.0,
+            "state": "done",
+            "title": "Contract run"
+          }
+        ]
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "decisions.list",
+      "params": {},
+      "result": {
+        "decisions": [
+          {
+            "id": "D-contract",
+            "options": [
+              "Yes",
+              "Later"
+            ],
+            "reason": "Owner decides",
+            "recommended": "Yes",
+            "text": "Continue?",
+            "why": {
+              "Yes": "Continue"
+            }
+          }
+        ],
+        "seq_at": 0
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "queries.list",
+      "params": {},
+      "result": {
+        "queries": [
+          {
+            "asked_at": 1795269600.0,
+            "id": "Q-contract",
+            "reply": "Ready",
+            "source": "owner",
+            "state": "answered",
+            "text": "Status?",
+            "tokens_used": 3
+          }
+        ],
+        "seq_at": 0
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "health.get",
+      "params": {},
+      "result": {
+        "findings": [],
+        "seq_at": 0
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "changes.list",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "worktrees": [
+          {
+            "branch": "feature",
+            "commits": [
+              {
+                "id": "abc123",
+                "summary": "Contract commit"
+              }
+            ],
+            "files": [
+              {
+                "path": "main.go",
+                "status": "M"
+              }
+            ],
+            "name": "contract"
+          }
+        ]
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "units.activity",
+      "params": {
+        "id": "U-contract"
+      },
+      "result": {
+        "as_of": 1795269600.0,
+        "calls": [
+          {
+            "kind": "tool",
+            "text": "contract tool call",
+            "ts": 1795269600.0
+          }
+        ],
+        "id": "U-contract",
+        "seq_at": 0,
+        "tail": [
+          {
+            "kind": "output",
+            "text": "contract output",
+            "ts": 1795269600.0
+          }
+        ]
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "changes.diff",
+      "params": {
+        "path": "main.go"
+      },
+      "result": {
+        "diff": "--- a/main.go\n+++ b/main.go\n+contract diff\n",
+        "path": "main.go",
+        "seq_at": 0,
+        "truncated": false
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "units.activity",
+      "params": {
+        "id": "U-contract"
+      },
+      "result": {
+        "as_of": 1795269600.0,
+        "calls": [],
+        "id": "U-contract",
+        "seq_at": 0,
+        "tail": []
+      },
+      "variant": "empty"
+    },
+    {
+      "method": "changes.list",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "worktrees": []
+      },
+      "variant": "empty"
+    },
+    {
+      "method": "units.list",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "units": []
+      },
+      "variant": "empty"
+    },
+    {
+      "method": "runs.list",
+      "params": {},
+      "result": {
+        "counts": {
+          "done": 1
+        },
+        "runs": [
+          {
+            "extra": {},
+            "id": "U-contract",
+            "kind": "child",
+            "last": "finished",
+            "result": "RESULT.txt",
+            "role": "verifier",
+            "started": 1795269600.0,
+            "state": "done",
+            "title": "Contract run"
+          }
+        ],
+        "seq_at": 0,
+        "total": 1
+      },
+      "variant": "unit-counts"
+    },
+    {
+      "method": "runs.list",
+      "params": {},
+      "result": {
+        "counts": {
+          "abandoned": 1,
+          "admitted": 3,
+          "agent_bound": 0,
+          "current_active": 2,
+          "deadlines_observed": 0,
+          "failed_before_open": 1,
+          "failed_before_open_reasons": {
+            "preparation_export_failed": 1
+          },
+          "opened": 0,
+          "pending": 2,
+          "terminal": 0
+        },
+        "runs": [
+          {
+            "extra": {},
+            "id": "U-contract",
+            "kind": "child",
+            "last": "finished",
+            "result": "RESULT.txt",
+            "role": "verifier",
+            "started": 1795269600.0,
+            "state": "done",
+            "title": "Contract run"
+          }
+        ],
+        "seq_at": 0,
+        "total": 3
+      },
+      "variant": "reports"
+    },
+    {
+      "method": "usage.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "usage": {
+          "extra": {
+            "models": [
+              {
+                "cache_creation_input_tokens": 80,
+                "cache_read_input_tokens": 400,
+                "input_includes_cache_reads": false,
+                "input_tokens": 120,
+                "model": "claude-sonnet-5-5",
+                "output_tokens": 30,
+                "provider": "claude",
+                "runs": 1,
+                "runs_with_complete_usage": 1
+              },
+              {
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 800,
+                "input_includes_cache_reads": true,
+                "input_tokens": 1000,
+                "model": "gpt-5.6-sol",
+                "output_tokens": 50,
+                "provider": "codex",
+                "runs": 2,
+                "runs_with_complete_usage": 1
+              }
+            ],
+            "row_limit": 500,
+            "runs": [
+              {
+                "cache_creation_input_tokens": null,
+                "cache_read_input_tokens": 800,
+                "effort": "high",
+                "input_tokens": 1000,
+                "model": "gpt-5.6-sol",
+                "outcome": "accepted",
+                "output_tokens": 50,
+                "provider": "codex",
+                "role": "codex_agents_verification_worker",
+                "run_id": "run:3d3809d6ad6ff2e54db122f8a58db9f1333b8cce7a156467aa51d86faca50ff7",
+                "time": "2027-01-15T09:00:00Z",
+                "time_ms": 1800003600000,
+                "usage_complete": true
+              },
+              {
+                "cache_creation_input_tokens": 80,
+                "cache_read_input_tokens": 400,
+                "effort": "high",
+                "input_tokens": 120,
+                "model": "claude-sonnet-5-5",
+                "outcome": "accepted",
+                "output_tokens": 30,
+                "provider": "claude",
+                "role": "claude_agents_researcher",
+                "run_id": "run:03448832798e8d03f07f5d74a97a279a3cc0312e4bf9751b4c9f944befad55a3",
+                "time": "2027-01-15T10:00:00Z",
+                "time_ms": 1800007200000,
+                "usage_complete": true
+              },
+              {
+                "cache_creation_input_tokens": null,
+                "cache_read_input_tokens": null,
+                "effort": "high",
+                "input_tokens": null,
+                "model": "gpt-5.6-sol",
+                "outcome": "accepted",
+                "output_tokens": null,
+                "provider": "codex",
+                "role": "codex_agents_verification_worker",
+                "run_id": "run:a600d4eb4931fe53d1df0427ca5adf3c36c221d4af42c19d09a7a634418c4fe9",
+                "time": "2027-01-15T11:00:00Z",
+                "time_ms": 1800010800000,
+                "usage_complete": false
+              }
+            ],
+            "sources": {
+              "ledger": true,
+              "project_store": true
+            },
+            "truncated": false,
+            "usage_coverage": {
+              "child_runs": {
+                "claude": {
+                  "runs": 1,
+                  "runs_with_complete_usage": 1,
+                  "state": "reported"
+                },
+                "codex": {
+                  "runs": 2,
+                  "runs_with_complete_usage": 1,
+                  "state": "partial"
+                }
+              },
+              "primary_session": {
+                "note": "The primary session's own tokens are not given to CoCoLo: the Codex hooks carry no token counts, which is why learning-status shows ingestion.coverage root_usage and child_usage as false (that describes hook events, not the runs). Only each child's own tokens are recorded.",
+                "state": "not_reported"
+              }
+            },
+            "window": {
+              "since": "2027-01-15T08:00:00Z",
+              "since_ms": 1800000000000,
+              "until": "2027-01-15T12:00:00Z",
+              "until_ms": 1800014400000
+            },
+            "window_data": {
+              "first_run_recorded": "2027-01-15T07:00:00Z",
+              "last_run_recorded": "2027-01-15T11:00:00Z",
+              "note": "Runs without complete usage are listed with the tokens they did report and the others left empty, never as zero.",
+              "runs_without_usage": 1,
+              "state": "has_runs"
+            }
+          }
+        }
+      },
+      "variant": "reports"
+    },
+    {
+      "method": "health.get",
+      "params": {},
+      "result": {
+        "findings": [],
+        "seq_at": 0
+      },
+      "variant": "reports"
+    },
+    {
+      "method": "runs.list",
+      "params": {},
+      "result": {
+        "counts": "unknown",
+        "runs": [
+          {
+            "extra": {},
+            "id": "U-contract",
+            "kind": "child",
+            "last": "finished",
+            "result": "RESULT.txt",
+            "role": "verifier",
+            "started": 1795269600.0,
+            "state": "done",
+            "title": "Contract run"
+          }
+        ],
+        "seq_at": 0,
+        "total": "unknown"
+      },
+      "variant": "reports-unknown"
+    },
+    {
+      "method": "usage.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "usage": "unknown"
+      },
+      "variant": "reports-unknown"
+    },
+    {
+      "method": "health.get",
+      "params": {
+        "include_capacity": true
+      },
+      "result": {
+        "findings": [],
+        "seq_at": 0
+      },
+      "variant": "reports-unknown"
+    },
+    {
+      "method": "health.get",
+      "params": {
+        "include_capacity": true
+      },
+      "result": {
+        "findings": [],
+        "seq_at": 0
+      },
+      "variant": "reports-pending"
+    },
+    {
+      "method": "health.get",
+      "params": {
+        "include_capacity": true
+      },
+      "result": {
+        "findings": [],
+        "seq_at": 0
+      },
+      "variant": "reports-cleared"
+    },
+    {
+      "error": {
+        "code": -32601,
+        "data": {
+          "code": "method_not_found",
+          "seq_at": 0
+        },
+        "message": "unknown method"
+      },
+      "method": "install.get",
+      "params": {},
+      "variant": "missing"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 0,
+        "settings": {
+          "limits": {
+            "goal_ceiling": "unknown",
+            "health": "not available yet",
+            "reserve_pct": "unknown"
+          },
+          "owner_ask": "unknown"
+        }
+      },
+      "variant": "missing"
+    },
+    {
+      "method": "query.ask",
+      "params": {
+        "mode": "forward",
+        "text": "Contract question"
+      },
+      "result": {
+        "answered_by": "queued",
+        "as_of": 1795269600.0,
+        "op_id": "66b19d732f58",
+        "query_id": "Q-0001",
+        "seq_at": 1,
+        "tokens_used": 0
+      },
+      "variant": "populated"
+    },
+    {
+      "method": "decision.answer",
+      "params": {
+        "choice": "Yes",
+        "id": "D-contract"
+      },
+      "result": {
+        "op_id": "fefd92c44d88",
+        "outcome": "answered",
+        "seq_at": 2
+      },
+      "variant": "populated"
+    },
+    {
+      "error": {
+        "code": -32000,
+        "data": {
+          "code": "confirm_required",
+          "confirm_id": "51638ec0750e21f8",
+          "expires_in": 60,
+          "seq_at": 2
+        },
+        "message": "repeat the call with this confirm_id to proceed"
+      },
+      "method": "unit.cancel",
+      "params": {
+        "id": "U-contract"
+      },
+      "variant": "confirm"
+    },
+    {
+      "method": "unit.cancel",
+      "params": {
+        "confirm_id": "51638ec0750e21f8",
+        "id": "U-contract"
+      },
+      "result": {
+        "command_id": "C-0001",
+        "op_id": "cea41c1cd908",
+        "outcome": "cancel_requested",
+        "seq_at": 3,
+        "state": "requested"
+      },
+      "variant": "confirmed"
+    },
+    {
+      "error": {
+        "code": -32000,
+        "data": {
+          "code": "confirm_required",
+          "confirm_id": "239a310a23905b9f",
+          "expires_in": 60,
+          "seq_at": 3
+        },
+        "message": "repeat the call with this confirm_id to proceed"
+      },
+      "method": "control.pause",
+      "params": {},
+      "variant": "confirm"
+    },
+    {
+      "method": "control.pause",
+      "params": {
+        "confirm_id": "239a310a23905b9f"
+      },
+      "result": {
+        "command_id": "C-0002",
+        "op_id": "e443f3440a40",
+        "outcome": "pause_requested",
+        "seq_at": 4,
+        "state": "requested"
+      },
+      "variant": "confirmed"
+    },
+    {
+      "error": {
+        "code": -32000,
+        "data": {
+          "code": "confirm_required",
+          "confirm_id": "2515efebc6cdebc8",
+          "expires_in": 60,
+          "seq_at": 4
+        },
+        "message": "repeat the call with this confirm_id to proceed"
+      },
+      "method": "control.resume",
+      "params": {},
+      "variant": "confirm"
+    },
+    {
+      "method": "control.resume",
+      "params": {
+        "confirm_id": "2515efebc6cdebc8"
+      },
+      "result": {
+        "command_id": "C-0003",
+        "op_id": "323da25405cc",
+        "outcome": "resume_requested",
+        "seq_at": 5,
+        "state": "requested"
+      },
+      "variant": "confirmed"
+    },
+    {
+      "error": {
+        "code": -32000,
+        "data": {
+          "code": "confirm_required",
+          "confirm_id": "3a6b5806cdcb73bd",
+          "expires_in": 60,
+          "seq_at": 5
+        },
+        "message": "repeat the call with this confirm_id to proceed"
+      },
+      "method": "control.handoff",
+      "params": {},
+      "variant": "confirm"
+    },
+    {
+      "method": "control.handoff",
+      "params": {
+        "confirm_id": "3a6b5806cdcb73bd"
+      },
+      "result": {
+        "command_id": "C-0004",
+        "op_id": "d93fe83e5b55",
+        "outcome": "handoff_requested",
+        "seq_at": 6,
+        "state": "requested"
+      },
+      "variant": "confirmed"
+    },
+    {
+      "error": {
+        "code": -32000,
+        "data": {
+          "code": "confirm_required",
+          "confirm_id": "2f62d0519e9f8c96",
+          "expires_in": 60,
+          "seq_at": 6
+        },
+        "message": "repeat the call with this confirm_id to proceed"
+      },
+      "method": "control.stop",
+      "params": {},
+      "variant": "confirm"
+    },
+    {
+      "method": "control.stop",
+      "params": {
+        "confirm_id": "2f62d0519e9f8c96"
+      },
+      "result": {
+        "command_id": "C-0005",
+        "op_id": "bb4dce2d32d9",
+        "outcome": "stop_requested",
+        "seq_at": 7,
+        "state": "requested"
+      },
+      "variant": "confirmed"
+    },
+    {
+      "method": "routing.get",
+      "params": {},
+      "result": {
+        "routing": "unknown",
+        "seq_at": 7
+      },
+      "variant": "unknown"
+    },
+    {
+      "error": {
+        "code": -32000,
+        "data": {
+          "code": "confirm_required",
+          "confirm_id": "9a2a54efebd70da9",
+          "expires_in": 60,
+          "seq_at": 7
+        },
+        "message": "repeat the call with this confirm_id to proceed"
+      },
+      "method": "routing.set",
+      "params": {
+        "profile": "Custom",
+        "providers": [
+          "Claude"
+        ],
+        "rows": []
+      },
+      "variant": "confirm"
+    },
+    {
+      "method": "routing.set",
+      "params": {
+        "confirm_id": "9a2a54efebd70da9",
+        "profile": "Custom",
+        "providers": [
+          "Claude"
+        ],
+        "rows": []
+      },
+      "result": {
+        "op_id": "289f91d136ab",
+        "outcome": "saved",
+        "seq_at": 8
+      },
+      "variant": "confirmed"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 8,
+        "settings": {
+          "limits": {
+            "goal_ceiling": 3,
+            "health": "not available yet",
+            "reserve_pct": 75
+          },
+          "owner_ask": [
+            "install",
+            "publish",
+            "design_choice"
+          ]
+        }
+      },
+      "variant": "settings-populated"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 8,
+        "settings": {
+          "limits": {
+            "goal_ceiling": "unknown",
+            "health": "not available yet",
+            "reserve_pct": "unknown"
+          },
+          "owner_ask": []
+        }
+      },
+      "variant": "settings-empty"
+    },
+    {
+      "method": "settings.get",
+      "params": {},
+      "result": {
+        "seq_at": 8,
+        "settings": {
+          "limits": {
+            "goal_ceiling": "unknown",
+            "health": "not available yet",
+            "reserve_pct": "unknown"
+          },
+          "owner_ask": "unknown"
+        }
+      },
+      "variant": "settings-unknown"
+    }
+  ],
+  "contract": "Shipped core handle(); no sockets or external tools",
+  "core_sha256": "dc5e226eb2d76b65e912c8491161430e3e018c58d80f78213af36de822819a00",
+  "report_oracles": {
+    "capacity": {
+      "cleanup_reservations": {
+        "limit": 4096,
+        "live": 0
+      },
+      "operational_qa": {
+        "limit": 16384,
+        "live": 0
+      },
+      "orchestrations": {
+        "limit": 4,
+        "live": 1
+      },
+      "qa_check_receipts": {
+        "limit": 16384,
+        "live": 0
+      },
+      "results": {
+        "limit": 8,
+        "live": 0
+      },
+      "results_in_flight": {
+        "limit": 4,
+        "live": 0
+      }
+    },
+    "counts": {
+      "abandoned": 1,
+      "admitted": 3,
+      "agent_bound": 0,
+      "current_active": 2,
+      "deadlines_observed": 0,
+      "failed_before_open": 1,
+      "failed_before_open_reasons": {
+        "preparation_export_failed": 1
+      },
+      "opened": 0,
+      "pending": 2,
+      "terminal": 0
+    },
+    "counts_cli": {
+      "abandoned": 1,
+      "admitted": 3,
+      "agent_bound": 0,
+      "current_active": 2,
+      "deadlines_observed": 0,
+      "failed_before_open": 1,
+      "failed_before_open_reasons": {
+        "preparation_export_failed": 1
+      },
+      "opened": 0,
+      "pending": 2,
+      "terminal": 0
+    },
+    "usage": {
+      "models": [
+        {
+          "cache_creation_input_tokens": 80,
+          "cache_read_input_tokens": 400,
+          "input_includes_cache_reads": false,
+          "input_tokens": 120,
+          "model": "claude-sonnet-5-5",
+          "output_tokens": 30,
+          "provider": "claude",
+          "runs": 1,
+          "runs_with_complete_usage": 1
+        },
+        {
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 800,
+          "input_includes_cache_reads": true,
+          "input_tokens": 1000,
+          "model": "gpt-5.6-sol",
+          "output_tokens": 50,
+          "provider": "codex",
+          "runs": 2,
+          "runs_with_complete_usage": 1
+        }
+      ],
+      "row_limit": 500,
+      "runs": [
+        {
+          "cache_creation_input_tokens": null,
+          "cache_read_input_tokens": 800,
+          "effort": "high",
+          "input_tokens": 1000,
+          "model": "gpt-5.6-sol",
+          "outcome": "accepted",
+          "output_tokens": 50,
+          "provider": "codex",
+          "role": "codex_agents_verification_worker",
+          "run_id": "run:3d3809d6ad6ff2e54db122f8a58db9f1333b8cce7a156467aa51d86faca50ff7",
+          "time": "2027-01-15T09:00:00Z",
+          "time_ms": 1800003600000,
+          "usage_complete": true
+        },
+        {
+          "cache_creation_input_tokens": 80,
+          "cache_read_input_tokens": 400,
+          "effort": "high",
+          "input_tokens": 120,
+          "model": "claude-sonnet-5-5",
+          "outcome": "accepted",
+          "output_tokens": 30,
+          "provider": "claude",
+          "role": "claude_agents_researcher",
+          "run_id": "run:03448832798e8d03f07f5d74a97a279a3cc0312e4bf9751b4c9f944befad55a3",
+          "time": "2027-01-15T10:00:00Z",
+          "time_ms": 1800007200000,
+          "usage_complete": true
+        },
+        {
+          "cache_creation_input_tokens": null,
+          "cache_read_input_tokens": null,
+          "effort": "high",
+          "input_tokens": null,
+          "model": "gpt-5.6-sol",
+          "outcome": "accepted",
+          "output_tokens": null,
+          "provider": "codex",
+          "role": "codex_agents_verification_worker",
+          "run_id": "run:a600d4eb4931fe53d1df0427ca5adf3c36c221d4af42c19d09a7a634418c4fe9",
+          "time": "2027-01-15T11:00:00Z",
+          "time_ms": 1800010800000,
+          "usage_complete": false
+        }
+      ],
+      "sources": {
+        "ledger": true,
+        "project_store": true
+      },
+      "truncated": false,
+      "usage_coverage": {
+        "child_runs": {
+          "claude": {
+            "runs": 1,
+            "runs_with_complete_usage": 1,
+            "state": "reported"
+          },
+          "codex": {
+            "runs": 2,
+            "runs_with_complete_usage": 1,
+            "state": "partial"
+          }
+        },
+        "primary_session": {
+          "note": "The primary session's own tokens are not given to CoCoLo: the Codex hooks carry no token counts, which is why learning-status shows ingestion.coverage root_usage and child_usage as false (that describes hook events, not the runs). Only each child's own tokens are recorded.",
+          "state": "not_reported"
+        }
+      },
+      "window": {
+        "since": "2027-01-15T08:00:00Z",
+        "since_ms": 1800000000000,
+        "until": "2027-01-15T12:00:00Z",
+        "until_ms": 1800014400000
+      },
+      "window_data": {
+        "first_run_recorded": "2027-01-15T07:00:00Z",
+        "last_run_recorded": "2027-01-15T11:00:00Z",
+        "note": "Runs without complete usage are listed with the tokens they did report and the others left empty, never as zero.",
+        "runs_without_usage": 1,
+        "state": "has_runs"
+      }
+    }
+  }
+}

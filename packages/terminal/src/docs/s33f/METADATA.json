@@ -1,0 +1,21 @@
+{
+  "go_test_file": "s33f_test.go",
+  "tests": [
+    "TestS33fAllowlist",
+    "TestS33fBrokenPrefsPreserved",
+    "TestS33fCustomisationsRoundTrip",
+    "TestS33fSettingsPickLists",
+    "TestS33fRoutingWireContract",
+    "TestS33fViewerDispatch",
+    "TestS33fQuickTogglesPersist",
+    "TestS33fRoutingEditorCoreOnly",
+    "TestS33fAtomicReadersAndFailure",
+    "TestS33fQueuedCustomisationsKeepEveryChoice",
+    "TestS33fAllCustomisationChoicesAffectRendering",
+    "TestS33fRuntimeSetupRoutingUsesCore",
+    "TestS33fFirstRunPersonalPreferences",
+    "TestS33fNewRoutingCanBeConfigured",
+    "TestS33fLimitsReadThroughCore"
+  ],
+  "metadata_errors": []
+}

@@ -1,0 +1,15 @@
+cobit_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+fixes_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+model_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+projects_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+r3_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+r4_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+r5_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+s33b_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+setup_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+term_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+window_test.go: byte-identical to HEAD after enumerated shortcut inputs only
+fakecore_test.go: byte-identical to round-2 working source
+round2_test.go: byte-identical to round-2 working source
+render_boundary_test.go: byte-identical to round-2 working source
+21 shortcut inputs remapped; zero existing Go assertions changed.

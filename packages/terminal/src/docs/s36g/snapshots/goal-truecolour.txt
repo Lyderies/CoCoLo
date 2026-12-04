@@ -1,0 +1,21 @@
+[38;2;139;83;232mGoal G-1 · running · iteration 37[m
+[38;2;255;245;225mRelease CoCoLo 0.4.0 inside the cut line[m
+[38;2;18;216;246mDone when · 9 of 14 checks have evidence[m
+[38;2;18;216;246mCoBits 3/6 · next: step 2 (runner r3 review)[m
+[38;2;154;166;184mChild content · goal, steps and questions from the core[m
+[38;2;22;136;232mSteps[m
+[38;2;18;216;246m[RUNNING] S-0  RECURRING billing probe returns probe_unavailable[m
+[38;2;18;216;246m  1 CoBits · [model hidden] high (recurring)[m
+[38;2;50;181;106m[DONE] S-1  Routing decisions[m
+[38;2;18;216;246m  0 CoBits ·[m
+[38;2;18;216;246m[RUNNING] S-2  Runner fix round 2, r3 review, Codex adapter[m
+[38;2;18;216;246m  2 CoBits · review by Codex next[m
+[1;38;2;255;149;46m[BLOCKED] S-6  Push and draft PR for real CI[m
+[38;2;18;216;246m  0 CoBits · waiting for you (question Q-12)[m
+[38;2;18;216;246m[RUNNING] S-9  Claimed done without evidence[m
+[38;2;18;216;246m  0 CoBits ·[m
+[1;38;2;255;149;46mWaiting for you (1)[m
+[1;38;2;255;149;46mQ-12  Install 0.8.41 into the control project now?[m
+[38;2;255;245;225m  1 Yes, after CI is green (recommended)[m
+[38;2;255;245;225m  2 Later[m
+[38;2;22;136;232m  Enter answer · ? why[m

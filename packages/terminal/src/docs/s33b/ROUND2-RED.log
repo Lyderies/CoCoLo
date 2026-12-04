@@ -1,0 +1,323 @@
+--- FAIL: TestRound2RealReplyShapes (0.00s)
+    round2_test.go:99: real activity: missing "contract tool call" in:
+         CoCoLo   ◆ Tūī (orch)
+         1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+        ╭─ U-contract  Contract run ───────────────────────────────────────────────────────────────────────────────────────────╮
+        │                                                                                                                      │
+        │ ◆ Kōtare (verifier)   child   [DONE]   0 s                                                                           │
+        │                                                                                                                      │
+        │ Activity (live)                                                                                                      │
+        │   No tool calls recorded yet.                                                                                        │
+        │                                                                                                                      │
+        │ Output (tail)                                                                                                        │
+        │                                                                                                                      │
+        │ Usage   this run: unknown                                                                                            │
+        │ Project whole project: in 20  out 3   window: Codex 22%                                                              │
+        │ Result  RESULT.txt  (o: open)                                                                                        │
+        │                                                                                                                      │
+        │ [m] Message (not available) CoCoLo children are sealed read-only runs; steering comes later                          │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 0k/0k [#---------] ok │ no project · contract │ Codex 22% │ tokens 23
+         Esc back   m Message (off)   c cancel   o open result   y copy   F2 changes   Ctrl+O mouse: on   Ctrl+C quit
+--- FAIL: TestRound2UnknownLists (0.00s)
+    --- FAIL: TestRound2UnknownLists/string (0.00s)
+        round2_test.go:120: unknown Home: unexpected "0 finished" in:
+             ▄▀▀▀       ▄▀▀▀       █        
+             █    ▄▀▀▄  █    ▄▀▀▄  █    ▄▀▀▄    ◆ Tūī (orch)
+             ▀▄▄▄ ▀▄▄▀  ▀▄▄▄ ▀▄▄▀  █▄▄▄ ▀▄▄▀
+             ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+            
+             1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+            ╭─ Conversation ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ Nothing has been said yet. Type below to talk to the orchestrator.                                                   │
+            │                                                                                                                      │
+            │ now   ⠋ unknown                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ CoBits ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │                                                                                                                      │
+            │ [DONE] 0 finished                                                                                                    │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ Type to the orchestrator, Enter to send ────────────────────────────────────────────────────────────────────────────╮
+            │ > █                                                                                                                  │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+             Context unknown │ no project · session unknown │ windows unknown │ Health: No state record has been written yet.
+             Enter send   Tab CoBits   Ctrl+T density: comfy   Ctrl+O mouse: on   Ctrl+D decision   F2 changes   Ctrl+C quit
+    --- FAIL: TestRound2UnknownLists/<nil> (0.00s)
+        round2_test.go:120: unknown Home: unexpected "0 finished" in:
+             ▄▀▀▀       ▄▀▀▀       █        
+             █    ▄▀▀▄  █    ▄▀▀▄  █    ▄▀▀▄    ◆ Tūī (orch)
+             ▀▄▄▄ ▀▄▄▀  ▀▄▄▄ ▀▄▄▀  █▄▄▄ ▀▄▄▀
+             ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+            
+             1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+            ╭─ Conversation ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ Nothing has been said yet. Type below to talk to the orchestrator.                                                   │
+            │                                                                                                                      │
+            │ now   ⠋ unknown                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ CoBits ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │                                                                                                                      │
+            │ [DONE] 0 finished                                                                                                    │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ Type to the orchestrator, Enter to send ────────────────────────────────────────────────────────────────────────────╮
+            │ > █                                                                                                                  │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+             Context unknown │ no project · session unknown │ windows unknown │ Health: No state record has been written yet.
+             Enter send   Tab CoBits   Ctrl+T density: comfy   Ctrl+O mouse: on   Ctrl+D decision   F2 changes   Ctrl+C quit
+    --- FAIL: TestRound2UnknownLists/float64 (0.00s)
+        round2_test.go:120: unknown Home: unexpected "0 finished" in:
+             ▄▀▀▀       ▄▀▀▀       █        
+             █    ▄▀▀▄  █    ▄▀▀▄  █    ▄▀▀▄    ◆ Tūī (orch)
+             ▀▄▄▄ ▀▄▄▀  ▀▄▄▄ ▀▄▄▀  █▄▄▄ ▀▄▄▀
+             ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+            
+             1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+            ╭─ Conversation ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ Nothing has been said yet. Type below to talk to the orchestrator.                                                   │
+            │                                                                                                                      │
+            │ now   ⠋ unknown                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ CoBits ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │                                                                                                                      │
+            │ [DONE] 0 finished                                                                                                    │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ Type to the orchestrator, Enter to send ────────────────────────────────────────────────────────────────────────────╮
+            │ > █                                                                                                                  │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+             Context unknown │ no project · session unknown │ windows unknown │ Health: No state record has been written yet.
+             Enter send   Tab CoBits   Ctrl+T density: comfy   Ctrl+O mouse: on   Ctrl+D decision   F2 changes   Ctrl+C quit
+    --- FAIL: TestRound2UnknownLists/map[string]interface_{} (0.00s)
+        round2_test.go:120: unknown Home: unexpected "0 finished" in:
+             ▄▀▀▀       ▄▀▀▀       █        
+             █    ▄▀▀▄  █    ▄▀▀▄  █    ▄▀▀▄    ◆ Tūī (orch)
+             ▀▄▄▄ ▀▄▄▀  ▀▄▄▄ ▀▄▄▀  █▄▄▄ ▀▄▄▀
+             ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+            
+             1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+            ╭─ Conversation ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │ Nothing has been said yet. Type below to talk to the orchestrator.                                                   │
+            │                                                                                                                      │
+            │ now   ⠋ unknown                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ CoBits ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+            │                                                                                                                      │
+            │ [DONE] 0 finished                                                                                                    │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            │                                                                                                                      │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+            
+            ╭─ Type to the orchestrator, Enter to send ────────────────────────────────────────────────────────────────────────────╮
+            │ > █                                                                                                                  │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+             Context unknown │ no project · session unknown │ windows unknown │ Health: No state record has been written yet.
+             Enter send   Tab CoBits   Ctrl+T density: comfy   Ctrl+O mouse: on   Ctrl+D decision   F2 changes   Ctrl+C quit
+    round2_test.go:138: unknown activity: unexpected "No tool calls recorded yet" in:
+         CoCoLo   ◆ Tūī (orch)
+         1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+        ╭─ U-contract  Contract run ───────────────────────────────────────────────────────────────────────────────────────────╮
+        │                                                                                                                      │
+        │ ◆ Kōtare (verifier)   child   [DONE]   0 s                                                                           │
+        │                                                                                                                      │
+        │ Activity (live)                                                                                                      │
+        │   No tool calls recorded yet.                                                                                        │
+        │                                                                                                                      │
+        │ Output (tail)                                                                                                        │
+        │                                                                                                                      │
+        │ Usage   this run: unknown                                                                                            │
+        │ Project whole project: in 20  out 3   window: Codex 22%                                                              │
+        │ Result  RESULT.txt  (o: open)                                                                                        │
+        │                                                                                                                      │
+        │ [m] Message (not available) CoCoLo children are sealed read-only runs; steering comes later                          │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 0k/0k [#---------] ok │ no project · contract │ Codex 22% │ tokens 23
+         Esc back   m Message (off)   c cancel   o open result   y copy   F2 changes   Ctrl+O mouse: on   Ctrl+C quit
+--- FAIL: TestRound2FakeCoreContract (0.00s)
+    --- FAIL: TestRound2FakeCoreContract/state.get/unknown (0.00s)
+        round2_test.go:254: CONTRACT state.get: got {"seq_at":7,"state":{"cost":"unknown","ctx":"unknown","handoff_replies":"unknown","now":"unknown","phase":"unknown","session":"unknown","window":"unknown"}}; want keys/types of map[seq_at:float64 state:map[ctx:string handoff_replies:string now:string phase:string session:string window:string]]
+    --- FAIL: TestRound2FakeCoreContract/units.list/unknown (0.00s)
+        round2_test.go:254: CONTRACT units.list: got {"seq_at":7,"units":null}; want keys/types of map[seq_at:float64 units:string]
+    --- FAIL: TestRound2FakeCoreContract/decisions.list/unknown (0.00s)
+        round2_test.go:254: CONTRACT decisions.list: got {"decisions":null,"seq_at":7}; want keys/types of map[decisions:[] seq_at:float64]
+    --- FAIL: TestRound2FakeCoreContract/queries.list/unknown (0.00s)
+        round2_test.go:254: CONTRACT queries.list: got {"queries":null,"seq_at":7}; want keys/types of map[queries:[] seq_at:float64]
+    --- FAIL: TestRound2FakeCoreContract/changes.list/unknown (0.00s)
+        round2_test.go:254: CONTRACT changes.list: got {"commits":null,"groups":null,"seq_at":7}; want keys/types of map[seq_at:float64 worktrees:string]
+    --- FAIL: TestRound2FakeCoreContract/units.activity/unknown (0.00s)
+        round2_test.go:254: CONTRACT units.activity: got {"activity":null,"output":null,"seq_at":7}; want keys/types of map[as_of:float64 calls:string id:string seq_at:float64 tail:string]
+    --- FAIL: TestRound2FakeCoreContract/state.get/populated (0.00s)
+        round2_test.go:254: CONTRACT state.get: got {"seq_at":7,"state":{"cost":"unknown","ctx":10,"handoff_replies":"unknown","now":"Contract capture","phase":"build","session":"contract","usage":{"input":20,"output":3,"windows":[{"label":"Codex","pct":22}]},"window":100}}; want keys/types of map[seq_at:float64 state:map[ctx:float64 handoff_replies:string now:string phase:string session:string usage:map[input:float64 output:float64 windows:[map[label:string pct:float64]]] window:float64]]
+    --- FAIL: TestRound2FakeCoreContract/queries.list/populated (0.00s)
+        round2_test.go:254: CONTRACT queries.list: got {"queries":null,"seq_at":7}; want keys/types of map[queries:[] seq_at:float64]
+    --- FAIL: TestRound2FakeCoreContract/health.get/populated (0.00s)
+        round2_test.go:254: CONTRACT health.get: got {"findings":null,"seq_at":7}; want keys/types of map[findings:[] seq_at:float64]
+    --- FAIL: TestRound2FakeCoreContract/changes.list/populated (0.00s)
+        round2_test.go:254: CONTRACT changes.list: got {"commits":null,"groups":[{"branch":"feature","commits":[{"id":"abc123","summary":"Contract commit"}],"files":[{"path":"main.go","status":"M"}],"name":"contract"}],"seq_at":7}; want keys/types of map[seq_at:float64 worktrees:[map[branch:string commits:[map[id:string summary:string]] files:[map[path:string status:string]] name:string]]]
+    --- FAIL: TestRound2FakeCoreContract/units.activity/populated (0.00s)
+        round2_test.go:254: CONTRACT units.activity: got {"activity":[{"kind":"tool","text":"contract tool call","ts":1795269600}],"output":["contract output"],"seq_at":7}; want keys/types of map[as_of:float64 calls:[map[kind:string text:string ts:float64]] id:string seq_at:float64 tail:[map[kind:string text:string ts:float64]]]
+    --- FAIL: TestRound2FakeCoreContract/changes.diff/populated (0.00s)
+        round2_test.go:254: CONTRACT changes.diff: got {"lines":["--- a/main.go","+++ b/main.go","+contract diff"],"seq_at":7}; want keys/types of map[diff:string path:string seq_at:float64 truncated:bool]
+    --- FAIL: TestRound2FakeCoreContract/query.ask/populated (0.00s)
+        round2_test.go:254: CONTRACT query.ask: got {"answered_by":"queued","query_id":"Q-1","seq_at":7}; want keys/types of map[answered_by:string as_of:float64 op_id:string query_id:string seq_at:float64 tokens_used:float64]
+    --- FAIL: TestRound2FakeCoreContract/decision.answer/populated (0.00s)
+        round2_test.go:254: CONTRACT decision.answer: got {"outcome":"answered","seq_at":7}; want keys/types of map[op_id:string outcome:string seq_at:float64]
+    --- FAIL: TestRound2FakeCoreContract/unit.cancel/confirm (0.00s)
+        round2_test.go:254: CONTRACT unit.cancel: got {"code":-32000,"data":{"code":"confirm_required","confirm_id":"confirm:unit.cancel:U-contract","expires_in":null,"seq_at":7},"message":"repeat with confirmation"}; want keys/types of map[code:float64 data:map[code:string confirm_id:string expires_in:float64 seq_at:float64] message:string]
+    --- FAIL: TestRound2FakeCoreContract/unit.cancel/confirmed (0.00s)
+        round2_test.go:254: CONTRACT unit.cancel: got {"command_id":"CMD-test","seq_at":7,"state":"requested"}; want keys/types of map[command_id:string op_id:string outcome:string seq_at:float64 state:string]
+    --- FAIL: TestRound2FakeCoreContract/control.pause/confirm (0.00s)
+        round2_test.go:254: CONTRACT control.pause: got {"code":-32000,"data":{"code":"confirm_required","confirm_id":"confirm:control.pause:","expires_in":null,"seq_at":7},"message":"repeat with confirmation"}; want keys/types of map[code:float64 data:map[code:string confirm_id:string expires_in:float64 seq_at:float64] message:string]
+    --- FAIL: TestRound2FakeCoreContract/control.pause/confirmed (0.00s)
+        round2_test.go:254: CONTRACT control.pause: got {"command_id":"CMD-test","seq_at":7,"state":"requested"}; want keys/types of map[command_id:string op_id:string outcome:string seq_at:float64 state:string]
+    --- FAIL: TestRound2FakeCoreContract/control.resume/confirm (0.00s)
+        round2_test.go:254: CONTRACT control.resume: got {"code":-32000,"data":{"code":"confirm_required","confirm_id":"confirm:control.resume:","expires_in":null,"seq_at":7},"message":"repeat with confirmation"}; want keys/types of map[code:float64 data:map[code:string confirm_id:string expires_in:float64 seq_at:float64] message:string]
+    --- FAIL: TestRound2FakeCoreContract/control.resume/confirmed (0.00s)
+        round2_test.go:254: CONTRACT control.resume: got {"command_id":"CMD-test","seq_at":7,"state":"requested"}; want keys/types of map[command_id:string op_id:string outcome:string seq_at:float64 state:string]
+    --- FAIL: TestRound2FakeCoreContract/control.handoff/confirm (0.00s)
+        round2_test.go:254: CONTRACT control.handoff: got {"code":-32000,"data":{"code":"confirm_required","confirm_id":"confirm:control.handoff:","expires_in":null,"seq_at":7},"message":"repeat with confirmation"}; want keys/types of map[code:float64 data:map[code:string confirm_id:string expires_in:float64 seq_at:float64] message:string]
+    --- FAIL: TestRound2FakeCoreContract/control.handoff/confirmed (0.00s)
+        round2_test.go:254: CONTRACT control.handoff: got {"command_id":"CMD-test","seq_at":7,"state":"requested"}; want keys/types of map[command_id:string op_id:string outcome:string seq_at:float64 state:string]
+    --- FAIL: TestRound2FakeCoreContract/control.stop/confirm (0.00s)
+        round2_test.go:254: CONTRACT control.stop: got {"code":-32000,"data":{"code":"confirm_required","confirm_id":"confirm:control.stop:","expires_in":null,"seq_at":7},"message":"repeat with confirmation"}; want keys/types of map[code:float64 data:map[code:string confirm_id:string expires_in:float64 seq_at:float64] message:string]
+    --- FAIL: TestRound2FakeCoreContract/control.stop/confirmed (0.00s)
+        round2_test.go:254: CONTRACT control.stop: got {"command_id":"CMD-test","seq_at":7,"state":"requested"}; want keys/types of map[command_id:string op_id:string outcome:string seq_at:float64 state:string]
+--- FAIL: TestRound2ScreenKeys (0.00s)
+    --- FAIL: TestRound2ScreenKeys/function (0.00s)
+        round2_test.go:279: --no-mouse function 1: got help want home
+    --- FAIL: TestRound2ScreenKeys/plain (0.00s)
+        round2_test.go:279: --no-mouse plain 2: got home want runs
+    round2_test.go:301: picker focus escaped via alt+2
+--- FAIL: TestRound2ControlsAndBarClicks (0.00s)
+    --- FAIL: TestRound2ControlsAndBarClicks/control.pause (0.00s)
+        round2_test.go:316: controls bar: missing "p pause" in:
+            Enter/d details ↑↓ select z density: comfy c changes y copy Esc type Ctrl+O mouse: on Ctrl+D decision F1 help Ctrl+C quit
+    --- FAIL: TestRound2ControlsAndBarClicks/control.resume (0.00s)
+        round2_test.go:316: controls bar: missing "p pause" in:
+            Enter/d details ↑↓ select z density: comfy c changes y copy Esc type Ctrl+O mouse: on Ctrl+D decision F1 help Ctrl+C quit
+    --- FAIL: TestRound2ControlsAndBarClicks/control.handoff (0.00s)
+        round2_test.go:316: controls bar: missing "p pause" in:
+            Enter/d details ↑↓ select z density: comfy c changes y copy Esc type Ctrl+O mouse: on Ctrl+D decision F1 help Ctrl+C quit
+    --- FAIL: TestRound2ControlsAndBarClicks/control.stop (0.00s)
+        round2_test.go:316: controls bar: missing "p pause" in:
+            Enter/d details ↑↓ select z density: comfy c changes y copy Esc type Ctrl+O mouse: on Ctrl+D decision F1 help Ctrl+C quit
+FAIL
+FAIL	cocolo-terminal-proto	0.373s
+FAIL

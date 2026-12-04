@@ -1,0 +1,11 @@
+--- a/live.go	2026-11-29 00:09:45
++++ b/live.go	2026-11-29 00:09:45
+@@ -196,7 +196,7 @@
+ 	} else {
+ 		m.pending = true
+ 		if prev == nil || prev.ID != m.dec.ID {
+-			m.decSeen, m.cursor = m.ticks, 0
++			m.decSeen = m.ticks
+ 		}
+ 	}
+ 	// conversation: the core's lines, then owner lines it does not list yet

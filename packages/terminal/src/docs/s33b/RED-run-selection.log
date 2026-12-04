@@ -1,0 +1,45 @@
+--- FAIL: TestS33bRunSelectionSurvivesRefresh (0.00s)
+    s33b_test.go:404: selected run survives completion: missing "U-0150" in:
+         CoCoLo   ◆ Tūī (orch)
+         1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+        ╭─ U-0151  Review RT-18j runner diff ──────────────────────────────────────────────────────────────────────────────────╮
+        │                                                                                                                      │
+        │ CoBit     U-0151                                                                                                     │
+        │ What      child                                                                                                      │
+        │ Effort    high                                                                                                       │
+        │ State     running for 11 m 00 s (started 14:01)                                                                      │
+        │ Doing now pytest 41/60                                                                                               │
+        │ Recent activity                                                                                                      │
+        │   No tool calls recorded yet.                                                                                        │
+        │ Usage     this run: unknown                                                                                          │
+        │ Project   whole project: in 84k  out 6k  cached 51k   window: Claude unknown  Codex 22%                              │
+        │ Result    none recorded                                                                                              │
+        │ For       unknown                                                                                                    │
+        │ Parent    unknown                                                                                                    │
+        │ Session   unknown                                                                                                    │
+        │ Verdict   unknown                                                                                                    │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+         Enter open CoBit   Esc back   c cancel   o open result   y copy   F2 changes   F3 switch project   Ctrl+C quit
+FAIL
+FAIL	cocolo-terminal-proto	0.302s
+FAIL

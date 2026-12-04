@@ -1,0 +1,6 @@
+--- FAIL: TestS33fRuntimeSetupRoutingUsesCore (0.00s)
+    s33f_test.go:432: runtime setup routing did not use owner confirmation
+FAIL
+FAIL	cocolo-terminal-proto	0.332s
+FAIL
+Host-tool shim attempts: []

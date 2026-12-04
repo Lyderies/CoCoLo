@@ -1,0 +1,13 @@
+# RED: new tests run on base a5ffe60 + scaffold.patch (test knobs only, no behaviour change), before the fix.
+# Command: go test -count=1 -v -run 'TestR4_' .  (excerpt of RED-base.log)
+# The fix it fails without is the round-4 change listed for this finding in STATUS.md.
+
+=== RUN   TestR4_2a_PollCompletionKeepsMutationSlot
+    r4_test.go:112: the poll's completion released the slot the answer still holds
+--- FAIL: TestR4_2a_PollCompletionKeepsMutationSlot (0.00s)
+=== RUN   TestR4_2b_MutationsRunOneAtATime
+    r4_test.go:156: the ask reached the core while the answer was still in flight: [answer-start ask snap]
+--- FAIL: TestR4_2b_MutationsRunOneAtATime (0.01s)
+=== RUN   TestR4_2c_SupersededDiffDropped
+    r4_test.go:212: a superseded diff replaced the current one: "a.go" [diff of a.go]
+--- FAIL: TestR4_2c_SupersededDiffDropped (0.00s)

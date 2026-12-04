@@ -1,0 +1,29 @@
+{
+  "seconds": 8.95,
+  "results": [
+    {
+      "target": "darwin-arm64",
+      "exit": 0,
+      "seconds": 2.29,
+      "error": ""
+    },
+    {
+      "target": "darwin-amd64",
+      "exit": 0,
+      "seconds": 2.26,
+      "error": ""
+    },
+    {
+      "target": "linux-arm64",
+      "exit": 0,
+      "seconds": 2.24,
+      "error": ""
+    },
+    {
+      "target": "linux-amd64",
+      "exit": 0,
+      "seconds": 2.17,
+      "error": ""
+    }
+  ]
+}

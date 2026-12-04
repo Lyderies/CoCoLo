@@ -1,0 +1,26 @@
+{
+ "missing": {
+  "release": "0.8.79",
+  "installed": "",
+  "case": "missing",
+  "action": "This project has no CoCoLo install: run setup on it."
+ },
+ "older": {
+  "release": "0.8.79",
+  "installed": "0.0.1",
+  "case": "older",
+  "action": "Update this project to CoCoLo 0.8.79; you confirm the update first."
+ },
+ "newer": {
+  "release": "0.8.79",
+  "installed": "99.0.0",
+  "case": "newer",
+  "action": "This project has CoCoLo 99.0.0; use that download. CoCoLo never installs an older version."
+ },
+ "malformed": {
+  "release": "0.8.79",
+  "installed": "",
+  "case": "malformed",
+  "action": "Check this project: its install record is damaged. Nothing was changed."
+ }
+}

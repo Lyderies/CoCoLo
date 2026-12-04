@@ -1,0 +1,11 @@
+--- a/launcher.go	2026-11-29 00:25:48
++++ b/launcher.go	2026-11-29 00:25:48
+@@ -256,7 +256,7 @@
+ }
+ 
+ func openScript(name, cmd string) string {
+-	t := windowTerminals[name]
++	t := windowTerminals["Terminal"]
+ 	if t.bundle == itermBundle {
+ 		return `tell ` + t.tell + `
+ activate

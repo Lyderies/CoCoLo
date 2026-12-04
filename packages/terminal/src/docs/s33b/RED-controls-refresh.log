@@ -1,0 +1,87 @@
+--- FAIL: TestS33bControls (0.00s)
+    s33b_test.go:281: cancel confirm: missing "Cancel this CoBit?" in:
+         CoCoLo   ◆ Tūī (orch)
+         1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+        ╭─ U-0151  Review RT-18j runner diff ──────────────────────────────────────────────────────────────────────────────────╮
+        │                                                                                                                      │
+        │ ◆ Kōtare (verifier)   child · high   [RUNNING]   11 m 00 s                                                           │
+        │                                                                                                                      │
+        │ Activity (live)                                                                                                      │
+        │   No tool calls recorded yet.                                                                                        │
+        │                                                                                                                      │
+        │ Output (tail)                                                                                                        │
+        │                                                                                                                      │
+        │ Usage   this run: unknown                                                                                            │
+        │ Project whole project: in 84k  out 6k  cached 51k   window: Claude unknown  Codex 22%                                │
+        │ Result  none recorded                                                                                                │
+        │                                                                                                                      │
+        │ [m] Message (not available) CoCoLo children are sealed read-only runs; steering comes later                          │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+         Esc back   m Message (off)   o open result   y copy   F2 changes   Ctrl+O mouse: on   Ctrl+C quit
+--- FAIL: TestS33bChangeSelectionSurvivesRefresh (0.00s)
+    s33b_test.go:323: same worktree after reorder: missing "feature-a" in:
+         CoCoLo   ◆ Tūī (orch)
+         1 Home  2 Runs  3 Usage  4 Install  5 Settings  (Alt+number)
+        ╭─ same.go  +? -?  lines 1-1 of 1  feature-b ──────────────────────────────────────────────────────────────────────────╮
+        │ +alpha content                                                                                                       │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 140k/250k [#####-----] ok │ Hand-off ~34 │ API project · s-0412 │ Claude unknown │ Codex 22% │ tokens 90k
+         ↑↓ PgUp/PgDn scroll   g top   G end   o open file   y copy   Esc back   Ctrl+O mouse: on   Ctrl+C quit
+FAIL
+FAIL	cocolo-terminal-proto	0.401s
+FAIL

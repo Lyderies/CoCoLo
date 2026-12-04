@@ -1,0 +1,13 @@
+--- a/model.go	2026-11-29 00:09:44
++++ b/model.go	2026-11-29 00:09:44
+@@ -269,9 +269,7 @@
+ 	case tea.BackgroundColorMsg:
+ 		m.th = NewTheme(msg.IsDark(), m.noColor)
+ 	case snapMsg:
+-		if msg.id != m.gen { // a read from a project we have left
+-			return m, nil
+-		}
++
+ 		if msg.counted { // this read held the slot; other holders keep theirs
+ 			m.reads = max(0, m.reads-1)
+ 			m.syncSlot()

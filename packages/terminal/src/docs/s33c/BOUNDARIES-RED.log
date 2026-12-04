@@ -1,0 +1,45 @@
+--- FAIL: TestS33cUnreadableReportBoundaries (0.00s)
+    s33c_test.go:136: legacy counts: missing "Run counts: unknown" in:
+         CoCoLo   ◆ Tūī (orch)
+         F1 Home  F2 Runs & data  F3 Usage & health  F4 Install & update  F5 Settings  ? help  q quit
+        ╭─ Runs & data ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+        │ Run counts · done: 1                                                                                                 │
+        │                                                                                                                      │
+        │ CoBits · 0 active CoBits · 1 finished CoBits · Enter opens any run · c Changes                                       │
+        │ > U-contract Contract run                                                                DONE child                  │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        │                                                                                                                      │
+        ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+         Context 0k/0k [#---------] ok │ no project · contract │ Codex 22% │ tokens 23
+         ? help   Tab pick   a setup   g changes   ↑↓ select   Enter details   c changes   Esc Home   q quit / Ctrl+C
+FAIL
+FAIL	cocolo-terminal-proto	0.343s
+FAIL

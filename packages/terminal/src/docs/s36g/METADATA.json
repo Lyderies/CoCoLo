@@ -1,0 +1,24 @@
+{
+  "g0_tests": 8,
+  "new_tests": 16,
+  "g0_key_test_byte_identical": true,
+  "existing_assertion_edits_exactly_decisions_620_623": true,
+  "snapshot_key_bar_changes": 4,
+  "snapshots": 9,
+  "socket_tests": 84,
+  "captured_goal_methods": [
+    "decisions.list",
+    "goal.approve",
+    "goal.create",
+    "goal.get",
+    "goal.import",
+    "goal.log",
+    "goal.pause",
+    "goal.resume",
+    "goal.step",
+    "goal.steps",
+    "goal.stop",
+    "goal.update"
+  ],
+  "metadata_errors": []
+}
