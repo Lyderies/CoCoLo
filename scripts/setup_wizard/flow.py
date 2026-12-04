@@ -1200,6 +1200,11 @@ class Wizard:
         t.screen_reset()
         self.begin_step(4)
         t.list_add("ok", "Packages installed")
+        notice = steps.enforcement_lines(applied)  # D1067: S53g is not offered; an earlier test install is reported
+        if notice:
+            t.list_add("warn", notice[0])
+            for line in notice[1:]:
+                t.list_sub(line)
         before = self.last_rc
         self.hooks_trusted = self.runtime_matches()
         self.last_rc = before

@@ -1,5 +1,7 @@
 # S53g ENFORCE: CoCoLo itself enforces orchestration (owner decision 1019)
 
+**Switched off in 0.8.86 (D1067, after the independent refusal, decision 1037).** Setup installs nothing of S53g, the owner tool refuses `install` and `exception-add`, the health check only says it is not offered (docs/requirements/b0886r2/). The requirements below describe the dormant design; the redesign starts from R3-INPUT.md.
+
 Source: the CoCoLo gap review `reviews/040-s53g-design` (control project), worker result F1-F8 with EN-1..EN-8, as corrected by
 the independent verifier (vresult.json: all eight real; corrections a-f below are folded in and marked "(V)").
 Each requirement has an observable criterion and at least one red test committed before the code

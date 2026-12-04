@@ -122,8 +122,10 @@ git fetch origin pull/N/head:refs/publish-gate/pr-N
 checkout that has the gate installed. It is a local, client-side check, so a deliberate publisher can skip it:
 `git commit` or `git push` with `--no-verify`, overriding `core.hooksPath`, other checkouts without the hooks, or
 commits made on GitHub itself (GitHub web edits, merge dialogs, tags made in the UI). It is not a guarantee
-against someone who means to publish. Agents working in this repository are blocked from skipping it by
-CoCoLo's guard (S53g), which refuses an agent's `git push --no-verify` and `core.hooksPath` overrides.
+against someone who means to publish. It defends against accidental publication only (decision 1040). CoCoLo's
+agent-side guard (S53g) is not active in 0.8.86, so nothing in CoCoLo stops an agent working in this repository from
+skipping the gate; the temporary project guard (a blocking hook the owner installs in a project, outside CoCoLo) remains
+the agent-side measure. See docs/security-model.md.
 
 The raw-evidence path rules (`*.log`, `*.run.json`, `evidence/` folders) and the test-run transcript line rules
 apply to every path in the repository, not only `docs/`; `transcript_allowlist` in `scripts/publish-policy.json`

@@ -410,7 +410,8 @@ class SweepTests(unittest.TestCase):
         server._run_health_pass()
         view = server.health_monitor.view(self.store.project_a_id)
         self.assertEqual([], view['findings'])
-        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm'],  # S19b-3: HM-5
+        # D1064: the collector always registers the enforcement check (quiet where setup never installed the guard).
+        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm', 'enforcement'],  # S19b-3: HM-5
                          [c['check'] for c in view['checks']])
 
 

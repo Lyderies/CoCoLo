@@ -4019,20 +4019,26 @@
    "ends": "Counts live launches on a provider with unknown usage; each launch ends and closes its interval, and a crashed runner's intervals are closed by the next runner (MED-2), or a reading makes the usage known.",
    "test": "test_R2_H2_unknown_is_the_cautious_two_launch_rule_never_zero"
   },
-  "spiral_records.py::_usage_record": {
+  "spiral_records.py::_checked_providers": {
    "checks": 1,
    "kind": "validation",
-   "ends": "A usage record with more provider entries than any writer keeps is refused as invalid at read. (A3-USAGE-SEAL moved this check from read into _usage_record, which every reader and the sealed writer share; unchanged otherwise.)"
+   "ends": "A usage record with more provider entries than any writer keeps is refused as invalid at read. (A3-USAGE-SEAL moved this check from read into _usage_record, which every reader and the sealed writer share; unchanged otherwise.) (b0886r1: the same check moved into _checked_providers, shared with the pending record the seal folder keeps.)"
   },
   "spiral_records.py::_retained": {
    "checks": 1,
    "kind": "validation",
-   "ends": "A range check on one read value, not a store: the retained seal generation must be 1..2**53 (the largest integer JSON keeps exactly); one file per project is replaced on each sealed write. At one sealed write per millisecond 2**53 is about 285,000 years, so no real install reaches it; a value outside the range is refused as a corrupt seal."
+   "ends": "A range check on one read value, not a store: the retained seal generation must be 1..2**53 (the largest integer JSON keeps exactly); one file per project is replaced on each sealed write. At one sealed write per millisecond 2**53 is about 285,000 years, so no real install reaches it; a value outside the range is refused as a corrupt seal. (b0886r1 B0886R1-SEAL: one check still; a pending record's committed generation may be at most 2**53 - 1, so committed + 1 stays in range.)"
   },
-  "spiral_records.py::_verified_generation": {
+  "spiral_records.py::_publish_usage": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Bytes of the one usage record a sealed write publishes (MAX_USAGE_BYTES, the same limit _publish applies): checked before the pending copy is retained in the seal folder, so an over-size record writes nothing; one record and one generation file per project are replaced on each write, nothing accumulates.",
+   "test": "test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written"
+  },
+  "spiral_records.py::_check_seal": {
    "checks": 1,
    "kind": "validation",
-   "ends": "A range check on the record's seal generation (1..2**53, as _retained), refused as an invalid seal before the MAC check; nothing is counted or kept."
+   "ends": "A range check on the record's seal generation (1..2**53, as _retained), refused as an invalid seal before the MAC check; nothing is counted or kept. (b0886r1: the same check moved into _check_seal, shared by the record and the pending record.)"
   },
   "spiral_records.py::write_review": {
    "checks": 1,

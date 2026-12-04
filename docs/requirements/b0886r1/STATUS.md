@@ -61,3 +61,13 @@ docs/troubleshooting.md. B0886R1-REVIEW-REPAIR in tests/requirements/b0886r1.jso
 round's layout at the 0.8.87 merge: test_receipt moves unusable or seal-failing older receipts to
 `<receipt store parent>/kept-receipts/<YYYYMMDD>/<key>.json` (a taken name gets `.N`), folders 0700, files 0600
 (`KEPT_FOLDER`, `ReceiptStore._kept_folder` / `_keep_aside`).
+
+## Seam round (fix/b0886-seams from batch/0886 60968952)
+- codex:tests.test_lifetime_cap_guard: the seal change moved/added limit checks. `_retained` is one range check again
+  (`MAX_GENERATION - (1 if pending else 0)`); registry keys follow the moved checks (`_usage_record` -> `_checked_providers`,
+  `_verified_generation` -> `_check_seal`, same checks); new `spiral_records.py::_publish_usage` (bytes) with its
+  past-the-limit test `test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written` (nothing written:
+  neither usage.json nor the pending copy); the `_kept_folder` hit was a docstring `<YYYYMMDD>` (reworded). Guard unchanged.
+- codex:tests.test_health_monitor HM_0_5: expected checks gain `enforcement` (D1064), mapped in docs/requirements/s53g/assertions.md.
+- Runtime changed (spiral_records.py, test_receipt.py docstring): digest refreshed in place, ed6105d8 -> c62db00c
+  (runtime-releases.json 0.8.86; 0.8.86 installed nowhere); test_runtime_release + test_verified_bytecode OK.

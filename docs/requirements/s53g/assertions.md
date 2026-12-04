@@ -50,6 +50,7 @@ kinds are unchanged, so existing exceptions and their tests are unaffected).
 | same, test_the_guard_log_past_its_size_limit_rotates_and_keeps_recording | folder holds exactly {install, log, log.1, log.seq, guard} | the same set plus `hooks-fixture.json` | the fixture's project record (above); the set equality stays exact |
 | packages/codex-agents/tests/test_health_containers.py:461 and :470 | check list `[self_check, containers, workspaces, resources, vm]`; states without `enforcement` | list ends with `enforcement`; states include `'enforcement': 'ok'` (no finding) | R2-M2 (round-1 proposal 1): the check is always registered; quiet where setup never installed the guard |
 | packages/codex-agents/tests/test_container_machine_wiring.py:305 | `[self_check, containers, workspaces, resources, vm]` | `[..., vm, enforcement]` | as above |
+| packages/codex-agents/tests/test_health_monitor.py SweepTests.test_HM_0_5_a_collector_with_only_its_own_checks_is_healthy (seam round fix/b0886-seams) | `['self_check', 'containers', 'workspaces', 'resources', 'vm']` | `[..., 'vm', 'enforcement']`; `findings == []` kept | D1064: the collector always registers the enforcement check; it is quiet (no finding) where setup never installed the guard, so the healthy, finding-free assertion holds |
 
 No other existing assertion changed. Behaviour every existing test sees through `guard.hook_command`: the hook command now
 runs the digest-checking launcher (R2-H5); the default digest is the guard file's own, so every existing hook-process

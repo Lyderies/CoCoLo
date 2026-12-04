@@ -87,8 +87,10 @@
  "A3-RECEIPT-PRIVACY": {
   "checks": [
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_failed_directory_sync_leaves_the_source_in_place_and_the_move_is_retried",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_every_directory_on_the_kept_path_is_synced_before_the_source_is_unlinked",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_new_receipt_keeps_only_redacted_summary_and_command",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_upgrade_marker_waits_until_the_move_is_confirmed_and_a_failed_move_is_retried"
@@ -128,6 +130,7 @@
  },
  "A3-USAGE-SEAL": {
   "checks": [
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written",
    "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record",
    "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record",
    "codex:tests.test_audit_a3_records.SealRootTests.test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner",
@@ -745,6 +748,7 @@
  },
  "B0886R1-SEAL": {
   "checks": [
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written",
    "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record",
    "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record",
    "codex:tests.test_audit_a3_records.SealRootTests.test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner"
@@ -762,6 +766,44 @@
   ],
   "source": "tests/requirements/b0886r1.json#B0886R1-UPGRADE",
   "statement": "Data produced by real 0.8.85 code (ledger with backup and open, receipts and published bundles, usage, review history, an outstanding claim) is opened by 0.8.86 and verified and reused, not only loaded; the A3 legacy receipt fixture keeps a consistent original command and binding key and is verified and reused after migration."
+ },
+ "B0886R2-N1": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_failed_directory_sync_leaves_the_source_in_place_and_the_move_is_retried",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_every_directory_on_the_kept_path_is_synced_before_the_source_is_unlinked"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-N1",
+  "statement": "The receipt move-aside is crash-durable: the kept copy, its dated folder, kept-receipts and the folder holding it are fsynced before the source receipt is unlinked, then the source directory is fsynced; a failed sync before the unlink leaves the source in place and the move is retried."
+ },
+ "B0886R2-OFF1": {
+  "checks": [
+   "root:test_s53g_off.NotInstalledTests.test_setup_installs_no_guard_hooks_or_managed_fragment_and_says_why",
+   "root:test_s53g_off.NotInstalledTests.test_the_owner_tool_refuses_install_and_exceptions_in_one_plain_line",
+   "root:test_s53g_off.NotInstalledTests.test_verify_still_reports_read_only_and_readiness_does_not_need_the_guard"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-OFF1",
+  "statement": "In 0.8.86 setup and update never install the S53g guard, its Claude hooks or the managed fragments; scripts/enforce.py install and exception-add refuse with one plain line naming docs/security-model.md; status and verify still work read-only and readiness no longer depends on the guard."
+ },
+ "B0886R2-OFF2": {
+  "checks": [
+   "root:test_s53g_off.EarlierTestInstallTests.test_an_earlier_s53g_install_is_reported_with_its_rollback_and_left_as_it_is"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-OFF2",
+  "statement": "An earlier S53g test install in a project is reported by setup with the plain rollback command (enforce-rollback.sh) and never touched silently; setup never deletes the owner's settings."
+ },
+ "B0886R2-OFF3": {
+  "checks": [
+   "codex:tests.test_s53g_health_enforce.NotOfferedHealthTests.test_the_collector_check_is_information_only_while_s53g_is_not_offered"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-OFF3",
+  "statement": "The collector's health 'enforcement' check reports that S53g is not offered in this release as information only, never a finding, alarm or degraded health, also on a machine with an earlier S53g test install."
+ },
+ "B0886R2-OFF4": {
+  "checks": [
+   "root:test_s53g_off.HonestClaimTests.test_no_document_claims_agents_are_blocked_and_each_says_s53g_is_off"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-OFF4",
+  "statement": "docs/security-model.md, CONTRIBUTING.md, the publish-hygiene CI note and CHANGELOG say plainly that agent-side enforcement (S53g) is not active in 0.8.86, that the publish gate defends against accidental publication only, and that the temporary project guard remains the agent-side measure; nothing claims agents are blocked."
  },
  "B2-OUTCOME": {
   "checks": [

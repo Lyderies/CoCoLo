@@ -292,11 +292,13 @@ def _retained(folder, tag):
         raise ValueError('usage seal generation') from None
     keys = set(value) if type(value) is dict else set()
     generation = value.get('g') if keys else None
-    if type(generation) is not int or not 0 <= generation <= MAX_GENERATION:
+    pending = keys == {'v', 'g', 'pending'}
+    # One range check; with a pending record the committed generation leaves room for its + 1.
+    if type(generation) is not int or not 0 <= generation <= MAX_GENERATION - (1 if pending else 0):
         raise ValueError('usage seal generation')
     if keys == {'v', 'g'} and value['v'] in (1, 2) and generation > 0:
         return generation, None  # committed (v1: a write finished before B0886R1-SEAL)
-    if keys == {'v', 'g', 'pending'} and value['v'] == 2 and generation < MAX_GENERATION:
+    if pending and value['v'] == 2:
         return generation, value['pending']
     raise ValueError('usage seal generation')
 

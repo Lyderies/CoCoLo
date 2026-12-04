@@ -150,8 +150,19 @@ folder containing a set-up project.
 
 ## The orchestration guard
 
-Read-only agent work (review, research, design, planning, audit) runs only through CoCoLo (owner decision 1019).
-Setup installs a blocking guard that refuses every other way to start agent work from a primary session:
+**Not active in 0.8.86.** Agent-side enforcement (S53g) is not active in 0.8.86 (decision 1067, after the
+independent review refused it, decision 1037): setup installs no guard, no hooks and no managed policy;
+`scripts/enforce.py install` and `exception-add` refuse; the health check only says it is not offered. Nothing in
+this release stops an agent from starting work outside CoCoLo or from skipping the publish gate, and the publish
+gate defends against accidental publication only (decision 1040). Until S53g returns, the agent-side measure is the
+temporary project guard: a blocking hook a project's owner installs in that project, outside CoCoLo. If an earlier
+test build installed the guard in a project, setup leaves it as it is, reports it and prints the rollback command
+(`sh scripts/enforce-rollback.sh /path/to/project`, which moves the settings aside and deletes nothing).
+
+The rest of this section describes the guard's design as it was reviewed, kept for its redesign
+(docs/requirements/s53g/R3-INPUT.md); it is not what 0.8.86 does. Read-only agent work (review, research, design,
+planning, audit) is meant to run only through CoCoLo (owner decision 1019). When offered, the guard is a blocking hook
+that refuses every other way to start agent work from a primary session:
 
 - **What it refuses.** Claude's Agent and Task tools, Codex's `spawn_agent` and multi-agent tools, agent-launching
   MCP tools, and `codex exec` / `claude -p` in any shell form (quoted, with options first, behind `env`, `nohup`,

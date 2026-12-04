@@ -4300,5 +4300,6 @@
  "codex:tests.test_a4t_custody": 30.0,
  "codex:tests.test_dcap1_dispatch": 70.0,
  "codex:tests.test_upgrade_0885_preservation": 3.0,
- "root:test_s53g_enforce_r2": 32.0
+ "root:test_s53g_enforce_r2": 32.0,
+ "root:test_s53g_off": 15.0
 }

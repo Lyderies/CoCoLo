@@ -61,9 +61,10 @@ installs `{"version": 1, "roles": {}, "verifiers": {}}`.
 - Never commit `.codex/hooks.json` (the learning hooks, rendered with absolute paths to this checkout and
   the trusted Python) or `.codex/orchestration/local-install.json`. The installed `.codex/.gitignore`
   ignores both, and each clone gets its own.
-- Never commit `.claude/settings.local.json`: setup puts the orchestration guard's hooks there (absolute paths to
-  your records folder and the trusted Python). Setup adds it to the repository's own `.git/info/exclude` (local,
-  never committed), so a plain `git add .` leaves it out, and warns when it is already committed.
+- Never commit `.claude/settings.local.json`: it holds machine paths. 0.8.86 puts nothing there (agent-side
+  enforcement, S53g, is not active in 0.8.86); an earlier test build put the orchestration guard's hooks there
+  (absolute paths to your records folder and the trusted Python), and setup now reports those with their rollback
+  command instead of changing them.
 
 ## Machine files
 

@@ -242,6 +242,58 @@ class ReceiptPrivacyTests(Candidate):
         self.assertTrue((chosen / aside.name).exists())
         self.assertEqual(raw, moved.read_bytes(), 'the receipt the upgrade moved was moved again or changed')
 
+    @requirements('A3-RECEIPT-PRIVACY', 'B0886R2-N1', why_not_scenario=WHY)
+    def test_every_directory_on_the_kept_path_is_synced_before_the_source_is_unlinked(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        path, raw = self.unusable_legacy(store, issued, home, 'e' * 64)
+        (self.store_root / 'receipt.redacted').unlink()
+        events = []
+        real_sync, real_unlink = tr()._sync_directory, os.unlink
+
+        def sync(folder):
+            events.append(('sync', Path(folder)))
+            real_sync(folder)
+
+        def unlink(target, *args, **kwargs):
+            events.append(('unlink', Path(target)))
+            return real_unlink(target, *args, **kwargs)
+        with mock.patch.object(tr(), '_sync_directory', sync), mock.patch.object(tr().os, 'unlink', unlink), \
+                mock.patch('sys.stderr', io.StringIO()):
+            self.assertTrue(self.ensure(command=COMMAND + ('-s',)).ok)
+        (kept,) = self.kept_root().glob('*/' + path.name)
+        self.assertEqual(raw, kept.read_bytes())
+        gone = events.index(('unlink', path))
+        before = {folder for kind, folder in events[:gone] if kind == 'sync'}
+        for folder in (kept.parent, self.kept_root(), self.store_root.parent):  # each new entry's parent
+            self.assertIn(folder, before)
+        self.assertIn(('sync', self.store_root), events[gone + 1:])  # the source's removal, made durable
+
+    @requirements('A3-RECEIPT-PRIVACY', 'B0886R2-N1', why_not_scenario=WHY)
+    def test_a_failed_directory_sync_leaves_the_source_in_place_and_the_move_is_retried(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        path, raw = self.unusable_legacy(store, issued, home, 'f' * 64)
+        (self.store_root / 'receipt.redacted').unlink()
+        real_sync = tr()._sync_directory
+        for failing in (lambda: self.kept_root(), lambda: self.store_root.parent):
+            with self.subTest(folder=str(failing())):
+                def sync(folder, failing=failing):
+                    if Path(folder) == failing():
+                        raise OSError('injected: the directory sync failed')
+                    real_sync(folder)
+                with mock.patch.object(tr(), '_sync_directory', sync), mock.patch('sys.stderr', io.StringIO()):
+                    self.ensure(command=COMMAND + ('-f', str(len(failing().parts))))
+                self.assertEqual(raw, path.read_bytes())  # never removed before the kept path is durable
+                self.assertFalse((self.store_root / 'receipt.redacted').exists())
+        with mock.patch('sys.stderr', io.StringIO()):
+            self.assertTrue(self.ensure(command=COMMAND + ('-r',)).ok)
+        self.assertFalse(path.exists())
+        self.assertEqual(raw, sorted(self.kept_root().glob('*/' + path.name + '*'))[0].read_bytes())
+        self.assertTrue((self.store_root / 'receipt.redacted').exists())
+
 
 def dict_receipt(receipt, **changes):
     return tr().Receipt({**receipt.body, **changes}, receipt.seal)
@@ -461,6 +513,19 @@ class SealCrashTests(SpiralCase):
                     self.assert_stopped(self.block())
                     self.substitutes(None)[attack][1]()
                     self.assert_stopped(self.block())
+
+
+    @requirements('A3-USAGE-SEAL', 'B0886R1-SEAL', why_not_scenario=WHY)
+    def test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written(self):
+        self.note(10, seal_root=self.state)
+        record, generation = self.usage_file().read_bytes(), (self.state / 'usage-seal').iterdir()
+        kept = {path.name: path.read_bytes() for path in generation}
+        with mock.patch.object(sr(), 'MAX_USAGE_BYTES', len(record) + 4):  # the next record is just past the limit
+            with self.assertRaises(ValueError):
+                self.note(10.123456789, observed_ms=NOW + 1, seal_root=self.state)
+        self.assertEqual(record, self.usage_file().read_bytes())  # neither the record nor the pending one written
+        self.assertEqual(kept, {path.name: path.read_bytes() for path in (self.state / 'usage-seal').iterdir()})
+        self.assertIsNone(self.block())
 
 
 class SealRootTests(SpiralCase):

@@ -976,6 +976,15 @@ KEPT_RECEIPTS_COMMAND = 'kept-receipts'
 KEPT_FOLDER = 'kept-receipts'
 
 
+def _sync_directory(folder):
+    """fsync one directory (its entries: a new or removed name in it survives a crash)."""
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 class KeptAsideError(OSError):
     """An unusable older receipt could not be moved aside; it stays in the store and the move is retried."""
 
@@ -1192,17 +1201,25 @@ class ReceiptStore:
                     os.link(path, target, follow_symlinks=False)  # never replaces an existing name
                     break
                 except FileExistsError:
+                    if os.path.samefile(path, target):
+                        break  # an earlier attempt linked it already (its sync failed): no second copy
                     continue
             else:
                 raise KeptAsideError('no free name in the kept-receipts folder')
-            os.chmod(target, 0o600)
-            for folder in (dated, self.root):
-                descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-                try:
-                    os.fsync(descriptor)
-                finally:
-                    os.close(descriptor)
+            # B0886R2-N1: every directory entry on the kept path is durable before the source goes: the dated folder's
+            # new link, the dated folder in kept-receipts, kept-receipts beside the store. Then the removal itself.
+            for folder in (dated, dated.parent, self.root.parent):
+                _sync_directory(folder)
             os.unlink(path)  # the kept copy is durable: only now does it leave the store
+            _sync_directory(self.root)
+            # Only now 0600: the link shares the store file's inode, so an earlier chmod would have changed the store's
+            # copy too (inside the 0700 kept folder it is private either way).
+            descriptor = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                os.fchmod(descriptor, 0o600)
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
         except KeptAsideError:
             raise
         except OSError as error:

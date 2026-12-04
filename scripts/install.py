@@ -54,6 +54,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import stat
 import subprocess
 import sys
@@ -154,6 +155,9 @@ enforce = importlib.util.module_from_spec(_ENFORCE_SPEC)
 _ENFORCE_SPEC.loader.exec_module(enforce)
 enforce.attest = attest  # one owner-state rule for the installer and the guard's files
 ENFORCE_RECORD = "enforce-record"  # the plan's key for the guard-hooks ownership record in the owner's state
+# D1067 (b0886r2): S53g is switched off in 0.8.86. Setup installs, updates and removes nothing of it; an earlier test
+# install is reported with its rollback command and left as it is. Only the S53g test modules switch this on.
+ENFORCEMENT_OFFERED = enforce.guard.ENFORCEMENT_OFFERED
 # The guard hooks name this machine's interpreter and owner-state folder, so they go in the project's local Claude
 # settings (read by Claude Code with the project settings, edit-protected by PROTECTED_EDITS, never committed).
 CLAUDE_LOCAL_SETTINGS = ".claude/settings.local.json"
@@ -1412,6 +1416,41 @@ def _codex_project_level(target: Path) -> tuple[str | None, str | None]:
     return None, "the project's .codex/hooks.json does not hold the guard (Codex has no project-level guard)"
 
 
+def not_offered_report(target: Path) -> dict:
+    """What setup reports while S53g is not offered (D1067): an earlier test install of its guard in this project or
+    the owner's state, with the owner rollback command. Reads only; never raises, never changes a file."""
+    existing: list[str] = []
+    try:
+        project = _Project(target)
+        try:
+            data, _ = _load_local_settings(project)
+        finally:
+            project.close()
+        if any(isinstance(command, str) and GUARD_COMMAND.search(command)
+               for command in _handlers((data or {}).get("hooks"))):
+            existing.append(f"guard hooks in {CLAUDE_LOCAL_SETTINGS}")
+    except (InstallRefused, OSError, ValueError):
+        existing.append(f"{CLAUDE_LOCAL_SETTINGS} could not be read to look for guard hooks")
+    try:
+        owner = EnforceState(create=False)
+        try:
+            if owner.read(_enforce_record_name(target)) is not None:
+                existing.append("this project's guard record in your CoCoLo state")
+        finally:
+            owner.close()
+        folder = enforce.state_dir()
+        if folder is not None and any(folder.glob("guard-*.py")):
+            existing.append("guard files in your CoCoLo state (they do nothing without hooks)")
+    except (InstallRefused, enforce.EnforceError, OSError, ValueError):
+        existing.append("your CoCoLo state could not be read to look for the guard")
+    report: dict = {"action": "not_offered", "note": enforce.guard.NOT_OFFERED, "changed_paths": []}
+    if existing:
+        report["existing"] = existing
+        report["rollback"] = (f"sh {shlex.quote(str(ROOT / 'scripts' / 'enforce-rollback.sh'))} "
+                              f"{shlex.quote(str(target))}")
+    return report
+
+
 def verify_enforcement(target: Path) -> dict:
     """Each host's enforcement level (S53g EN-3): managed, project or not_enforced, with the reason. Ready means the
     Claude guard is on (project or managed); Codex needs the owner's managed requirement and is reported, not assumed."""
@@ -2107,10 +2146,13 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         codex = _run(CODEX_INSTALLER, "verify", target, False, [])
         claude = _run(CLAUDE_INSTALLER, "verify", target, False, [])
         settings = verify_settings(target)
-        enforcement = verify_enforcement(target)
+        enforcement = {**verify_enforcement(target), "offered": ENFORCEMENT_OFFERED}
+        if not ENFORCEMENT_OFFERED:
+            enforcement["note"] = enforce.guard.NOT_OFFERED
         summary.update(codex=codex, claude=claude, claude_settings=settings, enforcement=enforcement)
+        # D1067: while S53g is not offered, readiness never waits for a guard setup does not install.
         summary["ready"] = (codex.get("ready") is True and claude.get("result") == "verified"
-                            and settings["ready"] and enforcement["ready"])
+                            and settings["ready"] and (enforcement["ready"] or not ENFORCEMENT_OFFERED))
         return summary
     # An existing Codex install is adopted through its own update path; unchanged bytes are a no-op.
     codex_operation = operation
@@ -2132,7 +2174,8 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
     except (InstallRefused, OSError) as exc:
         summary["claude_settings"] = {"error": str(exc)}
     try:
-        summary["enforcement"] = _settings_report(plan_enforcement(target, operation))
+        summary["enforcement"] = (_settings_report(plan_enforcement(target, operation)) if ENFORCEMENT_OFFERED
+                                  else not_offered_report(target))
     except (InstallRefused, OSError) as exc:
         summary["enforcement"] = {"error": str(exc)}
     rule_plan = None
@@ -2160,6 +2203,8 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         return True
 
     def enforcement_step() -> bool:
+        if not ENFORCEMENT_OFFERED:
+            return True  # D1067: nothing installed, updated or removed; the report above says why and what exists
         try:
             plan = plan_enforcement(target, operation)
             files = dict(apply_enforcement(target, plan))

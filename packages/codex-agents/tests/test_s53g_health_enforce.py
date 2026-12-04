@@ -334,5 +334,29 @@ class ChildSpawnToolsTests(unittest.TestCase):
         self.assertIn('disable_native_tools=true', bridge.CODEX_SUBAGENT_TOOLS_SETTING)
 
 
+
+@requirements('B0886R2-OFF3', why_not_scenario='The collector wiring (register_always) over a temporary state folder that holds an '
+                                               'earlier, broken S53g test install; no collector process is started.')
+class NotOfferedHealthTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix='s53goff')))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        (self.root / enforce_guard.INSTALLED_MARKER).write_text('installed\n')  # an earlier test install ...
+        (self.root / health_enforce.FOLDER).mkdir(mode=0o700)
+        (self.root / health_enforce.FOLDER / enforce_guard.INSTALL_NAME).write_text('{broken')  # ... now broken
+
+    def test_the_collector_check_is_information_only_while_s53g_is_not_offered(self):
+        monitor = hm.HealthMonitor()
+        health_enforce.register_always(monitor, self.root)
+        monitor.run_pass(now_ms=NOW, mono_ms=1)
+        view = monitor.view(None)
+        self.assertEqual([], [f for f in view['findings'] if f['check'] == 'enforcement'])
+        self.assertEqual([('enforcement', 'ok', 0)], [(c['check'], c['state'], c['findings']) for c in view['checks']])
+        self.assertIn('not offered in this release', view['summary'])
+        # the dormant check itself still works when called directly
+        check = health_enforce.EnforcementCheck(self.root, clock=lambda: NOW, quiet_if_never_installed=True)
+        self.assertEqual(['enforcement_not_installed'], [finding.reason_code for finding in check.run(None)])
+
+
 if __name__ == '__main__':
     unittest.main()

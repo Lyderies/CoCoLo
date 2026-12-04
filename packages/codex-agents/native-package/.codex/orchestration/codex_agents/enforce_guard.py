@@ -49,6 +49,11 @@ MAX_WRAPPERS = 16
 MAX_CANDIDATES = 16
 DEADLINE_MS = 4000  # the guard's own limit, well below HOOK_TIMEOUT_SECONDS (Codex runs the call if the host times out)
 HOOK_TIMEOUT_SECONDS = 10
+# D1067 (b0886r2): S53g is switched off in 0.8.86 (decision 1037 refused it). Setup installs nothing, the owner tool
+# refuses to install or make exceptions, and the health check only says so. The code below stays, dormant, for the
+# redesign (docs/requirements/s53g/R3-INPUT.md); its tests exercise it directly.
+ENFORCEMENT_OFFERED = False
+NOT_OFFERED = 'S53g enforcement is not offered in 0.8.86; see docs/security-model.md'
 LOG_NAME = 'log.jsonl'
 OLD_LOG_NAME = 'log.1.jsonl'
 # How many lines each log file holds, kept beside the log so the health check sees a truncated or edited log.
