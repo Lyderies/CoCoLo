@@ -377,7 +377,8 @@ class CloseBeforeReplace(Base):
         half = mock.Mock()
         half.start.side_effect = OSError('fixture start failure')
         half.close.return_value = False
-        half.unsent.return_value, half.blocked = [], None
+        half.unsent.return_value, half.blocked, half.metered = [], None, True
+        half.is_alive.return_value = False
         provider = r.registry.resolve_provider('claude')
         first = provider.open_runner_session.side_effect
         provider.open_runner_session.side_effect = [half] + [first(None) for _ in range(3)]
@@ -700,6 +701,7 @@ class SafeWrites(Base):
         os.link(victim, r.state_dir / 'events.jsonl')
         with self.assertRaises(OSError):
             r.log_event('probe')
+        (r.state_dir / 'events.jsonl').unlink()        # the runner logs its refusals below
         (r.core.dir / 'activity.jsonl').symlink_to(victim)
         r._record(r.core.activity, 'unit', 'output', 'appended through a link')
         os.link(victim, r.core.dir / 'decisions.jsonl')

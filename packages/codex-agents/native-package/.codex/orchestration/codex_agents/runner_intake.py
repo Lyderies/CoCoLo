@@ -185,8 +185,9 @@ class CommandLedger:
         """Pass each new complete line (bytes, at most LINE_MAX) to handle(line); the offset moves past exactly the
         lines handled or skipped. A handler that raises stops the pass before its line (the line is read again).
         Stops while PENDING_MAX acknowledgements are outstanding or IDS_MAX ids are held in this generation."""
-        try:
-            fh = open(self.path, "rb")
+        from .runner_records import open_regular
+        try:                    # A4R-5: no link, no FIFO (never blocks), a regular file only; reads stay bounded
+            fh = os.fdopen(open_regular(self.path), "rb")
         except OSError:
             return
         with fh:
@@ -249,10 +250,15 @@ class CommandLedger:
 def retire_prefix(path, offset):
     """Caller owns the stream's directory lock; retire durable consumed bytes atomically."""
     import shutil
-    from .runner_records import _exclusive_temp
-    fd, tmp = _exclusive_temp(path)
+    from .runner_records import _exclusive_temp, open_regular
+    source_fd = open_regular(path)
     try:
-        with open(path, 'rb') as source, os.fdopen(fd, 'wb') as target:
+        fd, tmp = _exclusive_temp(path)
+    except BaseException:
+        os.close(source_fd)
+        raise
+    try:
+        with os.fdopen(source_fd, 'rb') as source, os.fdopen(fd, 'wb') as target:
             source.seek(offset)
             shutil.copyfileobj(source, target, 65536)
             target.flush()

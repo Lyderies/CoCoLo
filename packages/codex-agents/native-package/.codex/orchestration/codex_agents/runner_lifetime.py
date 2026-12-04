@@ -8,7 +8,7 @@ from pathlib import Path
 import secrets
 import time
 
-from .runner_records import atomic_write
+from .runner_records import atomic_write, read_bounded
 
 STATE_MAX = 65536
 
@@ -42,15 +42,16 @@ class ProductEndpoint:
 
 
 class Lifetime:
-    def __init__(self, path, endpoint):
+    def __init__(self, path, endpoint, anchor=None):
         self.path, self.endpoint = Path(path), endpoint
+        self.anchor = anchor            # A4R-6: the record is written without following a link below it
         self.state = None
         self._resume_state = None
 
     def _save(self):
         if len(json.dumps(self.state).encode()) > STATE_MAX:
             raise ValueError('runner lifetime record exceeds its bound')
-        atomic_write(self.path, self.state, durable=True)
+        atomic_write(self.path, self.state, durable=True, anchor=self.anchor)
 
     def _apply(self, pending):
         result = self.endpoint.exchange(pending['operation'], pending['payload'], pending['request_id'])
@@ -76,11 +77,16 @@ class Lifetime:
         return self._apply(pending)
 
     def start(self):
-        if self.path.exists():
-            data = self.path.read_bytes()
-            if len(data) > STATE_MAX:
-                raise ValueError('runner lifetime record exceeds its bound')
+        try:        # A4R-5: size checked before reading; a link, FIFO or special file is refused, never read
+            data = read_bounded(self.path, STATE_MAX)
+        except FileNotFoundError:
+            data = None
+        except OSError as error:
+            raise ValueError('runner lifetime record exceeds its bound or is not a regular file') from error
+        if data is not None:
             self.state = json.loads(data)
+            if not isinstance(self.state, dict):
+                raise ValueError('unsupported runner lifetime version')
             if self.state.get('schema_version') != 1:
                 raise ValueError('unsupported runner lifetime version')
         else:

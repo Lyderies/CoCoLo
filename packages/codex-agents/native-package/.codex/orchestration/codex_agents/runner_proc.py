@@ -23,6 +23,8 @@ import threading
 import time
 
 KILL_BOUND_S = 5.0          # SIGKILL repeats for at most this long after the configured steps
+LINE_MAX = 8 << 20          # A4R-5: a stdout line longer than this is dropped whole, never buffered further
+WRITE_TIMEOUT_S = 10.0      # A4R-4: default deadline for one stdin write to a child
 _PROC_PGRP_ONLY = 2
 _libproc = None
 _unfinished = {}            # pid -> ProcGroup whose end() could not empty it: still owned, retried
@@ -96,7 +98,8 @@ def group_pids(pgid):
 
 class _Lines:
     """Line iterator over a group's stdout (decoded text, newline kept). Ends at EOF, when the group is abandoned,
-    or when the leader has exited and nothing has arrived for `linger` seconds. Closes the pipe when it ends."""
+    or when the leader has exited and nothing has arrived for `linger` seconds. Closes the pipe when it ends.
+    A4R-5: a line longer than LINE_MAX is dropped whole (the buffer never grows past LINE_MAX plus one read)."""
 
     def __init__(self, group, linger):
         self.g, self.linger = group, linger
@@ -106,6 +109,7 @@ class _Lines:
         f = g._p.stdout
         g._reader = True
         buf = bytearray()
+        skipping = False
         try:
             fd = f.fileno()
             po = select.poll()
@@ -122,16 +126,25 @@ class _Lines:
                 chunk = os.read(fd, 65536)
                 if not chunk:
                     break
+                if skipping:                    # inside an over-long line: discard up to its newline
+                    nl = chunk.find(b"\n")
+                    if nl < 0:
+                        continue
+                    chunk, skipping = chunk[nl + 1:], False
                 buf += chunk
                 start = 0
                 while True:
                     nl = buf.find(b"\n", start)
                     if nl < 0:
                         break
-                    yield bytes(buf[start:nl + 1]).decode("utf-8", "replace")
+                    if nl + 1 - start <= LINE_MAX:
+                        yield bytes(buf[start:nl + 1]).decode("utf-8", "replace")
                     start = nl + 1
                 del buf[:start]
-            if buf and not g._abandon.is_set():
+                if len(buf) > LINE_MAX:
+                    buf.clear()
+                    skipping = True
+            if buf and not skipping and not g._abandon.is_set():
                 yield bytes(buf).decode("utf-8", "replace")
         finally:
             g._reader = False
@@ -257,16 +270,35 @@ class ProcGroup:
             return gone
 
     # ---- pipes ---------------------------------------------------------------------------------------
-    def write(self, text):
-        """Write all of `text` to stdin (OSError when the child is gone)."""
+    def write(self, text, timeout=None, cancel=None):
+        """Write all of `text` to stdin. A4R-4: non-blocking, bounded by `timeout` seconds (WRITE_TIMEOUT_S by
+        default) and cancellable: `cancel()` true, or the group ended, stops it. OSError (TimeoutError past the
+        deadline) when the child is gone, stopped reading or the write was cancelled; a partial write is never resumed."""
         data = text.encode("utf-8")
+        end = time.monotonic() + (WRITE_TIMEOUT_S if timeout is None else max(timeout, 0))
         with self._wlock:
             f = self._p.stdin
             if f is None or f.closed:
                 raise OSError("stdin is closed")
+            fd = f.fileno()
+            os.set_blocking(fd, False)
+            po = select.poll()
+            po.register(fd, select.POLLOUT | select.POLLERR | select.POLLHUP)
             view = memoryview(data)
             while view:
-                n = os.write(f.fileno(), view)
+                if self._abandon.is_set():
+                    raise OSError("the process group was ended during a stdin write")
+                if cancel is not None and cancel():
+                    raise OSError("stdin write cancelled")
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("the child did not read its stdin in time")
+                if not po.poll(min(left, 0.05) * 1000):
+                    continue
+                try:
+                    n = os.write(fd, view)
+                except BlockingIOError:
+                    continue
                 view = view[n:]
 
     def close_stdin(self):
@@ -283,11 +315,12 @@ class ProcGroup:
         finally:
             self._wlock.release()
 
-    def feed(self, text):
-        """Write `text` then close stdin, in a thread of its own (a child that never reads cannot block the caller)."""
+    def feed(self, text, timeout=None):
+        """Write `text` then close stdin, in a thread of its own (a child that never reads cannot block the caller;
+        the write itself is bounded by `timeout`, A4R-4)."""
         def run():
             try:
-                self.write(text)
+                self.write(text, timeout)
             except (OSError, ValueError):
                 pass
             finally:

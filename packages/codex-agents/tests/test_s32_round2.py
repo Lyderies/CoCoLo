@@ -105,8 +105,8 @@ class Corrections(unittest.TestCase):
         r, core = self.core()
         path = core.records / 'commands.jsonl'
         path.write_text('{"type":"audit","outcome":"intent","command_id":"C-77"}\n'
-                        '{"type":"command","state":"requested","command_id":"C-78"}\n'
-                        '{"type":"command","state":"requested","command_id":"C-79"}\n')
+                        '{"type":"command","state":"requested","command_id":"cmd-a"}\n'
+                        '{"type":"command","state":"requested","command_id":"cmd-b"}\n')
         before, inode = path.read_bytes(), path.stat().st_ino
         ledger = r.ledger
         # A4R-9 (E1): reach the real full condition through intake (IDS_MAX performed ids, acknowledgements
@@ -119,7 +119,7 @@ class Corrections(unittest.TestCase):
             generation = ledger.generation
             self.assertTrue(ledger.compact())
         self.assertEqual(generation + 1, ledger.generation)
-        self.assertTrue(ledger.seen('C-78') and ledger.seen('C-79'), 'replay history survives compaction')
+        self.assertTrue(ledger.seen('cmd-a') and ledger.seen('cmd-b'), 'replay history survives compaction')
         self.assertEqual(before, path.read_bytes())
         self.assertEqual(inode, path.stat().st_ino)
         self.assertEqual(77, core._scan_max_id('C'))

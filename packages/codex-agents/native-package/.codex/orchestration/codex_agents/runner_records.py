@@ -12,6 +12,7 @@ import contextlib
 import fcntl
 import json
 import os
+import stat
 import time
 from datetime import datetime
 from pathlib import Path
@@ -32,22 +33,238 @@ PACKET_QUESTIONS = 15             # pending questions listed in the packet (newe
 PACKET_Q_CHARS = 300
 
 
+RECORD_MAX = 4 << 20             # A4R-5: a records JSON file read whole is at most this many bytes
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
+
+
+class UnsafeRecord(OSError):
+    """A4R-5/A4R-6: a record that is a link, not a regular file, not ours, hard-linked or over its bound."""
+
+
 def _exclusive_temp(path):
     """(fd, temp path) for a temp file created here and now: O_CREAT|O_EXCL|O_NOFOLLOW, owner-only. A name that
     already exists (another writer's temp file, a planted symlink) is never opened; another name is drawn."""
     for _ in range(100):
         tmp = path.with_name("%s.%d.%s.tmp" % (path.name, os.getpid(), os.urandom(8).hex()))
         try:
-            return os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600), tmp
+            return os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600), tmp
         except FileExistsError:
             continue
     raise FileExistsError("no free temp name next to %s" % path)
 
 
-def atomic_write(path, data, durable=False):
-    """Write to a temp file of its own (created exclusively, never shared between writers), fsync, rename; a failure
-    leaves no temp file. durable=True also fsyncs the directory, so the rename itself survives a power loss."""
+# ---- A4R-5: bounded reads of files a child can write --------------------------------------------------------
+def open_regular(path, dir_fd=None):
+    """Read-only fd of an existing regular file: O_NOFOLLOW (a link is refused) and O_NONBLOCK (a FIFO never blocks
+    the opener); anything but a regular file is refused (UnsafeRecord)."""
+    fd = os.open(path, os.O_RDONLY | _NOFOLLOW | os.O_NONBLOCK | _CLOEXEC, dir_fd=dir_fd)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise UnsafeRecord("%s is not a regular file" % Path(path).name)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _read_fd(fd, cap):
+    chunks, total = [], 0
+    while total <= cap:
+        chunk = os.read(fd, min(1 << 16, cap + 1 - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
+def read_bounded(path, cap=RECORD_MAX):
+    """The whole of a regular file of at most `cap` bytes: the size is checked before reading and the read stops at
+    cap + 1 bytes (a file that grows meanwhile is refused too). UnsafeRecord for a link, FIFO or oversize file."""
+    fd = open_regular(path)
+    try:
+        if os.fstat(fd).st_size > cap:
+            raise UnsafeRecord("%s exceeds its bound" % Path(path).name)
+        data = _read_fd(fd, cap)
+    finally:
+        os.close(fd)
+    if len(data) > cap:
+        raise UnsafeRecord("%s exceeds its bound" % Path(path).name)
+    return data
+
+
+def read_tail(path, cap=RECORD_MAX):
+    """At most the newest `cap` bytes of a regular file, from a line start (an append-only record read for its newest
+    rows). FileNotFoundError when it is missing; UnsafeRecord for a link or special file."""
+    fd = open_regular(path)
+    try:
+        size = os.fstat(fd).st_size
+        start = max(0, size - cap)
+        os.lseek(fd, start, os.SEEK_SET)
+        data = _read_fd(fd, cap)[:cap]
+    finally:
+        os.close(fd)
+    if start:
+        nl = data.find(b"\n")
+        data = data[nl + 1:] if nl >= 0 else b""
+    return data
+
+
+# ---- A4R-6: writes under the project never follow a link -----------------------------------------------------
+def dir_fd(directory, anchor=None, create=True):
+    """An fd of `directory`. Every component below `anchor` (trusted, as the owner named it; default the directory
+    itself) is opened O_NOFOLLOW|O_DIRECTORY, so a symlinked .orch or records folder is refused (ELOOP/ENOTDIR);
+    missing components are created 0700."""
+    directory = Path(directory)
+    anchor = directory if anchor is None else Path(anchor)
+    try:
+        parts = directory.relative_to(anchor).parts
+    except ValueError:
+        anchor, parts = directory, ()
+    if create:
+        anchor.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(anchor, os.O_RDONLY | _DIRECTORY | _CLOEXEC)
+    try:
+        for part in parts:
+            if part in ("..", "."):
+                raise UnsafeRecord("records path leaves its anchor")
+            try:
+                nxt = os.open(part, os.O_RDONLY | _DIRECTORY | _NOFOLLOW | _CLOEXEC, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(part, 0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                nxt = os.open(part, os.O_RDONLY | _DIRECTORY | _NOFOLLOW | _CLOEXEC, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _own_regular(fd, single_link=True):
+    info = os.fstat(fd)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+            or (single_link and info.st_nlink != 1)):
+        raise UnsafeRecord("refused to write through a link, special or foreign file")
+
+
+def open_append(path, anchor=None):
+    """An O_APPEND fd of a records file under `anchor`: created owner-only, never through a symlink (O_NOFOLLOW),
+    and refused unless it is a regular file of ours with one link, all checked before anything is written."""
     path = Path(path)
+    dfd = dir_fd(path.parent, anchor)
+    try:
+        fd = os.open(path.name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _NOFOLLOW | os.O_NONBLOCK | _CLOEXEC, 0o600,
+                     dir_fd=dfd)
+    finally:
+        os.close(dfd)
+    try:
+        _own_regular(fd)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def append_bytes(path, data, anchor=None):
+    fd = open_append(path, anchor)
+    try:
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view):]
+    finally:
+        os.close(fd)
+
+
+def open_lock(path, anchor=None):
+    """A lock file's fd: O_NOFOLLOW, created owner-only, refused unless a regular file of ours."""
+    path = Path(path)
+    dfd = dir_fd(path.parent, anchor)
+    try:
+        fd = os.open(path.name, os.O_RDWR | os.O_CREAT | _NOFOLLOW | os.O_NONBLOCK | _CLOEXEC, 0o600, dir_fd=dfd)
+    finally:
+        os.close(dfd)
+    try:
+        _own_regular(fd, single_link=False)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def remove(path, anchor=None):
+    """Unlink a marker under `anchor` (the name itself is removed, never a link's target; no folder is followed)."""
+    path = Path(path)
+    try:
+        dfd = dir_fd(path.parent, anchor, create=False)
+    except FileNotFoundError:
+        return
+    try:
+        os.unlink(path.name, dir_fd=dfd)
+    except FileNotFoundError:
+        pass
+    finally:
+        os.close(dfd)
+
+
+def secure_dir(directory, anchor=None, mode=0o700):
+    """Create `directory` under `anchor` without following a link and set its mode through that descriptor."""
+    fd = dir_fd(directory, anchor)
+    try:
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+
+
+def atomic_write(path, data, durable=False, anchor=None):
+    """Write to a temp file of its own (created exclusively, never shared between writers), fsync, rename; a failure
+    leaves no temp file. durable=True also fsyncs the directory, so the rename itself survives a power loss.
+    A4R-6: with an `anchor` the folder is reached without following a link below it (no anchor: the folder as given);
+    the rename replaces the name, never writing through a link or into a hard-linked inode."""
+    path = Path(path)
+    if anchor is None:              # no anchor: the folder as given (its own final rename still never follows a link)
+        _atomic_write_path(path, data, durable)
+        return
+    dfd = dir_fd(path.parent, anchor)
+    try:
+        for _ in range(100):
+            tmp = "%s.%d.%s.tmp" % (path.name, os.getpid(), os.urandom(8).hex())
+            try:
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW | _CLOEXEC, 0o600, dir_fd=dfd)
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise FileExistsError("no free temp name next to %s" % path)
+        try:
+            with os.fdopen(fd, "w") as fh:
+                fh.write(data if isinstance(data, str) else json.dumps(data))
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path.name, src_dir_fd=dfd, dst_dir_fd=dfd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=dfd)
+            except OSError:
+                pass
+            raise
+        if durable:
+            try:
+                os.fsync(dfd)
+            except OSError:
+                pass
+    finally:
+        os.close(dfd)
+
+
+def _atomic_write_path(path, data, durable):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = _exclusive_temp(path)
     try:
@@ -73,12 +290,11 @@ def atomic_write(path, data, durable=False):
 
 
 @contextlib.contextmanager
-def locked(directory):
+def locked(directory, anchor=None):
     """Exclusive cross-process lock for a read-modify-write of the records in `directory` (the runner and the
-    `record` CLI both write state.json)."""
+    `record` CLI both write state.json). A4R-6: the lock file is never opened through a link."""
     d = Path(directory)
-    d.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(d / ".records.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fd = open_lock(d / ".records.lock", anchor)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -88,7 +304,7 @@ def locked(directory):
 
 def _read_json(path):
     try:
-        v = json.loads(Path(path).read_text())
+        v = json.loads(read_bounded(path, RECORD_MAX).decode("utf-8"))
         return v if isinstance(v, dict) else None
     except (OSError, ValueError, RecursionError):
         return None
@@ -100,8 +316,9 @@ def _empty_state():
 
 
 class Records:
-    def __init__(self, directory, keep_full=3, max_decisions=20, clock=time.time):
+    def __init__(self, directory, keep_full=3, max_decisions=20, clock=time.time, anchor=None):
         self.dir = Path(directory)
+        self.anchor = anchor            # A4R-6: writes reach self.dir without following a link below it
         self.keep_full = max(1, int(keep_full))
         self.max_decisions = max_decisions
         self.clock = clock
@@ -116,10 +333,10 @@ class Records:
 
     def _save(self, st):
         st["updated"] = self._now()
-        atomic_write(self.dir / "state.json", st)
+        atomic_write(self.dir / "state.json", st, anchor=self.anchor)
 
     def _mutate(self, **fields):
-        with locked(self.dir):
+        with locked(self.dir, self.anchor):
             st = self.state()
             st.update(fields)
             self._save(st)
@@ -145,20 +362,20 @@ class Records:
                      head=head if head is None else str(head)[:META_MAX])
 
     def add_question(self, qid, text):
-        with locked(self.dir):
+        with locked(self.dir, self.anchor):
             st = self.state()
             st["questions"] = ([q for q in st["questions"] if q.get("id") != qid]
                                + [{"id": str(qid)[:META_MAX], "text": str(text)[:FIELD_MAX]}])[-MAX_QUESTIONS:]
             self._save(st)
 
     def resolve_question(self, qid):
-        with locked(self.dir):
+        with locked(self.dir, self.anchor):
             st = self.state()
             st["questions"] = [q for q in st["questions"] if q.get("id") != qid]
             self._save(st)
 
     def note_decision(self, text):
-        with locked(self.dir):
+        with locked(self.dir, self.anchor):
             st = self.state()
             st["decisions"] = (st["decisions"] + [{"ts": self._now(), "text": str(text)[:FIELD_MAX]}])[-self.max_decisions:]
             self._save(st)
@@ -197,18 +414,18 @@ class Records:
     def write_handoff(self, text, nxt, session=None, reason=None):
         """Store a new full hand-off record; older ones beyond keep_full are reduced to a summary in place. The
         version is allocated and every file published under the records lock (r4: two writers never share one)."""
-        with locked(self.dir):
+        with locked(self.dir, self.anchor):
             return self._write_handoff(text, nxt, session, reason)
 
     def defer_handoff(self, version, why):
         """Mark a written hand-off as not used: the close was deferred and the session kept working after it."""
-        with locked(self.dir):
+        with locked(self.dir, self.anchor):
             p = self._hdir() / ("h-%04d.json" % version)
             rec = _read_json(p)
             if rec and rec.get("version") == version:
                 rec["deferred"] = str(why)[:META_MAX]
-                atomic_write(p, rec)
-                atomic_write(self.dir / "handoff.json", self.get())
+                atomic_write(p, rec, anchor=self.anchor)
+                atomic_write(self.dir / "handoff.json", self.get(), anchor=self.anchor)
 
     def _write_handoff(self, text, nxt, session, reason):
         existing = self.handoffs()
@@ -222,15 +439,15 @@ class Records:
                "children": st["children"], "questions": st["questions"], "decisions": st["decisions"],
                "branch": st["branch"], "head": st["head"]}
         rec["summary"] = self._summary(rec)
-        atomic_write(self._hdir() / ("h-%04d.json" % version), rec)
+        atomic_write(self._hdir() / ("h-%04d.json" % version), rec, anchor=self.anchor)
         full = [r for r in self.handoffs() if r["kind"] == "full"]
         for r in full[:-self.keep_full]:
             small = {"version": r["version"], "kind": "summary", "created": r["created"],
                      "session": r.get("session"), "summary": r["summary"], "next": r.get("next", {})}
-            atomic_write(self._hdir() / ("h-%04d.json" % r["version"]), small)
+            atomic_write(self._hdir() / ("h-%04d.json" % r["version"]), small, anchor=self.anchor)
         for old in self.handoffs()[:-MAX_HANDOFFS]:
             (self._hdir() / ('h-%04d.json' % old['version'])).unlink(missing_ok=True)
-        atomic_write(self.dir / "handoff.json", self.get())
+        atomic_write(self.dir / "handoff.json", self.get(), anchor=self.anchor)
         return version
 
     # ---- packet and read API ------------------------------------------------------------------

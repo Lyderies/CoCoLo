@@ -5,7 +5,8 @@ No existing assertion was weakened or removed. Two existing tests were strengthe
 1. tests/test_s32_round2.py `test_compact_keeps_audit_bytes_inode_and_id_history` (E1)
    - old: read one audit row, patched `runner_intake.READ_MAX = 1` (which never sets `full`), called `ledger.compact()`
      without checking its result; asserted bytes, inode and `_scan_max_id('C') == 77`.
-   - new: two requested commands are performed through real intake with `IDS_MAX = 2` (`ledger.full` asserted True),
+   - new: two requested commands (ids cmd-a, cmd-b, so the `C-` scan stays 77) are performed through real intake with
+     `IDS_MAX = 2` (`ledger.full` asserted True),
      acknowledgements published (`pending = []`), then `assertTrue(ledger.compact())`, generation + 1, and both ids still
      `seen` (replay history). The three old assertions are kept unchanged.
    - reason: the old arrangement passed whether or not compaction ran (audit A4a E1).
