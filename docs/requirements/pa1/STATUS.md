@@ -46,3 +46,7 @@ test-budget-debt-0850.json; deleted test-budget-debt.json.
 Tests: tests/test_test_framework_{guards,integration,affected}.py and
 packages/codex-agents/tests/test_s13_budgets.py; generated test-requirements.json;
 documentation: TESTING-framework.md and this directory.
+
+## Raw evidence removed (decision 1017)
+
+16 raw evidence file(s) were kept in this folder (2026-12-04): affected-admission.log, codex-s13.log, red.md, root-framework.log, root-guards.log, root-integration.log, runner-final.log, runner-named.log, test_e2e_process_cleanup.log, test_generate_test_metadata-final.log, test_generate_test_metadata.log, test_test_framework.log, test_test_framework_affected.log, test_test_framework_r2.log, test_test_framework_r3.log, test_test_framework_review.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

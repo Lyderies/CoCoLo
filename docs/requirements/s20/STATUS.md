@@ -152,3 +152,7 @@ The bundled interim profile (Choice 6) gained exactly `signalfd` and `signalfd4`
 (test_s20_security) and `test_real_init_start_passes_under_the_bundled_profile` (RealPodmanTests). S9-HM4-4: the S20 tmpfs probe
 read-back now treats RecursionError as unreadable output (`test_deeply_nested_tmpfs_probe_output_is_refused_plainly`).
 No existing assertion changed.
+
+## Raw evidence removed (decision 1017)
+
+1 raw evidence file(s) were kept in this folder (2026-11-28): round2-red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

@@ -51,3 +51,7 @@ Not done / for the primary or owner:
 Rerun: PY=~/Code/temp/cocolo-tfvenv/bin/python; COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=<scratch> $PY -B
 scripts/parallel_tests.py --module codex:tests.test_container_machine_wiring --module root:test_setup_vm_flow ...
 (the module lists in reviews/040-s19b/RESULT.md of the primary repo).
+
+## Raw evidence removed (decision 1017)
+
+1 raw evidence file(s) were kept in this folder (2026-11-28): red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

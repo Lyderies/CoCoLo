@@ -92,3 +92,7 @@ one caller finishing must never withdraw another caller's unsent proof.
 - Primary inspected the diff; no additional review round or native socket checks. No existing assertion
   changed, no provider/service launched, and no .git write or commit. Terminal fixture recapture, if
   desired for its source hash, remains with the primary's terminal workspace.
+
+## Raw evidence removed (decision 1017)
+
+17 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): CHECKS.log, GREEN.log, INPROCESS.log, R2-CHECKS.log, R2-GREEN.log, R2-INPROCESS.log, R2-RECOVERY-RED.log, R2-RED.log, R2-RUFF.log, R2-RUNNER-RED.log, R3-CHECKS.log, R3-GREEN.log, R3-INPROCESS.log, R3-RED.log, R3-RUFF.log, RED.log, RUFF.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

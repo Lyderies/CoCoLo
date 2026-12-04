@@ -70,7 +70,7 @@ test_s44a_usage_install, test_usage_report, test_reply_shape_compatibility, test
 
 ## Full run (0.8.69, commit 1ef995e2 on 98baf436; base e46759a5)
 
-Command: `parallel_tests.py --base e46759a5 --save-timings docs/batch-0869-full-run-timings.json` (output: docs/batch-0869-full-run.txt).
+Command: `parallel_tests.py --base e46759a5 --save-timings batch-0869-full-run-timings.json (raw file, kept privately by the owner)` (output: docs/batch-0869-full-run.txt).
 - Exit 1. 554 units, tests claude 134 / codex 6910 / root 1194. Elapsed 625 s (preflight 7.5 s, discovery 2.5 s; the rest is test time). `metadata_errors`: []. Not partial.
 - Budget failures (2): `test_project_start` 207.3 s (budget 60, debt ceiling 183.4) and `test_run_retention_scale` 68.9 s (budget 60). Both flake (load): rerun alone through the runner 23.5 s and 32.1 s, no budget failure; project_start also passes alone and on base.
 - `requirement_failures`: AP3, B2-OUTCOME, E2c-10, E2c-2, TESTSPEED-1, TESTSPEED-3, TESTSPEED-4 (derived from the failed units and the budget failures above).
@@ -92,7 +92,7 @@ Command: `parallel_tests.py --base e46759a5 --save-timings docs/batch-0869-full-
 
 ## Full run 2 (0.8.69, after merging fix/0869-workspaces-live @00451171 and re-recording the digest; HEAD 7baaa123; base e46759a5)
 
-Command: `parallel_tests.py --base e46759a5 --save-timings docs/batch-0869-full-run2-timings.json` (output docs/batch-0869-full-run2.txt).
+Command: `parallel_tests.py --base e46759a5 --save-timings batch-0869-full-run2-timings.json (raw file, kept privately by the owner)` (output docs/batch-0869-full-run2.txt).
 - Exit 1. 554 units; elapsed 696.5 s; `metadata_errors` []; not partial. The two run-1 regressions (cli_open_client_runtime, candidate_evidence_lookup) are green.
 - Failed units (2), both LOAD FLAKES (rerun alone through the runner: `failed_units` []):
   `test_project_start#2` (E2c-1 "due projects not serving within one interval"), `test_s13_budgets` (S13C-1/2/3, RS-10-DUE: batch 61.6 ms vs 50 ms limit under load).
@@ -100,19 +100,19 @@ Command: `parallel_tests.py --base e46759a5 --save-timings docs/batch-0869-full-
 
 ## Full run 3 (0.8.69, after merging fix/0869-workspaces-live @22d0a0f7 (Codex READY) and re-recording the digest; HEAD bdbbecd8; base e46759a5)
 
-Command: `parallel_tests.py --base e46759a5 --save-timings docs/batch-0869-full-run3-timings.json` (output docs/batch-0869-full-run3.txt).
+Command: `parallel_tests.py --base e46759a5 --save-timings batch-0869-full-run3-timings.json (raw file, kept privately by the owner)` (output docs/batch-0869-full-run3.txt).
 - Exit 0. 554 units, tests claude 134 / codex 6923 / root 1194. Elapsed 650.9 s. `failed_units` [], `requirement_failures` [], `metadata_errors` [], not partial. Digest re-recorded (8635516814af...), test_runtime_release green.
 - Budget failures (5), all load flakes; each alone through the runner has no budget failure: test_b2_service_outcome_paths 73.8 -> 44.1 s, test_billing_gate 82.9 -> 53.9 s, test_project_start 197.5 (sum of fragments) -> 24.4 s, test_routing_judgment 5.1 -> 3.4 s, test_run_retention_scale 84.7 -> 34.7 s. No test failures, so no base comparison needed. Nothing fixed.
 
 ## Full run 4 (0.8.69, after merging fix/0869-takeover-proof @df9fd5d1 (decision 372) and re-recording the digest; HEAD cdaf876d; base e46759a5)
 
-Command: `parallel_tests.py --base e46759a5 --save-timings docs/batch-0869-full-run4-timings.json` (output docs/batch-0869-full-run4.txt).
+Command: `parallel_tests.py --base e46759a5 --save-timings batch-0869-full-run4-timings.json (raw file, kept privately by the owner)` (output docs/batch-0869-full-run4.txt).
 - Exit 0. 555 units, tests claude 134 / codex 6925 / root 1194. Elapsed 629.3 s, preflight 8.1 s. `failed_units` [], `requirement_failures` [], `metadata_errors` [], not partial. test_runtime_release green; new test_b4t_native_p68 included and passing.
 - Budget failures (2), load flakes; each alone through the runner has no budget failure: test_project_start 194.3 -> 24.0 s, test_run_retention_scale 74.1 -> 33.2 s. No test failures, so no base comparison. Nothing fixed.
 
 ## Full run 5 (0.8.69, after merging fix/0869-takeover-proof @9f4573d7 (Codex review corrections) and re-recording the digest; HEAD 13530b19; base e46759a5)
 
-Command: `parallel_tests.py --base e46759a5 --save-timings docs/batch-0869-full-run5-timings.json` (output docs/batch-0869-full-run5.txt).
+Command: `parallel_tests.py --base e46759a5 --save-timings batch-0869-full-run5-timings.json (raw file, kept privately by the owner)` (output docs/batch-0869-full-run5.txt).
 - Exit 1. 555 units, tests claude 134 / codex 6926 / root 1194. Elapsed 623.3 s, preflight 7.8 s. `metadata_errors` [], not partial.
 - Failed unit (1): `test_read_growth` U3 (`test_U3_10_open_and_provenance_ignore_released_account_history`: `0 != 2` non-released `run_holds` rows with identity 'e%' after `grow(SMALL)`). INTERMITTENT, not a takeover-proof regression: alone through the runner it failed on HEAD once (first rerun), then passed 3 of 3 reruns; on 77bca2e5 (before the takeover-proof merge) it failed once; on base e46759a5 and on 7186495d it passed once each. The takeover-proof change touches no ledger/run_holds code. Not fixed; needs its own look (likely timing: a hold not yet released when the count runs).
 - Budget failures (2), load flakes; each alone through the runner has no budget failure: test_project_start 191.6 -> 27.4 s, test_run_retention_scale 70.3 -> 33.4 s.
