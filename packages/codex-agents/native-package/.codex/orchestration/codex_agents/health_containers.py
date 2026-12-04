@@ -189,7 +189,8 @@ class ContainerCheck(Check):
             if not due:
                 continue
             runtime = ContainerRuntime(project_id, name_prefix=prefix, runner=runner, host_files=self._host_files,
-                                       monotonic=self._monotonic, sleep=self._sleep, machine=machine, state_root=self.projects.parent)
+                                       monotonic=self._monotonic, sleep=self._sleep, machine=machine, state_root=self.projects.parent,
+                                       login_recovery=settings is not None)  # switched off: login-locks untouched
             report = runtime.stop_orphans(due, live, grace_seconds=grace)
             findings.extend(self._finding(project_id, entry) for entry in report.entries)
         if waiting:

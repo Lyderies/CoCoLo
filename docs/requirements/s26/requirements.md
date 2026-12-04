@@ -44,3 +44,15 @@ Merge bar: no HIGH findings; MED findings on these requirements fixed; LOW/new w
 
 One pre-existing probe exception assertion changes with the corrected custody boundary; the exact old/new
 assertions and retained cleanup coverage are recorded in [assertions.md](assertions.md).
+
+## Corrections round 1 acceptance (review 040-s26-review-run-20261205-093608, switched-off merge)
+
+- S26-ORPHAN: the primary probe deletes its private root (journal, login markers, egress records) only after every
+  owned effect is proven absent; on incomplete cleanup it keeps the root and prints its path (tested through `main`).
+- S26-DISPATCH / S26-REFUSAL / S26-GONE: the shared network-policy lock is never waited for without a bound. A launch
+  refuses plainly with nothing held; a proven-gone stop is booked before a bounded release and HM-1 keeps the retry.
+- S26-GONE: login marker recovery after OS death proof never changes the proof and never blocks C4 settlement; unsafe
+  or vanished lock files are skipped (left refused), never raised.
+- S26-OFF: HM-1 with the switch off never touches login-locks. S20 LOW-B, S20 LOW-C, the Choice 6 seccomp review, the
+  reviewed image and S29a are code-level activation blockers beside the three existing ones; the product's only
+  `launcher_for` call passes no explicit settings. Go-live items stay listed in [GO-LIVE-BLOCKERS.md](GO-LIVE-BLOCKERS.md).

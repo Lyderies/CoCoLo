@@ -28,3 +28,32 @@ tests/test_container_recovery.py ContainerRecoveryHoldTests.setUp: no assertion 
 run-network engine the S26 tests use, because S26 makes every contained dispatch prepare its per-run network (production always has
 one). Root cause (Opus): the fixture's fake podman answered `network create` with "unknown command", so the first container never
 started; round 1 had hidden this by refusing earlier at admission.
+
+# S26 corrections round 1 (review 040-s26-review-run-20261205-093608, branch fix/s26-r1)
+
+`DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access`:
+
+- Old: `assertEqual({'vm_share_layout', 'identity_login_binding', 's20_low_d'}, {key for key, _ in ACTIVATION_BLOCKERS})`.
+- New: the same equality over the enlarged set `{'vm_share_layout', 'identity_login_binding', 's20_low_d', 's20_low_b',
+  's20_low_c', 'choice6_seccomp_review', 'reviewed_image', 's29a'}`.
+- Reason: the verifier asked that S20 LOW-B/C, the Choice 6 seccomp review, the reviewed image and S29a are refused IN
+  CODE as ACTIVATION_BLOCKERS entries. This strengthens the check (a superset, still exact equality); the per-blocker
+  refusal loop and its `machine_for`/`runtime_for` not-called assertions are unchanged.
+
+`DefaultTests.test_default_stays_off_even_with_child_environment_switches`:
+
+- Old: `importlib.reload(container_launch)`, then `assertIsNone(container_launch.SETTINGS)` and
+  `assertIsNone(container_launch.launcher_for('project', None))`.
+- New: the shipped source is executed as a fresh module (`codex_agents._s26_fresh_container_launch`, only in a patched
+  `sys.modules`) under the same environment; `assertIsNone(fresh.SETTINGS)` and
+  `assertIsNone(fresh.launcher_for('project', None))`, plus `assertIs(sys.modules['codex_agents.container_launch'],
+  container_launch)`.
+- Reason: verifier LOW test hazard: `reload` replaced `ContainerLaunchRefused` and `NETWORK_LOCK` for every later test
+  in the process (order-dependent isinstance/lock-identity failures). Both original assertions are kept on the same
+  freshly executed source; one assertion is added.
+
+No other existing assertion was changed or removed. Product behaviour changed for three existing paths, each
+covered by new tests rather than edited ones: `LoginStore.recover_container` now skips (and returns the names of)
+unsafe or vanished lock files instead of raising `ValueError`/`OSError`; `ContainerRuntime.stop` fixes a gone result
+before login custody work and appends a note to its `detail` when that work fails; `network_policy` raises
+`NetworkPolicyBusy` after its bound instead of blocking. No existing test asserted the old raising or blocking.

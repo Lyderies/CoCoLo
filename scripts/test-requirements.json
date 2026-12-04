@@ -9148,7 +9148,8 @@
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_low4_stdin_maps_json_escaped_unicode_paths",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_med3_probe_binds_real_bridge_plan_through_owned_dispatch",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_network_sweep_reads_live_intents_after_listing",
-   "codex:tests.test_s26_container_dispatch.DispatchTests.test_owned_spawn_uses_adapter_command_instead_of_host_command"
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_owned_spawn_uses_adapter_command_instead_of_host_command",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_network_policy_wait_is_bounded_when_another_process_holds_it"
   ],
   "source": "tests/requirements/s26.json#S26-DISPATCH",
   "statement": "With reviewed container configuration enabled, both read-only provider dispatches use installed adapter-owned in-image commands, stdin task delivery, labelled read-only containers, and distinct fail-closed per-run proxy networks; bridge results remain recordable."
@@ -9159,6 +9160,9 @@
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_med2_restart_active_login_unlocks_only_after_recorded_container_gone",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_networked_dispatch_cancel_and_deadline_keep_login_and_network_until_os_gone",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_populated_os_cgroup_keeps_custody_and_network_until_proven_gone",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_gone_stop_is_recorded_promptly_and_hm1_keeps_network_retry_when_policy_busy",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_login_marker_recovery_failure_never_blocks_c4_settlement",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_unsafe_login_lock_never_turns_proven_gone_into_stop_failed",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_timeout_after_engine_create_retains_network_and_login_until_stop_proof"
   ],
   "source": "tests/requirements/s26.json#S26-GONE",
@@ -9167,7 +9171,10 @@
  "S26-OFF": {
   "checks": [
    "codex:tests.test_s26_container_dispatch.DefaultTests.test_default_stays_off_even_with_child_environment_switches",
-   "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access"
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access",
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_r1_production_launcher_call_never_passes_explicit_settings",
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_r1_review_gates_are_activation_blockers_in_code",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_hm1_switched_off_orphan_stop_never_touches_login_locks"
   ],
   "source": "tests/requirements/s26.json#S26-OFF",
   "statement": "The shipped reviewed source switch remains SETTINGS = None, independent of child environment, preserving process mode until IP-C."
@@ -9176,7 +9183,10 @@
   "checks": [
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_hm1_removes_engine_orphan_and_leaves_live_container",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_low1_probe_attempts_all_cleanup_steps_even_when_each_raises",
-   "codex:tests.test_s26_container_dispatch.DispatchTests.test_primary_probe_cleans_effects_when_start_reply_is_lost"
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_primary_probe_cleans_effects_when_start_reply_is_lost",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_hm1_switched_off_orphan_stop_never_touches_login_locks",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_probe_main_keeps_recovery_root_when_cleanup_is_incomplete",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_probe_main_removes_root_only_after_cleanup_is_proven"
   ],
   "source": "tests/requirements/s26.json#S26-ORPHAN",
   "statement": "HM-1 removes an engine container with no live launch intent, respects the canonical project/label/name boundary, and leaves live containers alone."
@@ -9184,6 +9194,7 @@
  "S26-REFUSAL": {
   "checks": [
    "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access",
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_r1_review_gates_are_activation_blockers_in_code",
    "codex:tests.test_s26_container_dispatch.DefaultTests.test_read_only_configuration_refuses_writable_workspace",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_failed_launch_releases_network_after_cleanup_proves_gone",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_login_reasons_survive_stored_result_read_validation",
@@ -9195,7 +9206,8 @@
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_precreate_errors_release_owned_custody_without_host_spawn",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_missing_podman_refuses_plainly_without_process_fallback",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_owned_bridge_missing_podman_returns_reason_and_never_spawns_host_client",
-   "codex:tests.test_s26_container_dispatch.DispatchTests.test_plain_refusal_survives_fixed_worker_result_fencing"
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_plain_refusal_survives_fixed_worker_result_fencing",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_busy_network_policy_refuses_launch_without_create_or_held_network"
   ],
   "source": "tests/requirements/s26.json#S26-REFUSAL",
   "statement": "Missing podman refuses with a plain reason and no host-process fallback; read-only dispatch cannot enable writable workspaces and failed launches release networks only after known cleanup."

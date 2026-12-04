@@ -348,20 +348,28 @@ class LoginStore:
     def recover_container(self, name):
         """Caller has OS proof of death. Clear only its exact durable marker, never a live fd holder.
 
-        Legacy `active` markers have no binding and remain refused for owner reconciliation.
+        Legacy `active` markers have no binding and remain refused for owner reconciliation. S26 review r1: one
+        unsafe or vanished lock file is skipped (never cleared, so its login stays refused) and named in the
+        returned tuple; it never stops the recovery of the other files.
         """
         lock_root = self.root / 'login-locks'
         _private_directory(lock_root)
         expected = ('container:' + name + '\n').encode()
+        skipped = []
         for path in lock_root.iterdir():
             if not re.fullmatch(r'(claude|codex)-[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.lock', path.name):
                 continue
-            fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+            except OSError:
+                skipped.append(path.name)  # removed or replaced since the listing
+                continue
             try:
                 info = os.fstat(fd)
                 if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                         or info.st_nlink != 1 or info.st_mode & 0o077):
-                    raise ValueError('unsafe CoCoLo login writer lock')
+                    skipped.append(path.name)  # unsafe CoCoLo login writer lock: left for the owner
+                    continue
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
@@ -369,5 +377,8 @@ class LoginStore:
                 if os.pread(fd, len(expected) + 1, 0) == expected:
                     os.ftruncate(fd, 0)
                     os.fsync(fd)
+            except OSError:
+                skipped.append(path.name)
             finally:
                 os.close(fd)
+        return tuple(skipped)

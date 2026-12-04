@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -62,6 +63,10 @@ with open(path,'w') as stream: stream.write(sys.argv[1])
 os.chmod(path,0o700)
 os.execvp('python3',['python3','-I',path,*sys.argv[2:]])
 '''
+
+
+class CleanupIncomplete(RuntimeError):
+    """Some probe effect was not proven absent: the private root (journal, login and egress records) is kept."""
 
 
 def probe_adapter(base):
@@ -233,7 +238,7 @@ def run(args, root):
         cleanup('launcher', launcher.close)
         cleanup('journal', journal.release)
         if failures:
-            raise RuntimeError('cleanup incomplete: ' + ', '.join(failures))
+            raise CleanupIncomplete('cleanup incomplete: ' + ', '.join(failures))
         print('cleanup: all probe containers and networks removed', flush=True)
 
 
@@ -260,11 +265,28 @@ def main():
     if not base.is_dir() or base == ROOT or ROOT.is_relative_to(base) or base.is_relative_to(ROOT):
         parser.error('choose a scratch directory outside this source project')
     try:
-        with tempfile.TemporaryDirectory(prefix='cocolo-s26-', dir=base) as temporary:
-            return run(args, Path(temporary).resolve())
-    except (OSError, ValueError, RuntimeError) as error:
+        temporary = Path(tempfile.mkdtemp(prefix='cocolo-s26-', dir=base)).resolve()
+    except OSError as error:
         print('S26 probe refused: ' + str(error).splitlines()[0], file=sys.stderr)
         return 1
+    # Review r1: the private root holds the journal, login markers and egress records; it is deleted only once
+    # every owned effect is proven absent, and kept (its path reported) whenever cleanup was not proven.
+    try:
+        code = run(args, temporary)
+    except CleanupIncomplete as error:
+        print('S26 probe refused: ' + str(error).splitlines()[0], file=sys.stderr)
+        print(f'S26 probe kept its recovery state at {temporary}; remove it only after its containers, networks '
+              'and proxy are gone', file=sys.stderr)
+        return 1
+    except (OSError, ValueError, RuntimeError) as error:
+        shutil.rmtree(temporary)
+        print('S26 probe refused: ' + str(error).splitlines()[0], file=sys.stderr)
+        return 1
+    except BaseException:
+        print(f'S26 probe interrupted; recovery state kept at {temporary}', file=sys.stderr)
+        raise
+    shutil.rmtree(temporary)
+    return code
 
 
 if __name__ == '__main__':

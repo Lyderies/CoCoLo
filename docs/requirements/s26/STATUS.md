@@ -1,3 +1,41 @@
+# S26 corrections round 1 (review 040-s26-review-run-20261205-093608) — CURRENT
+
+Branch `fix/s26-r1` from batch/0887 `a1d7c5b7`, worktree `~/Code/temp/cocolo-s26r1`. Code-writing builder (COCOLO-EXCEPTION).
+`SETTINGS = None` unchanged; runtime digest NOT refreshed (primary's step). No runner*.py, project_driver.py or S53g guard
+file touched. Resume: read this section, `assertions.md` (last section), `GO-LIVE-BLOCKERS.md`, `requirements.md` (last section).
+
+Fixed (each test red on the base, green after; `tests.test_s26_container_dispatch`):
+- Worker+verifier MED (a), probe deletes recovery state: `scripts/probe_s26_container.py` `main` keeps its private root and
+  prints its path on `CleanupIncomplete`; deletes it only after cleanup is proven (`test_r1_probe_main_keeps_recovery_root_when_cleanup_is_incomplete`
+  red: root deleted; `test_r1_probe_main_removes_root_only_after_cleanup_is_proven` guard).
+- Worker+verifier MED (b), unbounded flock: `network_policy` waits at most `NETWORK_POLICY_WAIT_SECONDS` (30 s; thread lock and
+  OS flock, LOCK_NB polling) then `NetworkPolicyBusy`; launch refuses `invalid_spec` with nothing held; `_attempt` books the
+  death proof before a release bounded by `NETWORK_RELEASE_WAIT_SECONDS` (2 s), leaving durable egress records for HM-1
+  (`test_r1_network_policy_wait_is_bounded_when_another_process_holds_it`, `test_r1_busy_network_policy_refuses_launch_without_create_or_held_network`,
+  `test_r1_gone_stop_is_recorded_promptly_and_hm1_keeps_network_retry_when_policy_busy`; all red: blocked).
+- Verifier MED, recover_login inside stop: `ContainerRuntime.stop` fixes the gone result first, then finishes the lease and
+  recovers markers, noting failures in `detail`; `LoginStore.recover_container` skips unsafe/vanished files (returned names);
+  `ContainerRecovery._settle_gone` never lets marker recovery block settlement (`test_r1_unsafe_login_lock_never_turns_proven_gone_into_stop_failed`
+  red: stop_failed; `test_r1_login_marker_recovery_failure_never_blocks_c4_settlement` red: not settled).
+- Verifier LOW (native-adjacent), HM-1 touches login-locks while off: `ContainerRuntime(login_recovery=...)`; HM-1 passes
+  `settings is not None` (`test_r1_hm1_switched_off_orphan_stop_never_touches_login_locks` red).
+- Verifier request, code-level gates: ACTIVATION_BLOCKERS adds `s20_low_b`, `s20_low_c`, `choice6_seccomp_review`,
+  `reviewed_image`, `s29a` (identity binding already `identity_login_binding`) (`test_r1_review_gates_are_activation_blockers_in_code` red).
+- Verifier LOW, `settings=` bypass: confirmed test/probe-only; the product's one call (`project_driver.py`) passes none,
+  pinned by `test_r1_production_launcher_call_never_passes_explicit_settings` (guard, green on base).
+- Verifier LOW test hazard: `importlib.reload` removed from `test_default_stays_off_even_with_child_environment_switches`.
+- Verifier question "where is C3": the C3 fix (decision 992, commit 1260e635) is an ancestor of this base (batch 0.8.84).
+
+Evidence (venv python 3.14.7, fresh TMPDIR under /private/tmp, COCOLO_SKIP_REAL_PODMAN=1): S26 module red 43 tests,
+9 failures, 16.0 s; green 43 OK, 1.6 s. Also green: test_container_runtime 64 (10.6 s), _2 5 skipped, _3 4 skipped,
+test_container_stop 55 (32.2 s), test_container_recovery 31 (2.6 s), test_health_containers 19 (0.6 s),
+test_container_launch_journal 32 (1.3 s), test_container_machine_wiring 36 (0.3 s), test_s20_logins 8, test_s20_security 16,
+test_run_network 49 (1.2 s), test_owned_execution 74 (21.4 s); root:test_generate_test_metadata and
+codex:test_lifetime_cap_guard pass; `parallel_tests.py --module codex:tests.test_s26_container_dispatch` metadata_errors [].
+Catalogue regenerated twice byte-identical, SHA-256 287c8a1bd763cf447c2d35bf2aa692bad1e140fa313674da8493a0d4b12f626a.
+ruff 0.16.3 `check .` and `git diff --check` clean. No new module or requirement ID (new tests use S26-* IDs).
+For the primary: `--affected` run and runtime digest refresh before merge.
+
 # Decision 992 — C3 container fence observation validation
 
 Branch `fix/c3-container-fence`, unchanged HEAD `8cfaba02`; uncommitted as requested. Work is confined to

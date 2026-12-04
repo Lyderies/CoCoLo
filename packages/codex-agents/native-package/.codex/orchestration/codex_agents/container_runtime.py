@@ -1346,7 +1346,7 @@ class ContainerRuntime:
                  unavailable: Refusal | None = None, monotonic: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep,
                  command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS, poll_seconds: float = 0.25,
-                 workspace_base: str | None = None, state_root: str | None = None):
+                 workspace_base: str | None = None, state_root: str | None = None, login_recovery: bool = True):
         if not _ID.fullmatch(project_id or ""):
             raise ValueError("project id must be 1-128 letters, digits or : . _ -")
         if not _PREFIX.fullmatch(name_prefix):
@@ -1355,6 +1355,8 @@ class ContainerRuntime:
             None if machine_spec is None else machine_spec.workspace_base)
         self.state_root = Path(state_root) if state_root is not None else Path(pwd.getpwuid(os.getuid()).pw_dir).resolve() / '.local/state/codex-agents'
         self._login_leases = {}
+        # S26 review r1: False (HM-1 while the container switch is off) never opens anything under login-locks.
+        self.login_recovery = login_recovery
         self.project_id = project_id
         self.name_prefix = name_prefix
         self.runner = runner if runner is not None else SubprocessPodman()
@@ -1895,12 +1897,6 @@ class ContainerRuntime:
         budget = _Budget(deadline, self.monotonic)
         try:
             result = self._stop(ref, grace_seconds, gone_timeout, cgroup_path, labels, budget)
-            if result.gone:
-                lease = self._login_leases.pop(ref, None)
-                if lease is not None:
-                    lease.finish(gone=True)
-                self.recover_login(ref)
-            return result
         except _Refused as refused:
             return StopResult("refused", refused.refusal.message + "; the container is not known to be gone",
                               refusal=refused.refusal)
@@ -1911,12 +1907,35 @@ class ContainerRuntime:
         except _DeadlineHit as hit:
             return StopResult("deadline", f"the stop's time ran out before the container was proven gone ({hit}); "
                               "hold its slot and tell the owner")
+        if result.gone:
+            # S26 review r1: the death proof is fixed first. Login custody work after it can only add a note; an
+            # unsafe or racing lock file never turns "gone" into an exception or a failed stop.
+            problems = []
+            lease = self._login_leases.pop(ref, None)
+            try:
+                if lease is not None:
+                    lease.finish(gone=True)
+            except Exception as error:
+                problems.append(f"its login lease could not be finished ({type(error).__name__})")
+            try:
+                skipped = self.recover_login(ref)
+            except Exception as error:
+                problems.append(f"login marker recovery failed ({type(error).__name__}); its login stays refused")
+            else:
+                if skipped:
+                    problems.append(f"{len(skipped)} unsafe or unreadable login lock file(s) were skipped")
+            if problems:
+                result = replace(result, detail=result.detail + "; " + "; ".join(problems))
+        return result
 
     def recover_login(self, ref):
-        """After OS death proof, recover the matching dead writer; never clear an unbound legacy marker."""
-        if self.state_root is not None and (self.state_root / 'login-locks').is_dir():
+        """After OS death proof, recover the matching dead writer; never clear an unbound legacy marker. The lock
+        files skipped as unsafe or unreadable (a tuple of names; empty when none)."""
+        if (self.login_recovery and self.state_root is not None
+                and (self.state_root / 'login-locks').is_dir()):
             from .login_store import LoginStore
-            LoginStore(self.state_root).recover_container(ref)
+            return LoginStore(self.state_root).recover_container(ref)
+        return ()
 
     def _stop(self, ref: str, grace_seconds: int, gone_timeout: float, cgroup_path: str | None,
               labels: Mapping[str, str] | None, budget: _Budget) -> StopResult:
