@@ -815,7 +815,7 @@ class RunDriver:
                 self._recorded(key, request['inputs_digest'], context, enrolled.host_client)
         except HistoryError as error:
             # S10: the one refusal that carries its plain reason (folder, free, needed, how to change the limit).
-            extra = {'message': str(error)} if error.reason_code == 'resource_low' else {}
+            extra = {'message': str(error)} if error.reason_code == 'resource_low' or getattr(error, 'container_refusal', False) else {}
             self._reply(connection, {'state': 'refused', 'reason_code': error.reason_code, **extra})
             return
         run = self._runs[key]
@@ -898,6 +898,16 @@ class RunDriver:
         if stop is not None:
             raise HistoryError('resource_low', message=stop.text)
 
+    def _admit_container(self, handle, provider):
+        if self._containers is None:
+            return
+        try:
+            self._containers.admit_dispatch(handle, provider)
+        except container_launch.ContainerLaunchRefused as error:
+            failure = HistoryError('history_service_unavailable', message=str(error))
+            failure.container_refusal = True
+            raise failure from None
+
     def _register(self, key, inputs_digest, value, host_client):
         # The host class is the enrolled one; the context may only repeat it.
         if (value.keys() != _REGISTER_FIELDS or value['purpose'] != 'register' or host_client not in HOST_CLIENTS
@@ -928,6 +938,8 @@ class RunDriver:
         prospective = OpenScopeContext(self._scope, value['orchestration_handle'], value['assignment'], value['task'],
                                        value['route'], value['parent_grant'], None)
         prospective.snapshot()
+        # S20-6 / S26: OS writer reservation precedes even this host's registration slot.
+        self._admit_container(key[0], prospective.route['provider'])
         run = self._runs[key] = _Run(key, self._scope, host_client, prospective, value['run_id'], inputs_digest)
         run.opened_at = self._clock()
         self._submit_registration(run)
@@ -1119,6 +1131,8 @@ class RunDriver:
         the run keeps its first reason and everything not proven free; its
         preparation is given back only when no claim of it can ever be admitted.
         """
+        if self._containers is not None and not run.claim_sent:
+            self._containers.release_admission(run.key[0])
         if run.state in _CLOSING:
             run.state = 'failed'
             if not run.claim_sent or run.denied:
@@ -1238,6 +1252,8 @@ class RunDriver:
             except JournalError:
                 pass  # Left for the container's recovery, which finds it never admitted.
         self._forget_intent(run)
+        if self._containers is not None:
+            self._containers.release_admission(run.key[0])
         self._give_back(run)
         run.closed = run.prepared is None
 

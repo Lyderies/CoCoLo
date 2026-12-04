@@ -13,4 +13,34 @@ The primary-only `scripts/probe_s26_container.py` must exercise real podman with
 
 The source switch is reviewed code, not an environment flag or user/project JSON setting. Activation requires IP-C, S29a, the reviewed image and real Mac/Linux/provider evidence. The separate write branch is outside this unit. C5 billing-probe custody remains S27b as explicitly scheduled by the plan; it is not silently activated here.
 
-Merge bar: no HIGH findings; MED findings on these requirements fixed; LOW/new work recorded for follow-up. No existing test assertion is changed or removed.
+Merge bar: no HIGH findings; MED findings on these requirements fixed; LOW/new work recorded for follow-up. Existing assertion changes must be enumerated in assertions.md.
+
+## Fix round 1 acceptance (review da330645)
+
+- MED-1 follows [S20-6](../s20.md): "A Codex login has at most one writer, including login refresh and child
+  execution, enforced by a nonblocking OS file lock held until the container is proven gone". The plan's S20
+  test also says "a second Codex writer on one login is refused" (PLAN-0.4.0-v2.md S20, primary copy line 573).
+  Choose refusal at admission: reserve that exact writer before the driver inserts its registration or takes
+  preparation/claim/dispatch capacity. A second same-login dispatch receives a plain retry reason. Do not add
+  several logins or assume different selected logins are the same admitted identity.
+- S26-REFUSAL: every pre-create login/adapter error is a known-no-child refusal, so owned custody and capacity
+  can end; unknown create effects retain custody. The plain reason survives the client and CLI boundary.
+- S26-GONE: durable writer markers bind the exact container name before create. Restart recovery clears only
+  the matching, OS-unlocked marker after recorded container death proof; unknown death and live writers stay
+  locked. Unbound legacy `active` markers require owner reconciliation and are never guessed away.
+- S26-DISPATCH / S26-ORPHAN: the primary probe builds both installed bridge plans on a temporary export/control
+  tree and passes their owned tickets through spawn and start_dispatch. Independent finally steps attempt
+  every owned container, run-network, proxy, attach-process, launcher and journal cleanup and report failures.
+  The native Codex step runs `codex -s read-only sandbox linux -- /bin/sh ...` inside the reviewed seccomp
+  container without a provider request or sign-in; a failed nested sandbox check blocks native acceptance.
+- S26-OFF / S26-REFUSAL: VM share layout, identity-to-login binding, and S20 LOW-D remain three explicit OPEN
+  activation blockers. Each independently refuses the production SETTINGS factory before machine/state/engine
+  access. Closing a blocker requires a reviewed code/test change and evidence in STATUS.md; no config/env flag
+  acknowledges it. The isolated fake-client probe and dependency-injected primitive tests do not activate the
+  product. SETTINGS stays None.
+- LOW-2/3/4: no-effect custody writes hold the registry lock; S26 launch/release and HM-1 proxy edits share both
+  a thread lock and an OS file lock across project-host and collector processes; JSON-escaped bridge paths map
+  to /workspace and refusal summaries redact absolute host paths.
+
+One pre-existing probe exception assertion changes with the corrected custody boundary; the exact old/new
+assertions and retained cleanup coverage are recorded in [assertions.md](assertions.md).

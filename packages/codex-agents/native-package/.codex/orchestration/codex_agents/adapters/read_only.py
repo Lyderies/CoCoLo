@@ -4,6 +4,7 @@ A stop request uses the owner's execution supervisor. Only the shared lifecycle 
 prove process death and release capacity; a request is never a terminal receipt.
 """
 from copy import deepcopy
+import json
 from pathlib import Path
 import time
 import tempfile
@@ -35,7 +36,12 @@ class ReadOnlyAdapter:
         raw = request['bridge_stdin']
         if type(raw) is not bytes or len(raw) > MAX_STDIN_BYTES:
             raise ValueError('invalid contained bridge stdin')
-        mapped = raw.replace(request['workspace'].encode() + b'/', b'/workspace/')
+        root = request['workspace'] + '/'
+        # Claude's stream JSON (and context JSON embedded in prompts) escapes quotes,
+        # backslashes and non-ASCII characters. Replace encoded spellings before raw text.
+        mapped = raw
+        for encoded in (json.dumps(root)[1:-1].encode(), json.dumps(root, ensure_ascii=False)[1:-1].encode(), root.encode()):
+            mapped = mapped.replace(encoded, b'/workspace/')
         if len(mapped) > MAX_STDIN_BYTES:
             raise ValueError('mapped contained bridge stdin is too large')
         return mapped

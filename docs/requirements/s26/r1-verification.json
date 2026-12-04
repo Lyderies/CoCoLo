@@ -1,0 +1,337 @@
+{
+  "python": "~/Code/temp/cocolo-tfvenv/bin/python",
+  "environment": {
+    "PYTHONPATH": "../../scripts:tests",
+    "COCOLO_SKIP_REAL_PODMAN": "1",
+    "TMPDIR": "<scratch>"
+  },
+  "summary": {
+    "pass": {
+      "modules": 20,
+      "tests": 419,
+      "seconds": 29.352
+    },
+    "native rerun required": {
+      "modules": 11,
+      "tests": 202,
+      "seconds": 145.962
+    }
+  },
+  "modules": [
+    {
+      "suite": "codex",
+      "module": "tests.test_bridge",
+      "tests": 1,
+      "seconds": 0.315,
+      "status": "native rerun required",
+      "skipped": 0,
+      "failfast": true,
+      "log": "r1-test_bridge-failfast.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_bridge_contract_boundary",
+      "tests": 2,
+      "seconds": 0.309,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_bridge_contract_boundary.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_bridge_deadline_delivery",
+      "tests": 3,
+      "seconds": 0.006,
+      "status": "native rerun required",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_bridge_deadline_delivery.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_cli_open_client_runtime",
+      "tests": 4,
+      "seconds": 4.959,
+      "status": "native rerun required",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_cli_open_client_runtime.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_container_launch_journal",
+      "tests": 31,
+      "seconds": 0.187,
+      "status": "native rerun required",
+      "skipped": 3,
+      "failfast": false,
+      "log": "r1-test_container_launch_journal.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_container_machine_wiring",
+      "tests": 36,
+      "seconds": 0.327,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_container_machine_wiring.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_container_recovery",
+      "tests": 31,
+      "seconds": 0.642,
+      "status": "native rerun required",
+      "skipped": 4,
+      "failfast": false,
+      "log": "r1-test_container_recovery.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_container_runtime",
+      "tests": 64,
+      "seconds": 10.777,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_container_runtime.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_container_runtime_2",
+      "tests": 5,
+      "seconds": 0.0,
+      "status": "pass",
+      "skipped": 5,
+      "failfast": false,
+      "log": "r1-test_container_runtime_2.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_container_runtime_3",
+      "tests": 4,
+      "seconds": 0.0,
+      "status": "pass",
+      "skipped": 4,
+      "failfast": false,
+      "log": "r1-test_container_runtime_3.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_container_stop",
+      "tests": 2,
+      "seconds": 15.021,
+      "status": "native rerun required",
+      "skipped": 0,
+      "failfast": true,
+      "log": "r1-test_container_stop-failfast.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_contracts",
+      "tests": 51,
+      "seconds": 3.114,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_contracts.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_dispatch_client_runtime",
+      "tests": 5,
+      "seconds": 115.137,
+      "status": "native rerun required",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_dispatch_client_runtime.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_health_containers",
+      "tests": 19,
+      "seconds": 0.636,
+      "status": "pass",
+      "skipped": 1,
+      "failfast": false,
+      "log": "r1-test_health_containers.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_health_holds",
+      "tests": 36,
+      "seconds": 1.64,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_health_holds.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_health_resources",
+      "tests": 25,
+      "seconds": 0.298,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_health_resources.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_health_resources_open",
+      "tests": 1,
+      "seconds": 0.591,
+      "status": "native rerun required",
+      "skipped": 0,
+      "failfast": true,
+      "log": "r1-test_health_resources_open-failfast.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_lifetime_cap_guard",
+      "tests": 7,
+      "seconds": 0.772,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_lifetime_cap_guard.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_owned_execution",
+      "tests": 74,
+      "seconds": 8.452,
+      "status": "native rerun required",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_owned_execution.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_project_driver",
+      "tests": 1,
+      "seconds": 0.376,
+      "status": "native rerun required",
+      "skipped": 0,
+      "failfast": true,
+      "log": "r1-test_project_driver-failfast.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_prompt_stdin",
+      "tests": 18,
+      "seconds": 1.008,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_prompt_stdin.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_refusal_steps",
+      "tests": 15,
+      "seconds": 0.338,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_refusal_steps.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_reply_shape_compatibility",
+      "tests": 3,
+      "seconds": 0.004,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_reply_shape_compatibility.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_run_network",
+      "tests": 49,
+      "seconds": 0.276,
+      "status": "native rerun required",
+      "skipped": 2,
+      "failfast": false,
+      "log": "r1-test_run_network.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_s17c_provider_adapters",
+      "tests": 25,
+      "seconds": 0.787,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_s17c_provider_adapters.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_s20_image",
+      "tests": 11,
+      "seconds": 0.252,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_s20_image.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_s20_logins",
+      "tests": 8,
+      "seconds": 0.124,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_s20_logins.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_s20_security",
+      "tests": 16,
+      "seconds": 0.074,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_s20_security.txt"
+    },
+    {
+      "suite": "codex",
+      "module": "tests.test_s26_container_dispatch",
+      "tests": 31,
+      "seconds": 0.192,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-test_s26_container_dispatch.txt"
+    },
+    {
+      "suite": "root",
+      "module": "test_generate_test_metadata",
+      "tests": 5,
+      "seconds": 7.4,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-root-test_generate_test_metadata.txt"
+    },
+    {
+      "suite": "root",
+      "module": "test_test_framework",
+      "tests": 38,
+      "seconds": 1.3,
+      "status": "pass",
+      "skipped": 0,
+      "failfast": false,
+      "log": "r1-root-test_test_framework.txt"
+    }
+  ],
+  "full_or_affected_run": false,
+  "red_probe_overlap_seconds": 0.19,
+  "metadata": "r1-metadata-proof.json",
+  "catalogue": "r1-catalogue.txt",
+  "cleanup": "r1-cleanup.json"
+}

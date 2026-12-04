@@ -1,4 +1,129 @@
-# S26 build handoff — uncommitted, switch OFF
+# S26 fix round 1 — uncommitted, switch OFF
+
+Branch `feat/s26`, unchanged HEAD `da3306456cb7f56a913ab6babbd9800b8a6071d5`. Work confined to this worktree.
+No commit, install, real podman, provider call, sign-in, full run or affected run. `SETTINGS = None` is unchanged.
+The original build handoff below is historical; this section supersedes its assertion and activation notes.
+
+## Findings fixed, with red evidence
+
+| Finding | Acceptance and regression evidence (all in `tests.test_s26_container_dispatch`) | Files |
+| --- | --- | --- |
+| MED-1 | `test_med1_precreate_errors_release_owned_custody_without_host_spawn`: lookup/lock/stdin failures now return known-no-child refusals, finish both ticket/children custody, and never spawn a host client. Concurrent same-login reservation refuses before registration/preparation/claim/dispatch slots; actual registration test asserts empty run/job maps and no registration submission. Client parser and open-command test preserve the plain reason and refuse success. Red: `r1-red-core.txt`, `r1-red-admission-boundary-lock.txt`, `r1-red-open-reason.txt`. | login_store.py, container_launch.py, owned_execution.py, project_driver.py, client_runtime.py, cli.py |
+| MED-2 | `test_med2_restart_active_login_unlocks_only_after_recorded_container_gone`: simulated crash closes the OS fd, restarts journal and runtime without the in-memory lease, and proves the unsettled writer still refuses while stop fails; after OS gone/C4 settlement a new writer succeeds. Red: `r1-red-core.txt`. | login_store.py, container_runtime.py, container_recovery.py |
+| MED-3 | `test_med3_probe_binds_real_bridge_plan_through_owned_dispatch`: installed bridge plan, owned ticket/spawn and start_dispatch now execute the real shell/cd wrapper, map schema/context, and keep `-s read-only`. Red: `r1-red-all.txt`, `r1-red-probe-cd.txt`. Native probe also checks the real Codex local read-only sandbox inside seccomp without sign-in; native run remains required. | probe_s26_container.py |
+| LOW-1 | `test_low1_probe_attempts_all_cleanup_steps_even_when_each_raises`: stop, network release and proxy stop can each raise; subsequent cleanup, launcher close and journal release are all attempted, and failures are reported. Existing lost-reply cleanup still proves every fake engine effect removed. Red: `r1-red-all.txt`. | probe_s26_container.py |
+| LOW-2 | `test_low2_no_effect_custody_transition_holds_registry_lock`: false transition observed under registry lock, previously false. Red: `r1-red-core.txt`. | owned_execution.py |
+| LOW-3 | `test_low3_health_and_launch_share_network_policy_lock` and `test_low3_network_policy_lock_excludes_other_process_descriptors`: launch/release and HM-1 use a shared thread lock and the same private OS `policy.lock` across collector/project-host processes. Red: `r1-red-core.txt`, `r1-red-admission-boundary-lock.txt`. | container_launch.py, health_containers.py |
+| LOW-4 | `test_low4_stdin_maps_json_escaped_unicode_paths` and `test_low4_refusal_summary_does_not_publish_podman_host_paths`: escaped quotes/backslashes/non-ASCII host paths map into /workspace; summaries redact absolute host paths. Red: `r1-red-core.txt`. | adapters/read_only.py, bridge.py |
+
+Concurrency authority: [S20-6](../s20.md) requires at most one Codex login writer, including refresh/child use,
+with a nonblocking OS lock held until container death. PLAN-0.4.0-v2.md S20 also requires refusing a second writer
+on one login (primary copy line 573). This round chooses **refusal at admission**, with one configured login per
+provider and a plain retry reason. No additional logins or account-equivalence assumptions were introduced.
+An admission-only reservation leaves an empty marker under OS lock; a crash before dispatch has no child and
+does not strand that login. At runtime claim, `container:<exact-name>\n` is fsynced before create. Recovery only
+clears that exact marker with the writer's OS lock free and the recorded container gone. Legacy unbound
+`active` markers remain refused for explicit owner reconciliation; they cannot be safely associated by guesswork.
+No ledger schema, stored reason enum or account/collector operation changes. Searches found no backup/restore/
+move consumers of these login-lock markers. Existing S20 lock/security tests and reply/refusal compatibility
+checks cover the changed local representation/protocol handling; no database copier migration is needed.
+
+All three previously missing tests are present: same-login concurrency, restart with active writer lock,
+and `test_networked_dispatch_cancel_and_deadline_keep_login_and_network_until_os_gone` (both stop reasons,
+populated cgroup retains custody/network, gone notification releases them, next login writer succeeds).
+The cancel/deadline coverage passed on first run; it exercises the existing stop path. No lifecycle assertion
+was weakened. The **one pre-existing assertion change** is enumerated old -> new in [assertions.md](assertions.md).
+
+## OPEN S26 activation blockers — each is a refusal, none is resolved by this round
+
+`test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access` pins all three blocker IDs and
+tests each independently with the other two removed. Merely replacing SETTINGS with a config still refuses
+at the production factory before machine/state/engine access. No setting/environment acknowledges these gates.
+Dependency-injected primitive tests and the isolated fake-client probe bypass production construction solely
+to obtain evidence; they do not establish an admitted provider identity or activate product dispatch.
+
+1. **vm_share_layout — OPEN:** approve and natively prove the production VM shares for host-private bridge
+   scratch, selected login and egress records. `launcher_for` still has the host-scratch/MachineSpec layout
+   question; no share migration or implicit extra VM share was designed here.
+2. **identity_login_binding — OPEN:** define and verify how the admitted identity/client evidence binds the
+   exact selected CoCoLo login and its before/after observations. Missing binding is an activation **refusal**,
+   never a warning. Explicit login selection and a writer lease are not identity evidence.
+3. **s20_low_d — OPEN:** resolve exact Env read-back versus podman-added variables, the unbounded workspace
+   walk, and ordinary repositories containing .config/.npmrc/Library. No policy exception was invented here.
+
+Closing any blocker requires a reviewed implementation/test change and native/owner evidence recorded here.
+S20 LOW-B/C, Choice 6 security review, reviewed image, S29a, owner sign-ins, both-platform lifecycle L5-L8 and
+IP-C remain additional activation requirements. SETTINGS must remain None until accepted activation work.
+
+## Verification and native handoff
+
+Final module results, counts and seconds are recorded in `r1-verification.json` and individual `r1-test_*.txt`
+logs. Runs use the requested venv, `PYTHONPATH=../../scripts:tests`, `COCOLO_SKIP_REAL_PODMAN=1` and
+`TMPDIR=<scratch> No full/affected run was started. One intermediate 0.190 s red probe run accidentally
+overlapped the still-running dispatch-client module after its yielded session was misread; final evidence is
+rerun serially. `test_container_stop` uses fail-fast after the known sandbox process-tracking failure, avoiding
+the prior build's 334-second repeated timeout run. Full native modules remain necessary; no assertion changes
+hide process inspection or socket-bind denials.
+
+Final S26 module: **31 pass, 0.192 s**. The metadata runner also passes all 31 with
+`metadata_errors: []`, `failed_units: []`, `violations: []` (`r1-metadata-proof.json`). The new bounded
+thread synchronization is correctly registered as **component / integration**, retaining process/socket
+prohibitions; `r1-red-metadata-layer.txt` records the initial unit-layer guard failure. Module timing is
+registered at 1.0 s. No new module or requirement ID was introduced. Root metadata and framework tests pass.
+Two final catalogue generations are byte-identical; SHA-256 is in `r1-catalogue.txt`. `ruff check .` and
+`git diff --check` pass.
+
+| Module (`tests.` prefix for codex) | Seconds | Result |
+| --- | ---: | --- |
+| test_bridge | 0.315 | native required; fail-fast |
+| test_bridge_contract_boundary | 0.309 | pass |
+| test_bridge_deadline_delivery | 0.006 | native required |
+| test_cli_open_client_runtime | 4.959 | native required |
+| test_container_launch_journal | 0.187 | native required; 3 skipped |
+| test_container_machine_wiring | 0.327 | pass |
+| test_container_recovery | 0.642 | native required; 4 skipped |
+| test_container_runtime | 10.777 | pass |
+| test_container_runtime_2 | 0.000 | pass; 5 skipped |
+| test_container_runtime_3 | 0.000 | pass; 4 skipped |
+| test_container_stop | 15.021 | native required; fail-fast |
+| test_contracts | 3.114 | pass |
+| test_dispatch_client_runtime | 115.137 | native required |
+| test_health_containers | 0.636 | pass; 1 skipped |
+| test_health_holds | 1.640 | pass |
+| test_health_resources | 0.298 | pass |
+| test_health_resources_open | 0.591 | native required; fail-fast |
+| test_lifetime_cap_guard | 0.772 | pass |
+| test_owned_execution | 8.452 | native required |
+| test_project_driver | 0.376 | native required; fail-fast |
+| test_prompt_stdin | 1.008 | pass |
+| test_refusal_steps | 0.338 | pass |
+| test_reply_shape_compatibility | 0.004 | pass |
+| test_run_network | 0.276 | native required; 2 skipped |
+| test_s17c_provider_adapters | 0.787 | pass |
+| test_s20_image | 0.252 | pass |
+| test_s20_logins | 0.124 | pass |
+| test_s20_security | 0.074 | pass |
+| test_s26_container_dispatch | 0.192 | pass |
+| root:test_generate_test_metadata | 7.400 | pass |
+| root:test_test_framework | 1.300 | pass |
+
+Native reruns: every row marked native required above, using the full module (omit `-f`), one at a time
+from `packages/codex-agents` with the same venv/env. The fail-fast rows are intentionally incomplete;
+sandbox refusal is not a passing result. `test_reply_shape_live` is a broad service-driver aggregate,
+not run here because it would repeat the same forbidden socket/process boundaries. The primary should
+include it with native service verification if treating the driver-message extension as reply-shape work.
+No change was made to account/history reply fields or stored reason-code sets.
+
+All started commands have ended. Warning PIDs 14744, 14748, 15460, 15464, 15467 and 15484 were checked by
+exact PID and are all absent; no pattern kill was used. This round's leftover scoped temp folders were
+removed; pre-existing scratch data was left alone (`r1-cleanup.json`). Sandbox `ps` is denied, so the
+primary must still perform the native global orphan inventory; no claim of a complete process-table
+audit is made. Nothing is intentionally left running. The primary-only real-podman probe, nested Codex
+sandbox, Mac/Linux lifecycle/sign-in/image/share/identity evidence remain unrun activation work.
+
+---
+
+# Original build handoff (historical)
 
 Worktree: `~/Code/temp/cocolo-s26`, branch `feat/s26`, unchanged HEAD `601207c0e0ee1e3e07caca9b166a38ced90e8f07` (0.8.83). No commit, install, provider call, real podman, full run or affected run. The user instruction overrides the generic builder commit rule. No existing test assertion changed or removed; see assertions.md.
 

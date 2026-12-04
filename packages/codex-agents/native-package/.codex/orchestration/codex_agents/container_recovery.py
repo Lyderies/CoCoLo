@@ -207,6 +207,7 @@ class ContainerRecovery:
         """The container is gone: the account settles the run (or closes its claim); then the entry."""
         token = entry['token']
         try:
+            self._runtime_on(entry.get('machine')).recover_login(entry['container_name'])
             if entry['bridge_run_id'] is None:
                 receipt = self._fence(entry)['receipt']
                 if receipt['state'] == 'claimed':

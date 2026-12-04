@@ -1804,6 +1804,7 @@ def prepare_dispatch_result(assignment, result, report):
             # The fixed worker deliberately strips arbitrary report fields; retain the host's plain
             # container refusal in its existing result summary, without adding a stored reason code.
             reason = ''.join(char if char.isprintable() else ' ' for char in report['launch_refusal'][:300])
+            reason = re.sub(r'(?<![A-Za-z0-9])/(?:[^\s;,)]+)', '[host path]', reason)
             result['summary'] = 'Container dispatch was refused: ' + reason
     fenced = report["outcome"] != "result"
     terminal_state = result["execution_state"] if fenced else None

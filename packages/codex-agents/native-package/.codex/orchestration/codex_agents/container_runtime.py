@@ -1899,6 +1899,7 @@ class ContainerRuntime:
                 lease = self._login_leases.pop(ref, None)
                 if lease is not None:
                     lease.finish(gone=True)
+                self.recover_login(ref)
             return result
         except _Refused as refused:
             return StopResult("refused", refused.refusal.message + "; the container is not known to be gone",
@@ -1910,6 +1911,12 @@ class ContainerRuntime:
         except _DeadlineHit as hit:
             return StopResult("deadline", f"the stop's time ran out before the container was proven gone ({hit}); "
                               "hold its slot and tell the owner")
+
+    def recover_login(self, ref):
+        """After OS death proof, recover the matching dead writer; never clear an unbound legacy marker."""
+        if self.state_root is not None and (self.state_root / 'login-locks').is_dir():
+            from .login_store import LoginStore
+            LoginStore(self.state_root).recover_container(ref)
 
     def _stop(self, ref: str, grace_seconds: int, gone_timeout: float, cgroup_path: str | None,
               labels: Mapping[str, str] | None, budget: _Budget) -> StopResult:

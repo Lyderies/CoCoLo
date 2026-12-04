@@ -734,7 +734,8 @@ class OwnedExecutionRegistry:
                     if isinstance(error, ContainerLaunchRefused):
                         # Refusals before create, or after OS-proven cleanup, leave no possible child.
                         if entry.provider_container is not None and not error.may_exist:
-                            entry.child_possible = False
+                            with self._lock:
+                                entry.child_possible = False
                         failure = ExecutionCustodyError()
                         if entry.provider_container is not None:
                             failure.container_refusal = str(error)

@@ -218,12 +218,14 @@ class ContainerCheck(Check):
                     or not (path / 'egress').is_dir()):
                 continue
             runtime = ContainerRuntime(project, runner=runner, machine=machine, state_root=self.projects.parent)
-            manager = container_launch.networks_for_runtime(runtime, settings)
-            report = manager.sweep_networks(lambda: container_tokens(path / 'launches'))
-            refusal = report.refusal
-            if refusal is None and report.kept:
-                ready = manager.ensure_proxy()
-                refusal = ready if isinstance(ready, Refusal) else None
+            with container_launch.NETWORK_LOCK:
+                manager = container_launch.networks_for_runtime(runtime, settings)
+                with container_launch.network_policy(manager):
+                    report = manager.sweep_networks(lambda: container_tokens(path / 'launches'))
+                    refusal = report.refusal
+                    if refusal is None and report.kept:
+                        ready = manager.ensure_proxy()
+                        refusal = ready if isinstance(ready, Refusal) else None
             failed = any(entry.outcome not in ('removed', 'absent') for entry in report.entries)
             if refusal is not None or failed:
                 findings.append(Finding(CHECK_NAME, 'project', 'networks', 'reported', 'container_check_failed',

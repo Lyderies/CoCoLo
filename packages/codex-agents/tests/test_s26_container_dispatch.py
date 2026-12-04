@@ -1,12 +1,15 @@
 """S26: real launch, network and custody code with injected engines only."""
 from dataclasses import replace
 import contextlib
+import fcntl
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
 import time
+import threading
 import unittest
 from unittest import mock
 
@@ -37,11 +40,14 @@ class DispatchTests(unittest.TestCase):
         config = replace(fixture.config, login_names=(('codex', 'reader'), ('claude', 'reader')),
                          workspace_base=str(Path(self.workspace).parent))
         self.enterContext(mock.patch.object(container_launch, 'SETTINGS', config))
+        # Injected engines close activation gates ONLY inside this fixture; shipped gates stay open.
+        self.enterContext(mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ()))
         # Simulate Linux's unbound engine answer; every command still goes to the injected fake.
         self.enterContext(mock.patch.object(container_launch, 'machine_for', return_value=None))
         self.launcher = container_launch.launcher_for(project, self.journal, runtime_options={
             'runner': self.podman, 'host_files': self.host, 'monotonic': self.clock.monotonic,
             'sleep': self.clock.sleep})
+        self.addCleanup(self.launcher.close)
         self.netpod = FakeNetPodman()
         records = Path(self.workspace).parent / 'records'
         records.mkdir(mode=0o700)
@@ -67,6 +73,324 @@ class DispatchTests(unittest.TestCase):
         return self.launcher.start_provider(self.bridge_id, adapter, self.store, 'reader',
             request={'prompt': 'S26_TASK_ONLY_ON_STDIN'}, workspace=self.workspace, networked=True,
             run_tag='a' * 32, deadline_ns=time.monotonic_ns() + 60_000_000_000).handle
+
+    def ticket(self):
+        registry = OwnedExecutionRegistry()
+        registry.container_launch = self.launcher
+        ticket = registry.issue(OwnedExecutionKey('prj_' + 'a' * 32, 'b' * 64,
+            'run:' + 'c' * 64, self.bridge_id), deadline_ns=time.monotonic_ns() + 60_000_000_000)
+        return registry, ticket
+
+    @requirements('S26-REFUSAL')
+    def test_med1_precreate_errors_release_owned_custody_without_host_spawn(self):
+        for stage in ('lookup', 'lock', 'stdin'):
+            with self.subTest(stage=stage):
+                registry, ticket = self.ticket()
+                adapter = CodexAdapter()
+                ticket.prepare_container(adapter, {'prompt': 'task'}, self.workspace)
+                if stage == 'lookup':
+                    patch = mock.patch.object(LoginStore, 'login', side_effect=ValueError('unsafe login'))
+                elif stage == 'lock':
+                    from codex_agents.login_store import LoginBusy
+                    patch = mock.patch.object(LoginStore, 'start', side_effect=LoginBusy('login already has a writer'))
+                else:
+                    patch = mock.patch.object(adapter, 'container_stdin', side_effect=ValueError('stdin too large'))
+                with patch, mock.patch.object(registry, '_create') as create, \
+                        mock.patch.object(bridge, 'tracking_available', return_value=True):
+                    outcome = bridge.run_child(['/host/forbidden'], environment={}, cwd=Path(self.workspace),
+                        deadline_seconds=1, on_frame=lambda frame: None, _execution=ticket)
+                self.assertEqual('launch_failed', outcome['abort'])
+                self.assertIn('no child was started', outcome.get('launch_refusal', ''))
+                self.assertTrue(registry.ticket_ended(ticket))
+                self.assertTrue(registry.children_ended())
+                self.assertFalse(registry._entry(ticket).child_possible)
+                create.assert_not_called()
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertEqual(['podman'], list(self.netpod.networks))
+
+    @requirements('S26-REFUSAL')
+    def test_med1_concurrent_same_login_refused_before_registration_or_any_slot(self):
+        from codex_agents.project_driver import RunDriver
+        from codex_agents.history_contracts import HistoryError
+        # Two independent launchers share the OS writer lock, as two projects/services do.
+        other = container_launch.ContainerLauncher(self.launcher.runtime, self.journal, self.launcher.config)
+        outcomes = []
+        barrier = threading.Barrier(2)
+        release = threading.Event()
+
+        def admit(launcher, handle):
+            barrier.wait(timeout=2)
+            try:
+                launcher.admit_dispatch(handle, 'codex')
+                outcomes.append('admitted')
+                release.wait(timeout=2)
+            except container_launch.ContainerLaunchRefused as error:
+                outcomes.append(str(error))
+                release.set()
+
+        threads = [threading.Thread(target=admit, args=(launcher, 'hrn_' + digit * 48))
+                   for launcher, digit in ((self.launcher, '1'), (other, '2'))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=3)
+            self.assertFalse(thread.is_alive())
+        self.addCleanup(other.close)
+        self.assertEqual(1, outcomes.count('admitted'))
+        self.assertTrue(any('login already has a writer' in value for value in outcomes))
+        # The driver checks admission before it inserts a run or submits any preparation.
+        driver = RunDriver.__new__(RunDriver)
+        driver._containers = self.launcher
+        with mock.patch.object(self.launcher, 'admit_dispatch', side_effect=container_launch.ContainerLaunchRefused(
+                'invalid_spec', 'CoCoLo login already has a writer; retry when it finishes.')):
+            with self.assertRaises(HistoryError) as caught:
+                driver._admit_container('hrn_' + '3' * 48, 'codex')
+        self.assertIn('login already has a writer', str(caught.exception))
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('S26-REFUSAL')
+    def test_med1_busy_registration_takes_no_host_slot_and_client_accepts_plain_reason(self):
+        from codex_agents import client_runtime, project_driver
+        from codex_agents.history_contracts import HistoryError
+        driver = project_driver.RunDriver.__new__(project_driver.RunDriver)
+        driver._containers, driver._runs = self.launcher, {}
+        driver._dispatch = SimpleNamespace(_jobs={})
+        driver._scope = object()
+        prospective = SimpleNamespace(route={'provider': 'codex'}, snapshot=lambda: None)
+        values = dict.fromkeys(project_driver._REGISTER_FIELDS)
+        values.update(purpose='register', host_client='codex-host-v1', assignment={'attempt': 1}, run_id='run-1')
+        reason = 'CoCoLo login already has a writer; retry when it finishes.'
+        with mock.patch.object(project_driver, 'open_inputs_digest', return_value='digest'), \
+                mock.patch.object(project_driver, 'OpenScopeContext', return_value=prospective), \
+                mock.patch.object(self.launcher, 'admit_dispatch', side_effect=container_launch.ContainerLaunchRefused(
+                    'invalid_spec', reason)), mock.patch.object(driver, '_submit_registration') as submit:
+            with self.assertRaises(HistoryError):
+                driver._register(('hrn_' + '1' * 48, 1), 'digest', values, 'codex-host-v1')
+        self.assertEqual({}, driver._runs)
+        self.assertEqual({}, driver._dispatch._jobs)
+        submit.assert_not_called()
+        reply = {'protocol': 1, 'state': 'refused', 'reason_code': 'history_service_unavailable', 'message': reason}
+        with mock.patch.object(client_runtime, 'exchange_frame', return_value=json.dumps(reply).encode()):
+            self.assertEqual(reply, client_runtime._run_driver({}, '/tmp/control.sock', 'run.register',
+                'hrn_' + '1' * 48, 1, 'digest', {}, timeout=1))
+
+    @requirements('S26-REFUSAL')
+    def test_med1_open_refuses_plainly_when_container_registration_is_busy(self):
+        from codex_agents import client_runtime as client
+        reason = 'CoCoLo login already has a writer; retry when it finishes.'
+        scope = SimpleNamespace(project_id='project', runtime_digest='a' * 64)
+        route = {'provider': 'codex', 'dispatch': 'bridge', 'sandbox_mode': 'read-only'}
+        assigned = {'attempt': 1, 'permissions': {'network': False, 'filesystem': []}}
+        opened = {'state': 'opened', 'run_handle': 'hrn_' + '1' * 48, 'run_id': 'run-1', 'recorded_at_ms': 1}
+        patches = {
+            'CollectorPaths': mock.Mock(return_value=SimpleNamespace(root=Path(self.workspace))),
+            '_hint_cause': mock.Mock(return_value=None),
+            '_read_runtime_endpoints': mock.Mock(return_value=(scope, ('/tmp/control', '/tmp/history', '/tmp/account'))),
+            '_check_new_run': mock.Mock(), 'enroll_clients': mock.Mock(return_value={}),
+            'OrchestrationScope': mock.Mock(return_value=SimpleNamespace(as_data=lambda: {})),
+            'open_inputs_digest': mock.Mock(return_value='a' * 64),
+            'api_keys_present': mock.Mock(return_value=False),
+            'HistoryClient': mock.Mock(return_value=SimpleNamespace(
+                original_open_scope=lambda *args: {'facts': {'client_version': 'codex-host-v1'}})),
+            'AccountClient': mock.Mock(return_value=SimpleNamespace(open_host_run=lambda *args, **kwargs: opened)),
+            'AccountOpenInput': mock.Mock(return_value=SimpleNamespace(payload=lambda: {})),
+            '_run_driver': mock.Mock(return_value={'state': 'refused', 'reason_code': 'history_service_unavailable',
+                                                  'message': reason}),
+        }
+        with mock.patch.multiple(client, **patches), \
+                mock.patch.object(client.user_settings, 'load', return_value=SimpleNamespace(warning=None)):
+            with self.assertRaises(client.RuntimeOpenError) as caught:
+                client.open_codex_client('/tmp/state', '/tmp/project', 'orchestration', {}, route, assigned, {},
+                                         host_client='codex-host-v1')
+        self.assertEqual(reason, caught.exception.message)
+
+    @requirements('S26-GONE')
+    def test_med2_restart_active_login_unlocks_only_after_recorded_container_gone(self):
+        from codex_agents.container_recovery import ContainerRecovery
+        (self.launcher.runtime.state_root / 'projects' / self.launcher.runtime.project_id / 'egress').mkdir(mode=0o700)
+        started = self.start(CodexAdapter())
+        lease = next(iter(self.launcher._runtimes.values()))._login_leases[started.name]
+        # Model OS fd closure on process death, retaining the durable active marker.
+        os.close(lease._fd)
+        lease._fd = None
+        self.journal.release()
+        journal = LaunchJournal(self.journal.directory)
+        self.addCleanup(journal.release)
+        runtime = cr.ContainerRuntime(self.launcher.runtime.project_id, runner=self.podman,
+            host_files=self.host, state_root=self.launcher.runtime.state_root,
+            monotonic=self.clock.monotonic, sleep=self.clock.sleep)
+        launcher = container_launch.ContainerLauncher(runtime, journal, self.launcher.config,
+                                                       clock=self.clock.monotonic)
+        launcher.networks_for = lambda runtime: self.networks
+        recovery = ContainerRecovery(launcher, journal, fence=lambda entry: None,
+            settle=lambda entry: {'state': 'settled'}, remove_workspace=lambda path: True,
+            clock=self.clock.monotonic)
+        self.podman.stop_does_nothing = self.podman.rm_fails = True
+        self.assertEqual({}, recovery.recover(journal.entries(), orphans=False))
+        with self.assertRaisesRegex(RuntimeError, 'unsettled writer'):
+            self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)
+        self.podman.stop_does_nothing = self.podman.rm_fails = False
+        self.clock.sleep(10)
+        self.assertEqual({self.token: 'settled'}, recovery.recover(journal.entries(), orphans=False))
+        next_lease = self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)
+        next_lease.finish(gone=True)
+        self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+
+    @requirements('S26-GONE')
+    def test_low2_no_effect_custody_transition_holds_registry_lock(self):
+        registry, ticket = self.ticket()
+        ticket.prepare_container(CodexAdapter(), {'prompt': 'task'}, self.workspace)
+        entry = registry._entry(ticket)
+        original = type(entry).__setattr__
+        writes = []
+
+        def observed(value, name, data):
+            if value is entry and name == 'child_possible' and data is False:
+                writes.append(registry._lock._is_owned())
+            original(value, name, data)
+
+        self.netpod.missing = True
+        with mock.patch.object(type(entry), '__setattr__', observed):
+            with self.assertRaises(RuntimeError):
+                ticket.spawn(['/host/forbidden'], start_new_session=True, cwd=self.workspace,
+                             env={'COCOLO_RUN_TAG': 'a' * 32})
+        self.assertEqual([True], writes)
+
+    @requirements('S26-GONE')
+    def test_networked_dispatch_cancel_and_deadline_keep_login_and_network_until_os_gone(self):
+        for reason in ('cancel_requested', 'absolute_deadline'):
+            with self.subTest(reason=reason):
+                registry, ticket = self.ticket()
+                ticket.prepare_container(CodexAdapter(), {'prompt': 'task'}, self.workspace)
+                self.launcher.attach_arguments = lambda started: ['fake-attach']
+                process = SimpleNamespace(pid=os.getpid())
+                with mock.patch.object(registry, '_create', return_value=process), \
+                        mock.patch('codex_agents.owned_execution.ProcessTree'):
+                    ticket.spawn(['/host/forbidden'], start_new_session=True, cwd=self.workspace,
+                                 env={'COCOLO_RUN_TAG': 'a' * 32})
+                entry = registry._entry(ticket)
+                self.podman.cgroup_stays_populated = True
+                # Synchronous injected helper uses exactly the registry's normal stop request.
+                def stop(started, why, *, on_gone):
+                    return self.launcher.stop(started, why, on_gone=on_gone)
+                with mock.patch.object(self.launcher, 'request_stop', side_effect=stop):
+                    registry._request_stop(entry, reason)
+                self.assertFalse(entry.container_gone)
+                self.assertIn(self.networks.network_name(self.token), self.netpod.networks)
+                self.assertEqual(reason, self.journal.entry(self.token)['stop_reason'])
+                self.host.files.pop('/sys/fs/cgroup' + entry.container.cgroup_path + '/cgroup.events')
+                self.assertTrue(self.launcher.stop(entry.container, reason, now=True))
+                self.assertTrue(entry.container_gone)
+                self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+                lease = self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)
+                lease.finish(gone=True)
+                self.podman.cgroup_stays_populated = False
+                self.admit()
+
+    @requirements('S26-DISPATCH')
+    def test_low3_health_and_launch_share_network_policy_lock(self):
+        runtime = self.launcher.runtime
+        self.assertIs(self.launcher._network_lock, container_launch.NETWORK_LOCK)
+        seen = []
+        manager = mock.Mock()
+        manager.sweep_networks.side_effect = lambda live: seen.append(container_launch.NETWORK_LOCK._is_owned()) or \
+            SimpleNamespace(refusal=None, kept=1, entries=[])
+        manager.ensure_proxy.side_effect = lambda: seen.append(container_launch.NETWORK_LOCK._is_owned())
+        path = runtime.state_root / 'projects' / runtime.project_id / 'egress'
+        path.mkdir(mode=0o700)
+        manager.records_dir = str(path)
+        check = health_containers.ContainerCheck(runtime.state_root, runner=self.podman, host_files=self.host)
+        with mock.patch.object(container_launch, 'networks_for_runtime', return_value=manager):
+            check._network_maintenance(self.launcher.config, self.podman, None)
+        self.assertEqual([True, True], seen)
+
+    @requirements('S26-DISPATCH')
+    def test_low3_network_policy_lock_excludes_other_process_descriptors(self):
+        # flock on an independent open file description has the same exclusion as another process.
+        with container_launch.network_policy(self.networks):
+            fd = os.open(Path(self.networks.records_dir) / 'policy.lock', os.O_RDWR)
+            try:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(fd)
+
+    @requirements('S26-DISPATCH')
+    def test_low4_stdin_maps_json_escaped_unicode_paths(self):
+        root = '/scratch/quote"and\\slash/é'
+        raw = json.dumps({'path': root + '/export/context.json'}).encode()
+        mapped = ClaudeAdapter().container_stdin({'bridge_argv': (), 'workspace': root, 'bridge_stdin': raw})
+        self.assertEqual({'path': '/workspace/export/context.json'}, json.loads(mapped))
+
+    @requirements('S26-REFUSAL')
+    def test_low4_refusal_summary_does_not_publish_podman_host_paths(self):
+        from tests.learning_support import assignment
+        result, *_ = bridge.prepare_dispatch_result(assignment(), None, {'outcome': 'launch_failed',
+            'launch_refusal': 'podman cannot mount /Users/x/project or /var/private/login'})
+        self.assertNotIn('/Users/x', result['summary'])
+        self.assertNotIn('/var/private', result['summary'])
+
+    def probe(self):
+        source = Path(__file__).resolve().parents[3] / 'scripts/probe_s26_container.py'
+        spec = importlib.util.spec_from_file_location('s26_fix_probe', source)
+        probe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(probe)
+        return probe
+
+    @requirements('S26-DISPATCH')
+    def test_med3_probe_binds_real_bridge_plan_through_owned_dispatch(self):
+        probe = self.probe()
+        root = Path(self.workspace).parent / 'probe'
+        root.mkdir(mode=0o700)
+        observed = []
+
+        def dispatch(launcher, bridge_id, adapter, request, **kwargs):
+            command = adapter.container_command(request)
+            actual = CodexAdapter().container_command(request)
+            self.assertEqual(actual[:4], command[:4])
+            self.assertEqual(actual[4:], command[-len(actual[4:]):])
+            command = actual
+            self.assertIn('cd /workspace/export', command[2])
+            self.assertIn('/workspace/control/result.schema.json', command)
+            self.assertIn('-s', command)
+            self.assertIn('read-only', command)
+            self.assertNotIn(str(root), ' '.join(command))
+            self.assertIn(b'/workspace/export/context.json', adapter.container_stdin(request))
+            observed.append(adapter.provider_id)
+            raise container_launch.ContainerLaunchRefused('invalid_spec', 'dispatch reached')
+
+        options = SimpleNamespace(machine=None, image=self.launcher.config.image)
+        with mock.patch.object(probe.cr, 'ContainerRuntime', return_value=self.launcher.runtime), \
+                mock.patch.object(container_launch, 'networks_for_runtime', return_value=self.networks), \
+                mock.patch.object(container_launch.ContainerLauncher, 'start_dispatch', dispatch), \
+                mock.patch.object(container_launch.ContainerLauncher, 'start_provider',
+                                  side_effect=RuntimeError('old path reached')), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, 'dispatch reached'):
+                probe.run(options, root)
+        self.assertEqual(['codex'], observed)
+
+    @requirements('S26-ORPHAN')
+    def test_low1_probe_attempts_all_cleanup_steps_even_when_each_raises(self):
+        probe = self.probe()
+        root = Path(self.workspace).parent / 'cleanup-probe'
+        root.mkdir(mode=0o700)
+        options = SimpleNamespace(machine=None, image=self.launcher.config.image)
+        with mock.patch.object(probe.cr, 'ContainerRuntime', return_value=self.launcher.runtime), \
+                mock.patch.object(container_launch, 'networks_for_runtime', return_value=self.networks), \
+                mock.patch.object(container_launch.ContainerLauncher, 'start_provider', side_effect=RuntimeError('start')), \
+                mock.patch.object(self.launcher.runtime, 'stop', side_effect=RuntimeError('stop')) as stop, \
+                mock.patch.object(self.networks, 'release_run', side_effect=RuntimeError('release')) as release, \
+                mock.patch.object(self.networks, 'stop_proxy', side_effect=RuntimeError('proxy')) as proxy, \
+                mock.patch.object(container_launch.ContainerLauncher, 'close') as close, \
+                mock.patch.object(probe.LaunchJournal, 'release') as journal_release:
+            with self.assertRaisesRegex(RuntimeError, 'cleanup incomplete:'):
+                probe.run(options, root)
+        stop.assert_called_once()
+        release.assert_called_once()
+        proxy.assert_called_once()
+        close.assert_called_once()
+        journal_release.assert_called_once()
 
     @requirements('S26-DISPATCH')
     def test_both_providers_use_labelled_read_only_containers_and_distinct_networks(self):
@@ -308,9 +632,10 @@ class DispatchTests(unittest.TestCase):
         root = Path(self.workspace).parent / 'probe'
         root.mkdir(mode=0o700)
         original = container_launch.ContainerLauncher.start_provider
+        created = []
 
         def lost_reply(launcher, *args, **kwargs):
-            original(launcher, *args, **kwargs)
+            created.append(original(launcher, *args, **kwargs).handle)
             raise RuntimeError('lost start reply after engine effect')
         options = SimpleNamespace(machine=None, image=self.launcher.config.image)
         with mock.patch.object(self.launcher.runtime, 'state_root', root / 'state'), \
@@ -319,8 +644,9 @@ class DispatchTests(unittest.TestCase):
                 mock.patch.object(container_launch, 'networks_for_runtime', return_value=self.networks), \
                 mock.patch.object(container_launch.ContainerLauncher, 'start_provider', lost_reply), \
                 contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaisesRegex(RuntimeError, 'lost start reply'):
+            with self.assertRaisesRegex(RuntimeError, 'cleanup still needs OS death proof'):
                 probe.run(options, root)
+        self.assertEqual(1, len(created))
         self.assertEqual({}, self.podman.containers)
         self.assertEqual({}, self.netpod.containers)
         self.assertEqual(['podman'], list(self.netpod.networks))
@@ -341,3 +667,22 @@ class DefaultTests(unittest.TestCase):
         config = container_launch.ContainerLaunchConfig('image', 'profile', workspace_writable=True)
         with self.assertRaises(ValueError):
             container_launch.read_only_config(config)
+
+    @requirements('S26-OFF', 'S26-REFUSAL')
+    def test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access(self):
+        config = container_launch.ContainerLaunchConfig('image', 'profile')
+        self.assertEqual({'vm_share_layout', 'identity_login_binding', 's20_low_d'},
+                         {key for key, _ in container_launch.ACTIVATION_BLOCKERS})
+        for blocker, reason in (
+                ('vm_share_layout', 'VM share layout'),
+                ('identity_login_binding', 'identity to login binding'),
+                ('s20_low_d', 'S20 LOW-D')):
+            with self.subTest(blocker=blocker), \
+                    mock.patch.object(container_launch, 'SETTINGS', config), \
+                    mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ((blocker, reason),), create=True), \
+                    mock.patch.object(container_launch, 'machine_for') as machine, \
+                    mock.patch.object(container_launch, 'runtime_for') as runtime:
+                with self.assertRaisesRegex(container_launch.ContainerLaunchRefused, reason):
+                    container_launch.launcher_for('project', None)
+                machine.assert_not_called()
+                runtime.assert_not_called()

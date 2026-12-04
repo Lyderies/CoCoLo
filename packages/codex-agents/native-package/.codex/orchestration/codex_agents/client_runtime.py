@@ -1060,8 +1060,9 @@ def _account_health_of(report, raw_lanes, raw_slots):
 
 
 class RuntimeOpenError(RuntimeError):
-    def __init__(self, reason):
+    def __init__(self, reason, *, message=None):
         self.reason_code = reason if type(reason) is str and reason in ACCOUNT_REASON_CODES | HISTORY_REASON_CODES else 'open_failed'
+        self.message = message
         super().__init__(self.reason_code)
 
 
@@ -1728,8 +1729,9 @@ def _run_driver(contexts, control, operation, run_handle, attempt, inputs_digest
     raw = exchange_frame(driver, canonical_json({'protocol': 1, 'operation': operation, 'run_handle': run_handle,
         'attempt': attempt, 'inputs_digest': inputs_digest}), timeout=timeout, response_limit=4_096)
     value = parse_bounded_json(raw, max_bytes=4_096)
-    # S10: a refusal for low disk space (`resource_low`) also carries its plain reason, as one bounded printable line.
-    plain = (value.keys() == {'protocol', 'state', 'reason_code', 'message'} and value['reason_code'] == 'resource_low'
+    # S10 / S26: low disk and container admission refusals carry one bounded printable reason.
+    plain = (value.keys() == {'protocol', 'state', 'reason_code', 'message'}
+             and value['reason_code'] in {'resource_low', 'history_service_unavailable'}
              and type(value['message']) is str and 1 <= len(value['message']) <= 1_000 and value['message'].isprintable())
     usage = (value.keys() == {'protocol', 'state', 'reason_code', 'run_handle', 'reset_at_ms', 'message', 'resets',
                              'orchestration_handle', 'replacement_run_handle'}
@@ -2133,6 +2135,9 @@ def open_codex_client(state_root, project_root, orchestration_handle, task, rout
             # S10 backstop: the disk filled after the account admitted the run. It is not reported as started; the
             # account run, never registered here, is refused at dispatch and expires like any unregistered open.
             raise RuntimeResourceRefusal(answer['message'], warning)
+        if (answer is not None and answer['state'] == 'refused'
+                and answer['reason_code'] == 'history_service_unavailable' and answer.get('message')):
+            raise RuntimeOpenError(answer['reason_code'], message=answer['message'])
     # The legacy open report's fields, projected from the account receipt.
     return {'ready': opened, **reply, **({'settings_warning': warning} if warning else {}),
             'admission': 'admitted' if opened else 'denied',
