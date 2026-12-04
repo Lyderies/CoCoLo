@@ -855,6 +855,13 @@ def _service_slots(slots):
         if warm_up['state'] == 'failing':
             report['summary'] += (" Project service: still checking runs left by its previous start; the last check "
                                   f"failed ({warm_up['last_failure_code']}). Asking about such a run says to ask again.")
+    failure = slots.get('last_dispatch_failure')
+    if failure is not None:
+        # D-CAP-1 (DCAP1-1): the last dispatch this service ended without a result, and why (fixed codes only).
+        report['last_dispatch_failure'] = failure
+        minutes = failure['age_ms'] // 60_000
+        report['summary'] += (f" Last dispatch ended without a result {minutes} min ago ({failure['cause']}); "
+                              "the service settles such a run itself once its process is proven gone.")
     return report
 
 
@@ -3734,7 +3741,7 @@ def main() -> int:
                                      state_root=args.state_root)
             except ReviewError as stopped:
                 _print({'ready': False, 'error': 'review stopped', 'reason_code': stopped.reason_code,
-                        **({'step': stopped.detail} if stopped.detail else {})})
+                        **({'step': stopped.detail} if stopped.detail else {}), **(stopped.cause or {})})
                 return 2
             _print({'ready': True, 'stage': args.stage, **summary})
             return 0
@@ -5011,7 +5018,11 @@ def main() -> int:
             error = ("the space for results is used up: running children reserve room, and finished results stay "
                      "until closed; wait for one, or close still-open finished orchestrations "
                      "(learning-close-orchestration); unattended closes wait for retention")
-        _print({"ready": False, "error": error, "reason_code": exc.reason_code})
+        cause = {}
+        if exc.reason_code == "dispatch_unavailable":
+            # D-CAP-1 (DCAP1-1): never without its cause, a fixed code plus a fixed detail identifier.
+            cause = {"cause": getattr(exc, "cause", None) or "unclassified", "detail": getattr(exc, "detail", None)}
+        _print({"ready": False, "error": error, "reason_code": exc.reason_code, **cause})
         return 2
     except RuntimeResourceRefusal as exc:
         # S10 HM-6: no run was opened; the plain reason (folder, free and needed space, how to change the limit) is

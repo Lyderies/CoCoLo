@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 from .collector_paths import CollectorPaths, StateError, default_state_root
+from .dispatch_api import cause_detail
 from .host_paths import redact_home
 
 _DIGEST = re.compile(r'[0-9a-f]{64}')
@@ -26,8 +27,10 @@ _SPEC_KEYS = {'id', 'summary', 'packet', 'context', 'objective', 'verify_objecti
 
 
 class ReviewError(RuntimeError):
-    def __init__(self, reason_code: str, detail: str = '') -> None:
+    def __init__(self, reason_code: str, detail: str = '', *, cause=None) -> None:
         self.reason_code, self.detail = reason_code, detail
+        # D-CAP-1: a refused step's own cause and detail (fixed identifiers), as the step's reply gave them.
+        self.cause = cause
         super().__init__(reason_code)
 
 
@@ -203,7 +206,10 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
         save(out, reply)
         if type(reply) is not dict or reply.get('ready') is False or reply.get('valid') is False:
             code = reply.get('reason_code') if type(reply) is dict else None
-            raise ReviewError(code if type(code) is str else 'review_step_refused', name)
+            cause = None
+            if type(reply) is dict and cause_detail(reply.get('cause')) is not None:
+                cause = {'cause': reply['cause'], 'detail': cause_detail(reply.get('detail'))}
+            raise ReviewError(code if type(code) is str else 'review_step_refused', name, cause=cause)
         return reply
 
     def task(task_id, family, objective, extra=None):

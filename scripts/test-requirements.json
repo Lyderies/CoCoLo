@@ -1029,6 +1029,42 @@
   "source": "tests/requirements/s47.json#CR-1",
   "statement": "A crashed run's capacity never counts again once uptime after a reboot passes its old clock reading. A claim's monotonic reading is bound to the boot it was taken in: the ledger keeps the boot it last saw (machine-local, never in a backup) and, when the boot changes, releases every run slot claimed before it as `crashed`, once, with both boots and the claim's reading in the release evidence. An unreadable boot identity, or a ledger with no boot record yet, keeps the older inference (uptime below the reading means a reboot). The read-only readers that release nothing (machine_idle, account_slot_health, account holds status) are bound to the same boot record: a claim of an earlier known boot is not counted as held by them (owner decision 670)."
  },
+ "DCAP1-1": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_1_a_prepare_exchange_failure_names_its_cause",
+   "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_1_a_prepare_refusal_keeps_the_drivers_code",
+   "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_2_a_ready_run_never_dispatched_is_failed_and_settled",
+   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_1_run_status_and_learning_status_name_the_cause",
+   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_4_two_refused_reviews_then_a_third_is_admitted_without_a_restart",
+   "codex:tests.test_dcap1_dispatch.ReviewReplyCauseTests.test_DCAP1_1_a_refused_dispatch_step_stops_the_review_with_its_cause",
+   "codex:tests.test_dcap1_dispatch.ReviewReplyCauseTests.test_DCAP1_1_free_text_in_a_reply_never_becomes_the_cause"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-1",
+  "statement": "Every dispatch refusal records its specific cause (a fixed reason code plus a scrubbed detail) in the reply, the run status and learning-status; dispatch_unavailable is never returned without a cause."
+ },
+ "DCAP1-2": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_2_a_ready_run_never_dispatched_is_failed_and_settled",
+   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_4_two_refused_reviews_then_a_third_is_admitted_without_a_restart",
+   "codex:tests.test_dcap1_dispatch.PendingCloseStepTests.test_DCAP1_2_a_pending_close_says_the_same_service_settles_it_so_retry_shortly"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-2",
+  "statement": "A dispatch refused before its run's result was published releases every reservation it took (account slot, result-in-flight, run slot) and leaves its orchestration closable without a service restart; results_in_flight never keeps counting such a run."
+ },
+ "DCAP1-3": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.StuckAttemptTests.test_DCAP1_3_an_already_stuck_attempt_is_settled_at_the_next_check_with_process_proof"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-3",
+  "statement": "An already stuck attempt (run ready with a dead dispatch job, run status cleanup_confirmed) is settled at the next status or admission check, not only at the next service start, and only with the launch journal's proof that no child process of it exists."
+ },
+ "DCAP1-4": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_4_two_refused_reviews_then_a_third_is_admitted_without_a_restart"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-4",
+  "statement": "Tonight's sequence is reproduced red first: a refused dispatch, then a second refused retry, then a third review admitted without a restart (refused result_capacity_busy before the fix)."
+ },
  "DUPD1-U1": {
   "checks": [
    "codex:tests.test_dupd1_service_launch.ServiceLaunchTests.test_a_clone_start_of_an_installed_project_runs_the_installed_copy_not_the_clone",

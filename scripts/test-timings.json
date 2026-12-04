@@ -4297,5 +4297,6 @@
  "codex:tests.test_s26_container_dispatch": 1.0,
  "codex:tests.test_audit_a4d_driver": 1.0,
  "codex:tests.test_audit_a4r_runner": 40.0,
- "codex:tests.test_a4t_custody": 30.0
+ "codex:tests.test_a4t_custody": 30.0,
+ "codex:tests.test_dcap1_dispatch": 70.0
 }

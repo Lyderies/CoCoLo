@@ -12,7 +12,8 @@ from .bridge_liveness import BridgeLivenessOwner
 from .codex_worker import CodexWorkerHandle, CodexWorkerPool
 from .control_api import ControlScope, scope_data
 from .dispatch_api import (
-    DispatchError, decode_dispatch_request, decode_dispatch_response, dispatch_reply, dispatch_request_digest,
+    DispatchError, cause_detail, decode_dispatch_request, decode_dispatch_response, dispatch_reply,
+    dispatch_request_digest,
 )
 from .history_contracts import AttemptBinding, _DIGEST, matches, valid_integer
 from .learning_contracts import canonical_json, parse_bounded_json
@@ -62,6 +63,7 @@ class _Dispatch:
     supervisor: object = None
     delivery: dict | None = None
     report: bytes | None = None
+    cause: str | None = None  # D-CAP-1: why the job went `unknown`, a fixed identifier
 
 
 class PreparedDispatchService:
@@ -236,13 +238,39 @@ class PreparedDispatchService:
                     continue
                 try:
                     self._advance(job)
-                except Exception:
+                except Exception as error:
+                    job.cause = self._cause(job, error)
                     if job.supervisor is not None:
                         job.supervisor.request_stop('monitor_unavailable')
                     job.state = 'unknown'
                     job.delivery = job.report = None
         finally:
             self._busy = False
+
+    def _cause(self, job, error):
+        """D-CAP-1 (DCAP1-1): why one job step failed, as a fixed identifier and never exception text: the worker's own
+        error code when its child returned without a result body, else the step's fixed reason code, else
+        `dispatch_step_failed`."""
+        try:
+            if job.supervisor is not None:
+                code = cause_detail(self._pool.snapshot(job.context.worker).get('error_code'))
+                if code is not None:
+                    return code
+        except Exception:
+            pass
+        code = cause_detail(getattr(error, 'reason_code', None))
+        return code or 'dispatch_step_failed'
+
+    def failure(self, run_handle, attempt):
+        """D-CAP-1: the fixed cause of this run's job if it went `unknown` (it can never publish), else None."""
+        job = self._jobs.get((run_handle, attempt))
+        if job is None or job.state != 'unknown':
+            return None
+        return job.cause or 'dispatch_step_failed'
+
+    def submitted(self, run_handle, attempt):
+        """D-CAP-1: whether a dispatch of this run was ever accepted (a job exists for it)."""
+        return (run_handle, attempt) in self._jobs
 
     def retire_released(self, context):
         """Trusted owner housekeeping after original release and retirement.

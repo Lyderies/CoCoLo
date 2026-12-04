@@ -52,9 +52,11 @@ EXACT = {
     'provider_exhausted': "The provider's usage window is used up: wait until its reset time (learning-status "
                           "shows it), then try again.",
     # T7 S2 finding 1: a run not yet finished keeps the orchestration open; restarting the service changes nothing.
-    'history_orchestration_pending': "A run of this orchestration has not finished: check each run with "
-                                     "learning-run-status, wait for running children to end (the next service settles "
-                                     "a lost one), then run learning-close-orchestration again.",
+    # D-CAP-1: a run whose dispatch ended is settled by the same service once its process is proven gone.
+    'history_orchestration_pending': "A run has not finished: check it with learning-run-status. The same service settles "
+                                     "it once its launch journal proves no child is left, so run "
+                                     "learning-close-orchestration again shortly; an older service's run waits for its "
+                                     "next start.",
     'history_orchestration_other_scope': "Opened before a CoCoLo update: try learning-close-orchestration with the "
                                          "same handle. Without update hand-over, it ends after 24 idle hours. "
                                          "Open a new one with learning-open-orchestration.",
