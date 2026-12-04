@@ -19,7 +19,10 @@ Requirements: REQUIREMENTS.md (EN-1..EN-8 built, EN-9 planned). Assertions: asse
 - Docs: docs/security-model.md "The orchestration guard"; docs/configuration.md (never commit settings.local.json).
 
 ## Evidence
-- Red: red.log (both new modules fail to import without the implementation; base files stashed, tests only).
+- Red (scrubbed summary; the raw red.log was removed in the 0.8.86 batch, decision 1017 / PG-19: no raw evidence in the
+  product repo): with the base files stashed and only the tests present, both new modules failed to import:
+  root:test_s53g_enforce stopped at `installer.enforce` (AttributeError: the umbrella installer had no `enforce`) and
+  codex:tests.test_s53g_health_enforce at `from codex_agents import enforce_guard` (ImportError); 1 test run, 1 error each.
 - Green (tools/run-tests.sh, native): root test_s53g_enforce + test_install, _b, _c, _d, test_install_journal,
   test_install_report_validation, test_entrypoint_inventory = 96 tests 248 s; root test_install_c,
   test_entrypoint_inventory, test_generate_test_metadata = 24 tests 37 s (after the RUNTIME_FILES fix); codex
