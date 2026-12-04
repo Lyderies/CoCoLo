@@ -405,3 +405,15 @@ Only real podman can prove the Mac/Linux engine labels, network attachment/isola
 1. The plan requires CoCoLo-only VM shares and CoCoLo login/proxy mounts, but does not specify the final production share layout for the host-private bridge scratch, persistent selected login and egress-record roots. The probe deliberately co-locates temporary roots inside an explicitly shared scratch directory; it does not invent a production migration or additional VM share.
 2. The plan does not state how a reviewed selected CoCoLo login is bound to the identity/client evidence used by existing admission and before/after host observations. This build requires explicit login selection, preserves those observations, and makes no claim that a different login is the admitted account. Resolve/verify that binding before activation.
 3. Existing S20 LOW-B/C/D (docs/requirements/s20.md; decisions 501/502) are still must-fix-before-enable carry-ins: bind-mounted state/secret descendants, complete proxy read-back/reuse trust, podman-added environment behavior, and bounded/ordinary workspace handling. They are not silently treated as resolved by wiring. Choice 6 seccomp review, reviewed image, S29a, owner sign-ins and IP-C also remain gates.
+
+## C3 security review (Opus, decision 1001): READY-WITH-CORRECTIONS -> corrected
+Wording correction: the C3 fix is NOT limited to the container route. The live process driver also fences with an explicit identity
+(project_driver.py:1167 `_fence`, :3267 `_fence_entry`, identity = run.identity_digest), so on 0.8.83 with containers off the process
+route now also needs the recorded launch observation to match. In normal runs the outcome is unchanged: that identity IS the observation's
+own digest (learning_store.py:6870). Evidence: the native 618-test run (D1000) includes test_lost_run_settlement, test_project_driver and
+test_container_recovery, all green (sockets work natively; the reviewer's sandbox could not open them).
+Edge case (documented, fail-closed): if a run's launch observation is replaced (a second 'before' observation of the same handle,
+learning_store.py:6843) the fence is refused with claim_denial_invalid; the driver retries with back-off up to MAX_FENCE_ATTEMPTS
+(project_driver.py:1191), then gives its preparation back and the account's timed rule settles the lease — bounded, never stuck.
+LOW: the observation check now runs before the "already claimed" shortcut (learning_store.py:8292), so a run whose observation was
+replaced cannot get its claimed receipt back through a fence; fail-closed, accepted.
