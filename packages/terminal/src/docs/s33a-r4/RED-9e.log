@@ -1,7 +1,0 @@
-# mutation: docs/s33a-r4/MUTATION-9e.patch applied (fixed code otherwise)
---- PASS: TestWheelScrolls (0.01s)
-    r4_test.go:664: twelve CoBits in an 18-line window must overflow the list
---- FAIL: TestR4_9e_CoBitsOverflowScrolls (0.00s)
-FAIL
-FAIL	cocolo-terminal-proto	0.341s
-FAIL

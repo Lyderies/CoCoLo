@@ -1,4 +1,0 @@
-# cocolo-terminal-proto [cocolo-terminal-proto.test]
-./s33d_process_test.go:25:3: undefined: atomicWriteHook
-FAIL	cocolo-terminal-proto [build failed]
-FAIL

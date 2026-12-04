@@ -1,5 +1,0 @@
---- FAIL: TestRound3PlanBarHelpQuitClicks (0.00s)
-    round3_test.go:140: plan bar omits ? help
-FAIL
-FAIL	cocolo-terminal-proto	0.343s
-FAIL

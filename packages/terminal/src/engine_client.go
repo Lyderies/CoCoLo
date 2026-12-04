@@ -4,8 +4,9 @@ package main
 //
 // The terminal starts ONE long-lived Python engine per window (`/bin/bash <folder>/setup.sh --engine`) and talks to it over
 // two pipes: descriptor 3 (the engine's requests in) and descriptor 4 (its replies and notifications out). Descriptors 0-2
-// stay the real terminal. Protocol: JSON-RPC 2.0, one object per line (docs: the engine's docs/requirements/one-exe-u2.md;
-// recorded sample: testdata/engine-fixture.jsonl). This file is transport only: one reader goroutine that continuously
+// stay the real terminal. Protocol: JSON-RPC 2.0, one object per line
+// (working note not published; see the CoCoLo decisions history).
+// Recorded sample: testdata/engine-fixture.jsonl. This file is transport only: one reader goroutine that continuously
 // dispatches by id (replies) and by method (the engine's requests and notifications), one writer goroutine behind a bounded
 // queue (64 messages, a write stalled over 10 s = the engine is lost), explicit states, one mutating run at a time, mutating
 // requests never retried, question ids single use. The only place that names python or setup.sh is engineCommand (ONE-17).

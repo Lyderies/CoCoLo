@@ -1,7 +1,0 @@
-# RED: new tests run on base a5ffe60 + scaffold.patch (test knobs only, no behaviour change), before the fix.
-# Command: go test -count=1 -v -run 'TestR4_' .  (excerpt of RED-base.log)
-# The fix it fails without is the round-4 change listed for this finding in STATUS.md.
-
-=== RUN   TestR4_1_PrefsAncestorLinkRefused
-    r4_test.go:34: wrote through a link two folders up
---- FAIL: TestR4_1_PrefsAncestorLinkRefused (0.01s)

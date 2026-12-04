@@ -1,7 +1,7 @@
 package main
 
-// Fix round 4 (S33a confirm, RESULT-codex.md): one test group per open finding. R4-n numbers
-// match docs/s33a-r4/STATUS.md and the RED-<n>.log files.
+// Fix round 4 (S33a confirm): one test group per open finding. R4-n numbers
+// (working note not published; see the CoCoLo decisions history).
 
 import (
 	"encoding/json"

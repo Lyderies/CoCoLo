@@ -144,6 +144,29 @@ else:
                 if name.endswith('.go') or name in ('go.mod', 'go.sum'):
                     self.assertEqual(expected, digest)
 
+    def test_published_source_excludes_working_notes(self):
+        source = ROOT / 'packages/terminal/src'
+        fixtures = {
+            'docs/s33f/round2-core-contract.json',
+            'docs/s36g/core-replies.json',
+            *('docs/s33b/snapshots/' + name + '.txt'
+              for name in ('home', 'runs', 'usage', 'install', 'settings')),
+            *('docs/s36g/snapshots/' + name + '-' + mode + '.txt'
+              for name in ('goal', 'step', 'decisions')
+              for mode in ('truecolour', 'ansi', 'no-colour')),
+        }
+        self.assertEqual(fixtures, {p.relative_to(source).as_posix()
+                                    for p in (source / 'docs').rglob('*') if p.is_file()})
+        self.assertFalse((source / 'OWNER-DECISIONS-0.4.0.md').exists())
+        origin = json.loads((ROOT / 'packages/terminal/source-origin.json').read_text())
+        dropped = origin['dropped']
+        self.assertTrue(dropped)
+        self.assertEqual(len(dropped), len({row['path'] for row in dropped}))
+        for row in dropped:
+            self.assertEqual(row['reason'], 'working notes, not published')
+            self.assertNotIn(row['path'], origin['files'])
+            self.assertFalse((source / row['path']).exists())
+
     def test_download_layout_refuses_binary_absent_from_catalogue(self):
         from build_download_layout import lay_out
         from setup_wizard import terminal_release

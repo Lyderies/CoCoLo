@@ -1,3 +1,0 @@
-All round-3 runs: zero external tool attempts reached failure shims.
-Default test procStart/spotlight are in-memory fakes; opener startCmd and launcher run/query fakes retained.
-No real app, provider CLI, terminal, osascript, open, ps or mdfind ran.

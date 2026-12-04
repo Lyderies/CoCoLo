@@ -1,6 +1,0 @@
-Mutation: omit native ID persistence; all assertions unchanged.
---- FAIL: TestS33dStableWindowIdentity (0.02s)
-    s33d_test.go:28: native id not saved: "" open ~/Code/temp/cocolo-terminal-s33d/.gocache/tmp/TestS33dStableWindowIdentity1178968649/001/e99ec8b719d96eb3.pid.window: no such file or directory
-FAIL
-FAIL	cocolo-terminal-proto	0.325s
-FAIL

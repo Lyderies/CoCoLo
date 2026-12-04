@@ -1,5 +1,0 @@
-Real core hash verified: 7d07c08fbca36c6bcb3090761fe3666024156df6ae108ccf60685c79c3ed685d
-Report oracles and report read captures identical across two captures.
-Counts also equal the actual learning-orchestration-report CLI main in-process.
-Usage also equals learning-usage-report --since --until.
-Write/confirmation IDs remain fresh random values.

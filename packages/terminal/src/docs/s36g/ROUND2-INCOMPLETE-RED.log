@@ -1,7 +1,0 @@
---- FAIL: TestS36gR2IncompletePollKeepsCompleteState (0.00s)
-    s36g_round2_test.go:259: incomplete reply replaced last complete goal
-FAIL
-FAIL	cocolo-terminal-proto	0.337s
-FAIL
-Wall seconds: 0.894
-Host-tool shim attempts: []

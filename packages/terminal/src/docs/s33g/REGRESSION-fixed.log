@@ -1,8 +1,0 @@
---- FAIL: TestRound2FakeCoreContract (0.00s)
-    --- FAIL: TestRound2FakeCoreContract/clients.get/s33g-unknown (0.00s)
-        round2_test.go:278: CONTRACT clients.get: got {"error":{"code":-32601,"data":{"code":"method_not_found","seq_at":7},"message":"unknown method"},"id":45,"jsonrpc":"2.0"}
-            ; want keys/types of map[checked_at:<nil> clients:[map[checks:[map[message:string name:string status:string]] checks_passed:bool label:string message:string provider:string range:map[message:string status:string] reviewed_range:string safe:bool version:<nil>]] seq_at:float64 trial_enabled:bool]
-FAIL
-FAIL	cocolo-terminal-proto	4.384s
-FAIL
-Host-tool shim attempts: []

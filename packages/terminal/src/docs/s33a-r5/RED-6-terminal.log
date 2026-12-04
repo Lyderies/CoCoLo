@@ -1,6 +1,0 @@
-# mutation: docs/s33a-r5/MUTATION-6-terminal.patch applied to the round-5 code (isolated: the launch id is passed, so the test reaches its own assertion)
-    r4_test.go:453: iTerm2 was chosen but the script is ["-e tell application \"Terminal\"\nactivate\ndo script \"printf '\\\\033]0;%s\\\\007' 'CoCoLo — app [e99ec8b7]'; exec '/bin/x' --project '/work/one/app' --launch-id '195e168b7f4df632393451b29b0265e2'\"\nend tell"]
---- FAIL: TestR4_6_SelectedTerminalHonoured (0.02s)
-FAIL
-FAIL	cocolo-terminal-proto	0.358s
-FAIL

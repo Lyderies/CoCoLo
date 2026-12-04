@@ -1,6 +1,0 @@
-# mutation: docs/s33a-r5/MUTATION-5c-raise.patch applied to the round-5 code (isolated: the launch id is passed, so the test reaches its own assertion)
-    r4_test.go:432: reported raised although no window matched: 2 <nil>
---- FAIL: TestR4_5c_RaiseNeedsConfirmedMatch (0.02s)
-FAIL
-FAIL	cocolo-terminal-proto	0.354s
-FAIL

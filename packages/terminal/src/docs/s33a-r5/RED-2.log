@@ -1,6 +1,0 @@
-# RED: round-5 tests (new or changed) run on head 0f3dacf + docs/s33a-r5/scaffold.patch (stubs, no behaviour change), before the fix.
-# Excerpt of RED-base.log. Tests marked PASS here are existing tests whose assertions changed (see docs/s33a-r4/assertions.md); they still passed on head.
-
-=== RUN   TestR4_4_EnvOnlyTokenHandedOffPrivately
-    r4_test.go:300: the new window for an environment token was not opened: 0 this window got its access token from the COCOLO_TOKEN variable, which CoCoLo does not pass to new windows (it would be visible to other programs); start CoCoLo with --token-file and an owner-only file to open projects in 
---- FAIL: TestR4_4_EnvOnlyTokenHandedOffPrivately (0.00s)

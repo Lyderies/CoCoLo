@@ -1,6 +1,6 @@
 package main
 
-// Fix round 5 (S33a confirm r4, RESULT-codex-r4.md). R5-n numbers match docs/s33a-r5/STATUS.md.
+// Fix round 5 (S33a confirm r4). R5-n numbers (working note not published; see the CoCoLo decisions history).
 
 import (
 	"os"

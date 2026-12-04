@@ -10396,6 +10396,7 @@
    "root:test_s50a_terminal_source.TerminalSourceTests.test_imported_source_matches_recorded_origin",
    "root:test_s50a_terminal_source.TerminalSourceTests.test_imported_tree_identifiers_scan_clean",
    "root:test_s50a_terminal_source.TerminalSourceTests.test_isolated_cli_can_load_the_release_builder",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_published_source_excludes_working_notes",
    "root:test_s50a_terminal_source.TerminalSourceTests.test_two_builds_have_identical_digests_and_update_reviewed_source_pin",
    "root:test_s50a_terminal_source.TerminalSourceTests.test_wrong_toolchain_and_nondeterministic_build_leave_pins_untouched"
   ],
@@ -10528,6 +10529,7 @@
    "root:test_s50a_terminal_source.TerminalSourceTests.test_imported_source_matches_recorded_origin",
    "root:test_s50a_terminal_source.TerminalSourceTests.test_imported_tree_identifiers_scan_clean",
    "root:test_s50a_terminal_source.TerminalSourceTests.test_isolated_cli_can_load_the_release_builder",
+   "root:test_s50a_terminal_source.TerminalSourceTests.test_published_source_excludes_working_notes",
    "root:test_s50a_terminal_source.TerminalSourceTests.test_two_builds_have_identical_digests_and_update_reviewed_source_pin",
    "root:test_s50a_terminal_source.TerminalSourceTests.test_wrong_toolchain_and_nondeterministic_build_leave_pins_untouched"
   ],
