@@ -25,6 +25,11 @@
    "id": "A4T-6",
    "source": "tests/requirements/a4t-custody.json#A4T-6",
    "statement": "A group record that lists only CUSTODY_DESCENDANTS_MAX of the processes the group started never drops them silently: the record marks that group (descendants_truncated), custody counts as unknown (every new session is blocked with a plain reason, as A4T-5), a restored marked group stays unknown across restarts, and release-custody refuses it."
+  },
+  {
+   "id": "RUNNER-OFF-1",
+   "source": "tests/requirements/a4t-custody.json#RUNNER-OFF-1",
+   "statement": "Package 0.8.87 does not offer the S32 runner for real use (decision D1078, owner decision 1048 A: runner children run only inside S26 containers): starting a runner session through the public entry (`orch_runner.py run`, `cli.py orch run`) refuses with one plain line, exits non-zero, starts nothing and writes no records; the owner's read-only commands (status, handoff-get, release-custody) keep working."
   }
  ]
 }

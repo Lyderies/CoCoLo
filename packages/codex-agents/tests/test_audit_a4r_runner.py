@@ -1179,5 +1179,54 @@ class FixRound1(Base):
         self.assertEqual(handoff, json.loads(block)['handoff'])
 
 
+class RunnerOff(Base):
+    """D1078 (owner decision 1048 A): 0.8.87 does not offer the S32 runner; runner children run only inside S26
+    containers. The public entry refuses to start a session; the owner's read-only commands keep working. Tests of
+    the runner itself call Runner.run directly (the internal start)."""
+
+    LINE = "Runner sessions need S26 containers (owner decision 1048); not offered in 0.8.87."
+
+    def main(self, *argv):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                rc = self.mod.main(list(argv))
+            except SystemExit as stop:
+                rc = stop.code
+        return rc, out.getvalue(), err.getvalue()
+
+    @requirements('RUNNER-OFF-1')
+    def test_starting_a_runner_session_is_refused_with_one_plain_line(self):
+        state = self.project / 'state-root'
+        task = self.project / 'task.md'
+        task.write_text('Continue the toy task.')
+        before = sorted(p.name for p in self.project.iterdir())
+        variants = (('run',),
+                    ('run', '--project', str(self.project), '--message', 'go', '--state-root', str(state),
+                     '--host-client', 'fixture-host'),
+                    ('run', '--project', str(self.project), '--message-file', str(task), '--state-root', str(state),
+                     '--host-client', 'fixture-host', '--model', 'm', '--effort', 'high'),
+                    ('run', '--project', str(self.project), '--handoff', str(task)))
+        with mock.patch.object(self.mod, 'Runner', side_effect=AssertionError('a runner was constructed')), \
+                mock.patch.object(self.mod.orch_proc, 'ProcGroup', side_effect=AssertionError('a child started')):
+            for argv in variants:
+                with self.subTest(argv=argv):
+                    rc, out, err = self.main(*argv)
+                    self.assertNotEqual(0, rc)
+                    self.assertEqual([self.LINE], (out + err).strip().splitlines())
+        self.assertEqual(before, sorted(p.name for p in self.project.iterdir()), 'records were written')
+
+    @requirements('RUNNER-OFF-1', 'A4T-4')
+    def test_owner_read_only_commands_keep_working(self):
+        for argv in (('status', '--project', str(self.project)), ('handoff-get', '--project', str(self.project)),
+                     ('release-custody', '--project', str(self.project))):
+            with self.subTest(argv=argv):
+                rc, out, err = self.main(*argv)
+                self.assertEqual(0, rc, out + err)
+                self.assertNotIn('S26 containers', out + err)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -3,6 +3,8 @@
 (RT-18a) and starts the next session on the model and effort the hand-off names (RT-18g).
 
   orch_runner.py run [--project DIR] [--policy FILE] (--message TEXT | --message-file F | --handoff FILE)
+      NOT OFFERED in 0.8.87 (D1078, owner decision 1048 A): runner children run only inside S26 containers, so
+      `run` refuses with one plain line and starts nothing until S26 go-live. Runner.run stays the internal start.
   orch_runner.py say "text" | status | stop | pause | resume | phase-done | handoff-now | release-custody   [--project DIR]
 
 State lives in <project>/.orch: state.json, inbox.jsonl, STOP, PAUSE, runner.pid, handoffs/, events.jsonl.
@@ -2424,6 +2426,9 @@ def cmd_status(state_dir):
     return json.dumps(st, indent=1)
 
 
+RUNNER_OFF = "Runner sessions need S26 containers (owner decision 1048); not offered in 0.8.87."
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="orch")
     ap.add_argument("cmd", choices=["run", "record", "handoff-get", "say", "status", "stop", "pause", "resume", "phase-done", "handoff-now",
@@ -2441,6 +2446,9 @@ def main(argv=None):
     ap.add_argument("--since", type=int)
     ap.add_argument("--until", type=int)
     a = ap.parse_args(argv)
+    if a.cmd == "run":              # D1078 / owner decision 1048 A: not offered before S26 go-live
+        print(RUNNER_OFF, file=sys.stderr)
+        return 2
     sd = Path(a.project) / ".orch"
     if a.cmd == "record":      # record <step|decision|question|answer> TEXT  (answer takes the question id)
         kind, _, rest = (a.text or "").partition(" ")

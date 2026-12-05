@@ -78,6 +78,10 @@ and tools installed under your home folder, which the rule then runs.
   rejected rate-limit event ([run health](how-it-works.md#run-health)).
 - **Capacity limits.** At most six children run at once on the machine and per provider account, and
   at most three in one project; no request can raise those installed limits ([capacity](how-it-works.md#capacity)).
+- **No orchestrator runner in 0.8.87.** The independent orchestrator runner (`cli.py orch run`) is not offered
+  until the S26 container go-live (owner decision 1048): its sessions and their children would run with your user's
+  rights and its custody records sit in a folder an agent can write. `orch run` refuses with one plain line and
+  starts nothing; `orch status`, `orch handoff-get` and `orch release-custody` still work.
 - **Your terminal cannot start work.** Commands from your own terminal, outside a Codex or Claude Code
   session, may read status and observe providers, but cannot start work or spend usage.
 - **Results bound in the ledger.** `dispatch` fences an invalid result and binds a digest of the one it

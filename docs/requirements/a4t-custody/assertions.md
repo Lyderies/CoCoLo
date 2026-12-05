@@ -49,3 +49,9 @@ Behaviour changes an existing test could observe (none asserted; all 28 earlier 
 - outstanding() retries a failed custody write before reporting it.
 - atomic_write accepts bytes (written unchanged); the runner keeps an unreadable custody.json as
   .orch/custody.unreadable-<time>.json (0600, anchored) before its own record replaces it.
+
+## Runner off (D1078, branch fix/runner-off from batch/0887)
+No existing test or assertion was edited, weakened or removed. No existing test starts a runner session through the
+public entry (`main(['run', ...])`); all call Runner.run directly (the internal start), so none needed moving. New:
+test_audit_a4r_runner RunnerOff (RUNNER-OFF-1, 2 tests). Data: runtime-releases.json "0.8.87" digest refreshed in place
+(acb44c44... -> c10af604...); RUNNER-OFF-1 added to tests/requirements/a4t-custody.json.

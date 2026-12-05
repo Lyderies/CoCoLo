@@ -625,6 +625,11 @@ agent session, can switch it off.
 
 ## Runner says custody unknown / custody.json unreadable
 
+> **0.8.87:** the orchestrator runner is not offered until the S26 container go-live (owner decision 1048).
+> `cli.py orch run` refuses with "Runner sessions need S26 containers (owner decision 1048); not offered in 0.8.87."
+> and starts nothing. This section applies to records an earlier version left behind; `orch release-custody` and
+> `orch status` still work.
+
 **What it means.** The orchestrator runner (`cli.py orch run`) writes down every process its sessions start, with
 each process's start time, in `<project>/.orch/custody.json`. Before it starts a session it checks that every
 process an earlier session left behind has ended. When it cannot prove that, the process counts as *unknown*, and

@@ -405,7 +405,8 @@
    "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_an_absent_leaders_process_group_still_has_a_process",
    "codex:tests.test_a4t_custody.OwnerRelease.test_release_with_proof_records_what_it_released_and_lets_the_runner_start",
    "codex:tests.test_a4t_custody.TruncatedCustody.test_a_restored_cut_record_blocks_every_session_and_release_custody_refuses",
-   "codex:tests.test_a4t_custody.TruncatedDescendants.test_a_restored_marked_group_blocks_every_session_and_release_custody_refuses"
+   "codex:tests.test_a4t_custody.TruncatedDescendants.test_a_restored_marked_group_blocks_every_session_and_release_custody_refuses",
+   "codex:tests.test_audit_a4r_runner.RunnerOff.test_owner_read_only_commands_keep_working"
   ],
   "source": "tests/requirements/a4t-custody.json#A4T-4",
   "statement": "A plain owner command in the runner CLI (release-custody) releases recorded custody only after proving every recorded process is gone (pid absent, or start time different; an absent leader's process group and session also empty); while any recorded process may still live it refuses with a plain reason and changes nothing, it never signals anything, it refuses while a runner holds the project, and it records what it released. It replaces deleting custody.json by hand."
@@ -6958,6 +6959,14 @@
   ],
   "source": "tests/requirements/s32.json#RUN-PKG",
   "statement": "Move runner a92d479 and its records into the installed package."
+ },
+ "RUNNER-OFF-1": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.RunnerOff.test_owner_read_only_commands_keep_working",
+   "codex:tests.test_audit_a4r_runner.RunnerOff.test_starting_a_runner_session_is_refused_with_one_plain_line"
+  ],
+  "source": "tests/requirements/a4t-custody.json#RUNNER-OFF-1",
+  "statement": "Package 0.8.87 does not offer the S32 runner for real use (decision D1078, owner decision 1048 A: runner children run only inside S26 containers): starting a runner session through the public entry (`orch_runner.py run`, `cli.py orch run`) refuses with one plain line, exits non-zero, starts nothing and writes no records; the owner's read-only commands (status, handoff-get, release-custody) keep working."
  },
  "S1-1": {
   "checks": [

@@ -127,3 +127,12 @@ FixRound2Custody, 8 tests, all red on d77c5392 (12 failures with subtests, 1.2 s
 - LOW (verifier): led-session adoption has a check-then-scan pid-reuse window (same class as check-then-signal).
 - LOW (verifier): _members_of returns None when any listed process fails getsid/getpgid (fails closed, availability).
 - Earlier LOWs stand (fixture reap result ignored; HOLDER_FIXTURE comment).
+
+## Round 2 refused; runner off (D1078, 2026-12-05; branch fix/runner-off from batch/0887)
+The independent decision (decision 1037) refused round 2 (reviews/040-a4t-r2-confirm-run-20261205-134850). Per D1078
+and owner decision 1048 A, 0.8.87 does not offer the runner: `orch run` refuses with one plain line, starts nothing,
+writes no records (RUNNER-OFF-1; RunnerOff tests red on batch/0887: 4 subtest failures, then green). Open findings and
+the evidence-preservation gap: GO-LIVE-INPUT.md here. Runs: test_a4t_custody 36 OK, test_audit_a4r_runner 54 OK, all 9
+s32 runner modules, b4m_compatibility, health_holds, lifetime_cap_guard, runtime_release (digest refreshed),
+root test_generate_test_metadata, test_s1_launch_metadata, test_install_journal: all OK. ruff clean; registry
+regenerated twice, byte-identical.
