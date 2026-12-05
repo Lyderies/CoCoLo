@@ -1,0 +1,315 @@
+"""UPD-0888: updating an install made by an earlier release passes setup's bytecode proof.
+
+The owner's real update (2026-12-06, control project on 0.8.85, setup from 0.8.87) stopped at step 4: the installer's
+`verify-bytecode` proof judged the INSTALLED 0.8.85 bytecode by the NEW release's runtime file list (0.8.87 adds
+codex_agents/child_launch.py, enforce_guard.py and health_enforce.py), looked for a digest folder the old install never
+used, failed with ENOENT and removed the installed folder; every later run failed the same way.
+
+Here the installed tree is made by real 0.8.85 code (`git archive 7ef0adf5`, its own installer, in its own process),
+then this build's installer entry points run as setup runs them: `prepare-bytecode` (installer main), the
+`verify-bytecode` proof (a real installer process) and the update. Requirements: docs/requirements/upd0888/BRIEF.md.
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import marshal
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_framework import requirements
+from tests.support import REPOSITORY_ROOT, TEMP_ROOT
+
+FROM_REF = '7ef0adf5'  # 0.8.85 (cleaned history): the release the owner's control project runs
+FROM_VERSION = '0.8.85'
+NEW_RUNTIME_FILES = ('codex_agents/child_launch.py', 'codex_agents/enforce_guard.py', 'codex_agents/health_enforce.py')
+REPO = Path(__file__).resolve().parents[3]
+INSTALLER = REPOSITORY_ROOT / 'scripts' / 'install.py'
+RUNTIME = '.codex/orchestration'
+FOLDER = '.cocolo-bytecode'
+WHY = ('Real 0.8.85 installer code makes the installed tree in its own process; this build\'s installer entry points '
+       '(prepare-bytecode, the verify-bytecode proof process, update) then run against it. No service runs.')
+
+# Run by 0.8.85's own installer, in a separate process, exactly as its install --apply writes a project.
+OLD_INSTALL = r'''
+import importlib.util, json, os, sys
+from pathlib import Path
+script, target, routing, checks, python = sys.argv[1:6]
+spec = importlib.util.spec_from_file_location('installer_0885', script)
+installer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(installer)
+# The same trust seam this build's installer tests use (tests.test_installer.trust_hook_python).
+installer.hook_interpreter = lambda target: Path(python)
+if os.path.realpath(sys.executable) == python:
+    from codex_agents import validation
+    original = validation.interpreter_problem
+    validation.interpreter_problem = lambda interpreter, root: (
+        None if str(interpreter) == python else original(interpreter, root))
+report = installer.install(Path(target), apply=True, project_agent_routing=Path(routing),
+                           operational_checks=Path(checks))
+print(json.dumps({'version': report.get('version'), 'action': report.get('action')}))
+'''
+
+
+def archive(destination: Path) -> Path:
+    git = '/usr/bin/git' if os.path.exists('/usr/bin/git') else 'git'
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    packed = subprocess.run([git, '-C', str(REPO), 'archive', FROM_REF, 'packages/codex-agents'],
+                            capture_output=True, stdin=subprocess.DEVNULL, env=env, timeout=120)
+    if packed.returncode != 0:
+        raise unittest.SkipTest('0.8.85 (%s) is not in this clone (a shallow checkout)' % FROM_REF)
+    destination.mkdir()
+    subprocess.run(['/usr/bin/tar', '-x', '-C', str(destination)], input=packed.stdout, check=True, timeout=120)
+    return destination
+
+
+class OlderInstallBytecodeTests(unittest.TestCase):
+    __why_not_scenario__ = WHY
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
+        cls.old = archive(Path(os.path.realpath(cls.temp.name)) / 'rel-0885')
+        cls.old_installer = cls.old / 'packages/codex-agents/scripts/install.py'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def setUp(self):
+        from tests.test_installer import InstallerTests, installer, trust_hook_python
+        self.installer = installer
+        self.bc = installer.bytecode_runtime
+        self.tmp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(os.path.realpath(self.tmp.name))
+        self.python = trust_hook_python(self)
+        fixture = InstallerTests()
+        self.target = fixture.target(str(self.root))
+        self.inputs = fixture.project_inputs(str(self.root))
+        self.runtime = self.target / RUNTIME
+        self.install_0885()
+
+    # Helpers ---------------------------------------------------------------------------------------------------------
+
+    def install_0885(self):
+        env = {key: value for key, value in os.environ.items() if not key.startswith(('GIT_', 'PYTHON'))}
+        env['COCOLO_SKIP_REAL_PODMAN'] = '1'
+        done = subprocess.run([sys.executable, '-I', '-B', '-X', 'pycache_prefix=/dev/null', '-c', OLD_INSTALL,
+                               str(self.old_installer), str(self.target), str(self.inputs['project_agent_routing']),
+                               str(self.inputs['operational_checks']), str(self.python)],
+                              capture_output=True, text=True, env=env, cwd=str(self.root), timeout=240)
+        self.assertEqual(0, done.returncode, '0.8.85 did not install: ' + done.stderr[-3000:])
+        self.assertEqual(FROM_VERSION, json.loads(done.stdout.strip().splitlines()[-1])['version'])
+
+    def old_names(self):
+        import ast
+        tree = ast.parse((self.runtime / 'codex_agents/runtime_files.py').read_bytes())
+        return next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                    and any(getattr(t, 'id', None) == 'RUNTIME_FILES' for t in node.targets))
+
+    def old_folder(self) -> Path:
+        """Where 0.8.85 itself put its installed bytecode: the digest of ITS runtime file list."""
+        names = self.old_names()
+        digest = self.bc.contents_digest({name: (self.runtime / name).read_bytes() for name in names})
+        return self.runtime / FOLDER / digest / self.bc.interpreter_key()
+
+    def prepare(self):
+        """Setup's step 4 (S13H-U2): installer prepare-bytecode --apply, through the installer's own main()."""
+        output = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['install.py', 'prepare-bytecode', '--target', str(self.target), '--apply']), \
+             contextlib.redirect_stdout(output):
+            code = self.installer.main()
+        self.assertEqual(0, code, output.getvalue())
+        return json.loads(output.getvalue())
+
+    def proof(self):
+        """Setup's S13H-S9 proof: the real installer process `verify-bytecode` (no run folder, runs from source)."""
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(('GIT_', 'PYTHON')) and key != 'COCOLO_SETUP_COMPILED'}
+        done = subprocess.run([sys.executable, '-I', '-B', '-X', 'pycache_prefix=/dev/null', str(INSTALLER),
+                               'verify-bytecode', '--target', str(self.target)],
+                              capture_output=True, text=True, env=env, timeout=240)
+        try:
+            reply = json.loads(done.stdout)
+        except ValueError:
+            reply = {'error': done.stdout[-2000:] + done.stderr[-2000:]}
+        return done.returncode, reply
+
+    def update(self):
+        return self.installer.install(self.target, apply=True, update=True, **self.inputs)
+
+    def assertUpdated(self):
+        report = self.update()
+        self.assertTrue(report['package_ready'], report.get('package_errors'))
+        self.assertEqual((self.installer.BUNDLE_ROOT / 'VERSION').read_text().strip(), report['version'])
+        code, reply = self.proof()
+        self.assertEqual((0, {'ready': True, 'verified': 'fresh compilation'}), (code, reply))
+        self.assertIsNone(self.bc.problem(self.runtime, check_location=False))
+
+    # UPD-0888-2: the owner's update, real-shaped --------------------------------------------------------------------
+
+    @requirements('UPD-0888-2')
+    def test_the_installed_tree_is_0885_shaped(self):
+        names = self.old_names()
+        self.assertFalse(set(NEW_RUNTIME_FILES) & set(names), 'the 0.8.85 runtime list has none of the three files')
+        from codex_agents.runtime_files import RUNTIME_FILES
+        self.assertTrue(set(NEW_RUNTIME_FILES) <= set(RUNTIME_FILES), 'this build adds them')
+        self.assertTrue(self.old_folder().is_dir(), '0.8.85 wrote its bytecode under its own runtime digest')
+        self.assertIsNone(self.bc.problem(self.runtime, check_location=False), '0.8.85 bytecode verifies as itself')
+
+    @requirements('UPD-0888-1', 'UPD-0888-2')
+    def test_prepare_then_proof_then_update_passes_and_keeps_the_proven_old_folder(self):
+        old = self.old_folder()
+        report = self.prepare()
+        self.assertTrue(report['ready'])
+        code, reply = self.proof()
+        self.assertEqual((0, {'ready': True, 'verified': 'fresh compilation'}), (code, reply),
+                         'the 0.8.85 installed bytecode is judged by its own digest, not this build\'s list')
+        self.assertTrue(old.is_dir(), 'a proven folder is never removed')
+        self.assertUpdated()
+        self.assertFalse(old.exists(), 'the update removes the obsolete old-version folder')
+
+    @requirements('UPD-0888-1', 'UPD-0888-2')
+    def test_the_proof_of_an_untouched_0885_install_passes(self):
+        # S13H-S9e: a record left by an earlier run is proven before any other step, i.e. before prepare-bytecode.
+        old = self.old_folder()
+        self.assertEqual((0, {'ready': True, 'verified': 'fresh compilation'}), self.proof())
+        self.assertTrue(old.is_dir())
+        self.assertUpdated()
+
+    # UPD-0888-1: no weaker check ------------------------------------------------------------------------------------
+
+    def assertRefusedAndRemoved(self, code, reply):
+        self.assertNotEqual(0, code)
+        self.assertIn('installed: bytecode verification failed', reply.get('error', ''))
+        self.assertIn('unproven bytecode removed', reply['error'])
+        self.assertFalse((self.runtime / FOLDER).exists(), 'what could not be proven is removed')
+
+    @requirements('UPD-0888-1')
+    def test_a_planted_body_in_the_0885_folder_is_refused_and_removed(self):
+        old = self.old_folder()
+        cache = next(old.glob('*.pyc'))
+        original = cache.read_bytes()
+        cache.chmod(0o600)
+        cache.write_bytes(original[:16] + marshal.dumps(compile('PLANTED = 1\n', 'x', 'exec')))
+        cache.chmod(0o400)
+        self.assertRefusedAndRemoved(*self.proof())
+        self.assertUpdated()  # the update rebuilds; launch used source meanwhile
+
+    @requirements('UPD-0888-1')
+    def test_a_foreign_file_in_the_0885_folder_is_refused_and_removed(self):
+        old = self.old_folder()
+        (old / ('f' * 64 + '.pyc')).write_bytes(b'foreign')
+        (old / ('f' * 64 + '.pyc')).chmod(0o400)
+        self.assertRefusedAndRemoved(*self.proof())
+
+    @requirements('UPD-0888-1')
+    def test_an_unbound_0885_folder_is_refused_and_removed(self):
+        manifest = self.runtime / 'install-manifest.json'
+        record = json.loads(manifest.read_bytes())
+        record['bytecode_digest'] = 'e' * 64  # the install manifest no longer binds that bytecode manifest
+        manifest.chmod(0o600)
+        manifest.write_text(json.dumps(record, indent=2, sort_keys=True) + '\n')
+        code, reply = self.proof()
+        self.assertRefusedAndRemoved(code, reply)
+        self.assertIn('bytecode manifest digest is missing or changed', reply['error'])
+
+    @requirements('UPD-0888-1')
+    def test_an_edited_installed_runtime_list_cannot_choose_another_folder(self):
+        # The installed list only names the folder; every source is still compared with its bound, freshly compiled
+        # bytecode, so a project that edits the list (here: drops a module) is refused, never trusted.
+        path = self.runtime / 'codex_agents/runtime_files.py'
+        data = path.read_bytes()
+        edited = data.replace(b'    "codex_agents/workspace.py",\n', b'', 1)
+        self.assertNotEqual(data, edited)
+        mode = path.stat().st_mode
+        path.chmod(0o600)
+        path.write_bytes(edited)
+        path.chmod(mode & 0o777)
+        self.assertRefusedAndRemoved(*self.proof())
+
+    @requirements('UPD-0888-1')
+    def test_an_unreadable_installed_runtime_list_fails_closed(self):
+        path = self.runtime / 'codex_agents/runtime_files.py'
+        mode = path.stat().st_mode
+        path.chmod(0o600)
+        path.write_bytes(b'RUNTIME_FILES = (\n')  # not Python
+        path.chmod(mode & 0o777)
+        self.assertRefusedAndRemoved(*self.proof())
+
+    # UPD-0888-3: an already removed installed folder ----------------------------------------------------------------
+
+    @requirements('UPD-0888-3')
+    def test_an_absent_installed_folder_is_nothing_to_prove_and_the_update_proceeds(self):
+        shutil.rmtree(self.runtime / FOLDER)  # a previous attempt's proof removed it (launch uses source)
+        self.assertEqual((0, {'ready': True, 'verified': 'fresh compilation'}), self.proof())
+        self.prepare()
+        self.assertEqual((0, {'ready': True, 'verified': 'fresh compilation'}), self.proof())
+        self.assertUpdated()
+
+    @requirements('UPD-0888-2', 'UPD-0888-3')
+    def test_an_absent_old_digest_folder_beside_a_prepared_one_is_nothing_to_prove(self):
+        # The owner's second run: the first proof removed the folder, prepare-bytecode then made this build's one.
+        shutil.rmtree(self.runtime / FOLDER)
+        self.prepare()
+        self.assertEqual((0, {'ready': True, 'verified': 'fresh compilation'}), self.proof())
+        self.assertUpdated()
+
+    @requirements('UPD-0888-1', 'UPD-0888-3')
+    def test_an_absent_bound_folder_beside_another_versions_folder_is_refused_and_removed(self):
+        # Absence proves nothing when other bytecode is left: only this release's prepared candidate may stay.
+        old = self.old_folder()
+        shutil.move(str(old.parent), str(self.runtime / FOLDER / ('d' * 64)))
+        self.assertRefusedAndRemoved(*self.proof())
+
+    @requirements('UPD-0888-1', 'UPD-0888-3')
+    def test_an_absent_bound_folder_beside_a_tampered_candidate_is_refused_and_removed(self):
+        shutil.rmtree(self.runtime / FOLDER)
+        self.prepare()
+        cache = next((self.runtime / FOLDER).glob('*/*/*.pyc'))
+        original = cache.read_bytes()
+        cache.chmod(0o600)
+        cache.write_bytes(original[:16] + marshal.dumps(compile('PLANTED = 1\n', 'x', 'exec')))
+        cache.chmod(0o400)
+        self.assertRefusedAndRemoved(*self.proof())
+        self.assertUpdated()
+
+    @requirements('UPD-0888-1', 'UPD-0888-3')
+    def test_a_symlinked_installed_folder_is_still_refused(self):
+        moved = self.root / 'elsewhere'
+        shutil.move(str(self.runtime / FOLDER), str(moved))
+        os.symlink(moved, self.runtime / FOLDER)
+        code, reply = self.proof()
+        self.assertNotEqual(0, code)
+        self.assertIn('installed: bytecode verification failed', reply.get('error', ''))
+        self.assertFalse(os.path.lexists(self.runtime / FOLDER), 'the symlink itself is removed')
+        self.assertTrue(moved.is_dir(), 'never its target')
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+PUBLISHED_0887 = '2f004c8ac6aa31f8e664f6fadcd55753974596311183a5163089920f94294b1a'
+
+
+@requirements('UPD-0888-4', why_not_scenario='Reads the release records this build ships; no install or process runs.')
+class VersionBumpTests(unittest.TestCase):
+    """0.8.87 is published: this runtime change ships as a new version and never refreshes 0.8.87's record in place."""
+
+    def test_this_build_is_a_new_version_and_the_published_0887_record_is_unchanged(self):
+        from codex_agents.learning_store import COLLECTOR_RUNTIME_DIGEST
+        version = (REPOSITORY_ROOT / 'native-package/VERSION').read_text().strip()
+        releases = json.loads((REPOSITORY_ROOT / 'runtime-releases.json').read_text())
+        self.assertEqual('0.8.88', version)
+        self.assertEqual(PUBLISHED_0887, releases['0.8.87'])
+        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases[version])
+        self.assertNotEqual(PUBLISHED_0887, COLLECTOR_RUNTIME_DIGEST)

@@ -667,5 +667,6 @@
  "codex:tests.test_dcap1_dispatch_r3": "scenario",
  "codex:tests.test_upgrade_0885_preservation": "scenario",
  "root:test_s53g_enforce_r2": "scenario",
- "root:test_s53g_off": "scenario"
+ "root:test_s53g_off": "scenario",
+ "codex:tests.test_upd0888_older_install_bytecode": "scenario"
 }

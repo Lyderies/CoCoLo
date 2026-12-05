@@ -4,6 +4,9 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- Package 0.8.88:
+  - UPD-0888: updating an install made by an earlier version (for example 0.8.85 to this build) no longer fails setup's bytecode proof. The proof judged the installed bytecode by this release's runtime file list, which has three files 0.8.85 never had, so it looked for a folder the old install never used, failed with "No such file or directory" and removed the valid installed bytecode on every run. The installed bytecode is now found by the runtime list the installed version itself shipped (read without running it) and is still compared byte for byte with a fresh compilation: tampered, foreign, unbound or symlinked bytecode is still refused and removed. An installed bytecode folder a previous proof already removed is nothing to prove (launch uses source), as long as nothing else unproven is left beside it; this release's prepared folder is then proven too.
+
 - Package 0.8.87:
   - S26 (switch stays off): read-only children can run in labelled containers with a per-run proxy network, the task on stdin and OS custody; the selected CoCoLo login is reserved at admission (one writer per login, plain `cocolo_login_unavailable` / `cocolo_login_busy` refusals) and recovered only after its container is proven gone; process mode is unchanged.
   - Audit A4-D: a clean stop needs a complete journal sweep with nothing pending; a cut-off resend waits for the stored, confirmed retirement of the cut-off run's preparation; one usage entry's failure never stops the others; the review record is written in `finish`, after both stage bindings verified.

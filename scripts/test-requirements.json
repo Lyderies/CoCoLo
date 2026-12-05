@@ -5946,7 +5946,7 @@
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_and_0886",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_and_0887",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_archived_0866_and_0832_cannot_reopen_either_published_store",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_an_old_binary_cannot_reopen_either_store",
@@ -6093,7 +6093,7 @@
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_and_0886",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_and_0887",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_revoked_enrollment_refuses_recording",
@@ -13054,6 +13054,50 @@
   ],
   "source": "tests/requirements/unverified-hold.json#UH-7",
   "statement": "The unverified-hold health finding reads live holds only through the live partial index: its work does not grow with released history (1k vs 100k released rows) and it completes within the health deadline."
+ },
+ "UPD-0888-1": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_foreign_file_in_the_0885_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_planted_body_in_the_0885_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_symlinked_installed_folder_is_still_refused",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_bound_folder_beside_a_tampered_candidate_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_bound_folder_beside_another_versions_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_edited_installed_runtime_list_cannot_choose_another_folder",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_unbound_0885_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_unreadable_installed_runtime_list_fails_closed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_prepare_then_proof_then_update_passes_and_keeps_the_proven_old_folder",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_the_proof_of_an_untouched_0885_install_passes"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-1",
+  "statement": "Updating an install made by an earlier version whose runtime file list differs passes setup's bytecode proof and the update proceeds: the installed bytecode is judged by the digest the installed version itself used (its own shipped runtime_files.py list, read without executing it). No weaker check: tampered, foreign, unbound or symlinked installed bytecode, or an edited or unreadable installed runtime list, is still refused and removed."
+ },
+ "UPD-0888-2": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_old_digest_folder_beside_a_prepared_one_is_nothing_to_prove",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_prepare_then_proof_then_update_passes_and_keeps_the_proven_old_folder",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_the_installed_tree_is_0885_shaped",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_the_proof_of_an_untouched_0885_install_passes"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-2",
+  "statement": "Real-shaped regression: a tree installed by the real 0.8.85 installer (runtime list without child_launch.py, enforce_guard.py and health_enforce.py) passes this build's prepare-bytecode, verify-bytecode proof process and update; on 0.8.87 code the proof failed with ENOENT on a digest the old install never used."
+ },
+ "UPD-0888-3": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_symlinked_installed_folder_is_still_refused",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_bound_folder_beside_a_tampered_candidate_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_bound_folder_beside_another_versions_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_installed_folder_is_nothing_to_prove_and_the_update_proceeds",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_old_digest_folder_beside_a_prepared_one_is_nothing_to_prove"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-3",
+  "statement": "When the installed bytecode folder is already absent (a previous proof removed it), the proof has nothing to prove and the update proceeds, provided nothing else unproven is left beside it: only this release's prepared candidate may remain, and it is proven against a fresh compilation."
+ },
+ "UPD-0888-4": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.VersionBumpTests.test_this_build_is_a_new_version_and_the_published_0887_record_is_unchanged"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-4",
+  "statement": "The fix ships as package 0.8.88 with its runtime digest recorded in runtime-releases.json; the published 0.8.87 record is never refreshed in place; the Claude previous-release catalogue records 0.8.87 (source 10e556ca)."
  },
  "USAGE-RECHECK-1": {
   "checks": [
