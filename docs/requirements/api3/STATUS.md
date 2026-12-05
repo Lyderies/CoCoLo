@@ -4,7 +4,36 @@ Requirement: API-3 "Peer identity. Check: a connection from another uid is refus
 (PLAN-0.4.0-terminal.md section 9; PLAN-0.4.0-v2.md SW-13: proved on Linux CI with a second user made there.)
 Unit: COCOLO-EXCEPTION code-writing builder, TESTS ONLY. Branch test/api3-peer-uid from batch/0887 10e556ca (0.8.87).
 
-## State: built, committed, waiting for its first CI run
+## State: fix round 1 (FIX-R1.md) done and committed; waiting for its first CI run
+
+Fix round 1 (review 040-api3-test-review-run-20261206-120535, both reviewers READY WITH CORRECTIONS):
+- R1 (the proof cannot vanish into a skip): new catalogue field `ci_proof_platform` (scripts/test_framework.py,
+  validated: a known platform.system() name on an active requirement with unittest checks). API-3 is marked
+  `"ci_proof_platform": "Linux"` in scripts/test-requirements.json (a hand field kept by GEN-1).
+  - Shard: a CI run (`--include-ci-only`) on Linux fails when a marked check that ran there did not pass
+    (`CI PROOF NOT PASSED (fails this CI run): API-3 ...`), so the required `integration (n)` job itself goes red.
+  - Gate: `combine_run_records` (the `requirements` job) fails a marked requirement unless every check passed in a
+    run record whose platform is Linux. A skip, a missing check or a macOS-only pass fails, in every ci-profile
+    gate, not only releases. Neither depends on COCOLO_TEST_CI, the flag that enables the tests.
+  - Local runs and macOS still skip with the reason and report API-3 `only_skipped` (decision 126.2 unchanged for
+    unmarked requirements).
+  - The skip check is no longer cached (one transient `sudo -n true` failure cannot skip both tests) and reads only
+    COCOLO_TEST_CI (workers never see GITHUB_ACTIONS; this read failed root:test_test_framework_integration at
+    38da6e88).
+  - Pinned by ProofWiringTests: the mark, the two checks, the integration stage and the Linux CI command.
+- R2 (throwaway user): name checked absent first; removal registered before useradd; useradd/userdel under
+  `sudo -n timeout -k 5 50`; userdel exit 6 counts as removed; the account must be gone afterwards.
+  ThrowawayUserTests drive TwoUsersTests' real setUp/cleanups against a faked sudo and user database (no real user).
+- New requirements API3-R1 and API3-R2 in tests/requirements/api3.json; red -> green in fix-r1-evidence.txt;
+  changed assertions in assertions.md.
+- Kept: the e2e lifecycle row's `deferred` flag. It means "no lifecycle check" (still true) and does not set the
+  catalogue status (API-3 is `active` there); dropping it would change two pinned assertions (test_e2e_requirements,
+  test_e2e_core_api DEFERRED) without changing enforcement. Its reason now names the Linux mark.
+- LOW, recorded not fixed (FIX-R1): the control test's "Same user" docstring (each test makes its own user), and the
+  local kernel-read test only checks the runner's own socketpair (only the Linux two-user test catches a peer_uid
+  that returns geteuid()).
+
+## Original build
 
 No product code changed. The product already refuses another uid before any method runs:
 
@@ -25,8 +54,8 @@ PeerCheckTests (runs everywhere, not linked to API-3 so it cannot make API-3 loo
 - `test_peer_uid_reads_the_kernel_credentials`: the real `peer_uid` on a socketpair returns the effective uid.
 
 TwoUsersTests (linked to API-3; runs only on Linux CI):
-- Gate, checked per test at run time (never at import): Linux, `GITHUB_ACTIONS=true` or `COCOLO_TEST_CI=1`,
-  `useradd`/`userdel` present, and `sudo -n true` succeeds. Otherwise each test SKIPS with its reason, and API-3
+- Gate, checked per test at run time (never at import): Linux, `COCOLO_TEST_CI=1`,
+  `useradd`/`userdel`/`timeout` present, and `sudo -n true` succeeds. Otherwise each test SKIPS with its reason, and API-3
   reports `only_skipped`: shown, never a pass.
 - Setup: `sudo -n useradd --system --no-create-home --user-group cocoloapi3<hex>` (removed again with
   `sudo -n userdel` in cleanup), a records folder plus socket under a fresh `/tmp/api3*` folder.
@@ -67,9 +96,9 @@ TwoUsersTests (linked to API-3; runs only on Linux CI):
   scripts/test-requirements.json by generate_test_metadata (GEN-1).
 - Not added to scripts/test-ci-only.json: it is cheap and skips itself locally, so local runs show API-3 as
   `only_skipped` rather than not run at all.
-- No existing assertion changed or removed.
+- No existing assertion changed or removed in the original build (fix round 1: assertions.md).
 
-## CI: nothing to change
+## CI: nothing to change (the workflow file is unchanged in fix round 1 too)
 
 The integration shards (`integration`, ubuntu-latest, `--stage integration --include-ci-only`) already run this
 module as the `runner` user with passwordless sudo (the workflow already uses sudo there). Workers get
@@ -77,5 +106,6 @@ module as the `runner` user with passwordless sudo (the workflow already uses su
 API-3 becomes `demonstrated` when the shard passes. The macOS job that also runs `--stage integration` skips these
 two tests with their reason.
 
-For the primary: on the first CI run, confirm the shard log shows the two TwoUsersTests as passed, not skipped. If
-they skip, the skip reason names the missing piece (sudo, useradd, or the CI variable).
+For the primary: on the first CI run, the two TwoUsersTests must show as passed. Since fix round 1, a skip there
+fails the integration shard (CI PROOF NOT PASSED) and the requirements job; the skip reason names the missing piece
+(sudo, useradd/userdel/timeout, or the CI variable).

@@ -629,6 +629,7 @@
    "codex:tests.test_core_api_peer_uid.TwoUsersTests.test_another_uid_is_refused_by_the_real_core_before_any_method",
    "codex:tests.test_core_api_peer_uid.TwoUsersTests.test_control_the_same_second_user_is_served_when_the_core_expects_its_uid"
   ],
+  "ci_proof_platform": "Linux",
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Peer identity. Check: a connection from another uid is refused before any method runs."
  },
@@ -679,6 +680,25 @@
   ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Health. Check: health.get gives each finding with a plain reason code and text."
+ },
+ "API3-R1": {
+  "checks": [
+   "codex:tests.test_core_api_peer_uid.ProofWiringTests.test_the_two_user_proof_is_marked_for_linux_and_runs_in_the_linux_integration_job",
+   "root:test_test_framework.MetadataTests.test_api3_r1_gate_requires_a_marked_proof_to_pass_on_its_platform",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_api3_r1_a_skipped_ci_proof_fails_the_ci_run_on_its_platform"
+  ],
+  "source": "tests/requirements/api3.json#API3-R1",
+  "statement": "The API-3 two-user proof cannot pass Linux CI as a skip or by not running. API-3's catalogue row is marked ci_proof_platform Linux. A CI run (--include-ci-only) on that platform fails when any marked check that ran there did not pass, and the requirement gate fails the requirement unless every one of its checks passed in a run record from that platform. This does not depend on the environment flag that enables the tests. Local runs and other platforms still report the skip with its reason (only_skipped), never as a pass."
+ },
+ "API3-R2": {
+  "checks": [
+   "codex:tests.test_core_api_peer_uid.ThrowawayUserTests.test_a_partly_created_user_is_removed_and_verified_gone",
+   "codex:tests.test_core_api_peer_uid.ThrowawayUserTests.test_a_user_that_was_never_made_counts_as_removed",
+   "codex:tests.test_core_api_peer_uid.ThrowawayUserTests.test_an_existing_account_with_the_name_is_never_touched",
+   "codex:tests.test_core_api_peer_uid.ThrowawayUserTests.test_removal_is_verified_and_tools_run_under_timeout_as_root"
+  ],
+  "source": "tests/requirements/api3.json#API3-R2",
+  "statement": "The throwaway second user never outlives its test. Its name is checked absent before creation (an account that already has the name is never used or deleted), its removal is registered before useradd, useradd and userdel run under timeout as root so no creation is left running, 'no such user' (userdel exit 6) counts as removed, and the account is verified gone afterwards: a leftover account fails the test."
  },
  "AUDA1-M3": {
   "checks": [

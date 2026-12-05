@@ -15,6 +15,7 @@ BUDGETS = {'unit': 5., 'component': 30., 'crash': 60., 'scenario': 60., 'soak': 
 STAGES = {'unit': {'unit'}, 'component': {'integration'}, 'crash': {'integration'},
           'scenario': {'integration', 'e2e'}, 'soak': {'integration', 'e2e'}}
 REQUIREMENT_STATES = {'active', 'planned', 'retired', 'superseded', 'deferred'}
+CI_PROOF_PLATFORMS = {'Linux', 'Darwin'}  # platform.system() names; see ci_proof_failures (API3-R1)
 META_PREFIXES = ('TF-', 'TESTSPEED', 'S13C-', 'E2EREAL-', 'GEN-', 'TFAST')
 
 
@@ -142,6 +143,10 @@ def validate_metadata(*, inventory, stages, layers, catalogue):
             errors.append(f'{requirement}: {row["status"]} requirement lists checks; checks must belong to an active requirement')
         if len(row.get('checks', [])) != len(set(row.get('checks', []))):
             errors.append(f'{requirement}: duplicate check')
+        if 'ci_proof_platform' in row and (row['ci_proof_platform'] not in CI_PROOF_PLATFORMS or not row.get('checks')
+                                           or row.get('status', 'active') != 'active'):
+            errors.append(f'{requirement}: ci_proof_platform must be one of {sorted(CI_PROOF_PLATFORMS)} on an active '
+                          'requirement with unittest checks')
         for name in row.get('performance_checks', []):
             if name not in row['checks'] or tests.get(name, {}).get('stage') != 'performance':
                 errors.append(f'{requirement}: unmarked performance check {name}')
@@ -166,6 +171,22 @@ def coverage(catalogue, outcomes):
                                'failed' if any(s not in ('passed', 'not_run', 'skipped') for s in states) else
                                'no_evidence' if 'not_run' in states else
                                ('partly_skipped' if 'passed' in states else 'only_skipped') if 'skipped' in states else 'demonstrated')
+    return result
+
+
+def ci_proof_failures(catalogue, outcomes, system):
+    """API3-R1: a requirement marked `ci_proof_platform` must PASS, not skip, in a CI run on that platform.
+
+    For one CI run on `system` (platform.system()), returns {requirement: {check: outcome}} for every marked active
+    requirement with a check that ran here and did not pass. Checks that did not run here (another shard) are left to
+    the requirement gate (combine_run_records). Other platforms and local runs keep reporting skips (decision 126.2)."""
+    result = {}
+    for requirement, row in catalogue.items():
+        if row.get('status', 'active') != 'active' or row.get('ci_proof_platform') != system:
+            continue
+        bad = {name: outcomes[name] for name in row['checks'] if outcomes.get(name, 'passed') != 'passed'}
+        if bad:
+            result[requirement] = bad
     return result
 
 
@@ -346,6 +367,8 @@ def combine_run_records(reports, release=False, *, lifecycle_reports=()):
     if not required.issubset(selected):
         raise ValueError('missing/incomplete stage evidence: ' + repr(sorted(required - selected)))
     outcomes = {}
+    systems = {name: report.get('platform') for report in reports for worker in report['workers']
+               for name in worker.get('outcomes', {})}
     for report in complete:
         if report.get('metadata_errors') or report['budget_failures'] or any(w['returncode'] or w.get('timed_out') for w in report['workers']):
             raise ValueError('failed worker, metadata or budget evidence')
@@ -376,6 +399,14 @@ def combine_run_records(reports, release=False, *, lifecycle_reports=()):
                          outcomes.get(name, 'not_run') == 'not_run'
                          for name in row['checks'] if name not in row.get('performance_checks', [])
                          and (check_layer(name, first['plan']['layers']) == 'soak') == (profile == 'soak'))})
+    # API3-R1: a proof marked for one platform is demonstrated only by every one of its checks passing in a run
+    # record from that platform; a skip, a missing check or another platform's pass fails the gate (not only releases).
+    if profile != 'soak':
+        failures.update({name: f"not passed on {row['ci_proof_platform']}: {result[name]}"
+                         for name, row in first['plan']['catalogue'].items()
+                         if row.get('status', 'active') == 'active' and row.get('ci_proof_platform') and any(
+                             outcomes.get(check) != 'passed' or systems.get(check) != row['ci_proof_platform']
+                             for check in row['checks'] if check not in row.get('performance_checks', []))})
     if release:  # A planned requirement never ships: the release gate fails on it (decision 420).
         failures.update({name: status for name, status in result.items()
                          if status == 'planned' or (first['plan']['catalogue'][name].get('status', 'active') == 'active'

@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/api3/FIX-R1.md (CoCoLo review 040-api3-test-review-run-20261206-120535, R1 and R2)",
+ "requirements": [
+  {
+   "id": "API3-R1",
+   "source": "tests/requirements/api3.json#API3-R1",
+   "statement": "The API-3 two-user proof cannot pass Linux CI as a skip or by not running. API-3's catalogue row is marked ci_proof_platform Linux. A CI run (--include-ci-only) on that platform fails when any marked check that ran there did not pass, and the requirement gate fails the requirement unless every one of its checks passed in a run record from that platform. This does not depend on the environment flag that enables the tests. Local runs and other platforms still report the skip with its reason (only_skipped), never as a pass."
+  },
+  {
+   "id": "API3-R2",
+   "source": "tests/requirements/api3.json#API3-R2",
+   "statement": "The throwaway second user never outlives its test. Its name is checked absent before creation (an account that already has the name is never used or deleted), its removal is registered before useradd, useradd and userdel run under timeout as root so no creation is left running, 'no such user' (userdel exit 6) counts as removed, and the account is verified gone afterwards: a leftover account fails the test."
+  }
+ ]
+}
