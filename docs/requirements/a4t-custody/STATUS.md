@@ -90,3 +90,40 @@ subtests, 4.2 s), then green. Code: runner_proc.py only.
   Popen does not set one (LOW, comment).
 - Documented residuals unchanged (double fork between polls, fork-to-journal window, check-then-signal race,
   child-writable records = A4T-1 at S26).
+
+## Fix round 2, the last (2026-12-05; worktree ~/Code/temp/cocolo-a4rr1, branch fix/a4t-r2 from batch/0887 d77c5392)
+Findings: reviews/040-a4r-a4t-r1-confirm-run-20261205-133006 (result.json, vresult.json). Principle: anything
+uncertain counts as live and blocks; nothing is signalled unless its identity is re-proven. Tests first:
+FixRound2Custody, 8 tests, all red on d77c5392 (12 failures with subtests, 1.2 s), then green.
+- HIGH unpublished uncertainty (both classes): _adopt returns True on any change of owned identities or uncertainty,
+  so custody()/the tracker journal it. Tests: uncertainty_reaches_the_journal_writer_for_a_live_group / _restored_group
+  (assert on the JSON the writer received; the live case restores from it after the leader is collected).
+- HIGH reused descendant pid: a parent-chain-verified process replaces the obsolete birth, is journalled and stopped.
+  Test: a_reused_descendant_pid_takes_its_new_identity_and_is_stopped.
+- HIGH (verifier) failed descendant-led scan clearing itself: scan uncertainty is set for every scanned id and clears
+  only by a complete scan over that id or proof (`_scan_settled`, `_id_absent`). Test:
+  a_failed_scan_of_a_descendant_led_session_never_clears_itself (RecordedGroup, real daemon double fork; scan failure
+  injected at _members_of).
+- MED uncertainty cut: `uncertain_truncated` mark; outstanding() unknown; restored unknown for good; release refuses.
+  Test: uncertainty_past_the_cap_is_marked_and_blocks.
+- MED malformed unidentified record: `malformed` mark persists across record/restore; release_check checks
+  descendants_truncated / uncertain_truncated / malformed outside the leader branch and the uncertainty list length.
+  Test: a_malformed_unidentified_record_stays_malformed_across_restarts_and_release_refuses_it (5 subtests).
+- MED journal failure: outstanding() retries the failed write first. Test:
+  a_failed_journal_write_is_retried_and_the_next_write_carries_everything.
+- MED unreadable custody evidence: kept byte for byte before replacement. Test:
+  unreadable_custody_bytes_are_kept_before_the_record_is_replaced.
+- Runs (tools/run-tests.sh, one module at a time): test_a4t_custody 36 OK x2 (17.5 s); test_audit_a4r_runner 52 OK
+  (18.4 s); s32 runner, round2, round3, round4, runner_records, usage, lifetime, git, socket all OK; test_lifetime_cap_guard
+  7 OK (registry updated); test_runtime_release 3 OK (0.8.87 digest refreshed in place); root test_generate_test_metadata
+  8 OK; root test_s1_launch_metadata OK; parallel_tests --module codex:tests.test_a4t_custody metadata_errors [].
+  scripts/test-requirements.json regenerated twice, byte-identical. ruff clean.
+
+### Follow-ups after round 2 (LOW or by design)
+- boot_id() None: a pid-0 (unreadable) record cannot be proven ended and keeps blocking until the owner removes it;
+  this is the fail-closed choice (no proof is possible), the unreadable bytes are now kept for the owner.
+- A crash between a failed custody write and its retry still loses what changed in between (same class as the
+  documented fork-to-journal window); the runner starts no session meanwhile.
+- LOW (verifier): led-session adoption has a check-then-scan pid-reuse window (same class as check-then-signal).
+- LOW (verifier): _members_of returns None when any listed process fails getsid/getpgid (fails closed, availability).
+- Earlier LOWs stand (fixture reap result ignored; HOLDER_FIXTURE comment).

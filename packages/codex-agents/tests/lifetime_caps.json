@@ -4175,9 +4175,9 @@
    "test": "test_an_over_long_stdout_line_is_dropped_not_buffered"
   },
   "runner_proc.py::release_check": {
-   "checks": 2,
+   "checks": 3,
    "kind": "validation",
-   "ends": "A4T-4: a custody.json with more groups than its writer ever records (snapshot keeps at most CUSTODY_GROUPS_MAX) is refused as unreadable and blocks the release with a plain reason; and (A4-T fix round 1) a group whose recorded descendant list is not a list or longer than CUSTODY_DESCENDANTS_MAX (more than any writer records, _listed_descendants) blocks the release as unreadable, never read as empty or cut short (its well-formed entries are still checked). Per call; nothing is counted or kept.",
+   "ends": "A4T-4: a custody.json with more groups than its writer ever records (snapshot keeps at most CUSTODY_GROUPS_MAX) is refused as unreadable and blocks the release with a plain reason; and (A4-T fix round 1) a group whose recorded descendant list is not a list or longer than CUSTODY_DESCENDANTS_MAX (more than any writer records, _listed_descendants) blocks the release as unreadable, never read as empty or cut short (its well-formed entries are still checked). Per call; nothing is counted or kept. A4-T fix round 2: an inspection-uncertainty list that is not a list or longer than CUSTODY_DESCENDANTS_MAX blocks the release the same way (each entry is still checked by proof).",
    "test": "test_release_checks_every_descendant_and_refuses_malformed_records"
   },
   "runner_proc.py::__init__": {
@@ -4245,6 +4245,12 @@
    "checks": 1,
    "kind": "validation",
    "ends": "find -delete predicates are checked against at most MAX_FIND_ENTRIES files of one protected folder; past that the folder counts as deletable and the call is refused (fail closed, R2-F). Per hook call; nothing is counted or kept."
+  },
+  "runner_proc.py::_uncertain_list": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "A4-T fix round 2: one group's custody record lists at most CUSTODY_DESCENDANTS_MAX processes the runner could not inspect; past it the record is marked (`uncertain_truncated`), outstanding() counts its custody as unknown (no new session starts), a restored marked group stays unknown for good and release-custody refuses it. Each entry ends when its process is verified or proven gone with its group and session empty.",
+   "test": "test_uncertainty_past_the_cap_is_marked_and_blocks"
   }
  }
 }

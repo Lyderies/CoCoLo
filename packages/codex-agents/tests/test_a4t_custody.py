@@ -958,6 +958,219 @@ class FixRound1Custody(Base):
         self.assertTrue(self.rp.release_check(same)[1], 'the same boot is no proof for an unreadable record')
 
 
+
+class FixRound2Custody(Base):
+    """A4-T custody fix round 2 (confirm review a4rtc1 + verifier): uncertainty reaches the journal writer and is
+    never cut silently, a reused descendant pid takes its new identity, a failed descendant-led scan never clears
+    itself, malformed unidentified records stay malformed, release refuses every cut or malformed record, a failed
+    journal write is retried, and unreadable custody bytes are kept. Fail closed: uncertain counts as live."""
+
+    started = FixRound1Custody.started
+    wait_for = FixRound1Custody.wait_for
+    entry = FixRound1Custody.entry
+
+    def writer(self):
+        """The journal writer: what it received, as the JSON text a durable write would hold."""
+        out, state = [], {'fail': False}
+
+        def write(snapshot):
+            if state['fail']:
+                raise OSError('disk full (fixture)')
+            out.append(json.dumps(snapshot))
+        self.rp.set_journal(write)
+        self.addCleanup(self.rp.clear_journal, write)
+        return out, state
+
+    def unreadable(self, pids):
+        """Inspection seam: the kernel record of `pids` cannot be read (and they cannot be proven gone)."""
+        real_record, real_gone = self.rp._record, self.rp._gone
+        pids = set(pids)
+        return (mock.patch.object(self.rp, '_record', lambda pid: None if pid in pids else real_record(pid)),
+                mock.patch.object(self.rp, '_gone', lambda pid: False if pid in pids else real_gone(pid)))
+
+    def last(self, out, leader):
+        data = json.loads(out[-1])
+        return data, [e for e in data['groups'] if e['leader']['pid'] == leader][0]
+
+    @requirements('A4T-2', 'A4T-3')
+    def test_uncertainty_reaches_the_journal_writer_for_a_live_group(self):
+        out, _ = self.writer()
+        g = self.group(SETSID_FIXTURE)
+        escapee = int(read_line(g._p.stdout))
+        eborn = birth(escapee)
+        self.addCleanup(self.reap, escapee, eborn)
+        rec_patch, gone_patch = self.unreadable([escapee])
+        with rec_patch, gone_patch:
+            g.custody()
+        data, entry = self.last(out, g.pid)
+        self.assertIn(escapee, [u['pid'] for u in entry.get('uncertain', [])] +
+                      [d['pid'] for d in entry['descendants']], 'the uninspected process never reached the journal')
+        g.write('go\n')
+        self.assertTrue(self.wait_for(g.exited))
+        os.waitpid(g.pid, 0)            # the runner crashed; only what the writer received survives
+        group = [x for x in self.rp.restore(data) if x.pid == g.pid][0]
+        self.assertNotEqual('empty', group.custody().state)
+
+    @requirements('A4T-2', 'A4T-3')
+    def test_uncertainty_reaches_the_journal_writer_for_a_restored_group(self):
+        out, _ = self.writer()
+        leader = self.started(LATE_SETSID_FIXTURE)
+        self.assertEqual(b'ready\n', read_line(leader.stdout))
+        lborn = birth(leader.pid)
+        self.addCleanup(self.reap, leader.pid, lborn)
+        boot = self.rp.boot_id()
+        leader.stdin.write(b'go\n')
+        leader.stdin.flush()
+        child = int(read_line(leader.stdout))
+        cborn = birth(child)
+        self.addCleanup(self.reap, child, cborn)
+        group = [g for g in self.rp.restore({'version': 1, 'boot': boot, 'groups': [
+            self.entry(leader.pid, lborn, boot)]}) if g.pid == leader.pid][0]
+        rec_patch, gone_patch = self.unreadable([child])
+        with rec_patch, gone_patch:
+            self.assertNotEqual('empty', group.custody().state)
+        data, entry = self.last(out, leader.pid)
+        self.assertIn(child, [u['pid'] for u in entry.get('uncertain', [])],
+                      'the restored group\'s uncertainty never reached the journal')
+
+    @requirements('A4T-2')
+    def test_a_reused_descendant_pid_takes_its_new_identity_and_is_stopped(self):
+        out, _ = self.writer()
+        leader = self.started(LATE_SETSID_FIXTURE)
+        self.assertEqual(b'ready\n', read_line(leader.stdout))
+        lborn = birth(leader.pid)
+        self.addCleanup(self.reap, leader.pid, lborn)
+        leader.stdin.write(b'go\n')
+        leader.stdin.flush()
+        child = int(read_line(leader.stdout))
+        cborn = birth(child)
+        self.addCleanup(self.reap, child, cborn)
+        boot = self.rp.boot_id()
+        # The record names an earlier process under the same pid (obsolete birth): the pid was reused by this child.
+        data = {'version': 1, 'boot': boot, 'groups': [self.entry(leader.pid, lborn, boot, [(child, '1.000000')])]}
+        group = [g for g in self.rp.restore(data) if g.pid == leader.pid][0]
+        self.assertNotEqual('empty', group.custody().state)
+        _, entry = self.last(out, leader.pid)
+        self.assertIn({'pid': child, 'birth': cborn}, entry['descendants'], 'the new identity was not journalled')
+        with mock.patch.object(self.rp, 'KILL_BOUND_S', 0.5):
+            ended = group.end(((signal.SIGTERM, 0.5), (signal.SIGKILL, 1)))
+        self.assertTrue(gone_within(child, cborn), 'the child under a reused pid escaped')
+        self.assertTrue(ended)
+
+    @requirements('A4T-2', 'A4T-3')
+    def test_a_failed_scan_of_a_descendant_led_session_never_clears_itself(self):
+        go, out_file = self.project / 'go', self.project / 'e.pid'
+        leader = self.started(DAEMON_FIXTURE, str(go), str(out_file))
+        lborn = birth(leader.pid)
+        daemon = int(read_line(leader.stdout))
+        dborn = birth(daemon)
+        self.addCleanup(self.reap, daemon, dborn)
+        go.write_text('')
+        self.assertTrue(self.wait_for(out_file.exists))
+        late = int(out_file.read_text())
+        late_born = birth(late)
+        self.addCleanup(self.reap, late, late_born)
+        self.assertTrue(gone_within(daemon, dborn), 'fixture: the daemon did not exit')
+        leader.stdin.write(b'\n')
+        leader.stdin.flush()
+        leader.wait(10)
+        boot = self.rp.boot_id()
+        data = {'version': 1, 'boot': boot, 'groups': [self.entry(leader.pid, lborn, boot, [(daemon, dborn)])]}
+        group = [g for g in self.rp.restore(data) if g.pid == leader.pid][0]
+        real = self.rp._members_of
+
+        def failing(ids, table, *a, **kw):
+            return None if daemon in set(ids) else real(ids, table, *a, **kw)
+        with mock.patch.object(self.rp, '_members_of', failing):
+            self.assertNotEqual('empty', group.custody().state, 'a failed scan of the daemon\'s session cleared')
+            self.assertNotEqual('empty', group.custody().state)
+        with mock.patch.object(self.rp, 'KILL_BOUND_S', 0.5):
+            ended = group.end(((signal.SIGTERM, 0.5), (signal.SIGKILL, 1)))
+        self.assertTrue(gone_within(late, late_born), 'the process in the daemon\'s session survived')
+        self.assertTrue(ended)
+
+    @requirements('A4T-3', 'A4T-4', 'A4T-6')
+    def test_uncertainty_past_the_cap_is_marked_and_blocks(self):
+        out, _ = self.writer()
+        me = os.getpid()
+        real_record = self.rp._record
+
+        def grandchild(pid):
+            rec = real_record(pid)
+            return rec is not None and pid != me and rec[0] != me and rec[0] > 1
+
+        real_gone = self.rp._gone
+        with mock.patch.object(self.rp, 'CUSTODY_DESCENDANTS_MAX', 1), \
+                mock.patch.object(self.rp, '_record', lambda pid: None if grandchild(pid) else real_record(pid)), \
+                mock.patch.object(self.rp, '_gone', lambda pid: False if grandchild(pid) else real_gone(pid)):
+            g = self.group(TWO_CHILDREN_FIXTURE)
+            kids = [int(p) for p in read_line(g._p.stdout).split()]
+            births = [birth(p) for p in kids]
+            for pid, born in zip(kids, births):
+                self.addCleanup(self.reap, pid, born)
+            g.custody()
+            data, entry = self.last(out, g.pid)
+            self.assertIn('uncertain_truncated', entry, 'uncertainty past the cap was cut silently')
+            reasons = [c.reason for _, c in self.rp.outstanding() if c.state == self.rp.UNKNOWN]
+            self.assertTrue(any('could not inspect' in r for r in reasons), reasons)
+            self.assertTrue(self.rp.release_check(data)[1])
+            restored = [x for x in self.rp.restore(data) if x.pid == g.pid][0]
+            self.assertNotEqual('empty', restored.custody().state)
+            self.assertIn('could not inspect', restored.why, 'the restored cut mark is not unknown for good')
+
+    @requirements('A4T-3', 'A4T-4')
+    def test_a_malformed_unidentified_record_stays_malformed_across_restarts_and_release_refuses_it(self):
+        proc = subprocess.Popen([sys.executable, '-I', '-c', 'pass'], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, start_new_session=True)
+        proc.wait(10)
+        boot = self.rp.boot_id()
+        base = {'leader': {'pid': proc.pid, 'birth': None}, 'unverified': 'recorded without its start time',
+                'boot': boot}
+        cases = {'descendants not a list': dict(base, descendants='junk'),
+                 'oversized descendants': dict(base, descendants=[{'pid': proc.pid, 'birth': '1.0'}] * 3),
+                 'oversized uncertainty': dict(base, uncertain=[{'pid': proc.pid, 'reason': 'x'}] * 3),
+                 'cut descendants': dict(base, descendants=[], descendants_truncated={'limit': 1, 'descendants': 9}),
+                 'cut uncertainty': dict(base, uncertain_truncated={'limit': 1, 'uncertain': 9})}
+        with mock.patch.object(self.rp, 'CUSTODY_DESCENDANTS_MAX', 2):
+            for name, entry in cases.items():
+                with self.subTest(name):
+                    data = {'version': 1, 'boot': boot, 'groups': [entry]}
+                    self.assertTrue(self.rp.release_check(data)[1], 'release approved %s' % name)
+                    again = {'version': 1, 'boot': boot, 'groups': [self.rp.restore(data)[0].record()]}
+                    self.assertNotEqual('empty', self.rp.restore(again)[0].custody().state, name)
+                    self.assertTrue(self.rp.release_check(again)[1], 'release approved %s after a restart' % name)
+
+    @requirements('A4T-2', 'A4T-3')
+    def test_a_failed_journal_write_is_retried_and_the_next_write_carries_everything(self):
+        out, state = self.writer()
+        g = self.group(SETSID_FIXTURE)
+        state['fail'] = True
+        escapee = int(read_line(g._p.stdout))
+        eborn = birth(escapee)
+        self.addCleanup(self.reap, escapee, eborn)
+        self.assertEqual('live', g.custody().state)             # adopts the escapee; the write fails
+        self.assertTrue([c for p, c in self.rp.outstanding() if p == 0], 'the failed write was not reported')
+        state['fail'] = False
+        left = self.rp.outstanding()                            # retried here: nothing else needs to change
+        self.assertEqual([], [c for p, c in left if p == 0], 'the failed write was never retried')
+        _, entry = self.last(out, g.pid)
+        self.assertIn(escapee, [d['pid'] for d in entry['descendants']])
+
+    @requirements('A4T-3', 'A4T-4')
+    def test_unreadable_custody_bytes_are_kept_before_the_record_is_replaced(self):
+        state = self.project / '.orch'
+        state.mkdir(mode=0o700)
+        original = b'{not json \xff'
+        (state / 'custody.json').write_bytes(original)
+        r = self.fake_runner()
+        r._restore_custody()
+        self.addCleanup(self.rp.set_journal, None)
+        kept = sorted(state.glob('custody.unreadable*'))
+        self.assertEqual(1, len(kept), 'the unreadable custody record was overwritten without a copy')
+        self.assertEqual(original, kept[0].read_bytes())
+        self.assertEqual(0o600, kept[0].stat().st_mode & 0o777)
+
+
 def custody_troubleshooting(text):
     """P7-5: the owner's section of docs/troubleshooting.md for a runner that reports unknown custody."""
     title = '## Runner says custody unknown / custody.json unreadable'

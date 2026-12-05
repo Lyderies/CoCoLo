@@ -264,8 +264,8 @@ def atomic_write(path, data, durable=False, anchor=None):
         else:
             raise FileExistsError("no free temp name next to %s" % path)
         try:
-            with os.fdopen(fd, "w") as fh:
-                fh.write(data if isinstance(data, str) else json.dumps(data))
+            with os.fdopen(fd, "wb" if isinstance(data, bytes) else "w") as fh:     # bytes are kept as they are
+                fh.write(data if isinstance(data, (str, bytes)) else json.dumps(data))
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, path.name, src_dir_fd=dfd, dst_dir_fd=dfd)
@@ -288,8 +288,8 @@ def _atomic_write_path(path, data, durable):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = _exclusive_temp(path)
     try:
-        with os.fdopen(fd, "w") as fh:
-            fh.write(data if isinstance(data, str) else json.dumps(data))
+        with os.fdopen(fd, "wb" if isinstance(data, bytes) else "w") as fh:
+            fh.write(data if isinstance(data, (str, bytes)) else json.dumps(data))
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)

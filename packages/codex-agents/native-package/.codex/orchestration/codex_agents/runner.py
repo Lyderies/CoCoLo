@@ -1710,9 +1710,23 @@ class Runner:
         """A4T-2: the groups an earlier runner recorded (custody.json) and the numeric pids an older state.json kept
         are restored as owned groups; from now on every group this runner starts is recorded there at launch."""
         data, legacy = read_custody(self.state_dir)
+        if isinstance(data, dict) and data.get("unreadable") is True:
+            self._keep_unreadable_custody()
         orch_proc.set_journal(None)
         orch_proc.restore(data, legacy)
         orch_proc.set_journal(self._write_custody)
+
+    def _keep_unreadable_custody(self):
+        """A4-T fix round 2: an unreadable custody.json is copied byte for byte (owner-only, never through a link)
+        before the runner's own record replaces it, so the evidence of an earlier session's processes is kept."""
+        name = "custody.unreadable-%s.json" % datetime.now().strftime("%Y%m%d-%H%M%S")
+        try:
+            raw = orch_records.read_bounded(self.state_dir / "custody.json", RUNNER_STATE_MAX)
+            orch_records.atomic_write(self.state_dir / name, raw, durable=True, anchor=self.project)
+        except OSError as e:
+            self.log_event("custody_unreadable_not_kept", error=str(e)[:300])
+            return
+        self.log_event("custody_unreadable_kept", copy=name)
 
     def _write_custody(self, snapshot):
         orch_records.atomic_write(self.state_dir / "custody.json", snapshot, durable=True, anchor=self.project)

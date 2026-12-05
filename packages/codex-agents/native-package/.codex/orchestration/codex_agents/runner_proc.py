@@ -84,10 +84,14 @@ def outstanding():
         c = g.custody()
         if c.state != EMPTY:
             out.append((g.pid, c))
+    if _journal_error is not None:      # A4-T fix round 2: a failed custody write is retried before it is reported
+        _publish()
     data = snapshot()
     for entry in data["groups"]:        # A4T-6: a group whose record leaves started processes out
         if "descendants_truncated" in entry:
             out.append((entry["leader"]["pid"], Custody(UNKNOWN, _cut_group_reason(entry))))
+        if "uncertain_truncated" in entry:      # A4-T fix round 2: so does one that leaves uncertainty out
+            out.append((entry["leader"]["pid"], Custody(UNKNOWN, _cut_uncertain_reason(entry))))
     cut = data.get("truncated")
     if cut is not None:
         out.append((0, Custody(UNKNOWN, "more process groups are owned (%d) than the custody record (custody.json) "
@@ -202,6 +206,14 @@ def _cut_group_reason(entry):
     limit = cut.get("limit") if isinstance(cut, dict) and type(cut.get("limit")) is int else CUSTODY_DESCENDANTS_MAX
     return ("its record lists at most %d of the processes it started, so the ones it leaves out may still be running "
             "and cannot be checked" % limit)
+
+
+def _cut_uncertain_reason(entry):
+    """A4-T fix round 2: the plain reason a group record whose uninspected processes were cut can never be trusted."""
+    cut = entry.get("uncertain_truncated")
+    limit = cut.get("limit") if isinstance(cut, dict) and type(cut.get("limit")) is int else CUSTODY_DESCENDANTS_MAX
+    return ("its record lists at most %d of the processes the runner could not inspect, so the ones it leaves out "
+            "may still be running and cannot be checked" % limit)
 
 
 def _cut_reason(data):
@@ -386,7 +398,19 @@ _LED_UNREAD = "a process in a group or session that a process it started leads c
 
 
 def _uncertain_list(uncertain):
-    return [{"pid": p, "reason": r} for p, r in sorted(uncertain.items())][:CUSTODY_DESCENDANTS_MAX]
+    """A4-T fix round 2: (listed entries, cut mark or None): uncertainty past CUSTODY_DESCENDANTS_MAX is never cut
+    silently; the record says so (`uncertain_truncated`) and that record is unknown for good."""
+    rows = [{"pid": p, "reason": r} for p, r in sorted(uncertain.items())]
+    if len(rows) > CUSTODY_DESCENDANTS_MAX:
+        return rows[:CUSTODY_DESCENDANTS_MAX], {"limit": CUSTODY_DESCENDANTS_MAX, "uncertain": len(rows)}
+    return rows, None
+
+
+def _scan_settled(uncertain, scanned, reason):
+    """Remove the `reason` entries a complete scan over `scanned` settled (the scan-specific uncertainty clears only
+    by that scan succeeding or by proof, never because its key pid is known)."""
+    for pid in [p for p, r in uncertain.items() if r == reason and p in scanned]:
+        del uncertain[pid]
 
 
 def _darwin_group(pgid):
@@ -551,7 +575,9 @@ class ProcGroup:
         with self._track_lock:
             uncertain = dict(self.uncertain)
         if uncertain:                               # A4-T fix round 1: uncertainty survives a crash
-            out["uncertain"] = _uncertain_list(uncertain)
+            out["uncertain"], ucut = _uncertain_list(uncertain)
+            if ucut is not None:                    # A4-T fix round 2: never cut silently
+                out["uncertain_truncated"] = ucut
         return out
 
     @property
@@ -604,6 +630,7 @@ class ProcGroup:
         with self._track_lock:
             if self.birth is None:
                 return False
+            before, tracked_before = dict(self.uncertain), dict(self.tracked)
             new = False
             live = {}
             for p, b in self.tracked.items():
@@ -626,15 +653,14 @@ class ProcGroup:
                     if parent is None or parent[2] != live[rec[0]]:
                         continue
                     live[pid] = rec[2]
-                    new = new or pid not in self.tracked
+                    new = new or self.tracked.get(pid) != rec[2]
                     grew = True
             if not self.released and not self.lost and self.sid == self.pid:
                 members = _session_members(self.sid, table, exclude=live)
                 if members is None:
                     self.uncertain[self.pid] = _SESSION_UNREAD
                 else:
-                    if self.uncertain.get(self.pid) == _SESSION_UNREAD:
-                        del self.uncertain[self.pid]        # a later complete scan settles it
+                    _scan_settled(self.uncertain, {self.pid}, _SESSION_UNREAD)
                     for pid, birth in members.items():
                         live[pid] = birth
                         new = True
@@ -647,24 +673,26 @@ class ProcGroup:
                     led.append(pid)
             members = _members_of(led, table, exclude=live)
             if members is None:
-                self.uncertain[led[0]] = _LED_UNREAD
+                for pid in led:         # A4-T fix round 2: every scanned id stays uncertain until a scan succeeds
+                    self.uncertain[pid] = _LED_UNREAD
             else:
-                for pid in [p for p, r in self.uncertain.items() if r == _LED_UNREAD]:
-                    del self.uncertain[pid]                 # a later complete scan settles it
+                _scan_settled(self.uncertain, set(led), _LED_UNREAD)
                 for pid, birth in members.items():
                     live[pid] = birth
                     new = True
+            verified = set(live)
             for pid, birth in list(self.tracked.items()):     # keep what is not proven gone
                 if pid not in live:
                     rec = _record(pid)
                     if rec is None and not _gone(pid):
                         live[pid] = birth
             self.tracked = live
-            for pid in list(self.uncertain):    # resolved only by adoption or positive proof, never by forgetting
-                if (pid != self.pid and pid in live) or _id_absent(pid, table) is None:
+            for pid, reason in list(self.uncertain.items()):   # resolved by verification or proof, never forgetting
+                per_pid = reason not in (_SESSION_UNREAD, _LED_UNREAD)
+                if (per_pid and pid != self.pid and pid in verified) or _id_absent(pid, table) is None:
                     del self.uncertain[pid]
-                    new = True
-            return new
+            # A4-T fix round 2: any change to what is owned or uncertain is journalled (the caller publishes)
+            return new or self.uncertain != before or self.tracked != tracked_before
 
     def custody(self, fresh=True):
         """A4T-3: Custody('live' | 'empty' | 'unknown', plain reason, pids). fresh=True lists the processes again and
@@ -910,6 +938,8 @@ class RecordedGroup:
                     self.descendants[d["pid"]] = d["birth"]
                 else:
                     bad = True
+        if entry.get("malformed") is True:     # A4-T fix round 2: a malformed record stays malformed when re-recorded
+            bad = True
         self.uncertain = {}
         unc = entry.get("uncertain", [])
         if not isinstance(unc, list) or len(unc) > CUSTODY_DESCENDANTS_MAX:
@@ -931,6 +961,9 @@ class RecordedGroup:
         self.cut = entry.get("descendants_truncated") if "descendants_truncated" in entry else None
         if self.cut is not None and self.why is None:     # A4T-6: what the record leaves out can never be checked
             self.why = _cut_group_reason(entry)
+        self.ucut = entry.get("uncertain_truncated") if "uncertain_truncated" in entry else None
+        if self.ucut is not None and self.why is None:    # A4-T fix round 2: likewise for uncertainty
+            self.why = _cut_uncertain_reason(entry)
         self.released = False
         self._end_lock = threading.Lock()
         self._track_lock = threading.Lock()
@@ -954,7 +987,13 @@ class RecordedGroup:
         if self.cut is not None:
             out["descendants_truncated"] = self.cut     # A4T-6: the mark survives every restart
         if uncertain:
-            out["uncertain"] = _uncertain_list(uncertain)
+            out["uncertain"], ucut = _uncertain_list(uncertain)
+            if ucut is not None and self.ucut is None:
+                self.ucut = ucut
+        if self.ucut is not None:
+            out["uncertain_truncated"] = self.ucut      # A4-T fix round 2: so does the uncertainty cut mark
+        if self.bad:
+            out["malformed"] = True                     # A4-T fix round 2: and the malformed mark
         return out
 
     def _identities(self):
@@ -979,6 +1018,7 @@ class RecordedGroup:
             return False
         ids = self._identities()
         with self._track_lock:
+            before, desc_before = dict(self.uncertain), dict(self.descendants)
             live = {}
             for pid, birth in ids.items():
                 rec = _record(pid)
@@ -1000,8 +1040,8 @@ class RecordedGroup:
                     if parent is None or parent[2] != live[rec[0]]:
                         continue
                     live[pid] = rec[2]
-                    if pid != self.pid and pid not in self.descendants:
-                        self.descendants[pid] = rec[2]
+                    if pid != self.pid and self.descendants.get(pid) != rec[2]:
+                        self.descendants[pid] = rec[2]      # A4-T fix round 2: a reused pid takes its new identity
                         new = True
                     grew = True
             led = []
@@ -1011,18 +1051,20 @@ class RecordedGroup:
                     led.append(pid)
             members = _members_of(led, table, exclude=set(live) | set(self.descendants))
             if members is None:
-                self.uncertain[led[0]] = _LED_UNREAD
+                for pid in led:         # A4-T fix round 2: every scanned id stays uncertain until a scan succeeds
+                    self.uncertain[pid] = _LED_UNREAD
             else:
-                for pid in [p for p, r in self.uncertain.items() if r == _LED_UNREAD]:
-                    del self.uncertain[pid]
+                _scan_settled(self.uncertain, set(led), _LED_UNREAD)
                 for pid, birth in members.items():
                     self.descendants[pid] = birth
+                    live[pid] = birth
                     new = True
-            for pid in list(self.uncertain):    # resolved only by adoption or positive proof
-                if pid in self.descendants or _id_absent(pid, table) is None:
+            for pid, reason in list(self.uncertain.items()):   # resolved by verification or proof only
+                per_pid = reason not in (_SESSION_UNREAD, _LED_UNREAD)
+                if (per_pid and pid in live) or _id_absent(pid, table) is None:
                     del self.uncertain[pid]
-                    new = True
-        return new
+        # A4-T fix round 2: any change to what is owned or uncertain is journalled (custody publishes it)
+        return new or self.uncertain != before or self.descendants != desc_before
 
     def custody(self, fresh=True):
         if self.released:
@@ -1084,7 +1126,8 @@ class RecordedGroup:
                     running.extend(found)
         for pid, reason in uncertain:
             unknown.append((pid, "an earlier runner could not inspect a process: %s" % reason))
-        if self.why is not None and (self.birth is not None or self.bad or self.cut is not None):
+        if self.why is not None and (self.birth is not None or self.bad or self.cut is not None
+                                     or self.ucut is not None):
             unknown.append((self.pid, self.why))        # lost, cut or malformed: unknown for good
         if running:
             return Custody(LIVE, "processes of an earlier session are still running (pid %s)"
@@ -1288,9 +1331,14 @@ def release_check(data, legacy_pids=()):
                 else:
                     check_bare(lpid, str(entry.get("unverified") or "an entry was recorded without an identity")[:200])
             else:
-                if "descendants_truncated" in entry and not prior:   # A4T-6: what it leaves out cannot be checked
-                    blockers.append((at, "pid %d: %s" % (at, _cut_group_reason(entry))))
                 check(leader, prior)
+            # A4-T fix round 2: cut and malformed marks refuse whatever the leader's record says
+            if "descendants_truncated" in entry and not prior:   # A4T-6: what it leaves out cannot be checked
+                blockers.append((at, "pid %d: %s" % (at, _cut_group_reason(entry))))
+            if "uncertain_truncated" in entry and not prior:
+                blockers.append((at, "pid %d: %s" % (at, _cut_uncertain_reason(entry))))
+            if entry.get("malformed") is True and not prior:
+                blockers.append((at, "pid %d: its record of the processes it started could not be read" % at))
             # A4-T fix round 1: every recorded descendant is checked whatever the leader's record says; a malformed
             # or oversized list is refused whole (never read as empty or cut short).
             desc = entry.get("descendants", [])
@@ -1304,9 +1352,9 @@ def release_check(data, legacy_pids=()):
                 else:
                     blockers.append((at, "a process recorded under pid %d has no verifiable identity" % at))
             unc = entry.get("uncertain", [])
-            if not isinstance(unc, list):
+            if not isinstance(unc, list) or len(unc) > CUSTODY_DESCENDANTS_MAX:
                 blockers.append((at, "what an earlier runner could not inspect under pid %d could not be read" % at))
-                unc = []
+                unc = unc if isinstance(unc, list) else []
             for u in unc:               # an earlier runner could not inspect it: proven gone only, never assumed
                 upid = u.get("pid") if isinstance(u, dict) else None
                 if prior and type(upid) is int:

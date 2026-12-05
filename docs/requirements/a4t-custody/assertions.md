@@ -30,3 +30,22 @@ FixRound1Custody (9 tests). Behaviour changes an existing test could observe (no
   under an unverified leader, and adopts (journals) descendants by parent chain before signalling; the tracker adopts
   for restored groups too. release_check checks every descendant whatever the leader record is, refuses malformed or
   oversized lists, checks `uncertain`, and releases a pid-0 (unreadable) entry only by a trusted boot change.
+
+## Fix round 2 (confirm review a4rtc1 + verifier; branch fix/a4t-r2 from batch/0887)
+No existing test or assertion was edited, weakened or removed; new checks are tests/test_a4t_custody.py
+FixRound2Custody (8 tests). Registry data changed (old -> new), required by test_lifetime_cap_guard:
+- tests/lifetime_caps.json `runner_proc.py::release_check`: checks 2 -> 3 (the uncertainty list length check), `ends`
+  extended with the same rule. New site `runner_proc.py::_uncertain_list` (kind count, test
+  test_uncertainty_past_the_cap_is_marked_and_blocks).
+- packages/codex-agents/runtime-releases.json "0.8.87" digest refreshed in place (682f2f7e... -> acb44c44...), as the
+  brief directs for a runtime change in the unreleased batch.
+Behaviour changes an existing test could observe (none asserted; all 28 earlier custody tests green):
+- _adopt (both classes) reports a change, so the caller journals, whenever owned identities or uncertainty change.
+- RecordedGroup replaces an obsolete descendant birth when the parent chain verifies a new process under that pid.
+- Scan uncertainty (`_SESSION_UNREAD`, `_LED_UNREAD`) clears only by a complete scan covering that id or by proof;
+  per-pid uncertainty only when that pid's record is verified (not merely kept) or proven gone.
+- Records carry `uncertain_truncated` past the cap and `malformed` once malformed; both are unknown for good and
+  release-custody refuses them (and `descendants_truncated`) whatever the leader record is.
+- outstanding() retries a failed custody write before reporting it.
+- atomic_write accepts bytes (written unchanged); the runner keeps an unreadable custody.json as
+  .orch/custody.unreadable-<time>.json (0600, anchored) before its own record replaces it.
