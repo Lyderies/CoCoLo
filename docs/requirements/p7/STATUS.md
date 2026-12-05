@@ -42,3 +42,21 @@ State: DONE, committed; not pushed, not installed, runtime digest NOT refreshed 
 2. Runner `--tools` allowlist: the runner gets every built-in tool except the S-1 denials; no named list.
 3. Live re-record of the runner child (init frame lists only cc-plugin-privacy; `--settings` as a JSON string accepted
    by the real client): Phase B / S47c.
+
+## Fix round 3 (branch fix/p7-r2 from batch/0887; review 040-batch0887-part-c, verifier followed)
+- P7-8: the S-1 property parses Claude options at real slots before `--` (assertions.md A4-A6, decoy controls);
+  `child_launch` container path refuses foreign or duplicate `--settings` (only the plugin-off table or the mapped
+  bridge settings file `CONTAINED_BRIDGE_SETTINGS`). Tests written before any run (the primary's heavy run was going).
+- Non-model Claude children (primary decision 2026-12-05, REQUIREMENTS.md open question 5): `claude --version`,
+  `claude auth status --json` and `claude auth login` stay on the existing fixed exemption for exactly those commands;
+  with no model turn, plugins never load. No code change. The exemption cannot carry a model task: `child_launch`
+  refuses any non-model argv whose tail is not one of the fixed diagnostic/login tails ('non-model child must be a
+  fixed diagnostic or login command'), tested by codex:tests.test_s1_child_launch
+  `ChildLaunchTests.test_version_diagnostic_accepts_a_fixed_command_prefix_without_child_flags` (a model task
+  `exec -` under purpose diagnostic is refused) and, for every built non-model launch, by
+  `ChildLaunchTests.test_phase_b_contracts_every_path` (`phase_b_violations` requires a fixed NON_MODEL_TAILS command).
+- Not changed: runner init-frame check and `--tools` allowlist (follow-ups above).
+- Run after the primary's go: test_s1_child_launch + test_s1_launch_inventory 23 OK (2 s); root test_generate_test_metadata
+  + test_s1_launch_metadata OK; parallel_tests --module metadata_errors []; ruff clean. Red check: with the old whole-argv
+  reader the 5 decoy controls and test_P7_8_options... fail (6 failures). Catalogue regenerated twice byte-identical.
+  0.8.87 runtime digest refreshed in place 59c62d0a... -> 2f004c8a... (0.8.86 unchanged; 0.8.87 installed nowhere).

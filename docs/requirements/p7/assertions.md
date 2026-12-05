@@ -20,3 +20,15 @@ Strengthened (fix round 2, primary decision on open question 3), all in codex:te
 check `codex:tests.test_claude_init_plugins` (set of names) is unchanged and passes. The gate rendering gained one key
 (`enabledPlugins`); no existing gate test pins the full JSON (test_claude_gate_transport, test_s18_security_corrections,
 test_hook_config pass unchanged).
+
+Fix round 3 (review 040-batch0887-part-c, verifier followed), codex:tests.test_s1_child_launch:
+- A4 `phase_b_violations` Claude part. Old: `--tools`, `--disallowed-tools`/`--disallowedTools`, `--setting-sources`,
+  `--strict-mcp-config` and `--disable-slash-commands` were found anywhere in argv (`option_values` / `in argv`).
+  New: the same checks read the real option slots before `--` (`claude_options`), and an unknown option, a dangling
+  option or a positional before `--` is itself a violation. Every check is kept; a token that is another option's value
+  or follows `--` no longer satisfies one. The permission-bypass check still scans the whole argv (unchanged).
+- A5 `claude_plugin_settings`. Old: `--settings` values from the whole argv, `=` form included after `--`. New: the one
+  `--settings` at a real option slot before `--`; None when the argv cannot be parsed or has more or fewer than one.
+- A6 `test_P7_7_the_s1_property_refuses_a_claude_child_with_builtin_plugins_on`: its six controls are unchanged; seven
+  decoy controls are added (after `--`, both forms; as another option's value, both forms; behind an unknown option; a
+  later `=` duplicate; a dangling `--settings`).
