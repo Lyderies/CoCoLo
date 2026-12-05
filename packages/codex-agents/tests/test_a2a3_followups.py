@@ -493,6 +493,60 @@ class KeptReceiptsCommandTests(Candidate):
         self.assertEqual('receipt_tampered', self.good(self.ensure(envelope)).replaced_unsound)
 
     @requirements('A3X4-2', why_not_scenario=WHY)
+    def test_a_file_created_in_the_destination_during_the_move_is_never_overwritten(self):
+        """Part B review (race, 05-seams-r3.diff:393-397): a file that appears in the destination after any check
+        and before the move is never replaced; that receipt stays in the store and is named."""
+        from codex_agents import test_receipt
+        self.kept_store()
+        before = self.kept()
+        chosen = self.root / 'owner-chosen'
+        chosen.mkdir()
+        real_link, real_rename, raced = os.link, os.rename, []
+
+        def plant(target):
+            target = Path(target)
+            if target.parent == chosen and not raced:
+                target.write_bytes(b'owner file')
+                raced.append(target.name)
+
+        def link(source, target, *args, **kwargs):
+            plant(target)
+            return real_link(source, target, *args, **kwargs)
+
+        def rename(source, target, *args, **kwargs):
+            plant(target)
+            return real_rename(source, target, *args, **kwargs)
+        with mock.patch.object(test_receipt.os, 'link', link), mock.patch.object(test_receipt.os, 'rename', rename):
+            code, out, asked = self.cli('--move', '--to', str(chosen), '--yes')
+        (name,) = raced
+        self.assertEqual(b'owner file', (chosen / name).read_bytes(), 'a file created during the move was overwritten')
+        self.assertEqual({name: before[name]}, self.kept(), 'the raced receipt must stay in the store')
+        self.assertNotEqual(0, code, out)
+        self.assertIn(name, out)
+        self.assertEqual({n: b for n, b in before.items() if n != name},
+                         {p.name: p.read_bytes() for p in chosen.iterdir() if p.name != name})
+
+    @requirements('A3X4-2', why_not_scenario=WHY)
+    def test_a_destination_on_another_disk_stops_plainly_and_moves_nothing(self):
+        """Part B verifier (EXDEV): a destination on another filesystem than the store cannot take a no-replace
+        move; the command says so in one plain line and every kept receipt stays in the store."""
+        import errno
+        from codex_agents import test_receipt
+        self.kept_store()
+        before = self.kept()
+
+        def link(*args, **kwargs):
+            raise OSError(errno.EXDEV, 'Cross-device link')
+
+        def rename(*args, **kwargs):
+            raise OSError(errno.EXDEV, 'Cross-device link')
+        with mock.patch.object(test_receipt.os, 'link', link), mock.patch.object(test_receipt.os, 'rename', rename):
+            code, out, asked = self.cli('--move', '--yes')
+        self.assertNotEqual(0, code, out)
+        self.assertIn('same disk', out)
+        self.assertEqual(before, self.kept(), 'a kept receipt left the store')
+
+    @requirements('A3X4-2', why_not_scenario=WHY)
     def test_an_owner_chosen_folder_is_used_and_nothing_there_is_overwritten(self):
         self.kept_store()
         before = self.kept()

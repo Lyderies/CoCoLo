@@ -169,6 +169,8 @@
  },
  "A3X4-2": {
   "checks": [
+   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_a_destination_on_another_disk_stops_plainly_and_moves_nothing",
+   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_a_file_created_in_the_destination_during_the_move_is_never_overwritten",
    "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_an_owner_chosen_folder_is_used_and_nothing_there_is_overwritten",
    "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_the_full_store_refusal_names_the_owner_command",
    "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_the_owner_command_lists_each_kept_receipt_with_why_and_changes_nothing",
