@@ -1,3 +1,26 @@
+# Raw S26 test logs removed from the tree (2026-12-05, decision 1017, publish gate PG-4/PG-19)
+
+The 50 raw unittest logs that the S26 builds wrote here (`test_*.txt`, `r1-*.txt`, `final-*.txt`; first committed
+2026-12-04) were removed. The raw logs are kept privately by the owner, verified byte for byte against the commit with a
+SHA-256 manifest. No test, script or catalogue reads them; `initial-modules.json` and `r1-verification.json` still name
+them as their historical log files. What they recorded:
+
+- Final S26 run (`final-*`): S26 container dispatch 16 tests, S17c provider adapters 25, S14g hold queries 11, prompt stdin
+  18, lifetime cap guard 7 and bridge contract boundary 2 passed. Bridge deadline delivery (3) failed in the builder
+  sandbox and is on the native rerun list further down this file.
+- Fix round 1 (`r1-*`): passed S26 dispatch 31, S20 security 16, logins 8, image 11, S17c adapters 25, reply shape 3,
+  refusal steps 15, prompt stdin 18, lifetime cap guard 7, health resources 25, health holds 36, health containers 19,
+  contracts 51, container runtime 64 (plus 9 skipped real-podman tests), machine wiring 36 and bridge contract
+  boundary 2. Failed in the sandbox (socket and process-tracking limits, not claimed green; native reruns required as
+  listed further down): owned execution, container launch journal (4), container recovery (1), dispatch client runtime (5),
+  CLI open client runtime (4), bridge deadline delivery (3) and fail-fast runs of bridge, project driver, health
+  resources open and container stop.
+- First build (`test_*`): S26 dispatch 13, S20 security 16, logins 8, image 11, lifetime cap guard 7, health containers
+  19, container runtime 64 and machine wiring 36 passed; owned execution, container stop, container launch journal
+  and container recovery failed in the sandbox for the same reasons; the bridge run was interrupted before it finished.
+
+These were builder-sandbox records; acceptance rests on the primary's native runs, not on these logs.
+
 # S26 corrections round 1 (review 040-s26-review-run-20261205-093608) — CURRENT
 
 Branch `fix/s26-r1` from batch/0887 `a1d7c5b7`, worktree `~/Code/temp/cocolo-s26r1`. Code-writing builder (COCOLO-EXCEPTION).
