@@ -417,6 +417,13 @@ class CodexWorkerPool:
             return {"state": job.state, "returned": job.state == "returned",
                     "error_code": None if job.packet is None else job.packet.error_code}
 
+    def holds(self, handle):
+        """D-CAP-1 round 3 (DCAP1-12): whether this pool still holds the worker (False only when it is gone for
+        certain: never prepared here, withdrawn or retired). Owner thread only; a failure raises."""
+        self._owner()
+        with self._registry._lock:
+            return type(handle) is CodexWorkerHandle and handle in self._jobs
+
     def packet(self, handle):
         with self._registry._lock:
             job = self._job(handle)

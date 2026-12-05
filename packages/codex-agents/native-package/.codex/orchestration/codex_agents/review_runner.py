@@ -203,6 +203,9 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
         # dispatched result before digesting it, so this changes no digested body; if it ever did, the record
         # step refuses the mismatch (the review stops; the path never sits in a passing review).
         reply = redact_home(cli(name, *args))
+        if type(reply) is dict and reply.get('ready') is False and ('cause' in reply or 'detail' in reply):
+            # D-CAP-1 round 3 (DCAP1-15): a refused step's cause fields are saved only as approved codes.
+            reply = {**reply, **{name: cause_detail(reply[name]) for name in ('cause', 'detail') if name in reply}}
         save(out, reply)
         if type(reply) is not dict or reply.get('ready') is False or reply.get('valid') is False:
             code = reply.get('reason_code') if type(reply) is dict else None

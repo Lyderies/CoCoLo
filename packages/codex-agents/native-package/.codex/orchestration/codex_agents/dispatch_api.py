@@ -82,6 +82,8 @@ CAUSE_DETAILS = (HISTORY_REASON_CODES | CONTROL_REASON_CODES | TRANSPORT_REASON_
     'dispatch_step_failed', 'dispatch_never_submitted', 'dispatch_retired', 'publication_failed', 'dispatch_submit',
     'dispatch_status', 'unreadable_reply', 'read_failed', 'unparseable', 'signal', 'preparing', 'ready', 'failed',
     'refused',
+    # round 3 (DCAP1-14): the project service's store writer faulted; it stopped so the next service settles the run
+    'service_writer_fault',
 }))
 # The run driver's view of a run whose dispatch it ended (`run_dispatch_failed`) says why in this one fixed line.
 DISPATCH_STOPPED_MESSAGE = 'the dispatch stopped: '

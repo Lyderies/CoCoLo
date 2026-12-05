@@ -131,3 +131,25 @@ Requirements: REQUIREMENTS.md; analysis: ANALYSIS.md; assertion changes: asserti
   import, so no test runs twice). Registered (layers scenario, stages integration, timings); the 9 moved check IDs
   renamed in the catalogue (stale ones removed before regenerating, GEN-1 keeps committed checks), regenerated twice
   byte-identical; every DCAP1-1..10 still maps. root test_generate_test_metadata 8 OK, test_s1_launch_metadata 1 OK.
+
+## Round 3, the last (branch fix/dcap1-r3 from batch/0887; review reviews/040-dcap1-review-run-20261205-134051)
+- RED first (tests only, code of batch/0887): test_dcap1_dispatch 4 failures (DCAP1-12 forgotten worker, DCAP1-13
+  x2, DCAP1-15 saved reply), test_dcap1_dispatch_r3 2 failures (DCAP1-11 combined fault, DCAP1-14 writer fault
+  unnamed: `status_unreachable`/`transport_unavailable`). Green on the base already (coverage the review asked for):
+  committed result kept when the job goes unknown partway; journal-mark cut then restart finishes once.
+- Code: prepared_dispatch `_retry_handover` retries when its own pool read fails (DCAP1-11); project_driver
+  settlement re-reads the dispatch job before using proof (DCAP1-13) and asks `CodexWorkerPool.holds` (new) to tell a
+  forgotten worker from a read error (DCAP1-12); client_runtime names `service_writer_fault` (from the service's
+  writer-fault record, O10 D13) for any refusal the service's stop explains, catalogue entry added (DCAP1-14);
+  review_runner saves a refused reply's cause/detail as approved codes only (DCAP1-15). 0.8.87 runtime digest
+  refreshed in place.
+- DCAP1-F1 resolved as an explicit, bounded hold (DCAP1-14): the faulted service stops at once and the next
+  command's service settles the run with the journal's proof; no manual restart (WriterFaultTests).
+- GREEN, one module at a time: test_dcap1_dispatch 21 OK 32 s, _publication 6 OK 40 s, _recovery 2 OK 46 s, _r3 4 OK
+  28 s (twice more 27 s); runtime_release 3, publication_retry 9, lifetime_cap_guard 7, review_runner 34,
+  codex_worker 21, dispatch_client_runtime 5, prepared_dispatch 11, service_ownership_audit 34, project_driver
+  HostRestart/StoredContextRestart/SharedPool 9 OK 40 s; root generate_test_metadata 8, s1_launch_metadata 1.
+- Left as noted risks (not severity-rated by either result): `_dispatch_stopped` treats its own read failure as
+  "not known" (the run waits, unreported); settlement futures and proof failures have no age cap (by design, safety);
+  the late-submit race cannot interleave (driver and dispatch service share one owner thread), so it is tested in
+  sequence; the surviving-descendant case uses the mocked tree state.

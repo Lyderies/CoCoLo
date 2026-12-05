@@ -664,6 +664,7 @@
  "codex:tests.test_dcap1_dispatch": "scenario",
  "codex:tests.test_dcap1_dispatch_publication": "scenario",
  "codex:tests.test_dcap1_dispatch_recovery": "scenario",
+ "codex:tests.test_dcap1_dispatch_r3": "scenario",
  "codex:tests.test_upgrade_0885_preservation": "scenario",
  "root:test_s53g_enforce_r2": "scenario",
  "root:test_s53g_off": "scenario"

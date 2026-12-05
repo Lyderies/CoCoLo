@@ -3068,8 +3068,27 @@ class RunDriver:
             if run.own_settle_at is not None and now < run.own_settle_at:
                 continue
             try:
+                # Round 3 (DCAP1-13): the dispatch job is read again just before any proof is used: one accepted and
+                # not ended (or a dispatch service that cannot be read) may still launch or publish.
+                ended = (self._dispatch.failure(run.key[0], run.key[1]) is not None
+                         or not self._dispatch.submitted(run.key[0], run.key[1]))
+            except Exception:
+                ended = False
+            if not ended:
+                continue
+            try:
                 worker = self._runtime.pool.snapshot(run.prepared_inputs.worker)['state']
             except Exception:
+                worker = 'unreadable'
+            if worker == 'unreadable':
+                try:
+                    # Round 3 (DCAP1-12): a worker the pool no longer holds is absent for certain (the journal's proof
+                    # still decides); any other failure is a read error.
+                    gone = self._runtime.pool.holds(run.prepared_inputs.worker) is False
+                except Exception:
+                    gone = False
+                worker = None if gone else worker
+            if worker == 'unreadable':
                 # Round 2 (DCAP1-5): fail closed. A worker that cannot be read may still be queued, so the run is
                 # held and asked again later, never taken as absent.
                 run.own_settle_failures += 1

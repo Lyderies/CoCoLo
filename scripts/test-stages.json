@@ -664,6 +664,7 @@
  "codex:tests.test_dcap1_dispatch": "integration",
  "codex:tests.test_dcap1_dispatch_publication": "integration",
  "codex:tests.test_dcap1_dispatch_recovery": "integration",
+ "codex:tests.test_dcap1_dispatch_r3": "integration",
  "codex:tests.test_upgrade_0885_preservation": "e2e",
  "root:test_s53g_enforce_r2": "e2e",
  "root:test_s53g_off": "e2e"
