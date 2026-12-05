@@ -212,8 +212,17 @@ class OwnerOperations:
             scope = SimpleNamespace(supervisor_generation=old.get('service_generation',
                 (old.get('scope') or {}).get('supervisor_generation')))
             project_id = journal.get('project_id', (old.get('scope') or {}).get('project_id'))
+            from .collector_paths import StateError
+            from .takeover_preflight import client_paths
             endpoint = Path(old['project_endpoint'])
-            enroll_clients(self.state, self.project_root, scope, (endpoint,), host_client=OWNER_CLIENT)
+            # UPD-0888-7: the key is read through the client paths type (`capability_path` refuses the owner
+            # command's LearningState, which left the stop unenrolled: service_refused_enrollment). A state root
+            # that gives no client paths keeps the earlier outcome: unenrolled, so the lock proof below decides.
+            try:
+                paths = client_paths(self.state)
+            except (StateError, OSError):
+                paths = self.state
+            enroll_clients(paths, self.project_root, scope, (endpoint,), host_client=OWNER_CLIENT)
             acknowledged = False
             try:
                 HistoryClient(endpoint, project_id, old['digest'], timeout=2)._call(

@@ -13119,6 +13119,14 @@
   "source": "tests/requirements/upd0888.json#UPD-0888-6",
   "statement": "Fix round 1 (security review M2, docs/requirements/upd0888/FIX-R1.md): setup's proof inspects every sibling digest folder beside the bound one even when the bound folder verifies: only this release's prepared candidate may be there and it is proven against a fresh compilation; anything else, or an unproven candidate, is refused and removed."
  },
+ "UPD-0888-7": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_7_a_service_holding_a_stuck_run_is_stopped_by_the_hand_over",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_7_an_idle_service_accepts_the_hand_overs_own_stop"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-7",
+  "statement": "The update hand-over's stop of a running project service through its own service.stop_for_update (docs/requirements/upd0888/FIX-STOP.md) is enrolled and accepted from the owner command's LearningState: the key is read through the client paths type (client_paths), as the UNFREEZE command does. Before, capability_path refused the LearningState, the stop went unenrolled (service_refused_enrollment) and a service a withdrawn hint does not stop (one holding a stuck run) ended the hand-over with service_stop_failed. Every check of the idle stop is kept (no child counted, owner-only runtime folder, launch line naming this project and state folder) and the stop never signals."
+ },
  "USAGE-RECHECK-1": {
   "checks": [
    "codex:tests.test_usage_recheck.RecheckDueTests.test_a_far_reset_exhaustion_is_due_for_a_recheck_after_the_interval",

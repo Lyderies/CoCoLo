@@ -1,6 +1,7 @@
 # UPD-0888 status (branch fix/0888-update-bytecode, worktree ~/Code/temp/cocolo-0888upd)
 
-State: fix round 1 (FIX-R1.md) DONE, committed on top of be1399f2 (see git log). Brief: BRIEF.md. Changed assertions:
+State: fix round 1 (FIX-R1.md) DONE (46f68a83); UPD-0888-7 hand-over stop (FIX-STOP.md) DONE, committed on top of
+46f68a83 (see git log and the last section). Brief: BRIEF.md. Changed assertions:
 assertions.md. Round 1 section at the end.
 
 ## Cause (confirmed by a failing test before any code change)
@@ -46,7 +47,7 @@ folder; after removal it failed with "No such file or directory: '.cocolo-byteco
   version. Unchanged.
 
 ## UPD-0888-4 (0.8.88)
-VERSION 0.8.88; runtime-releases.json "0.8.88": 5f8d9349... (0.8.87 2f004c8a... unchanged); Claude previous-releases.json
+VERSION 0.8.88; runtime-releases.json "0.8.88": 5f8d9349... (refreshed to 2c63c2ed... by UPD-0888-7; 0.8.87 2f004c8a... unchanged); Claude previous-releases.json
 0.8.87 record (source 10e556ca, bundle eb34209d, compiled from 10e556ca); packaging.py comment; floor pins (assertions.md);
 CHANGELOG; tests/fixtures/b4t/README.md; catalogue regenerated twice byte-identical.
 
@@ -105,3 +106,36 @@ test_setup_sh (269 s ceiling). ruff check . clean.
   _active, _security, test_installer, test_host_commands, test_host_commands_cli, root test_install_journal,
   test_generate_test_metadata: failed_units [], metadata_errors []. Report-only budget note: upd0888 integration/scenario
   75.3 s > 60 s (3 fragments). Catalogue regenerated twice byte-identical; ruff check . clean.
+
+## UPD-0888-7 hand-over idle stop (FIX-STOP.md)
+- Answer: YES, refused today. `OwnerOperations.stop_service` (takeover_owner.py) enrolled with the owner command's
+  `LearningState`; `service_enrollment.capability_path` accepts only `CollectorPaths`, so `read_capability` raised
+  EnrollmentError, `enroll_clients` sent no preamble and the real service refused `service.stop_for_update` with
+  `service_refused_enrollment`. The refusal is swallowed (HistoryError -> not acknowledged); the stop then depends on
+  the service leaving by itself after the hint withdrawal. An idle service does (project_service: withdrawn and no work
+  held), so idle updates and both e2e journeys passed. A service holding work (the owner's stuck run, D1121) does not:
+  after the 30 s bound the hand-over failed `service_stop_failed` at phase hint_withdrawn, exactly the owner's D1121.
+  The bug is client side and identical in 0.8.87 (10e556ca: takeover_owner, client_runtime, service_enrollment,
+  service_host unchanged since), so the in-process service of this build is a faithful predecessor for it.
+- Fix: stop_service enrolls through `takeover_preflight.client_paths(self.state)` (as withdraw_hint,
+  _stop_project_straggler and the UNFREEZE command do). If no client paths can be built (StateError/OSError), the old
+  behaviour is kept (unenrolled; the lock proof decides). Every check of the idle stop is untouched (preflight: no child
+  counted, owner-only runtime folder, peer uid, launch line naming this project and state); the stop never signals.
+- Test (new module codex:tests.test_upd0888_handover_stop, integration/scenario layer, 12.1 s): DcapHarness in-process
+  collector/account/project services, real enrollment and sockets, real TakeoverJournal (0.8.87-shaped stop_op
+  predecessor), real withdraw_hint then stop_service from a LearningState. Set by the test: successor digest
+  (takeover_owner.COLLECTOR_RUNTIME_DIGEST) and the service pid/birth (this process, the in-process service's peer).
+  Red on 46f68a83 (2/2, 71 s): stop request `('service.stop_for_update', 'refused', 'service_refused_enrollment')`,
+  hand-over `service_stop_failed` (idle test: the in-process service's pid is this process, so it can never be gone;
+  in production an idle service exits on the withdrawn hint). Green after (2/2, 11 s).
+- e2e journeys (root test_e2e_dupd1_upgrade_journey, _busy): real processes, real enrollment code, nothing mocked, but
+  they cannot see the refusal: their service is idle at the hand-over, so it exits on the withdrawn hint and the
+  swallowed refusal does not matter. Both pass after the fix (68 s wall, not skipped).
+- 0.8.88 runtime digest refreshed in runtime-releases.json (takeover_owner.py is a runtime file): 5f8d9349... ->
+  2c63c2ed... (0.8.88 is not installed or published; 0.8.87 unchanged).
+- Named-module run (parallel_tests --jobs 4, COCOLO_SKIP_REAL_PODMAN=1, 49 s wall): upd0888_handover_stop,
+  test_dupd1_idle_handover, test_dupd1_service_launch, test_b4t_takeover_owner, test_b4t_takeover, test_b4t_takeover_store,
+  test_b4t_native, _p68, _p69, test_runtime_release, test_stale_pending_binding, root test_generate_test_metadata:
+  failed_units [], metadata_errors []. First attempt without the StateError guard failed two existing unit tests
+  (they pass a SimpleNamespace state with a non-existent root and mock enroll_clients); the guard keeps them unchanged.
+  Catalogue regenerated twice byte-identical; ruff check . clean. Not run: --affected (primary).

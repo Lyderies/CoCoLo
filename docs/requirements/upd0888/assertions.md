@@ -22,3 +22,7 @@ docs/requirements/batch0887/assertions.md, the 0.8.87 bump):
 No existing assertion changed or removed. The module test_upd0888_older_install_bytecode gains 8 tests (UPD-0888-5/-6);
 all 14 earlier tests are unchanged and still pass. Only the module's test-timings.json entry moves (38.5 -> 67.5 s,
 measured).
+
+## UPD-0888-7 (FIX-STOP.md)
+No existing assertion changed or removed. New module test_upd0888_handover_stop (2 tests). Only release-record data
+moved: runtime-releases.json "0.8.88" digest 5f8d9349... -> 2c63c2ed... (a runtime file changed; 0.8.88 unpublished).
