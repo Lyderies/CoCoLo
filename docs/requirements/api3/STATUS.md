@@ -4,7 +4,22 @@ Requirement: API-3 "Peer identity. Check: a connection from another uid is refus
 (PLAN-0.4.0-terminal.md section 9; PLAN-0.4.0-v2.md SW-13: proved on Linux CI with a second user made there.)
 Unit: COCOLO-EXCEPTION code-writing builder, TESTS ONLY. Branch test/api3-peer-uid from batch/0887 10e556ca (0.8.87).
 
-## State: fix round 1 (FIX-R1.md) done and committed; waiting for its first CI run
+## State: fix round 2 (FIX-R2.md, LAST) done and committed; waiting for its first CI run
+
+Fix round 2 (review 040-api3-r1-confirm-run-20261206-122148, both READY WITH CORRECTIONS; evidence fix-r2-evidence.txt):
+- M1 / API3-R3: the platform gate in `combine_run_records` now runs in every profile, soak included, and judges only
+  the checks that profile selects (the missing-outcome gate's layer rule). A marked soak check no longer fails a ci
+  gate (it is awaiting_soak), and the soak gate now fails it unless it passed in a record from the marked platform.
+  API-3 is unchanged in effect (its checks are scenario-layer, judged by the ci gate).
+- M2 / API3-R4: verified, no writer change needed. Real run records already carry `platform` = platform.system()
+  (test_framework.measurements, persisted unchanged by parallel_tests.persist_record; the CI requirements job reads
+  those files). A new test drives the real runner -> its record file -> the real --requirement-gate command;
+  red by mutation (the key removed from the writer).
+- LOW (recorded, not fixed): cleanup order runs remove_user last and as_user kills only the sudo process on timeout
+  (a second-user python can outlive it, then userdel exits 8); performance checks are handled differently by the
+  shard check and the gate; removal is attempted and verified, not guaranteed on SIGKILL (disposable runner backstop).
+
+## Fix round 1 (FIX-R1.md): done and committed
 
 Fix round 1 (review 040-api3-test-review-run-20261206-120535, both reviewers READY WITH CORRECTIONS):
 - R1 (the proof cannot vanish into a skip): new catalogue field `ci_proof_platform` (scripts/test_framework.py,

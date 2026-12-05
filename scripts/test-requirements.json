@@ -700,6 +700,20 @@
   "source": "tests/requirements/api3.json#API3-R2",
   "statement": "The throwaway second user never outlives its test. Its name is checked absent before creation (an account that already has the name is never used or deleted), its removal is registered before useradd, useradd and userdel run under timeout as root so no creation is left running, 'no such user' (userdel exit 6) counts as removed, and the account is verified gone afterwards: a leftover account fails the test."
  },
+ "API3-R3": {
+  "checks": [
+   "root:test_test_framework.MetadataTests.test_api3_r3_platform_gate_judges_only_the_checks_of_the_current_profile"
+  ],
+  "source": "tests/requirements/api3.json#API3-R3",
+  "statement": "The requirement gate judges a ci_proof_platform mark only on the checks that belong to the run profile, using the same layer rule as the missing-outcome gate: in a ci-profile gate a marked requirement's soak-layer checks are not required (it waits for the soak gate instead of failing), and in the soak-profile gate its soak-layer checks must have passed in a run record from the marked platform (the platform check is never bypassed for soak)."
+ },
+ "API3-R4": {
+  "checks": [
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_api3_r4_the_real_run_record_carries_the_platform_the_gate_judges"
+  ],
+  "source": "tests/requirements/api3.json#API3-R4",
+  "statement": "The platform the requirement gate judges comes from the real run record: the record that scripts/parallel_tests.py writes names the platform it ran on (platform.system()), so a real record from the marked platform with every marked check passed is demonstrated by the real --requirement-gate command, and a real record from another platform fails it."
+ },
  "AUDA1-M3": {
   "checks": [
    "codex:tests.test_patch_out.AuditA1PatchOutTests.test_AUDA1_M3_case_variant_temporary_folder_inside_project_refused"

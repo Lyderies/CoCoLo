@@ -1,0 +1,40 @@
+API-3 fix round 2 (FIX-R2.md, review 040-api3-r1-confirm-run-20261206-122148): red -> green evidence.
+Machine: macOS (Darwin), test python cocolo-tfvenv 3.14.7.
+
+M1 (API3-R3) platform gate vs profile. Code at 9143be97, new test only:
+== RED: tests.test_test_framework.MetadataTests.test_api3_r3_platform_gate_judges_only_the_checks_of_the_current_profile
+ERROR: ValueError: requirements failed/not_run: {'SOAKPROOF': 'not passed on Linux: awaiting_soak',
+  'MIXED': 'not passed on Linux: awaiting_soak'}   (ci profile: a marked soak check absent from a ci run = false red)
+Ran 1 test, FAILED (errors=1)
+== RED, soak half (same code, the test's soak records through combine_run_records directly):
+soak gate, passed on Darwin: ACCEPTED (bypass) {'SOAKPROOF': 'demonstrated'}
+soak gate, skipped on Linux: ACCEPTED (bypass) {'SOAKPROOF': 'only_skipped'}
+== GREEN after the fix (combine_run_records: platform gate in every profile, on the checks the profile selects):
+soak gate, passed on Darwin: refused {'SOAKPROOF': 'not passed on Linux: demonstrated'}
+soak gate, skipped on Linux: refused {'SOAKPROOF': 'not passed on Linux: only_skipped'}
+test_api3_r3_...: OK
+
+M2 (API3-R4) does the REAL run record carry 'platform'? YES, it already did before this round:
+scripts/test_framework.py measurements() writes 'platform': platform.system() into every run record, and
+scripts/parallel_tests.py persists exactly that record (persist_record(detail)); the CI requirements job passes those
+files (gate/*.run.json: unit, e2e and integration-timings-* shard records) to --requirement-gate. The gate reads
+report.get('platform') from those raw records. So no false red; no writer change was needed.
+New test tests.test_test_framework_guards.RunnerIntegrationTests.test_api3_r4_the_real_run_record_carries_the_platform_the_gate_judges:
+the real runner (subprocess, --include-ci-only) writes the record; it is passed unmodified (only run_fixture's two
+fixture_* keys removed) to the real `parallel_tests.main(['--requirement-gate', path])`.
+Marked for this platform: exit 0, TF-1 demonstrated. Marked for the other platform: exit 1, "'TF-1': 'not passed on Linux".
+== Green on unchanged code (expected: the writer already records the platform).
+== RED by mutation: measurements() with the 'platform' key removed (sha256 before 285f2dbd...a014):
+FAIL (mark='Darwin'): AssertionError: 'Darwin' != None : the real run record does not name its platform
+FAIL (mark='Linux'):  AssertionError: 'Darwin' != None : the real run record does not name its platform
+(the round-1 test test_api3_r1_gate_requires_a_marked_proof_to_pass_on_its_platform stayed GREEN under the same
+mutation, because it sets report['platform'] by hand: the gap the reviewer named.) Restored with git checkout;
+sha256 identical (285f2dbd...a014).
+
+GREEN: parallel_tests.py --module for the 14 modules of round 1: rc 0, 267 tests, 18.3 s elapsed (33 s wall),
+metadata_errors [], API3-R1..R4 demonstrated, API-3 only_skipped here (macOS local run).
+Modules: codex:tests.test_core_api_peer_uid, codex:tests.test_core_api_transport, root:test_test_framework,
+root:test_test_framework_guards, root:test_test_framework_r2, root:test_test_framework_r3,
+root:test_test_framework_integration, root:test_test_framework_review, root:test_test_framework_affected,
+root:test_generate_test_metadata, root:test_e2e_requirements, root:test_e2e_core_api, root:test_ci_stages,
+root:test_e2e_process_cleanup. ruff check . clean. Catalogue regenerated twice, byte-identical (adds API3-R3, API3-R4).

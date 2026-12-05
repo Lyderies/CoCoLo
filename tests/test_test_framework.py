@@ -156,6 +156,43 @@ class MetadataTests(unittest.TestCase):
                 marked['TF-2'].update(change)
                 self.assertTrue([e for e in self.errors(catalogue=marked) if 'ci_proof_platform' in e])
 
+    @requirements('API3-R3', why_not_scenario='Synthetic ci and soak run records: the gate judges a marked proof only in '
+                                              'the profile that selects its layer; no real soak run is needed for the rule.')
+    def test_api3_r3_platform_gate_judges_only_the_checks_of_the_current_profile(self):
+        layers = {'root:u': 'unit', 'root:s': 'soak'}
+        stages = {'root:u': 'unit', 'root:s': 'integration'}
+        catalogue = {'SOAKPROOF': {'checks': ['root:s.a'], 'ci_proof_platform': 'Linux'},
+                     'MIXED': {'checks': ['root:u.a', 'root:s.b'], 'ci_proof_platform': 'Linux'}}
+
+        def record(profile, outcomes, system):
+            modules = sorted({name.split('.')[0].split(':')[1] for name in outcomes})
+            rows = [dict(suite='root', unit=m, seconds=.01, returncode=0,
+                         names=[n.split(':')[1] for n in outcomes if n.startswith(f'root:{m}.')],
+                         outcomes={n: v for n, v in outcomes.items() if n.startswith(f'root:{m}.')})
+                    for m in modules]
+            report = self.fw.measurements(rows, layers, stages, jobs=1, elapsed=.01, profile=profile,
+                                          selection=['root:' + m for m in modules], catalogue=catalogue)
+            report['platform'] = system
+            return report
+        # ci profile: the soak checks are not run there, so a marked proof waits for the soak gate (no false red).
+        combined = self.fw.combine_run_records([record('ci', {'root:u.a': 'passed'}, 'Linux')])
+        self.assertEqual({'SOAKPROOF': 'awaiting_soak', 'MIXED': 'awaiting_soak'}, combined['requirements'])
+        # ...but its ordinary checks are still judged there: a skip or another platform's pass fails the ci gate.
+        for outcome, system in (('skipped', 'Linux'), ('passed', 'Darwin')):
+            with self.subTest(profile='ci', outcome=outcome, system=system), \
+                    self.assertRaisesRegex(ValueError, "'MIXED': 'not passed on Linux"):
+                self.fw.combine_run_records([record('ci', {'root:u.a': outcome}, system)])
+        # soak profile: the marked soak checks must pass on the marked platform too (no bypass).
+        soak_passed = {'root:s.a': 'passed', 'root:s.b': 'passed'}
+        combined = self.fw.combine_run_records([record('soak', soak_passed, 'Linux')])
+        self.assertEqual({'SOAKPROOF': 'demonstrated', 'MIXED': 'demonstrated'}, combined['requirements'])
+        for outcomes, system in ((soak_passed, 'Darwin'), ({'root:s.a': 'skipped', 'root:s.b': 'skipped'}, 'Linux')):
+            with self.subTest(profile='soak', outcomes=outcomes, system=system):
+                with self.assertRaisesRegex(ValueError, "'SOAKPROOF': 'not passed on Linux"):
+                    self.fw.combine_run_records([record('soak', outcomes, system)])
+                with self.assertRaisesRegex(ValueError, "'MIXED': 'not passed on Linux"):
+                    self.fw.combine_run_records([record('soak', outcomes, system)])
+
     @requirements('TF-5', why_not_scenario='Owner 977: machinery evidence must not inflate product evidence.')
     def test_owner_977_product_and_machinery_summaries_are_separate(self):
         catalogue = {name: {'checks': []} for name in ('PRODUCT', 'TF-5', 'TESTSPEED-1', 'S13C-1', 'E2EREAL-1')}

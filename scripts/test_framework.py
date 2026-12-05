@@ -401,12 +401,13 @@ def combine_run_records(reports, release=False, *, lifecycle_reports=()):
                          and (check_layer(name, first['plan']['layers']) == 'soak') == (profile == 'soak'))})
     # API3-R1: a proof marked for one platform is demonstrated only by every one of its checks passing in a run
     # record from that platform; a skip, a missing check or another platform's pass fails the gate (not only releases).
-    if profile != 'soak':
-        failures.update({name: f"not passed on {row['ci_proof_platform']}: {result[name]}"
-                         for name, row in first['plan']['catalogue'].items()
-                         if row.get('status', 'active') == 'active' and row.get('ci_proof_platform') and any(
-                             outcomes.get(check) != 'passed' or systems.get(check) != row['ci_proof_platform']
-                             for check in row['checks'] if check not in row.get('performance_checks', []))})
+    # API3-R3: judged in every profile (soak too), on the checks that profile selects (the missing-outcome rule above).
+    failures.update({name: f"not passed on {row['ci_proof_platform']}: {result.get(name, 'not_run')}"
+                     for name, row in first['plan']['catalogue'].items()
+                     if row.get('status', 'active') == 'active' and row.get('ci_proof_platform') and any(
+                         outcomes.get(check) != 'passed' or systems.get(check) != row['ci_proof_platform']
+                         for check in row['checks'] if check not in row.get('performance_checks', [])
+                         and (check_layer(check, first['plan']['layers']) == 'soak') == (profile == 'soak'))})
     if release:  # A planned requirement never ships: the release gate fails on it (decision 420).
         failures.update({name: status for name, status in result.items()
                          if status == 'planned' or (first['plan']['catalogue'][name].get('status', 'active') == 'active'

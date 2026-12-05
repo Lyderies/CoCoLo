@@ -672,6 +672,33 @@ class RunnerIntegrationTests(unittest.TestCase):
         self.assertEqual(0, code, output)
         self.assertEqual('demonstrated', report['requirements']['TF-1'])
 
+    @requirements('API3-R4', why_not_scenario='Real runner fixtures: the run record written by the real runner is passed '
+                                              'to the real requirement-gate command, with no field set by hand.')
+    def test_api3_r4_the_real_run_record_carries_the_platform_the_gate_judges(self):
+        import contextlib
+        import io
+        import platform
+        here = platform.system()
+        other = 'Linux' if here != 'Linux' else 'Darwin'
+        with tempfile.TemporaryDirectory(prefix='tf-gate-') as folder:
+            for mark, expected in ((here, 0), (other, 1)):
+                with self.subTest(mark=mark, platform=here):
+                    code, output, report = self.run_fixture(catalogue_extra={'ci_proof_platform': mark},
+                                                            extra_args=('--include-ci-only',))
+                    self.assertEqual(0, code, output)
+                    for key in ('fixture_child_stopped', 'fixture_import_child'):  # added by run_fixture, not the runner
+                        report.pop(key)
+                    self.assertEqual(here, report.get('platform'), 'the real run record does not name its platform')
+                    path = Path(folder) / f'{mark}.run.json'
+                    path.write_text(json.dumps(report))
+                    gate = io.StringIO()
+                    with contextlib.redirect_stdout(gate), contextlib.redirect_stderr(gate):
+                        self.assertEqual(expected, parallel_tests.main(['--requirement-gate', str(path)]), gate.getvalue())
+                    if expected:
+                        self.assertIn(f"'TF-1': 'not passed on {other}", gate.getvalue())
+                    else:
+                        self.assertIn('"TF-1": "demonstrated"', gate.getvalue())
+
     @requirements('TF-9', why_not_scenario='Verify preflight failure writes zero job seconds and discovery time using isolated framework fixtures.')
     def test_preflight_failure_writes_zero_job_seconds_and_discovery_time(self):
         code, output, report = self.run_fixture(malformed=True)

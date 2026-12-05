@@ -14,3 +14,12 @@ Gate condition (not an assertion): `two_user_skip_reason` no longer reads GITHUB
 failed root:test_test_framework_integration's dropped-environment check) and is no longer cached per process.
 Test helper: tests/test_test_framework_guards.py `run_fixture` gains an optional `catalogue_extra` (default: none),
 so existing callers are unchanged.
+
+## Fix round 2 (FIX-R2.md, review 040-api3-r1-confirm-run-20261206-122148)
+
+No existing test assertion changed or removed. Two tests added (API3-R3, API3-R4).
+Gate rule changed in scripts/test_framework.py combine_run_records (product of the test framework, not a test):
+
+| # | Old | New | Why |
+|---|-----|-----|-----|
+| G1 | Platform gate ran only when `profile != 'soak'`, over ALL of a marked requirement's non-performance checks. | Runs in every profile (soak too), over the non-performance checks whose layer the profile selects (`(check_layer == 'soak') == (profile == 'soak')`, the missing-outcome gate's rule). | M1: a marked soak check was a false red in every ci gate and was never platform-checked in the soak gate. Not weaker for API-3: its two checks are scenario-layer, so the ci gate judges both exactly as before. |
