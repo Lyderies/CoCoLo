@@ -85,20 +85,24 @@ def phase_b_violations(provider, path, argv, model_child):
                     and value != key + '=false':
                 missing.append('conflicting override: ' + value)
         return missing
-    tools = option_values(argv, '--tools')
-    denied = set(','.join(option_values(argv, '--disallowed-tools', '--disallowedTools')).split(',')) - {''}
+    # P7-8 (review 040-batch0887-part-c): Claude options are read where Claude reads them, at real option slots before
+    # '--'; a value of another option, a token after '--' or an unknown option never counts (or is refused).
+    options, problems = claude_options(argv)
+    missing.extend(problems)
+    tools = options.get('--tools', [])
+    denied = set(','.join(options.get('--disallowed-tools', []) + options.get('--disallowedTools', [])).split(',')) - {''}
     if len(tools) > 1:
         missing.append('ambiguous tool allowlist')
     allowed = set(tools[0].split(',')) - {''} if len(tools) == 1 else None
     for label, group in (('agent', AGENTS), ('network', NETWORK), ('skill', {'Skill'})):
         reachable = (allowed & group) if allowed is not None else (group - denied)
-        if label == 'skill' and '--disable-slash-commands' in argv:
+        if label == 'skill' and '--disable-slash-commands' in options:
             reachable = set()
         if reachable - denied:
             missing.append(f'{label} tools reachable: ' + ','.join(sorted(reachable - denied)))
-    if '--strict-mcp-config' not in argv:
+    if '--strict-mcp-config' not in options:
         missing.append('inherited MCP servers not refused')
-    sources = option_values(argv, '--setting-sources')
+    sources = options.get('--setting-sources', [])
     if len(sources) != 1 or not set(sources[0].split(',')) - {''} <= {'project'}:
         missing.append('user/local settings (plugins) not excluded')
     if '--dangerously-skip-permissions' in argv or 'bypassPermissions' in argv:
@@ -110,13 +114,53 @@ def phase_b_violations(provider, path, argv, model_child):
     return missing
 
 
+# Claude options that take a value, and flags, as the Claude launch paths use them (P7-8). Anything else is unknown.
+CLAUDE_VALUE_OPTIONS = frozenset({
+    '--model', '--effort', '--tools', '--permission-mode', '--setting-sources', '--settings', '--output-format',
+    '--input-format', '--max-turns', '--json-schema', '--append-system-prompt-file', '--append-system-prompt',
+    '--system-prompt', '--mcp-config', '--disallowed-tools', '--disallowedTools', '--allowed-tools', '--allowedTools',
+    '--autocompact', '--max-budget-usd', '--session-id', '--fallback-model', '--agents', '--plugin-dir',
+    '--permission-prompt-tool', '--add-dir', '--resume'})
+CLAUDE_FLAGS = frozenset({'-p', '--print', '--verbose', '--strict-mcp-config', '--disable-slash-commands',
+                          '--no-session-persistence', '--include-partial-messages', '--dangerously-skip-permissions'})
+
+
+def claude_options(argv):
+    """P7-8: ({option: [values]} for the real option slots of a Claude argv, problems). Reading stops at '--';
+    a value option takes the next token (whatever it looks like) or its '=' part; flags map to [None]."""
+    options, problems, index = {}, [], 1
+    while index < len(argv):
+        part = argv[index]
+        if part == '--':
+            break
+        if not part.startswith('-') or part == '-':
+            problems.append('positional argument before --: ' + part[:40])
+            index += 1
+            continue
+        name, has_value, value = part.partition('=')
+        if name in CLAUDE_FLAGS and not has_value:
+            options.setdefault(name, []).append(None)
+        elif name in CLAUDE_VALUE_OPTIONS:
+            if not has_value:
+                if index + 1 >= len(argv):
+                    problems.append('option without a value: ' + name)
+                    break
+                index += 1
+                value = argv[index]
+            options.setdefault(name, []).append(value)
+        else:
+            problems.append('unknown Claude option: ' + part[:40])
+        index += 1
+    return options, problems
+
+
 def claude_plugin_settings(argv):
-    """P7-7: the enabledPlugins table of a Claude launch's one --settings value (inline JSON or a settings file
-    still on disk), or None when there is no single readable one."""
+    """P7-7/P7-8: the enabledPlugins table of a Claude launch's one --settings option (inline JSON or a settings file
+    still on disk), read at its real option slot before '--'; None when there is no single readable one."""
     import json
-    values = option_values(argv, '--settings') + [part.split('=', 1)[1] for part in argv
-                                                   if part.startswith('--settings=')]
-    if len(values) != 1:
+    options, problems = claude_options(argv)
+    values = options.get('--settings', [])
+    if problems or len(values) != 1:
         return None
     try:
         text = values[0] if values[0].lstrip().startswith('{') else Path(values[0]).read_text()
@@ -588,10 +632,56 @@ class RunnerPluginTests(unittest.TestCase):
                     ('a plugin missing', [*argv[:index], json.dumps(one_missing), *argv[index+1:]]),
                     ('a settings file without the table', [*argv[:index], str(hooks_only), *argv[index+1:]]),
                     ('an unreadable settings file', [*argv[:index], str(Path(directory) / 'gone.json'), *argv[index+1:]]),
-                    ('two settings', [*argv, '--settings', argv[index]])):
+                    ('two settings', [*argv, '--settings', argv[index]]),
+                    # P7-8 decoys: an all-off table that Claude would never read as the settings option.
+                    ('only after --', [*argv[:index-1], *argv[index+1:], '--', '--settings', argv[index]]),
+                    ('only after -- (= form)', [*argv[:index-1], *argv[index+1:], '--', '--settings=' + argv[index]]),
+                    ('the value of another option', [*argv[:index-1], *argv[index+1:],
+                                                     '--append-system-prompt', '--settings=' + argv[index]]),
+                    ('a value slot taken as the option', [*argv[:index-1], *argv[index+1:],
+                                                          '--append-system-prompt', '--settings', argv[index]]),
+                    ('behind an unknown option', [*argv[:index-1], '--not-a-claude-option', *argv[index-1:]]),
+                    ('a later = duplicate', [*argv, '--settings=' + json.dumps(one_on)]),
+                    ('a dangling option at the end', [*argv[:index-1], *argv[index+1:], '--settings'])):
                 with self.subTest(label):
                     self.assertIn('built-in plugins not turned off by settings',
                                   phase_b_violations('claude', 'runner', built, True))
         # The property's list is the product's list.
         from codex_agents import child_launch as module
         self.assertEqual(CLAUDE_DISABLED_PLUGINS, module.CLAUDE_DISABLED_PLUGINS)
+
+    @requirements('P7-8')
+    def test_P7_8_options_are_read_at_real_slots_before_the_separator(self):
+        argv = self.default_argv()
+        options, problems = claude_options(argv)
+        self.assertEqual([], problems)
+        self.assertEqual(1, len(options['--settings']))
+        self.assertEqual(['auto'], options['--permission-mode'])
+        self.assertEqual([''], options['--setting-sources'])
+        decoy = [*argv, '--', '--tools', 'Agent', '--settings', '{}']
+        self.assertEqual(options, claude_options(decoy)[0])
+        # The flag present only as another option's value does not count.
+        hidden = [argv[0], '--append-system-prompt', '--strict-mcp-config',
+                  *(part for part in argv[1:] if part != '--strict-mcp-config')]
+        self.assertIn('inherited MCP servers not refused', phase_b_violations('claude', 'runner', hidden, True))
+        self.assertNotEqual([], phase_b_violations('claude', 'runner', [*argv, '--unknown'], True))
+
+    @requirements('P7-8')
+    def test_P7_8_container_settings_other_than_plugins_off_are_refused(self):
+        from codex_agents.child_launch import (CLAUDE_PLUGINS_OFF_SETTINGS, CONTAINED_BRIDGE_SETTINGS,
+                                               child_launch)
+        fixed = ['/usr/local/bin/claude', '--print', '--output-format', 'stream-json']
+        for settings in (['--settings', CLAUDE_PLUGINS_OFF_SETTINGS], ['--settings', CONTAINED_BRIDGE_SETTINGS]):
+            built = child_launch('claude', [*fixed, *settings], path='container').argv
+            self.assertEqual(1, built.count('--settings'), built)
+        for settings in (['--settings', '{"enabledPlugins":{}}'], ['--settings', '/workspace/other.json'],
+                         ['--settings=' + CLAUDE_PLUGINS_OFF_SETTINGS],
+                         ['--settings', CLAUDE_PLUGINS_OFF_SETTINGS, '--settings', CONTAINED_BRIDGE_SETTINGS]):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                child_launch('claude', [*fixed, *settings], path='container')
+        # The contained bridge's own settings file is the one the read-only mount maps.
+        request = {'prompt': 'x', 'workspace': '/w', 'bridge_argv': ('/host/claude', '--settings', '/w/control/settings.json'),
+                   'bridge_stdin': b'x'}
+        command = ClaudeAdapter().container_command(request)
+        self.assertIn(CONTAINED_BRIDGE_SETTINGS, command)
+        self.assertEqual(list(command), child_launch('claude', list(command), path='container').argv[:len(command)])

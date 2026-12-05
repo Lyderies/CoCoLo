@@ -4653,6 +4653,14 @@
   "source": "tests/requirements/p7.json#P7-7",
   "statement": "The S-1 Phase B property over every built launch requires, for every Claude model child (bridge, runner, container, gate, billing), exactly one --settings value whose enabledPlugins sets every CLAUDE_DISABLED_PLUGINS entry false, not only --setting-sources; negative controls (no settings, a plugin left on or missing, a settings file without the table or unreadable, two settings) are refused."
  },
+ "P7-8": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_8_container_settings_other_than_plugins_off_are_refused",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_8_options_are_read_at_real_slots_before_the_separator"
+  ],
+  "source": "tests/requirements/p7.json#P7-8",
+  "statement": "Review 040-batch0887-part-c (verifier followed): the S-1 Phase B property reads every Claude option at its real option slot before '--' (a value option takes the next token or its = part; an unknown option, a dangling option or a positional before '--' is a violation), so an all-off settings table after '--', inside another option's value, a duplicate or one hidden behind an unknown option never satisfies the plugin check; and child_launch refuses on the container path any --settings other than the plugin-off table or the contained bridge's mapped claude_settings file (/workspace/control/settings.json), once."
+ },
  "P9-1": {
   "checks": [
    "codex:tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_claim_with_two_attestation_limit_keeps_cited_tied_history",

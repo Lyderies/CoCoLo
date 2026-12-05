@@ -35,6 +35,9 @@ CLAUDE_DISABLED_PLUGINS = (
 # (the runner and the fixed in-image command; the gate renders the same table into its settings file).
 CLAUDE_PLUGINS_OFF = {name: False for name in CLAUDE_DISABLED_PLUGINS}
 CLAUDE_PLUGINS_OFF_SETTINGS = json.dumps({'enabledPlugins': CLAUDE_PLUGINS_OFF}, separators=(',', ':'))
+# P7-8: the one other settings value a contained Claude child may carry: the bridge's claude_settings file, as
+# ReadOnlyAdapter.container_bridge_command maps <workspace>/control/settings.json into the read-only mount.
+CONTAINED_BRIDGE_SETTINGS = '/workspace/control/settings.json'
 # A2M1-1: the only CoCoLo variables a child keeps. Each is a process-custody marker that grants nothing: the per-run
 # tag (process_tree.RUN_TAG_VARIABLE) and the test runner's custody marker and unit number, by which a stop or a
 # leak check finds every descendant. Every other COCOLO_* name (the owner token, the core socket, any later one)
@@ -186,10 +189,15 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
                 controls += ['--settings', CLAUDE_PLUGINS_OFF_SETTINGS]
             elif len(given) > 1 or arguments[given[0]:given[0]+2] != ['--settings', CLAUDE_PLUGINS_OFF_SETTINGS]:
                 raise ValueError('runner child settings cannot be overridden')
-        elif path == 'container' and not given:
-            # P7-6: the fixed in-image command gets the same table. A contained bridge argv already carries the
-            # bridge's own settings file (claude_settings, built from the same list), which is kept.
-            controls += ['--settings', CLAUDE_PLUGINS_OFF_SETTINGS]
+        elif path == 'container':
+            # P7-6: the fixed in-image command gets the same table. A contained bridge argv carries the bridge's own
+            # settings file (claude_settings, built from the same list), mapped to CONTAINED_BRIDGE_SETTINGS. Any
+            # other settings could turn plugins back on, so they are refused (P7-8, review 040-batch0887-part-c).
+            if not given:
+                controls += ['--settings', CLAUDE_PLUGINS_OFF_SETTINGS]
+            elif len(given) > 1 or arguments[given[0]] != '--settings' or arguments[given[0]+1:given[0]+2] not in (
+                    [CLAUDE_PLUGINS_OFF_SETTINGS], [CONTAINED_BRIDGE_SETTINGS]):
+                raise ValueError('container child settings must turn the built-in plugins off')
         arguments[boundary:boundary] = controls
     return ChildLaunch(arguments, environment)
 
