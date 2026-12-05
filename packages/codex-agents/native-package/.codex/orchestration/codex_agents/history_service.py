@@ -41,6 +41,14 @@ from .service_transport import MAX_FRAME_BYTES
 _CODE = re.compile(r"[a-z0-9_]{1,64}")
 
 
+def _dispatch_failure_valid(value):
+    """D-CAP-1: (reason, cause, detail, ms since), approved codes only (dispatch_api.CAUSE_DETAILS)."""
+    from .dispatch_api import cause_detail
+    return (type(value) is tuple and len(value) == 4 and value[0] in {'run_dispatch_failed', 'dispatch_unavailable'}
+            and cause_detail(value[1]) is not None and (value[2] is None or cause_detail(value[2]) is not None)
+            and valid_integer(value[3], maximum=1 << 40))
+
+
 @dataclass(frozen=True)
 class HistoryAuthorization:
     """Server adapter output, never decoded from a request or accepted as proof."""
@@ -64,6 +72,9 @@ class HistoryAuthorization:
     preparation_cleanup_pending: int | None = None
     # Of those, the ones whose folder this service never learned (so it cannot retry them).
     preparation_cleanup_unlocated: int | None = None
+    # D-CAP-1: (reason, cause, detail, ms since) of the last dispatch the host ended without a result, or its client
+    # reported refused, for the same report.
+    dispatch_failure: tuple | None = None
 
     learning_grant_digest: str | None = None
 
@@ -88,6 +99,7 @@ class HistoryAuthorization:
                 and not valid_integer(self.preparation_cleanup_pending, maximum=64))
             or (self.preparation_cleanup_unlocated is not None
                 and not valid_integer(self.preparation_cleanup_unlocated, maximum=64))
+            or (self.dispatch_failure is not None and not _dispatch_failure_valid(self.dispatch_failure))
             or (self.warm_up is not None and (type(self.warm_up) is not tuple or len(self.warm_up) != 4
                                               or self.warm_up[0] not in {'warming', 'ready', 'failing'}
                                               or type(self.warm_up[1]) is not int or self.warm_up[1] < 0
@@ -472,6 +484,13 @@ class HistoryService:
                         state, since_ms, phase, code = authorization.warm_up
                         result['run_slots']['warm_up'] = {'state': state, 'since_ms': since_ms,
                                                           'failed_phase': phase, 'last_failure_code': code}
+                    if authorization.dispatch_failure is not None:
+                        reason, cause, detail, age_ms = authorization.dispatch_failure
+                        result['run_slots']['last_dispatch_failure'] = {'reason_code': reason, 'cause': cause,
+                                                                        'detail': detail, 'age_ms': age_ms}
+                    # D-CAP-1 round 2 (DCAP1-10): who holds the result capacity, so a busy refusal explains itself.
+                    from .project_capacity_report import result_holders
+                    result['run_slots']['result_holders'] = result_holders(self._store)
             elif request.operation == 'history.orchestration_report':
                 from .project_orchestration_report import orchestration_report
                 self._history()

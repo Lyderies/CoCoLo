@@ -800,7 +800,8 @@ class Round2Tests(unittest.TestCase):
         for number in (1, 2):
             work = Path(outside.name).resolve() / ('work%d' % number)
             cli = Cli(verdicts=('ready', 'pass'))
-            for step in ('worker', 'verify'):
+            # A4D-4: the review record is written in `finish` (after both stage bindings verified), never in `verify`.
+            for step in ('worker', 'verify', 'finish'):
                 review_runner.run(step, dict(spec, id='rev%d' % number), work, self.root, cli=cli, state_root=state)
         found = [f for f in self.check() if f.reason_code == 'review_spiral']
         self.assertEqual(['S35'], [f.subject for f in found])  # round 2 at HIGH did not fall from HIGH

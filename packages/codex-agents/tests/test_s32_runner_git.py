@@ -233,7 +233,7 @@ class RunnerGitHardeningTests(unittest.TestCase):
             self.read_everything()
         self.assertEqual([], self.ran())
 
-    @requirements('S32-GIT-HARDENED')
+    @requirements('S32-GIT-HARDENED', 'A4R-9')
     def test_a_filter_defined_after_every_check_still_never_runs(self):
         # Decision 676: a check followed by a porcelain read is a race (an include written in between defines
         # filter.late.clean and info/attributes activates it); the change view reads helper-free plumbing only.
@@ -244,17 +244,19 @@ class RunnerGitHardeningTests(unittest.TestCase):
         late = self.base / 'late.cfg'
         late.write_text('')
         self.plain('config', 'include.path', str(late))
-        original = getattr(runner_proc, '_drivers_off', None)
+        original = runner_proc.run
+        injected = []
 
         def check_then_change(*args, **options):
-            answer = original(*args, **options) if original else ()
+            # A4R-9: injected at runner_proc.run (it exists): after every check, right before each git call runs.
             late.write_text('[filter "late"]\n\tclean = %s\n\tprocess = %s\n[diff "late"]\n\ttextconv = %s\n'
                             % (self.hostile('late-clean'), self.hostile('late-process'), self.hostile('late-textconv')))
-            return answer
+            injected.append(True)
+            return original(*args, **options)
 
-        with mock.patch.object(runner_proc, '_drivers_off', side_effect=check_then_change, create=True):
-            check_then_change()                    # the late definition is in place before the runner reads
+        with mock.patch.object(runner_proc, 'run', side_effect=check_then_change):
             self.read_everything()
+        self.assertTrue(injected, 'the race was never injected')
         self.assertEqual([], self.ran())
 
 

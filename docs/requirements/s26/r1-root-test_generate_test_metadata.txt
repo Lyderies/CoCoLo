@@ -1,0 +1,163 @@
+BUDGET DEBT: codex:tests.test_b2_service_outcome_paths ceiling=69.160s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_b2_service_outcome_round2 ceiling=70.400s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bridge ceiling=368.250s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native ceiling=79.170s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native_active ceiling=90.500s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_container_stop ceiling=73.360s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_host_commands_own_root_b ceiling=85.400s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_project_driver ceiling=613.020s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_run_holds ceiling=67.100s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_s36b_goal_log_bounds ceiling=33.700s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_s40_conformance_l20 ceiling=34.100s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_session_guard ceiling=7.230s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_trial_run_driver_bugs ceiling=115.500s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_write_merge ceiling=113.400s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_write_merge_sweeps ceiling=134.310s not_measured seconds=None
+BUDGET DEBT: root:test_e2e_version_jump ceiling=139.700s not_measured seconds=None
+BUDGET DEBT: root:test_install_journal ceiling=120.000s not_measured seconds=None
+BUDGET DEBT: root:test_setup_sh ceiling=269.610s not_measured seconds=None
+RUN RECORD: <scratch>
+{
+ "elapsed_seconds": 7.4,
+ "jobs": 1,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 7.422,
+ "over_budget": [],
+ "budget_failures": [],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_b2_service_outcome_round2",
+   "ceiling": 70.4,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 79.17,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 90.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_host_commands_own_root_b",
+   "ceiling": 85.4,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_run_holds",
+   "ceiling": 67.1,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_s36b_goal_log_bounds",
+   "ceiling": 33.7,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_s40_conformance_l20",
+   "ceiling": 34.1,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 115.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 113.4,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge_sweeps",
+   "ceiling": 134.31,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_e2e_version_jump",
+   "ceiling": 139.7,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_install_journal",
+   "ceiling": 120.0,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 269.61,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "budgets_enforced": false,
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 2.7241616249084473,
+ "preflight_seconds": 9.864135791081935,
+ "metadata_errors": [],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [],
+ "units": 1,
+ "tests": {
+  "root": 5
+ },
+ "failed_units": [],
+ "slowest_units": [
+  [
+   "root:test_generate_test_metadata",
+   7.4
+  ]
+ ],
+ "logs": "/private/tmp/ptfa58lm8t"
+}
+Unchecked requirements (96): API-10, API-11, API-12, API-13, API-14, API-15, API-18, API-19, API-2, API-20, API-21, API-22, API-23, API-24, API-25, API-26, API-27, API-3, API-4, API-5, API-6, API-7, API-8, API-9, G1, G2, G3, G4, G5, G6, G7, G8, G9, GL-25, L1.1, L1.2, L10.1, L10.2, L10.3, L11.1, L11.2, L12.1, L12.2, L12.3, L12.4, L12.5, L12.6a, L12.6b, L12.7, L13.1, L13.2, L16.1, L16.2, L16.3, L17.1, L17.2, L17.3, L17.4, L18.1, L2.1, L2.2, L3.1, L3.2, L3.3, L4.1, L4.2, L5.1, L5.2, L5.3, L6.1, L6.2, L6.3, L7.1, L7.2, L7.3, L8.1, L8.2, L9.1, L9.2, L9.3, O0C-U4-3, ONE-9c, P4-REPORT, PP-3.2, RS-B-B6-6, S37-W13, TERM-13, TERM-17, TERM-5, TF-20, TF-21, TF-22, TF-23, TF-25, TF-26, TF-27

@@ -273,8 +273,9 @@ class StepBoundaryTests(SettlementHarness):
         recovery = ContainerRecovery(mock.Mock(), journal, fence=None,
                                      settle=lambda entry: (order.append('settled'), {'state': 'settled'})[1],
                                      remove_workspace=lambda workspace: (order.append('workspace'), True)[1])
+        # S26 MED-2: every recorded container entry names its container (the gone container's login is recovered first).
         self.assertEqual('settled', recovery._settle_gone({'token': 't', 'bridge_run_id': 'brg_' + '0' * 32,
-                                                          'workspace': None}))
+                                                          'workspace': None, 'container_name': 'cocolo-run-' + '1' * 32}))
         self.assertEqual(['settled', 'workspace', 'journal'], order)
 
 

@@ -887,12 +887,13 @@ class WakeFinalFixTests(StoreBase):
 
     @requirements('E2a-8', why_not_scenario="The driver's own exit settlement with its journal pass stubbed.")
     def test_E2a_8_settlement_is_verified_only_when_every_run_is_released(self):
-        from codex_agents.project_driver import RunDriver
+        from codex_agents.project_driver import RunDriver, SweepResult
 
         def driver(lost):
             # A driver without memory custody (RS-B memory holds: the class default is None, a bare Mock is not).
             stub = mock.Mock(_containers=None, _preamble=None, _owner_name='test-e2a', _memory=None)
-            stub._settle_lost.return_value = lost
+            # A4D-1: the sweep's answer says it reached every entry and left nothing pending (as a real one does).
+            stub._settle_lost.return_value = SweepResult(lost, complete=True)
             return stub
         held = {'hrn_a': ('codex', 'held'), 'hrn_b': ('codex', 'released')}
         self.assertFalse(RunDriver.settle_on_exit(driver(held)))

@@ -52,9 +52,11 @@ EXACT = {
     'provider_exhausted': "The provider's usage window is used up: wait until its reset time (learning-status "
                           "shows it), then try again.",
     # T7 S2 finding 1: a run not yet finished keeps the orchestration open; restarting the service changes nothing.
-    'history_orchestration_pending': "A run of this orchestration has not finished: check each run with "
-                                     "learning-run-status, wait for running children to end (the next service settles "
-                                     "a lost one), then run learning-close-orchestration again.",
+    # D-CAP-1: a run whose dispatch ended is settled by the same service once its process is proven gone.
+    'history_orchestration_pending': "A run has not finished: check it with learning-run-status. The same service settles "
+                                     "it once its launch journal proves no child is left, so run "
+                                     "learning-close-orchestration again shortly; an older service's run waits for its "
+                                     "next start.",
     'history_orchestration_other_scope': "Opened before a CoCoLo update: try learning-close-orchestration with the "
                                          "same handle. Without update hand-over, it ends after 24 idle hours. "
                                          "Open a new one with learning-open-orchestration.",
@@ -65,6 +67,9 @@ EXACT = {
     # S10 HM-6 (decision 355): the disk of the workspace or state folder is low or unreadable.
     'resource_low': "Free space on the disk named in the message, or change disk_free_bytes or disk_free_percent in "
                     "user-settings.json (see the configuration guide), then open the run again.",
+    'cocolo_login_unavailable': "Check the selected CoCoLo login and its private files, then open the run again.",
+    'cocolo_login_busy': "Wait for the selected CoCoLo login writer to finish; if its service stopped, wait for "
+                         "recovery to prove its container gone, then open the run again.",
     'claim_busy': "Every run slot is in use: wait for a running child to finish, then try again.",
     'probe_cooldown': "A fresh billing probe is not allowed within five minutes of the last one that passed: wait "
                       "until then, then run provider-observe again.",

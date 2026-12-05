@@ -77,11 +77,16 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
 
     def container_command(self, request):
         """S20: fixed in-image command, never the host client's credential environment."""
+        if isinstance(request, dict) and 'bridge_argv' in request:
+            self.container_stdin(request)
+            return self.container_bridge_command(request, '/usr/local/bin/claude')
         self.container_stdin(request)
         return tuple(child_launch('claude', ['/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
                 '--input-format', 'stream-json', '--tools', 'Read,Glob,Grep'], path='container').argv)
 
     def container_stdin(self, request):
+        if isinstance(request, dict) and 'bridge_argv' in request:
+            return self.container_bridge_stdin(request)
         from ..bridge import prompt_stdin
         prompt = request.get('prompt') if isinstance(request, dict) else None
         if not isinstance(prompt, str) or not prompt or '\0' in prompt:
@@ -391,6 +396,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         arguments, stdin_data, original_schema = self.bridge_launch(runtime, route=route, assignment=assignment,
             role_prompt=role_prompt, export=export, control=control, schema=schema, executable=executable,
             max_turns=max_turns, worker_result_path=worker_result_path)
+        self.prepare_container_bridge(_execution, arguments, stdin_data, control.parent)
         state: dict[str, runtime.Any] = {
             "init": None, "result": None, "rate_limit_events": 0, "rate_limit_kept": 0,
             "result_frame_seen": False, "result_subtype": None, "client_error_code": None,
@@ -574,6 +580,8 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         if state["denial_count"] > 0:
             # A denial wins over a concurrent stop: the stored reason never hides it.
             return None, {**report, "outcome": "claude_tool_not_allowed"}
+        if "launch_refusal" in outcome:
+            report["launch_refusal"] = outcome["launch_refusal"]
         if outcome["abort"] is not None:
             return None, {**report, "outcome": outcome["abort"]}
         if raw_answer is not None and isinstance(result_frame, dict):

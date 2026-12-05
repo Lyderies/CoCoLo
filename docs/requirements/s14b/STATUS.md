@@ -261,3 +261,7 @@ the explicit `--upgrade-ledger` `create_retention_indexes()` (idempotent, consen
 
 ## Part 2e (decision 352, r2c fixes)
 Indexes are created in the hold step's final transaction (before the progress table drops) so chunked migrations cannot leave 18/not pending without five; 17 -> 18 needs consent for every start version except a fresh create. Done and committed; see docs/batch-0868-merge.md part 2e and assertions.md.
+
+## Raw evidence removed (decision 1017)
+
+1 raw evidence file(s) were kept in this folder (2026-11-26): evidence/affected-after-final.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

@@ -150,8 +150,9 @@ class ReviewRoundOneDriverTests(SettlementHarness):
                                      settle=lambda entry: (order.append('settled'), {'state': 'settled'})[1],
                                      remove_workspace=lambda workspace: order.append('workspace') and False,
                                      clock=lambda: 0.0)
+        # S26 MED-2: every recorded container entry names its container (the gone container's login is recovered first).
         self.assertIsNone(recovery._settle_gone({'token': 't', 'bridge_run_id': 'brg_' + '0' * 32,
-                                                 'workspace': '/w'}))
+                                                 'workspace': '/w', 'container_name': 'cocolo-run-' + '1' * 32}))
         self.assertEqual(['settled', 'workspace'], order)
 
     def test_r1_M2_the_live_container_path_settles_its_journal_only_after_the_workspace_is_gone(self):

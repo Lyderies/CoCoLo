@@ -188,6 +188,7 @@ from codex_agents.learning_store import (  # noqa: E402
     registered_project_roots,
     require_authorized_collector_runtime,
 )
+from codex_agents.child_launch import CHILD_SESSION_MARKER  # noqa: E402
 from codex_agents.hosts import (  # noqa: E402
     CLAUDE_HOST_CLIENT,
     CODEX_HOST_CLIENT,
@@ -854,6 +855,21 @@ def _service_slots(slots):
         if warm_up['state'] == 'failing':
             report['summary'] += (" Project service: still checking runs left by its previous start; the last check "
                                   f"failed ({warm_up['last_failure_code']}). Asking about such a run says to ask again.")
+    failure = slots.get('last_dispatch_failure')
+    if failure is not None:
+        # D-CAP-1 (DCAP1-1): the last dispatch this service ended without a result, and why (fixed codes only).
+        report['last_dispatch_failure'] = failure
+        minutes = failure['age_ms'] // 60_000
+        if failure['reason_code'] == 'run_dispatch_failed':
+            report['summary'] += (f" Last dispatch ended without a result {minutes} min ago ({failure['cause']}); "
+                                  "the service settles such a run itself once its process is proven gone.")
+        else:
+            # D-CAP-1 round 2 (DCAP1-8): a refusal its client reported (prepare, submit, status or transport).
+            detail = f": {failure['detail']}" if failure['detail'] else ''
+            report['summary'] += f" Last dispatch was refused at its client {minutes} min ago ({failure['cause']}{detail})."
+    if slots.get('result_holders') is not None:
+        # D-CAP-1 round 2 (DCAP1-10): who holds the space for results (live, committed but unclosed, retiring).
+        report['result_holders'] = slots['result_holders']
     return report
 
 
@@ -1400,6 +1416,12 @@ def _require_protected_runtime(args: argparse.Namespace) -> None:
         raise HostCommandError(_RUNTIME_BINDING_ERROR)
     if args.command not in PROTECTED_RUNTIME_COMMANDS:
         raise HostCommandError("a protected runtime copy runs only the primary-host commands")
+    # A2M2-1: only the primary session runs the primary-host commands through the owner's rule. Every CoCoLo
+    # Codex child carries the child marker (child_launch), and a command the rule runs cannot drop it.
+    if args.command in PRIMARY_HOST_COMMANDS and CHILD_SESSION_MARKER in os.environ:
+        raise HostCommandError(
+            "a CoCoLo child session cannot run the primary-host commands; only the primary session can"
+        )
     if args.command == "learning-serve":
         return
     # S13H-S9j: hash checks only (source, external install record, exact inventory, pyc digests); never a fresh
@@ -2819,6 +2841,19 @@ def build_parser() -> argparse.ArgumentParser:
     cleanup_parser.add_argument("--apply", action="store_true", help="not available in this version: refused with a plain message; the listing is still shown")
     cleanup_parser.add_argument("--state-root", type=Path, help=argparse.SUPPRESS)
 
+    # A3X4-2: owner command; the way out once the receipt store keeps as many unsound receipts as it may.
+    kept_receipts = subparsers.add_parser(
+        "kept-receipts",
+        help="owner: list the test receipts kept aside as tampered or unsafe, with why each was kept, and those "
+        "already kept outside the store (kept-receipts beside it); with --move, move the ones in the store out "
+        "after you confirm (nothing is deleted)",
+    )
+    kept_receipts.add_argument("--store", required=True, type=Path, help="the receipt folder")
+    kept_receipts.add_argument("--move", action="store_true", help="move the kept receipts out of the store after you confirm")
+    kept_receipts.add_argument("--to", type=Path, help="the folder to move them to (default: a dated folder under the CoCoLo state, kept-receipts/<date-time>)")
+    kept_receipts.add_argument("--yes", action="store_true", help="confirm the move without being asked")
+    kept_receipts.add_argument("--state-root", type=Path, help=argparse.SUPPRESS)
+
     for subparser in subparsers.choices.values():
         subparser.add_argument(
             "--host-client",
@@ -2871,6 +2906,13 @@ def main() -> int:
         if args.command == 'orch':
             from codex_agents.runner import main as runner_main
             return runner_main(args.runner_args)
+        if args.command == "kept-receipts":   # A3X4-2: plain text for the owner, asks before it moves anything
+            from codex_agents.test_receipt import kept_receipts_command
+            state_root = args.state_root
+            if args.move and args.to is None and state_root is None:
+                state_root = default_state_root()
+            return kept_receipts_command(args.store, move=args.move, to=args.to, yes=args.yes, ask=input,
+                                         state_root=state_root)
         if args.command == "check-client":
             from codex_agents.client_check import owner_check
             report = owner_check(args.records, deadline_ms=args.deadline_ms)
@@ -3708,7 +3750,7 @@ def main() -> int:
                                      state_root=args.state_root)
             except ReviewError as stopped:
                 _print({'ready': False, 'error': 'review stopped', 'reason_code': stopped.reason_code,
-                        **({'step': stopped.detail} if stopped.detail else {})})
+                        **({'step': stopped.detail} if stopped.detail else {}), **(stopped.cause or {})})
                 return 2
             _print({'ready': True, 'stage': args.stage, **summary})
             return 0
@@ -4985,7 +5027,11 @@ def main() -> int:
             error = ("the space for results is used up: running children reserve room, and finished results stay "
                      "until closed; wait for one, or close still-open finished orchestrations "
                      "(learning-close-orchestration); unattended closes wait for retention")
-        _print({"ready": False, "error": error, "reason_code": exc.reason_code})
+        cause = {}
+        if exc.reason_code == "dispatch_unavailable":
+            # D-CAP-1 (DCAP1-1): never without its cause, a fixed code plus a fixed detail identifier.
+            cause = {"cause": getattr(exc, "cause", None) or "unclassified", "detail": getattr(exc, "detail", None)}
+        _print({"ready": False, "error": error, "reason_code": exc.reason_code, **cause})
         return 2
     except RuntimeResourceRefusal as exc:
         # S10 HM-6: no run was opened; the plain reason (folder, free and needed space, how to change the limit) is
@@ -4994,7 +5040,7 @@ def main() -> int:
                 **({'settings_warning': exc.settings_warning} if exc.settings_warning else {})})
         return 2
     except RuntimeOpenError as exc:
-        _print({'ready': False, 'error': 'host open unavailable', 'reason_code': exc.reason_code})
+        _print({'ready': False, 'error': exc.message or 'host open unavailable', 'reason_code': exc.reason_code})
         return 2
     except RuntimeOrchestrationError as exc:
         _print({'ready': False, 'error': 'orchestration operation unavailable', 'reason_code': exc.reason_code,

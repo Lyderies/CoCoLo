@@ -302,7 +302,8 @@ class CollectorWiringTests(StateCase):
     def test_the_collector_wires_its_checks_to_the_stored_machine(self):
         store, server, checks = self.collector()
         root = store.ledger.state.root
-        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm'],
+        # S53g fix round 2 (R2-M2): the enforcement check is always registered (quiet: setup never installed it here)
+        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm', 'enforcement'],
                          [check.name for check in server.health_monitor._checks])
         self.assertIsInstance(checks['vm'], health_vm.VmCheck)
         with mock.patch.object(container_launch, 'sys', SimpleNamespace(platform='darwin')):
@@ -413,7 +414,11 @@ class MachineLaunchCase(StateCase):
         self.seccomp = self.tmp / 'seccomp.json'
         self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-                                                             seccomp_profile=str(self.seccomp), grace_seconds=1)
+                                                             seccomp_profile=str(self.seccomp), grace_seconds=1,
+                                                             # S26: the launcher checks run workspaces against the
+                                                             # config's base, else the host scratch base (which this
+                                                             # fixture's run folder is not in); name it explicitly.
+                                                             workspace_base=str(self.base))
         class Fake(MachineFake, TimeoutPodman):  # TimeoutPodman: inspect reports the configured --timeout
             reported_timeout = None
             down = set()  # machines whose podman service does not answer

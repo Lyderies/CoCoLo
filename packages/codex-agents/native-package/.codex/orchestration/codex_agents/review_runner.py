@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 from .collector_paths import CollectorPaths, StateError, default_state_root
+from .dispatch_api import cause_detail
 from .host_paths import redact_home
 
 _DIGEST = re.compile(r'[0-9a-f]{64}')
@@ -26,8 +27,10 @@ _SPEC_KEYS = {'id', 'summary', 'packet', 'context', 'objective', 'verify_objecti
 
 
 class ReviewError(RuntimeError):
-    def __init__(self, reason_code: str, detail: str = '') -> None:
+    def __init__(self, reason_code: str, detail: str = '', *, cause=None) -> None:
         self.reason_code, self.detail = reason_code, detail
+        # D-CAP-1: a refused step's own cause and detail (fixed identifiers), as the step's reply gave them.
+        self.cause = cause
         super().__init__(reason_code)
 
 
@@ -69,7 +72,7 @@ def record_round(project_root, review_id, results, *, now_ms=None):
     """S35 HM-S1 (decision 641 HIGH-3): a review round with both results is a durable review record in the
     project's runner records: its id, the primary's declared step, the time and the highest severity the results
     state (a level only, never their text). Only a project the runner manages (.orch exists) gets one; a record
-    that cannot be written never stops the review."""
+    that cannot be written never stops the review. A4D-4: written by `finish`, after both stage bindings verified."""
     import time
     from . import spiral_records
     from .health_spiral_drift import InputInvalid
@@ -200,10 +203,16 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
         # dispatched result before digesting it, so this changes no digested body; if it ever did, the record
         # step refuses the mismatch (the review stops; the path never sits in a passing review).
         reply = redact_home(cli(name, *args))
+        if type(reply) is dict and reply.get('ready') is False and ('cause' in reply or 'detail' in reply):
+            # D-CAP-1 round 3 (DCAP1-15): a refused step's cause fields are saved only as approved codes.
+            reply = {**reply, **{name: cause_detail(reply[name]) for name in ('cause', 'detail') if name in reply}}
         save(out, reply)
         if type(reply) is not dict or reply.get('ready') is False or reply.get('valid') is False:
             code = reply.get('reason_code') if type(reply) is dict else None
-            raise ReviewError(code if type(code) is str else 'review_step_refused', name)
+            cause = None
+            if type(reply) is dict and cause_detail(reply.get('cause')) is not None:
+                cause = {'cause': reply['cause'], 'detail': cause_detail(reply.get('detail'))}
+            raise ReviewError(code if type(code) is str else 'review_step_refused', name, cause=cause)
         return reply
 
     def task(task_id, family, objective, extra=None):
@@ -314,11 +323,6 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
                                     'verification_for_outcome': worker['digest']}),
                          spec['verify_objective'], [worker['digest']], orchestration)
         save('verifier.json', verifier)
-        try:
-            results = (load('result.json'), load('vresult.json'))
-        except (ReviewError, OSError, ValueError):
-            results = ()
-        record_round(project_root, spec['id'], results)
         return verifier
     if step == 'finish':
         # Both stages are checked against the files they were made from (so the assignment and result paths
@@ -332,6 +336,9 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
                   checks['check_receipt'], '--evaluator-assignment', str(work / 'assignment.json'),
                   '--evaluator-result', str(work / 'result.json'), '--verifier-assignment',
                   str(work / 'vassignment.json'), '--verifier-result', str(work / 'vresult.json'))
+        # A4D-4: the durable review record holds a severity read from the two results; it is written only now,
+        # after both stage bindings (which cover each result body) verified and the host recorded QA over them.
+        record_round(project_root, spec['id'], (load('result.json'), load('vresult.json')))
         call('close.json', 'learning-close-orchestration', *root, '--orchestration-handle',
              load('orchestration.json')['orchestration_handle'], '--status', status)  # F4
         return {'checks_passed': checks.get('checks_passed'), 'accepted': qa.get('accepted')}

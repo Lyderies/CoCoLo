@@ -1,7 +1,7 @@
 """UPG: setup of this build hands over from a RUNNING earlier collector (owner-seen failure, 0.8.55).
 
-Real processes: the earlier collector is a git archive of an earlier release (0.8.55 8d4a7ce3, 0.8.58
-1c293c44) whose own `learning-register` starts it on a temporary state root; this build's
+Real processes: the earlier collector is a git archive of an earlier release (0.8.55 252da74a, 0.8.58
+e9fba0ac) whose own `learning-register` starts it on a temporary state root; this build's
 `learning-register` must stop it and register. UPG-5 checks this build's own collector the same way.
 Needs git and those commits in this repository.
 """
@@ -149,13 +149,13 @@ class EarlierCollectorMixin(Fixture):
 
 class Earlier0855Tests(EarlierCollectorMixin, unittest.TestCase):
     """UPG-1: 0.8.55 rejects the stop's runtime_digest key (operation_invalid)."""
-    OLD_COMMIT = "8d4a7ce3"
+    OLD_COMMIT = "252da74a"
     OLD_VERSION = "0.8.55"
 
 
 class Earlier0858Tests(EarlierCollectorMixin, unittest.TestCase):
     """UPG-6: 0.8.58 refuses the stop of another runtime (runtime_upgrade_required); its own digest is echoed once."""
-    OLD_COMMIT = "1c293c44"
+    OLD_COMMIT = "e9fba0ac"
     OLD_VERSION = "0.8.58"
 
 

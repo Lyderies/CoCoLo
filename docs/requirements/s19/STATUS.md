@@ -57,3 +57,7 @@ owner is away.
 
 Rerun: cd packages/codex-agents; PYTHONPATH=../../scripts TMPDIR=<scratch> $PY -B -m unittest tests.test_container_machine tests.test_health_vm tests.test_health_resources; cd ../..; $PY -B -m unittest tests.test_setup_vm_step
 Proof: $PY -B scripts/parallel_tests.py --module codex:tests.test_container_machine --module codex:tests.test_health_vm --module codex:tests.test_health_resources --module root:test_setup_vm_step
+
+## Raw evidence removed (decision 1017)
+
+1 raw evidence file(s) were kept in this folder (2026-12-04): red-r2.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

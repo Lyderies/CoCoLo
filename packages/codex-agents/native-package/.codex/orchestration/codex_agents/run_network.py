@@ -580,12 +580,17 @@ class RunNetworks:
             return NetworkRelease(run_id, name, "refused", refused.refusal.message, refused.refusal)
 
     # -- health monitor (CN-1)
-    def sweep_networks(self, live_run_ids: Iterable[str]) -> NetworkSweep:
-        live = set(live_run_ids)
+    def sweep_networks(self, live_run_ids: Iterable[str] | Callable[[], Iterable[str] | None]) -> NetworkSweep:
+        """A callable reads journal intents AFTER the network listing, closing the new-launch race."""
         try:
             rows = self._run_networks()
         except _Refused as refused:
             return NetworkSweep(refusal=refused.refusal)
+        selected = live_run_ids() if callable(live_run_ids) else live_run_ids
+        if selected is None:
+            return NetworkSweep(refusal=Refusal('invalid_request', 'the live launch intents could not be read; '
+                                               'no run network was removed'))
+        live = set(selected)
         entries: list[NetworkSweepEntry] = []
         kept = 0
         for row in rows:

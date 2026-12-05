@@ -633,10 +633,12 @@ class AlteredRowStatusTests(B2Fixture):
                       'history_result_unavailable', status=({}, 1, []))
 
     def test_an_altered_terminal_delivery(self):
-        # the status skips a run whose own delivery no longer verifies: it is the sweep and the health signal that name it
+        # A3X4-1 (a2a3-followups): the status no longer hides a run whose own delivery no longer verifies; it counts it
+        # as unrecordable `binding_unreadable` (was: skipped, ({}, 0, [])). The sweep and the health signal still name
+        # the integrity refusal itself.
         self.run_case(lambda fresh: fresh.store._connection.execute(
             'UPDATE terminal_outbox SET record_content_digest=?', ('0' * 64,)), 'history_incompatible',
-            status=({}, 0, []))
+            status=({'binding_unreadable': 1}, 0, []))
 
     def test_an_altered_consumed_grant(self):
         self.run_case(lambda fresh: fresh.store._connection.execute(

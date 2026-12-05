@@ -40,6 +40,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, REPOSITORY_ROOT, SHORT_TMP
 from tests import real_probe
+from test_framework import requirements
 from tests.test_container_runtime import (FakeClock, FakeHostFiles, FakePodman, REAL_IMAGE, REAL_PODMAN,
                                           REAL_SKIP_REASON)
 
@@ -649,6 +650,24 @@ class RegistryContainerTests(unittest.TestCase):
         # No process-journal states were written for it.
         self.assertEqual([self.token], [entry['token'] for entry in self.journal.entries()])
         self.assertEqual(BRIDGE, self.registry.key(self.ticket, cleaned=True).bridge_run_id)
+
+    @requirements('A2M1-1', why_not_scenario='A fake podman; the attach stand-in is a real local process '
+                  'that reports its own environment.')
+    def test_A2M1_1_the_local_attach_process_gets_no_cocolo_credential(self):
+        # The container client streaming a bridge child's output starts from this process's environment; synthetic
+        # owner credentials there never reach it. Only the custody markers pass (the run's tag among them).
+        report = ('import json, os; print(json.dumps({"type": "environment", "names": sorted(k for k in os.environ '
+                  'if k.upper().startswith("COCOLO_")), "value": "a2m1-synthetic-owner-token" in repr(os.environ)}))')
+        self.launcher._attach = lambda started: [sys.executable, '-I', '-B', '-c', report]
+        synthetic = {'COCOLO_TOKEN': 'a2m1-synthetic-owner-token', 'COCOLO_CORE_SOCKET': '/fixture/a2m1/core.sock',
+                     'cocolo_token': 'a2m1-synthetic-owner-token'}
+        with mock.patch.dict(os.environ, synthetic):
+            outcome, received = self.run_child()
+        self.assertEqual({'returncode': 0, 'abort': None}, outcome)
+        [frame] = received
+        self.assertEqual(['COCOLO_RUN_TAG'], [name for name in frame['names']
+                                              if name not in {'COCOLO_TEST_CUSTODY', 'COCOLO_TEST_UNIT_TOKEN'}])
+        self.assertFalse(frame['value'])
 
     def test_a_container_not_proven_gone_keeps_the_run_held(self):
         self.podman.stop_does_nothing = self.podman.rm_fails = True

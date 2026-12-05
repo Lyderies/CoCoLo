@@ -26,6 +26,7 @@ from .child_launch import (
     CODEX_SUBAGENT_TOOLS_SETTING as CODEX_SUBAGENT_TOOLS_SETTING,
     CODEX_WEB_SEARCH_SETTING as CODEX_WEB_SEARCH_SETTING,
     CODEX_APPROVAL_SETTING as CODEX_APPROVAL_SETTING,
+    CLAUDE_DISABLED_PLUGINS as CLAUDE_DISABLED_PLUGINS,
 )
 import subprocess
 import sys
@@ -118,14 +119,8 @@ CLAUDE_OUTPUT_TOOL = "StructuredOutput"
 CLAUDE_RUN_TOOLS = (*CLAUDE_TOOLS, CLAUDE_OUTPUT_TOOL)
 # O10 VF-6: the first client version shown to hold a result to --json-schema (a real run, 2026-11-20).
 CLAUDE_SCHEMA_MIN_VERSION = (2, 1, 311)
-# Known built-in plugins are switched off; the init-frame check still fails
-# closed if any plugin loads, so this list is a convenience, not the control.
-CLAUDE_DISABLED_PLUGINS = (
-    "cc-plugin-agents-md@builtin",
-    "cc-plugin-telemetry@builtin",
-    "cc-plugin-plugin-authoring@builtin",
-    "cc-plugin-easel@builtin",
-)
+# Known built-in plugins are switched off (child_launch.CLAUDE_DISABLED_PLUGINS, the one list, P7-1); the init-frame
+# check still fails closed if any plugin loads, so this list is a convenience, not the control.
 # CI-4: under COCOLO's own child settings (`claude_settings`: hooks off, the plugins above disabled), Claude
 # Code 2.1.323 lists exactly one built-in plugin in the init frame, `cc-plugin-privacy` (captured with those
 # settings). Its only effect, from the binary's plugin manifest, is a `tool.check` hook that can restrict a
@@ -816,6 +811,8 @@ def run_child(
             cancelled = isinstance(error, ExecutionCustodyError) and error.reason_code == "execution_cancel_requested"
             outcome["abort"] = (requested_abort() if cancelled else None) or (
                 "timed_out" if expired else "cancelled" if cancelled else "launch_failed")
+            if hasattr(error, "container_refusal"):
+                outcome["launch_refusal"] = error.container_refusal
             return outcome
         tree = ProcessTree(process.pid, run_tag) if _execution is None else _execution.tree(process)
         _ACTIVE_CHILDREN[process.pid] = (process, tree, _execution)
@@ -1806,6 +1803,12 @@ def prepare_dispatch_result(assignment, result, report):
                  "provider_rejected": "usage_exhausted", "usage_exhausted": "usage_exhausted",
                  "work_silence": "timed_out", "cancelled": "cancelled"}.get(report["outcome"], "failed")
         result = _fenced_result(assignment, state, report["outcome"])
+        if report['outcome'] == 'launch_failed' and isinstance(report.get('launch_refusal'), str):
+            # The fixed worker deliberately strips arbitrary report fields; retain the host's plain
+            # container refusal in its existing result summary, without adding a stored reason code.
+            reason = ''.join(char if char.isprintable() else ' ' for char in report['launch_refusal'][:300])
+            reason = re.sub(r'(?<![A-Za-z0-9])/(?:[^\s;,)]+)', '[host path]', reason)
+            result['summary'] = 'Container dispatch was refused: ' + reason
     fenced = report["outcome"] != "result"
     terminal_state = result["execution_state"] if fenced else None
     return result, report, fenced, reviewed, terminal_state, result_validation_reason_code

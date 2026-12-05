@@ -598,3 +598,112 @@ A run of the orchestration has not finished, or its result was never recorded.
   more while the project's service still runs; it returns the same result, which you then record.
 - From 0.3.4, once the account has released the run, close works even if its result was never
   recorded, and the run is counted abandoned. A run still running blocks close until it ends.
+
+## Every agent call is refused by "CoCoLo guard refused the call" (the guard's Python or file is gone)
+
+Agent-side enforcement (S53g) is not active in 0.8.86: setup installs no guard. This applies only to a project where an
+earlier test build installed the orchestration guard; setup reports that install and prints the rollback command below.
+The guard fails closed: when the Python its hooks name or the guard file is gone or changed (for example after a Python
+upgrade), every call in a guarded Claude session is refused, even reading a file. To recover:
+
+1. Quit the agent session.
+
+2. Roll the guard back without Python, from a plain terminal (not inside Claude or Codex):
+
+   ```sh
+   sh /path/to/CoCoLo/scripts/enforce-rollback.sh /path/to/project
+   ```
+
+   It moves the project's `.claude/settings.local.json` (which holds the guard hooks) aside to
+   `.claude/settings.local.json.cocolo-off-<time>`, deleting nothing (and first keeps that copy out of commits through
+   the repository's `.git/info/exclude`, since it names this machine's paths), and tells you when an installed managed policy
+   names the guard; that one needs admin rights: `sudo mv` it aside as printed. Copy any other local settings back
+   from the moved file if you need them. Setup in 0.8.86 does not put the guard back.
+
+The guard refuses an agent that runs the rollback script or `scripts/enforce.py exception-revoke`: only you, outside any
+agent session, can switch it off.
+
+## Runner says custody unknown / custody.json unreadable
+
+> **0.8.87:** the orchestrator runner is not offered until the S26 container go-live (owner decision 1048).
+> `cli.py orch run` refuses with "Runner sessions need S26 containers (owner decision 1048); not offered in 0.8.87."
+> and starts nothing. This section applies to records an earlier version left behind; `orch release-custody` and
+> `orch status` still work.
+
+**What it means.** The orchestrator runner (`cli.py orch run`) writes down every process its sessions start, with
+each process's start time, in `<project>/.orch/custody.json`. Before it starts a session it checks that every
+process an earlier session left behind has ended. When it cannot prove that, the process counts as *unknown*, and
+unknown is treated as still running. That happens when a recorded process is still alive, when it cannot be
+inspected, when the record was cut short ("was cut at N process groups"), or when `custody.json` itself cannot be
+read.
+
+**Why no new session starts.** Two orchestrator sessions working in the same project at the same time could both edit
+files, commit or start agents. The runner would rather stop than risk that, so it stops with `cleanup_failed` and a
+message such as "Processes of an earlier session may still be running (pid 4321: ...). No new session starts until
+they have ended." The same message, with the list of pids, is kept in `<project>/.orch/events.jsonl` (an entry whose
+`kind` is `cleanup_failed`).
+
+All commands below run from a plain terminal (not inside Claude or Codex), in the project folder.
+
+### The usual case: some processes were listed
+
+1. Check each listed pid: `ps -p <pid> -o pid,lstart,command` shows whether it still runs and what it is;
+   `pgrep -g <pid>` and `pgrep -s <pid>` show anything left in its process group or session.
+2. If a listed process is a leftover of the earlier session (a `claude` or `codex` process, or something it
+   started), stop it: `kill <pid>`, and `kill -9 <pid>` only if it is still there a few seconds later. Leave
+   anything you do not recognise alone and look at it first.
+3. Let CoCoLo prove they are gone and clear its record:
+
+   ```sh
+   python3 -I -B -S -X pycache_prefix=/dev/null .codex/orchestration/cli.py orch release-custody --project "$PWD"
+   ```
+
+   `release-custody` never stops or signals anything. It checks every recorded process and releases the record only
+   when each one is proven gone: its pid no longer exists and nothing is left in its process group or session, or
+   the pid now belongs to a different process (its start time differs), or the computer has restarted since it was
+   recorded. It then prints each pid with the proof and notes the release in `events.jsonl` (`custody_released`).
+   If any process may still be running it changes nothing and lists each one with the reason; stop those and run it
+   again. It also refuses while a runner is running for this project (that runner looks after its own processes):
+   stop it first with `cli.py orch stop`.
+4. Start the runner again.
+
+### When custody.json itself cannot be read (or was cut short)
+
+`release-custody` refuses ("the record of earlier sessions' processes (custody.json) could not be read, so nothing in
+it can be checked"), because CoCoLo cannot know which processes the file named. Do not just delete it: a missing
+file looks like "nothing recorded" to the runner, so a new session would start next to anything still running. The
+file lives in the project folder, where an agent session can write, so it can also be damaged by one.
+
+1. Make sure no runner is running for this project: `cli.py orch status` shows its last `pid`; `ps -p <that pid>`
+   should show nothing.
+2. Find the processes the earlier sessions had. The runner's earlier messages and the `cleanup_failed` entries in
+   `.orch/events.jsonl` list their pids; check each as in step 1 above. Then look for any other leftover runner
+   session: `ps -ax -o pid,pgid,sess,lstart,command | grep -E 'claude|codex'`. A runner session is a `claude -p
+   --input-format stream-json ...` or `codex exec --json ...` process; `lsof -a -d cwd -p <pid>` shows whether it
+   works in this project. Your own open Claude or Codex windows show up too: leave those alone.
+3. Stop each leftover runner process (`kill <pid>`) and check again until none is left.
+4. Only then move the file aside, keeping it, rather than deleting it:
+
+   ```sh
+   mv .orch/custody.json ".orch/custody.json.unreadable-$(date +%Y%m%d-%H%M%S)"
+   ```
+
+   Keep the moved copy: it may show what happened to it.
+5. Start the runner again. It starts with an empty record and writes a new one from its first session on.
+
+## The health monitor reports `spiral_input_invalid` and review rounds stop being recorded
+
+Since 0.8.86 the project's review history (`.orch/records/reviews.jsonl`) is read strictly: one malformed row, or a
+row of an unknown version, refuses the whole history (audit A3). The health check reports `spiral_input_invalid`,
+and new review rounds are not added (the reviews themselves still run). CoCoLo itself never writes such a row: every
+version that keeps this file rewrites it whole, from checked rows only, with an atomic
+replace. So a bad row means the file was edited outside CoCoLo or damaged on disk; look at it before you repair it.
+
+To repair, in a plain terminal (not inside Claude or Codex), move the file aside; nothing is deleted:
+
+```sh
+mv /path/to/project/.orch/records/reviews.jsonl "/path/to/project/.orch/records/reviews.jsonl.bad-$(date +%Y%m%d-%H%M%S)"
+```
+
+The next review round starts a new history. The moved file stays for you to inspect; copy good rows back by hand
+only if you need them counted (one JSON object per line, as the other rows show).

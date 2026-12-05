@@ -19,7 +19,7 @@ MAX_FILES = 2048
 MAX_FILE_BYTES = 32 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 MAX_ENVELOPE_BYTES = 128 * 1024 * 1024
-SKIP = {'runner.pid', 'runner.lock', '.records.lock', '.spiral.lock'}
+SKIP = {'runner.pid', 'runner.lock', '.records.lock', '.spiral.lock', 'custody.json'}  # A4T-2: live custody
 
 
 @contextmanager

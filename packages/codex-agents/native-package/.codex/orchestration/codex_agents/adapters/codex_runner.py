@@ -8,14 +8,13 @@ import signal
 import threading
 import time
 from .. import runner_proc as orch_proc
-from .runner_transport import Adapter
+from .runner_transport import Adapter, offer
 from . import runner_usage as orch_codex_usage
 
 def valid_thread_id(value):
     return isinstance(value, str) and re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', value) is not None
 
 
-SCRUBBED_ENV = ("CLAUDE_CODE_EFFORT_LEVEL",)
 class CodexTransport(Adapter):
     """Codex through its non-interactive mode, one process per turn: `codex exec --json -` for the first turn,
     `codex exec resume --json <thread_id> -` for later turns (prompt on stdin). Codex JSONL is translated to the
@@ -33,6 +32,8 @@ class CodexTransport(Adapter):
     turn's usage (rollout turn_token_usage, else turn.completed usage) or an unknown/invalid note; two such turns in a
     row block the session too. Weighted tokens are counted by the runner, for reports and status only."""
     provider = "codex"
+    SCRUBBED_ENV = ("CODEX_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")
+    TEXTS_MAX = 1 << 20     # A4R-5: bytes of agent text kept per turn; the rest is dropped with a marker
 
     def __init__(self, policy):
         super().__init__(policy)
@@ -45,6 +46,7 @@ class CodexTransport(Adapter):
         self._dead = False
         self._turn_active = False
         self._turns = 0
+        self._unpolled = 0              # results queued but not yet taken by the runner (A4R-7)
         self._last_total = None
         self._blocked = None            # {"reason", ...}: no further turn is started (the runner reads `blocked`)
         self._ended = None              # set by the watcher just before it ends a turn for the window
@@ -73,9 +75,7 @@ class CodexTransport(Adapter):
 
     def start(self, model, effort, cwd, extra_env=None):
         self._model, self._effort, self._cwd = model, effort, str(cwd)
-        self._env = self.env()
-        self._env.update(extra_env or {})
-        self._env = child_launch('codex', self.argv_for(model, effort), self._env, path='runner').environment
+        self._env = child_launch('codex', self.argv_for(model, effort), self.env(extra_env), path='runner').environment
         self._closed = self._dead = False
 
     def is_alive(self):
@@ -103,15 +103,15 @@ class CodexTransport(Adapter):
             if self._blocked:
                 raise OSError("codex session takes no further turn: %s" % self._blocked["reason"])
             self._busy = True
-            if self._turn_active or not self.may_dispatch():
+            if self._turn_active or self._unpolled or not self.may_dispatch():
                 self._pending.append(text)
                 return
             self._launch(text)
 
     def pump(self):
         with self._lock:
-            if (self._pending and not self._turn_active and self.is_alive() and not self._blocked
-                    and self.may_dispatch()):
+            if (self._pending and not self._turn_active and not self._unpolled and self.is_alive()
+                    and not self._blocked and self.may_dispatch()):
                 nxt = self._pending.pop(0)
                 try:
                     self._launch(nxt)
@@ -136,7 +136,15 @@ class CodexTransport(Adapter):
         done = threading.Event()
         threading.Thread(target=self._read_turn, args=(proc, timer, meter, done), daemon=True).start()
         threading.Thread(target=self._watch, args=(proc, meter, done), daemon=True).start()
-        proc.feed(text)         # in a thread of its own: never block the send lock
+        proc.feed(text, self.policy.get("stdin_write_timeout_s", 10), cancel=self.stopping,
+                  on_error=lambda error, p=proc: self._feed_failed(p))     # own thread, bounded, STOP-cancelled (A4R-4)
+
+    @staticmethod
+    def _feed_failed(proc):
+        """A4R-4 (fix round 1): the prompt did not reach the turn whole. Its group is ended at once (it never runs on
+        a partial prompt); the turn's reader then reports the session ended (`_eof`), and the runner retires it
+        through its close-before-replace step (A4R-3)."""
+        proc.end(((signal.SIGTERM, 1), (signal.SIGKILL, 2)))
 
     @staticmethod
     def _deadline_kill(proc):
@@ -162,7 +170,7 @@ class CodexTransport(Adapter):
             rd = meter.reading
             if rd is not None and rd is not last:
                 last = rd
-                self.events.put({"type": "rate_limits", "window": rd})
+                self._emit({"type": "rate_limits", "window": rd}, proc)
             if meter.cross_call is None:
                 continue
             now = time.monotonic()
@@ -193,10 +201,8 @@ class CodexTransport(Adapter):
         if not path:
             return None
         try:
-            with open(path, "rb") as fh:
-                fh.seek(0, os.SEEK_END)
-                fh.seek(max(0, fh.tell() - 512 * 1024))
-                lines = fh.read().decode("utf-8", "replace").splitlines()
+            from ..runner_records import read_tail
+            lines = read_tail(path, 512 * 1024).decode("utf-8", "replace").splitlines()  # A4R-5: no link, no FIFO
         except OSError:
             return None
         for line in reversed(lines):
@@ -270,7 +276,7 @@ class CodexTransport(Adapter):
         """One coalesced `changes_unreadable` event per turn, never one per dropped item."""
         n, self._unread = getattr(self, "_unread", 0), 0
         if n:
-            self.events.put({"type": "changes_unreadable", "count": min(n, 1 << 20)})
+            self._emit({"type": "changes_unreadable", "count": min(n, 1 << 20)})
 
     def _observe_item(self, it):
         """CH-2, CH-4: a completed `file_change` item becomes one `files_changed` event (at most ROWS_MAX bounded
@@ -297,7 +303,7 @@ class CodexTransport(Adapter):
             return
         seen.add(iid)
         if kind == "command_execution":
-            self.events.put({"type": "command_observed"})
+            self._emit({"type": "command_observed"})
             return
         rows = it.get("changes")
         if not isinstance(rows, list):
@@ -313,19 +319,33 @@ class CodexTransport(Adapter):
                 bad = 1
         if bad:
             self._unread = getattr(self, "_unread", 0) + 1
-        self.events.put({"type": "files_changed", "changes": copy})
+        self._emit({"type": "files_changed", "changes": copy})
+
+    def _keep_text(self, texts, text, kept):
+        """A4R-5: agent text of one turn is kept up to TEXTS_MAX bytes; past it one marker, then nothing."""
+        if not isinstance(text, str):
+            return kept
+        size = len(text.encode("utf-8", "replace"))
+        if kept >= self.TEXTS_MAX:
+            return kept
+        if kept + size > self.TEXTS_MAX:
+            room = self.TEXTS_MAX - kept
+            texts.append(text.encode("utf-8", "replace")[:room].decode("utf-8", "ignore") + "\n[truncated]")
+            return self.TEXTS_MAX
+        texts.append(text)
+        return kept + size
 
     def _emit_assistant(self, texts, out_tokens, usage):
         ctx = self._turn_context(usage)
         self._turns += 1
-        self.events.put({"type": "assistant", "parent_tool_use_id": None, "session_id": self.thread_id,
+        self._emit({"type": "assistant", "parent_tool_use_id": None, "session_id": self.thread_id,
                          "message": {"id": "codex-%s-%d" % (self.thread_id, self._turns), "role": "assistant",
                                      "content": [{"type": "text", "text": x} for x in texts],
                                      "usage": {"input_tokens": ctx, "output_tokens": (
                                          out_tokens if isinstance(out_tokens, int) else 0)}}})
 
     def _read_turn(self, proc, timer=None, meter=None, done=None):
-        texts, finished, error, info = [], False, None, None
+        texts, finished, error, info, kept = [], False, None, None, 0
         lines = iter(proc.stdout)
         try:
             for line in lines:
@@ -344,7 +364,7 @@ class CodexTransport(Adapter):
                 elif t == "item.completed" and isinstance(ev.get("item"), dict):
                     it = ev["item"]
                     if it.get("type") == "agent_message" and it.get("text"):
-                        texts.append(it["text"])
+                        kept = self._keep_text(texts, it["text"], kept)
                     else:
                         self._observe_item(it)
                 elif t == "turn.failed" or t == "error":
@@ -370,11 +390,13 @@ class CodexTransport(Adapter):
         if done is not None:
             done.set()
         if not self._reap(proc):        # the group did not empty: the turn is not reported ended (r5)
-            self.events.put({"type": "cleanup_failed", "pid": proc.pid, "what": "codex turn"})
+            self._emit({"type": "cleanup_failed", "pid": proc.pid, "what": "codex turn"})
             while not self._closed and not proc.end(((signal.SIGKILL, 1),)):
                 time.sleep(self._cleanup_retry_s)
             if not proc.released:
                 return                  # closed while still owned: orch_proc.retry_unfinished keeps at it
+        if getattr(proc, "feed_error", None) is not None:
+            finished = False            # A4R-4: a turn whose prompt write failed never completes; the session ends
         with self._lock:
             ended = self._ended if not finished else None
         if ended is not None and self.thread_id is not None:        # ended for the plan window, mid-turn
@@ -383,6 +405,7 @@ class CodexTransport(Adapter):
                 if meter.turn_usage is not None:
                     info = self._resolve_usage(meter, None)
             self._emit_assistant(texts, None, {})
+        out = []                        # emitted after the lock is released (a full queue never blocks under it)
         with self._lock:
             self._turn_active = False
             if self._closed:
@@ -392,52 +415,64 @@ class CodexTransport(Adapter):
                 self._busy = False
                 self._unsent += self._pending
                 self._pending = []
-                self.events.put({"type": "result", "subtype": "error", "is_error": True,
-                                 "error": "codex_window_reached", "session_id": self.thread_id,
-                                 "resets_at": ended["resets_at"], "used_percent": ended["used_percent"],
-                                 "window": ended["window"], **({"codex_usage": info} if info else {})})
-                return
-            if not finished or self.thread_id is None:
+                out.append({"type": "result", "subtype": "error", "is_error": True,
+                            "error": "codex_window_reached", "session_id": self.thread_id,
+                            "resets_at": ended["resets_at"], "used_percent": ended["used_percent"],
+                            "window": ended["window"], **({"codex_usage": info} if info else {})})
+            elif not finished or self.thread_id is None:
                 self._dead = True
                 self._unsent += self._pending
                 self._pending = []
-                self.events.put({"type": "_eof"})
-                return
-            self._busy = False
-            extra = {}
-            if meter is not None and error is None:
-                reading = meter.reading
-                extra["window"] = reading
-                if info is not None:
-                    extra["codex_usage"] = info
-                    self._unusable = 0 if info["known"] else self._unusable + 1
-                    self._unusable_kind = None if info["known"] else (
-                        "codex_usage_invalid" if info.get("invalid") else "codex_usage_unknown")
-                    if self._unusable >= 2 and not self._blocked:
-                        self._blocked = {"reason": self._unusable_kind}
-                over = orch_codex_usage.window_over(reading, self._stop_pct, self._now())
-                if over is not None and not self._blocked:      # the turn ended on its own at or over the threshold
-                    self._blocked = {"reason": "codex_window_reached", "used_percent": over[0],
-                                     "resets_at": over[1], "window": reading}
-            if error is not None:
-                self.events.put({"type": "result", "subtype": "error", "is_error": True, "error": error,
-                                 "session_id": self.thread_id})
+                out.append({"type": "_eof"})
             else:
-                self.events.put({"type": "result", "subtype": "success", "is_error": False,
-                                 "session_id": self.thread_id, **extra})
-            if self._blocked:           # no further turn: what was queued is handed back to the runner
-                self._unsent += self._pending
-                self._pending = []
-            if self._pending and self.may_dispatch():     # else kept until pump() finds the gate open
-                nxt, self._pending = self._pending.pop(0), self._pending
-                self._busy = True
-                try:
-                    self._launch(nxt)
-                except OSError:
-                    self._dead = True
-                    self._unsent += [nxt] + self._pending
+                self._busy = False
+                extra = {}
+                if meter is not None and error is None:
+                    reading = meter.reading
+                    extra["window"] = reading
+                    if info is not None:
+                        extra["codex_usage"] = info
+                        self._unusable = 0 if info["known"] else self._unusable + 1
+                        self._unusable_kind = None if info["known"] else (
+                            "codex_usage_invalid" if info.get("invalid") else "codex_usage_unknown")
+                        if self._unusable >= 2 and not self._blocked:
+                            self._blocked = {"reason": self._unusable_kind}
+                    over = orch_codex_usage.window_over(reading, self._stop_pct, self._now())
+                    if over is not None and not self._blocked:      # the turn ended on its own at or over the threshold
+                        self._blocked = {"reason": "codex_window_reached", "used_percent": over[0],
+                                         "resets_at": over[1], "window": reading}
+                if error is not None:
+                    out.append({"type": "result", "subtype": "error", "is_error": True, "error": error,
+                                "session_id": self.thread_id})
+                else:
+                    out.append({"type": "result", "subtype": "success", "is_error": False,
+                                "session_id": self.thread_id, **extra})
+                if self._blocked:           # no further turn: what was queued is handed back to the runner
+                    self._unsent += self._pending
                     self._pending = []
-                    self.events.put({"type": "_eof"})
+                # A4R-7: a queued turn is NOT started here. The runner polls and accounts this result first, then
+                # releases queued work through its gate (pump refuses while a result is unpolled).
+                self._unpolled += 1
+        for ev in out:
+            self._emit(ev)
+
+    def _emit(self, ev, proc=None):
+        """A4R-5: onto the bounded queue, waiting while it is full (backpressure). Dropped only when nobody will read
+        it: the session was closed, or (for a mid-turn reading) the turn's group was ended."""
+        adapter = self
+
+        class _Gone:
+            @staticmethod
+            def is_set():
+                return adapter._closed or (proc is not None and proc._abandon.is_set())
+        return offer(self.events, ev, _Gone)
+
+    def poll(self, timeout=0.2):
+        ev = super().poll(timeout)
+        if ev is not None and ev.get("type") == "result":
+            with self._lock:
+                self._unpolled = max(0, self._unpolled - 1)
+        return ev
 
     def close(self, wait_s=30, sigint_wait_s=5, term_wait_s=5, kill_wait_s=5):
         """End the session: a running turn gets wait_s, then SIGINT, SIGTERM, SIGKILL, each step until its process

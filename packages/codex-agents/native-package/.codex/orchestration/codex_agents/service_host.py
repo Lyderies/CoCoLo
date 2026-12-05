@@ -650,7 +650,10 @@ class ProjectServiceHost:
                                         else self._driver.pending_cleanup(),
                                         preparation_cleanup_unlocated=None
                                         if self._driver is None or request.operation != 'history.capacity_report'
-                                        else self._driver.unlocated_cleanup())
+                                        else self._driver.unlocated_cleanup(),
+                                        dispatch_failure=None
+                                        if self._driver is None or request.operation != 'history.capacity_report'
+                                        else self._driver.dispatch_failure())
         if request.operation == 'history.learning_feedback':
             # The authority is the owner's signature over this record, checked by the
             # account owner that holds the owner key; this process never reads that key.

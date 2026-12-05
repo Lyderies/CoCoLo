@@ -174,7 +174,7 @@ class ReleasedLedgerUpgradeTests(upgrade_tests.Fixture, unittest.TestCase):
     does) opens and works under this build: E2a's launch columns and wake tables and E2c's start table are added by
     an additive, idempotent migration. S2 then adds the machine-local epoch in step 16→17."""
 
-    RELEASED_COMMIT = '227b0c5e'  # 0.8.59
+    RELEASED_COMMIT = '4e18a350'  # 0.8.59
     EXPECTED = {
         'projects': {'launch_copy', 'launch_digest'},
         'project_wake': {'project_id', 'allocated_epoch', 'epoch', 'seq', 'state', 'next_due_at_ms', 'body_digest',
