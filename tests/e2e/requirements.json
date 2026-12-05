@@ -557,7 +557,7 @@
    "statement": "Peer identity. Check: a connection from another uid is refused before any method runs.",
    "checks": [],
    "deferred": true,
-   "reason": "Needs a second Unix user, which the harness does not have (owner-gated)."
+   "reason": "No lifecycle check: the lifecycle harness has no second Unix user. The real two-user proof is the CI-only unittest codex:tests.test_core_api_peer_uid (TwoUsersTests: Linux CI with passwordless sudo; skipped with its reason elsewhere), linked to API-3 in scripts/test-requirements.json (SW-13)."
   },
   {
    "id": "API-4",

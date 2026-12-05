@@ -1288,6 +1288,7 @@
  "codex:tests.test_core_api_events": 1.59,
  "codex:tests.test_core_api_goal": 1.84,
  "codex:tests.test_core_api_hardening": 16.37,
+ "codex:tests.test_core_api_peer_uid": 2.5,
  "codex:tests.test_core_api_reads": 29.13,
  "codex:tests.test_core_api_round3": 11.23,
  "codex:tests.test_core_api_round4": 33.07,

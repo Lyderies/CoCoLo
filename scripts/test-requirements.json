@@ -625,7 +625,10 @@
   "statement": "(later adapter) stdio MCP adapter on a pinned spec exposing the same operations. Tested last."
  },
  "API-3": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_peer_uid.TwoUsersTests.test_another_uid_is_refused_by_the_real_core_before_any_method",
+   "codex:tests.test_core_api_peer_uid.TwoUsersTests.test_control_the_same_second_user_is_served_when_the_core_expects_its_uid"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Peer identity. Check: a connection from another uid is refused before any method runs."
  },
