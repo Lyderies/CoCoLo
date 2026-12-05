@@ -73,6 +73,21 @@ class ChildSessionMarkerTests(unittest.TestCase):
             built = module.child_launch('codex', argv, {'HOME': '/fixture-home'}, path=path, purpose=purpose)
             self.assertEqual({'HOME': '/fixture-home'}, built.environment)
 
+    @requirements('A2M2-1', why_not_scenario=WHY)
+    def test_the_observation_path_builds_only_the_fixed_read_only_listener(self):
+        """Fix round A3X3-r1 (verifier MED): the `observation` label never buys an unmarked, unrestricted Codex model
+        child. On that path child_launch builds only `codex app-server --listen stdio://` (the session that sends
+        only the allow-listed rate-limit reads); an exec child or any other app-server argv is refused."""
+        module = launch_profile()
+        for argv in (['codex', 'exec', '-'], ['codex', 'exec', '--json', '-'],
+                     ['codex', 'app-server', '--listen', 'stdio://', '-c', 'x'],
+                     ['codex', 'app-server', '--listen', 'ws://127.0.0.1:1'], ['codex', 'app-server']):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                module.child_launch('codex', argv, {'HOME': '/fixture-home'}, path='observation')
+        fixed = module.child_launch('codex', ['/fake/codex', 'app-server', '--listen', 'stdio://'],
+                                    {'HOME': '/fixture-home'}, path='observation')
+        self.assertEqual(['/fake/codex', 'app-server', '--listen', 'stdio://'], fixed.argv)
+
     def protected_cli(self):
         import cli
         stack = [mock.patch.object(cli, 'PROTECTED_RUNTIME', True),
@@ -202,6 +217,44 @@ class FutureUsageTests(SpiralCase):
         sr().write_project(self.records, self.snapshot(10, NOW + DAY), seal_root=self.state)
         sr().write_project(self.records, self.snapshot(99, later), seal_root=self.state, now_ms=later)
         self.assertTrue((self.block(now_ms=later) or '').startswith('USAGE LIMIT'))
+
+    @requirements('A3X3-1', why_not_scenario=WHY)
+    def test_a_future_stop_entry_stops_even_when_its_reset_has_passed(self):
+        """Fix round A3X3-r1: the requirement's 'whatever its reset time' includes a reset at or before now."""
+        limits = sr().limits()
+        for resets in (NOW, NOW - HOUR, NOW - DAY):
+            entry = dict(used_pct=99, checked_ms=NOW + HOUR, handoff_planned=False, resets_ms=resets, unknown_ms=None)
+            with self.subTest(resets=resets):
+                self.assertEqual('stop', sr().usage_state(entry, limits, NOW))
+                self.assertEqual('unknown', sr().usage_state(dict(entry, used_pct=10), limits, NOW))
+        # A current (not future) reading whose reset has passed is still unknown.
+        entry = dict(used_pct=99, checked_ms=NOW - HOUR, handoff_planned=False, resets_ms=NOW, unknown_ms=None)
+        self.assertEqual('unknown', sr().usage_state(entry, limits, NOW))
+
+    def record_project(self, used, checked_ms, *extra):
+        import io
+        from codex_agents.runner import main
+        snapshot = dict(v=1, steps=[], reviews=[], runs=[], last_merge_ms=None,
+                        usage={PROV: dict(used_pct=used, checked_ms=checked_ms, handoff_planned=False)})
+        with mock.patch('sys.stderr', io.StringIO()):
+            return main(['record', 'project ' + json.dumps(snapshot), '--project', str(self.records.parent.parent),
+                         *extra])
+
+    @requirements('A3X3-1', why_not_scenario=WHY)
+    def test_the_runner_record_command_refuses_a_future_snapshot_by_the_real_clock(self):
+        """Fix round A3X3-r1: the product writer (`orch record project`) passes the production clock, so a snapshot
+        dated beyond now + skew never enters usage.json; a current one still does."""
+        for extra in ((), ('--state-root', str(self.state))):
+            with self.subTest(state_root=bool(extra)):
+                self.setUp()
+                now = int(time.time() * 1000)
+                self.assertEqual(0, self.record_project(50, now + DAY, *extra))
+                entry = self.entry()
+                self.assertIsNone(None if entry is None else entry['checked_ms'], entry)
+                self.assertNotEqual(50, None if entry is None else entry['used_pct'])
+                current = int(time.time() * 1000) - 1000
+                self.assertEqual(0, self.record_project(50, current, *extra))
+                self.assertEqual((50, current), (self.entry()['used_pct'], self.entry()['checked_ms']))
 
     @requirements('A3X3-1', why_not_scenario=WHY)
     def test_a_future_entry_is_unknown_or_stop_whatever_its_reset(self):

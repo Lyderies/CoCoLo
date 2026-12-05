@@ -65,6 +65,7 @@
   "checks": [
    "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_app_server_children_never_load_the_owners_rules_or_config",
    "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_every_codex_child_that_is_not_the_primary_carries_the_marker",
+   "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_the_observation_path_builds_only_the_fixed_read_only_listener",
    "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_the_protected_copy_refuses_every_primary_host_command_from_a_child"
   ],
   "source": "tests/requirements/a2a3-followups.json#A2M2-1",
@@ -148,7 +149,9 @@
    "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_entry_is_unknown_or_stop_whatever_its_reset",
    "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_observed_reading_is_refused_by_note_usage",
    "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_snapshot_is_refused_by_write_project",
-   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_stored_future_reading_never_freezes_a_later_stop_reading"
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_stop_entry_stops_even_when_its_reset_has_passed",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_stored_future_reading_never_freezes_a_later_stop_reading",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_the_runner_record_command_refuses_a_future_snapshot_by_the_real_clock"
   ],
   "source": "tests/requirements/a2a3-followups.json#A3X3-1",
   "statement": "A usage reading dated more than USAGE_CLOCK_SKEW_MS after the caller's clock is refused by note_usage and by write_project with now_ms; a stored future-dated reading never outranks a genuine reading and reads as unknown, or stop at the stop percentage, whatever its reset time."
