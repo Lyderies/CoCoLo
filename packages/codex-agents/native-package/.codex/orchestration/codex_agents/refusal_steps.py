@@ -57,6 +57,23 @@ EXACT = {
                                      "it once its launch journal proves no child is left, so run "
                                      "learning-close-orchestration again shortly; an older service's run waits for its "
                                      "next start.",
+    # UNFREEZE (UNF-5): learning-restart-service's refusals; nothing was changed by any of them.
+    'owner_host_required': "Run learning-restart-service yourself from a plain terminal (not inside a Codex or "
+                           "Claude session).",
+    'restart_project_unknown': "Give the project root CoCoLo was set up in (run learning-status there), then try again.",
+    'restart_records_unreadable': "Run learning-status to check the collector and its records, then try again.",
+    'service_unreadable': "Wait a moment and run learning-restart-service again; learning-status shows the service.",
+    'service_unproven': "Run learning-status to check this project's service; the restart stays refused until it "
+                        "is proven to be your own.",
+    'service_not_this_project': "Check the project root you gave: only that project's own service can be restarted "
+                                "this way.",
+    'process_check_failed': "Wait a moment and try again; if it repeats, run learning-status.",
+    'journal_unreadable': "Run learning-status (its unresolved launches show the entry), then try again.",
+    'child_alive': "Wait for the running child to finish (learning-run-status shows it), then try again.",
+    'child_unproven': "Wait a moment and try again; learning-status shows the runs whose end is not yet confirmed.",
+    'run_unproven': "Run learning-status to see the held run; it is released by the account's own rules in time.",
+    'proof_changed': "A run moved on while it was checked: run learning-restart-service again.",
+    'service_stop_incomplete': "Run learning-status in a moment: the service stops by itself once it can.",
     'history_orchestration_other_scope': "Opened before a CoCoLo update: try learning-close-orchestration with the "
                                          "same handle. Without update hand-over, it ends after 24 idle hours. "
                                          "Open a new one with learning-open-orchestration.",

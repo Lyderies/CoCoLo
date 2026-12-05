@@ -873,6 +873,17 @@ def _service_slots(slots):
     return report
 
 
+def _service_restarts(args):
+    """UNF-5: learning-status's record of learning-restart-service; a diagnostic that never stops learning-status."""
+    try:
+        from codex_agents.client_runtime import _account_target
+        from codex_agents.service_restart import restart_status
+        project_id, _ = _account_target(CollectorPaths(args.state_root), args.project_root)
+        return restart_status(args.state_root, project_id)
+    except Exception:
+        return None
+
+
 def _unpark_start(args):
     """RS-E E2c-4: ask the running collector of this runtime to end this project's start park; best effort (a
     caller who cannot sign as the owner, or no collector, changes nothing)."""
@@ -2268,6 +2279,15 @@ def build_parser() -> argparse.ArgumentParser:
     takeover.add_argument("--upgrade-ledger", action="store_true")
     takeover.add_argument("--action", choices=("run", "installed", "complete"), default="run")
 
+    # UNFREEZE (owner decision 1065): the owner's way out of a frozen project service, without a signal or an install.
+    learning_restart = subparsers.add_parser(
+        "learning-restart-service",
+        help="owner: stop this project's service through its own stop, only once CoCoLo proves no child of any run "
+        "it holds is alive; the next request starts a fresh one, which releases what the old one held",
+    )
+    learning_restart.add_argument("--state-root", type=Path)
+    learning_restart.add_argument("--project-root", required=True, type=Path)
+
     learning_status = subparsers.add_parser(
         "learning-status", help="report persistent collector and redacted client health"
     )
@@ -3250,6 +3270,12 @@ def main() -> int:
             report = _run_update_takeover(args)
             _print(report)
             return 0 if report['ready'] else 2
+        elif args.command == "learning-restart-service":
+            # UNFREEZE (UNF-1..UNF-5): proof first, then the service's own stop; never a signal, install or collector.
+            from codex_agents.service_restart import restart_service
+            report = restart_service(args.state_root, args.project_root, explicit_host=args.host_client)
+            _print(report)
+            return 0 if report['ready'] else 2
         elif args.command == "learning-status":
             _start_collector_quietly(args)
             report = status_client(args.state_root, args.project_root)
@@ -3306,6 +3332,8 @@ def main() -> int:
             if notices:
                 service = report.setdefault('project_service', {'summary': 'Project service status is unavailable.', 'warnings': []})
                 service['warnings'].extend(notices)
+            # UNFREEZE (UNF-5): each use of learning-restart-service, with one plain line (None when never used).
+            report['service_restarts'] = _service_restarts(args)
             if report.get('reason_code') == 'status_collector_transport_unavailable':
                 _COLLECTOR_UNREACHED = True
                 report = _with_codex_hint(args.command, report)

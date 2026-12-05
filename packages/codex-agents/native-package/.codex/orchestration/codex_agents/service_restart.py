@@ -1,0 +1,412 @@
+"""UNFREEZE (owner decision 1065): a proof-gated restart of this project's frozen service.
+
+`learning-restart-service` stops this project's service through its own authenticated stop operation
+(`service.stop_for_update`, the verified idle stop the update hand-over uses), never by a signal, an install or the
+collector, and only once CoCoLo has proven that no child of any run the project holds is alive:
+
+- every unsettled launch journal entry (whatever service instance wrote it) has `launch_journal.tree_state` 'gone'
+  (a claimed run never spawned; a watched one passes the two-sample kernel proof with its watchdog's confirmation);
+- every run the account still counts for the project has such an entry (an earlier version's slot never does).
+
+The service must be this account's service for exactly this project: its hint names the registered project, its
+private folder is this user's and owner-only, its socket peer is this user's, and its launch line names this state
+and project folder (`takeover_process.same_project_service`). Anything missing or uncertain refuses with a fixed
+reason and changes nothing. After the stop the next CoCoLo request starts a fresh service, which settles what the
+old one held by the existing rules. Each use is recorded beside the project's store and shown by learning-status.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import time
+
+STOP_WAIT_SECONDS = 30.0
+RECORD_NAME = 'service-restarts.json'
+MAX_RECORDED_USES = 10
+MAX_RECORD_BYTES = 8192
+MAX_HELD_RUNS = 64
+OUTCOMES = frozenset({'stopped', 'not_running', 'refused'})
+
+_NOTHING = ' Nothing was changed.'
+REASONS = {
+    'owner_host_required': "This command runs only from the owner's own terminal, not from a Codex or Claude session "
+                           "or a CoCoLo child." + _NOTHING,
+    'restart_project_unknown': 'This project is not registered with CoCoLo.' + _NOTHING,
+    'restart_records_unreadable': "CoCoLo's account records could not be read to list the runs this project holds." + _NOTHING,
+    'service_unreadable': "This project's service details could not be read just now; try again in a moment."
+                          + _NOTHING,
+    'service_unproven': "The running service could not be proven to be your own service for this project (its private "
+                        "folder or connection did not check out)." + _NOTHING,
+    'service_not_this_project': "The running service is not this project's own service." + _NOTHING,
+    'process_check_failed': "The running service's process could not be checked." + _NOTHING,
+    'journal_unreadable': "The launch journal of this project's runs could not be read completely, so CoCoLo cannot "
+                          "prove that no child is running." + _NOTHING,
+    'child_alive': 'A child run is still running, so the service was not stopped and the child keeps running. Try '
+                   'again when it has finished.',
+    'child_unproven': "CoCoLo could not prove that every child of the runs this project holds has ended (a process "
+                      "check failed or a run's end is not confirmed)." + _NOTHING,
+    'run_unproven': 'A run this project holds has no launch record that proves its child ended.' + _NOTHING,
+    'proof_changed': 'A run changed while it was being checked; try again.' + _NOTHING,
+    'service_stop_incomplete': 'The stop was asked for, but the service did not stop in time. Nothing else was '
+                               'changed: it stops by itself once it can; run learning-status to check.',
+}
+
+
+class RestartRefused(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _agent_host_indicated(environ, explicit_host):
+    """Whether any agent host class (or a CoCoLo child) runs this command; unknown counts as yes (fail closed)."""
+    if explicit_host is not None:
+        return True
+    try:
+        from .child_launch import CHILD_SESSION_MARKER
+        from .hosts import CLAUDE_MARKER, CLAUDE_SESSION_MARKER, CODEX_THREAD_MARKERS
+        from .installed_catalogue import installed_context
+        if any(environ.get(name) for name in (CHILD_SESSION_MARKER, CLAUDE_MARKER, CLAUDE_SESSION_MARKER,
+                                               *CODEX_THREAD_MARKERS)):
+            return True
+        registry, _ = installed_context()
+        for provider in registry.providers:
+            markers = getattr(registry.adapters[provider], 'host_markers', None)
+            if markers is not None and markers(environ)[0]:
+                return True
+        return False
+    except Exception:
+        return True
+
+
+def _held_runs(state, root):
+    """(project_id, [(bridge_run_id, kind)]): the runs the account still counts for this project, read only."""
+    import sqlite3
+    from contextlib import closing
+    from .active_run_capacity import crashed_claim
+    from .learning_contracts import keyed_digest
+    from .legacy_slots import register_legacy_functions
+    try:
+        root_digest = keyed_digest(state.digest_key(), str(root))
+        database = state.root / 'learning.sqlite3'
+        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=3)) as db:
+            db.execute('PRAGMA query_only=ON')
+            row = db.execute("SELECT project_id FROM projects WHERE root_digest=? AND status='active' LIMIT 2",
+                             (root_digest,)).fetchall()
+            if len(row) != 1:
+                if not row:
+                    raise RestartRefused('restart_project_unknown')
+                raise RestartRefused('restart_records_unreadable')
+            project_id = row[0][0]
+            held = []
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='active_run_capacity'").fetchone():
+                register_legacy_functions(db)
+                crashed, parameters = crashed_claim('a', time.time_ns() // 1_000_000, time.monotonic_ns())
+                held = db.execute(
+                    'SELECT bridge_run_id, kind FROM active_run_capacity a WHERE project_id=? AND released_at_ms IS '
+                    'NULL AND NOT ' + crashed + ' LIMIT ?', (project_id, *parameters, MAX_HELD_RUNS + 1)).fetchall()
+            if len(held) > MAX_HELD_RUNS:
+                raise RestartRefused('restart_records_unreadable')
+            return project_id, [(bridge, kind) for bridge, kind in held]
+    except RestartRefused:
+        raise
+    except Exception:
+        raise RestartRefused('restart_records_unreadable') from None
+
+
+def _entry_names(directory):
+    """Every journal entry file name, sorted, from an owner-only folder of this user; None when it does not exist."""
+    from .launch_journal import _entry_name
+    try:
+        info = os.lstat(directory)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise RestartRefused('journal_unreadable') from None
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise RestartRefused('journal_unreadable')
+    try:
+        return sorted(name for name in os.listdir(directory) if _entry_name(name))
+    except OSError:
+        raise RestartRefused('journal_unreadable') from None
+
+
+def _snapshot(directory):
+    """{entry file name: checked entry} for every entry file; any entry that cannot be read refuses."""
+    from .launch_journal import JournalError, _read_entry
+    names = _entry_names(directory)
+    if names is None:
+        return None
+    entries = {}
+    for name in names:
+        try:
+            value = _read_entry(Path(directory) / name)
+        except JournalError:
+            raise RestartRefused('journal_unreadable') from None
+        if value is None:
+            if not (Path(directory) / name).exists():
+                continue  # removed since it was listed (a normal release)
+            raise RestartRefused('journal_unreadable')
+        entries[name] = value
+    return entries
+
+
+def prove_no_child(directory, held):
+    """UNF-2: the bridge run ids proven to have no live child; refuses unless every unsettled entry and every held run
+    is proven. `held` is the account's [(bridge_run_id, kind)] for this project."""
+    from .launch_journal import tree_state
+    directory = Path(directory)
+    entries = _snapshot(directory)
+    proven, settled = set(), set()
+    for name, value in (entries or {}).items():
+        if value.get('state') == 'settled':
+            if value.get('version') == 1:
+                settled.add(value['bridge_run_id'])
+            continue
+        entry = dict(value)
+        if value.get('version') == 1:
+            entry['marker_path'] = str(directory / (value['bridge_run_id'] + '.done'))
+        state = tree_state(entry)
+        if state == 'alive':
+            raise RestartRefused('child_alive')
+        if state != 'gone':
+            raise RestartRefused('child_unproven')
+        if value.get('version') == 1:
+            proven.add(value['bridge_run_id'])
+    for bridge_run_id, kind in held:
+        if kind != 'claimed' or bridge_run_id not in proven | settled:
+            raise RestartRefused('run_unproven')
+    return proven
+
+
+def _service(state, root, project_id):
+    """(scope, endpoint, directory) of this project's own live service, None when none runs; refuses otherwise."""
+    from .client_runtime import _read_runtime_endpoints, runtime_directory
+    from .collector_paths import StateError
+    from .dispatch_api import DispatchError
+    from .project_host_client import _hinted_host
+    from .takeover_preflight import _peer, client_paths
+    from .takeover_process import Kernel, same_project_service
+    from .update_takeover import TakeoverError
+    paths = client_paths(state)
+    hinted = _hinted_host(paths, root, any_runtime=True)
+    if hinted is None:
+        try:
+            _read_runtime_endpoints(paths, root, any_runtime=True)
+        except (DispatchError, StateError, OSError, ValueError):
+            return None  # no readable hint: nothing serves this project
+        except Exception:
+            raise RestartRefused('service_unreadable') from None
+        raise RestartRefused('service_unreadable')  # a hint exists but could not be read under its lock now
+    scope, endpoints, alive = hinted
+    if alive is False:
+        return None
+    if alive is not True:
+        raise RestartRefused('service_unproven')  # endpoints not published by a product host
+    if scope.project_id != project_id:
+        raise RestartRefused('service_not_this_project')
+    endpoint = endpoints[1]
+    directory = runtime_directory(state, root)
+    try:
+        info = directory.lstat()
+    except OSError:
+        raise RestartRefused('service_unproven') from None
+    if (endpoint.parent != directory or info.st_uid != os.getuid() or not stat.S_ISDIR(info.st_mode)
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        raise RestartRefused('service_unproven')
+    try:
+        pid = _peer(endpoint)
+    except (OSError, TakeoverError):
+        raise RestartRefused('service_unproven') from None
+    try:
+        process = Kernel().identity(pid)
+    except Exception:
+        raise RestartRefused('process_check_failed') from None
+    if not same_project_service(process, state.root, root):
+        raise RestartRefused('service_not_this_project')
+    return scope, endpoint, directory
+
+
+def _stop(state, root, scope, endpoint, directory):
+    """Ask the service to stop through its own operation; True once its host lock is released in time."""
+    from .client_runtime import enroll_clients
+    from .history_api import HistoryClient
+    from .history_contracts import HistoryError
+    from .hosts import OWNER_CLIENT
+    from .project_host_client import _host_alive
+    from .takeover_preflight import client_paths
+    # The client paths type, not the owner's LearningState: the host key is read only through it (capability_path).
+    enroll_clients(client_paths(state), root, scope, (endpoint,), host_client=OWNER_CLIENT)
+    try:
+        HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=2)._call(
+            'service.stop_for_update', 'update-stop', {})
+    except HistoryError:
+        pass  # A closing service can race its acknowledgement; only its released lock proves the stop.
+    deadline = time.monotonic() + STOP_WAIT_SECONDS
+    while _host_alive(directory) is True:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def _record_path(state, project_id):
+    if type(project_id) is not str or re.fullmatch(r'prj_[0-9a-f]{32}', project_id) is None:
+        return None
+    return Path(state.root) / 'projects' / project_id / RECORD_NAME
+
+
+def _checked_use(value):
+    return (type(value) is dict and set(value) == {'at_ms', 'outcome', 'reason_code', 'held_slots', 'released_at_stop'}
+            and type(value['at_ms']) is int and value['outcome'] in OUTCOMES
+            and (value['reason_code'] is None or value['reason_code'] in REASONS)
+            and (value['outcome'] == 'refused') == (value['reason_code'] is not None)
+            and all(value[name] is None or (type(value[name]) is int and 0 <= value[name] <= MAX_HELD_RUNS)
+                    for name in ('held_slots', 'released_at_stop')))
+
+
+def read_uses(state_root, project_id):
+    """The recorded uses, oldest first; [] when none; None when the record cannot be read."""
+    from .collector_paths import CollectorPaths
+    try:
+        path = _record_path(CollectorPaths(state_root), project_id)
+        if path is None:
+            return None
+        try:
+            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return []
+        try:
+            info = os.fstat(descriptor)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077
+                    or info.st_size > MAX_RECORD_BYTES):
+                return None
+            raw = os.read(descriptor, MAX_RECORD_BYTES + 1)
+        finally:
+            os.close(descriptor)
+        document = json.loads(raw)
+        if (type(document) is not dict or set(document) != {'version', 'uses'} or document['version'] != 1
+                or type(document['uses']) is not list or len(document['uses']) > MAX_RECORDED_USES
+                or not all(_checked_use(use) for use in document['uses'])):
+            return None
+        return document['uses']
+    except Exception:
+        return None
+
+
+def _record(state, project_id, use):
+    """Append this use (bounded to the last MAX_RECORDED_USES) beside the project's store; whether it was kept.
+
+    Only into the project's existing owner-only folder: nothing is created above it."""
+    path = _record_path(state, project_id)
+    if path is None:
+        return False
+    try:
+        info = os.lstat(path.parent)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            return False
+        uses = read_uses(state.root, project_id)
+        uses = ([] if uses is None else uses)[-(MAX_RECORDED_USES - 1):] + [use]
+        temporary = path.with_name('.' + RECORD_NAME + '-' + secrets.token_hex(8))
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(descriptor, 'wb') as stream:
+                stream.write(json.dumps({'version': 1, 'uses': uses}, sort_keys=True).encode('ascii'))
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _message(outcome, reason_code, held, released):
+    if outcome == 'refused':
+        return 'Refused (' + reason_code + '): ' + REASONS[reason_code]
+    if outcome == 'not_running':
+        return ("This project's service is not running, so there was nothing to stop; the next CoCoLo request starts "
+                'a fresh one.')
+    held_words = ('it held no run' if held == 0 else
+                  f"no child of the {held} run{'s' if held != 1 else ''} it held was alive")
+    released_words = '' if not held else (
+        f' {released} of them {"was" if released == 1 else "were"} released as it stopped; the next CoCoLo request '
+        'starts a fresh service, which releases the rest.' if released else
+        ' The next CoCoLo request starts a fresh service, which releases them.')
+    return (f"This project's service was stopped through its own stop after CoCoLo proved {held_words}."
+            + (released_words or ' The next CoCoLo request starts a fresh one.'))
+
+
+def restart_service(state_root, project_root, *, environ=None, explicit_host=None, now_ms=None):
+    """UNF-1..UNF-5: the command's reply (a plain dict); never raises for a refusal."""
+    from .collector_paths import _canonical_project_root
+    from .learning_store import LearningState
+    environ = os.environ if environ is None else environ
+    now_ms = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    state, project_id, held = None, None, None
+    outcome, reason, released = 'refused', None, None
+    try:
+        try:
+            state = LearningState(None if state_root is None else Path(state_root), create=False)
+            root = _canonical_project_root(Path(project_root))
+        except Exception:
+            raise RestartRefused('restart_records_unreadable') from None
+        project_id, counted = _held_runs(state, root)
+        if _agent_host_indicated(environ, explicit_host):
+            raise RestartRefused('owner_host_required')
+        service = _service(state, root, project_id)
+        if service is None:
+            outcome = 'not_running'
+        else:
+            directory = state.root / 'projects' / project_id / 'launches'
+            before = _snapshot(directory)
+            proven = prove_no_child(directory, counted)
+            held = len({bridge for bridge, _ in counted} | proven)
+            if _snapshot(directory) != before:
+                raise RestartRefused('proof_changed')  # an entry moved on (or appeared) while it was proven
+            if not _stop(state, root, *service):
+                raise RestartRefused('service_stop_incomplete')
+            outcome = 'stopped'
+            try:
+                _, after = _held_runs(state, root)
+                released = len({bridge for bridge, _ in counted} - {bridge for bridge, _ in after})
+            except RestartRefused:
+                released = None
+    except RestartRefused as refusal:
+        outcome, reason = 'refused', refusal.code
+    use = {'at_ms': now_ms, 'outcome': outcome, 'reason_code': reason, 'held_slots': held,
+           'released_at_stop': released}
+    recorded = state is not None and project_id is not None and _record(state, project_id, use)
+    reply = {'ready': outcome != 'refused', 'outcome': outcome, 'reason_code': reason, 'held_slots': held,
+             'released_at_stop': released, 'recorded': recorded, 'message': _message(outcome, reason, held, released)}
+    if outcome == 'refused':
+        reply['error'] = REASONS[reason]
+    return reply
+
+
+def restart_status(state_root, project_id):
+    """learning-status: the recorded uses of learning-restart-service with one plain line; None when none or
+    unreadable (a diagnostic: it never stops learning-status)."""
+    uses = read_uses(state_root, project_id)
+    if not uses:
+        return None
+    last = uses[-1]
+    minutes = None
+    try:
+        minutes = max(0, (time.time_ns() // 1_000_000 - last['at_ms']) // 60_000)
+    except Exception:
+        pass
+    when = '' if minutes is None else f' {minutes} min ago'
+    if last['outcome'] == 'refused':
+        what = f"refused ({last['reason_code']})"
+    elif last['outcome'] == 'stopped':
+        what = f"stopped the service ({last['held_slots'] or 0} held run(s) proven to have no live child)"
+    else:
+        what = 'found no service running'
+    summary = (f"learning-restart-service was used {len(uses)} time(s) recently; the last use{when} {what}.")
+    return {'uses': len(uses), 'last': dict(last), 'summary': summary}

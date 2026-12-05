@@ -572,6 +572,26 @@ dispatch again. An orchestration that was already closed as unattended (the serv
 silence) keeps its results readable until their retention ends, and cannot be closed again; only waiting
 frees that space. `learning-status` shows `project_capacity.results_in_flight` against how many fit.
 
+## Every review refused and nothing frees the space: restarting a frozen project service
+
+A run whose child ended without a usable result can keep its result slot held in the project's service; once
+enough are held, every new review is refused (`result_capacity_busy`) and its orchestration will not close
+(`history_orchestration_pending`). From 0.8.87 the service settles such a run itself. If one is still held, run
+this from your own terminal (not inside a Codex or Claude session), in the project folder:
+
+```sh
+python3 -I -B -S -X pycache_prefix=/dev/null .codex/orchestration/cli.py learning-restart-service --project-root .
+```
+
+It first proves, from the launch journal and the process table, that no child of any run the project holds is
+still alive, and that the running service is your own service for this project. Only then does it stop the
+service through the service's own stop (no signal, no install, the collector is untouched). The next CoCoLo
+request starts a fresh service, which releases what the old one held. If any proof is missing it refuses with a
+reason (for example `child_alive`: a child is still running and keeps running; `child_unproven`,
+`journal_unreadable`, `service_not_this_project`, `owner_host_required`) and changes nothing.
+`service_stop_incomplete` means the stop was asked for but the service had not stopped in time; it stops by itself
+once it can. `learning-status` shows each use under `service_restarts`.
+
 ## A run's open refused with `open_capacity_full` (or `open_busy` before 0.4.0)
 
 This project already has as many runs being opened, or opened and not yet claimed, as the account allows:
