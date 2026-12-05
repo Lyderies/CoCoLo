@@ -293,6 +293,89 @@ class OlderInstallBytecodeTests(unittest.TestCase):
         self.assertFalse(os.path.lexists(self.runtime / FOLDER), 'the symlink itself is removed')
         self.assertTrue(moved.is_dir(), 'never its target')
 
+    # UPD-0888-5 (fix round 1, M1): only a missing bytecode folder or a missing bound digest folder is absent --------
+
+    def plant_other_interpreter(self, digest_folder: Path) -> Path:
+        """A copy of the real 0.8.85 bytecode with a planted body, under another interpreter's key in `digest_folder`."""
+        other = digest_folder / ('0' * 64)
+        shutil.copytree(self.old_folder(), other)
+        cache = next(other.glob('*.pyc'))
+        original = cache.read_bytes()
+        cache.chmod(0o600)
+        cache.write_bytes(original[:16] + marshal.dumps(compile('PLANTED = 1\n', 'x', 'exec')))
+        cache.chmod(0o400)
+        other.chmod(0o700)
+        return other
+
+    @requirements('UPD-0888-5')
+    def test_a_missing_current_interpreter_folder_beside_a_planted_one_is_refused_and_removed(self):
+        # The bound digest folder exists; only its current-interpreter child is gone. That is not absence: the
+        # planted other-interpreter bytecode beneath it cannot be proven, so the proof refuses and removes it.
+        old = self.old_folder()
+        self.plant_other_interpreter(old.parent)
+        shutil.rmtree(old)
+        self.assertRefusedAndRemoved(*self.proof())
+        self.assertUpdated()
+
+    @requirements('UPD-0888-5')
+    def test_a_planted_interpreter_folder_beside_the_proven_one_is_refused_and_removed(self):
+        self.plant_other_interpreter(self.old_folder().parent)
+        self.assertRefusedAndRemoved(*self.proof())
+
+    @requirements('UPD-0888-5')
+    def test_an_empty_bound_digest_folder_is_not_absence(self):
+        shutil.rmtree(self.old_folder())
+        self.assertRefusedAndRemoved(*self.proof())
+
+    @requirements('UPD-0888-5')
+    def test_a_dangling_symlink_as_the_current_interpreter_folder_is_refused_and_removed(self):
+        old = self.old_folder()
+        shutil.rmtree(old)
+        os.symlink(self.root / 'nowhere', old)
+        self.assertRefusedAndRemoved(*self.proof())
+
+    # UPD-0888-6 (fix round 1, M2): siblings are inspected even when the bound folder verifies ------------------------
+
+    def candidate_beside(self, old: Path) -> Path:
+        self.prepare()
+        candidate = [path for path in (self.runtime / FOLDER).glob('*/*') if path != old]
+        self.assertEqual(1, len(candidate), 'prepare-bytecode made this build\'s candidate beside the 0.8.85 folder')
+        self.assertTrue(old.is_dir())
+        return candidate[0]
+
+    @requirements('UPD-0888-6')
+    def test_an_unproven_sibling_digest_beside_a_proven_folder_is_refused_and_removed(self):
+        old = self.old_folder()
+        sibling = self.runtime / FOLDER / ('d' * 64)
+        sibling.mkdir(mode=0o700)
+        self.plant_other_interpreter(sibling)
+        self.assertTrue(old.is_dir())
+        self.assertRefusedAndRemoved(*self.proof())
+        self.assertUpdated()
+
+    @requirements('UPD-0888-6')
+    def test_a_tampered_prepared_candidate_beside_a_proven_folder_is_refused_and_removed(self):
+        candidate = self.candidate_beside(self.old_folder())
+        cache = next(candidate.glob('*.pyc'))
+        original = cache.read_bytes()
+        cache.chmod(0o600)
+        cache.write_bytes(original[:16] + marshal.dumps(compile('PLANTED = 1\n', 'x', 'exec')))
+        cache.chmod(0o400)
+        self.assertRefusedAndRemoved(*self.proof())
+        self.assertUpdated()
+
+    @requirements('UPD-0888-6')
+    def test_an_unsafe_mode_prepared_candidate_beside_a_proven_folder_is_refused_and_removed(self):
+        self.candidate_beside(self.old_folder()).parent.chmod(0o755)
+        self.assertRefusedAndRemoved(*self.proof())
+
+    @requirements('UPD-0888-6')
+    def test_a_foreign_file_in_a_prepared_candidate_beside_a_proven_folder_is_refused_and_removed(self):
+        candidate = self.candidate_beside(self.old_folder())
+        (candidate / ('f' * 64 + '.pyc')).write_bytes(b'foreign')
+        (candidate / ('f' * 64 + '.pyc')).chmod(0o400)
+        self.assertRefusedAndRemoved(*self.proof())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -17,3 +17,8 @@ docs/requirements/batch0887/assertions.md, the 0.8.87 bump):
 - old: `[(1, '0.8.87')]`; refused older versions 0.8.68..0.8.86; name `..._0884_0885_and_0886`.
 - new: `[(1, '0.8.88')]`; refused older versions 0.8.68..0.8.87 (gains '0.8.87', stronger); name `..._0884_0885_0886_and_0887`
   (scripts/test-requirements.json check names renamed with it). Why: IP-G, as U2.
+
+## Fix round 1 (FIX-R1.md, security review M1/M2)
+No existing assertion changed or removed. The module test_upd0888_older_install_bytecode gains 8 tests (UPD-0888-5/-6);
+all 14 earlier tests are unchanged and still pass. Only the module's test-timings.json entry moves (38.5 -> 67.5 s,
+measured).

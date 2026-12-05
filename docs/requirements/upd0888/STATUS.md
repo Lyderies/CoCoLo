@@ -1,6 +1,7 @@
 # UPD-0888 status (branch fix/0888-update-bytecode, worktree ~/Code/temp/cocolo-0888upd)
 
-State: DONE, committed (see git log). Brief: BRIEF.md. Changed assertions: assertions.md.
+State: fix round 1 (FIX-R1.md) DONE, committed on top of be1399f2 (see git log). Brief: BRIEF.md. Changed assertions:
+assertions.md. Round 1 section at the end.
 
 ## Cause (confirmed by a failing test before any code change)
 `scripts/install.py _bytecode_problem` named the INSTALLED bytecode folder by THIS release's
@@ -71,3 +72,36 @@ test_setup_sh (269 s ceiling). ruff check . clean.
 - runner.py RUNNER_OFF still says "not offered in 0.8.87" (user-visible text, pinned by test_audit_a4r_runner); left as is.
 - Exactly which step-4 failure made the owner's setup stop first was not reproduced; the proof failed on every exit path
   with an older install, which this fixes.
+
+## Fix round 1 (FIX-R1.md; security review reviews/040-upd0888-security-run-20261206-120052, NOT READY, 2 MEDIUM)
+- M1 (partial absence) -> UPD-0888-5. install.py: `_absent_bytecode_problem` is gone; setup's proof
+  (`_bytecode_problem(..., absent_is_proven=True)`, verify-bytecode only) now runs `_proven_bytecode_tree`, which judges
+  the whole `.cocolo-bytecode` folder. Absent means ONLY the whole folder missing or the bound digest folder missing.
+  When a digest folder exists, `_proven_digest_folder` requires it to hold exactly this interpreter's folder and proves
+  it (a missing current-interpreter folder, an empty digest folder, another interpreter's folder, staging leftovers,
+  a dangling symlink: refused, so verify_bytecode removes the folder; launch uses source).
+- M2 (siblings only inspected when absent) -> UPD-0888-6. `_proven_bytecode_tree` always inspects siblings, also when
+  the bound folder verified: the only allowed sibling is this release's prepared candidate (S13H-U2), proven against a
+  fresh compilation of the candidate bundle (`_prepare_bytecode`, compiled only when a sibling exists); anything else
+  is refused and removed.
+- Installer `verify` (strict, no absent_is_proven) is unchanged: the bound interpreter folder must exist and verify; it
+  does not judge siblings (not in FIX-R1 scope; prepare-bytecode's candidate may legitimately sit there mid-setup).
+- Behaviour note: an interrupted `_write_bytecode` staging folder (`.building-*`) or a folder from another Python
+  version under the bound digest is now refused and removed by the proof (fail closed; the next setup run passes and the
+  update rebuilds). Before, those survived the proof unexamined.
+- Tests (codex:tests.test_upd0888_older_install_bytecode, real 0.8.85 install + real verify-bytecode process; 8 new):
+  red on be1399f2 install.py (proof exit 0, "AssertionError: 0 == 0"), 7 of 8:
+  test_a_missing_current_interpreter_folder_beside_a_planted_one_is_refused_and_removed (layout a),
+  test_a_planted_interpreter_folder_beside_the_proven_one_is_refused_and_removed, test_an_empty_bound_digest_folder_is_not_absence,
+  test_an_unproven_sibling_digest_beside_a_proven_folder_is_refused_and_removed (layout b),
+  test_a_tampered_prepared_candidate_beside_a_proven_folder_is_refused_and_removed (layout b),
+  test_an_unsafe_mode_prepared_candidate_beside_a_proven_folder_is_refused_and_removed,
+  test_a_foreign_file_in_a_prepared_candidate_beside_a_proven_folder_is_refused_and_removed.
+  test_a_dangling_symlink_as_the_current_interpreter_folder_is_refused_and_removed already passed on be1399f2 (ELOOP);
+  kept as a regression guard. All 22 tests of the module green after the fix (67.5 s, none skipped).
+- Not fixed (LOW, recorded above): the protected launch copy coverage gap.
+- Named-module run (parallel_tests --jobs 4, COCOLO_SKIP_REAL_PODMAN=1, 126 s wall): upd0888, test_bytecode_update,
+  test_verified_bytecode, test_upgrade_0885_preservation, test_setup_bytecode_exit_proof, _2, test_bytecode_takeover_native,
+  _active, _security, test_installer, test_host_commands, test_host_commands_cli, root test_install_journal,
+  test_generate_test_metadata: failed_units [], metadata_errors []. Report-only budget note: upd0888 integration/scenario
+  75.3 s > 60 s (3 fragments). Catalogue regenerated twice byte-identical; ruff check . clean.

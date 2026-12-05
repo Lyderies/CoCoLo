@@ -16,6 +16,14 @@
   {
    "id": "UPD-0888-4",
    "statement": "The fix ships as package 0.8.88 with its runtime digest recorded in runtime-releases.json; the published 0.8.87 record is never refreshed in place; the Claude previous-release catalogue records 0.8.87 (source 10e556ca)."
+  },
+  {
+   "id": "UPD-0888-5",
+   "statement": "Fix round 1 (security review M1, docs/requirements/upd0888/FIX-R1.md): only a missing .cocolo-bytecode folder or a missing bound installed digest folder counts as absent; when the digest folder exists, everything beneath it is inspected, so a missing current-interpreter folder, an empty digest folder, a dangling symlink or another interpreter's planted bytecode is refused and removed."
+  },
+  {
+   "id": "UPD-0888-6",
+   "statement": "Fix round 1 (security review M2, docs/requirements/upd0888/FIX-R1.md): setup's proof inspects every sibling digest folder beside the bound one even when the bound folder verifies: only this release's prepared candidate may be there and it is proven against a fresh compilation; anything else, or an unproven candidate, is refused and removed."
   }
  ]
 }

@@ -932,50 +932,62 @@ def _private_folder(name, parent):
     return descriptor
 
 
-def _absent_bytecode_problem(target, digest):
-    """UPD-0888-3: the folder the install binds is absent (a previous proof removed it). That is nothing to prove only
-    when no other installed bytecode is left unproven: beside the bound name the folder may hold only this release's
-    prepared candidate (S13H-U2 prepare-bytecode), proven here against a fresh compilation of the candidate bundle.
-    Anything else (another version's folder, a name the installed runtime list was edited away from, staging
-    leftovers) is a problem, so the proof removes it."""
+def _proven_digest_folder(outer, name, sources, digest, bound):
+    """UPD-0888-5: a digest folder below `.cocolo-bytecode` holds exactly this interpreter's bytecode folder, and that
+    folder equals a fresh compilation bound by `bound`. A missing interpreter folder beside other entries, an empty
+    digest folder, another interpreter's folder or staging leftovers cannot be proven by this interpreter, so they are
+    a problem (the proof removes them; launch then uses source)."""
+    version = _private_folder(name, outer)
+    try:
+        key = bytecode_runtime.interpreter_key()
+        if os.listdir(version) != [key]:
+            raise ValueError('a bytecode digest folder holds entries other than this interpreter\'s proven bytecode')
+        folder = _private_folder(key, version)
+        try:
+            _verify_bytecode_fd(folder, sources, digest, bound)
+        finally:
+            os.close(folder)
+    finally:
+        os.close(version)
+
+
+def _proven_bytecode_tree(target, sources, digest, bound):
+    """Setup's proof (verify-bytecode) of the WHOLE installed `.cocolo-bytecode` folder; raises on the first problem.
+
+    UPD-0888-3/-5: absence is only ever the whole folder missing or the bound digest folder missing (a previous proof
+    removed it): an installed project folder never activates, launch uses source. When the bound digest folder exists,
+    everything beneath it is judged (`_proven_digest_folder`).
+    UPD-0888-6: every sibling digest folder is judged too, whether or not the bound one verified: the only sibling an
+    install or prepare-bytecode leaves is this release's prepared candidate (S13H-U2), proven against a fresh compilation
+    of the candidate bundle. Anything else is a problem, so the proof removes it."""
     parent, name = _open_parent_fd(target, (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix())
     try:
         try:
             outer = _private_folder(name, parent)
-        except FileNotFoundError:
-            return None  # no installed bytecode at all: launch uses source
+        except FileNotFoundError:  # O_NOFOLLOW: a symlink, even a dangling one, is ELOOP, never absent
+            return  # no installed bytecode at all
     finally:
         os.close(parent)
     try:
-        others = set(os.listdir(outer)) - {digest}
-        if not others:
-            return None
-        sources, _compiled, candidate, bound = _prepare_bytecode(target, _bundle_files())
-        if others != {candidate}:
-            raise ValueError('the installed bytecode folder holds folders no install binds')
-        version = _private_folder(candidate, outer)
-        try:
-            if set(os.listdir(version)) != {bytecode_runtime.interpreter_key()}:
-                raise ValueError('the prepared bytecode folder holds other entries')
-            folder = _private_folder(bytecode_runtime.interpreter_key(), version)
-            try:
-                _verify_bytecode_fd(folder, sources, candidate, bound)
-            finally:
-                os.close(folder)
-        finally:
-            os.close(version)
+        entries = set(os.listdir(outer))
+        if digest in entries:
+            _proven_digest_folder(outer, digest, sources, digest, bound)
+        others = entries - {digest}
+        if others:
+            candidate_sources, _compiled, candidate, candidate_bound = _prepare_bytecode(target, _bundle_files())
+            if others != {candidate}:
+                raise ValueError('the installed bytecode folder holds folders no install binds')
+            _proven_digest_folder(outer, candidate, candidate_sources, candidate, candidate_bound)
     finally:
         os.close(outer)
-    return None
 
 
 def _bytecode_problem(target, manifest, *, absent_is_proven=False):
     """Why the installed bytecode folder the manifest binds is not proven, or None.
 
-    UPD-0888-3: with `absent_is_proven` (setup's proof), a bound folder that is simply not there (a previous proof
-    removed it) is nothing to prove, as long as nothing else unproven is left (`_absent_bytecode_problem`): an installed
-    project folder never activates, launch uses source. Anything present (a symlink, a wrong owner or mode, other
-    bytes) is still judged in full."""
+    Without `absent_is_proven` (installer verify) the bound interpreter folder must exist and verify. With it (setup's
+    proof, verify-bytecode) the whole `.cocolo-bytecode` folder is judged by `_proven_bytecode_tree`: a missing folder
+    or missing bound digest folder is nothing to prove (UPD-0888-3), anything present is judged in full (UPD-0888-5/-6)."""
     try:
         prefix = MANIFEST_PATH.parent.as_posix() + '/'
         contents = {relative[len(prefix):]: _read_managed_bytes(target, relative)
@@ -983,25 +995,18 @@ def _bytecode_problem(target, manifest, *, absent_is_proven=False):
         digest = _installed_runtime_digest(contents)
         sources = {'r:' + name: (target.path / prefix / name, data)
                    for name, data in contents.items() if name.endswith('.py')}
+        if absent_is_proven:
+            _proven_bytecode_tree(target, sources, digest, manifest.get('bytecode_digest'))
+            return None
         parent, first = _open_parent_fd(target, prefix + bytecode_runtime.FOLDER)
-        absent = False
         try:
             for part in (first, digest, bytecode_runtime.interpreter_key()):
-                try:
-                    descriptor = _private_folder(part, parent)
-                except FileNotFoundError:  # O_NOFOLLOW: a symlink, even a dangling one, is ELOOP, never absent
-                    if not absent_is_proven:
-                        raise
-                    absent = True
-                    break
+                descriptor = _private_folder(part, parent)
                 os.close(parent)
                 parent = descriptor
-            else:
-                _verify_bytecode_fd(parent, sources, digest, manifest.get('bytecode_digest'))
+            _verify_bytecode_fd(parent, sources, digest, manifest.get('bytecode_digest'))
         finally:
             os.close(parent)
-        if absent:
-            return _absent_bytecode_problem(target, digest)
     except (OSError, ValueError, KeyError, TypeError, EOFError, InstallError,
             SyntaxError, StopIteration, RecursionError) as error:  # an unreadable installed runtime list fails closed
         return 'bytecode verification failed: ' + (str(error) or type(error).__name__)

@@ -13099,6 +13099,26 @@
   "source": "tests/requirements/upd0888.json#UPD-0888-4",
   "statement": "The fix ships as package 0.8.88 with its runtime digest recorded in runtime-releases.json; the published 0.8.87 record is never refreshed in place; the Claude previous-release catalogue records 0.8.87 (source 10e556ca)."
  },
+ "UPD-0888-5": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_dangling_symlink_as_the_current_interpreter_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_missing_current_interpreter_folder_beside_a_planted_one_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_planted_interpreter_folder_beside_the_proven_one_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_empty_bound_digest_folder_is_not_absence"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-5",
+  "statement": "Fix round 1 (security review M1, docs/requirements/upd0888/FIX-R1.md): only a missing .cocolo-bytecode folder or a missing bound installed digest folder counts as absent; when the digest folder exists, everything beneath it is inspected, so a missing current-interpreter folder, an empty digest folder, a dangling symlink or another interpreter's planted bytecode is refused and removed."
+ },
+ "UPD-0888-6": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_foreign_file_in_a_prepared_candidate_beside_a_proven_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_tampered_prepared_candidate_beside_a_proven_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_unproven_sibling_digest_beside_a_proven_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_unsafe_mode_prepared_candidate_beside_a_proven_folder_is_refused_and_removed"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-6",
+  "statement": "Fix round 1 (security review M2, docs/requirements/upd0888/FIX-R1.md): setup's proof inspects every sibling digest folder beside the bound one even when the bound folder verifies: only this release's prepared candidate may be there and it is proven against a fresh compilation; anything else, or an unproven candidate, is refused and removed."
+ },
  "USAGE-RECHECK-1": {
   "checks": [
    "codex:tests.test_usage_recheck.RecheckDueTests.test_a_far_reset_exhaustion_is_due_for_a_recheck_after_the_interval",
