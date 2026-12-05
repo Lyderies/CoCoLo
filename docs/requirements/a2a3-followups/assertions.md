@@ -20,3 +20,12 @@ Pinned by codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests
   unchanged): kept; those paths are not marked.
 - tests/test_audit_a3_records.py:215/:235/:265 future NOW+1/NOW+9 readings: within the 60 s skew, or write_project
   called without `now_ms` (legacy merge), so unchanged.
+
+## Fix round r1 (A3X3-1 clock and stop rule, A2M2-1 observation path)
+- No existing assertion changed or removed. New tests only: test_a2a3_followups
+  `test_a_future_stop_entry_stops_even_when_its_reset_has_passed`,
+  `test_the_runner_record_command_refuses_a_future_snapshot_by_the_real_clock`,
+  `test_the_observation_path_builds_only_the_fixed_read_only_listener`. The existing
+  `test_a_future_entry_is_unknown_or_stop_whatever_its_reset` (reset None / future) and the observation acceptance in
+  `test_every_codex_child_that_is_not_the_primary_carries_the_marker` (fixed listener, environment unchanged) pass
+  unchanged.

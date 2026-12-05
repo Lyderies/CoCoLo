@@ -587,8 +587,10 @@ def write_project(directory, record, *, seal_root=None, now_ms=None):
     never replaces it (HIGH-2); the hand-off plan is the snapshot's own fact and is always taken.
     A3-USAGE-SEAL: a sealed usage record takes a snapshot's readings only with the seal (`seal_root`), and then a
     snapshot can raise a provider's usage but never lower it; without the seal only the hand-off plan is taken.
-    A3X3-1: with the caller's clock (`now_ms`, which the runner's record command always passes) a reading dated
-    beyond now + USAGE_CLOCK_SKEW_MS is refused, and a recorded one that is never outranks a current reading."""
+    A3X3-1: with the caller's clock (`now_ms`; the runner's `record project`, the only product writer, passes the
+    real clock) a reading dated beyond now + USAGE_CLOCK_SKEW_MS is refused, and a recorded one that is never
+    outranks a current reading. Without `now_ms` (library fixtures with a fixed clock) no reading is refused here;
+    usage_state and note_usage still keep such an entry from freezing later readings."""
     validate_project(record)
     with _writer(directory) as fd:
         _publish(fd, 'project.json', record, MAX_PROJECT_BYTES)
@@ -745,12 +747,13 @@ def usage_state(entry, limits, now_ms):
     stops)."""
     if entry is None or entry['checked_ms'] is None:
         return 'unknown'
+    if _future(entry['checked_ms'], now_ms):
+        # A3X3-1 (fix round r1): checked before the reset, so a passed reset never turns a future stop into unknown.
+        return 'stop' if entry['used_pct'] >= limits['usage_stop_pct'] else 'unknown'
     if entry['resets_ms'] is not None and now_ms >= entry['resets_ms']:
         return 'unknown'
     if entry['used_pct'] >= limits['usage_stop_pct']:
         return 'stop'
-    if _future(entry['checked_ms'], now_ms):
-        return 'unknown'
     if entry['resets_ms'] is None and not 0 <= now_ms - entry['checked_ms'] <= limits['usage_max_age_ms']:
         return 'unknown'
     return 'known'

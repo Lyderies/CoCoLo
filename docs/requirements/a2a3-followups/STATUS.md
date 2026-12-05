@@ -39,3 +39,30 @@ Catalogue regenerated twice, byte-identical (sha256 6a5c58c2...58a9; additions o
   environment handling. Keep both: A4-R's runner allowlist and this unit's marker/app-server check.
 - R3 (A2M2-1): the marker covers Codex children only (the user-wide rule is Codex's). The runner path is the primary
   and is not marked.
+
+# Fix round r1 (review 040-batch0887-part-a-run-20261205-135602, worker + verifier; the verifier followed)
+Branch fix/a3x3-r1 from batch/0887 6c06d1a0; tests first in ea80368a (10 subtests red on the base).
+- A3X3-1 clock (R1 above, DONE): runner.py `record project` passes `now_ms=int(time.time() * 1000)`; the write_project
+  docstring no longer claims more than that (verifier :338). Test at the real entry: test_a2a3_followups
+  `test_the_runner_record_command_refuses_a_future_snapshot_by_the_real_clock` (with and without --state-root): red
+  (future snapshot taken) -> green. write_project is the only product writer (`git grep "write_project("`).
+- A3X3-1 stop rule: usage_state checks a future-dated entry before the reset, so it is `stop` at the stop percentage
+  and otherwise `unknown` whatever its reset (at or before now included). Test
+  `test_a_future_stop_entry_stops_even_when_its_reset_has_passed`: red (unknown) -> green; a current entry past its
+  reset is still unknown.
+- A2M2-1 (verifier MED, observation label): child_launch builds only `codex app-server --listen stdio://`
+  (`OBSERVATION_ARGS`) on the observation path; an exec child or any other app-server argv is refused there, so the
+  label never buys an unmarked, unrestricted Codex child. The listener's turns stay closed by the read-only session's
+  method allow-list (adapters/app_server.py, APP_SERVER_METHODS). Test
+  `test_the_observation_path_builds_only_the_fixed_read_only_listener`: red (accepted) -> green.
+  Residual: a Claude launch labelled `observation` is not restricted by child_launch (no product caller; the S-1
+  credential sweep builds one, so refusing it would change an existing test); Claude account observation uses fixed
+  diagnostic commands.
+- COCOLO_CHILD_SESSION marker: unchanged (CONFIRMED by both reviews).
+- Not changed (LOW per the verifier): account-home check is text-only (symlink / case spelling), strict launch-row
+  parsing of legacy rows, the S26 fixture workspace_base.
+- No existing assertion changed or removed (assertions.md).
+- Module runs (parallel_tests.py --module, one at a time, COCOLO_SKIP_REAL_PODMAN=1, rc 0, metadata_errors []):
+  test_a2a3_followups 18 s, test_audit_a3_records 20, test_s32_runner_records 15, test_lifetime_cap_guard 15,
+  test_runtime_release 14, root:test_generate_test_metadata 21, root:test_s1_launch_metadata 28, test_s1_child_launch
+  13, test_s35_health_spiral 16 (both call the changed code). 0.8.87 digest refreshed in place. ruff clean.

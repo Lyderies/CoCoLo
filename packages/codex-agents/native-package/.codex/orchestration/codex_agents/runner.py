@@ -2465,7 +2465,8 @@ def main(argv=None):
             from . import spiral_records
             from .health_spiral_drift import InputInvalid
             try:
-                spiral_records.write_project(sd / 'records', json.loads(rest), seal_root=a.state_root)
+                spiral_records.write_project(sd / 'records', json.loads(rest), seal_root=a.state_root,
+                                             now_ms=int(time.time() * 1000))  # A3X3-1: the production clock
             except (ValueError, OSError, InputInvalid, RecursionError):
                 ap.error('record project needs a valid versioned project JSON object')
         elif kind == 'settings':

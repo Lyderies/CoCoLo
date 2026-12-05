@@ -47,6 +47,8 @@ CHILD_COCOLO_VARIABLES = frozenset({'COCOLO_RUN_TAG', 'COCOLO_TEST_CUSTODY', 'CO
 # the custody markers a child carries (docs/requirements/batch0887/REQUIREMENTS.md, seam S2).
 CHILD_SESSION_MARKER = 'COCOLO_CHILD_SESSION'
 CHILD_SESSION_PATHS = frozenset({'restricted', 'bridge', 'container', 'gate', 'billing'})
+# A2M2-1 (fix round r1): the one Codex command the observation path builds (account observation, no turn).
+OBSERVATION_ARGS = ['app-server', '--listen', 'stdio://']
 
 
 class ChildLaunch(NamedTuple):
@@ -89,6 +91,10 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         return ChildLaunch(arguments, environment)
     if command_prefix is not None:
         raise ValueError('command prefix is only supported for fixed diagnostics or login')
+    if provider == 'codex' and path == 'observation' and arguments[1:] != OBSERVATION_ARGS:
+        # A2M2-1 (fix round r1): the label never buys an unmarked, unrestricted Codex child. Observation is only the
+        # fixed stdio listener the read-only session (adapters/app_server.py) drives with the allow-listed reads.
+        raise ValueError('the observation path launches only `codex app-server --listen stdio://`')
     if provider == 'codex' and next((a for a in arguments[1:] if a in {'exec', 'app-server'}), None) == 'app-server':
         _check_app_server(path, environment)
     if provider == 'codex' and path in CHILD_SESSION_PATHS:
