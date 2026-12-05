@@ -33,6 +33,7 @@ import binascii
 import configparser
 import contextlib
 import dataclasses
+import errno
 import fcntl
 import fnmatch
 import hashlib
@@ -1309,8 +1310,10 @@ class ReceiptStore:
 
     def move_kept_aside(self, destination):
         """A3X4-2: move every kept unsound receipt into `destination` (an absolute folder outside the store, created
-        0700 when missing). Nothing is deleted and nothing is overwritten: a name the destination already has stays
-        in the store. Returns (moved names, names left in the store)."""
+        0700 when missing). Nothing is deleted and nothing is overwritten: each file is hard-linked under its name
+        (which fails on any existing name, even one created during the move), the folder is synced, and only then
+        does the store's name go; a name the destination already has stays in the store. A destination on another
+        disk (EXDEV) refuses with a plain ValueError before anything moves. Returns (moved names, names left)."""
         destination = Path(destination)
         if not destination.is_absolute():
             raise ValueError('the folder to move them to must be an absolute path')
@@ -1325,19 +1328,26 @@ class ReceiptStore:
             raise ValueError('the folder to move them to is not a plain folder')
         moved, left = [], []
         with self._locked():
-            for name in self._kept_names():
-                target = Path(inside) / name
-                if os.path.lexists(target):
-                    left.append(name)
-                    continue
-                os.rename(self.root / name, target)
-                moved.append(name)
-            for folder in (inside, self.root):
-                descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(descriptor)
-                finally:
-                    os.close(descriptor)
+            try:
+                for name in self._kept_names():
+                    source, target = self.root / name, Path(inside) / name
+                    try:
+                        # Part B review: a no-replace move. link() fails when the name exists, even one created a
+                        # moment ago (rename would replace it); the source goes only once the new name is durable.
+                        os.link(source, target, follow_symlinks=False)
+                    except FileExistsError:
+                        left.append(name)
+                        continue
+                    except OSError as error:
+                        if error.errno == errno.EXDEV:
+                            raise ValueError('the folder to move them to is on another disk than the receipt store; '
+                                             'choose a folder on the same disk with --to') from error
+                        raise
+                    _sync_directory(inside)
+                    os.unlink(source)
+                    moved.append(name)
+            finally:
+                _sync_directory(self.root)
         return moved, left
 
     def _save_locked(self, name, raw):

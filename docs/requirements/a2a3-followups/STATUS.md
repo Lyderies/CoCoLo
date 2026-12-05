@@ -66,3 +66,19 @@ Branch fix/a3x3-r1 from batch/0887 6c06d1a0; tests first in ea80368a (10 subtest
   test_a2a3_followups 18 s, test_audit_a3_records 20, test_s32_runner_records 15, test_lifetime_cap_guard 15,
   test_runtime_release 14, root:test_generate_test_metadata 21, root:test_s1_launch_metadata 28, test_s1_child_launch
   13, test_s35_health_spiral 16 (both call the changed code). 0.8.87 digest refreshed in place. ruff clean.
+
+# Part B fix (review 040-batch0887-part-b-run-20261205-140158, worker not-ready + verifier ready-with-corrections)
+- Race (05-seams-r3.diff:393-397, both reviews): `ReceiptStore.move_kept_aside` no longer checks then renames; it
+  hard-links each file under its own name (`os.link`, never replaces a name, even one created during the move), syncs
+  the destination folder, then unlinks the store's name; the store folder is synced at the end. A name the destination
+  has stays in the store and is named in the output (the A3X4-2 requirement and the existing
+  `test_an_owner_chosen_folder_is_used_and_nothing_there_is_overwritten` pin "stays in the store", so a clash is NOT
+  moved under a next free name: that would change an existing assertion). Test
+  `test_a_file_created_in_the_destination_during_the_move_is_never_overwritten` (the clash injected at os.link and
+  os.rename): red on f5ff657a (the owner's file overwritten) -> green.
+- EXDEV (verifier): a destination on another disk refuses in one plain line ("choose a folder on the same disk with
+  --to") before anything moves. Test `test_a_destination_on_another_disk_stops_plainly_and_moves_nothing`: red (raw
+  errno) -> green.
+- Not code (evidence items, verifier): A11 runner_lifetime registry count, the real 0.8.86 -> 0.8.87 upgrade witness,
+  the --affected and full runs: for the primary.
+- No existing assertion changed (assertions.md).

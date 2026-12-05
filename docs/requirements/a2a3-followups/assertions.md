@@ -29,3 +29,7 @@ Pinned by codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests
   `test_a_future_entry_is_unknown_or_stop_whatever_its_reset` (reset None / future) and the observation acceptance in
   `test_every_codex_child_that_is_not_the_primary_carries_the_marker` (fixed listener, environment unchanged) pass
   unchanged.
+
+## Part B fix (kept-receipts no-replace move, EXDEV)
+- No existing assertion changed or removed. New tests: `test_a_file_created_in_the_destination_during_the_move_is_never_overwritten`,
+  `test_a_destination_on_another_disk_stops_plainly_and_moves_nothing`.
