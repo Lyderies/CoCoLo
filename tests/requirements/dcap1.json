@@ -50,6 +50,31 @@
    "id": "DCAP1-10",
    "source": "tests/requirements/dcap1.json#DCAP1-10",
    "statement": "learning-status reports result capacity by holder (live, committed but its orchestration unclosed, retiring) so a result_capacity_busy refusal explains itself."
+  },
+  {
+   "id": "DCAP1-11",
+   "source": "tests/requirements/dcap1.json#DCAP1-11",
+   "statement": "A valid child result is never dropped on a transient fault: when its hand-over fails and the pool read that checks it also fails, the job keeps the result and hands it over again until the run's hard deadline."
+  },
+  {
+   "id": "DCAP1-12",
+   "source": "tests/requirements/dcap1.json#DCAP1-12",
+   "statement": "Settlement tells a worker the pool definitely no longer holds (absent, still gated by the launch journal's process proof) from a pool read error (held and asked again), so neither a read error releases early nor a forgotten worker holds forever."
+  },
+  {
+   "id": "DCAP1-13",
+   "source": "tests/requirements/dcap1.json#DCAP1-13",
+   "statement": "Settlement re-reads the dispatch job just before it uses the launch journal's proof: a job that was accepted and has not ended, or a dispatch service that cannot be read, keeps the run held."
+  },
+  {
+   "id": "DCAP1-14",
+   "source": "tests/requirements/dcap1.json#DCAP1-14",
+   "statement": "A store-writer fault (run_unavailable) is an explicit, bounded hold: the refusal names service_writer_fault, the faulted service stops at once (D13) and the next command's service settles the run with the journal's process proof, with no manual restart."
+  },
+  {
+   "id": "DCAP1-15",
+   "source": "tests/requirements/dcap1.json#DCAP1-15",
+   "statement": "A review step's saved reply carries only approved cause codes: free text in a refused reply's cause or detail never reaches the saved file."
   }
  ]
 }

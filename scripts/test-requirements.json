@@ -1208,6 +1208,42 @@
   "source": "tests/requirements/dcap1.json#DCAP1-10",
   "statement": "learning-status reports result capacity by holder (live, committed but its orchestration unclosed, retiring) so a result_capacity_busy refusal explains itself."
  },
+ "DCAP1-11": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch_r3.CombinedFaultTests.test_DCAP1_11_a_valid_result_survives_a_failed_handover_and_a_failed_pool_read_together"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-11",
+  "statement": "A valid child result is never dropped on a transient fault: when its hand-over fails and the pool read that checks it also fails, the job keeps the result and hands it over again until the run's hard deadline."
+ },
+ "DCAP1-12": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.SettlementProofRound3Tests.test_DCAP1_12_a_read_error_while_the_pool_holds_the_worker_is_still_held",
+   "codex:tests.test_dcap1_dispatch.SettlementProofRound3Tests.test_DCAP1_12_a_worker_the_pool_no_longer_knows_is_absent_and_still_needs_the_journal_proof"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-12",
+  "statement": "Settlement tells a worker the pool definitely no longer holds (absent, still gated by the launch journal's process proof) from a pool read error (held and asked again), so neither a read error releases early nor a forgotten worker holds forever."
+ },
+ "DCAP1-13": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.SettlementProofRound3Tests.test_DCAP1_13_settlement_re_reads_the_dispatch_job_and_waits_while_it_may_still_run"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-13",
+  "statement": "Settlement re-reads the dispatch job just before it uses the launch journal's proof: a job that was accepted and has not ended, or a dispatch service that cannot be read, keeps the run held."
+ },
+ "DCAP1-14": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch_r3.WriterFaultTests.test_DCAP1_14_a_writer_fault_names_its_cause_and_the_next_command_frees_the_capacity"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-14",
+  "statement": "A store-writer fault (run_unavailable) is an explicit, bounded hold: the refusal names service_writer_fault, the faulted service stops at once (D13) and the next command's service settles the run with the journal's process proof, with no manual restart."
+ },
+ "DCAP1-15": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.SavedReplyCauseTests.test_DCAP1_15_free_text_in_a_refused_reply_never_reaches_the_saved_step"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-15",
+  "statement": "A review step's saved reply carries only approved cause codes: free text in a refused reply's cause or detail never reaches the saved file."
+ },
  "DCAP1-2": {
   "checks": [
    "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_2_a_ready_run_never_dispatched_is_failed_and_settled",
@@ -1223,6 +1259,7 @@
  "DCAP1-3": {
   "checks": [
    "codex:tests.test_dcap1_dispatch.StuckAttemptTests.test_DCAP1_3_an_already_stuck_attempt_is_settled_at_the_next_check_with_process_proof",
+   "codex:tests.test_dcap1_dispatch_r3.JournalCutRestartTests.test_DCAP1_3_a_settlement_cut_before_its_journal_mark_finishes_once_after_a_restart",
    "codex:tests.test_dcap1_dispatch_recovery.SettlementRestartTests.test_DCAP1_3_a_settlement_cut_after_the_account_finishes_once_after_a_restart"
   ],
   "source": "tests/requirements/dcap1.json#DCAP1-3",
@@ -1248,7 +1285,8 @@
    "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_6_a_surviving_descendant_keeps_the_run_held_and_asked_again",
    "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_6_no_release_without_the_journals_process_proof",
    "codex:tests.test_dcap1_dispatch_publication.PublicationGapTests.test_DCAP1_6_a_job_gone_unknown_partway_through_publication_never_holds_the_run",
-   "codex:tests.test_dcap1_dispatch_publication.PublicationGapTests.test_DCAP1_6_a_run_whose_publication_is_refused_for_good_is_settled_not_held"
+   "codex:tests.test_dcap1_dispatch_publication.PublicationGapTests.test_DCAP1_6_a_run_whose_publication_is_refused_for_good_is_settled_not_held",
+   "codex:tests.test_dcap1_dispatch_r3.PublicationContentTests.test_DCAP1_6_a_job_gone_unknown_partway_through_publication_keeps_its_committed_result"
   ],
   "source": "tests/requirements/dcap1.json#DCAP1-6",
   "statement": "A dispatch job that ended retired (or any ended state) without a committed result, and a run whose publication stopped after its lane left the unpublished states, are detected and settled by the same proof-gated path (or the lane carries them to commit); no run holds capacity in this service until a restart, and nothing is released without the launch journal's process proof."

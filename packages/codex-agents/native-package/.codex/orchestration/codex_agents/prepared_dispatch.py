@@ -274,13 +274,14 @@ class PreparedDispatchService:
                 or (isinstance(error, HistoryError) and error.reason_code in _HANDOVER_REFUSALS)
                 or (isinstance(error, ControlError) and error.reason_code != 'control_unavailable')):
             return False
+        deadline = None if job.pending is None else job.pending.deadline_ms
+        if type(deadline) is not int or _wall_ms() >= deadline:
+            return False
         try:
             worker = self._pool.snapshot(job.context.worker)
-            deadline = None if job.pending is None else job.pending.deadline_ms
         except Exception:
-            return False
-        if (not worker['returned'] or worker['error_code'] is not None or type(deadline) is not int
-                or _wall_ms() >= deadline):
+            worker = None  # Round 3 (DCAP1-11): the check itself failed; the result may be valid, so ask again.
+        if worker is not None and (not worker['returned'] or worker['error_code'] is not None):
             return False
         job.handover_failures += 1
         job.retry_at = time.monotonic() + min(HANDOVER_RETRY_MAX_SECONDS,

@@ -80,3 +80,19 @@ child ran leaves its run `ready` for good, holding every reservation).
   store's result reservations by state, so "2 of 3, busy" explains itself (a committed unclosed result's bytes count).
 - Also tested: a submission racing the 600 s boundary launches nothing after settlement (LateSubmissionTests); a
   settlement cut between the account and the store, then a restart, finishes once (SettlementRestartTests).
+
+## Round 3, the last (findings: reviews/040-dcap1-review-run-20261205-134051, result.json and vresult.json; the verifier
+## wins where they differ). Test first for each.
+- DCAP1-11 (MED, verifier LOW-MED): a valid result is never dropped on a transient fault. A failed hand-over whose
+  check (the pool read) also fails keeps the job `running` and hands over again until the run's hard deadline.
+- DCAP1-12 (verifier HIGH-MED): settlement tells "the pool no longer holds this worker" (absent for certain, still
+  gated by the journal's process proof) from a pool read error (held and asked again).
+- DCAP1-13 (verifier, race): settlement re-reads the dispatch job just before using the journal's proof; a job
+  accepted and not ended, or an unreadable dispatch service, keeps the run held.
+- DCAP1-14 (MED, DCAP1-F1): a store-writer fault (`run_unavailable`) is an explicit, bounded hold. The refusal names
+  `service_writer_fault`; the faulted service stops at once (O10 D13) and the next command's service settles the run
+  with the journal's process proof (lost-run sweep). No store closure can be written without a writer, so it is not
+  settled in the faulted service itself; nothing waits for a manual restart.
+- DCAP1-15 (review MED, verifier LOW, pre-existing): a review step's saved reply keeps only approved cause codes.
+- Coverage the review asked for: a job gone unknown partway through publication keeps its committed result (DCAP1-6);
+  a settlement cut before its journal mark, then a restart, finishes once (DCAP1-3).

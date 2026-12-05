@@ -30,8 +30,8 @@ from .collector_runtime import client_health_snapshot
 from .control_api import ControlClient, ControlScope
 from .contracts import effective_dispatch_bounds, effective_dispatch_limits
 from .admission_metadata import api_keys_present
-from .dispatch_api import (DISPATCH_CAUSES, DISPATCH_REASONS, DISPATCH_SETTLED_SUFFIX, DISPATCH_STOPPED_MESSAGE,
-                           DispatchClient, DispatchError, cause_detail)
+from .dispatch_api import (DISPATCH_CAUSES, DISPATCH_REASONS, DISPATCH_SETTLED_SUFFIX, DISPATCH_STATES,
+                           DISPATCH_STOPPED_MESSAGE, DispatchClient, DispatchError, cause_detail)
 from .history_api import HistoryClient
 from .history_contracts import HISTORY_REASON_CODES, AttemptBinding, HistoryError, _DIGEST, _ID, _PROJECT, matches
 from .host_result_contracts import HostResultReference
@@ -2211,9 +2211,41 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
         return _dispatch_enrolled(contexts, scope, endpoint, client, run_handle, route, assignment, digest, seconds,
                                   expected_export_commit)
     except DispatchError as error:
+        # D-CAP-1 round 3 (DCAP1-14): a service that stopped because its store writer faulted says so.
+        # A transport failure comes after the record is written (it is saved before the service closes); a job seen
+        # `unknown` with no cause from the driver may come just before, so that one waits a moment for it.
+        # Any refusal the service's going away can explain (a dispatch the driver named no cause for) is checked.
+        stopped = error.cause == 'dispatch_stopped' and error.detail in DISPATCH_STATES
+        unexplained = (stopped or error.cause in {'prepare_unreachable', 'submit_unreachable', 'status_unreachable',
+                                                  'service_refused'}
+                       or (error.cause is None and error.reason_code in {'dispatch_unavailable', 'dispatch_invalid_response',
+                                                                          'dispatch_not_authorized', 'dispatch_not_found'}))
+        if unexplained and _writer_faulted(state, scope.project_id, wait=WRITER_FAULT_WAIT_SECONDS if stopped else 0):
+            error = DispatchError('dispatch_unavailable', cause=error.cause or 'service_refused',
+                                  detail='service_writer_fault')
         # D-CAP-1 round 2 (DCAP1-8): the run driver keeps a client-side cause for this attempt (best effort).
         _report_client_cause(contexts, endpoint, run_handle, assignment['attempt'], digest, error)
-        raise
+        raise error from None
+
+
+WRITER_FAULT_WAIT_SECONDS = 3.0
+
+
+def _writer_faulted(state, project_id, *, wait):
+    """D-CAP-1 round 3 (DCAP1-14): whether the project service recorded that its store writer faulted (it then stops,
+    O10 D13, and the next service settles its runs). Waits a moment for the record, which is written as it stops."""
+    from .health_holds import service_findings
+    directory = state.root / 'projects' / project_id
+    end = time.monotonic() + wait
+    while True:
+        try:
+            if any(finding.reason_code == 'service_writer_fault' for finding in service_findings(directory, project_id)):
+                return True
+        except Exception:
+            return False
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
 
 
 def _report_client_cause(contexts, endpoint, run_handle, attempt, digest, error):

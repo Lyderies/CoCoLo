@@ -297,11 +297,12 @@ class FakeClock:
         self.now += seconds
 
 
-def settling_driver(snapshot, entry, *, run_state=None):
+def settling_driver(snapshot, entry, *, run_state=None, dispatch=None, holds=None):
     """A fake owner for `RunDriver._settle_dispatch_failed`: one run whose dispatch ended, its proofs placed exactly.
-    Returns the driver, the run, the clock, the settlements started and the runs it called settled."""
+    Returns the driver, the run, the clock, the settlements started and the runs it called settled. Round 3: the
+    step also reads the dispatch service (its job ended, by default) and the pool's membership (held, by default)."""
     started, settled, now = [], [], [100.0]
-    run = SimpleNamespace(state='failed', reason='run_dispatch_failed', dispatch_cause='worker_failed',
+    run = SimpleNamespace(key=('hrn_x', 1), state='failed', reason='run_dispatch_failed', dispatch_cause='worker_failed',
                           own_settled=False, receipt={'bridge_run_id': 'b' * 32}, launch_token=None, future=None,
                           own_settle=None, own_settle_at=None, own_settle_failures=0,
                           prepared_inputs=SimpleNamespace(worker='worker'), **(run_state or {}))
@@ -309,8 +310,11 @@ def settling_driver(snapshot, entry, *, run_state=None):
     def submit(function, value):
         started.append(value)
         return Future()  # still running: the step waits for it
-    driver = SimpleNamespace(_clock=lambda: now[0], _runs={('hrn_x', 1): run},
-                             _runtime=SimpleNamespace(pool=SimpleNamespace(snapshot=snapshot)),
+    dispatch = dispatch or SimpleNamespace(failure=lambda handle, attempt: 'worker_failed',
+                                           submitted=lambda handle, attempt: True)
+    driver = SimpleNamespace(_clock=lambda: now[0], _runs={('hrn_x', 1): run}, _dispatch=dispatch,
+                             _runtime=SimpleNamespace(pool=SimpleNamespace(snapshot=snapshot,
+                                                                           holds=holds or (lambda handle: True))),
                              _journal=SimpleNamespace(entry=entry, settled=mock.Mock()),
                              _sweeper=SimpleNamespace(submit=submit), _settled_own=settled.append,
                              _settle_dispatch_entry=object())
@@ -431,3 +435,75 @@ class StopCauseDeadlineTests(unittest.TestCase):
         for started, timeout in exchanges:
             self.assertLessEqual(started + timeout, limit + 1e-6, exchanges)
         self.assertLessEqual(clock.now, limit + 0.1 + 1e-6)
+
+
+# D-CAP-1 round 3 (docs/requirements/dcap1 DCAP1-11..15; the D-CAP-1 review and its verifier, decision 1037).
+
+class SettlementProofRound3Tests(unittest.TestCase):
+    """The settlement step with a fake owner: a worker the pool no longer knows, and the dispatch job re-read."""
+
+    step = staticmethod(project_driver.RunDriver._settle_dispatch_failed)
+    claimed = {'version': 1, 'state': 'claimed', 'bridge_run_id': 'b' * 32}
+
+    @requirements('DCAP1-12', why_not_scenario='Unit: the pool saying it no longer knows the worker, placed exactly.')
+    def test_DCAP1_12_a_worker_the_pool_no_longer_knows_is_absent_and_still_needs_the_journal_proof(self):
+        from codex_agents.codex_worker import CodexWorkerError
+
+        def gone(handle):
+            raise CodexWorkerError('worker_invalid_handle')
+        driver, run, now, started, settled = settling_driver(gone, lambda key: self.claimed, holds=lambda handle: False)
+        self.step(driver)
+        self.assertEqual([self.claimed], started)  # absent for certain: the journal's proof decides
+        driver, run, now, started, settled = settling_driver(gone, lambda key: None, holds=lambda handle: False)
+        self.step(driver)
+        self.assertEqual([], started)  # no journal proof: still held
+
+    @requirements('DCAP1-12', why_not_scenario='Unit: a read error while the pool still holds the worker, placed exactly.')
+    def test_DCAP1_12_a_read_error_while_the_pool_holds_the_worker_is_still_held(self):
+        def unreadable(handle):
+            raise RuntimeError('the pool could not be read')
+        for holds in (lambda handle: True, mock.Mock(side_effect=RuntimeError('membership unreadable'))):
+            driver, run, now, started, settled = settling_driver(unreadable, lambda key: self.claimed, holds=holds)
+            self.step(driver)
+            self.assertEqual(([], []), (started, settled))
+            self.assertIsNotNone(run.own_settle_at)
+
+    @requirements('DCAP1-13', why_not_scenario='Unit: the dispatch job re-read just before the proof is used.')
+    def test_DCAP1_13_settlement_re_reads_the_dispatch_job_and_waits_while_it_may_still_run(self):
+        running = SimpleNamespace(failure=lambda handle, attempt: None, submitted=lambda handle, attempt: True)
+        unreadable = SimpleNamespace(failure=mock.Mock(side_effect=RuntimeError('dispatch unreadable')),
+                                     submitted=lambda handle, attempt: True)
+        for name, dispatch in (('accepted, not ended', running), ('unreadable', unreadable)):
+            with self.subTest(dispatch=name):
+                driver, run, now, started, settled = settling_driver(lambda handle: {'state': 'prepared'},
+                                                                     lambda key: self.claimed, dispatch=dispatch)
+                self.step(driver)
+                self.assertEqual(([], []), (started, settled))
+        never = SimpleNamespace(failure=lambda handle, attempt: None, submitted=lambda handle, attempt: False)
+        driver, run, now, started, settled = settling_driver(lambda handle: {'state': 'prepared'},
+                                                             lambda key: self.claimed, dispatch=never)
+        self.step(driver)
+        self.assertEqual([self.claimed], started)  # never accepted and no longer acceptable: the proof decides
+
+
+class SavedReplyCauseTests(unittest.TestCase):
+    """The review runner's saved step reply (worker-reply and <step>.json) carries only approved cause codes."""
+    setUp = test_review_runner.ReviewRunnerTests.setUp
+    guard_real_state = test_review_runner.ReviewRunnerTests.guard_real_state
+    state_kw = test_review_runner.ReviewRunnerTests.state_kw
+    run_step = test_review_runner.ReviewRunnerTests.run_step
+
+    @requirements('DCAP1-15', why_not_scenario='Unit: a reply with free text in its cause fields, the saved file read back.')
+    def test_DCAP1_15_free_text_in_a_refused_reply_never_reaches_the_saved_step(self):
+        class Refusing(test_review_runner.FakeCli):
+            def __call__(self, name, *args):
+                if name == 'dispatch':
+                    return {'ready': False, 'reason_code': 'dispatch_unavailable', 'cause': '/Users/x/secret path',
+                            'detail': 'Traceback (most recent call last)'}
+                return super().__call__(name, *args)
+        with self.assertRaises(review_runner.ReviewError):
+            self.run_step('worker', Refusing())
+        saved = (self.work / 'dispatch.json').read_text()
+        self.assertNotIn('secret path', saved)
+        self.assertNotIn('Traceback', saved)
+        self.assertIn('dispatch_unavailable', saved)
