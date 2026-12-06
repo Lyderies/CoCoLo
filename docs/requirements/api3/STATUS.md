@@ -39,7 +39,7 @@ Fix round 1 (review 040-api3-test-review-run-20261206-120535, both reviewers REA
 - R2 (throwaway user): name checked absent first; removal registered before useradd; useradd/userdel under
   `sudo -n timeout -k 5 50`; userdel exit 6 counts as removed; the account must be gone afterwards.
   ThrowawayUserTests drive TwoUsersTests' real setUp/cleanups against a faked sudo and user database (no real user).
-- New requirements API3-R1 and API3-R2 in tests/requirements/api3.json; red -> green in fix-r1-evidence.txt;
+- New requirements API3-R1 and API3-R2 in tests/requirements/api3.json; red -> green (raw run output kept outside the repository, ~/CoCoLo-backups/2026-12-06-api3-raw-evidence, not published);
   changed assertions in assertions.md.
 - Kept: the e2e lifecycle row's `deferred` flag. It means "no lifecycle check" (still true) and does not set the
   catalogue status (API-3 is `active` there); dropping it would change two pinned assertions (test_e2e_requirements,
@@ -90,7 +90,7 @@ TwoUsersTests (linked to API-3; runs only on Linux CI):
 
 - Module: 4 passed, 2 skipped ("API-3 two-user proof runs on Linux CI only (this is darwin)"), 0.84 s.
   `parallel_tests.py --module codex:tests.test_core_api_peer_uid`: rc 0, `metadata_errors: []`, API-3 `only_skipped`.
-- Red by mutation (mutation.txt). Two separate mutations: the check disabled (`if False:`), and the credentials
+- Red by mutation (raw output kept outside the repository, not published). Two separate mutations: the check disabled (`if False:`), and the credentials
   read but the mismatch ignored (`... and False`). Each turns 2 PeerCheckTests red: "never read the peer's
   credentials" for the first, "a refused peer got a reply" for the second. core_api.py was restored with
   `git checkout` and the sha256 is byte-identical (c447d4e6...).
