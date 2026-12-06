@@ -672,5 +672,8 @@
  "codex:tests.test_unfreeze_restart": "integration",
  "codex:tests.test_unfreeze_refusals": "integration",
  "codex:tests.test_unfreeze_live": "integration",
- "codex:tests.test_unfreeze_trust": "integration"
+ "codex:tests.test_unfreeze_trust": "integration",
+ "codex:tests.test_upd0888_older_install_bytecode": "integration",
+ "codex:tests.test_upd0888_handover_stop": "integration",
+ "codex:tests.test_batch0888_stop_kinds": "unit"
 }

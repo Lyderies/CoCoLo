@@ -724,6 +724,9 @@ class ServiceStopTests(unittest.TestCase):
         request = HistoryRequest(1, 'service.stop_for_update', 'update-stop', 'prj_' + '1' * 32, B, {})
         host = ProjectServiceHost.__new__(ProjectServiceHost)
         host._frontend = mock.Mock()
+        # UPD-0888-8 fixture: a host whose last pass held no work (the bare stop is the idle-only stop).
+        import threading
+        host._stop_gate, host._work_seen = threading.Lock(), False
         enrolled = SimpleNamespace(role='host', host_client=OWNER_CLIENT, request_digest=history_request_digest(request))
         host._frontend.context.return_value = SimpleNamespace(kind='project', enrolled=enrolled)
         self.assertIsNotNone(host._authorize_history(request, 'token'))
@@ -796,10 +799,15 @@ class CollectorStopTests(unittest.TestCase):
             stack.enter_context(mock.patch('codex_agents.learning_store._wait_for_collector_shutdown',return_value=True))
             ops.stop_collector(dict(predecessor_collector=identity,collector_children=True))
             factory.return_value.shutdown.assert_called_once_with(only_if_drained=False,echo_digest=identity['digest'])
+            # UPD-0888-10 fixture: no state root on disk, so its client paths are supplied (enrollment is mocked).
+            stack.enter_context(mock.patch('codex_agents.takeover_preflight.client_paths',side_effect=lambda state: state))
             stack.enter_context(mock.patch('codex_agents.client_runtime.enroll_clients'))
             call=stack.enter_context(mock.patch('codex_agents.history_api.HistoryClient._call',return_value={'stopping':True}))
             stack.enter_context(mock.patch.object(ops,'_service_locks',return_value=[]))
-            ops.stop_service(dict(predecessor_service=old))
+            # UPD-0888-11 (K4) fixture: the journal names its project and root digest (a census that cannot be read fails
+            # closed); the stop-time census counts no child here.
+            stack.enter_context(mock.patch('codex_agents.takeover_preflight._registry',return_value=(None,17,{})))
+            ops.stop_service(dict(project_id='prj_'+'1'*32,root_digest='d'*64,predecessor_service=old))
             call.assert_called_once_with('service.stop_for_update','update-stop',{})
 
     @requirements('RS-B-B4t-3')

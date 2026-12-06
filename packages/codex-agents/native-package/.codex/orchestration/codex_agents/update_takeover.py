@@ -32,8 +32,11 @@ A1_IDLE_UNPROVEN = {
 
 
 class TakeoverError(RuntimeError):
-    def __init__(self, code, *, phase=None, undone=False, lost=0, update_message=None, pid=None):
+    def __init__(self, code, *, phase=None, undone=False, lost=0, update_message=None, pid=None, refusal=None):
         self.code, self.phase, self.undone = code, phase, undone
+        # UPD-0888-10: a reason code the old service gave when it refused the hand-over's stop request, named in the
+        # failure so a deterministic refusal (service_refused_enrollment, D1121) never hides behind a generic stop failure.
+        self.refusal = refusal if type(refusal) is str and refusal.isascii() and refusal.replace('_', '').isalnum() else None
         if phase is None:
             detail = {
                 'predecessor_unverified': "the running version could not be confirmed from this install's records",
@@ -67,15 +70,40 @@ class TakeoverError(RuntimeError):
         elif phase is None and code in A1_WRITE_FREE:
             message = A1_WRITE_FREE[code].format(n=lost, runs='child run' if lost == 1 else 'child runs')
         elif phase is not None and not undone and code == 'service_still_finishing':
-            message = ("The update stopped partway (service_still_finishing): this project's old service was told to stop "
-                       f"and is finishing its work first ({lost} child {'run' if lost == 1 else 'runs'}). "
-                       "It stops by itself when that ends, at most at the run's deadline. Then run ./setup.sh --update "
-                       "to finish. Nothing else needs doing.")
+            # UPD-0888-15 (review D): exactly what happened. The old service's hint was withdrawn, so it takes no new
+            # client, but it still holds work the update was not allowed to end; nothing was ended or signalled. Its count
+            # is not known here (the journal's runs are the plan's, not what the service holds now), so none is named.
+            # K2: the hand-over keeps the collector paused (quiesced) until it finishes, so work that needs the collector
+            # cannot reach it; each such call is retried for up to ACCOUNT_RETRY_SECONDS (10 minutes), then its run fails.
+            message = ("The update stopped partway (service_still_finishing): this project's old service no longer "
+                       "takes new work, but it still holds work the update may not end, so nothing was stopped. The "
+                       "update keeps the collector paused until it finishes, so that work cannot reach the collector "
+                       "and may wait (each call up to 10 minutes) and then fail; the old service stops by itself "
+                       "once its work has ended. Then run ./setup.sh --update to finish.")
+        elif code == 'child_run_started':
+            # UPD-0888-11/-12: the final census counted more of this project's child runs than the owner accepted as
+            # lost (setup's warning showed none, or fewer). The consent is a number of runs, not particular runs. Nothing
+            # of the old service was stopped or signalled. K4: those runs go on normally only once the collector runs
+            # again (undone: it starts on next use; not undone: it stays paused until the update is run again). Until
+            # then each of their calls to it is retried for up to ACCOUNT_RETRY_SECONDS (10 minutes), then the run fails.
+            message = ("The update stopped (child_run_started): this project is running more child runs than setup's "
+                       "warning showed would end (a run that started after setup showed its plan counts too), so the "
+                       "update may not end them and nothing was stopped. "
+                       + ("The update was undone. The collector starts again on next use (any CoCoLo command starts "
+                          "it); those runs can then finish normally, and until it has started, each of their calls to "
+                          "it is retried for up to 10 minutes, after which that run fails. When they have finished, "
+                          "run ./setup.sh --update again."
+                          if undone else
+                          "The hand-over is not finished and the collector stays paused, so those runs wait for it "
+                          "(each call up to 10 minutes, then the run fails). Run ./setup.sh --update again now to "
+                          "retry restoring the previous state."))
         elif phase is not None and not undone and code == 'predecessor_lock_inherited':
             message = ("The update stopped partway (predecessor_lock_inherited): this project's old service has stopped, "
                        "but another program still holds this project's records lock, so nothing was taken over yet. "
                        "The update goes on when that program ends: run ./setup.sh --update again. "
                        "docs/troubleshooting.md, 'Update hand-over', shows how to see which program it is.")
+        if self.refusal is not None:
+            message += f' The old service refused the stop request ({self.refusal}).'
         super().__init__(message)
 
 
@@ -163,7 +191,8 @@ class UpdateTakeover:
                     undone = True
                 except (OSError, ValueError, TakeoverError):
                     pass
-            raise TakeoverError(code, phase=document['phase'], undone=undone, lost=len(document['runs']) + document.get('runs_unlisted', 0)) from None
+            raise TakeoverError(code, phase=document['phase'], undone=undone, lost=len(document['runs']) + document.get('runs_unlisted', 0),
+                                refusal=getattr(error, 'refusal', None)) from None
         return document
 
     def installed(self):

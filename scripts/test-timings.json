@@ -4309,5 +4309,8 @@
  "codex:tests.test_unfreeze_restart": 26.0,
  "codex:tests.test_unfreeze_refusals": 52.0,
  "codex:tests.test_unfreeze_live": 12.0,
- "codex:tests.test_unfreeze_trust": 16.0
+ "codex:tests.test_unfreeze_trust": 16.0,
+ "codex:tests.test_upd0888_older_install_bytecode": 67.5,
+ "codex:tests.test_upd0888_handover_stop": 52.0,
+ "codex:tests.test_batch0888_stop_kinds": 1.0
 }
