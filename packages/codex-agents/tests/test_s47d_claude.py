@@ -755,7 +755,7 @@ class RunnerManagedSourceTests(unittest.TestCase):
 
 class RemotePolicyResidualTests(unittest.TestCase):
     """S47D-A2: the remote managed settings and policy limits stay a documented residual, scoped plainly: only an
-    organisation-managed account receives them, a personal subscription receives none (the checked account received
+    organisation-managed account receives them, a personal subscription receives no organisation-set managed settings, hooks or instructions (the checked account received
     `{}`), and they are outside CoCoLo's control."""
     __why_not_scenario__ = 'Reads the shipped security model and CHANGELOG; no process runs.'
 

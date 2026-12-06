@@ -79,8 +79,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     context (seen live). The remote managed settings and policy limits the client fetches for the signed-in account
     during a run cannot be refused before a launch; they are stated as the one open managed-policy channel
     (docs/security-model.md). This applies only to organisation-managed accounts: a personal subscription has no
-    administrator and receives none (the personal account checked live received `{}` as its remote managed
-    settings), and what an organisation sends this way is outside CoCoLo's control. A Claude child whose init frame still reports a memory source (`memory_paths`, the one
+    administrator and receives no organisation-set managed settings, hooks or instructions (the personal account checked
+    live received `{}` as its remote managed settings, and policy limits holding only restriction flags), and what an organisation sends this way is outside CoCoLo's control. A Claude child whose init frame still reports a memory source (`memory_paths`, the one
     memory field of the 2.1.332 and 2.1.337 init frames) is stopped (`init_memory_present`) in the bridge run, the
     billing probe and the runner session, whose process group is now stopped at once. No caller variable that forces
     auto-memory back on (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=0`) or moves a memory or managed-settings source reaches
@@ -88,7 +88,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     has no init checks; containers stay off until the S26 go-live, which now requires them there first.
   - The built-in plugin `cc-plugin-verbs` (on by default from Claude Code 2.1.333; it only supplies the words beside
     the spinner) is switched off like the other built-ins; a child that still lists it is stopped
-    (`init_plugin_not_disabled`), and any unknown plugin still stops a child.
+    (`init_plugin_not_disabled`), and any unknown plugin still stops a child; these plugin checks run in the bridge run
+    and the billing probe (the runner session checks the memory source and managed sources only).
   - A `ui_invalidate` frame that 2.1.333 and later may write before the init frame is ignored, only in its exact shape
     and at most 4 times; the init frame must still come first of everything else and is checked as before.
   - Admitted range: Claude Code from 2.1.0 up to, not including, 2.2.0 again (widened from 2.1.333).

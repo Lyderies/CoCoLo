@@ -78,7 +78,8 @@ and tools installed under your home folder, which the rule then runs.
   (`remote-settings.json`, `policy-limits.json` in its config folder; set by the account's organisation
   administrator and signed by the provider) cannot be refused before a launch: they are an open channel at
   that administrator tier. This applies only to organisation-managed accounts, whose administrator can set
-  such a policy; a personal subscription has no administrator and receives none (the personal account
+  such a policy; a personal subscription has no administrator and receives no organisation-set managed settings, hooks or
+  instructions (the personal account
   checked live received `{}` as its remote managed settings, and policy limits holding only restriction
   flags: no settings, hooks or instructions). What an organisation sends this way is outside CoCoLo's
   control. What they change is stopped only where an init check runs and only when the
