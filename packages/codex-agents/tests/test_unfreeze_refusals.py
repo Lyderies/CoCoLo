@@ -38,6 +38,7 @@ def process_intent(journal, project_id, token=None):
     return token
 
 
+
 class RefusalHarness(UnfreezeHarness):
     def assert_unchanged(self, host, slots):
         """Nothing changed: the same service still serves, holding what it held, and can still launch."""
@@ -70,7 +71,8 @@ class RefusalHarness(UnfreezeHarness):
         with thread_enrollment('unfreeze-direct-stop'):
             enroll_clients(paths, root, scope, (endpoints[1],), host_client=OWNER_CLIENT)
             return HistoryClient(endpoints[1], scope.project_id, scope.runtime_digest, timeout=30)._call(
-                'service.stop_for_restart', 'restart-stop', {'proof_digest': digest})
+                'service.stop_for_restart', 'restart-stop',
+                {'proof_digest': digest, 'decide_by_ms': time.time_ns() // 1_000_000 + 15_000})  # FIX-R2 P2 deadline
 
     def live_child(self, seconds=6):
         """A dispatch whose child runs for `seconds`; (thread, replies) once its journal entry is watched."""
@@ -292,7 +294,9 @@ class ServiceRefusalTests(RefusalHarness):
             self.refused('restart_child_refused', env=child)
         uses = service_restart.read_uses(self.state.root, self.project_id)
         self.assertIn('process_check_failed', [use['reason_code'] for use in uses], uses)
-        self.assertEqual(1, [use['reason_code'] for use in uses].count('restart_child_refused'), uses)
+        # FIX-R2 P3: a child's refusals are counted apart from the uses (none of them is among the uses at all).
+        self.assertEqual(0, [use['reason_code'] for use in uses].count('restart_child_refused'), uses)
+        self.assertEqual(service_restart.MAX_RECORDED_USES + 2, self.restart_status()['refused_callers'])
 
     @requirements('UNF-1b', 'UNF-4', why_not_scenario=WHY)
     def test_UNF_1b_an_unknown_or_mismatched_host_class_is_refused(self):
@@ -557,6 +561,52 @@ class JournalGateTests(JournalProofTests):
             time.sleep(0.4)
             with self.assertRaises(JournalError):
                 other.spawning(BRIDGE)  # committed: closed for good, whatever the time
+
+    @requirements('UNF-2c', why_not_scenario=UNIT)
+    def test_UNF_2c_more_entries_than_the_bound_are_never_read_and_never_proven(self):
+        """FIX-R2 P4: the MAX_ENTRIES bound: a journal with more entry files than it has no digest, the service never
+        closes its gate for it, and the command's proof refuses it unread."""
+        claimed(self.journal)
+        claimed(self.journal, OTHER)
+        token = self.intent()
+        with mock.patch.object(launch_journal, 'MAX_ENTRIES', 2):
+            self.assertIsNone(launch_journal.proof_digest(self.directory))
+            self.assertFalse(self.journal.close_for_restart('0' * 64))
+            with mock.patch.object(launch_journal, '_read_entry', side_effect=AssertionError('read past the bound')):
+                with self.assertRaises(service_restart.RestartRefused) as refused:
+                    self.prove(held=[(BRIDGE, 'claimed')])
+        self.assertEqual('journal_unreadable', refused.exception.code)
+        self.assertEqual('written', self.attempt_intent())
+        self.journal.remove(token)
+
+    @requirements('UNF-4c', why_not_scenario=UNIT)
+    def test_UNF_4c_the_service_decides_only_before_its_deadline(self):
+        """FIX-R2 P2: a decision past its deadline (already passed, or reached while the entries are read) is refused
+        and changes nothing; within it the gate closes."""
+        claimed(self.journal)
+        digest = launch_journal.proof_digest(self.directory)
+        self.assertFalse(self.journal.close_for_restart(digest, deadline=time.monotonic() - 0.01))
+        self.assertEqual('written', self.attempt_intent())
+        read = launch_journal._read_entry
+
+        def slow(path):
+            time.sleep(0.3)
+            return read(path)
+        digest = launch_journal.proof_digest(self.directory)
+        with mock.patch.object(launch_journal, '_read_entry', slow):
+            self.assertFalse(self.journal.close_for_restart(digest, deadline=time.monotonic() + 0.2))
+        self.assertEqual('written', self.attempt_intent())
+        digest = launch_journal.proof_digest(self.directory)
+        self.assertTrue(self.journal.close_for_restart(digest, deadline=time.monotonic() + 5))
+        self.assertEqual('refused', self.attempt_intent())
+
+    @requirements('UNF-4c', why_not_scenario=UNIT)
+    def test_UNF_4c_the_service_never_decides_after_the_command_has_stopped_waiting(self):
+        """FIX-R2 P2: the timings that make the replies true: the service decides before the command's request ends,
+        its own cap is no longer, and a stop it accepted begins or is withdrawn before the command stops waiting."""
+        self.assertLess(service_restart.STOP_DECISION_SECONDS, service_restart.STOP_REQUEST_SECONDS)
+        self.assertLessEqual(launch_journal.RESTART_DECISION_SECONDS, service_restart.STOP_REQUEST_SECONDS)
+        self.assertLess(launch_journal.RESTART_COMMIT_SECONDS, service_restart.STOP_WAIT_SECONDS)
 
 
 class ContainerGateTests(unittest.TestCase):

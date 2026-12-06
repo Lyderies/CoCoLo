@@ -598,8 +598,14 @@ class ProjectServiceHost:
             # FIX-R1 M1: the journal refuses while any child may be starting or alive, whatever the digest; H1: the
             # stop is only requested here and begins at the next serve pass (`stopping_for_update`) while its window
             # is open, else it is withdrawn and the gate reopens.
+            # FIX-R2 P2: decided by the command's own deadline (its wall-clock `decide_by_ms`, turned into this
+            # process's monotonic time now), and never later than the journal's own cap: a decision the command has
+            # given up on is refused, so a late decision never stops this service.
             try:
-                stopping = self._driver is not None and self._driver.close_for_restart(request.payload['proof_digest'])
+                remaining = (request.payload['decide_by_ms'] - time.time_ns() // 1_000_000) / 1000
+                deadline = time.monotonic() + remaining
+                stopping = (remaining > 0 and self._driver is not None
+                            and self._driver.close_for_restart(request.payload['proof_digest'], deadline))
             except Exception:
                 stopping = False
             if stopping:

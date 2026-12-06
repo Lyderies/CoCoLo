@@ -24,7 +24,9 @@ from codex_agents.project_host_client import project_host_serving
 
 WHY = 'Real services, journal and stop; only the service process launch line is faked (its peer is this process).'
 COMMAND = 'learning-restart-service'
-MARKERS = ('CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'COCOLO_CHILD_SESSION')
+# FIX-R2 P4: the per-run custody marker too, so no in-process test depends on the test runner's own environment.
+MARKERS = ('CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'COCOLO_CHILD_SESSION',
+           'COCOLO_RUN_TAG')
 FLAGS = ['-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null']
 PRIMARY = {'CODEX_THREAD_ID': 'unfreeze-primary'}
 

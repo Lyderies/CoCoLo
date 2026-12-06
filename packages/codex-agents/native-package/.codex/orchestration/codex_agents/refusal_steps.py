@@ -60,6 +60,9 @@ EXACT = {
     # UNFREEZE (UNF-5): learning-restart-service's refusals; nothing was changed by any of them.
     'restart_child_refused': "Ask the primary session (or the owner) to run learning-restart-service; a review child "
                              "cannot.",
+    # FIX-R2 P1: the caller could not read the owner-only state (where the owner enrollment's key is kept).
+    'owner_state_unavailable': "Run learning-restart-service from the primary session or the owner's own terminal, "
+                               "as the user who owns CoCoLo's state; a sandboxed review child cannot.",
     'restart_project_unknown': "Give the project root CoCoLo was set up in (run learning-status there), then try again.",
     'restart_records_unreadable': "Run learning-status to check the collector and its records, then try again.",
     'service_unreadable': "Wait a moment and run learning-restart-service again; learning-status shows the service.",

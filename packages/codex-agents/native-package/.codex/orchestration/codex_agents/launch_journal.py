@@ -129,6 +129,10 @@ PS_TIMEOUT_SECONDS = 5
 # begins stopping (`commit_restart_stop`, at its next serve pass); a service that has not begun by then withdraws the
 # stop and launches again. The command waits longer than this (service_restart.STOP_WAIT_SECONDS) before it reports.
 RESTART_COMMIT_SECONDS = 10.0
+# UNFREEZE FIX-R2 P2: the longest the service's own restart decision may take from the request (whatever deadline the
+# command sent): past it the decision is refused and nothing changes. Never longer than the command's request
+# (service_restart.STOP_REQUEST_SECONDS), so a decision is never made after the command gave up on its answer.
+RESTART_DECISION_SECONDS = 15.0
 _BRIDGE = re.compile(r'brg_[0-9a-f]{32}')
 _TOKEN = re.compile(r'lnc_[0-9a-f]{32}')
 _PROCESS_TOKEN = re.compile(r'pit_[0-9a-f]{32}')  # A process intent's file name (version 3).
@@ -372,7 +376,7 @@ class LaunchJournal:
         if self._restart_committed or (self._restart_until is not None and time.monotonic() < self._restart_until):
             raise JournalError('launch journal is closed for a restart')
 
-    def close_for_restart(self, digest):
+    def close_for_restart(self, digest, deadline=None):
         """UNF-2b (learning-restart-service): the service's own final decision. True, and from then on no claim
         intent, spawn or container creation (until the stop is committed or its window ends), only when
 
@@ -383,17 +387,25 @@ class LaunchJournal:
         FIX-R1 L-M: the entries are read and checked outside the lock every entry write takes (bounded: at most
         MAX_ENTRIES files, each at most MAX_ENTRY_BYTES), so a slow read never holds up a claim or a settlement;
         under the lock only the write generation is compared, and any write meanwhile refuses. False: nothing
-        changed (the gate stays as it was)."""
+        changed (the gate stays as it was).
+
+        FIX-R2 P2: decided by `deadline` (a `time.monotonic()` value; at most RESTART_DECISION_SECONDS from now): a
+        decision that would come later (the reads took too long) is refused, so the service never acts on a stop
+        the command has already given up on."""
+        cap = time.monotonic() + RESTART_DECISION_SECONDS
+        deadline = cap if deadline is None else min(deadline, cap)
         with self._gate:
             if self._released or digest is None:
                 return False
             if self._restart_committed:
                 return True  # already stopping
+            if time.monotonic() >= deadline:
+                return False
             generation = self._generation
-        if _restart_snapshot(self.directory, check=True) != digest:
+        if _restart_snapshot(self.directory, check=True, deadline=deadline) != digest:
             return False
         with self._gate:
-            if self._released or self._generation != generation:
+            if self._released or self._generation != generation or time.monotonic() >= deadline:
                 return False
             if not self._restart_committed:
                 self._restart_until = time.monotonic() + RESTART_COMMIT_SECONDS
@@ -965,9 +977,9 @@ def _restart_blocks(directory, value):
     return False
 
 
-def _restart_snapshot(directory, *, check=False):
+def _restart_snapshot(directory, *, check=False, deadline=None):
     """The proof digest of that folder (see `proof_digest`); with `check`, None also when any entry blocks a
-    restart (`_restart_blocks`)."""
+    restart (`_restart_blocks`); with `deadline` (monotonic), None once it has passed (FIX-R2 P2)."""
     import hashlib
     directory = Path(directory)
     try:
@@ -980,6 +992,8 @@ def _restart_snapshot(directory, *, check=False):
         return None
     rows = []
     for name in names:
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
         try:
             value = _read_entry(directory / name)
         except JournalError:

@@ -166,8 +166,9 @@ def _validate_request(request: HistoryRequest) -> None:
         if not _closed(payload, set()) or request.request_id != 'update-stop':
             raise HistoryError('history_invalid_request')
     elif operation == 'service.stop_for_restart':
-        if (not _closed(payload, {'proof_digest'}) or not matches(payload['proof_digest'], _DIGEST)
-                or request.request_id != 'restart-stop'):
+        # FIX-R2 P2: `decide_by_ms`, the command's deadline for the service's decision (wall-clock ms).
+        if (not _closed(payload, {'proof_digest', 'decide_by_ms'}) or not matches(payload['proof_digest'], _DIGEST)
+                or not valid_integer(payload['decide_by_ms'], minimum=1) or request.request_id != 'restart-stop'):
             raise HistoryError('history_invalid_request')
     elif operation == 'history.takeover_report':
         if (not (_closed(payload, set()) or (_closed(payload, {'run_handle'})

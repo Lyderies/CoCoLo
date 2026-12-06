@@ -3708,11 +3708,12 @@ class RunDriver:
         """
         return len(self._giving_back) + len(self._removals)
 
-    def close_for_restart(self, digest):
+    def close_for_restart(self, digest, deadline=None):
         """UNF-2b: learning-restart-service's final no-child decision, made here at stop time: this service's launch
-        journal closes its launch gate only if its entries are exactly those the restart proved."""
+        journal closes its launch gate only if its entries are exactly those the restart proved (FIX-R2 P2: and
+        only by `deadline`)."""
         journal = getattr(self, '_journal', None)
-        return journal is not None and journal.close_for_restart(digest)
+        return journal is not None and journal.close_for_restart(digest, deadline)
 
     def commit_restart_stop(self):
         """FIX-R1 H1: the service begins the restart stop it accepted; False once its window ended (withdrawn: its

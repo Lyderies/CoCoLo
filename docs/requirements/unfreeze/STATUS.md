@@ -39,8 +39,9 @@ runtime-releases.json untouched).
   service_unreadable, service_unproven, service_not_this_project, process_check_failed, journal_unreadable,
   child_alive, child_unproven, run_unproven, container_unproven, proof_changed, service_stop_incomplete,
   service_stop_unanswered, restart_check_failed.
-- Record: `<state>/projects/<id>/service-restarts.json` (0600, atomic replace, last 10 uses; only the latest
-  host-class refusal is kept, FIX-R1 LOW); learning-status `service_restarts` {uses, last, summary} or null.
+- Record: `<state>/projects/<id>/service-restarts.json` (0600, atomic replace, version 2: last 10 uses plus the
+  refused callers' count apart, FIX-R2 P3); learning-status `service_restarts` {uses, last, summary,
+  refused_callers} or null. Trust boundary, decision deadline: see Fix round 2 below.
   docs/troubleshooting.md section updated for fix round 1.
 
 ## Tests (RED first, then GREEN)
@@ -117,6 +118,54 @@ processes, the E2c harness; registered scenario/integration).
   its own (its documented limit); markers remain a consistency check, not identity (hosts.py trust model); the
   freeze itself is reproduced only in process (a real service cannot be given D-CAP-1 off), the real-process test
   proves the identity check, stop and fresh start.
+
+## Fix round 2 (FIX-R2.md, LAST; review reviews/040-unfreeze-r1-confirm-run-20261206-134529: Codex NOT READY, one
+## MEDIUM; Claude READY WITH CORRECTIONS)
+New requirement IDs (tests/requirements/unfreeze.json): UNF-1d (P1), UNF-4c (P2), UNF-5c (P3); UNF-1c statement now
+points at UNF-5c. New module tests.test_unfreeze_trust (TrustAndAccountingTests, the integration tests of this round;
+registered scenario/integration, 16 s) so test_unfreeze_refusals stays inside its 60 s budget.
+- P1 trust boundary (owner 2026-11-13: a caller able to read the owner-only state root is trusted; a sandboxed review
+  child cannot read it): `service_restart._owner_state` right after the host class and before any record: the state
+  root opens as `CollectorPaths` (0700, this uid, no link) and its `client-runtimes` folder (where the owner
+  enrollment's key lives) is owner-only and listable, else `owner_state_unavailable` (new code, REASONS and
+  refusal_steps EXACT). `_stop` reads the host key with `read_capability` (0600 file of this user in that folder)
+  before enrolling; without it the stop is never sent (no more silently unenrolled stop). Residual, by design and
+  documented (docs/troubleshooting.md, module docstring): an UNSANDBOXED same-user process with no marker and a
+  terminal of its own is a trusted caller (it can read the key itself); markers and the terminal check are a
+  consistency check, not an identity. Nothing was widened.
+- P2 bounded decision: the stop carries `decide_by_ms` (now + STOP_DECISION_SECONDS 15 s < STOP_REQUEST_SECONDS 20 s;
+  history_api validates it); service_host turns it into a monotonic deadline at the request and the journal caps it
+  (`launch_journal.RESTART_DECISION_SECONDS` 15 s); `close_for_restart(digest, deadline)` refuses when the deadline
+  passed before, during (checked per entry read) or after the reads. The `service_stop_unanswered` text says so.
+- P3 refusal accounting: record version 2 {uses (last 10 genuine), refused_callers {count, last}} (version 1 still
+  read). A host-class refusal only bumps the count, never evicts a use, never replaces an unreadable record; its reply
+  has `recorded: null` whatever the records hold or whether the project is registered (an owner_state_unavailable
+  caller is not recorded at all). learning-status `service_restarts` gains `refused_callers`; `uses` counts both.
+- P4: host withdraw branch tested unmocked; COCOLO_RUN_TAG in the harness MARKERS; MAX_ENTRIES bound tested (and now
+  also enforced by the command's own proof, `_entry_names`).
+- LOW, stranded slot: tested (`test_UNF_4b_a_launch_refused_inside_the_window_does_not_strand_its_slot`): a run claimed
+  just before the gate closed has its spawn refused in the window (launch_failed) and the existing D-CAP-1 rules
+  release its slot; a review after the window is admitted. LOW, "not running" from one folder's lock: recorded, not
+  changed: `client_runtime.runtime_directory(state, root)` is keyed only by the state key and project root (no runtime
+  version), and every project host takes its `host.lock` there (service_host.py `runtime_directory(state,
+  self._project_root)`), so no live service of the project can hold a lock elsewhere.
+- RED (before the code, head 8bae1493): 10 new tests: 6 failures + 2 errors, each the finding: UNF-1d sandboxed PTY
+  caller -> restart_records_unreadable/recorded false (not owner_state_unavailable); unreadable host key ->
+  service_stop_unanswered after a stop sent unenrolled; UNF-4c late decision STOPPED the service after the command
+  reported unanswered; close_for_restart had no deadline; no STOP_DECISION_SECONDS; UNF-5c the child's refusal evicted
+  the oldest of ten genuine uses; MAX_ENTRIES: the command's proof read past the bound. Tests of existing behaviour,
+  red by mutation: withdraw test RED with the flag reset removed from service_host (True is not false); harness test
+  RED with COCOLO_RUN_TAG out of MARKERS ((2, refused)); the stranded-slot test proves existing D-CAP-1 behaviour.
+- GREEN: unfreeze modules (refusals, restart, live, trust) 54 OK 98 s. parallel_tests --module (all four):
+  metadata_errors [], failed_units [], requirement_failures [], budget_failures []. Catalogue regenerated twice
+  byte-identical (the 7 checks moved to test_unfreeze_trust removed from their old names by hand, GEN-1).
+- Regression (named modules): refusal_steps, reply_shape_compatibility, b2_service_outcome, launch_journal,
+  container_launch_journal, rsf_s7_journal, service_protocol, history_api 190 OK 35 s; dupd1_idle_handover,
+  dupd1_service_launch, b4t_takeover_owner, dcap1_dispatch, health_holds, a4t_custody, host_commands 216 tests 83 s:
+  only the 2 known base failures in dcap1_dispatch; root generate_test_metadata + s1_launch_metadata OK;
+  test_runtime_release only the known digest pin (UNF-6). ruff clean.
+- Not run here (for the primary before merge): `parallel_tests.py --affected 10e556ca` and test_reply_shape_live
+  (778 s; the stop's REPLY shape is unchanged, its request payload gained `decide_by_ms`).
 
 ## Open points for the primary / owner
 - (Round 1 open points on the host class and the race are closed by UNF-1b and UNF-2b above.)

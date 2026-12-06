@@ -13077,10 +13077,19 @@
   "checks": [
    "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
    "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1c_a_child_launched_without_any_marker_is_refused",
-   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1c_a_child_learns_nothing_of_the_records_and_cannot_push_uses_out"
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1c_a_child_learns_nothing_of_the_records_and_cannot_push_uses_out",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_1c_the_harness_clears_the_run_marker_of_the_process_it_runs_in"
   ],
   "source": "tests/requirements/unfreeze.json#UNF-1c",
-  "statement": "FIX-R1 M3: with no host marker and no --host-client, only the owner's own terminal may run learning-restart-service, proven by the existing owner-terminal check (stdin and stdout one terminal of this user, the process's controlling terminal); a child launched without any marker (pipes, no terminal) is refused host_client_unknown. The host class is checked before any record is read, so a refused child learns nothing of the records, and the record keeps only the latest host-class refusal, so a child's refusals never push other uses out."
+  "statement": "FIX-R1 M3: with no host marker and no --host-client, only the owner's own terminal may run learning-restart-service, proven by the existing owner-terminal check (stdin and stdout one terminal of this user, the process's controlling terminal); a child launched without any marker (pipes, no terminal) is refused host_client_unknown. The host class is checked before any record is read, so a refused child learns nothing of the records, and a child's refusals never push other uses out (FIX-R2 P3: they are counted apart, UNF-5c)."
+ },
+ "UNF-1d": {
+  "checks": [
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_1d_a_markerless_caller_with_its_own_terminal_but_no_owner_state_is_refused",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_1d_the_stop_is_never_sent_without_the_owner_enrollment_from_the_owner_only_state"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1d",
+  "statement": "FIX-R2 P1 (trust model, owner 2026-11-13: a caller able to read the owner-only state root is trusted; a sandboxed review child cannot read it): learning-restart-service checks, right after the host class and before any record is read, that the state root and its client-runtimes folder open as owner-only folders of this user, and sends the stop only after reading the owner enrollment's key (the project's host key, a 0600 file there); a caller that cannot (a markerless process with a terminal of its own under a sandbox profile denying the state root) is refused owner_state_unavailable with nothing changed, and the stop is never sent unenrolled. Residual by design, documented: an unsandboxed same-user process is a trusted caller."
  },
  "UNF-2": {
   "checks": [
@@ -13120,6 +13129,7 @@
   "checks": [
    "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_claim_racing_the_decision_is_never_blocked_by_its_reads_and_keeps_the_gate_open",
    "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_starting_or_running_child_refuses_the_closure_whatever_the_digest",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_more_entries_than_the_bound_are_never_read_and_never_proven",
    "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_2c_the_stop_sent_directly_with_the_current_digest_is_refused_while_a_child_runs"
   ],
   "source": "tests/requirements/unfreeze.json#UNF-2c",
@@ -13160,10 +13170,21 @@
  "UNF-4b": {
   "checks": [
    "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4b_an_accepted_closure_reopens_unless_the_service_begins_stopping_in_time",
-   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_stop_that_does_not_complete_is_reported_and_nothing_else_changes"
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_stop_that_does_not_complete_is_reported_and_nothing_else_changes",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_4b_a_launch_refused_inside_the_window_does_not_strand_its_slot",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_4b_the_hosts_own_check_past_the_window_withdraws_the_stop_and_launches_go_on"
   ],
   "source": "tests/requirements/unfreeze.json#UNF-4b",
   "statement": "FIX-R1 H1: an accepted restart stop closes the launch gate only for a bounded window: a service that has not begun stopping within it withdraws the stop and launches again, so a stop that does not complete leaves the service serving and launching as before; the reply (service_stop_incomplete) says so in plain words and a re-run of the command can clear the freeze."
+ },
+ "UNF-4c": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4c_the_service_decides_only_before_its_deadline",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4c_the_service_never_decides_after_the_command_has_stopped_waiting",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_4c_a_decision_the_command_has_given_up_on_is_never_acted_on"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-4c",
+  "statement": "FIX-R2 P2: the service's restart decision is bounded: the command sends its deadline (decide_by_ms, STOP_DECISION_SECONDS 15 s, shorter than its request of 20 s) and the service also caps it (RESTART_DECISION_SECONDS 15 s from the request); a decision that would come later (slow reads included) is refused and changes nothing, so the service never stops after the command reported that it serves on as before; the accepted stop's commit window ends before the command stops waiting."
  },
  "UNF-5": {
   "checks": [
@@ -13184,6 +13205,13 @@
   ],
   "source": "tests/requirements/unfreeze.json#UNF-5b",
   "statement": "FIX-R1 L-M and LOW: every failure has a named outcome and a use record: unreadable service discovery while a service holds the project's host lock is service_unreadable (not running only when no live service holds it), an unexpected error is restart_check_failed, a stop request that got no answer is service_stop_unanswered, and a stop is reported only once the host lock is seen free or gone (a lock that cannot be checked is not released)."
+ },
+ "UNF-5c": {
+  "checks": [
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_5c_refused_callers_are_counted_apart_from_ten_genuine_uses"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-5c",
+  "statement": "FIX-R2 P3: refusals of the caller's host class are counted apart from the last ten uses (a count and the latest, in the same record; learning-status shows refused_callers): they never evict a genuine use (tested at ten), never replace a record that cannot be read, and the refused caller's reply is the same whatever the records hold or whether the project is registered (recorded null)."
  },
  "USAGE-RECHECK-1": {
   "checks": [

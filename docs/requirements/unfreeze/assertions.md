@@ -59,3 +59,23 @@ Fix round 1 (FIX-R1.md; nothing weakened; every change below is listed old -> ne
   say what is now true (the existing 'did not stop' and 'try again' message assertions still hold);
   refusal_steps EXACT `service_stop_incomplete` reworded; new codes `container_unproven`, `service_stop_unanswered`,
   `restart_check_failed` with their own steps (RefusalWordsTests covers each).
+
+Fix round 2 (FIX-R2.md; nothing weakened; every change below is listed old -> new):
+- test_unfreeze_refusals `test_UNF_1c_a_child_learns_nothing_of_the_records_and_cannot_push_uses_out`: old: after 12
+  child refusals the use list holds exactly ONE `restart_child_refused` (round 1 kept the latest host-class refusal
+  among the uses) -> new: the use list holds NONE, and learning-status `refused_callers` is 12. Reason: FIX-R2 P3
+  (refused callers counted apart from the uses). Its other assertions (the genuine `process_check_failed` use is
+  kept) are unchanged; the new boundary test at ten genuine uses is test_unfreeze_trust UNF-5c.
+- test_unfreeze_refusals `RefusalHarness.stop_directly` (the direct-op helper, not an assertion): its payload gains
+  `decide_by_ms` (now + 15 s), which the op now requires (FIX-R2 P2); the test's expectation ({'stopping': False}
+  with a live child) is unchanged.
+- test_unfreeze_restart `MARKERS` (the harness's cleared markers): ADDED `COCOLO_RUN_TAG` (FIX-R2 P4); nothing removed.
+- test_unfreeze_refusals `test_UNF_5_refusals_are_recorded_and_shown_in_learning_status`: unchanged; `uses` stays 2
+  because learning-status `uses` counts the genuine uses plus the refused callers.
+- service_restart.REASONS `service_stop_unanswered` reworded (says the service never acts after the command's
+  deadline); its existing 'did not answer' assertion still holds. New code `owner_state_unavailable` with its own
+  refusal_steps EXACT step (RefusalWordsTests covers it).
+- history op `service.stop_for_restart` request payload: {proof_digest} -> {proof_digest, decide_by_ms}; its reply
+  shape (reply_shapes.py {'stopping'}) and the op-set pin are unchanged.
+- Seven new FIX-R2 integration tests were written in test_unfreeze_refusals and moved, unchanged, to the new module
+  test_unfreeze_trust (budget: refusals measured 65 s with them); their old catalogue names were removed by hand.

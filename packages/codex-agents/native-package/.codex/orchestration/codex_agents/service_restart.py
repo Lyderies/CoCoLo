@@ -13,6 +13,14 @@ Who may run it (UNF-1b, FIX-R1 M3): a primary session (the existing host-class c
 (no host marker, and the existing owner-terminal check: a controlling terminal of this user); a review child (its
 child or run marker) or anything else is refused, before any record is read.
 
+Trust boundary (FIX-R2 P1; owner decision 2026-11-13, the 0.3.0 enrollment boundary): a caller able to read the
+owner-only state root is a trusted caller; a sandboxed review child cannot read it. The stop is sent only under the
+owner enrollment, whose key exists only in that state root (the project's host key, a 0600 file of this user in an
+owner-only folder, issued by the live service): a caller that cannot read the state root as its owner is refused
+`owner_state_unavailable` before any record is read, and the stop is never sent unenrolled. Residual, by design: an
+unsandboxed process of the same user that opens a terminal of its own and carries no marker IS a trusted caller
+(it could read the key itself); the markers and the terminal check are a consistency check, not an identity.
+
 The service must be this account's service for exactly this project: its hint names the registered project, its
 private folder is this user's and owner-only, its socket peer is this user's, and its launch line names this state
 and project folder (`takeover_process.same_project_service`). "Not running" is said only when no live service holds
@@ -41,14 +49,18 @@ import time
 STOP_WAIT_SECONDS = 30.0
 # The stop request itself: the service checks its journal (and any watched child) before it answers.
 STOP_REQUEST_SECONDS = 20.0
+# FIX-R2 P2: the deadline sent with the stop (`decide_by_ms`): the service decides by then or refuses, so it never acts
+# on a stop after this command has given up on its answer. Shorter than the request, so its answer can still arrive.
+STOP_DECISION_SECONDS = 15.0
 RECORD_NAME = 'service-restarts.json'
 MAX_RECORDED_USES = 10
 MAX_RECORD_BYTES = 8192
 MAX_HELD_RUNS = 64
 OUTCOMES = frozenset({'stopped', 'not_running', 'refused'})
-# FIX-R1 LOW: refusals of the caller's host class; the record keeps only the latest of them, so a child calling again
-# and again never pushes the other uses out.
+# FIX-R1 LOW, FIX-R2 P3: refusals of the caller's host class are counted apart from the uses (a count and the latest),
+# so a child calling again and again never pushes a use out or replaces a record it cannot read.
 HOST_REFUSALS = frozenset({'restart_child_refused', 'host_client_unknown'})
+MAX_REFUSAL_COUNT = 1_000_000_000
 
 _NOTHING = ' Nothing was changed.'
 REASONS = {
@@ -57,6 +69,9 @@ REASONS = {
     'host_client_unknown': 'The session running this command is neither one primary host nor the owner\'s own '
                            'terminal (its host markers are missing, mixed or disagree with --host-client, or it has '
                            'none and is not at a terminal of its own).' + _NOTHING,
+    'owner_state_unavailable': "This session cannot read CoCoLo's owner-only state as its owner (where the key the "
+                               "service's stop needs is kept), so it is not a trusted caller; a sandboxed review child "
+                               "never can." + _NOTHING,
     'restart_project_unknown': 'This project is not registered with CoCoLo.' + _NOTHING,
     'restart_records_unreadable': "CoCoLo's account records could not be read to list the runs this project holds." + _NOTHING,
     'service_unreadable': "This project's service details could not be read just now; try again in a moment."
@@ -80,9 +95,10 @@ REASONS = {
                                'stopping within its short window withdrew the stop by itself and serves on exactly as '
                                'before, launches included; one that had begun finishes stopping by itself. Run '
                                'learning-status to see which; running this command again is safe.',
-    'service_stop_unanswered': 'The service did not answer the stop request and did not stop in time. Had it '
-                               'accepted the stop, it withdraws it by itself unless it had begun stopping, so it '
-                               'serves on as before; run learning-status, then try again.',
+    'service_stop_unanswered': 'The service did not answer the stop request and did not stop in time. It never '
+                               'acts on the request after the deadline this command gave it, and a stop it had '
+                               'accepted is withdrawn by itself unless it had begun stopping, so it serves on as '
+                               'before; run learning-status, then try again.',
     'restart_check_failed': 'CoCoLo hit an unexpected error while checking whether the service could be restarted, '
                             'so it did not stop it.' + _NOTHING,
 }
@@ -123,6 +139,23 @@ def _host_refusal(environ, explicit_host):
             return 'host_client_unknown'
     except Exception:
         return 'host_client_unknown'
+
+
+def _owner_state(state_root):
+    """FIX-R2 P1: the trust boundary, before any record is read: the state root opens as an owner-only folder of this
+    user (`CollectorPaths`: 0700, this uid, no link) and so does its `client-runtimes` folder, where the owner
+    enrollment's key is kept (not there yet on a state no service has used: nothing holds a key, nothing to stop).
+    A caller that cannot (a sandboxed review child, another user) is refused `owner_state_unavailable`."""
+    from .collector_paths import CollectorPaths, _check_owner_mode
+    try:
+        paths = CollectorPaths(None if state_root is None else Path(state_root))
+        try:
+            _check_owner_mode(paths.root / 'client-runtimes', directory=True)
+        except FileNotFoundError:
+            return
+        os.listdir(paths.root / 'client-runtimes')
+    except Exception:
+        raise RestartRefused('owner_state_unavailable') from None
 
 
 def _held_runs(state, root):
@@ -172,9 +205,13 @@ def _entry_names(directory):
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
         raise RestartRefused('journal_unreadable')
     try:
-        return sorted(name for name in os.listdir(directory) if _entry_name(name))
+        names = sorted(name for name in os.listdir(directory) if _entry_name(name))
     except OSError:
         raise RestartRefused('journal_unreadable') from None
+    from . import launch_journal
+    if len(names) > launch_journal.MAX_ENTRIES:
+        raise RestartRefused('journal_unreadable')  # FIX-R2 P4: never read past the journal's own bound
+    return names
 
 
 def _snapshot(directory):
@@ -323,13 +360,23 @@ def _stop(state, root, scope, endpoint, directory, digest):
     from .history_api import HistoryClient
     from .history_contracts import HistoryError
     from .hosts import OWNER_CLIENT
+    from .service_enrollment import EnrollmentError, read_capability
     from .takeover_preflight import client_paths
     # The client paths type, not the owner's LearningState: the host key is read only through it (capability_path).
-    enroll_clients(client_paths(state), root, scope, (endpoint,), host_client=OWNER_CLIENT)
+    paths = client_paths(state)
+    try:
+        # FIX-R2 P1: the owner enrollment is this key, read only from the owner-only state root (a 0600 file of this
+        # user in an owner-only folder); without it nothing is asked (never an unenrolled stop).
+        read_capability(paths, root, 'host')
+    except EnrollmentError:
+        raise RestartRefused('owner_state_unavailable') from None
+    enroll_clients(paths, root, scope, (endpoint,), host_client=OWNER_CLIENT)
     answered = True
     try:
+        # FIX-R2 P2: the service decides by this time or refuses; this command waits for the answer longer than that.
+        decide_by_ms = time.time_ns() // 1_000_000 + int(STOP_DECISION_SECONDS * 1000)
         reply = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=STOP_REQUEST_SECONDS)._call(
-            'service.stop_for_restart', 'restart-stop', {'proof_digest': digest})
+            'service.stop_for_restart', 'restart-stop', {'proof_digest': digest, 'decide_by_ms': decide_by_ms})
         if reply.get('stopping') is not True:
             return 'refused'
     except HistoryError:
@@ -364,8 +411,21 @@ def _checked_use(value):
                     for name in ('held_slots', 'released_at_stop')))
 
 
+def _checked_refusals(value):
+    """FIX-R2 P3: the refused callers' tally: {'count', 'last'}, `last` the latest such refusal (None only at 0)."""
+    return (type(value) is dict and set(value) == {'count', 'last'} and type(value['count']) is int
+            and 0 <= value['count'] <= MAX_REFUSAL_COUNT and (value['last'] is None) == (value['count'] == 0)
+            and (value['last'] is None or (_checked_use(value['last']) and value['last']['reason_code'] in HOST_REFUSALS)))
+
+
 def read_uses(state_root, project_id):
     """The recorded uses, oldest first; [] when none; None when the record cannot be read."""
+    record = _read_record(state_root, project_id)
+    return None if record is None else record[0]
+
+
+def _read_record(state_root, project_id):
+    """(uses, refused callers' tally); ([], none) when there is no record; None when it cannot be read."""
     from .collector_paths import CollectorPaths
     try:
         path = _record_path(CollectorPaths(state_root), project_id)
@@ -374,7 +434,7 @@ def read_uses(state_root, project_id):
         try:
             descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
-            return []
+            return [], {'count': 0, 'last': None}
         try:
             info = os.fstat(descriptor)
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077
@@ -384,18 +444,26 @@ def read_uses(state_root, project_id):
         finally:
             os.close(descriptor)
         document = json.loads(raw)
-        if (type(document) is not dict or set(document) != {'version', 'uses'} or document['version'] != 1
-                or type(document['uses']) is not list or len(document['uses']) > MAX_RECORDED_USES
+        if type(document) is not dict or document.get('version') not in (1, 2):
+            return None
+        fields = {'version', 'uses'} | ({'refused_callers'} if document['version'] == 2 else set())
+        if (set(document) != fields or type(document['uses']) is not list
+                or len(document['uses']) > MAX_RECORDED_USES
                 or not all(_checked_use(use) for use in document['uses'])):
             return None
-        return document['uses']
+        refused = document.get('refused_callers', {'count': 0, 'last': None})
+        if not _checked_refusals(refused):
+            return None
+        return document['uses'], refused
     except Exception:
         return None
 
 
-def _record(state, project_id, use):
+def _record(state, project_id, use, *, caller_refused=False):
     """Append this use (bounded to the last MAX_RECORDED_USES) beside the project's store; whether it was kept.
 
+    FIX-R2 P3: a caller refused for its host class is only counted, apart from the uses (it never pushes one out),
+    and never replaces a record that cannot be read; a use of a trusted caller starts a new record in its place.
     Only into the project's existing owner-only folder: nothing is created above it."""
     path = _record_path(state, project_id)
     if path is None:
@@ -404,17 +472,22 @@ def _record(state, project_id, use):
         info = os.lstat(path.parent)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
             return False
-        uses = read_uses(state.root, project_id) or []
-        if use['reason_code'] in HOST_REFUSALS:
-            # FIX-R1 LOW: only the latest refusal of a caller's host class is kept, so a child calling again and
-            # again never pushes the other uses out of the bounded record.
-            uses = [kept for kept in uses if kept['reason_code'] not in HOST_REFUSALS]
-        uses = uses[-(MAX_RECORDED_USES - 1):] + [use]
+        record = _read_record(state.root, project_id)
+        if record is None:
+            if caller_refused:
+                return False
+            record = [], {'count': 0, 'last': None}
+        uses, refused = record
+        if caller_refused:
+            refused = {'count': min(refused['count'] + 1, MAX_REFUSAL_COUNT), 'last': use}
+        else:
+            uses = uses[-(MAX_RECORDED_USES - 1):] + [use]
         temporary = path.with_name('.' + RECORD_NAME + '-' + secrets.token_hex(8))
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(descriptor, 'wb') as stream:
-                stream.write(json.dumps({'version': 1, 'uses': uses}, sort_keys=True).encode('ascii'))
+                stream.write(json.dumps({'version': 2, 'uses': uses, 'refused_callers': refused},
+                                        sort_keys=True).encode('ascii'))
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, path)
@@ -448,18 +521,26 @@ def restart_service(state_root, project_root, *, environ=None, explicit_host=Non
     environ = os.environ if environ is None else environ
     now_ms = time.time_ns() // 1_000_000 if now_ms is None else now_ms
     state, project_id, held = None, None, None
-    outcome, reason, released = 'refused', None, None
+    outcome, reason, released, caller_refused = 'refused', None, None, False
     try:
         # FIX-R1 LOW: the caller's host class first, before any record is read: a refused child learns nothing of
-        # the account's records (whether this project is registered); the project is looked up only to record it.
+        # the account's records (whether this project is registered); the project is looked up only to count it.
         refusal = _host_refusal(environ, explicit_host)
         if refusal is not None:
+            caller_refused = True
             try:
                 state = LearningState(None if state_root is None else Path(state_root), create=False)
                 project_id, _ = _held_runs(state, _canonical_project_root(Path(project_root)))
             except Exception:
                 project_id = None
             raise RestartRefused(refusal)
+        # FIX-R2 P1: the trust boundary next, still before any record: a caller that cannot read the owner-only
+        # state root as its owner (a sandboxed review child) is refused, and nothing of it is recorded.
+        try:
+            _owner_state(state_root)
+        except RestartRefused:
+            caller_refused = True
+            raise
         try:
             state = LearningState(None if state_root is None else Path(state_root), create=False)
             root = _canonical_project_root(Path(project_root))
@@ -497,7 +578,10 @@ def restart_service(state_root, project_root, *, environ=None, explicit_host=Non
         outcome, reason = 'refused', 'restart_check_failed'
     use = {'at_ms': now_ms, 'outcome': outcome, 'reason_code': reason, 'held_slots': held,
            'released_at_stop': released}
-    recorded = state is not None and project_id is not None and _record(state, project_id, use)
+    recorded = state is not None and project_id is not None and _record(state, project_id, use,
+                                                                        caller_refused=caller_refused)
+    if caller_refused:
+        recorded = None  # FIX-R2 P3: a refused caller's reply never says what the records hold (or whether they exist)
     reply = {'ready': outcome != 'refused', 'outcome': outcome, 'reason_code': reason, 'held_slots': held,
              'released_at_stop': released, 'recorded': recorded, 'message': _message(outcome, reason, held, released)}
     if outcome == 'refused':
@@ -508,10 +592,16 @@ def restart_service(state_root, project_root, *, environ=None, explicit_host=Non
 def restart_status(state_root, project_id):
     """learning-status: the recorded uses of learning-restart-service with one plain line; None when none or
     unreadable (a diagnostic: it never stops learning-status)."""
-    uses = read_uses(state_root, project_id)
-    if not uses:
+    record = _read_record(state_root, project_id)
+    if record is None:
         return None
-    last = uses[-1]
+    uses, refused = record
+    if not uses and not refused['count']:
+        return None
+    # FIX-R2 P3: the uses and the refused callers' count are kept apart; `uses` counts both, `last` is the latest.
+    last = uses[-1] if uses else refused['last']
+    if refused['last'] is not None and refused['last']['at_ms'] > last['at_ms']:
+        last = refused['last']
     minutes = None
     try:
         minutes = max(0, (time.time_ns() // 1_000_000 - last['at_ms']) // 60_000)
@@ -524,5 +614,8 @@ def restart_status(state_root, project_id):
         what = f"stopped the service ({last['held_slots'] or 0} held run(s) proven to have no live child)"
     else:
         what = 'found no service running'
-    summary = (f"learning-restart-service was used {len(uses)} time(s) recently; the last use{when} {what}.")
-    return {'uses': len(uses), 'last': dict(last), 'summary': summary}
+    total = len(uses) + refused['count']
+    summary = (f"learning-restart-service was used {total} time(s) recently; the last use{when} {what}."
+               + (f" {refused['count']} of them came from a session that may not restart the service (a review child "
+                  "or an unknown host) and were refused; they are counted apart." if refused['count'] else ''))
+    return {'uses': total, 'last': dict(last), 'summary': summary, 'refused_callers': refused['count']}
