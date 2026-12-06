@@ -196,11 +196,22 @@ version cannot resume its account takeover authority.
 
 ## Update hand-over
 
-An update can proceed while a child runs. The updated project's old child ends
-as `lost`; finished results remain available for recording by the currently
+An update can proceed while a child runs. Setup then warns that the project's
+service is running that many child runs and that the update stops them: they
+end as `lost`; finished results remain available for recording by the currently
 enrolled host. Other projects keep running, and their slots remain held until
 their own update or the ordinary account recovery rule. Status lists their
 locally verified update commands.
+
+Only the child runs setup warned about may be ended. Setup passes the number
+it showed to the hand-over (`learning-update-takeover --lose-children N`) and
+the hand-over records it; without it (or for more runs than it names) the
+update never ends a running child: it sends no stop that ends runs and no
+signal. When a child starts after setup showed its plan (setup showed none, or
+fewer), the update stops with `child_run_started` once the collector has
+stopped and before the old service is touched: nothing was stopped, the update
+was undone, the collector starts again on next use and that run keeps running.
+When it has finished, run `./setup.sh --update` again.
 
 An orchestration opened before an update can be closed by the same host class
 with `learning-close-orchestration --orchestration-handle HANDLE --status completed`
@@ -230,15 +241,15 @@ Setup and update now start the project service only from its protected runtime
 copy under `~/.codex/agent-orchestration/` or the project's installed copy,
 never from a CoCoLo source clone.
 
-The old service makes the last check itself. When the update found no child run
-but one started before the old service was stopped, the old service refuses to
-stop (0.8.88 and later), or the update does not ask an earlier one to stop while
-that run is counted. The run keeps going and the update stops with
-`service_still_finishing`. Nothing else needs doing: when that run has finished,
-the old service stops by itself; then run `./setup.sh --update` to finish. Only
-an update that said beforehand that a running child ends as lost stops an old
-service that still holds a run. If the old service refused the update's stop
-request, the update's message names the reason it gave.
+A hand-over that resumes past that point (its journal was kept) checks again
+when it stops the old service: a counted child the owner did not accept as lost
+is not ended. A 0.8.88 or later service is sent only its idle-only stop, which
+it refuses while it holds work; an earlier service is sent no stop and is not
+signalled. The update then stops with `service_still_finishing`. A 0.8.88 or
+later service also keeps any work a client starts while its idle-only stop
+waits: the stop is cancelled, never acted on, and the service stops by itself
+once idle. If the old service refused the update's stop request, the update's
+message names the reason it gave.
 
 `predecessor_unproven` means a busy old service (one with a child run in
 progress) could not be confirmed as this project's own service. Nothing was
@@ -285,10 +296,11 @@ the update resumes. An unresponsive collector is never signalled by the update.
 one identity-checked SIGTERM, with bounded escalation against that same process;
 a newer service uses its authenticated stop operation. If escalation was needed,
 the old child may still run and its slot stays held until it is proven gone.
-`service_still_finishing` means the old service was told to stop by hint
-withdrawal and is finishing its work first. Its child runs to its end, at most
-at its deadline. Then run `./setup.sh --update` to finish; nothing else needs
-doing. This is a resumable failure, so it never says nothing was changed.
+`service_still_finishing` means the old service no longer takes new work (its
+hint was withdrawn) but still holds work the update may not end, so nothing was
+stopped. It stops by itself once that work has finished, at most at its run's
+deadline. Then run `./setup.sh --update` to finish; nothing else needs doing.
+This is a resumable failure, so it never says nothing was changed.
 
 `predecessor_lock_inherited` means this project's old service stopped, but
 another program still holds its records lock. Nothing was taken over yet.

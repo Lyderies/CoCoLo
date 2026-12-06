@@ -373,6 +373,20 @@ class EnrolledFrontend:
         self._listeners = []
 
 
+def _admitting(host):
+    """UPD-0888-13: a host's request (a run's control or driver connection, an orchestration, result or history
+    request) is about to be admitted. A waiting idle-only stop is cancelled (nothing is ended: the service stays and,
+    withdrawn, stops by itself once idle). False once an idle-only stop is committed: nothing more is admitted."""
+    gate = getattr(host, '_stop_gate', None)
+    if gate is None:
+        return True
+    with gate:
+        state = getattr(host, '_update_stop_requested', False)
+        if state == 'if_idle':
+            host._update_stop_requested = state = False
+        return state != 'idle'
+
+
 class ProjectServiceHost:
     def __init__(self, state, project_root, scope, open_history, runtime_limits, limits, *, clock_ns=time.monotonic_ns,
                  bundle_root=None):
@@ -389,6 +403,10 @@ class ProjectServiceHost:
         # UPD-0888-8: an update's bare stop is granted (on the writer thread, which authorizes requests) only while the
         # last finished owner pass held no work; the owner thread rechecks after every pass and withdraws a granted
         # idle-only stop if work was admitted meanwhile. Until a first pass has finished, work counts as held.
+        # UPD-0888-13: the grant ('if_idle') is a request only. It is acted on at `update_stop_due` (the owner thread,
+        # under this gate), which rechecks held work and commits ('idle') or cancels it; every request admitted for a
+        # host while it waits cancels it, and once committed nothing more is admitted. True: the consented
+        # lose_running stop.
         self._stop_gate = threading.Lock()
         self._work_seen, self._update_stop_requested = True, False
         try:
@@ -478,6 +496,8 @@ class ProjectServiceHost:
         if kind != 'project' and self._frontend.context(token).enrolled.host_client == OWNER_CLIENT:
             # The owner's terminal has learning commands only; it controls and drives no run.
             raise HistoryError('history_not_authorized')
+        if kind != 'project' and not _admitting(self):
+            raise HistoryError('history_service_unavailable')  # UPD-0888-13: committed to an idle-only stop
         if kind == 'control':
             self._runtime.attach_control(connection, token)
         elif kind == 'project':
@@ -498,7 +518,7 @@ class ProjectServiceHost:
         enrolled = self._enrolled_control(token)
         if (enrolled is None or self._driver is None or request.operation not in {'project.status', 'project.cancel'}
                 or hashlib.sha256(encode_control_request(request)).hexdigest() != enrolled.request_digest
-                or not self._driver.owns(request.target, enrolled.host_client)):
+                or not self._driver.owns(request.target, enrolled.host_client) or not _admitting(self)):
             return None
         return ControlAuthorization(ControlScope(**self._scope.as_data()), request.target, service_request_digest(request),
                                     frozenset({'project.status', 'project.cancel'}))
@@ -548,6 +568,8 @@ class ProjectServiceHost:
             scope = request.scope
             from .project_takeover import ADOPTED_ORCHESTRATION_OPERATIONS
             operations = ADOPTED_ORCHESTRATION_OPERATIONS
+        if not _admitting(self):
+            return None
         return OrchestrationAuthorization(scope, orchestration_request_digest(request),
                                           entry.enrolled.host_client, operations)
 
@@ -574,7 +596,8 @@ class ProjectServiceHost:
         if (entry is None or entry.kind != 'project' or entry.enrolled.role != 'host'
                 or entry.enrolled.host_client == OWNER_CLIENT
                 or self._stored(lambda lane: lane.stored_result_context(request.binding,
-                                                                        entry.enrolled.host_client)) is None):
+                                                                        entry.enrolled.host_client)) is None
+                or not _admitting(self)):
             return None
         # RS-B-B4t-2.1: an earlier runtime's attempt only along this store's own takeover chain.
         adopted = (request.binding.runtime_digest != self._scope.runtime_digest
@@ -592,20 +615,25 @@ class ProjectServiceHost:
                     or entry.enrolled.request_digest != history_request_digest(request)):
                 return None
             if request.payload.get('lose_running') is True:
-                # The busy plan: its update said this project's running child ends as lost (docs/troubleshooting.md,
-                # 'Update hand-over'), so the stop does not wait for held work.
-                self._update_stop_requested = True
-            else:
-                # UPD-0888-8: under the idle plan the final no-child decision is this service's own: it refuses while
-                # it holds a run (a child starting or running, a claim in flight, unfinished work for one), as its
-                # withdrawn hint already waits for. The hand-over then waits for it to stop by itself.
+                # The busy plan the owner accepted: setup's warning said this project's running child ends as lost
+                # (docs/troubleshooting.md, 'Update hand-over'), so the stop does not wait for held work.
                 with self._stop_gate:
-                    if self._work_seen:
-                        raise HistoryError('history_orchestration_pending')
-                    self._update_stop_requested = 'if_idle'
+                    self._update_stop_requested = True
+            else:
+                # UPD-0888-8: otherwise the final no-child decision is this service's own: it refuses while it holds a
+                # run (a child starting or running, a claim in flight, unfinished work for one), as its withdrawn hint
+                # already waits for. The hand-over then waits for it to stop by itself. UPD-0888-13: a grant is only a
+                # request; `update_stop_due` decides it where it is acted on. A stop already committed is kept.
+                with self._stop_gate:
+                    if getattr(self, '_update_stop_requested', False) in (False, 'if_idle'):
+                        if self._work_seen:
+                            raise HistoryError('history_orchestration_pending')
+                        self._update_stop_requested = 'if_idle'
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
                                         'host', frozenset({request.operation}))
         if entry.enrolled.host_client == OWNER_CLIENT and request.operation not in OWNER_HISTORY_OPERATIONS:
+            return None
+        if entry.enrolled.host_client != OWNER_CLIENT and not _admitting(self):
             return None
         if request.operation == 'history.read_record':
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request), 'host',
@@ -773,6 +801,8 @@ class ProjectServiceHost:
         except BaseException:
             with self._stop_gate:
                 self._work_seen = True
+                if self._update_stop_requested == 'if_idle':
+                    self._update_stop_requested = False  # UPD-0888-13: a failed pass withdraws a waiting idle-only stop
             raise
         held = self.work_held()
         with self._stop_gate:
@@ -805,7 +835,18 @@ class ProjectServiceHost:
             return True
 
     def stopping_for_update(self):
+        """Whether an update's stop was granted (waiting, committed or the consented lose_running stop); a read only."""
         return bool(getattr(self, '_update_stop_requested', False))
+
+    def update_stop_due(self):
+        """UPD-0888-13: where the serve loop acts on an update's stop (the owner thread, which also starts runs). A
+        waiting idle-only stop is decided here, under the stop gate every admission takes: held work cancels it (nothing
+        is ended), otherwise it is committed and nothing more is admitted. The lose_running stop is acted on as granted."""
+        self._owner()
+        with self._stop_gate:
+            if self._update_stop_requested == 'if_idle':
+                self._update_stop_requested = False if self.work_held() else 'idle'
+            return bool(self._update_stop_requested)
 
     def exhausted(self):
         self._owner()

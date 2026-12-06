@@ -70,10 +70,21 @@ class TakeoverError(RuntimeError):
         elif phase is None and code in A1_WRITE_FREE:
             message = A1_WRITE_FREE[code].format(n=lost, runs='child run' if lost == 1 else 'child runs')
         elif phase is not None and not undone and code == 'service_still_finishing':
-            message = ("The update stopped partway (service_still_finishing): this project's old service was told to stop "
-                       f"and is finishing its work first ({lost} child {'run' if lost == 1 else 'runs'}). "
-                       "It stops by itself when that ends, at most at the run's deadline. Then run ./setup.sh --update "
-                       "to finish. Nothing else needs doing.")
+            # UPD-0888-15 (review D): exactly what happened. The old service's hint was withdrawn, so it takes no new
+            # client, but it still holds work the update was not allowed to end; nothing was ended or signalled. Its count
+            # is not known here (the journal's runs are the plan's, not what the service holds now), so none is named.
+            message = ("The update stopped partway (service_still_finishing): this project's old service no longer "
+                       "takes new work, but it still holds work the update may not end, so nothing was stopped. It "
+                       "stops by itself once that work has finished, at most at its run's deadline. Then run "
+                       "./setup.sh --update to finish. Nothing else needs doing.")
+        elif code == 'child_run_started':
+            # UPD-0888-11/-12: the final census found a child the owner did not accept as lost (setup showed none, or
+            # fewer). Nothing of the old service was stopped or signalled.
+            message = ("The update stopped (child_run_started): a child run of this project started after setup showed "
+                       "its plan, and the update was not told that run may end, so nothing was stopped and it keeps "
+                       "running. " + ("The update was undone. The collector starts again on next use. "
+                                      if undone else "The hand-over is not finished. ")
+                       + "When that run has finished, run ./setup.sh --update again.")
         elif phase is not None and not undone and code == 'predecessor_lock_inherited':
             message = ("The update stopped partway (predecessor_lock_inherited): this project's old service has stopped, "
                        "but another program still holds this project's records lock, so nothing was taken over yet. "

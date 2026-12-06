@@ -1,7 +1,8 @@
 # UPD-0888 status (branch fix/0888-update-bytecode, worktree ~/Code/temp/cocolo-0888upd)
 
 State: fix round 1 (FIX-R1.md) DONE (46f68a83); UPD-0888-7 hand-over stop (FIX-STOP.md) DONE (d3741f04); its fix
-round 1 (FIX-STOP-R1.md, UPD-0888-8..10) DONE, committed on top of d3741f04 (see git log and the last section). Brief: BRIEF.md. Changed assertions:
+round 1 (FIX-STOP-R1.md, UPD-0888-8..10) DONE (e7145171); its fix round 2 (FIX-STOP-R2.md, UPD-0888-11..15, the LAST
+round) DONE, committed on top of e7145171 (see git log and the last section). Brief: BRIEF.md. Changed assertions:
 assertions.md. Round 1 section at the end.
 
 ## Cause (confirmed by a failing test before any code change)
@@ -194,3 +195,66 @@ test_setup_sh (269 s ceiling). ruff check . clean.
   and the hand-over fails service_stop_failed after its 30 s bound (named, resumable). (3) The busy mark is the plan the
   hand-over itself reads under the runtime lock (T0), not the wizard's earlier display: a child admitted between the
   wizard's plan and T0 is in the busy plan (ends as lost, as documented) although the wizard showed no warning for it.
+
+## UPD-0888-7 fix round 2 (FIX-STOP-R2.md; review reviews/040-upd0888-stop-r1-confirm-run-20261206-132239, NOT READY)
+- C1 -> UPD-0888-11 (consent). Setup passes the child count its warning showed: `learning-update-takeover
+  --lose-children N` (scripts/setup_wizard/flow.py `prepare_update_takeover`, only when the warning was shown). The CLI
+  records it in the intent the journal is created from (`takeover_preflight.consented_intent` -> predecessor_service
+  `lost_consent`, int >= 1, validated by takeover_journal). The ONLY authority to end a running child is
+  `OwnerOperations._loss_accepted`: busy plan AND 0 < children counted now <= lost_consent. Two gates:
+  (1) the final census, `reconcile_runs(late=False)` (phase collector_stopped -> runs_reconciled: collector stopped, hint
+  not yet withdrawn): an unaccepted counted child raises `child_run_started`; the coordinator undoes (authorization
+  restored, journal removed), no stop request, no signal, hint kept, the child keeps running. Chosen over "wait at the
+  stop" because the old service's account calls need the collector (account service lives in collector_host), which
+  the hand-over keeps paused after hint withdrawal: a counted child could not finish there, so waiting would hold the
+  update until the run's deadline. (2) the stop-time census in `_stop_service` (resume past the hint, or the store
+  adoption straggler): without acceptance no lose_running, no bare stop to a < 0.8.88 service, no signal; it waits as a
+  hint stop -> `service_still_finishing`.
+- C2 -> UPD-0888-12. The signal path (no stop op) uses the same two gates: an unaccepted counted child -> service_stop
+  'hint' (no pin, no signal); accepted -> pinned signal as before.
+- C3 -> UPD-0888-13 (service_host). The bare grant ('if_idle', writer thread) is a request only. `update_stop_due()`
+  (owner thread; project_service's serve loop now calls it instead of stopping_for_update) decides under `_stop_gate`:
+  work_held() -> cancelled (False), else committed ('idle'). `_admitting()` (under the same gate) is called by every
+  host admission point (control/driver attach, orchestration, result, non-owner history authorizations): it cancels a
+  waiting grant, and refuses once committed. A failed pass (exception path) withdraws a waiting grant. lose_running
+  (True) is acted on as before. A repeated stop request keeps a committed stop.
+- T -> UPD-0888-14 + test changes: resume test through child completion (coordinator `UpdateTakeover.run` with only the
+  collector side stubbed: idle plan, a run held by the service but not counted by the final census, 0.8.88 refusal ->
+  service_still_finishing at hint_withdrawn with the journal kept; gate opened, dispatch returns its result, run
+  released (wait_released), withdrawn service stops by itself; re-run of the retained journal reaches account_done with
+  outcomes lost=0/lost_held=0, then installed() and complete() (finish stubbed: it checks the successor service) remove
+  the journal). Busy mark and stop path derived by the real read_plan in
+  `AcceptedPlanTests.test_UPD_0888_11_the_plan_the_owner_accepted_decides_the_stop` (read_plan -> consented_intent ->
+  TakeoverJournal.create/read -> reconcile_runs -> stop_service, 5 rows). Foreign-folder test without withdraw_hint; L1
+  test asserts StateError (assertions.md A1/A2).
+- D -> UPD-0888-15. service_still_finishing text: no "told to stop", no plan child count; says nothing was stopped.
+  New child_run_started text (undone or not). docs/troubleshooting.md 'Update hand-over' rewritten (consent rule,
+  child_run_started, resumed hand-over, cancelled idle-only stop); the broader "old service makes the last check
+  itself" promise removed. CHANGELOG entry updated.
+- Red on e7145171 (test_upd0888_handover_stop with the new tests, 93 s): 16 of 27 failing incl. the idle-screen test (child
+  killed: `killpg SIGKILL` x3), resume test (child signalled SIGTERM/SIGKILL), signal no-consent test (reconcile did not
+  stop; would pin), admission-after-grant ("True is not false"), failed-pass grant ("True is not false"), wizard
+  (`--lose-children` absent), CLI (no consented_intent); UPD-0888-15 on base: message "was told to stop ... (3 child
+  runs)", docs without child_run_started. Green after: 29/29 (46.6 s, 2 fragments).
+- Fixture-only changes in other modules: test_b4t_takeover_owner (2 tests patch an empty census; assertions.md F5).
+- Named-module runs (parallel_tests, COCOLO_SKIP_REAL_PODMAN=1), failed_units [] and metadata_errors [] at the end:
+  run 1 (111 s, jobs 3): upd0888_handover_stop, b4t_takeover, b4t_takeover_owner (2 fixtures failed, F5, rerun 17 s
+  green), b4t_takeover_store, dupd1_idle_handover, dupd1_service_launch, b4t_native, _p68, _p69, runtime_release,
+  b4m_compatibility, stale_pending_binding, s15_owner_caps, root test_install_journal, test_setup_update_b4t, _2,
+  test_generate_test_metadata. run 2 (272 s, jobs 3): service_host, gate_socket, collector_exit, host_slots, _2,
+  dcap1_dispatch, project_driver, project_service_startup, b2_service_outcome_hosts (failed: its stub host calls
+  `ProjectServiceHost._authorize_history(stub)`, which had no `_admitting` method; fixed in product by making the gate a
+  module function `service_host._admitting(host)`, no fixture change), e2a_wake_wire, s37_r8b_close_after_update,
+  s37bcd, s39b_project_lifecycle, account_host, lost_run_settlement, _c, publication_replay_driver, holds_report,
+  health_hygiene, learning_cli_host, s12_account_lanes, ledger_owner_wiring. run 3 after that fix (45 s):
+  b2_service_outcome_hosts, upd0888_handover_stop, b4t_takeover. run 4 (70 s): runtime_release, root
+  test_generate_test_metadata, test_e2e_dupd1_upgrade_journey (44.6 s), _busy (55.4 s), dupd1_idle_handover,
+  service_host. Catalogue regenerated twice byte-identical; ruff check . clean. Not run: --affected (service_host and
+  takeover code are imported almost everywhere: near-full run, primary).
+- 0.8.88 runtime digest refreshed: 1412f43c... -> 5666d212... (never installed or published).
+- Open for the primary/owner: (1) consent is the count setup's warning SHOWED; setup still shows the warning and goes on
+  (no yes/no prompt), as the documented rule "an update can proceed while a child runs" says. A yes/no prompt before a
+  lossy hand-over is an owner UX decision. (2) After a `child_run_started` undo the collector "starts again on next
+  use" (existing rule); until some CoCoLo command starts it, the still-running child's account calls retry (up to 600 s
+  per call in project_driver). (3) The version gate trusts '0.8.88' for the idle-only stop (earlier 0.8.88 builds were
+  never installed).

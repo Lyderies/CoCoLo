@@ -738,7 +738,7 @@ def _run_update_takeover(args):
     from codex_agents.collector_client import PACKAGE_VERSION
     from codex_agents.takeover_journal import TakeoverJournal, JournalError
     from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
-    from codex_agents.takeover_preflight import read_plan
+    from codex_agents.takeover_preflight import consented_intent, read_plan
     from codex_agents.update_takeover import TakeoverError
     root = Path(args.state_root).expanduser() if args.state_root is not None else default_state_root()
     try:
@@ -766,7 +766,9 @@ def _run_update_takeover(args):
                 raise TakeoverError('records_upgrade_declined')
             if not fresh['needed']:
                 raise TakeoverError('predecessor_unverified')
-            return fresh['intent']
+            # UPD-0888-11: the loss the owner accepted (the child count setup's warning showed) goes into the intent the
+            # journal is created from; a resumed hand-over keeps the consent its journal recorded.
+            return consented_intent(fresh['intent'], getattr(args, 'lose_children', 0))
         operations = OwnerOperations(state, ORCHESTRATION_ROOT / 'cli.py', args.project_root, checked)
         document = run_owner_takeover(operations, action=args.action)
         predecessor = next((identity for identity in (plan['intent']['predecessor_service'],
@@ -2137,6 +2139,14 @@ def _trusted_host_route(
     return route, capability
 
 
+
+def _non_negative_int(value: str) -> int:
+    """A count given on the command line: a plain decimal integer, 0 or more (at most 2**63 - 1)."""
+    if not (value.isascii() and value.isdigit()) or len(value) > 19 or int(value) > 2**63 - 1:
+        raise argparse.ArgumentTypeError("expected a whole number, 0 or more")
+    return int(value)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -2267,6 +2277,8 @@ def build_parser() -> argparse.ArgumentParser:
     takeover.add_argument("--project-root", required=True, type=Path)
     takeover.add_argument("--upgrade-ledger", action="store_true")
     takeover.add_argument("--action", choices=("run", "installed", "complete"), default="run")
+    # UPD-0888-11: how many of this project's running child runs setup showed would end as lost; only these may be ended.
+    takeover.add_argument("--lose-children", type=_non_negative_int, default=0)
 
     learning_status = subparsers.add_parser(
         "learning-status", help="report persistent collector and redacted client health"

@@ -85,7 +85,39 @@ class OwnerOperations:
         return list(runs.values())
 
     def reconcile_runs(self, document, *, late):
+        if not late:
+            self._final_census(document)
         return TakeoverJournal(self.state.root).reconcile(document, self._runs(self._launch_snapshot()))
+
+    def _counted_children(self, journal):
+        """This project's children the account counts now, read from the ledger (no collector needed). Every phase that
+        asks runs after the collector, the only admitter, has stopped, so the count can only fall. None: no census to read
+        (a journal always names its root_digest; only a hand-built fixture has none)."""
+        if 'root_digest' not in journal or 'project_id' not in journal:
+            return None
+        from .takeover_preflight import _registry
+        _, _, children = _registry(self.state, journal['root_digest'])
+        return children.get(journal['project_id'], 0)
+
+    @staticmethod
+    def _loss_accepted(old, counted):
+        """UPD-0888-11/-12: whether the hand-over may end `counted` running children of this project: only the busy plan
+        the owner accepted (`lost_consent`, the child count setup's warning showed) and only up to that count."""
+        consent = old.get('lost_consent', 0)
+        return (type(counted) is int and counted > 0 and old.get('busy') is True and type(consent) is int
+                and counted <= consent)
+
+    def _final_census(self, journal):
+        """UPD-0888-11/-12: the last census before anything of the old service is touched (collector stopped, hint not
+        yet withdrawn). A child the owner did not accept as lost (setup showed none, or fewer) stops the hand-over here,
+        before any stop request or signal; the coordinator undoes it (the phase precedes hint_withdrawn) and the child
+        keeps running under its old service."""
+        old = journal.get('predecessor_service')
+        if old is None or old.get('digest') == COLLECTOR_RUNTIME_DIGEST:
+            return
+        counted = self._counted_children(journal)
+        if counted and not self._loss_accepted(old, counted):
+            raise TakeoverError('child_run_started', lost=counted)
 
     def _old(self, journal):
         old = journal.get('predecessor_service')
@@ -208,15 +240,19 @@ class OwnerOperations:
             require_free_locks(self._service_locks(journal))
             return
         idle_proven = False
-        if (old.get('service_stop') == 'signal' and 'root_digest' in journal):
-            # J4 has proven collector exit. Re-read final admission state: an
-            # idle service exits on hint withdrawal without any signal, while
-            # a claim admitted before T2 still takes the proven signal path.
-            from .takeover_preflight import _registry
-            _, _, children = _registry(self.state, journal['root_digest'])
-            if not children.get(journal['project_id'], 0):
+        # UPD-0888-11/-12: the stop-time census (J4 has proven collector exit, so it is final) and whether the owner
+        # accepted losing those children. Without that consent nothing here ends a running child: no lose_running, no
+        # bare stop to a service that ends its runs on it, no signal; the hand-over waits as for a hint stop instead.
+        counted = self._counted_children(journal)
+        lossy = self._loss_accepted(old, counted)
+        if old.get('service_stop') == 'signal' and counted is not None:
+            # An idle service exits on hint withdrawal without any signal; a counted child takes the proven signal path
+            # only when the owner accepted its loss.
+            if not counted:
                 old = dict(old, service_stop='hint')
                 idle_proven = True
+            elif not lossy:
+                old = dict(old, service_stop='hint')
         if old.get('stop_op'):
             from .client_runtime import enroll_clients
             from .history_api import HistoryClient
@@ -232,31 +268,26 @@ class OwnerOperations:
             # command's LearningState, which left the stop unenrolled: service_refused_enrollment). UPD-0888-10: a
             # state root that gives no client paths fails here, before any request (no unenrolled fallback).
             paths = client_paths(self.state)
-            # UPD-0888-8: only the busy plan (recorded at T0; its update said the running child ends as lost) may stop
-            # a service that holds work. Under the idle plan the service makes the final no-child decision itself: a
-            # 0.8.88 or later service refuses the bare stop while it holds a run (history_orchestration_pending), on its
-            # own owner thread. An earlier service ends its runs on any stop, so it is sent none while the account still
-            # counts a child of this project (the collector, the only admitter, has stopped by this phase). Either way
-            # the withdrawn service then stops by itself once idle, and the hand-over waits for that as for a hint stop.
-            busy = old.get('busy') is True
+            # UPD-0888-8/-11: only the plan the owner accepted as lossy (busy, with consent covering the children counted
+            # now) may stop a service that holds work: `lose_running` to a 0.8.88 or later service, the bare stop (which
+            # ends its runs) to an earlier one. Otherwise the service makes the final no-child decision itself: a 0.8.88
+            # or later service refuses the bare stop while it holds a run (history_orchestration_pending, decided where
+            # it acts on it); an earlier service is sent no stop while the account counts a child of this project. Either
+            # way the withdrawn service stops by itself once idle, and the hand-over waits for that as for a hint stop.
             idle_only = (_version_tuple(old.get('version')) or (0, 0, 0)) >= FIRST_IDLE_ONLY_STOP_VERSION
-            held = False
-            if not busy and not idle_only and 'root_digest' in journal:
-                from .takeover_preflight import _registry
-                _, _, children = _registry(self.state, journal['root_digest'])
-                held = bool(children.get(journal['project_id'], 0))
+            held = bool(counted) and not lossy and not idle_only
             acknowledged = False
             if not held:
                 enroll_clients(paths, self.project_root, scope, (endpoint,), host_client=OWNER_CLIENT)
                 try:
                     HistoryClient(endpoint, project_id, old['digest'], timeout=2)._call(
-                        'service.stop_for_update', 'update-stop', {'lose_running': True} if busy and idle_only else {})
+                        'service.stop_for_update', 'update-stop', {'lose_running': True} if lossy and idle_only else {})
                     acknowledged = True
                 except HistoryError as error:
                     # A normal close can race its acknowledgement; only the lock proof below can then establish
                     # successful exclusion. UPD-0888-10: the reason is kept and named if the hand-over then fails.
                     self.refusal = error.reason_code
-                    held = not busy and self.refusal == 'history_orchestration_pending'
+                    held = not lossy and self.refusal == 'history_orchestration_pending'
             if held:
                 old = dict(old, stop_op=False, service_stop='hint')
         elif old.get('service_stop') != 'hint':

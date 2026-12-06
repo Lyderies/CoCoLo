@@ -435,7 +435,10 @@ class OwnerIntegrationTests(unittest.TestCase):
             document = journal.create(intent, [run_entry(2)])
             state = SimpleNamespace(root=root)
             ops = OwnerOperations(state, root / 'cli.py', root / 'project', lambda: intent)
-            with mock.patch('codex_agents.launch_journal._read_entry', side_effect=lambda path: entries[path]):
+            # UPD-0888-11 fixture: this state root has no ledger; the final child census (read by reconcile_runs before
+            # the hint is withdrawn) counts none here.
+            with mock.patch('codex_agents.launch_journal._read_entry', side_effect=lambda path: entries[path]), \
+                    mock.patch('codex_agents.takeover_preflight._registry', return_value=(None, 17, {})):
                 document = ops.reconcile_runs(document, late=False)
                 journal.write(document)
                 add(3, 'settled')  # the final admission reply arrived after J4a, then the service closed
@@ -1078,7 +1081,9 @@ class AmendmentA1Tests(unittest.TestCase):
             document = journal.create(intent, [])
             entries = [('brg_' + format(i, '032x') + '.json', dict(run_entry(i), state='settled' if i < 1000 else 'running')) for i in range(1070)]
             ops = OwnerOperations(SimpleNamespace(root=root), Path('/cli'), Path('/project'), lambda:intent)
-            with mock.patch.object(ops, '_launch_snapshot', return_value=entries):
+            # UPD-0888-11 fixture: no ledger under this state root; the final child census counts none here.
+            with mock.patch.object(ops, '_launch_snapshot', return_value=entries), \
+                    mock.patch('codex_agents.takeover_preflight._registry', return_value=(None, 17, {})):
                 for late in (False, False, True, True):
                     document = ops.reconcile_runs(document, late=late)
                     self.assertEqual(64, len(document['runs']))

@@ -172,6 +172,19 @@ def client_paths(state):
     return state if type(state) is CollectorPaths else CollectorPaths(state.root)
 
 
+def consented_intent(intent, lose_children):
+    """UPD-0888-11: the plan as the owner accepted it. `lose_children` is the number of this project's running child runs
+    setup's warning showed would end as lost ("The update stops it now: that run ends as lost"); it is recorded with
+    the predecessor service (`lost_consent`) and is the only authority for the hand-over to end a running child. 0 (no
+    warning shown, or no service to stop) records nothing. A new intent is returned; the plan itself is not changed."""
+    if type(lose_children) is not int or lose_children < 0:
+        raise TakeoverError('predecessor_unverified')
+    service = intent.get('predecessor_service')
+    if not lose_children or service is None:
+        return intent
+    return dict(intent, predecessor_service=dict(service, lost_consent=lose_children))
+
+
 def read_plan(state, project_root, *, runtime_locked=False):
     """Return the trusted intent and a redacted plan. Every refusal precedes J1."""
     from .collector_runtime import _collector_runtime_authorization
@@ -363,9 +376,9 @@ def read_plan(state, project_root, *, runtime_locked=False):
     if not needed:
         return dict(needed=False, intent=None, report=report)
     if service is not None and report['service'] == 'busy':
-        # UPD-0888-8: the busy plan, recorded at the plan (T0). Only this plan's update says the project's running child
-        # ends as lost, so only its hand-over may stop a service that holds work; an idle plan's stop is refused by the
-        # service (or, to an earlier service, not sent) while it holds a run admitted since.
+        # UPD-0888-8: the busy plan, recorded at the plan (T0): this pass counted a child of the project. UPD-0888-11:
+        # that alone never authorizes ending it; only the owner's recorded consent (`consented_intent`, the count
+        # setup's warning showed) does, and only for as many children as it names.
         service['busy'] = True
     intent = dict(project_id=row['project_id'], root_digest=root_digest, predecessor_collector=collector,
                   predecessor_service=service, successor=dict(version=PACKAGE_VERSION, digest=COLLECTOR_RUNTIME_DIGEST),

@@ -57,3 +57,43 @@ because the product changed exactly what the fixture leaned on), plus test-timin
 ### Data
 - scripts/test-timings.json: codex:tests.test_upd0888_handover_stop 12.1 -> 31.7 s (measured; 12 tests).
 - runtime-releases.json "0.8.88": 2c63c2ed... -> 1412f43c... (runtime files changed; 0.8.88 never installed or published).
+
+## Hand-over stop fix round 2 (FIX-STOP-R2.md; review 040-upd0888-stop-r1-confirm: C1, C2, C3, T, D)
+No assertion was weakened or removed. Two existing assertions were made stricter (T, asked by the review); the other
+changes are fixtures only (each needed because the product now requires exactly what the fixture leaned on).
+
+### A1 (UPD-0888-10, stricter): test_upd0888_handover_stop `test_UPD_0888_10_a_state_root_with_no_client_paths_...`
+- old: `with self.assertRaises(Exception)` + `self.assertNotIsInstance(caught.exception, AssertionError)`.
+- new: `with self.assertRaises(StateError)` + `self.assertIsInstance(caught.exception, StateError)`.
+- why: review T ("the L1 test asserts the specific error"); `client_paths` raises StateError for a state root with no
+  client paths. Same outcome checks after it (no enrollment, no request).
+
+### A2 (UPD-0888-9, stricter): test_upd0888_handover_stop `test_UPD_0888_9_a_journal_bound_to_another_runtime_folder_...`
+- old: `self.hand_over(journal)` (withdraw_hint ran first, so its binding could be what refused).
+- new: `self.hand_over(journal, withdraw=False)`; every assertion unchanged (predecessor_unverified, no request, not
+  stopping, hint kept). Review T: the refusal proven is stop_service's own endpoint binding.
+
+### F4 (UPD-0888-7/-8 tests, fixture): test_upd0888_handover_stop
+- `handover_journal` gains `consent=0` (recorded through the product's `takeover_preflight.consented_intent`, as the CLI
+  records `--lose-children`) and `successor_version='0.8.89'` (only the UPD-0888-14 resume test passes this build's
+  version, which the real store adoption requires).
+- `test_UPD_0888_7_a_service_holding_a_stuck_run_is_stopped_by_the_hand_over`: `self.hand_over()` ->
+  `self.hand_over(self.handover_journal(consent=1))`; `test_UPD_0888_8_the_busy_plan_stops_the_service_...`:
+  `self.handover_journal()` -> `self.handover_journal(consent=1)`. Assertions unchanged (stopped by its own accepted
+  stop; the child ends with the service).
+- `HandoverStopUnitTests.old(busy=True)` adds `lost_consent: 1`; `test_UPD_0888_8_each_plan_sends_...`'s journal gains
+  `root_digest` and a patched stop-time census (`takeover_preflight._registry`: 1 child of the project when busy, none
+  otherwise). Expected payloads unchanged ({'lose_running': True} / {} per row).
+- why: UPD-0888-11: a busy plan ends a running child only with the owner's recorded consent covering the children the
+  stop-time census counts; these tests are the consented busy plan (the owner's D1121 setup showed that 1 child run).
+
+### F5 (RS-B-B4t-4/-8/-10, fixture): test_b4t_takeover_owner
+- `test_J6a_excludes_both_old_and_late_settled_entries_after_restart` and
+  `test_B4t_A1_journal_stays_bounded_on_a_busy_project`: `takeover_preflight._registry` patched to an empty census
+  (`(None, 17, {})`) around `reconcile_runs`. Assertions unchanged.
+- why: UPD-0888-11/-12: `reconcile_runs(late=False)` now reads the final child census from the ledger first; these
+  fixture state roots have no ledger (sqlite "unable to open database file").
+
+### Data
+- scripts/test-timings.json: codex:tests.test_upd0888_handover_stop 31.7 -> 46.6 s (measured, 2 fragments; 29 tests).
+- runtime-releases.json "0.8.88": 1412f43c... -> 5666d212... (runtime files changed; 0.8.88 never installed or published).
