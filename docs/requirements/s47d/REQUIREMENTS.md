@@ -17,3 +17,14 @@ working folder is loaded because the launch passes `--setting-sources project`. 
 Credentials: reuse the owner's throwaway sign-in ~/Code/temp/cocolo-s47c/build/s47c/live-homes/claude/oauth-token READ-ONLY, only as
 CLAUDE_CODE_OAUTH_TOKEN for processes under test; never print, copy, log or commit it (same rules as s47c LIVE-CHECKS.md). Private CLI
 installs in this worktree's ignored build/ folder, deleted afterwards. BUILDER-RULES apply; no version bump (0.8.88 is the batch's).
+
+## Follow-up before acceptance (primary, 2026-12-06 D1140/D1142)
+F1 Managed instructions gap: a managed CLAUDE.md and .claude/rules under /Library/Application Support/ClaudeCode load whatever the setting
+   sources are. Treat them like the managed settings paths (MANAGED_SETTINGS_PATHS): their presence refuses the Claude child launch with a
+   named reason (or prove they cannot load); tests red first (fake managed root in a temp dir; never touch the real /Library path).
+F2 Rebase feat/s47d-claude onto the published batch/0888 (d6049246, raw-evidence-filtered history): `git rebase --onto batch/0888
+   d772b44b feat/s47d-claude`; the only expected difference in the base is the two removed api3 raw files and api3/STATUS.md wording;
+   resolve nothing else by hand without saying so; regenerate the catalogue twice; refresh the runtime digest record for the next
+   version (0.8.89: bump VERSION to 0.8.89 and add its runtime-releases entry; 0.8.88 is installed and must not change).
+Run the S47d module, test_s47c_clients, test_bridge, test_routing, test_runtime_release, test_lifetime_cap_guard, generate_test_metadata.
+Commit; report <6 lines. No live provider calls needed for F1/F2.
