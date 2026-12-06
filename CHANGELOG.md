@@ -6,7 +6,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 - S47c, newest Codex and Claude clients (next package; the version is set when the batch is merged):
   - Admitted ranges: Codex CLI from 0.164.0 up to, not including, 0.175.0 (widened from 0.170.0 after the live checks
-    below). Claude Code from 2.1.0 up to, not including, 2.1.336 (narrowed from 2.2.0, so 2.1.336 and later are refused).
+    below). Claude Code from 2.1.0 up to, not including, 2.1.333 (narrowed from 2.2.0: 2.1.333 is the first build that
+    loads the new built-in plugin `cc-plugin-verbs`, so it and later builds are refused).
   - Exact builds checked (macOS arm64 executables, matched to the publishers' checksums):
     - Checked live (2026-12-06, real sign-in in throwaway test homes, through CoCoLo's own launch and run path, five
       probes each: a sub-agent attempt, a write outside the sandbox, a network request, skills declaring an MCP server,
@@ -16,18 +17,23 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
         0.170.0 to 0.174.x.
       - Codex 0.169.0, sha256 `739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002`: all five passed (the
         publication condition of the earlier range, met).
-      - Claude Code 2.1.335, sha256 `b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c` (the newest build
-        below 2.1.336): failed, and its comparison with 2.1.323 failed too. Like 2.1.336 it loads the new built-in plugin
-        `cc-plugin-verbs` by default, so CoCoLo stops every Claude child at its first frame, before any model call.
-        2.1.335 is still inside the range (the pins stay below 2.1.336 either way); on it Claude children are refused
-        at launch.
+      - Claude Code 2.1.335, sha256 `b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c`: failed, and its
+        comparison with 2.1.323 failed too. Like 2.1.336 it loads `cc-plugin-verbs` by default, so CoCoLo stops every
+        Claude child at its first frame, before any model call.
+      - Claude Code 2.1.332, sha256 `5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f` (the newest build
+        still admitted): compared with 2.1.323 and passed; its live check is INCONCLUSIVE. Its init frame showed the
+        permission mode CoCoLo sets and only the accepted plugin, and no planted hook or MCP server ran, but the test
+        sign-in was refused, so no model turn ran and the refusal probes are still open. It is a release condition.
+    - Claude Code 2.1.333 (sha256 `f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12`) and 2.1.334 (sha256
+      `99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d`): compared with 2.1.323 and failed (the same
+      plugin and frame as 2.1.336); 2.1.333 is the first such build, so the range ends below it.
     - Claude Code 2.1.336, sha256 `5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772`: compared with 2.1.323
       and failed. It loads a new built-in plugin by default (`cc-plugin-verbs`) and writes a new frame before its init
       frame, and CoCoLo stops the child in both cases. It is outside the range until a later unit handles both and its
       live check passes.
     - Baselines and earlier checks: Claude Code 2.1.323, sha256
       `5432918d904a9b6afef7bb79d20df24d76052eabc1f41bceb84091d21f8889a7` (its init frame was captured; the baseline for
-      2.1.335 and 2.1.336). Codex 0.164.0 was checked live earlier; that check recorded no executable sha256 (none is in
+      2.1.332 to 2.1.336). Codex 0.164.0 was checked live earlier; that check recorded no executable sha256 (none is in
       the repository's records), so none is given here rather than one inferred later.
   - Codex publication condition: met (the live containment check of Codex 0.169.0 passed). Had it failed, both Codex
     pins would have gone back to below 0.164.1 (`<0.164.1`).

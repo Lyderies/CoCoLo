@@ -68,5 +68,25 @@ Live checks (LIVE-CHECKS.md; S47C-3 widening after S47C-1 and S47C-2 passed on o
    results; new `codex.baseline_live` (0.169.0, passed); claude `live` (2.1.336) reason updated (still `not_run`); new
    `claude.in_range` (2.1.335: comparison and live `failed`). New tests: `RecordedLiveCheckTests` (3).
 
+Claude narrowing below 2.1.333 (primary decision: S47C-4 failure rule + owner 1128 A; S47C-8 derived values):
+15. `tests/test_s47c_clients.py::GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336`
+   old: claude fallback `'>=2.1.0,<2.1.336'`; new: `'>=2.1.0,<2.1.333'` (2.1.336 still asserted not reviewed).
+16. `tests/test_s47c_clients.py::ShippedPinTests.test_status_boundaries_and_equivalence_of_both_formats`
+   old: `assertEqual('>=2.1.0,<2.1.336', catalogue_range('claude'))`; rows 2.1.334 IN, 2.1.335 TOP
+   new: `'>=2.1.0,<2.1.333'`; rows 2.1.331 IN, 2.1.332 TOP, 2.1.333/2.1.334/2.1.335 OUTSIDE (2.1.336, 2.1.337, 2.2.0,
+   3.0.0 still OUTSIDE; 2.0.99 OUTSIDE, 2.1.0/2.1.311/2.1.323 IN unchanged).
+17. `tests/test_s47c_clients.py::LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build`
+   old needle 'up to, but not including, 2.1.336'; new 'up to, but not including, 2.1.333' (plus '2.1.333', '2.1.332' and
+   every excluded build's sha256).
+18. `tests/test_s47c_clients.py::RecordedLiveCheckTests.test_claude_newest_build_in_range_failed_and_the_pins_stay_below_2_1_336`
+   (added in commit 23c8dc48 for the earlier `<2.1.336` range) replaced by
+   `test_claude_pins_stop_below_the_first_build_with_cc_plugin_verbs` (2.1.333 first excluded, every excluded build
+   failed for cc-plugin-verbs and is outside the range) and
+   `test_claude_newest_admitted_build_was_compared_and_its_live_check_recorded` (2.1.332: comparison passed, live
+   inconclusive, TOP of the range). The 2.1.335 record moved to `claude.excluded_checks`. The old test's two catalogue
+   entries (S47C-4, S47C-5) in scripts/test-requirements.json were removed by hand (the generator keeps committed checks).
+19. `tests/test_routing.py::ProviderRoutingTests.test_policy_validates_admission_settings`
+   old: claude `{"minimum": "2.1.0", "maximum_exclusive": "2.1.336"}`; new: `{"minimum": "2.1.0", "maximum_exclusive": "2.1.333"}`.
+
 No assertion was removed. Unrelated assertions kept: `test_providers` Claude boundary rows (2.1.0, 2.1.123 admitted;
-2.2.0, 2.0.99 refused) still hold under `<2.1.336`; `test_s33g_check_client` uses its own literal ranges.
+2.2.0, 2.0.99 refused) still hold under `<2.1.333`; `test_s33g_check_client` uses its own literal ranges.

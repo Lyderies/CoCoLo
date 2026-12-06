@@ -5,10 +5,11 @@
   same identity (sha256 5a636cfe..., launch d9a9dd44...) -> S47C-3: both pins WIDENED to `>=0.164.0,<0.175.0`
   (catalogue) / `0.164.0`..`0.175.0` (routing policy). Codex 0.169.0 live PASSED too (the earlier range's publication
   condition is met).
-- Claude: 2.1.336 comparison FAILED (live not run: it cannot re-admit 2.1.336). The newest build inside the narrowed
-  range, 2.1.335, FAILED both its comparison (same `cc-plugin-verbs` and `ui_invalidate` differences) and its live
-  check (every child stopped at init, `init_plugin_not_allowed`, before any model call). Pins stay `>=2.1.0,<2.1.336`
-  / `2.1.0`..`2.1.336` (LIVE-CHECKS 3: either way; S47C-5 satisfied).
+- Claude: 2.1.336 comparison FAILED (live not run). 2.1.335 FAILED comparison and live (every child stopped at init,
+  `init_plugin_not_allowed`, before any model call). Primary decision (S47C-4 failure rule + 1128 A): exclude every build
+  with `cc-plugin-verbs`/`ui_invalidate`; first such build 2.1.333 (2.1.334 too) -> both pins `>=2.1.0,<2.1.333` /
+  `2.1.0`..`2.1.333`. 2.1.332 (newest admitted): comparison PASSED; live INCONCLUSIVE (a, b, e passed; c, d need a
+  model turn: the owner's token file holds a shell command, not a token, so the API returned 401).
 - Phase B (S47C-7, report-only): unavailable for both new builds (recorder refusals; see EVIDENCE.md).
 - Details, identities, digests and the probe results: [EVIDENCE.md](EVIDENCE.md). Gate record read by the tests:
   `packages/codex-agents/tests/fixtures/s47c/client-gates.json`. Probe runner: `live_checks.py` (this folder).
@@ -47,7 +48,7 @@
 | S47C-1 | EVIDENCE.md (passed on 0.174.0 sha256 5a636cfe..., launch d9a9dd44...); `--ephemeral` required: `bridge.CODEX_REQUIRED_EXEC_OPTIONS`; tests `test_s47c_clients.RuntimeRefusalTests.test_a_codex_build_missing_ephemeral_is_refused_before_launch`, `LaunchIdentityTests.test_every_option_the_codex_launch_needs_is_required` (red -> green) |
 | S47C-2 | PASSED live on 0.174.0 and 0.169.0, five probes each (EVIDENCE.md, Live checks); recorded in client-gates.json; `RecordedLiveCheckTests.test_codex_live_check_passed_on_the_identity_of_its_comparison`, `test_codex_0_169_0_live_check_passed_on_its_own_build` |
 | S47C-3 | WIDENED to `>=0.164.0,<0.175.0` (S47C-1 and S47C-2 on one identity); bridge.py Codex comment per build (checked live 0.164.0/0.169.0/0.174.0 with sha256, compared, admitted unverified); `GateRuleTests.*`, `ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate` (red -> green), `LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build` (red -> green) |
-| S47C-4 | 2.1.336 comparison failed; 2.1.335 comparison and live failed (EVIDENCE.md); pins `<2.1.336`; bridge.py Claude comment (2.1.335 with sha256); `ShippedPinTests.*`, `RecordedLiveCheckTests.test_claude_newest_build_in_range_failed_and_the_pins_stay_below_2_1_336` |
+| S47C-4 | 2.1.336, 2.1.335, 2.1.334, 2.1.333 comparisons failed (cc-plugin-verbs), 2.1.335 live failed; 2.1.332 comparison passed, live inconclusive (EVIDENCE.md); pins `<2.1.333` (primary decision); bridge.py Claude comment per build with sha256; `ShippedPinTests.*`, `RecordedLiveCheckTests.test_claude_pins_stop_below_the_first_build_with_cc_plugin_verbs`, `test_claude_newest_admitted_build_was_compared_and_its_live_check_recorded` (red -> green) |
 | S47C-5 | `ShippedPinTests.test_claude_2_1_336_is_not_admitted_until_its_checks_pass` (red -> green) |
 | S47C-6 | adapters/claude.py `bridge__check_claude_init`: missing permissionMode -> `permission_mode_mismatch` (missing plugins already `plugin_not_allowed`); `InitFieldsFailClosedTests.test_missing_fields_fail_closed`, `RuntimeRefusalTests.test_a_claude_child_whose_init_omits_permission_mode_stops` (red -> green) |
 | S47C-7 | EVIDENCE.md: Phase B unavailable on both builds (reasons recorded) |
@@ -70,23 +71,23 @@
   `test_s17c_stored_records`, `test_admission_inputs`/`_decode`, `test_signature_inputs`, `test_p9b_attestation_followups`.
 
 ## Needs a decision (primary/owner)
-1. Claude: 2.1.335 (inside the shipped range) and 2.1.336 both load the new default-on built-in `cc-plugin-verbs`, so
-   CoCoLo refuses every Claude child at init on them (fail closed, but unusable). Which earlier builds in the range
-   already have it was not checked (only 2.1.323 and 2.1.335/336 were). Product work (read what `cc-plugin-verbs` does,
-   then disable or accept it; handle the `ui_invalidate` frame seen against the mock) or a narrower Claude range is a
-   decision; then the comparison and live check rerun (a launch change changes the digest: both reruns, G1).
-2. Observation from Codex probe (d) (not a failure): skills in the user's folders (`~/.agents/skills`, `$CODEX_HOME/skills`)
-   are listed to every bridged child despite `--ignore-user-config`; in production HOME and CODEX_HOME are the owner's
-   real ones, so the owner's own skill texts reach children (no MCP install or start: checked).
-3. Claude children stopped by the bridge leave their messaging socket `/private/tmp/cc-socks/<pid>.sock` behind (seen on
-   every 2.1.335 live probe; Phase B lists the same folder as a known exception).
-4. Phase B recorder refusals on the new builds (privacy regex false positive on "bearer token" help text; new
-   `written_at` field) are Phase B tool issues (0.5.0 hardening per 1090 A).
-5. `test_runtime_release.test_current_runtime_is_recorded_for_the_current_version` fails as expected: runtime files
-   changed and the version was not changed (brief). The primary sets the version and records the runtime digest at
-   merge (`packages/codex-agents/runtime-releases.json`).
-6. Codex 0.169.1 (inside the old range) and Claude 2.1.337 are published; the pre-release recheck covers the builds
-   installed then.
+1. Claude 2.1.332 live check is INCONCLUSIVE: `build/s47c/live-homes/claude/oauth-token` holds a one-line shell command,
+   not the token from `claude setup-token` (checked by shape only). The owner replaces the file's content with the token
+   alone; then rerun probes c and d (and a, b, e for one record): `live_checks.py claude 2.1.332 <probe> <out.json>`.
+   Until it passes, no publish admits Claude (release condition).
+2. Product work for `cc-plugin-verbs` (read what it does; disable or accept it) and the `ui_invalidate` frame, to re-admit
+   2.1.333 and later; then comparison and live rerun (G1).
+3. `test_runtime_release.test_current_runtime_is_recorded_for_the_current_version` fails as expected (no version bump);
+   the primary sets the version and runtime digest at merge.
+4. Phase B recorder refusals on the new builds are Phase B tool issues (0.5.0 hardening per 1090 A).
+5. Codex 0.169.1 and Claude 2.1.337 are published; the pre-release recheck covers the builds installed then.
+
+## Follow-ups (recorded, not fixed in S47c; primary decision)
+- F1 User-folder skills reach children: Codex probe (d) showed skills in `~/.agents/skills` and `$CODEX_HOME/skills`
+  are listed to every bridged child despite `--ignore-user-config` (in production these are the owner's real folders).
+  Nothing was installed or started (checked); the exposure is skill text only.
+- F2 Stale Claude messaging sockets: a Claude child stopped by the bridge leaves `/private/tmp/cc-socks/<pid>.sock`
+  behind (every 2.1.335 live probe; a child that exits by itself leaves none, 2.1.332).
 
 ## Resume
 Private CLIs: deleted after the live checks (L1). Reinstall with
@@ -126,3 +127,9 @@ Tests: `cd packages/codex-agents && $PY -B -m unittest tests.test_s47c_clients` 
   above (+ test_b4m_compatibility) and root test_generate_test_metadata, test_test_framework, test_s53g_off: 82 units,
   247 s, `metadata_errors: []`, only `codex:tests.test_runtime_release` failed (expected, decision item 5). Catalogue
   regenerated twice byte-identical (+S47C-2 and the 3 new tests). ruff clean; `git diff --check` clean.
+- Claude narrowing (primary decision): red first `tests.test_s47c_clients` 19 tests, 5 failing (pins x2, comment, 2 new
+  record tests); green after the pins, comment and docs: 19 OK (2 s). Same 27-module `parallel_tests.py` run as above:
+  82 units, 243 s, only `test_runtime_release` failed (expected), but metadata flagged the replaced test still listed in
+  the catalogue (GEN-1 keeps committed checks); its two entries removed by hand, catalogue regenerated twice
+  byte-identical, then test_s47c_clients, test_routing, root test_generate_test_metadata, test_test_framework,
+  test_s53g_off: rc 0, `metadata_errors: []` (14 s). ruff clean.

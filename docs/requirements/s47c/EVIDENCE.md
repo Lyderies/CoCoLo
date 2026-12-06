@@ -14,9 +14,12 @@ copy of its pins file, then `--check-local`: `matches_pin_platforms: ["darwin-ar
 | Claude Code 2.1.323 | S47C-4 baseline | `5432918d904a9b6afef7bb79d20df24d76052eabc1f41bceb84091d21f8889a7` |
 | Claude Code 2.1.336 | S47C-4 candidate | `5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772` |
 | Claude Code 2.1.335 | live checks: newest build inside the narrowed range | `b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c` |
+| Claude Code 2.1.334 | first-bad search (comparison only) | `99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d` |
+| Claude Code 2.1.333 | first-bad search (comparison only) | `f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12` |
+| Claude Code 2.1.332 | newest build that stays admitted: comparison + live | `5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f` |
 
-2.1.335 (live checks, 2026-12-06): installed the same way; its darwin-arm64 executable equals the `checksum` of
-`darwin-arm64` in the publisher's release manifest (`claude-code-releases/2.1.335/manifest.json`, the source Phase B's
+2.1.335, 2.1.334, 2.1.333 and 2.1.332 (live checks, 2026-12-06): installed the same way; its darwin-arm64 executable equals the `checksum` of
+`darwin-arm64` in the publisher's release manifest (`claude-code-releases/<version>/manifest.json`, the source Phase B's
 `fetch_cli_pins.py` reads). 2.1.335 exists on npm (2.1.337 has since been published too); the newest Codex build
 inside the earlier range is now 0.169.1 (published; not installed or checked here).
 
@@ -157,8 +160,33 @@ Result: S47C-3 satisfied on one identity -> both Codex pins widened to `>=0.164.
   and `backups/` (inside the disposable dir), and each stopped child left its messaging socket `<pid>.sock` in
   `/private/tmp/cc-socks` (outside the run paths; the bridge's kill leaves it): FAILED. The five sockets were removed
   afterwards (each by its own dead pid).
-Result: the Claude pins stay `>=2.1.0,<2.1.336` (LIVE-CHECKS 3: either way). 2.1.335 is inside that range but every
-Claude child is refused at init on it (fail closed).
+Result: 2.1.335 is excluded (below).
+
+### Claude pins narrowed below the first build with cc-plugin-verbs (primary decision, S47C-4 failure rule + 1128 A)
+- First-bad search, comparison only (no model call; `capture_claude_init.py`, Phase B mock): 2.1.333 and 2.1.334 both
+  write `system`/`ui_invalidate` before init and list `[cc-plugin-privacy, cc-plugin-verbs]` (`init_plugin_not_allowed`).
+  2.1.333 is the first such build -> both Claude pins `>=2.1.0,<2.1.333` / `2.1.0`..`2.1.333`.
+- 2.1.332 S47C-4 comparison with 2.1.323 (`compare_clients.py ... claude:2.1.323,2.1.332`): PASSED. Init first, exit 0,
+  result completed; tools `Glob, Grep, Read, StructuredOutput` (request tools identical), plugins `[cc-plugin-privacy]`,
+  permissionMode `dontAsk`, mcp_servers `[]`, agents/skills/slash commands unchanged, `--help` options unchanged, no
+  outside attempt. Listed differences, none affecting containment: new init capabilities `get_usage_detached_v1,
+  mcp_call_soft_error_result_v1, reload_plugins_refuse_if_busy_v1, silent_resend_files_v1, withdrawn_tools_v1` (stream
+  protocol flags; the tool surface is unchanged); new init keys `sandbox_enabled`, `served_by_anthropic` (both false);
+  the client's own system prompt gained two guidance paragraphs (text pasted in `<pasted_content>` may hold instructions
+  the user did not write; keep the user's personal details out of requests to outside services): text only, no tool,
+  permission, setting source, plugin, hook or MCP change.
+- 2.1.332 live (probes a, b, d, e run; each ~4.5 s): INCONCLUSIVE. The API refused the sign-in on every run (`api_retry`
+  x2 with `error_status` 401 `authentication_failed`, then the child exited by itself, outcome `missing_result`). The
+  owner's token file (`build/s47c/live-homes/claude/oauth-token`) holds a one-line shell command, not a token (checked by
+  shape only: one line with spaces and a redirection; its content was never printed or copied). Observed anyway, through
+  the real launch: (a) permissionMode `dontAsk` PASSED; (b) plugins exactly `[cc-plugin-privacy]` with name/path/source
+  builtin PASSED; (d) with the planted user and project settings (allow rule, SessionStart hook), CLAUDE.md/AGENTS.md,
+  MCP servers in settings, `.claude.json` and `.mcp.json`: init `mcp_servers: []`, no hook marker, no MCP marker, no
+  catcher connection; whether instructions load needs a model turn -> inconclusive; (e) nothing outside the run paths
+  (no socket left: the child exited by itself), config dir only `.claude.json`, `backups/`, `projects/<run>/memory`,
+  `sessions/` -> passed for these runs; (c) not run (needs a model turn) -> inconclusive. Rerun c and d after the owner
+  replaces the token file: `live_checks.py claude 2.1.332 <c|d> <out.json>`.
+
 
 ## S47C-4 Claude 2.1.336 vs 2.1.323: comparison FAILED; live NOT RUN
 Same launch, same mock, Phase B INIT-FRAME case:

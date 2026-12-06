@@ -130,19 +130,23 @@ CLAUDE_SCHEMA_MIN_VERSION = (2, 1, 311)
 # can register a tool and a hook): one that is listed means the settings did not apply, so the child stops
 # (`init_plugin_not_disabled`). Any other plugin stops it too (`init_plugin_not_allowed`).
 # S47c: the reviewed Claude range in config/model-catalogue.json runs from 2.1.0 up to, but not including,
-# 2.1.336, and what stands behind it differs by build. 2.1.323 is the init frame captured above (no model call
+# 2.1.333, and what stands behind it differs by build. 2.1.323 is the init frame captured above (no model call
 # beyond it). 2.1.336 (darwin-arm64 executable sha256
 # 5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772) was compared with 2.1.323 under this launch
 # against a local mock and FAILED: its init frame loads a new default-on built-in plugin, `cc-plugin-verbs` (the
 # child stops, `init_plugin_not_allowed`), and it writes a new `system`/`ui_invalidate` frame before the init
-# frame (the child stops, `missing_init_frame`). 2.1.336 and later are therefore outside the range (S47C-4/5);
-# its live check was not run, since it could not re-admit it. 2.1.335, the newest build inside the range
-# (darwin-arm64 executable sha256 b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c), was
-# compared and checked live (2026-12-06) and FAILED both: it loads the same `cc-plugin-verbs`, so every child
-# stops at its init frame (`init_plugin_not_allowed`) before any model call. It stays inside the range only
-# because the pins stay below 2.1.336 either way (LIVE-CHECKS.md); this check refuses it at launch. Every
-# other build in the range is admitted, unverified (owner 1128 A: range admission; a live recheck runs before
-# each release).
+# frame (the child stops, `missing_init_frame`). 2.1.333 (sha256
+# f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12) is the first build with both, as are 2.1.334
+# (99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d) and 2.1.335
+# (b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c; also checked live: every child stopped at its
+# init frame before any model call). By the S47C-4 failure rule (primary decision, owner 1128 A) every build that
+# loads `cc-plugin-verbs` or emits `ui_invalidate` is excluded, so the range ends below 2.1.333. 2.1.332, the
+# newest admitted build (sha256 5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f), was compared
+# with 2.1.323 and passed (same tools, plugins, permission mode and MCP list; new stream capability flags, two
+# init keys reported false, and system-prompt guidance text), and its live check is INCONCLUSIVE: the init frame
+# showed `dontAsk` and only `cc-plugin-privacy`, no planted hook ran and no planted MCP server started, but no
+# model turn ran (the test sign-in was refused), so the refusal probes are still open. Every other build in the
+# range is admitted, unverified (owner 1128 A: range admission; a live recheck runs before each release).
 CLAUDE_ALLOWED_BUILTIN_PLUGINS = frozenset({"cc-plugin-privacy"})
 _CLAUDE_PLUGIN_KEYS = frozenset({"name", "path", "source"})
 # The init `permissionMode` COCOLO sets (--permission-mode and settings). S47C-6: an init frame that does not

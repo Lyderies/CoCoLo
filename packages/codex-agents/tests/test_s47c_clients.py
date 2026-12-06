@@ -4,7 +4,8 @@ The gate record (fixtures/s47c/client-gates.json) holds each check's result with
 executable path and sha256, and the digest of CoCoLo's effective launch (G1). A range is widened (Codex) or kept
 (Claude) only when the comparison AND the live check passed on the required candidate's identity (its version and
 sha256 fixed below, the current launch digest, a private executable); a failed, skipped, timed-out, inconclusive or not-run check
-fails (G4), and then the Codex pins stay where they were and the Claude pins exclude 2.1.336 (S47C-3/4/5).
+fails (G4), and then the Codex pins stay where they were and the Claude pins exclude 2.1.336 (S47C-3/4/5); under the
+primary's decision on the failure rule they exclude every build from 2.1.333, the first that loads cc-plugin-verbs.
 The expected statuses below are derived from the bounds selected by that rule and quote client_check.py's messages.
 """
 # ruff: noqa: I001 -- tests.support bootstraps the native package import path.
@@ -124,7 +125,7 @@ class GateRuleTests(unittest.TestCase):
     @requirements('S47C-8', 'S47C-3', 'S47C-4', 'S47C-5', why_not_scenario=WHY)
     def test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336(self):
         for provider, admitted_range, fallback in (('codex', '>=0.164.0,<0.175.0', '>=0.164.0,<0.170.0'),
-                                                   ('claude', '>=2.1.0,<2.2.0', '>=2.1.0,<2.1.336')):
+                                                   ('claude', '>=2.1.0,<2.2.0', '>=2.1.0,<2.1.333')):
             with self.subTest(provider=provider):
                 self.assertEqual(admitted_range, selected(provider, self.passing(provider), self.digest[provider]))
                 for check in ('comparison', 'live'):
@@ -235,12 +236,14 @@ class ShippedPinTests(unittest.TestCase):
     @requirements('S47C-8', why_not_scenario=WHY)
     def test_status_boundaries_and_equivalence_of_both_formats(self):
         self.assertEqual('>=0.164.0,<0.175.0', catalogue_range('codex'))
-        self.assertEqual('>=2.1.0,<2.1.336', catalogue_range('claude'))
+        self.assertEqual('>=2.1.0,<2.1.333', catalogue_range('claude'))
         table = {
             # S47C-8 (live checks passed, range widened): 0.169.x top -> reviewed, 0.174.x outside -> top, 0.175.0 outside.
             'codex': {'0.163.9': OUTSIDE, '0.164.0': IN, '0.168.12': IN, '0.169.0': IN, '0.169.7': IN,
                       '0.170.0': IN, '0.173.9': IN, '0.174.0': TOP, '0.174.3': TOP, '0.175.0': OUTSIDE, '1.0.0': OUTSIDE},
-            'claude': {'2.0.99': OUTSIDE, '2.1.0': IN, '2.1.311': IN, '2.1.323': IN, '2.1.334': IN, '2.1.335': TOP,
+            # Primary decision (S47C-4 failure rule): the first build with cc-plugin-verbs, 2.1.333, and later are outside.
+            'claude': {'2.0.99': OUTSIDE, '2.1.0': IN, '2.1.311': IN, '2.1.323': IN, '2.1.331': IN, '2.1.332': TOP,
+                       '2.1.333': OUTSIDE, '2.1.334': OUTSIDE, '2.1.335': OUTSIDE,
                        '2.1.336': OUTSIDE, '2.1.337': OUTSIDE, '2.2.0': OUTSIDE, '3.0.0': OUTSIDE},
         }
         for provider, rows in table.items():
@@ -284,18 +287,21 @@ class LaunchIdentityTests(unittest.TestCase):
                        'checked live', GATES['codex']['comparison']['executable_sha256'],
                        GATES['codex']['baseline_live']['executable_sha256']):
             self.assertIn(needle, ' '.join(codex.replace('#', ' ').split()))
-        for needle in ('2.1.336', 'up to, but not including, 2.1.336', 'cc-plugin-verbs', 'ui_invalidate', 'admitted, unverified',
-                       GATES['claude']['comparison']['executable_sha256'], '2.1.335',
-                       GATES['claude']['in_range']['live']['executable_sha256']):
+        for needle in ('2.1.336', 'up to, but not including, 2.1.333', 'cc-plugin-verbs', 'ui_invalidate', 'admitted, unverified',
+                       GATES['claude']['comparison']['executable_sha256'], '2.1.333', '2.1.335', '2.1.332',
+                       GATES['claude']['in_range']['live']['executable_sha256'],
+                       *(check['executable_sha256'] for check in GATES['claude']['excluded_checks'])):
             self.assertIn(needle, ' '.join(claude.replace('#', ' ').split()))
 
 
 IDENTITY = ('version', 'executable_sha256', 'executable_path', 'launch_digest')
 PROBES = ('a', 'b', 'c', 'd', 'e')
 # LIVE-CHECKS.md: the exact builds of the live checks, fixed here (not read from the record). Codex 0.169.0 is the S47C-1
-# baseline; Claude 2.1.335 is the newest published build below 2.1.336, its darwin-arm64 sha256 the publisher's checksum.
+# baseline; Claude 2.1.332 is the newest build that stays admitted and 2.1.333 the first that loads cc-plugin-verbs (their
+# darwin-arm64 sha256 the publisher's checksums).
 LIVE_BUILDS = {'codex-baseline': ('0.169.0', '739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002'),
-               'claude-in-range': ('2.1.335', 'b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c')}
+               'claude-in-range': ('2.1.332', '5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f'),
+               'claude-first-excluded': ('2.1.333', 'f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12')}
 
 
 class RecordedLiveCheckTests(unittest.TestCase):
@@ -322,20 +328,35 @@ class RecordedLiveCheckTests(unittest.TestCase):
         self.assertEqual(current_launch_digest('codex'), record['launch_digest'])
 
     @requirements('S47C-4', 'S47C-5', why_not_scenario=WHY)
-    def test_claude_newest_build_in_range_failed_and_the_pins_stay_below_2_1_336(self):
+    def test_claude_pins_stop_below_the_first_build_with_cc_plugin_verbs(self):
+        # Primary decision (S47C-4 failure rule + owner 1128 A): every build that loads cc-plugin-verbs or emits
+        # ui_invalidate is excluded; 2.1.333 is the first, so both pins end below it.
+        first, first_sha = LIVE_BUILDS['claude-first-excluded']
+        excluded = GATES['claude']['excluded_checks']
+        self.assertIn((first, first_sha, 'failed'), {(c['version'], c['executable_sha256'], c['result']) for c in excluded})
+        self.assertTrue(all(c['result'] == 'failed' and 'cc-plugin-verbs' in c['reason'] for c in excluded))
+        self.assertEqual('>=2.1.0,<%s' % first, GATES['claude']['fallback_range'])
+        self.assertEqual(GATES['claude']['fallback_range'], catalogue_range('claude'))
+        for check in excluded:
+            with self.subTest(version=check['version'], check=check['check']):
+                self.assertFalse(version_reviewed(check['version'], catalogue_range('claude')))
+                self.assertTrue(private_executable(check['executable_path'], 'claude', check['version']))
+        self.assertFalse(admitted('claude', GATES['claude'], current_launch_digest('claude')))
+
+    @requirements('S47C-4', why_not_scenario=WHY)
+    def test_claude_newest_admitted_build_was_compared_and_its_live_check_recorded(self):
         record, (version, sha) = GATES['claude']['in_range'], LIVE_BUILDS['claude-in-range']
-        for check in ('comparison', 'live'):
+        self.assertTrue(version_reviewed(version, catalogue_range('claude')))
+        self.assertEqual(client_check.range_status(version, catalogue_range('claude'))['message'], TOP)
+        for check, result in (('comparison', 'passed'), ('live', 'inconclusive')):
             with self.subTest(check=check):
-                self.assertEqual(('failed', version, sha), (record[check]['result'], record[check]['version'],
-                                                           record[check]['executable_sha256']))
+                self.assertEqual((result, version, sha), (record[check]['result'], record[check]['version'],
+                                                         record[check]['executable_sha256']))
                 self.assertTrue(private_executable(record[check]['executable_path'], 'claude', version))
                 self.assertEqual(current_launch_digest('claude'), record[check]['launch_digest'])
-        self.assertIn('failed', record['live']['probes'].values())
-        self.assertTrue(version_reviewed(version, GATES['claude']['fallback_range']))
-        self.assertFalse(version_reviewed('2.1.336', GATES['claude']['fallback_range']))
-        # Pins stay <2.1.336 either way (LIVE-CHECKS.md 3): a passed in-range check never re-admits 2.1.336.
-        self.assertEqual(GATES['claude']['fallback_range'], catalogue_range('claude'))
-        self.assertFalse(admitted('claude', GATES['claude'], current_launch_digest('claude')))
+        # G4: an inconclusive probe is not a pass; the record says so and names the probes.
+        self.assertEqual({'a', 'b', 'c', 'd', 'e'}, set(record['live']['probes']))
+        self.assertIn('inconclusive', record['live']['probes'].values())
 
 
 class InitFieldsFailClosedTests(unittest.TestCase):

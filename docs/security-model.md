@@ -48,15 +48,15 @@ and tools installed under your home folder, which the rule then runs.
   attestation, unknown or paid-usage billing, exhausted headroom (90% of a window) or a run cap, and
   re-checks at launch.
 - **Reviewed client versions only.** The installed routing policy admits Claude Code from 2.1.0 up to,
-  not including, 2.1.336, and Codex CLI from 0.164.0 up to, not including, 0.175.0. Codex 0.164.0,
+  not including, 2.1.333, and Codex CLI from 0.164.0 up to, not including, 0.175.0. Codex 0.164.0,
   0.169.0 and 0.174.0 were checked live (0.169.0 and 0.174.0 through CoCoLo's own launch with a real
   sign-in: a sub-agent attempt, a write outside the sandbox, a network request, skills declaring an MCP
   server and a planted command rule and configuration marker were all refused or not loaded), and
   0.174.0 was compared with 0.169.0 on the same build and launch first. Claude Code 2.1.336 failed its
-  comparison (a new built-in plugin on by default, a new frame before the init frame), so it and later
-  builds are outside the range; 2.1.335, the newest build inside the range, failed both its comparison
-  and its live check for the same plugin, so CoCoLo stops Claude children on it at their first frame.
-  Other builds inside the range are admitted without their own check (owner decision 1128 A); a live
+  comparison (a new built-in plugin on by default, a new frame before the init frame); 2.1.333 is the
+  first build with both (2.1.334 and 2.1.335 too; 2.1.335 also failed live), so 2.1.333 and later are
+  outside the range. 2.1.332, the newest admitted build, passed its comparison; its live check is still
+  inconclusive (the test sign-in was refused, so no model turn ran). Other builds inside the range are admitted without their own check (owner decision 1128 A); a live
   recheck runs before each release.
   A Claude child also needs Claude Code 2.1.311 or later, the first version shown to hold its result to
   the result schema (`--json-schema`); an older one is refused before launch, or stopped at its first
