@@ -77,7 +77,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     `MEMORY.md` in the client's memory folder for the working folder was otherwise still read into the child's
     context (seen live). The remote managed settings and policy limits the client fetches for the signed-in account
     during a run cannot be refused before a launch; they are stated as the one open managed-policy channel
-    (docs/security-model.md).
+    (docs/security-model.md). A Claude child whose init frame still reports a memory source is stopped
+    (`init_memory_present`).
   - The built-in plugin `cc-plugin-verbs` (on by default from Claude Code 2.1.333; it only supplies the words beside
     the spinner) is switched off like the other built-ins; a child that still lists it is stopped
     (`init_plugin_not_disabled`), and any unknown plugin still stops a child.

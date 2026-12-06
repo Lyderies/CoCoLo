@@ -56,7 +56,8 @@ and tools installed under your home folder, which the rule then runs.
   project or local setting source (`--setting-sources ""`), so a CLAUDE.md, AGENTS.md, `.claude/` file or
   `.mcp.json` in its working folder is never read (the export never carries one either), and its
   auto-memory is off (`autoMemoryEnabled: false` in CoCoLo's settings: a populated `MEMORY.md` in the
-  client's memory folder was loaded live without it); the built-in
+  client's memory folder was loaded live without it, and a child whose first frame still reports a memory
+  source is stopped, `init_memory_present`); the built-in
   plugin `cc-plugin-verbs` (2.1.333 and later) is switched off, and the `ui_invalidate` frame those builds
   may write before the init frame is ignored in its exact shape only. Under that launch Claude Code 2.1.337
   (the newest release) was compared with 2.1.332 and checked live on the same build and launch (a planted

@@ -119,3 +119,13 @@ are unchanged.
   baseline_live reason notes the auto-memory plant. No assertion in the tests changed for it.
 - A17 (R3) `packages/codex-agents/runtime-releases.json` `0.8.89`: `5f3281fb...` -> `ab952077...` (the runtime changed;
   0.8.89 is not installed anywhere; read by `test_s47d_claude.VersionRecordTests`).
+
+## S47D-R4 (primary decision: init check for memory sources)
+- A18 `tests/test_billing_probe_worker.py` `init_cases` (read by `test_CI_3_each_init_violation_is_the_probe_reason`,
+  which asserts `PROBE_INIT_REASONS == set(cases)`). Old: 8 reasons. New: + `'init_memory_present':
+  frame_2_1_323(memory_paths={'auto': '/x'})`. Reason: the contract names a new init reason; every one is driven.
+- A19 `tests/test_bridge.py` `test_CI_3_each_init_reason_reaches_the_reply_and_survives_a_replay` cases (asserts
+  `PROBE_INIT_REASONS == set(cases)`). Old: 8 reasons. New: + `"init_memory_present": frame_2_1_323(memory_paths=
+  {"auto": "/x"})`. Same reason.
+- A20 `packages/codex-agents/runtime-releases.json` `0.8.89`: `ab952077...` -> `4369a3e2...` (runtime changed again;
+  0.8.89 not installed). No other assertion changed; the launch digest is unchanged (`75fe7e9b...`).

@@ -3705,6 +3705,7 @@ class ClaudeHostReviewTests(ClaudePrimaryCase):
             "init_tool_not_allowed": frame_2_1_323(tools=["Read"]),
             "init_permission_mode_mismatch": frame_2_1_323(permissionMode="bypassPermissions"),
             "init_additional_directories_present": frame_2_1_323(additional_directories=["/x"]),
+            "init_memory_present": frame_2_1_323(memory_paths={"auto": "/x"}),  # S47D-R4
         }
         self.assertEqual(PROBE_INIT_REASONS, set(cases))
         for reason, init in cases.items():

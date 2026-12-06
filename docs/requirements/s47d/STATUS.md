@@ -98,3 +98,19 @@ Live: `env -i PATH=/usr/bin:/bin HOME=$HOME TMPDIR=<short> LANG=C.UTF-8 $PY -B -
   hold for unverified 2.1.x builds too; not added (new reason code). (2) Remote managed settings stay an open
   administrator-tier channel.
 - build/s47d (private installs, Phase B export, raw live summaries) deleted after the record.
+
+## S47D-R4 (primary decision after fix round 1)
+- DONE: an init frame naming any memory source (non-empty `memory_paths`, or any other key naming memory with a
+  non-empty value: `child_launch.claude_init_reports_memory`) stops the child with `init_memory_present`: bridge run
+  (also the contained bridge, same frame check), billing probe, and the runner session (`ClaudeTransport._read` ends
+  the session with `{"type": "_eof", "reason": "init_memory_present"}`, passing nothing of it on). The check runs after
+  every existing init check, so their reasons are unchanged. Registered in `codex_worker.CLAUDE_OUTCOMES`,
+  `dispatch_api._CLAUDE_OUTCOMES`, `billing_probe_contracts.PROBE_INIT_REASONS` (so PROBE_COMPLETION_REASONS) and
+  `refusal_steps.EXACT`. The fixed in-image container command's output is not parsed by CoCoLo (no init check there
+  before either); a contained bridge goes through the bridge run check.
+- Tests `test_s47d_claude.InitMemoryTests` (5): red 21 failures, green after. A18-A20.
+- Run: codex test_s47d_claude, test_s47c_clients, test_bridge, test_refusal_steps, test_reply_shape_compatibility,
+  test_billing_probe_worker, test_billing_probe_api, test_claude_init_plugins, test_runtime_release,
+  test_s1_child_launch, test_s17c_installed_catalogue, test_contracts, test_b4m_compatibility + root
+  test_generate_test_metadata: 33 units, 0 failed, 109 s, `metadata_errors: []` (test_reply_shape_live is a soak
+  module, not run). Catalogue regenerated twice byte-identical.

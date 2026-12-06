@@ -11652,6 +11652,17 @@
   "source": "tests/requirements/s47d.json#S47D-R3",
   "statement": "The sources --setting-sources \"\" leaves are closed or stated: auto-memory is off for every Claude child (autoMemoryEnabled false; a populated MEMORY.md loaded live without it and not with it, rechecked with comparison and live probes a-e on 2.1.332 and 2.1.337 under the new launch), no caller variable moves or re-opens a Claude source, and the server-fetched remote settings and policy limits are recorded as the one open managed-policy channel in the code and the security model."
  },
+ "S47D-R4": {
+  "checks": [
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_a_dispatched_child_with_a_memory_source_is_stopped",
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_the_billing_probe_stops_on_a_memory_source",
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_the_init_check_names_any_memory_source",
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_the_reason_is_registered_everywhere_init_reasons_are",
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_the_runner_session_ends_on_a_memory_source"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-R4",
+  "statement": "A Claude child whose init frame reports any memory source (a non-empty memory_paths, or any other non-empty memory key) is stopped before anything is trusted with the named reason init_memory_present, in the bridge run (also contained), the billing probe and the runner session; the reason is registered in the dispatch, worker and probe reason lists and has its own refusal step; every other init check is unchanged."
+ },
  "S8-HM3-1": {
   "checks": [
    "codex:tests.test_health_holds.HoldsTests.test_account_orphan_is_reported",

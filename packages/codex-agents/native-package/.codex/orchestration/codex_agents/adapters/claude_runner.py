@@ -1,5 +1,5 @@
 """RT-18 Claude session transport, ported from a92d479."""
-from ..child_launch import child_launch
+from ..child_launch import child_launch, claude_init_reports_memory
 import json
 import queue
 import threading
@@ -45,6 +45,7 @@ class ClaudeTransport(Adapter):
         """Parsed events onto the bounded queue (A4R-5: the reader waits while it is full; once the group is ended
         nothing more is queued)."""
         abandoned = getattr(proc, "_abandon", None)
+        end = {"type": "_eof"}
         try:
             for line in proc.stdout:
                 line = line.strip()
@@ -54,12 +55,18 @@ class ClaudeTransport(Adapter):
                     ev = json.loads(line)
                 except (ValueError, RecursionError):
                     continue
+                if (isinstance(ev, dict) and ev.get("type") == "system" and ev.get("subtype") == "init"
+                        and claude_init_reports_memory(ev)):
+                    # S47D-R4: a session that reports a memory source is not used: nothing of it is passed on and
+                    # the session ends with the reason (the runner retires it, stopping its process group).
+                    end = {"type": "_eof", "reason": "init_memory_present"}
+                    return
                 if isinstance(ev, dict) and not offer(q, ev, abandoned):
                     return
         except (OSError, ValueError):   # includes UnicodeDecodeError; the stream ends either way
             pass
         finally:
-            offer(q, {"type": "_eof"}, abandoned)
+            offer(q, end, abandoned)
 
     def _write(self, text):
         """A4R-4: a bounded, STOP-cancellable write. Any failure (a child that stopped reading, a partial write)

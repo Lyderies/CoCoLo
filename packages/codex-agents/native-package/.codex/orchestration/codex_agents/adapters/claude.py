@@ -1,5 +1,5 @@
 """Claude's existing subscription-only, read-only execution boundary."""
-from ..child_launch import CLAUDE_AUTO_MEMORY_OFF, CLAUDE_NO_SETTING_SOURCES, child_launch
+from ..child_launch import CLAUDE_AUTO_MEMORY_OFF, CLAUDE_NO_SETTING_SOURCES, child_launch, claude_init_reports_memory
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
@@ -346,6 +346,10 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         # No version, or one that cannot be read, is refused like an old one (review 040-vf-dr-code).
         if schema_held and runtime._client_version(frame.get("claude_code_version")) < CLAUDE_SCHEMA_MIN_VERSION:
             return "client_unsupported"
+        # S47D-R4: auto-memory is off in every child's settings, so a reported memory source means something turned
+        # it back on (a later build, managed policy, a memory store): stopped like any other unexpected source.
+        if claude_init_reports_memory(frame):
+            return "memory_present"
         return None
 
     def bridge__client_observation_code(self, runtime, value, allowed, fallback):

@@ -58,6 +58,22 @@ CLAUDE_NO_SETTING_SOURCES = ''
 CLAUDE_PLUGINS_OFF = {name: False for name in CLAUDE_DISABLED_PLUGINS}
 # S47D-R3: auto-memory off for every Claude child (bridge settings file, runner/container inline settings, gate file).
 CLAUDE_AUTO_MEMORY_OFF = {'autoMemoryEnabled': False}
+
+
+def _memory_value_present(value):
+    if isinstance(value, dict):
+        return any(_memory_value_present(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_memory_value_present(item) for item in value)
+    return value is not None and value is not False and value != '' and value != 0
+
+
+def claude_init_reports_memory(frame):
+    """S47D-R4: True when a Claude init frame names any memory source: a non-empty `memory_paths` (2.1.337 reports
+    `{"auto": <folder>}` while auto-memory is on, nothing once it is off) or any other key naming memory with a
+    non-empty value. Every Claude child path stops on it (`init_memory_present`)."""
+    return isinstance(frame, dict) and any(
+        isinstance(key, str) and 'memory' in key.lower() and _memory_value_present(value) for key, value in frame.items())
 CLAUDE_PLUGINS_OFF_SETTINGS = json.dumps({'enabledPlugins': CLAUDE_PLUGINS_OFF, **CLAUDE_AUTO_MEMORY_OFF},
                                          separators=(',', ':'))
 # P7-8: the one other settings value a contained Claude child may carry: the bridge's claude_settings file, as

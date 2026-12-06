@@ -45,6 +45,9 @@ EXACT = {
                     "a new run for the task.",  # OP-2
     'billing_attestation_missing': "Attest billing for this project: run attest.py from the COCOLO folder "
                                    "(setup's billing step does this).",
+    # S47D-R4: a Claude child reported a memory source at start although CoCoLo turns auto-memory off.
+    'init_memory_present': "Claude Code reported a memory source for this child although CoCoLo turns its memory off: "
+                           "check for a managed policy or a Claude update that turns memory on, then dispatch a new run.",
     'claude_backend_not_subscription': "This child must use the Claude subscription: sign Claude Code in with the "
                                        "subscription account (not an API key), then try again.",
     'claude_model_override_present': "Remove the model override from the Claude settings or environment, then try "

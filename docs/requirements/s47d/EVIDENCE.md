@@ -135,6 +135,9 @@ Read from the 2.1.337 binary (reinstalled privately, sha256 `75b51a9f...` again)
   left, run folder and plants removed); probe (d) now also plants a populated `MEMORY.md` + topic file for the run's
   folder and `<config dir>/memory/personal/MEMORY.md`: none was loaded (the child: "Memory: none"), `memory_paths`
   absent. Tests: `test_s47d_claude.RemainingSourceTests.test_auto_memory_is_off_for_every_claude_child`.
+- Init check (S47D-R4, primary decision): with memory on, 2.1.337's init frame reported `memory_paths.auto`; with it
+  off, none (live and comparison). A child whose init names any memory source now stops with `init_memory_present`
+  (bridge run, billing probe, runner session), which also covers admitted builds never checked live.
 - Environment overrides (CANNOT LOAD, tested). The client's variables that move or switch on a source
   (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MANAGED_SETTINGS_PATH`, `CLAUDE_CODE_REMOTE_SETTINGS_PATH`,
   `CLAUDE_CODE_MOCK_REMOTE_SETTINGS`, `CLAUDE_CODE_REMOTE_MEMORY_DIR`, `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE`,

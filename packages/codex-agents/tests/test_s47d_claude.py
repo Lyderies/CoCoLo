@@ -328,6 +328,106 @@ class PreInitDispatchTests(BridgeTestCase):
                 self.assertEqual(outcome, report['outcome'])
 
 
+class InitMemoryTests(BridgeTestCase):
+    """S47D-R4 (primary decision after fix round 1): an init frame that reports any memory source stops the child.
+
+    2.1.337 with auto-memory on reports `memory_paths: {"auto": <folder>}` in its init frame (live, EVIDENCE.md R3);
+    with `autoMemoryEnabled: false` it reports none. So a child whose init still names a memory source (a later build,
+    a policy that turns memory back on, a memory store) is stopped before anything is trusted, with its own reason.
+    """
+    MEMORY = (('auto memory', {'memory_paths': {'auto': '/config/projects/x/memory'}}),
+              ('other memory path', {'memory_paths': {'team': '/config/memory/team'}}),
+              ('memory path list', {'memory_paths': ['/config/memory/personal']}),
+              ('memory path text', {'memory_paths': '/config/memory'}),
+              ('other memory key', {'memory_stores': [{'scope': 'team'}]}),
+              ('memory flag', {'auto_memory': True}))
+    NO_MEMORY = (('absent', {}), ('null', {'memory_paths': None}), ('empty map', {'memory_paths': {}}),
+                 ('empty list', {'memory_paths': []}), ('null entry', {'memory_paths': {'auto': None}}))
+
+    @requirements('S47D-R4', why_not_scenario=WHY)
+    def test_the_init_check_names_any_memory_source(self):
+        def check(frame, model):
+            # The bridge run's own allowed tools (the dispatch path holds results to the schema).
+            return bridge._check_claude_init(frame, model, bridge.CLAUDE_RUN_TOOLS)
+        for name, extra in self.MEMORY:
+            with self.subTest(case=name):
+                self.assertEqual('memory_present', check(init_frame(plugins=[PRIVACY], **extra), 'claude-opus-5-5'))
+        for name, extra in self.NO_MEMORY:
+            with self.subTest(case=name):
+                self.assertIsNone(check(init_frame(plugins=[PRIVACY], **extra), 'claude-opus-5-5'))
+        # Every other init check is unchanged and keeps its own reason when memory is reported as well.
+        memory = self.MEMORY[0][1]
+        for name, changes, reason in (('plugin', {'plugins': [PRIVACY, VERBS]}, 'plugin_not_disabled'),
+                                      ('mode', {'permissionMode': 'default'}, 'permission_mode_mismatch'),
+                                      ('mcp', {'mcp_servers': [{'name': 'x'}]}, 'mcp_server_loaded'),
+                                      ('tools', {'tools': ['Bash']}, 'tool_not_allowed'),
+                                      ('directories', {'additional_directories': ['/x']}, 'additional_directories_present'),
+                                      ('key', {'apiKeySource': 'ANTHROPIC_API_KEY'}, 'api_key_source')):
+            with self.subTest(other=name):
+                self.assertEqual(reason, check(init_frame(**{'plugins': [PRIVACY], **memory, **changes}), 'claude-opus-5-5'))
+
+    @requirements('S47D-R4', why_not_scenario=WHY)
+    def test_the_billing_probe_stops_on_a_memory_source(self):
+        probe = PreInitFrameTests.probe
+        done = result_frame('OK')
+        for name, extra in self.MEMORY:
+            with self.subTest(case=name):
+                self.assertEqual('init_memory_present', probe(self, [{**PROBE_INIT, **extra}, RATE_LIMIT, done]))
+                self.assertEqual('init_memory_present', probe(self, [UI_INVALIDATE, {**PROBE_INIT, **extra}, RATE_LIMIT, done]))
+        for name, extra in self.NO_MEMORY:
+            with self.subTest(case=name):
+                self.assertIsNone(probe(self, [{**PROBE_INIT, **extra}, RATE_LIMIT, done]))
+
+    @requirements('S47D-R4', why_not_scenario=WHY_FAKE)
+    def test_a_dispatched_child_with_a_memory_source_is_stopped(self):
+        for name, extra in self.MEMORY[:2]:
+            with self.subTest(case=name):
+                route, assigned, handle = self.claude_run()
+                self.frames('claude', [init_frame(plugins=[PRIVACY], **extra), RATE_LIMIT, result_frame()])
+                report = self.dispatch(route, assigned, handle)['bridge_report']
+                self.assertEqual('init_memory_present', report['outcome'])
+        route, assigned, handle = self.claude_run()
+        self.frames('claude', [init_frame(plugins=[PRIVACY], memory_paths=None), RATE_LIMIT, result_frame()])
+        self.assertEqual('result', self.dispatch(route, assigned, handle)['bridge_report']['outcome'])
+
+    @requirements('S47D-R4', why_not_scenario=WHY)
+    def test_the_runner_session_ends_on_a_memory_source(self):
+        import io
+        import queue as queue_module
+
+        class Proc:
+            def __init__(self, frames):
+                self.stdout = io.StringIO(''.join(json.dumps(frame) + '\n' for frame in frames))
+
+        def events(frames):
+            q = queue_module.Queue(16)
+            ClaudeTransport._read(Proc(frames), q)
+            out = []
+            while not q.empty():
+                out.append(q.get_nowait())
+            return out
+        later = {'type': 'assistant', 'message': {'content': []}}
+        for name, extra in self.MEMORY:
+            with self.subTest(case=name):
+                init = init_frame(plugins=[PRIVACY], **extra)
+                # Nothing from the session is passed on: the session ends with the reason (the runner retires it).
+                self.assertEqual([{'type': '_eof', 'reason': 'init_memory_present'}], events([init, later, result_frame()]))
+        init = init_frame(plugins=[PRIVACY])
+        self.assertEqual([init, later, result_frame(), {'type': '_eof'}], events([init, later, result_frame()]))
+
+    @requirements('S47D-R4', why_not_scenario=WHY)
+    def test_the_reason_is_registered_everywhere_init_reasons_are(self):
+        from codex_agents import billing_probe_contracts, codex_worker, dispatch_api, refusal_steps
+        self.assertIn('init_memory_present', codex_worker.CLAUDE_OUTCOMES)
+        self.assertIn('init_memory_present', dispatch_api._CLAUDE_OUTCOMES)
+        self.assertIn('init_memory_present', billing_probe_contracts.PROBE_INIT_REASONS)
+        self.assertIn('init_memory_present', billing_probe_contracts.PROBE_COMPLETION_REASONS)
+        step = refusal_steps.next_step('init_memory_present')
+        self.assertEqual(refusal_steps.EXACT['init_memory_present'], step)
+        self.assertIn('memory', step)
+        self.assertRegex(step, r"^[A-Z][^/\\\\]{9,239}[.)]$")
+
+
 class RecordedGateTests(unittest.TestCase):
     """S47D-1 / S47D-4: what the comparison and the live checks recorded, and the pins that follow from it."""
     __why_not_scenario__ = WHY
