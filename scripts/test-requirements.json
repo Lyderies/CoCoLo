@@ -11573,6 +11573,45 @@
   "source": "tests/requirements/s47c.json#S47C-8",
   "statement": "Tests: an inventory of the pins; boundary and equivalence tests for both pin formats (catalogue range string and routing min/max) with status expectations derived from the selected bounds and quoting client_check.py's messages; missing-option refusal; gate-failure tests (a failed or inconclusive S47C-2/4 means no widening / Claude exclusion)."
  },
+ "S47D-1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.LaunchSourceTests.test_every_control_is_still_passed_by_flags",
+   "codex:tests.test_s47d_claude.LaunchSourceTests.test_no_claude_child_loads_a_user_project_or_local_setting_source",
+   "codex:tests.test_s47d_claude.LaunchSourceTests.test_the_bridge_comments_no_longer_rely_on_project_sources",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_the_working_folder_probe_passed_on_2_1_332_under_the_current_launch"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-1",
+  "statement": "No Claude child launch loads a user, project or local setting source (CLAUDE.md, AGENTS.md, .claude/settings*.json, .mcp.json of the working folder are never loaded), while the permission mode, plugin table, tool restrictions and MCP off are still passed by flags or CoCoLo's own settings; proven live on 2.1.332 (probes a-e, the working-folder probe d included) on one identity."
+ },
+ "S47D-2": {
+  "checks": [
+   "codex:tests.test_s47d_claude.VerbsPluginTests.test_cc_plugin_verbs_is_switched_off_for_every_claude_child",
+   "codex:tests.test_s47d_claude.VerbsPluginTests.test_the_allow_list_stays_strict"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-2",
+  "statement": "The default-on built-in plugin cc-plugin-verbs (Claude Code 2.1.333+) is switched off for every Claude child the same way as the other built-ins, keeping the strict plugin allow-list (only cc-plugin-privacy; a listed disabled plugin or an unknown plugin stops the child)."
+ },
+ "S47D-3": {
+  "checks": [
+   "codex:tests.test_s47d_claude.PreInitDispatchTests.test_a_child_whose_first_frame_is_ui_invalidate_runs",
+   "codex:tests.test_s47d_claude.PreInitDispatchTests.test_init_is_still_required_and_checked_after_ui_invalidate",
+   "codex:tests.test_s47d_claude.PreInitFrameTests.test_billing_probe_ignores_ui_invalidate_before_init_only",
+   "codex:tests.test_s47d_claude.PreInitFrameTests.test_only_the_exact_ui_invalidate_shape_is_ignored"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-3",
+  "statement": "A system/ui_invalidate frame before init is ignored only in its exact observed shape and a bounded number of times, without weakening any init-frame check: init must still arrive first of every other frame, with permissionMode and the plugin list, before anything else is trusted."
+ },
+ "S47D-4": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_a_failed_inconclusive_or_stale_check_keeps_the_pins_below_2_1_333",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_status_boundaries_follow_the_widened_range",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_the_bridge_comment_states_what_stands_behind_each_build",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_the_newest_build_passed_both_checks_on_one_identity"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-4",
+  "statement": "The newest released Claude build (2.1.337, sha256 recorded) is compared with 2.1.332 and checked live with probes a-e under the S47c rules; both Claude pins are widened only if all pass on one identity (exact build, executable sha256, launch digest), otherwise they stay below 2.1.333."
+ },
  "S8-HM3-1": {
   "checks": [
    "codex:tests.test_health_holds.HoldsTests.test_account_orphan_is_reported",

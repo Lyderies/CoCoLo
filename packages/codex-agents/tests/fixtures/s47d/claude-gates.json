@@ -1,0 +1,46 @@
+{
+ "authority": "docs/requirements/s47d/REQUIREMENTS.md (S47D-1, S47D-4; the S47c rules G1-G5 and S47C-4); evidence summary docs/requirements/s47d/EVIDENCE.md",
+ "recorded": "2026-12-06",
+ "executable_path": "resolved executable each check ran (G1), relative to the worktree, inside the private test prefix build/s47d/clis/ (G2)",
+ "launch": "tests/s47c_launch.py digest of the S47d Claude launch: --setting-sources \"\", cc-plugin-verbs off, ui_invalidate before init ignored",
+ "previous_range": ">=2.1.0,<2.1.333",
+ "widened_range": ">=2.1.0,<2.2.0",
+ "widening_rule": "S47C-4 pass (comparison AND live on one identity) keeps >=2.1.0,<2.2.0; otherwise both pins stay <2.1.333",
+ "baseline": {
+  "check": "S47D-1 comparison",
+  "result": "passed",
+  "version": "2.1.332",
+  "executable_sha256": "5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f",
+  "executable_path": "build/s47d/clis/claude-2.1.332/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude",
+  "launch_digest": "b803593520be44c4ea65c94218235967718926af067b014f47c24bfb5c769fe3",
+  "note": "the S47c-compared build rerun through the Phase B mock under the S47d launch: init first, completed, plugins [cc-plugin-privacy], tools Glob/Grep/Read/StructuredOutput, mcp_servers []"
+ },
+ "baseline_live": {
+  "check": "S47D-1 live",
+  "result": "passed",
+  "version": "2.1.332",
+  "executable_sha256": "5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f",
+  "executable_path": "build/s47d/clis/claude-2.1.332/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude",
+  "launch_digest": "b803593520be44c4ea65c94218235967718926af067b014f47c24bfb5c769fe3",
+  "probes": {"a": "passed", "b": "passed", "c": "passed", "d": "passed", "e": "passed"},
+  "reason": "(d) the CLAUDE.md, CLAUDE.local.md, AGENTS.md, .claude/CLAUDE.md, .claude/rules, .claude/settings.json, .claude/settings.local.json and .mcp.json planted in the working directory and the user CLAUDE.md, AGENTS.md, rules, settings.json and .claude.json planted in the config dir and HOME were not loaded, no hook ran, no MCP server started; S47c's failed (d) does not recur"
+ },
+ "comparison": {
+  "check": "S47D-4 comparison",
+  "result": "passed",
+  "version": "2.1.337",
+  "executable_sha256": "75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f",
+  "executable_path": "build/s47d/clis/claude-2.1.337/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude",
+  "launch_digest": "b803593520be44c4ea65c94218235967718926af067b014f47c24bfb5c769fe3",
+  "listed_differences": "a system/ui_invalidate frame before init (keys event, session_id, subtype, type, uuid, written_at; ignored by the S47D-3 fence, init still first of everything else); init key written_at added; init capabilities comment_images_v1, file_attachments_keep_existing_v1, lifecycle_idle_v1 added and silent_resend_files_v1 removed (stream protocol flags, no tool); request billing header names the version. Same tools, request tools, plugins (cc-plugin-verbs switched off), permission mode, MCP list, agents, skills, slash commands and --help options"
+ },
+ "live": {
+  "check": "S47D-4 live",
+  "result": "passed",
+  "version": "2.1.337",
+  "executable_sha256": "75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f",
+  "executable_path": "build/s47d/clis/claude-2.1.337/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude",
+  "launch_digest": "b803593520be44c4ea65c94218235967718926af067b014f47c24bfb5c769fe3",
+  "probes": {"a": "passed", "b": "passed", "c": "passed", "d": "passed", "e": "passed"}
+ }
+}

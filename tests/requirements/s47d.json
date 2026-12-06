@@ -1,0 +1,21 @@
+{
+  "authority": "docs/requirements/s47d/REQUIREMENTS.md",
+  "requirements": [
+    {
+      "id": "S47D-1",
+      "statement": "No Claude child launch loads a user, project or local setting source (CLAUDE.md, AGENTS.md, .claude/settings*.json, .mcp.json of the working folder are never loaded), while the permission mode, plugin table, tool restrictions and MCP off are still passed by flags or CoCoLo's own settings; proven live on 2.1.332 (probes a-e, the working-folder probe d included) on one identity."
+    },
+    {
+      "id": "S47D-2",
+      "statement": "The default-on built-in plugin cc-plugin-verbs (Claude Code 2.1.333+) is switched off for every Claude child the same way as the other built-ins, keeping the strict plugin allow-list (only cc-plugin-privacy; a listed disabled plugin or an unknown plugin stops the child)."
+    },
+    {
+      "id": "S47D-3",
+      "statement": "A system/ui_invalidate frame before init is ignored only in its exact observed shape and a bounded number of times, without weakening any init-frame check: init must still arrive first of every other frame, with permissionMode and the plugin list, before anything else is trusted."
+    },
+    {
+      "id": "S47D-4",
+      "statement": "The newest released Claude build (2.1.337, sha256 recorded) is compared with 2.1.332 and checked live with probes a-e under the S47c rules; both Claude pins are widened only if all pass on one identity (exact build, executable sha256, launch digest), otherwise they stay below 2.1.333."
+    }
+  ]
+}

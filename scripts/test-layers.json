@@ -95,6 +95,7 @@
  "codex:tests.test_claude_activity": "scenario",
  "codex:tests.test_claude_init_plugins": "scenario",
  "codex:tests.test_s47c_clients": "scenario",
+ "codex:tests.test_s47d_claude": "scenario",
  "codex:tests.test_claude_structured_output": "scenario",
  "codex:tests.test_cleanup_contracts": "scenario",
  "codex:tests.test_cleanup_custody": "scenario",

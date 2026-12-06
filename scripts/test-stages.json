@@ -95,6 +95,7 @@
  "codex:tests.test_claude_activity": "integration",
  "codex:tests.test_claude_init_plugins": "integration",
  "codex:tests.test_s47c_clients": "integration",
+ "codex:tests.test_s47d_claude": "integration",
  "codex:tests.test_claude_structured_output": "integration",
  "codex:tests.test_cleanup_contracts": "integration",
  "codex:tests.test_cleanup_custody": "integration",

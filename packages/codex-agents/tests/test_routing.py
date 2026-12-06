@@ -1203,8 +1203,9 @@ class ProviderRoutingTests(unittest.TestCase):
         )
         self.assertEqual(
             {
-                # S47C-4/5 + primary decision: every build from 2.1.333 (cc-plugin-verbs) is excluded.
-                "client_versions": {"minimum": "2.1.0", "maximum_exclusive": "2.1.333"},
+                # S47D-4 (docs/requirements/s47d/assertions.md A7): 2.1.337 passed its comparison and live check on
+                # one identity under the S47d launch; range widened again (was 2.1.333 under S47C-4/5).
+                "client_versions": {"minimum": "2.1.0", "maximum_exclusive": "2.2.0"},
                 "max_admissions_per_window": 40,
             },
             admission_settings(self.policy, "claude"),

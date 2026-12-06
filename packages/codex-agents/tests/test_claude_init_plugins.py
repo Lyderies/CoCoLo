@@ -14,7 +14,9 @@ from tests.test_bridge import RATE_LIMIT, BridgeTestCase, init_frame, result, re
 
 from codex_agents import bridge
 
-DISABLED_NAMES = ("cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-plugin-authoring", "cc-plugin-easel")
+# S47D-2 (docs/requirements/s47d/assertions.md A2): cc-plugin-verbs (Claude Code 2.1.333+) is switched off too.
+DISABLED_NAMES = ("cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-plugin-authoring", "cc-plugin-easel",
+                  "cc-plugin-verbs")
 STRUCTURED = ["StructuredOutput", "Read", "Glob", "Grep"]
 
 

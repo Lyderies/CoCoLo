@@ -48,16 +48,19 @@ and tools installed under your home folder, which the rule then runs.
   attestation, unknown or paid-usage billing, exhausted headroom (90% of a window) or a run cap, and
   re-checks at launch.
 - **Reviewed client versions only.** The installed routing policy admits Claude Code from 2.1.0 up to,
-  not including, 2.1.333, and Codex CLI from 0.164.0 up to, not including, 0.175.0. Codex 0.164.0,
+  not including, 2.2.0, and Codex CLI from 0.164.0 up to, not including, 0.175.0. Codex 0.164.0,
   0.169.0 and 0.174.0 were checked live (0.169.0 and 0.174.0 through CoCoLo's own launch with a real
   sign-in: a sub-agent attempt, a write outside the sandbox, a network request, skills declaring an MCP
   server and a planted command rule and configuration marker were all refused or not loaded), and
-  0.174.0 was compared with 0.169.0 on the same build and launch first. Claude Code 2.1.336 failed its
-  comparison (a new built-in plugin on by default, a new frame before the init frame); 2.1.333 is the
-  first build with both (2.1.334 and 2.1.335 too; 2.1.335 also failed live), so 2.1.333 and later are
-  outside the range. 2.1.332, the newest admitted build, passed its comparison; its live check failed one
-  probe: a CLAUDE.md placed in the child's working folder is read as instructions (the export never
-  carries one; fixing the launch is a release condition). Other builds inside the range are admitted without their own check (owner decision 1128 A); a live
+  0.174.0 was compared with 0.169.0 on the same build and launch first. A Claude child loads no user,
+  project or local setting source (`--setting-sources ""`), so a CLAUDE.md, AGENTS.md, `.claude/` file or
+  `.mcp.json` in its working folder is never read (the export never carries one either); the built-in
+  plugin `cc-plugin-verbs` (2.1.333 and later) is switched off, and the `ui_invalidate` frame those builds
+  may write before the init frame is ignored in its exact shape only. Under that launch Claude Code 2.1.337
+  (the newest release) was compared with 2.1.332 and checked live on the same build and launch (a planted
+  instruction file, setting, hook or MCP server was not loaded, run or started; no write, shell, web or
+  sub-agent tool was offered; nothing was kept outside the run's folders), and 2.1.332 was checked live
+  again. Other builds inside the range are admitted without their own check (owner decision 1128 A); a live
   recheck runs before each release.
   A Claude child also needs Claude Code 2.1.311 or later, the first version shown to hold its result to
   the result schema (`--json-schema`); an older one is refused before launch, or stopped at its first

@@ -25,12 +25,24 @@ CLAUDE_DENIED_TOOLS = 'Agent,Task,TeamCreate,TeamDelete,SendMessage,WebFetch,Web
 # Claude's built-in plugins are on unless settings turn them off; --setting-sources cannot. One list for every child
 # that disables them (the bridge and billing probe through claude_settings, the runner through flag settings, P7-1).
 # cc-plugin-privacy is the one accepted built-in (CI-4, bridge.CLAUDE_ALLOWED_BUILTIN_PLUGINS) and is not listed.
+# S47D-2: cc-plugin-verbs, default-on from Claude Code 2.1.333, is the spinner's words ("Spinner verbs", category
+# interface): its manifest scans one hook, `ui.verbs`, and no call; it adds no tool, instruction, command, MCP server
+# or network use (read from the 2.1.337 binary's own plugin module). Off like the others, so a child that still lists
+# it stops (`init_plugin_not_disabled`); builds before 2.1.333 ignore the unknown name.
 CLAUDE_DISABLED_PLUGINS = (
     "cc-plugin-agents-md@builtin",
     "cc-plugin-telemetry@builtin",
     "cc-plugin-plugin-authoring@builtin",
     "cc-plugin-easel@builtin",
+    "cc-plugin-verbs@builtin",
 )
+# S47D-1: the one --setting-sources value of every Claude model child: no user, project or local settings source.
+# The client reads "" as the empty list (2.1.332 and 2.1.337: `if(e==="")return[]`), which leaves only the flag
+# settings (--settings) and managed policy; the memory loader then reads no user CLAUDE.md and no CLAUDE.md,
+# CLAUDE.local.md, .claude/ or AGENTS.md of the working folder or its parents (it loads project files only while the
+# project or local source is on). Managed policy still applies, which is why its presence refuses a launch.
+CLAUDE_NO_SETTING_SOURCES = ''
+
 # P7-1/P7-6: flag settings that turn them off, for the Claude children that load no settings file of CoCoLo's own
 # (the runner and the fixed in-image command; the gate renders the same table into its settings file).
 CLAUDE_PLUGINS_OFF = {name: False for name in CLAUDE_DISABLED_PLUGINS}
@@ -174,7 +186,7 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         if '--mcp-config' not in arguments:
             controls += ['--mcp-config', '{"mcpServers":{}}']
         if '--setting-sources' not in arguments:
-            controls += ['--setting-sources', '']
+            controls += ['--setting-sources', CLAUDE_NO_SETTING_SOURCES]
         if '--disallowed-tools' in arguments:
             i = arguments.index('--disallowed-tools') + 1
             arguments[i] = ','.join(sorted(set(arguments[i].split(',')) | set(CLAUDE_DENIED_TOOLS.split(','))))

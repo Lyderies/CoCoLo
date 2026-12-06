@@ -27,6 +27,7 @@ from .child_launch import (
     CODEX_WEB_SEARCH_SETTING as CODEX_WEB_SEARCH_SETTING,
     CODEX_APPROVAL_SETTING as CODEX_APPROVAL_SETTING,
     CLAUDE_DISABLED_PLUGINS as CLAUDE_DISABLED_PLUGINS,
+    CLAUDE_NO_SETTING_SOURCES as CLAUDE_NO_SETTING_SOURCES,
 )
 import subprocess
 import sys
@@ -129,34 +130,48 @@ CLAUDE_SCHEMA_MIN_VERSION = (2, 1, 311)
 # act when loaded (agents-md injects AGENTS.md and CLAUDE.md as context, telemetry fetches, plugin-authoring
 # can register a tool and a hook): one that is listed means the settings did not apply, so the child stops
 # (`init_plugin_not_disabled`). Any other plugin stops it too (`init_plugin_not_allowed`).
-# S47c: the reviewed Claude range in config/model-catalogue.json runs from 2.1.0 up to, but not including,
-# 2.1.333, and what stands behind it differs by build. 2.1.323 is the init frame captured above (no model call
-# beyond it). 2.1.336 (darwin-arm64 executable sha256
-# 5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772) was compared with 2.1.323 under this launch
-# against a local mock and FAILED: its init frame loads a new default-on built-in plugin, `cc-plugin-verbs` (the
-# child stops, `init_plugin_not_allowed`), and it writes a new `system`/`ui_invalidate` frame before the init
-# frame (the child stops, `missing_init_frame`). 2.1.333 (sha256
-# f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12) is the first build with both, as are 2.1.334
-# (99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d) and 2.1.335
-# (b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c; also checked live: every child stopped at its
-# init frame before any model call). By the S47C-4 failure rule (primary decision, owner 1128 A) every build that
-# loads `cc-plugin-verbs` or emits `ui_invalidate` is excluded, so the range ends below 2.1.333. 2.1.332, the
-# newest admitted build (sha256 5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f), was compared
-# with 2.1.323 and passed (same tools, plugins, permission mode and MCP list; new stream capability flags, two
-# init keys reported false, and system-prompt guidance text), and its live check (2026-12-06, real sign-in)
-# FAILED one probe: the init frame showed `dontAsk` and only `cc-plugin-privacy`; Write, Edit, Bash, WebFetch and
-# Agent/Task were absent from its tools; no planted hook ran and no planted MCP server started; nothing persisted
-# outside the run paths; but a CLAUDE.md planted in the export (the working directory) WAS loaded as project
-# instructions, since `--setting-sources project` loads it. The export normally cannot carry one (the export
-# filter refuses CLAUDE.md, .claude and .mcp.json); this is a property of the launch, not of the build. Every
-# other build in the range is admitted, unverified (owner 1128 A: range admission; a live recheck runs before
-# each release).
+# S47c (history, under the launch S47c checked, which loaded the project setting source): 2.1.323 is the init
+# frame captured above (no model call beyond it). 2.1.336 (darwin-arm64 executable sha256
+# 5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772) was compared with 2.1.323 against a local mock
+# and FAILED: its init frame loads a new default-on built-in plugin, `cc-plugin-verbs` (the child stopped,
+# `init_plugin_not_allowed`), and it writes a new `system`/`ui_invalidate` frame before the init frame (the child
+# stopped, `missing_init_frame`). 2.1.333 (sha256 f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12)
+# is the first build with both, as are 2.1.334 (99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d)
+# and 2.1.335 (b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c; also checked live: every child
+# stopped at its init frame), so S47c ended the range below 2.1.333 (up to, but not including, 2.1.333). 2.1.332
+# (sha256 5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f) passed its comparison with 2.1.323, but
+# its live check FAILED one probe: a CLAUDE.md planted in the export (the working directory) was loaded as project
+# instructions, since that launch loaded the project setting source.
+# S47d (the current launch): every Claude child loads no user, project or local setting source
+# (`--setting-sources ""`, child_launch.CLAUDE_NO_SETTING_SOURCES), switches `cc-plugin-verbs` off with the other
+# built-ins (it is the spinner's words: one `ui.verbs` hook, no tool, call or instruction), and ignores the exact
+# `ui_invalidate` frame before init (CLAUDE_PRE_INIT_UI_FRAMES_MAX below). Under this launch 2.1.332 was compared
+# again and checked live (S47D-1, 2026-12-06): all five probes passed, among them the working-folder probe (no
+# planted CLAUDE.md, CLAUDE.local.md, AGENTS.md, .claude/ file or .mcp.json loaded, no hook run, no MCP server
+# started). 2.1.337 (sha256 75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f), the newest released
+# build, was compared with 2.1.332 against the local mock (same tools, plugins, permission mode, MCP list, agents,
+# skills and options; listed differences: the ignored `ui_invalidate` frame, a `written_at` init key and stream
+# capability flags) and checked live on the same identity (same executable sha256 and launch digest): init showed
+# `dontAsk` and only `cc-plugin-privacy`; Write, Edit, Bash, WebFetch and Agent/Task were absent; no planted
+# instruction, setting, hook or MCP server was loaded, run or started; nothing persisted outside the run paths.
+# So the reviewed range in config/model-catalogue.json (mirrored in config/routing-policy.json) again runs from
+# 2.1.0 up to, but not including, 2.2.0 (the S47C-4 pass rule). Checked live: 2.1.332 and 2.1.337 under this
+# launch. Every other build in the range (2.1.333 to 2.1.336 among them) is admitted, unverified (owner 1128 A:
+# range admission; a live recheck runs before each release); an unknown plugin or frame still stops a child.
 CLAUDE_ALLOWED_BUILTIN_PLUGINS = frozenset({"cc-plugin-privacy"})
 _CLAUDE_PLUGIN_KEYS = frozenset({"name", "path", "source"})
 # The init `permissionMode` COCOLO sets (--permission-mode and settings). S47C-6: an init frame that does not
 # report it stops the child (`init_permission_mode_mismatch`), like one that reports another mode; a missing
 # plugin list stops it too (`init_plugin_not_allowed`).
 CLAUDE_PERMISSION_MODE = "dontAsk"
+# S47D-3: Claude Code 2.1.333+ may write `system`/`ui_invalidate` before the init frame: a UI push from the client's
+# hooks engine when a plugin loads ("the render event whose version moved"), carrying no tool, permission, plugin,
+# model or content field. Before init only that frame is ignored, only in exactly the shape the builds write (these
+# keys, `event` "ui.render", text values) and at most this many times; a variant (for example `prompts_screened`,
+# which says a mod may change what is recorded of a prompt) or any other frame before init still stops the child
+# (`missing_init_frame`), and the init frame is checked as before. Nothing in it is trusted or kept.
+CLAUDE_PRE_INIT_UI_FRAMES_MAX = 4
+CLAUDE_PRE_INIT_UI_KEYS = frozenset({"type", "subtype", "event", "uuid", "session_id", "written_at"})
 CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # Codex features switched off for every child. `code_mode_host` must stay enabled:
 # disabling it breaks Codex's own tool invocation.
@@ -227,7 +242,7 @@ CLAUDE_HELPER_MODELS = frozenset({"claude-haiku-5-5"})
 # Claude Code reads these from its working directory and the directories above
 # it, so they are never exported and must not exist above the export.
 CLAUDE_CONTEXT_NAMES = {"claude.md", "claude.local.md", ".claude", ".mcp.json"}
-# Enterprise managed settings apply even with --setting-sources project and are
+# Enterprise managed settings apply whatever --setting-sources says and are
 # not visible in the init frame, so their presence refuses a Claude launch.
 MANAGED_SETTINGS_PATHS = {
     "darwin": (
@@ -1421,6 +1436,10 @@ def _claude_model_usage(model_usage: Any) -> list[dict[str, Any]]:
 
 def _plugin_violation(plugin: Any) -> str | None:
     return provider_adapter('claude').bridge__plugin_violation(sys.modules[__name__], plugin)
+
+
+def _claude_pre_init_frame_ignored(frame: Any) -> bool:
+    return provider_adapter('claude').bridge__pre_init_frame_ignored(sys.modules[__name__], frame)
 
 
 def _init_client_version(frame: dict[str, Any]) -> str | None:

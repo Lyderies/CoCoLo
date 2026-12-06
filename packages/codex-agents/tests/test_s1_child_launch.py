@@ -18,8 +18,9 @@ from codex_agents.adapters.claude_runner import ClaudeTransport
 ROOT = ORCHESTRATION_ROOT.parents[4]
 PACKAGE = ORCHESTRATION_ROOT / 'codex_agents'
 DOCS = ROOT / 'docs/requirements/0885-s1'
+# S47D-2 (docs/requirements/s47d/assertions.md A3): cc-plugin-verbs (Claude Code 2.1.333+) is switched off too.
 CLAUDE_DISABLED_PLUGINS = ('cc-plugin-agents-md@builtin', 'cc-plugin-telemetry@builtin',
-                           'cc-plugin-plugin-authoring@builtin', 'cc-plugin-easel@builtin')
+                           'cc-plugin-plugin-authoring@builtin', 'cc-plugin-easel@builtin', 'cc-plugin-verbs@builtin')
 DENIED = {'apps', 'plugins', 'remote_plugin', 'multi_agent', 'multi_agent_v2',
           'image_generation', 'goals', 'browser_use', 'browser_use_external',
           'computer_use', 'in_app_browser', 'hooks', 'skill_mcp_dependency_install'}
@@ -103,8 +104,10 @@ def phase_b_violations(provider, path, argv, model_child):
     if '--strict-mcp-config' not in options:
         missing.append('inherited MCP servers not refused')
     sources = options.get('--setting-sources', [])
-    if len(sources) != 1 or not set(sources[0].split(',')) - {''} <= {'project'}:
-        missing.append('user/local settings (plugins) not excluded')
+    # S47D-1 (docs/requirements/s47d/assertions.md A4): no setting source at all; `project` (allowed before) loads
+    # the working folder's CLAUDE.md as instructions.
+    if sources != ['']:
+        missing.append('user/project/local settings (plugins, instructions) not excluded')
     if '--dangerously-skip-permissions' in argv or 'bypassPermissions' in argv:
         missing.append('permission bypass')
     # P7-7: settings sources cannot turn Claude's built-in plugins off; only settings can (enabledPlugins false).

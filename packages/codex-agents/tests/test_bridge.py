@@ -479,7 +479,8 @@ class ClaudeBridgeTests(BridgeTestCase):
         self.assertNotIn("--bare", argv)
         self.assertEqual("Read,Glob,Grep", argv[argv.index("--tools") + 1])
         self.assertEqual("dontAsk", argv[argv.index("--permission-mode") + 1])
-        self.assertEqual("project", argv[argv.index("--setting-sources") + 1])
+        # S47D-1 (assertions.md A1): no user, project or local setting source (was "project").
+        self.assertEqual("", argv[argv.index("--setting-sources") + 1])
         self.assertEqual("high", argv[argv.index("--effort") + 1])
         # The child ran in a private export holding only the committed read paths.
         self.assertEqual(["source.txt"], invocation["files"])

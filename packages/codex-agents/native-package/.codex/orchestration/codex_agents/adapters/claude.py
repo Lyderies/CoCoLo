@@ -1,5 +1,5 @@
 """Claude's existing subscription-only, read-only execution boundary."""
-from ..child_launch import child_launch
+from ..child_launch import CLAUDE_NO_SETTING_SOURCES, child_launch
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
@@ -298,6 +298,13 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             return None
         return "plugin_not_disabled" if f"{name}@builtin" in CLAUDE_DISABLED_PLUGINS else "plugin_not_allowed"
 
+    def bridge__pre_init_frame_ignored(self, runtime, frame):
+        """S47D-3: True only for the exact `system`/`ui_invalidate` frame Claude Code 2.1.333+ may write before init."""
+
+        return (type(frame) is dict and frame.get("type") == "system" and frame.get("subtype") == "ui_invalidate"
+                and frame.get("event") == "ui.render" and frame.keys() <= runtime.CLAUDE_PRE_INIT_UI_KEYS
+                and all(type(value) is str for value in frame.values()))
+
     def bridge__init_client_version(self, runtime, frame):
         """CI-4: the client version an init frame reports, only when it is a plain dotted number."""
 
@@ -369,7 +376,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             "--effort", route["effort"],
             "--tools", ",".join(CLAUDE_TOOLS),
             "--permission-mode", "dontAsk",
-            "--setting-sources", "project",
+            "--setting-sources", CLAUDE_NO_SETTING_SOURCES,
             "--settings", str(settings),
             "--strict-mcp-config",
             "--no-session-persistence",
@@ -403,7 +410,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             "result_frame_seen": False, "result_subtype": None, "client_error_code": None,
             "rate_limit_failed": False, "frames": 0,
             "models": set(),
-            "helper_models": set(), "denial_count": 0, "denied_tools": set(),
+            "helper_models": set(), "denial_count": 0, "denied_tools": set(), "pre_init_ui": 0,
         }
         activity = (runtime.ClaudeActivity(model, CLAUDE_RUN_TOOLS) if type(_execution) is runtime.ExecutionTicket
                     and _execution.activity_enabled() else None)
@@ -430,6 +437,12 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
                     frame.get("subtype"), CLIENT_RESULT_SUBTYPES, "unrecognized_result"
                 )
             if state["init"] is None:
+                if runtime._claude_pre_init_frame_ignored(frame):
+                    # S47D-3: ignored and kept nowhere; only a few, and init must still come first of everything else.
+                    state["pre_init_ui"] += 1
+                    if state["pre_init_ui"] > runtime.CLAUDE_PRE_INIT_UI_FRAMES_MAX:
+                        raise runtime._Abort("missing_init_frame")
+                    return
                 if kind != "system" or frame.get("subtype") != "init":
                     raise runtime._Abort("missing_init_frame")
                 violation = runtime._check_claude_init(frame, model, CLAUDE_RUN_TOOLS, schema_held=True)
@@ -663,10 +676,16 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
 
         `observed`, when given, receives the client version the init frame reported (CI-4), even when the
         init check then stops the probe."""
-        state: dict[str, runtime.Any] = {"init": False, "infos": [], "result": False}
+        state: dict[str, runtime.Any] = {"init": False, "infos": [], "result": False, "pre_init_ui": 0}
 
         def on_frame(frame: dict[str, runtime.Any]) -> None:
             if not state["init"]:
+                if runtime._claude_pre_init_frame_ignored(frame):
+                    # S47D-3: as in the bridge run: ignored, bounded, and init still comes first of everything else.
+                    state["pre_init_ui"] += 1
+                    if state["pre_init_ui"] > runtime.CLAUDE_PRE_INIT_UI_FRAMES_MAX:
+                        raise runtime._Abort("missing_init_frame")
+                    return
                 if frame.get("type") != "system" or frame.get("subtype") != "init":
                     raise runtime._Abort("missing_init_frame")
                 if observed is not None:
@@ -764,7 +783,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
                 "--effort", PROBE_EFFORT,
                 "--tools", "",
                 "--permission-mode", "dontAsk",
-                "--setting-sources", "project",
+                "--setting-sources", CLAUDE_NO_SETTING_SOURCES,
                 "--settings", str(settings),
                 "--strict-mcp-config",
                 "--no-session-persistence",
@@ -1018,7 +1037,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         settings = runtime._private_file(workspace / 'control/settings.json',
                                         canonical_json(runtime.claude_settings(model)))
         return tuple(child_launch('claude', [executable, '-p', '--model', model, '--effort', runtime.PROBE_EFFORT,
-            '--tools', '', '--permission-mode', 'dontAsk', '--setting-sources', 'project', '--settings', str(settings),
+            '--tools', '', '--permission-mode', 'dontAsk', '--setting-sources', CLAUDE_NO_SETTING_SOURCES, '--settings', str(settings),
             '--strict-mcp-config', '--no-session-persistence', '--output-format', 'stream-json', '--verbose',
             '--max-turns', '1', '--', runtime.PROBE_PROMPT], path='billing').argv)
 

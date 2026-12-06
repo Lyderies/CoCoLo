@@ -63,6 +63,30 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     refused before launch (`codex_exec_options_unavailable`).
   - A Claude child whose init frame does not report the permission mode is stopped
     (`init_permission_mode_mismatch`), as one without a plugin list already was.
+- S47d, Claude children never load project instructions; Claude Code 2.1.333 and later admitted again (package 0.8.88):
+  - A Claude child loads no user, project or local setting source any more (`--setting-sources ""`, was `project`): a
+    CLAUDE.md, CLAUDE.local.md, AGENTS.md, `.claude/` file or `.mcp.json` in the folder it works in (or above it) is
+    not read as instructions or settings, even if one got there. The permission mode, tool list, plugins switched off
+    and the empty MCP list are still passed as flags and in CoCoLo's own settings file. This fixes the failed S47c
+    check of Claude Code 2.1.332.
+  - The built-in plugin `cc-plugin-verbs` (on by default from Claude Code 2.1.333; it only supplies the words beside
+    the spinner) is switched off like the other built-ins; a child that still lists it is stopped
+    (`init_plugin_not_disabled`), and any unknown plugin still stops a child.
+  - A `ui_invalidate` frame that 2.1.333 and later may write before the init frame is ignored, only in its exact shape
+    and at most 4 times; the init frame must still come first of everything else and is checked as before.
+  - Admitted range: Claude Code from 2.1.0 up to, not including, 2.2.0 again (widened from 2.1.333).
+  - Exact builds checked (macOS arm64 executables, matched to the publisher's release manifest checksums), through
+    CoCoLo's own launch and run path with a real sign-in in throwaway test homes, on 2026-12-06:
+    - Claude Code 2.1.337, sha256 `75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f` (the newest
+      release): compared with 2.1.332 without a model call and passed; live check passed, all five probes (the
+      permission mode CoCoLo sets and only the accepted plugin; no write, shell, web or sub-agent tool offered; no
+      planted instruction file, setting, hook or MCP server loaded, run or started; nothing kept outside the run's
+      folders), on the same build and launch as its comparison. This is what admits 2.1.333 to 2.1.x.
+    - Claude Code 2.1.332, sha256 `5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f`: compared and
+      checked live again under the new launch; all five probes passed, including the one that failed in S47c.
+  - Accepted policy limits (owner decision 1128 A): builds inside the range other than the two checked ones (2.1.333
+    to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
+    builds installed at the time runs before each release.
 
 - Package 0.8.87:
   - S26 (switch stays off): read-only children can run in labelled containers with a per-run proxy network, the task on stdin and OS custody; the selected CoCoLo login is reserved at admission (one writer per login, plain `cocolo_login_unavailable` / `cocolo_login_busy` refusals) and recovered only after its container is proven gone; process mode is unchanged.

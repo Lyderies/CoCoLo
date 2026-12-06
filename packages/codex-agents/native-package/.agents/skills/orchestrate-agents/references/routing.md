@@ -295,8 +295,11 @@ provider API key, and a run handle that was already dispatched.
   which is why exports live outside home. Enterprise managed settings, and on macOS the
   Claude Code managed-preference plists under `/Library/Managed Preferences` (global or
   for the account), refuse a Claude launch with `managed_settings_present`, because they
-  apply despite `--setting-sources project` and the init frame cannot show them; the
-  plists also refuse Claude-host opens and probes.
+  apply whatever the setting sources are and the init frame cannot show them; the
+  plists also refuse Claude-host opens and probes. A Claude child loads no user, project
+  or local setting source (`--setting-sources ""`), so a `CLAUDE.md`, `AGENTS.md`,
+  `.claude/` or `.mcp.json` in its working folder is not read even if one got there; its
+  controls (permission mode, tools, plugins off, no MCP) are passed as flags.
 - The account is observed again immediately before launch and must match the admitted
   fingerprint and the admitted client version, which must still be in the reviewed
   range; the child is launched from the client that re-check read. Billing, headroom
