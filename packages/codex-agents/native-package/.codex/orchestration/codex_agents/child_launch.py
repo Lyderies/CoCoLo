@@ -40,13 +40,26 @@ CLAUDE_DISABLED_PLUGINS = (
 # The client reads "" as the empty list (2.1.332 and 2.1.337: `if(e==="")return[]`), which leaves only the flag
 # settings (--settings) and managed policy; the memory loader then reads no user CLAUDE.md and no CLAUDE.md,
 # CLAUDE.local.md, .claude/ or AGENTS.md of the working folder or its parents (it loads project files only while the
-# project or local source is on). Managed policy still applies, which is why its presence refuses a launch.
+# project or local source is on). Two sources stay that no --setting-sources value removes (S47D-R3):
+# - Auto-memory: the client still reads <config dir>/projects/<working folder>/memory/MEMORY.md into the context (a
+#   populated one loaded live under "", fix round 1). CoCoLo's settings of every Claude child carry
+#   `autoMemoryEnabled: false` (CLAUDE_AUTO_MEMORY_OFF), so the client neither reads nor writes that folder.
+# - Managed policy (the policySettings tier). Its files on this machine refuse a launch before it starts: managed
+#   settings (`managed_settings_present`) and the managed CLAUDE.md / .claude/rules (`managed_instructions_present`,
+#   S47D-F1). The server-fetched remote managed settings and policy limits (`remote-settings.json`,
+#   `policy-limits.json` in the config dir, set by the signed-in account's organisation and signed by the provider)
+#   arrive during the run, so no presence check can refuse them; they stay an open channel at that administrator
+#   tier, and the init-frame checks (permission mode, plugins, tools, MCP servers, model) still stop a child whose
+#   visible controls they changed (docs/security-model.md, docs/requirements/s47d/EVIDENCE.md R3).
 CLAUDE_NO_SETTING_SOURCES = ''
 
 # P7-1/P7-6: flag settings that turn them off, for the Claude children that load no settings file of CoCoLo's own
 # (the runner and the fixed in-image command; the gate renders the same table into its settings file).
 CLAUDE_PLUGINS_OFF = {name: False for name in CLAUDE_DISABLED_PLUGINS}
-CLAUDE_PLUGINS_OFF_SETTINGS = json.dumps({'enabledPlugins': CLAUDE_PLUGINS_OFF}, separators=(',', ':'))
+# S47D-R3: auto-memory off for every Claude child (bridge settings file, runner/container inline settings, gate file).
+CLAUDE_AUTO_MEMORY_OFF = {'autoMemoryEnabled': False}
+CLAUDE_PLUGINS_OFF_SETTINGS = json.dumps({'enabledPlugins': CLAUDE_PLUGINS_OFF, **CLAUDE_AUTO_MEMORY_OFF},
+                                         separators=(',', ':'))
 # P7-8: the one other settings value a contained Claude child may carry: the bridge's claude_settings file, as
 # ReadOnlyAdapter.container_bridge_command maps <workspace>/control/settings.json into the read-only mount.
 CONTAINED_BRIDGE_SETTINGS = '/workspace/control/settings.json'

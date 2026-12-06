@@ -43,7 +43,7 @@
     },
     "files": {
       "/work/control/role-prompt.md": "fixture instructions",
-      "/work/control/settings.json": "{\"disableAllHooks\": true, \"availableModels\": [\"claude-sonnet-5-5\"], \"switchModelsOnFlag\": false, \"permissions\": {\"defaultMode\": \"dontAsk\"}, \"enabledPlugins\": {\"cc-plugin-agents-md@builtin\": false, \"cc-plugin-telemetry@builtin\": false, \"cc-plugin-plugin-authoring@builtin\": false, \"cc-plugin-easel@builtin\": false, \"cc-plugin-verbs@builtin\": false}}"
+      "/work/control/settings.json": "{\"disableAllHooks\": true, \"availableModels\": [\"claude-sonnet-5-5\"], \"switchModelsOnFlag\": false, \"permissions\": {\"defaultMode\": \"dontAsk\"}, \"enabledPlugins\": {\"cc-plugin-agents-md@builtin\": false, \"cc-plugin-telemetry@builtin\": false, \"cc-plugin-plugin-authoring@builtin\": false, \"cc-plugin-easel@builtin\": false, \"cc-plugin-verbs@builtin\": false}, \"autoMemoryEnabled\": false}"
     },
     "report": {
       "client_diagnostics": {

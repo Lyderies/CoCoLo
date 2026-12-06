@@ -11629,6 +11629,29 @@
   "source": "tests/requirements/s47d.json#S47D-F2",
   "statement": "S47d is rebased onto the published batch/0888 and ships as package 0.8.89 with its own runtime-releases digest; the installed 0.8.88 record is unchanged and its Claude bundle is recorded as a previous release."
  },
+ "S47D-R1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_a_live_record_needs_exactly_probes_a_to_e_all_passed"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-R1",
+  "statement": "The recorded-gate check admits a live record only with exactly probes a-e, each passed (a missing, empty, partial or extra probe map admits nothing); only a comparison record may omit probes, and any it carries must all have passed."
+ },
+ "S47D-R2": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-R2",
+  "statement": "Every launch mutation in the stale-record test changes the CURRENT launch digest (not only differs from the recorded one), for Codex and Claude alike."
+ },
+ "S47D-R3": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_auto_memory_is_off_for_every_claude_child",
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_no_caller_variable_moves_or_reopens_a_claude_source",
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-R3",
+  "statement": "The sources --setting-sources \"\" leaves are closed or stated: auto-memory is off for every Claude child (autoMemoryEnabled false; a populated MEMORY.md loaded live without it and not with it, rechecked with comparison and live probes a-e on 2.1.332 and 2.1.337 under the new launch), no caller variable moves or re-opens a Claude source, and the server-fetched remote settings and policy limits are recorded as the one open managed-policy channel in the code and the security model."
+ },
  "S8-HM3-1": {
   "checks": [
    "codex:tests.test_health_holds.HoldsTests.test_account_orphan_is_reported",

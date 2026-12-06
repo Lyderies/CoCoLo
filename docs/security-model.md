@@ -54,7 +54,9 @@ and tools installed under your home folder, which the rule then runs.
   server and a planted command rule and configuration marker were all refused or not loaded), and
   0.174.0 was compared with 0.169.0 on the same build and launch first. A Claude child loads no user,
   project or local setting source (`--setting-sources ""`), so a CLAUDE.md, AGENTS.md, `.claude/` file or
-  `.mcp.json` in its working folder is never read (the export never carries one either); the built-in
+  `.mcp.json` in its working folder is never read (the export never carries one either), and its
+  auto-memory is off (`autoMemoryEnabled: false` in CoCoLo's settings: a populated `MEMORY.md` in the
+  client's memory folder was loaded live without it); the built-in
   plugin `cc-plugin-verbs` (2.1.333 and later) is switched off, and the `ui_invalidate` frame those builds
   may write before the init frame is ignored in its exact shape only. Under that launch Claude Code 2.1.337
   (the newest release) was compared with 2.1.332 and checked live on the same build and launch (a planted
@@ -66,6 +68,13 @@ and tools installed under your home folder, which the rule then runs.
   the result schema (`--json-schema`); an older one is refused before launch, or stopped at its first
   frame (`init_client_unsupported`).
   Widening the range needs the same comparison and a live containment check first.
+  Managed policy is the one Claude source no launch setting removes. Its files on this machine (managed
+  settings, and the managed `CLAUDE.md` and `.claude/rules`) refuse every Claude launch. The remote
+  managed settings and policy limits the client fetches for the signed-in account during a run
+  (`remote-settings.json`, `policy-limits.json` in its config folder; set by the account's organisation
+  administrator and signed by the provider) cannot be refused before a launch: they are an open channel at
+  that administrator tier. What they change is still stopped at the init frame when it shows there
+  (permission mode, plugins, tools, MCP servers, model), but not otherwise.
 - **Owner-signed attestation.** Per account in each project, you sign that extra usage and credit
   purchases are off, with your one passphrase-protected owner key. `attest.py` signs only the bytes it
   rebuilt from your answers, keys without a passphrase are refused, and signing runs without `ssh-agent`,

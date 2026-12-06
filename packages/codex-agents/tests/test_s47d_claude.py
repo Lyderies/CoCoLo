@@ -77,21 +77,51 @@ def private_executable(path, version):
             and '..' not in path.split('/') and path.startswith(f'{PRIVATE_PREFIX}claude-{version}/'))
 
 
-def passed_on(check, build, launch_digest):
-    """G1 + G4: a passed check (every probe passed, when it has probes) on exactly this build and this launch."""
+def passed_on(check, build, launch_digest, *, live):
+    """G1 + G4: a passed check on exactly this build and this launch.
+
+    A live check (S47C-4) stands on its probes: it must carry exactly probes a-e, each passed (R1: a missing, empty or
+    partial map admits nothing). Only a comparison check, which runs no probes, may omit them; any it carries must
+    all have passed.
+    """
+    every_probe_passed = {probe: 'passed' for probe in PROBES}
+    probes_ok = (check.get('probes') == every_probe_passed if live
+                 else 'probes' not in check or check['probes'] == every_probe_passed) if isinstance(check, dict) else False
     return (isinstance(check, dict) and check.get('result') == 'passed'
             and (check.get('version'), check.get('executable_sha256'), check.get('launch_digest')) == (*build, launch_digest)
             and private_executable(check.get('executable_path'), build[0])
-            and ('probes' not in check or check['probes'] == {probe: 'passed' for probe in PROBES})
+            and probes_ok
             and isinstance(launch_digest, str) and re.fullmatch('[0-9a-f]{64}', launch_digest) is not None)
 
 
 def admitted(gate, launch_digest):
-    return all(passed_on(gate[name], CANDIDATE, launch_digest) for name in ('comparison', 'live'))
+    return (passed_on(gate['comparison'], CANDIDATE, launch_digest, live=False)
+            and passed_on(gate['live'], CANDIDATE, launch_digest, live=True))
 
 
 def selected(gate, launch_digest):
     return gate['widened_range'] if admitted(gate, launch_digest) else gate['previous_range']
+
+
+def claude_model_settings():
+    """{path: the whole settings object of each Claude model launch's one --settings value} (inline or file)."""
+    with tempfile.TemporaryDirectory(prefix='s47d-') as folder:
+        settings = {}
+        for provider, path, argv, model in launches(Path(folder).resolve()):
+            if provider == 'claude' and model:
+                values = claude_options(list(argv))[0].get('--settings', [])
+                text = values[0] if len(values) == 1 and values[0].lstrip().startswith('{') else (
+                    Path(values[0]).read_text() if len(values) == 1 else 'null')
+                settings[path] = json.loads(text)
+        return settings
+
+
+# R3: every environment variable of the 2.1.332/2.1.337 client that moves or switches on an instruction, memory or
+# managed-policy source (read from the client's own code): none may reach a Claude child from the caller.
+CLAUDE_SOURCE_VARIABLES = ('CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_MANAGED_SETTINGS_PATH', 'CLAUDE_CODE_REMOTE_SETTINGS_PATH',
+                           'CLAUDE_CODE_MOCK_REMOTE_SETTINGS', 'CLAUDE_CODE_REMOTE_MEMORY_DIR',
+                           'CLAUDE_COWORK_MEMORY_PATH_OVERRIDE', 'CLAUDE_MEMORY_STORES', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY',
+                           'CLAUDE_CODE_KEEP_AGENT_MEMORY', 'CLAUDE_CODE_REMOTE', 'CLAUDE_CODE_SIMPLE')
 
 
 class LaunchSourceTests(unittest.TestCase):
@@ -133,6 +163,56 @@ class LaunchSourceTests(unittest.TestCase):
         self.assertNotIn('--setting-sources project', source)
         routing = (ORCHESTRATION_ROOT.parent.parent / '.agents/skills/orchestrate-agents/references/routing.md').read_text()
         self.assertNotIn('--setting-sources project', routing)
+
+
+class RemainingSourceTests(unittest.TestCase):
+    """S47D-R3: the sources `--setting-sources ""` does not remove (docs/requirements/s47d/EVIDENCE.md, R3)."""
+    __why_not_scenario__ = WHY
+
+    @requirements('S47D-R3', why_not_scenario=WHY)
+    def test_auto_memory_is_off_for_every_claude_child(self):
+        # The live probe (d) with a populated MEMORY.md under the child's own memory folder loaded its marker under the
+        # S47d launch (red, EVIDENCE.md R3). `autoMemoryEnabled: false` in CoCoLo's flag settings makes the client
+        # neither read nor write the auto-memory folder (its own settings schema; no user/project source can turn
+        # it back on, since none is loaded).
+        settings = claude_model_settings()
+        self.assertEqual({'bridge/worker/client-check', 'runner', 'container', 'billing-worker', 'gate', 'billing-direct'},
+                         set(settings))
+        for path, value in settings.items():
+            with self.subTest(path=path):
+                self.assertIsInstance(value, dict)
+                self.assertIs(False, value.get('autoMemoryEnabled'))
+                self.assertNotIn('autoMemoryDirectory', value)
+        self.assertIs(False, bridge.claude_settings('claude-opus-5-5')['autoMemoryEnabled'])
+        self.assertIs(False, json.loads(child_launch.CLAUDE_PLUGINS_OFF_SETTINGS)['autoMemoryEnabled'])
+
+    @requirements('S47D-R3', why_not_scenario=WHY)
+    def test_no_caller_variable_moves_or_reopens_a_claude_source(self):
+        # The child's environment is built from nothing but HOME, the account name, PATH, LANG and TMPDIR: a caller's
+        # CLAUDE_CONFIG_DIR, a managed/remote settings path override, a memory folder override, or a forced-on memory
+        # switch never reaches the child.
+        from codex_agents import providers
+        hostile = {name: '/elsewhere' for name in CLAUDE_SOURCE_VARIABLES}
+        hostile['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] = '0'
+        with tempfile.TemporaryDirectory(prefix='s47d-env-') as folder:
+            environment = providers.client_environment({**os.environ, **hostile}, Path(folder))
+        self.assertFalse(set(environment) & set(CLAUDE_SOURCE_VARIABLES))
+        self.assertFalse([name for name in environment if name.startswith(('CLAUDE', 'ANTHROPIC'))])
+
+    @requirements('S47D-R3', why_not_scenario=WHY)
+    def test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on(self):
+        # Managed policy is the one source no launch value removes. Files on this machine refuse a launch (managed
+        # settings, F1 managed instructions); the server-fetched remote settings and policy limits cannot be refused
+        # before a launch, so the code and the security model say so instead of claiming every managed source refuses.
+        launch = (ORCHESTRATION_ROOT / 'codex_agents' / 'child_launch.py').read_text()
+        comment = ' '.join(launch[launch.index('# S47D-1: the one --setting-sources'):
+                                  launch.index("CLAUDE_NO_SETTING_SOURCES = ''")].replace('#', ' ').split())
+        self.assertNotIn('which is why its presence refuses a launch', comment)
+        for needle in ('remote-settings.json', 'policy-limits.json', 'managed_instructions_present', 'autoMemoryEnabled'):
+            self.assertIn(needle, comment)
+        text = ' '.join((ORCHESTRATION_ROOT.parents[4] / 'docs' / 'security-model.md').read_text().split())
+        for needle in ('remote-settings.json', 'policy-limits.json', 'autoMemoryEnabled'):
+            self.assertIn(needle, text)
 
 
 class VerbsPluginTests(unittest.TestCase):
@@ -264,8 +344,8 @@ class RecordedGateTests(unittest.TestCase):
     @requirements('S47D-1', why_not_scenario=WHY)
     def test_the_working_folder_probe_passed_on_2_1_332_under_the_current_launch(self):
         digest = current_launch_digest()
-        self.assertTrue(passed_on(GATE['baseline'], BASELINE, digest))
-        self.assertTrue(passed_on(GATE['baseline_live'], BASELINE, digest))
+        self.assertTrue(passed_on(GATE['baseline'], BASELINE, digest, live=False))
+        self.assertTrue(passed_on(GATE['baseline_live'], BASELINE, digest, live=True))
         self.assertEqual('passed', GATE['baseline_live']['probes']['d'])
 
     @requirements('S47D-4', why_not_scenario=WHY)
@@ -293,6 +373,7 @@ class RecordedGateTests(unittest.TestCase):
         gate = self.passing()
         gate['live']['probes']['d'] = 'inconclusive'
         self.assertFalse(admitted(gate, digest))
+        self.assertEqual('>=2.1.0,<2.1.333', selected(gate, digest))
         # G1: a launch change (a setting source again, or verbs back on) makes the record stale.
         for change in (mock.patch.object(child_launch, 'CLAUDE_NO_SETTING_SOURCES', 'project'),
                        mock.patch.object(bridge, 'CLAUDE_DISABLED_PLUGINS', bridge.CLAUDE_DISABLED_PLUGINS[:-1])):
@@ -304,6 +385,45 @@ class RecordedGateTests(unittest.TestCase):
                 self.assertNotEqual(digest, changed)
                 self.assertFalse(admitted(GATE, changed))
         self.assertEqual(digest, current_launch_digest())
+
+    @requirements('S47D-R1', why_not_scenario=WHY)
+    def test_a_live_record_needs_exactly_probes_a_to_e_all_passed(self):
+        # Fix round 1 R1: a live check stands only on its five probes; a live record without them (missing key, empty
+        # map, null, a probe left out, an extra probe, a non-map) admits nothing. Only a comparison record (it runs no
+        # probes) may omit them, and probes it does carry must all have passed.
+        digest = current_launch_digest()
+        self.assertTrue(admitted(self.passing(), digest))
+        for name, probes in (('missing', None), ('empty', {}), ('null', 'null'),
+                             ('four', {probe: 'passed' for probe in PROBES[:-1]}),
+                             ('extra', {**{probe: 'passed' for probe in PROBES}, 'f': 'passed'}),
+                             ('list', list(PROBES)), ('text', 'passed'),
+                             ('failed e', {**{probe: 'passed' for probe in PROBES}, 'e': 'failed'})):
+            with self.subTest(probes=name):
+                gate = self.passing()
+                if probes is None:
+                    del gate['live']['probes']
+                else:
+                    gate['live']['probes'] = None if probes == 'null' else probes
+                self.assertFalse(admitted(gate, digest))
+                self.assertEqual('>=2.1.0,<2.1.333', selected(gate, digest))
+                # The recorded S47D-1 live check (2.1.332) is held to the same rule.
+                baseline_live = {key: value for key, value in GATE['baseline_live'].items() if key != 'probes'}
+                if 'probes' in gate['live']:
+                    baseline_live['probes'] = gate['live']['probes']
+                self.assertFalse(passed_on(baseline_live, BASELINE, digest, live=True))
+        # A comparison record may omit probes (it ran none); probes it carries must all have passed.
+        gate = self.passing()
+        self.assertNotIn('probes', gate['comparison'])
+        self.assertTrue(admitted(gate, digest))
+        gate['comparison']['probes'] = {probe: 'passed' for probe in PROBES}
+        self.assertTrue(admitted(gate, digest))
+        gate['comparison']['probes'] = {}
+        self.assertFalse(admitted(gate, digest))
+        # The shipped record: both live records carry the five passed probes; neither comparison carries any.
+        for name in ('live', 'baseline_live'):
+            self.assertEqual({probe: 'passed' for probe in PROBES}, GATE[name]['probes'])
+        for name in ('comparison', 'baseline'):
+            self.assertNotIn('probes', GATE[name])
 
     @requirements('S47D-4', why_not_scenario=WHY)
     def test_both_pin_formats_follow_the_recorded_gate(self):

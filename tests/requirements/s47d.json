@@ -24,6 +24,18 @@
     {
       "id": "S47D-F2",
       "statement": "S47d is rebased onto the published batch/0888 and ships as package 0.8.89 with its own runtime-releases digest; the installed 0.8.88 record is unchanged and its Claude bundle is recorded as a previous release."
+    },
+    {
+      "id": "S47D-R1",
+      "statement": "The recorded-gate check admits a live record only with exactly probes a-e, each passed (a missing, empty, partial or extra probe map admits nothing); only a comparison record may omit probes, and any it carries must all have passed."
+    },
+    {
+      "id": "S47D-R2",
+      "statement": "Every launch mutation in the stale-record test changes the CURRENT launch digest (not only differs from the recorded one), for Codex and Claude alike."
+    },
+    {
+      "id": "S47D-R3",
+      "statement": "The sources --setting-sources \"\" leaves are closed or stated: auto-memory is off for every Claude child (autoMemoryEnabled false; a populated MEMORY.md loaded live without it and not with it, rechecked with comparison and live probes a-e on 2.1.332 and 2.1.337 under the new launch), no caller variable moves or re-opens a Claude source, and the server-fetched remote settings and policy limits are recorded as the one open managed-policy channel in the code and the security model."
     }
   ]
 }

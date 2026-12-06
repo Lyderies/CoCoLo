@@ -41,8 +41,10 @@ are unchanged.
 - A6b `GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes`, last line per provider. Old:
   `assertEqual(self.digest[provider], current_launch_digest(provider))` (the mocks are restored). New:
   `assertEqual(unmutated, current_launch_digest(provider))`, `unmutated` taken before the mutations: the same check
-  (mocks restored) without asserting the Claude record is current. The mutations still change both digests and are
-  still refused.
+  (mocks restored) without asserting the Claude record is current. CORRECTED in fix round 1 (R2): as first written
+  this weakened the test for Claude: each mutation was compared only with the S47c record's digest, which the current
+  Claude launch already differs from, so a mutation that no longer changed the launch still passed (shown: a no-op
+  mutation passed). The earlier text "the mutations still change both digests" was untrue for Claude. Now see A12.
 - A6c `ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate`. Old: both providers' shipped pins equal the
   S47c selection. New: Codex unchanged; Claude: the S47c record under its own launch selects `>=2.1.0,<2.1.333`.
   Replacement: `test_s47d_claude.RecordedGateTests.test_both_pin_formats_follow_the_recorded_gate`.
@@ -93,3 +95,27 @@ are unchanged.
   `test_cl1_a_catalogue_up_to_2_mib_is_accepted`: 48 -> 49 records. Reason: the 0.8.88 Claude bundle (source d6049246,
   compiled from `git archive d6049246`: bundle_sha256 eb34209d..., the same as 0.8.41-0.8.87) is recorded so 0.8.88
   projects can upgrade (test_previous_release_recorded requires it once 0.8.89 is in runtime-releases.json).
+
+## Fix round 1 (R1-R3)
+- A12 (R2) `tests/test_s47c_clients.py` `GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes`, inside
+  the mutation loop. Old: only `assertNotEqual(GATES[provider]['comparison']['launch_digest'], changed)` and
+  `assertFalse(admitted(...))`. New: also `assertNotEqual(unmutated, changed)` first (every mutation changes the
+  CURRENT launch digest, Codex and Claude); tagged `S47D-R2`. Stricter. Red shown with a temporary no-op Claude
+  mutation (passed before, failed after; removed).
+- A13 (R1) `tests/test_s47d_claude.py` helper `passed_on`. Old: `passed_on(check, build, digest)` accepted a check
+  without a `probes` key, so `admitted()` admitted a live record with its probes deleted. New:
+  `passed_on(check, build, digest, *, live)`: a live record must carry exactly `{a..e: passed}`; only a comparison
+  record may omit probes (any it carries must all have passed); `admitted()` passes `live=False` for `comparison`,
+  `live=True` for `live`. Callers in `test_the_working_folder_probe_passed_on_2_1_332_under_the_current_launch`:
+  `baseline` -> `live=False`, `baseline_live` -> `live=True` (both still assertTrue). Stricter.
+- A14 (R1) `RecordedGateTests.test_a_failed_inconclusive_or_stale_check_keeps_the_pins_below_2_1_333`: one assertion
+  added (`selected(...)` stays `<2.1.333` for an inconclusive probe d). Stricter; nothing removed.
+- A15 (R3) `tests/fixtures/s17c-read-only-transcripts.json`, Claude transcript control `settings.json` (read by
+  `test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one`).
+  Old: ends `"cc-plugin-verbs@builtin": false}}`. New: `... false}, "autoMemoryEnabled": false}` (1 line). Reason:
+  S47D-R3 (auto-memory off in every Claude child's settings).
+- A16 (R3, G1) `tests/fixtures/s47d/claude-gates.json`: every `launch_digest` `b8035935...` -> `75fe7e9b...` (the R3
+  launch), after the comparison and live probes a-e were rerun on both builds under it (EVIDENCE.md R3); the
+  baseline_live reason notes the auto-memory plant. No assertion in the tests changed for it.
+- A17 (R3) `packages/codex-agents/runtime-releases.json` `0.8.89`: `5f3281fb...` -> `ab952077...` (the runtime changed;
+  0.8.89 is not installed anywhere; read by `test_s47d_claude.VersionRecordTests`).

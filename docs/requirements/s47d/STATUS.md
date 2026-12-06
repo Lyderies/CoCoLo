@@ -1,5 +1,8 @@
 # S47d status (builder, branch feat/s47d-claude, base batch/0888 d6049246 after F2; was d772b44b) — 2026-12-06
 
+NOTE (fix round 1): the Claude launch is now `75fe7e9b...` (R3 auto-memory off); the `b8035935...` results below were
+rerun on it (comparison + live a-e, both builds, all passed); see 'Fix round 1' at the end.
+
 ## Outcome
 - S47D-1 DONE: every Claude child launches with `--setting-sources ""` (`child_launch.CLAUDE_NO_SETTING_SOURCES`;
   bridge launch and both billing-probe builders; runner/container already). Why `project` was used and why `""` is
@@ -71,3 +74,27 @@ and check its sha256 against EVIDENCE.md. Comparison: export Phase B and overlay
 `python -B docs/requirements/s47d/compare_clients.py <export> build/s47d/clis <out> claude:2.1.332,2.1.337`.
 Live: `env -i PATH=/usr/bin:/bin HOME=$HOME TMPDIR=<short> LANG=C.UTF-8 $PY -B -I docs/requirements/s47d/live_checks.py claude <v> <a-e> <out>`.
 `build/s47d/` deleted at the end of the unit.
+
+## Fix round 1 (R1-R3; review 040-s47d-review-run-20261206-165701)
+- R1 DONE: `passed_on(..., live=)`: a live record needs exactly probes a-e, all passed; only a comparison record may
+  omit probes. Test `RecordedGateTests.test_a_live_record_needs_exactly_probes_a_to_e_all_passed`: red (live record
+  with probes deleted was admitted: 1 failure + 7 errors), green after (7 OK).
+- R2 DONE: `test_s47c_clients` stale-record test also asserts each mutation changes the CURRENT digest (A12); red shown
+  with a temporary no-op Claude mutation; A6b text corrected.
+- R3 DONE: auto-memory CLOSED (`autoMemoryEnabled: false` in every Claude child's settings; live red on the old launch:
+  populated MEMORY.md loaded; green after: comparison + live a-e on 2.1.332 and 2.1.337 under `75fe7e9b...`, all passed,
+  memory not loaded); env overrides CANNOT LOAD (tested); remote settings / policy limits OPEN and stated (code comment,
+  security-model.md). Tests `RemainingSourceTests` (3): red 7 failures + 1 error, green after; env test held before
+  (red by mutation). Gate record re-pointed to the new digest (A16), 0.8.89 runtime digest refreshed (A17), s17c
+  transcript (A15). EVIDENCE.md section R3; CHANGELOG line.
+- Runs: modules test_s47d_claude, test_s47c_clients, test_bridge, test_s1_child_launch, test_s17c_installed_catalogue,
+  test_claude_init_plugins, test_claude_gate_transport, test_s18_security_corrections, test_s53g_health_enforce,
+  test_billing_probe_worker, test_routing, test_runtime_release, test_lifetime_cap_guard, test_s33g_check_client,
+  test_upd0888_older_install_bytecode, test_b4t_takeover_store, test_b4t_native_p69 + root test_generate_test_metadata
+  + claude test_previous_release_catalogue/recorded: 42 units, 143 s, only s17c failed (A15), then s17c/s47d/s47c 3
+  units green 18 s, `metadata_errors: []`. Catalogue regenerated twice byte-identical. NOT run: `--affected d6049246`
+  (primary's).
+- Open for the primary/owner: (1) an init fence on `memory_paths` (stop a child whose init reports auto-memory) would
+  hold for unverified 2.1.x builds too; not added (new reason code). (2) Remote managed settings stay an open
+  administrator-tier channel.
+- build/s47d (private installs, Phase B export, raw live summaries) deleted after the record.

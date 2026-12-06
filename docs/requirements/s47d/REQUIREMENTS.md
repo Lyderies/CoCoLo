@@ -28,3 +28,14 @@ F2 Rebase feat/s47d-claude onto the published batch/0888 (d6049246, raw-evidence
    version (0.8.89: bump VERSION to 0.8.89 and add its runtime-releases entry; 0.8.88 is installed and must not change).
 Run the S47d module, test_s47c_clients, test_bridge, test_routing, test_runtime_release, test_lifetime_cap_guard, generate_test_metadata.
 Commit; report <6 lines. No live provider calls needed for F1/F2.
+
+## Fix round 1 (after F1/F2; source: reviews/040-s47d-review-run-20261206-165701, Codex NOT READY / Claude READY WITH CORRECTIONS, no HIGH)
+R1 The gate must require exactly passing probes a-e for every LIVE record (omission allowed only for comparison records); tests for a
+   missing and an empty probe map (red first).
+R2 Mutation sensitivity: inside the mutation loop also assertNotEqual(unmutated CURRENT digest, mutated digest) for Claude (tool list,
+   agents-md, CODEX_HOME and the rest), or move every mutation to the current S47d record; correct assertions.md A6b (it claimed "still
+   change both digests").
+R3 Remaining-source isolation evidence (read the worker's "sources" evidence in the review result.json): close every named gap beyond the
+   managed path (F1), or record precisely why it cannot load, with a test.
+Then run the S47d module and its neighbours and the affected set for the S47d changes (`$PY -B scripts/parallel_tests.py --affected
+<new base>` is the primary's; run named modules). Commit; report <6 lines.

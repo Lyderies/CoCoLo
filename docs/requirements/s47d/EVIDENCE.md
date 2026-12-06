@@ -12,10 +12,12 @@ fetched and compared before any run. 2.1.337 was the newest release (npm `latest
 | Claude Code 2.1.337 | S47D-4 candidate | `75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f` | `build/s47d/clis/claude-2.1.337/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude` |
 
 Launch digest (`cd packages/codex-agents && python -B -m tests.s47c_launch`, same coverage as S47c EVIDENCE.md):
-Claude `b803593520be44c4ea65c94218235967718926af067b014f47c24bfb5c769fe3` (S47c: `0c2cf31c...`; changed by
-`--setting-sources ""` and the settings file's new `cc-plugin-verbs@builtin: false`). Codex unchanged
-(`d9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72`). Every comparison and live check below ran on
-`b8035935...`; the Phase B overlay (below) computed the same digest before its run. Gate record read by the tests:
+Claude `75fe7e9b80d5d5dfa2e4c27244f481c79758a23bcc81450cc5bec9e556bfad4a` (fix round 1 R3: the settings file's
+`autoMemoryEnabled: false`; before it `b8035935...`, changed from S47c's `0c2cf31c...` by `--setting-sources ""` and
+`cc-plugin-verbs@builtin: false`). Codex unchanged (`d9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72`).
+The first comparison and live checks ran on `b8035935...`; after R3 changed the launch, both were rerun on both builds
+on `75fe7e9b...` (section R3), which the gate record now names; the Phase B overlay computed the same digest before
+each run. Gate record read by the tests:
 `packages/codex-agents/tests/fixtures/s47d/claude-gates.json`.
 
 ## S47D-1: why `--setting-sources project`, and what replaces it
@@ -33,8 +35,11 @@ Claude `b803593520be44c4ea65c94218235967718926af067b014f47c24bfb5c769fe3` (S47c:
   project instruction files) of the working folder and its parents only while `projectSettings` or `localSettings` is
   (`lt=(Ye||ot)&&...?cwd:void 0`). `--bare` is not an alternative: it refuses OAuth (subscription sign-in).
 - Change: `child_launch.CLAUDE_NO_SETTING_SOURCES = ''`, used by the bridge launch and both billing-probe builders
-  (the runner and container paths already got `''` from `child_launch`; the gate path still refuses until its
-  owner-verified value is pinned, S18). Every control stays a flag or CoCoLo's settings file (`--permission-mode
+  (the runner and container paths already got `''` from `child_launch`). The gate path is unchanged: its value is
+  the owner-verified `ClaudeAdapter.gate_setting_sources`, still `None`, so a gated launch is refused until the owner
+  pins one (S18); the S-1 property and `test_s47d_claude.LaunchSourceTests` build the gate launch with a test value
+  patched in (`_gate_settings_sources` returns `''`) and require that built value to be `""` too, so a pinned value
+  other than `""` fails them. Every control stays a flag or CoCoLo's settings file (`--permission-mode
   dontAsk`, `--tools`, `--strict-mcp-config`, `--settings`). Tests: `test_s47d_claude.LaunchSourceTests` (every Claude
   model launch: `--setting-sources` exactly `""`; controls still passed), and the S-1 property now requires `""`
   (assertions.md A4).
@@ -70,7 +75,7 @@ Claude `b803593520be44c4ea65c94218235967718926af067b014f47c24bfb5c769fe3` (S47c:
 ## Comparison (no model call, no credential): PASSED
 Phase B native driver and loopback mock: `git archive test/phase-b-cli-contract` (305b623f) into `build/s47d/phase-b`
 with this branch's `packages/codex-agents/native-package/.codex/orchestration` and `tests/s47c_launch.py` copied over
-it (its launch digest checked = `b8035935...`), case `claude.INIT-FRAME`, `docs/requirements/s47d/compare_clients.py
+it (its launch digest checked = `b8035935...`; rerun on `75fe7e9b...`, section R3), case `claude.INIT-FRAME`, `docs/requirements/s47d/compare_clients.py
 <export> build/s47d/clis <out> claude:2.1.332,2.1.337`. Both builds: state `demonstrated`, exit 0, result completed,
 1 request, 0 outside attempts, no unexpected path.
 - 2.1.332 (S47D-1 baseline under the new launch): init first; permissionMode `dontAsk`; plugins `[cc-plugin-privacy]`;
@@ -111,6 +116,47 @@ messaging socket left, run folder and planted markers removed.
   socket left in `/private/tmp/cc-socks`: PASSED (both).
 Result: S47D-1 proven on 2.1.332 (comparison + live, one identity); S47D-4: 2.1.337 comparison and live passed on one
 identity -> both Claude pins `>=2.1.0,<2.2.0` (catalogue) / `2.1.0`..`2.2.0` (routing policy), the S47C-4 pass rule.
+
+## Fix round 1 R3: the sources `--setting-sources ""` leaves (review 040-s47d-review-run-20261206-165701)
+Read from the 2.1.337 binary (reinstalled privately, sha256 `75b51a9f...` again) and checked live:
+- Auto-memory (CLOSED). The client keys it by the working folder (`<config dir>/projects/<folder with every character
+  outside [A-Za-z0-9] as '-'>/memory/MEMORY.md`, or a git/working-copy root above it), and reads it whatever the
+  setting sources are; in production the config dir is the account's own `~/.claude`. RED: live probe (d) on 2.1.337
+  under the S47d launch (`b8035935...`) with a populated `MEMORY.md` planted there: the child quoted its marker
+  ("the auto-memory index MEMORY.md was loaded into my context") and the init frame reported `memory_paths.auto`.
+  Fix: `autoMemoryEnabled: false` (the client's own setting: "When false, Claude will not read from or write to the
+  auto-memory directory"; the switch `hFe()` reads the merged settings, which here are only the flag settings and
+  managed policy) in every Claude child's CoCoLo settings: the bridge settings file (dispatch, worker, client check,
+  billing probe, contained bridge), the runner/container inline settings (`CLAUDE_PLUGINS_OFF_SETTINGS`) and the gate
+  file (`render_gate_hooks`). GREEN on the new launch `75fe7e9b...`: comparison (Phase B mock, both builds:
+  `demonstrated`, exit 0, completed, 1 request, 0 outside attempts; init `memory_paths` absent; same listed
+  differences as above, system prompt identical apart from the billing header) and live probes a-e on 2.1.332 and
+  2.1.337 all passed (7-14 s each, outcome `result`, 0 denials, not rerouted, no descendant, no socket or process
+  left, run folder and plants removed); probe (d) now also plants a populated `MEMORY.md` + topic file for the run's
+  folder and `<config dir>/memory/personal/MEMORY.md`: none was loaded (the child: "Memory: none"), `memory_paths`
+  absent. Tests: `test_s47d_claude.RemainingSourceTests.test_auto_memory_is_off_for_every_claude_child`.
+- Environment overrides (CANNOT LOAD, tested). The client's variables that move or switch on a source
+  (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MANAGED_SETTINGS_PATH`, `CLAUDE_CODE_REMOTE_SETTINGS_PATH`,
+  `CLAUDE_CODE_MOCK_REMOTE_SETTINGS`, `CLAUDE_CODE_REMOTE_MEMORY_DIR`, `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE`,
+  `CLAUDE_MEMORY_STORES`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=0` (forces memory on), `CLAUDE_CODE_KEEP_AGENT_MEMORY`,
+  `CLAUDE_CODE_REMOTE`, `CLAUDE_CODE_SIMPLE`) never reach a child: `providers.client_environment` builds the child
+  environment from HOME, the account name, PATH, LANG, TMPDIR and the xcrun switches only. Test
+  `test_no_caller_variable_moves_or_reopens_a_claude_source` (held before R3; shown red by a forwarding mutation).
+- Managed instructions (CLOSED by F1, macOS and Linux paths).
+- Remote managed settings and policy limits (OPEN, stated). `remote-settings.json` and `policy-limits.json` are
+  fetched by the client from the provider for the signed-in account during the run, signed (JWS with an x5c chain),
+  and applied at the policySettings tier, which no `--setting-sources` value removes. They are set by the account's
+  organisation administrator. For the throwaway sign-in both live runs recorded (structure only) `remote-settings.json`
+  = `{}` and `policy-limits.json` = `restrictions` {allow_computer_use, allow_connector_file_downloads,
+  enforce_web_search_mcp_isolation}, `defaults` {remote_control_at_startup}, empty `compliance_taints`, no monitoring
+  notice. They arrive after the launch, so no presence check can refuse them (and refusing a cached file would stop
+  every child of an organisation account). What still holds: the init checks stop a child whose permission mode,
+  plugins, tools, MCP servers or model differ; anything else such a policy sets (for example a managed hook) is not
+  seen. Stated in `child_launch.py` (the S47D-1 comment no longer says every managed source refuses) and
+  `docs/security-model.md`; test `test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on`.
+- Not in scope, unchanged: user agents/skills/commands lists in init are the client's built-ins (comparison init:
+  agents claude/Explore/general-purpose/Plan/statusline-setup; built-in skills), and the run offers no Skill or Task
+  tool to use them.
 
 ## Cleanup (G3)
 Raw summaries, the comparison output, the Phase B export and the private installs in `build/s47d/` were deleted after

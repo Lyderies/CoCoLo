@@ -166,7 +166,7 @@ class GateRuleTests(unittest.TestCase):
                         gate['comparison'][key] = gate['live'][key] = value
                         self.assertFalse(self.admitted(provider, gate), (key, value))
 
-    @requirements('S47C-8', 'S47C-1', 'S47C-4', why_not_scenario=WHY)
+    @requirements('S47C-8', 'S47C-1', 'S47C-4', 'S47D-R2', why_not_scenario=WHY)
     def test_a_stale_record_is_refused_once_the_launch_changes(self):
         # FIX-R1 M1 + L4 (G1): a launch change invalidates the evidence. Each mutation of a launch setting CoCoLo passes
         # changes the digest, so the recorded identity (comparison and live) no longer admits until both are rerun.
@@ -195,6 +195,9 @@ class GateRuleTests(unittest.TestCase):
             for name, change in changes.items():
                 with self.subTest(provider=provider, change=name), change:
                     changed = current_launch_digest(provider)
+                    # R2 (S47d fix round 1): each mutation must change the CURRENT launch digest, not only differ from
+                    # the record (for Claude the S47c record's launch already differs from the current one).
+                    self.assertNotEqual(unmutated, changed)
                     self.assertNotEqual(GATES[provider]['comparison']['launch_digest'], changed)
                     self.assertFalse(admitted(provider, gate, changed))
             self.assertEqual(unmutated, current_launch_digest(provider))

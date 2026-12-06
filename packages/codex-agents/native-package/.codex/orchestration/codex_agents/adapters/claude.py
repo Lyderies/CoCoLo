@@ -1,5 +1,5 @@
 """Claude's existing subscription-only, read-only execution boundary."""
-from ..child_launch import CLAUDE_NO_SETTING_SOURCES, child_launch
+from ..child_launch import CLAUDE_AUTO_MEMORY_OFF, CLAUDE_NO_SETTING_SOURCES, child_launch
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
@@ -252,6 +252,8 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             "switchModelsOnFlag": False,
             "permissions": {"defaultMode": "dontAsk"},
             "enabledPlugins": {name: False for name in CLAUDE_DISABLED_PLUGINS},
+            # S47D-R3: the client neither reads nor writes its auto-memory folder.
+            **CLAUDE_AUTO_MEMORY_OFF,
         }
 
     def bridge__claude_model_usage(self, runtime, model_usage):

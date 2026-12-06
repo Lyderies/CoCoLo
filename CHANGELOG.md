@@ -73,6 +73,11 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     on macOS, `/etc/claude-code/` on Linux; writing there needs admin rights) is read as instructions whatever the
     setting sources are, so its presence now refuses every Claude child launch and probe with
     `managed_instructions_present`, as managed settings already did (`managed_settings_present`).
+  - A Claude child's auto-memory is off (`autoMemoryEnabled: false` in CoCoLo's settings for every Claude child): a
+    `MEMORY.md` in the client's memory folder for the working folder was otherwise still read into the child's
+    context (seen live). The remote managed settings and policy limits the client fetches for the signed-in account
+    during a run cannot be refused before a launch; they are stated as the one open managed-policy channel
+    (docs/security-model.md).
   - The built-in plugin `cc-plugin-verbs` (on by default from Claude Code 2.1.333; it only supplies the words beside
     the spinner) is switched off like the other built-ins; a child that still lists it is stopped
     (`init_plugin_not_disabled`), and any unknown plugin still stops a child.
