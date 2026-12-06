@@ -3708,6 +3708,12 @@ class RunDriver:
         """
         return len(self._giving_back) + len(self._removals)
 
+    def close_for_restart(self, digest):
+        """UNF-2b: learning-restart-service's final no-child decision, made here at stop time: this service's launch
+        journal closes its launch gate only if its entries are exactly those the restart proved."""
+        journal = getattr(self, '_journal', None)
+        return journal is not None and journal.close_for_restart(digest)
+
     def stuck_slots(self):
         """Stranded runs and abandoned monitor slots; cleanup keeps its live retry duty."""
         return sum(1 for run in self._runs.values() if self._stranded(run)) + len(self._stuck_monitor)

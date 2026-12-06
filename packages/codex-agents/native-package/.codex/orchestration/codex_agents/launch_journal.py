@@ -78,6 +78,7 @@ import re
 import secrets
 import stat
 import subprocess
+import threading
 import time
 
 from .process_tree import (GONE, RUN_TAG, _born_before, process_gone, process_record, scan_until_stable,
@@ -285,6 +286,10 @@ class LaunchJournal:
         except OSError as error:
             raise JournalError('launch journal is unavailable') from error
         self._released = False
+        # UNF-2b: every entry write and removal takes this lock, and the launch gate (claim intents, spawns, container
+        # creation) is checked under it, so a restart's final decision (`close_for_restart`) sees no write half-way.
+        self._gate = threading.RLock()
+        self._closed_for_restart = False
         self._lock_pid = os.getpid()
         # Where the next bounded listing starts, per purpose: successive passes reach every file.
         self._cursors = {}
@@ -352,6 +357,21 @@ class LaunchJournal:
         if self._released:
             raise JournalError('launch journal is released')
 
+    def _launch_open(self):
+        """UNF-2b: called under `_gate` before anything that leads to a claim or a child; refused once closed."""
+        if self._closed_for_restart:
+            raise JournalError('launch journal is closed for a restart')
+
+    def close_for_restart(self, digest):
+        """UNF-2b (learning-restart-service): the service's own final decision, under the lock every entry write
+        takes. True, and from then on no claim intent, spawn or container creation, only when the entries are exactly
+        those the restart proved (`proof_digest`); False (nothing changed) when anything moved on since."""
+        with self._gate:
+            if self._released or digest is None or proof_digest(self.directory) != digest:
+                return False
+            self._closed_for_restart = True
+            return True
+
     def _sync_directory(self):
         descriptor = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -361,6 +381,10 @@ class LaunchJournal:
 
     def _write(self, bridge_run_id, value):
         """Replace the entry atomically and durably: the file, then the folder, reach the disk."""
+        with self._gate:
+            self._write_locked(bridge_run_id, value)
+
+    def _write_locked(self, bridge_run_id, value):
         self._writable()
         value = {name: item for name, item in value.items() if name != 'marker_path'}
         if checked_entry(value) is None or entry_key(value) != bridge_run_id:
@@ -426,9 +450,11 @@ class LaunchJournal:
             value['machine'] = machine
         if checked_entry(value) is None:
             raise JournalError('launch entry is invalid')
-        if self._path(token).exists():
-            raise JournalError('launch entry already exists')
-        self._write(token, value)
+        with self._gate:
+            self._launch_open()
+            if self._path(token).exists():
+                raise JournalError('launch entry already exists')
+            self._write(token, value)
 
     # -- process intents (version 3, B4s r1 HIGH 3)
     def process_intent(self, token, *, run_handle, attempt, host_client, lease, identity_digest, claim_request_id,
@@ -446,9 +472,11 @@ class LaunchJournal:
                  'workspace': None if workspace is None else str(workspace), 'outcome': None, 'settled_at_ms': None}
         if checked_entry(value) is None:
             raise JournalError('launch entry is invalid')
-        if self._path(token).exists():
-            raise JournalError('launch entry already exists')
-        self._write(token, value)
+        with self._gate:
+            self._launch_open()
+            if self._path(token).exists():
+                raise JournalError('launch entry already exists')
+            self._write(token, value)
 
     def _container(self, token, states):
         value = self.entry(token)
@@ -484,7 +512,9 @@ class LaunchJournal:
 
         Only an admitted intent of this instance, for exactly this container, lets it be created.
         """
-        value = self._container(token, {'intent'})
+        with self._gate:
+            self._launch_open()
+            value = self._container(token, {'intent'})
         if value['bridge_run_id'] is None or value['container_name'] != container_name:
             raise JournalError('launch entry is not the admitted intent of this container')
 
@@ -578,7 +608,9 @@ class LaunchJournal:
 
     def spawning(self, bridge_run_id):
         """Immediately before the child is created; a failure here means it is never created."""
-        self._advance(bridge_run_id, 'claimed', state='spawning')
+        with self._gate:
+            self._launch_open()
+            self._advance(bridge_run_id, 'claimed', state='spawning')
 
     def launched(self, bridge_run_id, pid, birth, run_tag):
         self._advance(bridge_run_id, 'spawning', state='launched', child={'pid': pid, 'birth': birth},
@@ -618,6 +650,10 @@ class LaunchJournal:
 
     def remove(self, bridge_run_id):
         """A run whose capacity its own service released: nothing is left to settle."""
+        with self._gate:
+            self._remove_locked(bridge_run_id)
+
+    def _remove_locked(self, bridge_run_id):
         self._writable()
         path = self._path(bridge_run_id)
         if _matches(bridge_run_id, _BRIDGE):
@@ -855,6 +891,32 @@ def unresolved(directory, *, now_ms=None):
     report.update(count=len(found), oldest_age_ms=found[0]['age_ms'] if found else None,
                   entries=found[:MAX_UNRESOLVED_LISTED])
     return report
+
+
+def proof_digest(directory):
+    """UNF-2b: one digest of every entry file in that folder (name and checked content), as a restart proved them
+    and as the service checks them again at its stop; None when the folder or an entry cannot be read. A missing
+    folder is an empty journal."""
+    import hashlib
+    directory = Path(directory)
+    try:
+        names = sorted(name for name in os.listdir(directory) if _entry_name(name))
+    except FileNotFoundError:
+        names = []
+    except OSError:
+        return None
+    rows = []
+    for name in names:
+        try:
+            value = _read_entry(directory / name)
+        except JournalError:
+            return None
+        if value is None:
+            if not (directory / name).exists():
+                continue  # removed since it was listed
+            return None
+        rows.append([name, value])
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode('ascii')).hexdigest()
 
 
 def container_tokens(directory):

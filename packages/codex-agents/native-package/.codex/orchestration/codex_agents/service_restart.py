@@ -33,8 +33,10 @@ OUTCOMES = frozenset({'stopped', 'not_running', 'refused'})
 
 _NOTHING = ' Nothing was changed.'
 REASONS = {
-    'owner_host_required': "This command runs only from the owner's own terminal, not from a Codex or Claude session "
-                           "or a CoCoLo child." + _NOTHING,
+    'restart_child_refused': 'A review child cannot restart the project service; only the primary session or the owner '
+                             'can.' + _NOTHING,
+    'host_client_unknown': 'The session running this command is neither one primary host nor the owner\'s own '
+                           'terminal (its host markers are missing, mixed or disagree with --host-client).' + _NOTHING,
     'restart_project_unknown': 'This project is not registered with CoCoLo.' + _NOTHING,
     'restart_records_unreadable': "CoCoLo's account records could not be read to list the runs this project holds." + _NOTHING,
     'service_unreadable': "This project's service details could not be read just now; try again in a moment."
@@ -50,9 +52,11 @@ REASONS = {
     'child_unproven': "CoCoLo could not prove that every child of the runs this project holds has ended (a process "
                       "check failed or a run's end is not confirmed)." + _NOTHING,
     'run_unproven': 'A run this project holds has no launch record that proves its child ended.' + _NOTHING,
-    'proof_changed': 'A run changed while it was being checked; try again.' + _NOTHING,
+    'proof_changed': 'A run was claimed or moved on after it was checked, so the service did not stop; try again.'
+                     + _NOTHING,
     'service_stop_incomplete': 'The stop was asked for, but the service did not stop in time. Nothing else was '
-                               'changed: it stops by itself once it can; run learning-status to check.',
+                               'changed: if it accepted the stop it stops by itself once it can; run learning-status '
+                               'to check.',
 }
 
 
@@ -62,25 +66,31 @@ class RestartRefused(Exception):
         self.code = code
 
 
-def _agent_host_indicated(environ, explicit_host):
-    """Whether any agent host class (or a CoCoLo child) runs this command; unknown counts as yes (fail closed)."""
-    if explicit_host is not None:
-        return True
+def _host_refusal(environ, explicit_host):
+    """UNF-1b: the reason this caller may not restart the service, or None.
+
+    The existing host-class check decides (`hosts.resolve_host_client`, as for every primary learning-* command): a
+    primary session (Claude Code or Codex) may, and so may the owner's own terminal (no host marker, no explicit
+    host). A review child never may: the child session marker every Codex child carries (A2M2-1) or the per-run
+    custody marker every bridged or contained child carries (`process_tree.RUN_TAG_VARIABLE`), whatever host it
+    claims. Anything the check cannot read refuses."""
     try:
         from .child_launch import CHILD_SESSION_MARKER
-        from .hosts import CLAUDE_MARKER, CLAUDE_SESSION_MARKER, CODEX_THREAD_MARKERS
-        from .installed_catalogue import installed_context
-        if any(environ.get(name) for name in (CHILD_SESSION_MARKER, CLAUDE_MARKER, CLAUDE_SESSION_MARKER,
-                                               *CODEX_THREAD_MARKERS)):
-            return True
-        registry, _ = installed_context()
-        for provider in registry.providers:
-            markers = getattr(registry.adapters[provider], 'host_markers', None)
-            if markers is not None and markers(environ)[0]:
-                return True
-        return False
+        from .hosts import (CLAUDE_MARKER, CLAUDE_SESSION_MARKER, CODEX_THREAD_MARKERS, HostClientUnknown,
+                            resolve_host_client)
+        from .process_tree import RUN_TAG_VARIABLE
+        if CHILD_SESSION_MARKER in environ or RUN_TAG_VARIABLE in environ:
+            return 'restart_child_refused'
+        try:
+            resolve_host_client(environ, explicit_host)
+            return None
+        except HostClientUnknown:
+            markers = (CLAUDE_MARKER, CLAUDE_SESSION_MARKER, *CODEX_THREAD_MARKERS)
+            if explicit_host is None and not any(environ.get(name) for name in markers):
+                return None  # the owner's own terminal
+            return 'host_client_unknown'
     except Exception:
-        return True
+        return 'host_client_unknown'
 
 
 def _held_runs(state, root):
@@ -231,8 +241,10 @@ def _service(state, root, project_id):
     return scope, endpoint, directory
 
 
-def _stop(state, root, scope, endpoint, directory):
-    """Ask the service to stop through its own operation; True once its host lock is released in time."""
+def _stop(state, root, scope, endpoint, directory, digest):
+    """Ask the service to stop through its own `service.stop_for_restart`, which it accepts only if its launch journal
+    is still exactly as proven (`digest`), closing its launch gate under the journal's lock (UNF-2b). False when it
+    refused (nothing changed); True once its host lock is released in time; None when it did not stop in time."""
     from .client_runtime import enroll_clients
     from .history_api import HistoryClient
     from .history_contracts import HistoryError
@@ -242,14 +254,16 @@ def _stop(state, root, scope, endpoint, directory):
     # The client paths type, not the owner's LearningState: the host key is read only through it (capability_path).
     enroll_clients(client_paths(state), root, scope, (endpoint,), host_client=OWNER_CLIENT)
     try:
-        HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=2)._call(
-            'service.stop_for_update', 'update-stop', {})
+        reply = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=2)._call(
+            'service.stop_for_restart', 'restart-stop', {'proof_digest': digest})
+        if reply.get('stopping') is not True:
+            return False
     except HistoryError:
         pass  # A closing service can race its acknowledgement; only its released lock proves the stop.
     deadline = time.monotonic() + STOP_WAIT_SECONDS
     while _host_alive(directory) is True:
         if time.monotonic() >= deadline:
-            return False
+            return None
         time.sleep(0.05)
     return True
 
@@ -357,19 +371,26 @@ def restart_service(state_root, project_root, *, environ=None, explicit_host=Non
         except Exception:
             raise RestartRefused('restart_records_unreadable') from None
         project_id, counted = _held_runs(state, root)
-        if _agent_host_indicated(environ, explicit_host):
-            raise RestartRefused('owner_host_required')
+        refusal = _host_refusal(environ, explicit_host)
+        if refusal is not None:
+            raise RestartRefused(refusal)
         service = _service(state, root, project_id)
         if service is None:
             outcome = 'not_running'
         else:
+            from .launch_journal import proof_digest
             directory = state.root / 'projects' / project_id / 'launches'
-            before = _snapshot(directory)
+            # What is proven is at least this: the service stops only if its journal still has this digest at stop
+            # time, so a claim or a spawn after this read (even during the proof) refuses the stop (UNF-2b).
+            digest = proof_digest(directory)
+            if digest is None:
+                raise RestartRefused('journal_unreadable')
             proven = prove_no_child(directory, counted)
             held = len({bridge for bridge, _ in counted} | proven)
-            if _snapshot(directory) != before:
-                raise RestartRefused('proof_changed')  # an entry moved on (or appeared) while it was proven
-            if not _stop(state, root, *service):
+            stopped = _stop(state, root, *service, digest)
+            if stopped is False:
+                raise RestartRefused('proof_changed')
+            if stopped is None:
                 raise RestartRefused('service_stop_incomplete')
             outcome = 'stopped'
             try:

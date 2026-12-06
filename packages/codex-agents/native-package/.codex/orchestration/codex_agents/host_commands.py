@@ -99,6 +99,9 @@ PRIMARY_HOST_COMMANDS = (
     "learning-run-operational-checks",
     "learning-record-operational-qa",
     "learning-review",
+    # UNFREEZE (UNF-1b): the primary may clear a frozen service itself; a child is refused (A2M2-1 and the command's
+    # own child check).
+    "learning-restart-service",
 )
 CLI_RELATIVE = Path(".codex") / "orchestration" / "cli.py"
 MANIFEST_RELATIVE = ".codex/orchestration/install-manifest.json"

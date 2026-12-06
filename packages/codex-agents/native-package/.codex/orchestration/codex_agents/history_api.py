@@ -38,6 +38,8 @@ _RECORD_OPERATIONS = {
 }
 HISTORY_OPERATIONS = frozenset({
     'service.stop_for_update',
+    # UNFREEZE (UNF-2b): learning-restart-service's stop; the service stops only if its journal is still as proven.
+    'service.stop_for_restart',
     'history.takeover_report',
     *_RECORD_OPERATIONS, "history.pending_terminals", "history.acknowledge_terminal", "history.read_record",
     "history.admit_host_result", "history.record_host_open", "history.worker_reference", "history.qa_scope",
@@ -162,6 +164,10 @@ def _validate_request(request: HistoryRequest) -> None:
             raise HistoryError('history_invalid_request')
     elif operation == 'service.stop_for_update':
         if not _closed(payload, set()) or request.request_id != 'update-stop':
+            raise HistoryError('history_invalid_request')
+    elif operation == 'service.stop_for_restart':
+        if (not _closed(payload, {'proof_digest'}) or not matches(payload['proof_digest'], _DIGEST)
+                or request.request_id != 'restart-stop'):
             raise HistoryError('history_invalid_request')
     elif operation == 'history.takeover_report':
         if (not (_closed(payload, set()) or (_closed(payload, {'run_handle'})
@@ -402,6 +408,9 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
             raise HistoryError('history_invalid_response')
     elif operation == 'service.stop_for_update':
         if result != {'stopping': True}:
+            raise HistoryError('history_invalid_response')
+    elif operation == 'service.stop_for_restart':
+        if result not in ({'stopping': True}, {'stopping': False}) or type(result['stopping']) is not bool:
             raise HistoryError('history_invalid_response')
     elif operation == 'history.takeover_report':
         if (type(result['records']) is not list or any(not valid_integer(result[name]) for name in

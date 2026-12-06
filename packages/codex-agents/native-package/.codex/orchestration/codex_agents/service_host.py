@@ -589,6 +589,20 @@ class ProjectServiceHost:
             self._update_stop_requested = True
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
                                         'host', frozenset({request.operation}))
+        if request.operation == 'service.stop_for_restart':
+            # UNF-2b: the final no-child decision is this service's own, at stop time: its journal closes its launch
+            # gate (no claim intent, spawn or container creation after it) only if nothing moved on since the proof.
+            if (entry.enrolled.host_client != OWNER_CLIENT
+                    or entry.enrolled.request_digest != history_request_digest(request)):
+                return None
+            try:
+                stopping = self._driver is not None and self._driver.close_for_restart(request.payload['proof_digest'])
+            except Exception:
+                stopping = False
+            if stopping:
+                self._update_stop_requested = True
+            return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
+                                        'host', frozenset({request.operation}), restart_stop=stopping is True)
         if entry.enrolled.host_client == OWNER_CLIENT and request.operation not in OWNER_HISTORY_OPERATIONS:
             return None
         if request.operation == 'history.read_record':

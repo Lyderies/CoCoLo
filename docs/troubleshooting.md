@@ -576,19 +576,22 @@ frees that space. `learning-status` shows `project_capacity.results_in_flight` a
 
 A run whose child ended without a usable result can keep its result slot held in the project's service; once
 enough are held, every new review is refused (`result_capacity_busy`) and its orchestration will not close
-(`history_orchestration_pending`). From 0.8.87 the service settles such a run itself. If one is still held, run
-this from your own terminal (not inside a Codex or Claude session), in the project folder:
+(`history_orchestration_pending`). From 0.8.87 the service settles such a run itself. If one is still held, the
+primary session (Claude Code or Codex) or you, from your own terminal, can run this in the project folder:
 
 ```sh
 python3 -I -B -S -X pycache_prefix=/dev/null .codex/orchestration/cli.py learning-restart-service --project-root .
 ```
 
 It first proves, from the launch journal and the process table, that no child of any run the project holds is
-still alive, and that the running service is your own service for this project. Only then does it stop the
-service through the service's own stop (no signal, no install, the collector is untouched). The next CoCoLo
+still alive, and that the running service is your own service for this project. Only then does it ask the service
+to stop through the service's own stop (no signal, no install, the collector is untouched); the service itself
+checks, under its launch journal's lock, that nothing was claimed or started since the proof, and refuses
+(`proof_changed`) if anything was. The next CoCoLo
 request starts a fresh service, which releases what the old one held. If any proof is missing it refuses with a
 reason (for example `child_alive`: a child is still running and keeps running; `child_unproven`,
-`journal_unreadable`, `service_not_this_project`, `owner_host_required`) and changes nothing.
+`journal_unreadable`, `service_not_this_project`, `restart_child_refused`: a review child cannot run it) and
+changes nothing.
 `service_stop_incomplete` means the stop was asked for but the service had not stopped in time; it stops by itself
 once it can. `learning-status` shows each use under `service_restarts`.
 
