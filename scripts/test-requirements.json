@@ -6026,7 +6026,7 @@
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_and_0887",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_0887_and_0888",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_archived_0866_and_0832_cannot_reopen_either_published_store",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_an_old_binary_cannot_reopen_either_store",
@@ -6173,7 +6173,7 @@
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_and_0887",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_0887_and_0888",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_revoked_enrollment_refuses_recording",
@@ -11611,6 +11611,23 @@
   ],
   "source": "tests/requirements/s47d.json#S47D-4",
   "statement": "The newest released Claude build (2.1.337, sha256 recorded) is compared with 2.1.332 and checked live with probes a-e under the S47c rules; both Claude pins are widened only if all pass on one identity (exact build, executable sha256, launch digest), otherwise they stay below 2.1.333."
+ },
+ "S47D-F1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.ManagedInstructionTests.test_a_managed_instruction_source_refuses_a_claude_dispatch_before_any_child",
+   "codex:tests.test_s47d_claude.ManagedInstructionTests.test_a_managed_instruction_source_refuses_the_billing_probe",
+   "codex:tests.test_s47d_claude.ManagedInstructionTests.test_every_claude_refusal_site_names_managed_instructions",
+   "codex:tests.test_s47d_claude.ManagedInstructionTests.test_the_managed_instruction_paths_are_the_clients_own"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-F1",
+  "statement": "A managed CLAUDE.md or managed .claude/rules folder of Claude Code (/Library/Application Support/ClaudeCode on macOS, /etc/claude-code on Linux), which the client loads whatever the setting sources are, refuses every Claude child launch (dispatch, billing probe, client check, gated launch) with the named reason managed_instructions_present, like the managed settings paths; managed settings keep managed_settings_present."
+ },
+ "S47D-F2": {
+  "checks": [
+   "codex:tests.test_s47d_claude.VersionRecordTests.test_s47d_ships_as_0_8_89_and_the_installed_0_8_88_record_is_unchanged"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-F2",
+  "statement": "S47d is rebased onto the published batch/0888 and ships as package 0.8.89 with its own runtime-releases digest; the installed 0.8.88 record is unchanged and its Claude bundle is recorded as a previous release."
  },
  "S8-HM3-1": {
   "checks": [

@@ -1549,9 +1549,9 @@ class FloorTests(unittest.TestCase):
             self.assertEqual(before, {path: path.read_bytes() for path in before})
 
     @requirements('RS-B-B4t-3', 'RS-B-B4t-9')
-    def test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_and_0887(self):
-        # IP-G (decision 370, floor moved by the 0.8.88 bump): the takeover floor this build writes is its own PACKAGE_VERSION (0.8.88), so the
-        # released 0.8.68, 0.8.69, 0.8.70, 0.8.71, 0.8.72, 0.8.73, 0.8.74, 0.8.75, 0.8.76, 0.8.77, 0.8.78, 0.8.79, 0.8.80, 0.8.81, 0.8.82, 0.8.83, 0.8.84, 0.8.85, 0.8.86 and 0.8.87 builds refuse a store that already carries the unverified marker.
+    def test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_0887_and_0888(self):
+        # IP-G (decision 370, floor moved by the 0.8.89 bump): the takeover floor this build writes is its own PACKAGE_VERSION (0.8.89), so the
+        # released 0.8.68, 0.8.69, 0.8.70, 0.8.71, 0.8.72, 0.8.73, 0.8.74, 0.8.75, 0.8.76, 0.8.77, 0.8.78, 0.8.79, 0.8.80, 0.8.81, 0.8.82, 0.8.83, 0.8.84, 0.8.85, 0.8.86, 0.8.87 and 0.8.88 builds refuse a store that already carries the unverified marker.
         from codex_agents import collector_client, project_history
         from codex_agents.history_contracts import HistoryError
         with tempfile.TemporaryDirectory(dir='/tmp') as folder:
@@ -1560,10 +1560,10 @@ class FloorTests(unittest.TestCase):
             project = 'prj_' + '8' * 32
             project_history.ProjectHistory(directory, project).close()
             history = project_history.ProjectHistory(directory, project)
-            self.assertEqual([(1, '0.8.88')], [tuple(r) for r in history._connection.execute('SELECT * FROM runtime_floor')])
+            self.assertEqual([(1, '0.8.89')], [tuple(r) for r in history._connection.execute('SELECT * FROM runtime_floor')])
             history.close()
             before = (directory / 'history.sqlite3').read_bytes()
-            for older in ('0.8.68', '0.8.69', '0.8.70', '0.8.71', '0.8.72', '0.8.73', '0.8.74', '0.8.75', '0.8.76', '0.8.77', '0.8.78', '0.8.79', '0.8.80', '0.8.81', '0.8.82', '0.8.83', '0.8.84', '0.8.85', '0.8.86', '0.8.87'):
+            for older in ('0.8.68', '0.8.69', '0.8.70', '0.8.71', '0.8.72', '0.8.73', '0.8.74', '0.8.75', '0.8.76', '0.8.77', '0.8.78', '0.8.79', '0.8.80', '0.8.81', '0.8.82', '0.8.83', '0.8.84', '0.8.85', '0.8.86', '0.8.87', '0.8.88'):
                 with mock.patch.object(collector_client, 'PACKAGE_VERSION', older):
                     with self.assertRaises(HistoryError):
                         project_history.ProjectHistory(directory, project)

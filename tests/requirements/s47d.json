@@ -16,6 +16,14 @@
     {
       "id": "S47D-4",
       "statement": "The newest released Claude build (2.1.337, sha256 recorded) is compared with 2.1.332 and checked live with probes a-e under the S47c rules; both Claude pins are widened only if all pass on one identity (exact build, executable sha256, launch digest), otherwise they stay below 2.1.333."
+    },
+    {
+      "id": "S47D-F1",
+      "statement": "A managed CLAUDE.md or managed .claude/rules folder of Claude Code (/Library/Application Support/ClaudeCode on macOS, /etc/claude-code on Linux), which the client loads whatever the setting sources are, refuses every Claude child launch (dispatch, billing probe, client check, gated launch) with the named reason managed_instructions_present, like the managed settings paths; managed settings keep managed_settings_present."
+    },
+    {
+      "id": "S47D-F2",
+      "statement": "S47d is rebased onto the published batch/0888 and ships as package 0.8.89 with its own runtime-releases digest; the installed 0.8.88 record is unchanged and its Claude bundle is recorded as a previous release."
     }
   ]
 }

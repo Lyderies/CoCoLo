@@ -642,13 +642,25 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             path.format(user=user) for path in MANAGED_PREFERENCE_PATHS[platform]
         )
 
-    def bridge_managed_configuration_present(self, runtime):
-        """Whether enterprise managed settings or MDM preferences exist for Claude Code."""
+    def bridge_managed_instruction_paths(self, runtime):
+        platform = "darwin" if runtime.sys.platform == "darwin" else "linux"
+        return runtime.MANAGED_INSTRUCTION_PATHS[platform]
 
+    def bridge_managed_instructions_present(self, runtime):
+        """Whether a managed CLAUDE.md or managed rules folder exists (S47D-F1)."""
+
+        return any(runtime.os.path.lexists(path) for path in runtime.managed_instruction_paths())
+
+    def _managed_settings_present(self, runtime):
         return any(
             runtime.os.path.lexists(path)
             for path in (*runtime.managed_settings_paths(), *runtime.managed_preference_paths())
         )
+
+    def bridge_managed_configuration_present(self, runtime):
+        """Whether enterprise managed settings, MDM preferences or managed instructions exist for Claude Code."""
+
+        return self._managed_settings_present(runtime) or runtime.managed_instructions_present()
 
     def bridge_check_context_boundary(self, runtime, workspace):
         """Refuse when Claude would load context from a directory above the export.
@@ -768,8 +780,9 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             raise runtime.BridgeRefused("a provider API key is set")
         workspace = runtime.private_workspace("probe-", claude=True, project_root=project_root)
         try:
-            if runtime.managed_configuration_present():
-                raise runtime.BridgeRefused("managed_settings_present")
+            refusal = self.managed_configuration_refusal(runtime)
+            if refusal is not None:
+                raise runtime.BridgeRefused(refusal)
             empty = workspace / "export"
             control = workspace / "control"
             check_backend(environ, empty)
@@ -1000,7 +1013,12 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         return runtime._claude_role_prompt(bundle_root, route)
 
     def managed_configuration_refusal(self, runtime):
-        return 'managed_settings_present' if runtime.managed_configuration_present() else None
+        if not runtime.managed_configuration_present():
+            return None
+        # Managed settings keep their own name; only managed instructions alone are named as such (S47D-F1).
+        if runtime.managed_instructions_present() and not self._managed_settings_present(runtime):
+            return 'managed_instructions_present'
+        return 'managed_settings_present'
 
     def workspace_needs_context_guard(self):
         return True

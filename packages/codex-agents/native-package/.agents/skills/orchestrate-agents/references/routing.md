@@ -296,7 +296,11 @@ provider API key, and a run handle that was already dispatched.
   Claude Code managed-preference plists under `/Library/Managed Preferences` (global or
   for the account), refuse a Claude launch with `managed_settings_present`, because they
   apply whatever the setting sources are and the init frame cannot show them; the
-  plists also refuse Claude-host opens and probes. A Claude child loads no user, project
+  plists also refuse Claude-host opens and probes. A managed `CLAUDE.md` or managed
+  `.claude/rules` folder (`/Library/Application Support/ClaudeCode/` on macOS,
+  `/etc/claude-code/` on Linux) is read as instructions whatever the setting sources are,
+  so its presence refuses a Claude launch and probe with `managed_instructions_present`.
+  A Claude child loads no user, project
   or local setting source (`--setting-sources ""`), so a `CLAUDE.md`, `AGENTS.md`,
   `.claude/` or `.mcp.json` in its working folder is not read even if one got there; its
   controls (permission mode, tools, plugins off, no MCP) are passed as flags.

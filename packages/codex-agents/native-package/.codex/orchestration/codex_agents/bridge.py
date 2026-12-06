@@ -254,6 +254,20 @@ MANAGED_SETTINGS_PATHS = {
         "/etc/claude-code/managed-settings.d",
     ),
 }
+# Managed instructions (S47D-F1): Claude Code reads a managed CLAUDE.md and the
+# managed .claude/rules folder as "Managed" memory whatever --setting-sources says,
+# and they are not visible in the init frame, so their presence (a file, a folder,
+# even empty, or a link) refuses a Claude launch with `managed_instructions_present`.
+MANAGED_INSTRUCTION_PATHS = {
+    "darwin": (
+        "/Library/Application Support/ClaudeCode/CLAUDE.md",
+        "/Library/Application Support/ClaudeCode/.claude/rules",
+    ),
+    "linux": (
+        "/etc/claude-code/CLAUDE.md",
+        "/etc/claude-code/.claude/rules",
+    ),
+}
 # Device-management (MDM) preferences for Claude Code also apply despite
 # --setting-sources and cannot be read as settings files here, so any of them
 # refuses. `{user}` is the account name from the password database.
@@ -1524,6 +1538,14 @@ def managed_settings_paths() -> tuple[str, ...]:
 
 def managed_preference_paths() -> tuple[str, ...]:
     return provider_adapter('claude').bridge_managed_preference_paths(sys.modules[__name__])
+
+
+def managed_instruction_paths() -> tuple[str, ...]:
+    return provider_adapter('claude').bridge_managed_instruction_paths(sys.modules[__name__])
+
+
+def managed_instructions_present() -> bool:
+    return provider_adapter('claude').bridge_managed_instructions_present(sys.modules[__name__])
 
 
 def managed_configuration_present() -> bool:

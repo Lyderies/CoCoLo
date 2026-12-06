@@ -122,7 +122,11 @@ no other socket was touched.
 - F1 Managed CLAUDE.md: the client loads `/Library/Application Support/ClaudeCode/CLAUDE.md` and that folder's
   `.claude/rules` whatever the setting sources (memory type "Managed"). The bridge refuses managed-settings.json,
   managed-settings.d and the MDM plists (`managed_settings_present`) but not that file or folder. Writing them needs
-  admin rights; adding both paths to `MANAGED_SETTINGS_PATHS` would close it.
+  admin rights. CLOSED by S47D-F1: `bridge.MANAGED_INSTRUCTION_PATHS` (macOS `/Library/Application Support/ClaudeCode/
+  CLAUDE.md` and `.claude/rules`; Linux `/etc/claude-code/` same names); their presence (file, folder even empty, or a
+  link) refuses every Claude launch and probe with `managed_instructions_present` (managed settings keep
+  `managed_settings_present`). A separate table, not `MANAGED_SETTINGS_PATHS`, because `claude_host.settings_files`
+  parses every non-folder entry there as JSON settings and would refuse a CLAUDE.md with the wrong reason.
 - F2 (S47c F2, unchanged) a Claude client stopped by a kill leaves its messaging socket in `/private/tmp/cc-socks`
   (seen again in the offline observation runs here); the live children exited by themselves and left none.
 - F3 S47C-5 named 2.1.336; S47D-4 replaced the candidate with the newest release (2.1.337). Under `<2.2.0` 2.1.333 to

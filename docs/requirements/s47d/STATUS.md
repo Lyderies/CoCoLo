@@ -1,4 +1,4 @@
-# S47d status (builder, branch feat/s47d-claude, base d772b44b) — 2026-12-06
+# S47d status (builder, branch feat/s47d-claude, base batch/0888 d6049246 after F2; was d772b44b) — 2026-12-06
 
 ## Outcome
 - S47D-1 DONE: every Claude child launches with `--setting-sources ""` (`child_launch.CLAUDE_NO_SETTING_SOURCES`;
@@ -13,7 +13,19 @@
   listed differences only) and live a-e all passed, same identity (launch b8035935...) -> both Claude pins widened to
   `>=2.1.0,<2.2.0` / `2.1.0`..`2.2.0` (S47C-4 pass rule). Gate record `tests/fixtures/s47d/claude-gates.json`.
 - Docs: bridge.py Claude comment (S47c history + S47d), child_launch comments, routing.md, security-model.md,
-  getting-started.md, CHANGELOG (S47d entry under 0.8.88; no version bump).
+  getting-started.md, CHANGELOG (S47d entry, package 0.8.89 after F2).
+
+- F1 DONE (S47D-F1): managed CLAUDE.md / `.claude/rules` (`bridge.MANAGED_INSTRUCTION_PATHS`, macOS
+  `/Library/Application Support/ClaudeCode/`, Linux `/etc/claude-code/`) refuse every Claude launch and probe with
+  `managed_instructions_present`; `managed_configuration_present()` includes them, so the gated launch, client check
+  and billing worker refuse too. Tests `test_s47d_claude.ManagedInstructionTests` (fake managed root in the test temp
+  folder): red first (dispatch and probe not refused, 4 failures + 7 errors), green after.
+- F2 DONE (S47D-F2): `git rebase --onto batch/0888 d772b44b feat/s47d-claude` applied with no conflict and nothing
+  resolved by hand (base d6049246; CHANGELOG and the catalogue auto-merged). Besides the expected api3 raw files and
+  api3/STATUS.md wording, the published base also carries fadcd113, e3dd232e, 1ba5c460 (batch final-review
+  corrections), none touching S47d files except CHANGELOG/catalogue. VERSION 0.8.89, runtime-releases 0.8.89 entry
+  (0.8.88 unchanged), Claude previous-release 0.8.88 (source d6049246, same bundle eb34209d...), floor tests moved
+  (assertions.md A8-A11). Test `test_s47d_claude.VersionRecordTests` red (no 0.8.89 entry) -> green.
 
 ## Tests (PY = cocolo-tfvenv, COCOLO_SKIP_REAL_PODMAN=1, fresh TMPDIR)
 - Red first: `tests.test_s47d_claude` 9 tests, 9 failing subtests + 1 error (S47D-1/2/3), 3 s. Green after the code:
@@ -40,10 +52,18 @@
 
 ## Needs a decision (primary/owner)
 1. Range: S47C-4's pass rule gives `<2.2.0` (applied); `<2.1.338` would keep the checked build at the top.
-2. F1 managed CLAUDE.md / `.claude/rules` under `/Library/Application Support/ClaudeCode` load regardless of sources
-   and are not refused (EVIDENCE.md, Findings).
-3. `test_runtime_release` fails as expected until the primary refreshes the runtime digest for 0.8.88 at merge.
-4. `test_lifetime_cap_guard` fails on the base already (batch 0.8.88 files; not this unit's).
+2. (F1 closed, see Outcome.)
+3. (runtime digest recorded as 0.8.89 by F2.)
+4. (`test_lifetime_cap_guard` passes on the new base: fadcd113 fixed it.)
+
+## F1/F2 run (after the rebase, base d6049246)
+- `parallel_tests.py --jobs 3 --module` codex test_s47d_claude, test_s47c_clients, test_bridge, test_routing,
+  test_runtime_release, test_lifetime_cap_guard, test_b4t_takeover_store, test_b4t_native_p69,
+  test_upd0888_older_install_bytecode, test_s1_child_launch, test_s18_security_corrections, test_billing_probe_worker,
+  test_s33g_check_client, test_lost_run_settlement, test_claude_init_plugins + root test_generate_test_metadata +
+  claude test_previous_release_catalogue, test_previous_release_recorded: 41 units, 0 failed, 152 s; its only metadata
+  error (the renamed floor check, A9) fixed in the catalogue, then 5 units `metadata_errors: []` (28 s).
+- Catalogue regenerated twice byte-identical; ruff clean. NOT run: `--affected d6049246` (primary's).
 
 ## Resume
 Reinstall a build: `HOME=<disposable> npm install --prefix build/s47d/clis/claude-<v> --cache <disposable> @anthropic-ai/claude-code@<v>`

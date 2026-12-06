@@ -203,6 +203,10 @@ class BridgeTestCase(unittest.TestCase):
                 "darwin": (str(self.managed),),
                 "linux": (str(self.managed),),
             }),
+            ("MANAGED_INSTRUCTION_PATHS", {
+                "darwin": (str(base / "managed-instructions" / "CLAUDE.md"),),
+                "linux": (str(base / "managed-instructions" / "CLAUDE.md"),),
+            }),
             ("MANAGED_PREFERENCE_PATHS", {
                 "darwin": (str(base / "managed-preferences" / "{user}" / "claude.plist"),),
                 "linux": (str(base / "managed-preferences" / "{user}" / "claude.plist"),),

@@ -26,6 +26,8 @@ def main(config):
         ('temp_roots', lambda: set()),
         ('MANAGED_SETTINGS_PATHS', {'darwin': (str(base / 'managed-settings.json'),),
                                     'linux': (str(base / 'managed-settings.json'),)}),
+        ('MANAGED_INSTRUCTION_PATHS', {'darwin': (str(base / 'managed-instructions' / 'CLAUDE.md'),),
+                                       'linux': (str(base / 'managed-instructions' / 'CLAUDE.md'),)}),
         ('MANAGED_PREFERENCE_PATHS', {
             'darwin': (str(base / 'managed-preferences' / '{user}' / 'claude.plist'),),
             'linux': (str(base / 'managed-preferences' / '{user}' / 'claude.plist'),)}),

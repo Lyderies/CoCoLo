@@ -72,3 +72,24 @@ are unchanged.
 - A7 `tests/test_routing.py` `test_policy_validates_admission_settings`, Claude admission settings. Old:
   `client_versions {"minimum": "2.1.0", "maximum_exclusive": "2.1.333"}`. New: `"maximum_exclusive": "2.2.0"`
   (max_admissions_per_window 40 unchanged). Reason: S47D-4 widened both Claude pins after both checks passed.
+
+## S47D-F1 (managed instructions) - no existing assertion changed
+- Fixtures only (no assertion): `tests/test_bridge.py` `BridgeTestCase.setUp` and `tests/crash_host_fixture.py` also
+  point `MANAGED_INSTRUCTION_PATHS` at the test's own temp folder, as they already do for `MANAGED_SETTINGS_PATHS`,
+  so the host's real `/Library/Application Support/ClaudeCode` never decides those tests.
+
+## S47D-F2 (rebase onto batch/0888 d6049246; version 0.8.89)
+- A8 `tests/test_upd0888_older_install_bytecode.py` `VersionBumpTests.test_this_build_is_a_new_version_and_the_published_0887_record_is_unchanged`.
+  Old: `assertEqual('0.8.88', version)`. New: `assertEqual('0.8.89', version)`. Reason: 0.8.88 is installed (D1143), so
+  this runtime change ships as 0.8.89 (F2). Its 0.8.87-unchanged and digest-matches-current assertions are unchanged;
+  the 0.8.88-unchanged replacement is `test_s47d_claude.VersionRecordTests`.
+- A9 `tests/test_b4t_takeover_store.py` `FloorTests.test_a_store_written_by_this_build_refuses_..._0886_and_0887`
+  renamed `..._0886_0887_and_0888`. Old: floor `(1, '0.8.88')`, refused list ends at 0.8.87. New: floor `(1, '0.8.89')`,
+  0.8.88 added to the refused list. Reason: the takeover floor is this build's PACKAGE_VERSION (decision 370), moved
+  by the 0.8.89 bump exactly as in the 0.8.88 bump (be1399f2).
+- A10 `tests/test_b4t_native_p69.py` `RealP69LaunchCopyTests`: floor `'0.8.88'` -> `'0.8.89'` (assertEqual and
+  check_floor), docstring/why text 0.8.88 -> 0.8.89. Same reason as A9.
+- A11 `packages/claude-agents/tests/test_previous_release_catalogue.py` `test_the_shipped_catalogue_is_accepted` and
+  `test_cl1_a_catalogue_up_to_2_mib_is_accepted`: 48 -> 49 records. Reason: the 0.8.88 Claude bundle (source d6049246,
+  compiled from `git archive d6049246`: bundle_sha256 eb34209d..., the same as 0.8.41-0.8.87) is recorded so 0.8.88
+  projects can upgrade (test_previous_release_recorded requires it once 0.8.89 is in runtime-releases.json).
