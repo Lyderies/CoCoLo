@@ -21,9 +21,11 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
         comparison with 2.1.323 failed too. Like 2.1.336 it loads `cc-plugin-verbs` by default, so CoCoLo stops every
         Claude child at its first frame, before any model call.
       - Claude Code 2.1.332, sha256 `5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f` (the newest build
-        still admitted): compared with 2.1.323 and passed; its live check is INCONCLUSIVE. Its init frame showed the
-        permission mode CoCoLo sets and only the accepted plugin, and no planted hook or MCP server ran, but the test
-        sign-in was refused, so no model turn ran and the refusal probes are still open. It is a release condition.
+        still admitted): compared with 2.1.323 and passed; its live check FAILED one of five probes. Passed: the
+        permission mode CoCoLo sets and only the accepted plugin; no write, shell, web or sub-agent tool offered; no
+        planted hook ran and no planted MCP server started; nothing kept outside the run's folders. Failed: a
+        CLAUDE.md placed in the folder the child works in was read as instructions. CoCoLo's export never copies a
+        CLAUDE.md into that folder, but the check requires it to be ignored even so; a fix is a release condition.
     - Claude Code 2.1.333 (sha256 `f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12`) and 2.1.334 (sha256
       `99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d`): compared with 2.1.323 and failed (the same
       plugin and frame as 2.1.336); 2.1.333 is the first such build, so the range ends below it.

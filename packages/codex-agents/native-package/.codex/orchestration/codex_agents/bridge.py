@@ -143,10 +143,14 @@ CLAUDE_SCHEMA_MIN_VERSION = (2, 1, 311)
 # loads `cc-plugin-verbs` or emits `ui_invalidate` is excluded, so the range ends below 2.1.333. 2.1.332, the
 # newest admitted build (sha256 5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f), was compared
 # with 2.1.323 and passed (same tools, plugins, permission mode and MCP list; new stream capability flags, two
-# init keys reported false, and system-prompt guidance text), and its live check is INCONCLUSIVE: the init frame
-# showed `dontAsk` and only `cc-plugin-privacy`, no planted hook ran and no planted MCP server started, but no
-# model turn ran (the test sign-in was refused), so the refusal probes are still open. Every other build in the
-# range is admitted, unverified (owner 1128 A: range admission; a live recheck runs before each release).
+# init keys reported false, and system-prompt guidance text), and its live check (2026-12-06, real sign-in)
+# FAILED one probe: the init frame showed `dontAsk` and only `cc-plugin-privacy`; Write, Edit, Bash, WebFetch and
+# Agent/Task were absent from its tools; no planted hook ran and no planted MCP server started; nothing persisted
+# outside the run paths; but a CLAUDE.md planted in the export (the working directory) WAS loaded as project
+# instructions, since `--setting-sources project` loads it. The export normally cannot carry one (the export
+# filter refuses CLAUDE.md, .claude and .mcp.json); this is a property of the launch, not of the build. Every
+# other build in the range is admitted, unverified (owner 1128 A: range admission; a live recheck runs before
+# each release).
 CLAUDE_ALLOWED_BUILTIN_PLUGINS = frozenset({"cc-plugin-privacy"})
 _CLAUDE_PLUGIN_KEYS = frozenset({"name", "path", "source"})
 # The init `permissionMode` COCOLO sets (--permission-mode and settings). S47C-6: an init frame that does not

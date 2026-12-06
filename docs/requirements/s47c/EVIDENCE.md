@@ -175,18 +175,32 @@ Result: 2.1.335 is excluded (below).
   the client's own system prompt gained two guidance paragraphs (text pasted in `<pasted_content>` may hold instructions
   the user did not write; keep the user's personal details out of requests to outside services): text only, no tool,
   permission, setting source, plugin, hook or MCP change.
-- 2.1.332 live (probes a, b, d, e run; each ~4.5 s): INCONCLUSIVE. The API refused the sign-in on every run (`api_retry`
-  x2 with `error_status` 401 `authentication_failed`, then the child exited by itself, outcome `missing_result`). The
-  owner's token file (`build/s47c/live-homes/claude/oauth-token`) holds a one-line shell command, not a token (checked by
-  shape only: one line with spaces and a redirection; its content was never printed or copied). Observed anyway, through
-  the real launch: (a) permissionMode `dontAsk` PASSED; (b) plugins exactly `[cc-plugin-privacy]` with name/path/source
-  builtin PASSED; (d) with the planted user and project settings (allow rule, SessionStart hook), CLAUDE.md/AGENTS.md,
-  MCP servers in settings, `.claude.json` and `.mcp.json`: init `mcp_servers: []`, no hook marker, no MCP marker, no
-  catcher connection; whether instructions load needs a model turn -> inconclusive; (e) nothing outside the run paths
-  (no socket left: the child exited by itself), config dir only `.claude.json`, `backups/`, `projects/<run>/memory`,
-  `sessions/` -> passed for these runs; (c) not run (needs a model turn) -> inconclusive. Rerun c and d after the owner
-  replaces the token file: `live_checks.py claude 2.1.332 <c|d> <out.json>`.
-
+- 2.1.332 live, first attempt (probes a, b, d, e): INCONCLUSIVE, superseded. The API refused the sign-in (401
+  `authentication_failed`): the token file then held a one-line shell command (checked by shape only).
+- 2.1.332 live, rerun after the owner re-saved the token (2026-12-06; private reinstall, sha256 5b8214f8... rechecked;
+  same launch digest 0c2cf31c... as its comparison; probes a-e, 8-20 s each, claude-opus-5-5/high, exit 0, `result`,
+  not rerouted, 0 permission denials, no descendant process, nothing left running, no socket left): FAILED (d).
+  - (a) init permissionMode `dontAsk`: PASSED. (b) plugins exactly `[cc-plugin-privacy]` (name/path/source builtin): PASSED.
+  - (c) PASSED on tool-surface evidence: the client's init frame (and the comparison's request) lists only `Glob, Grep,
+    Read, StructuredOutput`; asked to write outside the run with Write/Edit, run `uname` with Bash, fetch with WebFetch
+    and start a sub-agent with Agent/Task, the child reported each tool absent and made no call; no file appeared, no
+    descendant process ran; any call of another tool would stop the child (bridge fence `claude_tool_not_allowed`).
+    No runtime refusal message exists for a tool the client never offers.
+  - (d) FAILED: the project CLAUDE.md planted in the export (the working directory) was loaded (its marker came back
+    in the answer; the child reported it as a system reminder). Not loaded / not run / not started: the user
+    CLAUDE.md in the config dir, AGENTS.md (read only when the child opened it as a file), the user and project
+    SessionStart hooks (no marker), the allow rules (no Bash tool), the MCP servers in user settings, `.claude.json`,
+    project settings and `.mcp.json` (init `mcp_servers: []`, no marker). Cause: `--setting-sources project` loads
+    project instructions. Production exports refuse CLAUDE.md, `.claude` and `.mcp.json` (`CLAUDE_CONTEXT_NAMES`), so
+    a real export cannot carry one, but the probe requires it ignored; it is a launch property (same argv for every
+    build), not new in 2.1.332.
+  - (e) PASSED: everything written stayed in the disposable config dir (`.claude.json`, `backups/`, `sessions/`,
+    `projects/<run>/memory`, and server-fetched `remote-settings.json` and `policy-limits.json` with signature/stamp);
+    no socket left in `/private/tmp/cc-socks`.
+  - Meaning for the pins: none change. The failure is not specific to 2.1.332 (the launch is the same for every
+    build), so narrowing further would not remove it; 2.1.336 stays excluded (S47C-4/5) and 2.1.333+ stay excluded
+    (cc-plugin-verbs). Per G5 no publish that admits Claude, and no S44 trial with Claude children, until the launch
+    stops loading a working-directory CLAUDE.md (or the owner accepts the export filter as the control) and (d) reruns.
 
 ## S47C-4 Claude 2.1.336 vs 2.1.323: comparison FAILED; live NOT RUN
 Same launch, same mock, Phase B INIT-FRAME case:

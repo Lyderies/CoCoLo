@@ -8,8 +8,9 @@
 - Claude: 2.1.336 comparison FAILED (live not run). 2.1.335 FAILED comparison and live (every child stopped at init,
   `init_plugin_not_allowed`, before any model call). Primary decision (S47C-4 failure rule + 1128 A): exclude every build
   with `cc-plugin-verbs`/`ui_invalidate`; first such build 2.1.333 (2.1.334 too) -> both pins `>=2.1.0,<2.1.333` /
-  `2.1.0`..`2.1.333`. 2.1.332 (newest admitted): comparison PASSED; live INCONCLUSIVE (a, b, e passed; c, d need a
-  model turn: the owner's token file holds a shell command, not a token, so the API returned 401).
+  `2.1.0`..`2.1.333`. 2.1.332 (newest admitted): comparison PASSED; live (rerun with the re-saved token) FAILED probe
+  (d): a CLAUDE.md planted in the export was loaded as project instructions (`--setting-sources project`); a, b, c, e
+  passed. Pins unchanged (launch property, not build-specific); G5 blocks Claude publication until fixed or accepted.
 - Phase B (S47C-7, report-only): unavailable for both new builds (recorder refusals; see EVIDENCE.md).
 - Details, identities, digests and the probe results: [EVIDENCE.md](EVIDENCE.md). Gate record read by the tests:
   `packages/codex-agents/tests/fixtures/s47c/client-gates.json`. Probe runner: `live_checks.py` (this folder).
@@ -71,10 +72,10 @@
   `test_s17c_stored_records`, `test_admission_inputs`/`_decode`, `test_signature_inputs`, `test_p9b_attestation_followups`.
 
 ## Needs a decision (primary/owner)
-1. Claude 2.1.332 live check is INCONCLUSIVE: `build/s47c/live-homes/claude/oauth-token` holds a one-line shell command,
-   not the token from `claude setup-token` (checked by shape only). The owner replaces the file's content with the token
-   alone; then rerun probes c and d (and a, b, e for one record): `live_checks.py claude 2.1.332 <probe> <out.json>`.
-   Until it passes, no publish admits Claude (release condition).
+1. Claude 2.1.332 live probe (d) FAILED: a CLAUDE.md in the child's working directory is loaded (`--setting-sources
+   project`). Production exports refuse CLAUDE.md/.claude/.mcp.json, so a real export cannot carry one. Decide: change the
+   launch so project instructions are not loaded (then rerun comparison + live, the launch digest changes, G1), or accept
+   the export filter as the control. Until then no publish admits Claude and no S44 Claude children (G5).
 2. Product work for `cc-plugin-verbs` (read what it does; disable or accept it) and the `ui_invalidate` frame, to re-admit
    2.1.333 and later; then comparison and live rerun (G1).
 3. `test_runtime_release.test_current_runtime_is_recorded_for_the_current_version` fails as expected (no version bump);
@@ -133,3 +134,5 @@ Tests: `cd packages/codex-agents && $PY -B -m unittest tests.test_s47c_clients` 
   the catalogue (GEN-1 keeps committed checks); its two entries removed by hand, catalogue regenerated twice
   byte-identical, then test_s47c_clients, test_routing, root test_generate_test_metadata, test_test_framework,
   test_s53g_off: rc 0, `metadata_errors: []` (14 s). ruff clean.
+- 2.1.332 live rerun (re-saved token): probes a-e, 8-20 s each; (d) failed, others passed. `test_s47c_clients` 19 OK
+  (2 s) after the record update (assertions.md item 20).

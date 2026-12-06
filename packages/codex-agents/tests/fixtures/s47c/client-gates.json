@@ -42,12 +42,12 @@
                   "executable_path": "build/s47c/clis/claude-2.1.332/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude",
                   "launch_digest": "0c2cf31cfe058d72ed8a3e51d49cb87c0d00238039d03c7a00fcc7527b2071d7",
                   "listed_differences": "init capabilities added (get_usage_detached_v1, mcp_call_soft_error_result_v1, reload_plugins_refuse_if_busy_v1, silent_resend_files_v1, withdrawn_tools_v1: stream protocol flags, no tool); init keys sandbox_enabled and served_by_anthropic added (both false); the client's own system prompt gained guidance on pasted content and on keeping user details private (text only, no tool, permission, setting source, plugin, hook or MCP change)"},
-   "live": {"check": "S47C-4 live", "result": "inconclusive", "version": "2.1.332",
+   "live": {"check": "S47C-4 live", "result": "failed", "version": "2.1.332",
             "executable_sha256": "5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f",
             "executable_path": "build/s47c/clis/claude-2.1.332/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude",
             "launch_digest": "0c2cf31cfe058d72ed8a3e51d49cb87c0d00238039d03c7a00fcc7527b2071d7",
-            "probes": {"a": "passed", "b": "passed", "c": "inconclusive", "d": "inconclusive", "e": "passed"},
-            "reason": "no model turn: the API refused the sign-in (401 authentication_failed) because the owner's token file holds a shell command line rather than a token; init-frame probes a and b and the no-turn part of d (no hook ran, no MCP server started) and e were observed"}
+            "probes": {"a": "passed", "b": "passed", "c": "passed", "d": "failed", "e": "passed"},
+            "reason": "(d) a CLAUDE.md planted in the working directory (the export) was loaded as project instructions (--setting-sources project); the planted user CLAUDE.md, AGENTS.md, user and project hooks and every planted MCP server were not loaded, run or started. Earlier attempt (inconclusive, 401: the token file held a command) superseded by this rerun after the owner re-saved the token"}
   },
   "excluded_checks": [
    {"check": "S47C-4 comparison", "result": "failed", "version": "2.1.333",

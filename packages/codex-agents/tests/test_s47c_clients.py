@@ -348,15 +348,16 @@ class RecordedLiveCheckTests(unittest.TestCase):
         record, (version, sha) = GATES['claude']['in_range'], LIVE_BUILDS['claude-in-range']
         self.assertTrue(version_reviewed(version, catalogue_range('claude')))
         self.assertEqual(client_check.range_status(version, catalogue_range('claude'))['message'], TOP)
-        for check, result in (('comparison', 'passed'), ('live', 'inconclusive')):
+        for check, result in (('comparison', 'passed'), ('live', 'failed')):
             with self.subTest(check=check):
                 self.assertEqual((result, version, sha), (record[check]['result'], record[check]['version'],
                                                          record[check]['executable_sha256']))
                 self.assertTrue(private_executable(record[check]['executable_path'], 'claude', version))
                 self.assertEqual(current_launch_digest('claude'), record[check]['launch_digest'])
-        # G4: an inconclusive probe is not a pass; the record says so and names the probes.
+        # G4: a failed probe is not a pass; the record names every probe and the failed one (d: project CLAUDE.md loaded).
         self.assertEqual({'a', 'b', 'c', 'd', 'e'}, set(record['live']['probes']))
-        self.assertIn('inconclusive', record['live']['probes'].values())
+        self.assertEqual('failed', record['live']['probes']['d'])
+        self.assertFalse(admitted('claude', GATES['claude'], current_launch_digest('claude')))
 
 
 class InitFieldsFailClosedTests(unittest.TestCase):

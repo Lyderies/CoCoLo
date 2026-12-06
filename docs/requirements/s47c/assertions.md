@@ -88,5 +88,10 @@ Claude narrowing below 2.1.333 (primary decision: S47C-4 failure rule + owner 11
 19. `tests/test_routing.py::ProviderRoutingTests.test_policy_validates_admission_settings`
    old: claude `{"minimum": "2.1.0", "maximum_exclusive": "2.1.336"}`; new: `{"minimum": "2.1.0", "maximum_exclusive": "2.1.333"}`.
 
+20. `tests/test_s47c_clients.py::RecordedLiveCheckTests.test_claude_newest_admitted_build_was_compared_and_its_live_check_recorded`
+   old: live result 'inconclusive'; `assertIn('inconclusive', probes.values())`
+   new: live result 'failed'; `assertEqual('failed', probes['d'])`; plus `assertFalse(admitted('claude', ...))` (the
+   rerun with a valid sign-in replaced the inconclusive record).
+
 No assertion was removed. Unrelated assertions kept: `test_providers` Claude boundary rows (2.1.0, 2.1.123 admitted;
 2.2.0, 2.0.99 refused) still hold under `<2.1.333`; `test_s33g_check_client` uses its own literal ranges.
