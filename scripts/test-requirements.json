@@ -1065,10 +1065,25 @@
    "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_held_work_cancels_the_update_grant_and_the_restart_stop_begins_by_its_own_window",
    "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_past_the_restart_window_both_are_withdrawn_and_the_service_serves_on",
    "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_the_restart_stop_is_acted_on_only_after_the_update_grant_is_decided_under_the_stop_gate",
-   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_the_update_act_point_alone_still_never_acts_on_a_restart"
+   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_the_update_act_point_alone_still_never_acts_on_a_restart",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1a_a_pending_restart_then_an_idle_only_update_granted_and_committed_is_one_stop_the_update",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1b_a_launch_competing_with_an_expired_restart_window_is_not_refused_and_nothing_is_committed",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1b_a_launch_competing_with_the_restart_commit_is_refused_for_good",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1c_an_idle_serve_pass_keeps_both_and_the_update_stop_wins",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1c_held_work_seen_by_a_serve_pass_cancels_the_update_grant_and_the_pending_restart_begins"
   ],
   "source": "tests/requirements/batch0888.json#BATCH-0888-1",
   "statement": "Batch 0.8.88 merge: learning-restart-service's stop (UNFREEZE: launch gate closed by the service's own journal on the proof digest, decision deadline, begun only inside its window, else withdrawn) and the update hand-over's idle-only stop (UPD-0888-8/13: granted only while no work was seen, decided under the stop gate at the act point, held work cancels it, a committed stop admits nothing more; lose_running acted on as granted) meet at one serve-loop act point (service_host.service_stop_due) and keep their own checks: the update's stop is decided first under the stop gate, the restart's stop is acted on only after, through its own window; a restart request neither cancels nor commits an update grant, and a pending restart never makes the idle-only grant easier."
+ },
+ "BATCH-0888-2": {
+  "checks": [
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1a_a_pending_restart_then_an_idle_only_update_granted_and_committed_is_one_stop_the_update",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1c_an_idle_serve_pass_keeps_both_and_the_update_stop_wins",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C3_the_restart_command_reports_that_the_update_stop_not_its_own_stopped_the_service",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C3_the_restarts_own_stop_is_still_reported_stopped_whatever_earlier_record_is_left"
+  ],
+  "source": "tests/requirements/batch0888.json#BATCH-0888-2",
+  "statement": "Batch 0.8.88 merge review C3: when the update hand-over's stop wins at the serve loop's act point over a restart stop the service had accepted, the restart's own stop is never begun: the service withdraws it and, before it releases its host lock, records in its runtime folder that exactly that request (proof digest and deadline) was superseded; learning-restart-service then reports refused service_stopped_for_update (it did not stop the service itself), never stopped. Its own committed stop is still reported stopped, whatever earlier record is left."
  },
  "CANCEL-1": {
   "checks": [

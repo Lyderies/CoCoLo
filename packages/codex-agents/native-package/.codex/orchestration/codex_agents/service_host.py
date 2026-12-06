@@ -651,7 +651,12 @@ class ProjectServiceHost:
             except Exception:
                 stopping = False
             if stopping:
-                self._restart_stop_requested = True
+                # Merge review C3: set under the stop gate, as the act point withdraws it under the gate (the flag
+                # race inherited from UNFREEZE: a new request's flag could be cleared by a pass withdrawing an expired
+                # one); kept with the request it is for, so the command can be told if an update's stop won.
+                with self._stop_gate:
+                    self._restart_stop_requested = True
+                    self._restart_request = (request.payload['proof_digest'], request.payload['decide_by_ms'])
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
                                         'host', frozenset({request.operation}), restart_stop=stopping is True)
         if entry.enrolled.host_client == OWNER_CLIENT and request.operation not in OWNER_HISTORY_OPERATIONS:
@@ -858,11 +863,12 @@ class ProjectServiceHost:
             return True
 
     def stopping_for_update(self):
-        """Whether an update's stop was granted (waiting, committed or the consented lose_running stop), a read only;
-        else, for learning-restart-service's accepted stop (FIX-R1 H1), where that stop begins: only while its launch
-        gate's window is open; once that has ended it is withdrawn (the gate is open again) and this service serves on.
-        BATCH-0888 merge: the serve loop reaches the restart branch only through `service_stop_due`, which has already
-        decided any update stop under the stop gate, so this never acts on a waiting idle-only update grant."""
+        """Not a read: it ACTS on learning-restart-service's accepted stop. For an update's stop it only reads whether
+        one was granted (waiting, committed or the consented lose_running stop) and decides nothing. Otherwise, for
+        the restart's accepted stop (FIX-R1 H1), this is where that stop begins: committed only while its launch gate's
+        window is open; once that has ended it is withdrawn (the gate is open again) and this service serves on.
+        BATCH-0888 merge: call it only from `service_stop_due`, under the stop gate after the update's stop was
+        decided (the update wins); any other caller would act on the restart without that decision."""
         if getattr(self, '_update_stop_requested', False):
             return True
         if getattr(self, '_restart_stop_requested', False):
@@ -893,10 +899,30 @@ class ProjectServiceHost:
         `update_stop_due` does; only when no update stop is due is the restart's accepted stop acted on, through
         `stopping_for_update` (its own window and launch gate). Holding the gate across both, no idle-only update grant
         can arrive between the two and be acted on undecided; a restart request neither cancels nor commits an update
-        grant (it admits no work), and an update grant neither opens nor closes the restart's launch gate."""
+        grant (it admits no work), and an update grant neither opens nor closes the restart's launch gate.
+
+        Merge review C3: when the update's stop wins, an accepted restart stop is never begun: it is withdrawn here
+        (its gate stays closed until this service has left, then the journal goes with it) and the service records,
+        before its host lock is released, that this request's stop was not its own, so learning-restart-service
+        reports `service_stopped_for_update`, never `stopped`."""
         self._owner()
         with self._stop_gate:
-            return self._update_stop_due_locked() or self.stopping_for_update()
+            if self._update_stop_due_locked():
+                if getattr(self, '_restart_stop_requested', False):
+                    self._restart_stop_requested = False
+                    self._note_restart_superseded()
+                return True
+            return self.stopping_for_update()
+
+    def _note_restart_superseded(self):
+        request = getattr(self, '_restart_request', None)
+        if request is None:
+            return
+        try:
+            from .service_restart import note_superseded
+            note_superseded(self._endpoints['project'].parent, *request)
+        except Exception:
+            pass  # the command then reports the stop as it sees it (its own record is best effort)
 
     def exhausted(self):
         self._owner()

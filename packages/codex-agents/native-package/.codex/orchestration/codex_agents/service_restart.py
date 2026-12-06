@@ -99,9 +99,21 @@ REASONS = {
                                'acts on the request after the deadline this command gave it, and a stop it had '
                                'accepted is withdrawn by itself unless it had begun stopping, so it serves on as '
                                'before; run learning-status, then try again.',
+    'service_stopped_for_update': 'The service stopped for a CoCoLo update hand-over that was due at the same time, '
+                                  "not through this command's own stop (an update's stop goes first), so this command "
+                                  'did not stop it itself. The next CoCoLo request starts the updated service.',
     'restart_check_failed': 'CoCoLo hit an unexpected error while checking whether the service could be restarted, '
                             'so it did not stop it.' + _NOTHING,
 }
+
+
+# How each stop that did not end in this command's own stop is reported (`_stop`'s answers).
+STOP_REFUSALS = {'refused': 'proof_changed', 'incomplete': 'service_stop_incomplete',
+                 'unanswered': 'service_stop_unanswered', 'superseded': 'service_stopped_for_update'}
+# BATCH-0888-2 (merge review C3): in the service's runtime folder, beside its host lock: the restart request (its proof
+# digest and deadline) whose accepted stop the service withdrew because an update's stop won at its act point.
+RESTART_SUPERSEDED = 'restart-superseded.json'
+MAX_SUPERSEDED_BYTES = 512
 
 
 class RestartRefused(Exception):
@@ -354,8 +366,9 @@ def _stop(state, root, scope, endpoint, directory, digest):
 
     'refused' when it refused (nothing changed); 'stopped' once its host lock is seen free or gone; 'incomplete'
     when it accepted but did not stop in time; 'unanswered' when the request failed on the way (no answer) and it
-    did not stop in time. A lock that cannot be checked is never read as released (FIX-R1 L-M). Enrollment errors
-    raise (nothing was asked yet); nothing after the request raises."""
+    did not stop in time; 'superseded' when the service recorded that an update's stop won over this accepted stop
+    (BATCH-0888-2: it stopped, but not through this stop). A lock that cannot be checked is never read as released
+    (FIX-R1 L-M). Enrollment errors raise (nothing was asked yet); nothing after the request raises."""
     from .client_runtime import enroll_clients
     from .history_api import HistoryClient
     from .history_contracts import HistoryError
@@ -372,9 +385,9 @@ def _stop(state, root, scope, endpoint, directory, digest):
         raise RestartRefused('owner_state_unavailable') from None
     enroll_clients(paths, root, scope, (endpoint,), host_client=OWNER_CLIENT)
     answered = True
+    # FIX-R2 P2: the service decides by this time or refuses; this command waits for the answer longer than that.
+    decide_by_ms = time.time_ns() // 1_000_000 + int(STOP_DECISION_SECONDS * 1000)
     try:
-        # FIX-R2 P2: the service decides by this time or refuses; this command waits for the answer longer than that.
-        decide_by_ms = time.time_ns() // 1_000_000 + int(STOP_DECISION_SECONDS * 1000)
         reply = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=STOP_REQUEST_SECONDS)._call(
             'service.stop_for_restart', 'restart-stop', {'proof_digest': digest, 'decide_by_ms': decide_by_ms})
         if reply.get('stopping') is not True:
@@ -390,10 +403,61 @@ def _stop(state, root, scope, endpoint, directory, digest):
         except Exception:
             lock = 'unknown'
         if lock in ('free', 'absent'):
-            return 'stopped'
+            # BATCH-0888-2: an update's stop that won over this accepted stop was recorded before the lock was freed.
+            return 'superseded' if _superseded(directory, digest, decide_by_ms) else 'stopped'
         if time.monotonic() >= deadline:
+            if _superseded(directory, digest, decide_by_ms):
+                return 'superseded'  # the update's own new service may already hold the lock again
             return 'incomplete' if answered else 'unanswered'
         time.sleep(0.05)
+
+
+def note_superseded(directory, digest, decide_by_ms):
+    """BATCH-0888-2: written by the service (its owner thread, under its stop gate) when an update's stop won over the
+    restart stop it had accepted, before it releases its host lock: the command that then sees the lock released reads
+    it (`_superseded`). Owner-only, replaced atomically; it names exactly one request (digest and deadline)."""
+    directory = Path(directory)
+    body = json.dumps({'proof_digest': digest, 'decide_by_ms': decide_by_ms}, sort_keys=True).encode('ascii')
+    temporary = directory / ('.' + RESTART_SUPERSEDED + '.' + secrets.token_hex(8))
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
+        try:
+            os.write(descriptor, body)
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        os.replace(temporary, directory / RESTART_SUPERSEDED)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _superseded(directory, proof_digest, decide_by_ms):
+    """BATCH-0888-2: whether the service recorded that an update's stop, not this request's, stopped it (the record
+    names exactly this request; it is then removed). Never raises: anything unreadable or foreign is not such a
+    record."""
+    path = Path(directory) / RESTART_SUPERSEDED
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        try:
+            info = os.fstat(descriptor)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077
+                    or info.st_size > MAX_SUPERSEDED_BYTES):
+                return False
+            raw = os.read(descriptor, MAX_SUPERSEDED_BYTES + 1)
+        finally:
+            os.close(descriptor)
+        value = json.loads(raw)
+        if (type(value) is not dict or value != {'proof_digest': proof_digest, 'decide_by_ms': decide_by_ms}
+                or type(value['decide_by_ms']) is not int):
+            return False
+        path.unlink(missing_ok=True)
+        return True
+    except Exception:
+        return False
 
 
 def _record_path(state, project_id):
@@ -562,8 +626,7 @@ def restart_service(state_root, project_root, *, environ=None, explicit_host=Non
             held = len({bridge for bridge, _ in counted} | proven)
             stopped = _stop(state, root, *service, digest)
             if stopped != 'stopped':
-                raise RestartRefused({'refused': 'proof_changed', 'incomplete': 'service_stop_incomplete',
-                                      'unanswered': 'service_stop_unanswered'}[stopped])
+                raise RestartRefused(STOP_REFUSALS[stopped])
             outcome = 'stopped'
             try:
                 _, after = _held_runs(state, root)

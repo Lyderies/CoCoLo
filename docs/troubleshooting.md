@@ -640,7 +640,10 @@ begun stopping within its short window (10 seconds) took the stop back by itself
 before; one that had begun finishes by itself. `learning-status` shows which; running the command again is safe.
 `service_stop_unanswered` means the stop request got no answer (the same applies): the command gives the service a
 deadline for its decision (15 seconds, shorter than it waits for the answer), and a service that could not decide by
-then refuses, so it never stops after the command has said it serves on. `restart_check_failed` means an unexpected
+then refuses, so it never stops after the command has said it serves on. `service_stopped_for_update` means a CoCoLo
+update hand-over's stop was due at the same moment and went first: the service stopped for the update, not through
+this command's own stop, so the command did not stop it itself; the next request starts the updated service, and
+running the command again is safe if the project still holds stuck runs. `restart_check_failed` means an unexpected
 error before anything was asked (nothing changed). `learning-status` shows each use under `service_restarts`; uses by
 a session that may not restart the service (a review child, an unknown host) are only counted there
 (`refused_callers`), apart from the last ten uses, and a refused session's reply never says what was recorded.

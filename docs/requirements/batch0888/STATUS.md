@@ -29,7 +29,8 @@ NATIVE-LAUNCHES.md). feat/s47c-clients is NOT merged (its live checks are still 
     journal's `_gate` (`commit_restart_stop`); nothing takes them the other way.
   - When both are pending: held work (the stuck runs a restart is for) cancels the update grant and the restart begins
     inside its window; an idle service commits the update stop (the restart's precondition, no child, was already
-    proven; the service leaves either way and the restart command sees the host lock released -> `stopped`).
+    proven). Since the merge review corrections (C3, BATCH-0888-2) the restart's own stop is then withdrawn, never
+    begun, and its command reports `service_stopped_for_update`, not `stopped` (see below).
 
 ## New test (BATCH-0888-1, tests/requirements/batch0888.json)
 codex:tests.test_batch0888_stop_kinds (unit layer/stage, 8 tests, host built without sockets, journal stand-in):
@@ -61,3 +62,51 @@ accepted in D1127). Report-only budget: test_upd0888_older_install_bytecode 80 s
 fix/0888). ruff check . clean.
 Not run here (for the primary): `parallel_tests.py --affected 10e556ca` (service_host/project_service are imported
 almost everywhere: near-full run) and test_reply_shape_live (778 s; no reply shape changed by the merge).
+
+## Corrections after the merge review (040-batch0888-merge-review-run-20261206-150124: READY WITH CORRECTIONS)
+- C1 (MEDIUM), BATCH-0888-1: new module codex:tests.test_batch0888_stop_kinds_journal (`RealJournalStopKindsTests`, 7
+  tests; layer component, stage integration, with a layer reason: its bounded thread joins are prohibited in the unit
+  layer; the 8 tests of test_batch0888_stop_kinds unchanged, that module untouched). REAL `LaunchJournal` (its `_gate`, launch gate, commit window; the journal's monotonic
+  clock moved by the test), the real `RunDriver` delegation and `busy`, the host's real `serve_once`, `work_held` and
+  `service_stop_due`; only the frontend and the runtime's pool are stand-ins (held work = a job in the runtime's table).
+  - (a) restart pending, then an idle-only update grant given and committed (no work): exactly one stop, the update's:
+    nothing admitted, the restart withdrawn, the gate stays closed while the service leaves, and after the window a
+    spawn goes ahead (the restart was never committed); the command's record says superseded.
+  - (b) a spawn on another thread arriving while the serve loop holds the journal `_gate` in `commit_restart_stop`:
+    expired window -> nothing committed, the spawn goes ahead; inside the window -> committed, the spawn is refused,
+    and still refused past the window (closed for good).
+  - (c) the serve pass's held-work recheck next to a pending restart: held work cancels the idle-only grant, leaves
+    the restart pending and its gate closed, and the restart then begins in its window; an idle pass keeps both and
+    the update wins.
+  - RED: on the merge before the corrections (3d68f236 code) 2 failures + 4 errors (the superseded restart not
+    withdrawn: `True is not false`; the command said `stopped`; no superseded record functions). On a deliberately
+    broken act point that acts on the restart BEFORE the update decision: 3 failures (C1a and C1c-idle
+    `'idle' != 'if_idle'`: the restart was committed, so a spawn stayed refused past the window; C3 `stopped`). On a
+    journal whose commit ignores its window: 1 failure (C1b expired: `a restart stop was begun past its window`).
+    GREEN on the corrected merge: 7/7 + the 8 unit tests.
+- Tests: named-module run (parallel_tests --jobs 3, COCOLO_SKIP_REAL_PODMAN=1, short TMPDIR, clean env; 98 s, 20
+  units, 224 tests): codex test_unfreeze_restart, _refusals, _live, _trust, test_upd0888_handover_stop,
+  test_dupd1_idle_handover, test_dupd1_service_launch, test_runtime_release, test_refusal_steps,
+  test_b2_service_outcome_paths, test_health_holds; root test_generate_test_metadata,
+  test_e2e_dupd1_upgrade_journey (42 s), _busy (53 s): all passed; the only failure was the C1 tests while they
+  were still in the unit module (`prohibited block on thread join`), hence the new module. Rerun after the move
+  (9 s): both batch0888 modules, root test_generate_test_metadata, test_test_framework_integration: failed_units [],
+  metadata_errors [], requirement_failures []; BATCH-0888-1 and -2 demonstrated. ruff check . clean.
+- C2 (LOW): CHANGELOG now says the restart's stop is acted on only if no update stop is due (the update wins).
+- C3 (LOW), BATCH-0888-2:
+  - `stopping_for_update` docstring: no longer "a read only"; it ACTS on the restart's stop (commit or withdraw) and
+    must be called only from `service_stop_due`, after the update decision.
+  - When the update's stop wins, `service_stop_due` withdraws the accepted restart (never begun) and, before the host
+    lock is released, the service writes `restart-superseded.json` (owner-only, atomic, the request's proof digest and
+    deadline) in its runtime folder beside `host.lock` (`service_restart.note_superseded`). The command reads it when
+    it sees the lock released (or at its wait deadline: the update's new service may hold the lock again), only for
+    exactly its own request, removes it, and reports refused `service_stopped_for_update` (new reason, its own
+    refusal step, troubleshooting text). Its own committed stop is still `stopped`, whatever earlier record is left.
+  - The inherited flag race (verifier LOW, from UNFREEZE): `_restart_stop_requested` was set on the writer thread
+    without `_stop_gate` and cleared on the owner thread, so a new request's flag could be cleared by the pass
+    withdrawing an expired one (fails safe: `service_stop_incomplete`). The flag (and now the request it is for) is
+    set under `_stop_gate`; the owner thread checks, commits/withdraws and clears it under the same gate, so the
+    sequence can no longer drop a new request. Not separately tested (a thread interleaving); noted here.
+- Runtime: service_host.py, service_restart.py, refusal_steps.py changed -> 0.8.88 digest 72abe157... -> 80dbf92c...
+  (never installed). Requirement BATCH-0888-2 added; scripts/test-requirements.json regenerated twice, byte-identical.
+- No existing assertion changed or removed.

@@ -16,3 +16,14 @@ Requirements for the merge:
   failed_units [] and metadata_errors [].
 - Commit the merge (a merge commit) on batch/0888. Do NOT merge feat/s47c-clients (its live checks are still running).
 BUILDER-RULES apply; no assertion weakened; ruff; identifier scan; report <8 lines.
+
+## Corrections after the merge review (reviews/040-batch0888-merge-review-run-20261206-150124, Codex + Claude READY WITH CORRECTIONS)
+C1 (MEDIUM) Add interaction tests with the REAL journal (no boolean stand-ins): (a) the reverse success case: a restart pending, then an
+   idle-only update grant that is given and committed (no work) -> exactly one stop, the restart withdrawn/reported correctly; (b) a
+   deterministic competing request against the real journal _gate: expired restart window -> no commit, launches work; after a restart
+   commit -> a launch is refused; (c) serve_once held-work recheck next to a pending restart.
+C2 (LOW) CHANGELOG: "the restart's stop is acted on only if no update stop is due (the update wins)".
+C3 (LOW) fix the misleading 'read only' docstring; when the update stop wins, the restart reports that it did not stop the service
+   itself (not 'stopped'); note the inherited flag race in STATUS.md.
+Show C1 tests red on a deliberately broken variant (e.g. restart acted before the update decision) and green on the merge; no assertion
+weakened; commit on batch/0888; report <6 lines.

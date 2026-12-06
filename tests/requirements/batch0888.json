@@ -4,6 +4,10 @@
   {
    "id": "BATCH-0888-1",
    "statement": "Batch 0.8.88 merge: learning-restart-service's stop (UNFREEZE: launch gate closed by the service's own journal on the proof digest, decision deadline, begun only inside its window, else withdrawn) and the update hand-over's idle-only stop (UPD-0888-8/13: granted only while no work was seen, decided under the stop gate at the act point, held work cancels it, a committed stop admits nothing more; lose_running acted on as granted) meet at one serve-loop act point (service_host.service_stop_due) and keep their own checks: the update's stop is decided first under the stop gate, the restart's stop is acted on only after, through its own window; a restart request neither cancels nor commits an update grant, and a pending restart never makes the idle-only grant easier."
+  },
+  {
+   "id": "BATCH-0888-2",
+   "statement": "Batch 0.8.88 merge review C3: when the update hand-over's stop wins at the serve loop's act point over a restart stop the service had accepted, the restart's own stop is never begun: the service withdraws it and, before it releases its host lock, records in its runtime folder that exactly that request (proof digest and deadline) was superseded; learning-restart-service then reports refused service_stopped_for_update (it did not stop the service itself), never stopped. Its own committed stop is still reported stopped, whatever earlier record is left."
   }
  ]
 }
