@@ -4306,5 +4306,5 @@
  "root:test_s53g_enforce_r2": 32.0,
  "root:test_s53g_off": 15.0,
  "codex:tests.test_upd0888_older_install_bytecode": 67.5,
- "codex:tests.test_upd0888_handover_stop": 46.6
+ "codex:tests.test_upd0888_handover_stop": 52.0
 }

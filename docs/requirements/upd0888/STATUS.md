@@ -2,8 +2,9 @@
 
 State: fix round 1 (FIX-R1.md) DONE (46f68a83); UPD-0888-7 hand-over stop (FIX-STOP.md) DONE (d3741f04); its fix
 round 1 (FIX-STOP-R1.md, UPD-0888-8..10) DONE (e7145171); its fix round 2 (FIX-STOP-R2.md, UPD-0888-11..15, the LAST
-round) DONE, committed on top of e7145171 (see git log and the last section). Brief: BRIEF.md. Changed assertions:
-assertions.md. Round 1 section at the end.
+round) DONE (3a91b1d9); the acceptance corrections (CORRECTIONS.md, K1-K4, UPD-0888-16 new) DONE, committed on top of 3a91b1d9 (see git
+log and the last section). Brief: BRIEF.md. Changed assertions: assertions.md. Round 1 section at
+the end.
 
 ## Cause (confirmed by a failing test before any code change)
 `scripts/install.py _bytecode_problem` named the INSTALLED bytecode folder by THIS release's
@@ -258,3 +259,44 @@ test_setup_sh (269 s ceiling). ruff check . clean.
   use" (existing rule); until some CoCoLo command starts it, the still-running child's account calls retry (up to 600 s
   per call in project_driver). (3) The version gate trusts '0.8.88' for the idle-only stop (earlier 0.8.88 builds were
   never installed).
+
+## Acceptance corrections (CORRECTIONS.md K1-K4; review reviews/040-upd0888-stop-r2-confirm, NOT READY, no HIGH)
+- K1 -> UPD-0888-16 (new). `test_UPD_0888_16_an_undone_hand_over_restarts_on_next_use_its_child_finishes_and_the_rerun_
+  completes`: the real `learning-update-takeover` command (no --lose-children) with nothing of the collector side
+  stubbed: quiesce, collector stop, final census, undo, authorize and the hand-over's collector start are product code;
+  only the process launch of a collector is the harness's in-process restart (ServiceHarness, every harness test).
+  The undo restores the authorization byte for byte and removes the journal; the next command (`learning-status`,
+  ensure_collector under the restored authorization) starts the collector; the child finishes, its result is recorded
+  and its slot released (no service restart); the rerun (idle plan) stops the old service by its idle-only stop and
+  reaches account_done (lost 0, nothing signalled), then `--action installed`. Set by the test, which build is which
+  only: `planned_identities` (successor digest, catalogued predecessor, installed tree, peer = this process) and
+  `successor_build` (the store and ledger adoption name SUCCESSOR; the second same-build lineage link is accepted;
+  validate_collector_runtime reports SUCCESSOR's identity). Not exercised: `--action complete` (finish checks a
+  successor-build service). No defect found, so no red. Primary decision (coordinator): the CLI reply after an undone
+  hand-over no longer says `takeover: True`: it says `takeover: False, undone: True` (cli.py `_run_update_takeover`);
+  red on 3a91b1d9 ("(True, None)"), green after.
+- K2 -> UPD-0888-15 (message only; accepted by the coordinator). service_still_finishing and docs/troubleshooting.md:
+  the update keeps the collector paused until it finishes, so the held work cannot reach the collector and may wait
+  until its run's deadline; the old service stops by itself once its work has ended. "Nothing else needs doing" gone.
+  (The driver retries an unreachable account for ACCOUNT_RETRY_SECONDS, 600 s per call, then fails the run; a failed
+  run is not held, so the service then stops.)
+- K3 -> UPD-0888-13. `test_UPD_0888_13_the_serve_loop_acts_through_the_act_point_so_work_held_since_the_grant_cancels_it`:
+  the real serve loop and a real idle-only grant; work held since the grant is visible at the act point only. Red with
+  project_service `finished()` reverted to `stopping_for_update()` ("the serve loop acted on the grant and stopped with
+  work held"), green with `update_stop_due()`.
+- K4 -> UPD-0888-11/-12/-14/-15. Wording: consent is a number of runs (child_run_started, docs, CHANGELOG, flow.py
+  comment); "keeps running" after the undo is conditional on the collector starting again (next use); not undone: the
+  collector stays paused, run setup again. Integration tests derive busy/stop path from the real read_plan (fixture F6).
+  Census None fails closed: the final census refuses predecessor_unverified; the stop sends nothing that ends runs and
+  no signal; a journal with no service_stop is gated like 'signal' (takeover_owner.py). Red on 3a91b1d9: census test
+  ("TakeoverError not raised" x2), no-stop-path test ("signalled without consent"), wording tests (2).
+- Assertions: A3-A5 replaced (narrower promise asserted, old one asserted absent), fixtures F6/F7; none weakened
+  (assertions.md).
+- Runs (parallel_tests, COCOLO_SKIP_REAL_PODMAN=1, jobs 3), failed_units [] and metadata_errors [] both: batch 1 (103 s):
+  upd0888_handover_stop, b4t_takeover_owner, b4t_takeover, b4t_takeover_store, dupd1_idle_handover,
+  dupd1_service_launch, runtime_release, b4m_compatibility, b4t_native, _p68, _p69, root generate_test_metadata,
+  setup_update_b4t, _2, install_journal. Batch 2 after the cli.py change (118 s): upd0888_handover_stop (52.0 s, 35
+  tests), root test_e2e_dupd1_upgrade_journey (43 s), _busy (54 s), b4t_takeover_owner, setup_update_b4t, _2,
+  install_journal, generate_test_metadata, runtime_release. Catalogue regenerated twice byte-identical; ruff clean.
+  Not run: --affected (primary), service_host modules (service_host.py unchanged this round).
+- 0.8.88 runtime digest: 5666d212... -> 881b6da9... (never installed or published).

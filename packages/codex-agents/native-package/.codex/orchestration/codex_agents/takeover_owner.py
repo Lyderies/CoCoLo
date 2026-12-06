@@ -92,7 +92,7 @@ class OwnerOperations:
     def _counted_children(self, journal):
         """This project's children the account counts now, read from the ledger (no collector needed). Every phase that
         asks runs after the collector, the only admitter, has stopped, so the count can only fall. None: no census to read
-        (a journal always names its root_digest; only a hand-built fixture has none)."""
+        (a validated journal always names its root_digest and project_id); every caller then fails closed (K4)."""
         if 'root_digest' not in journal or 'project_id' not in journal:
             return None
         from .takeover_preflight import _registry
@@ -116,6 +116,9 @@ class OwnerOperations:
         if old is None or old.get('digest') == COLLECTOR_RUNTIME_DIGEST:
             return
         counted = self._counted_children(journal)
+        if counted is None:
+            # UPD-0888-11 (K4, defensive): no census to read proves nothing; the hand-over goes no further.
+            raise TakeoverError('predecessor_unverified')
         if counted and not self._loss_accepted(old, counted):
             raise TakeoverError('child_run_started', lost=counted)
 
@@ -243,12 +246,14 @@ class OwnerOperations:
         # UPD-0888-11/-12: the stop-time census (J4 has proven collector exit, so it is final) and whether the owner
         # accepted losing those children. Without that consent nothing here ends a running child: no lose_running, no
         # bare stop to a service that ends its runs on it, no signal; the hand-over waits as for a hint stop instead.
+        # K4: a census that cannot be read (None) proves no child free and its loss unaccepted: it fails closed.
         counted = self._counted_children(journal)
         lossy = self._loss_accepted(old, counted)
-        if old.get('service_stop') == 'signal' and counted is not None:
-            # An idle service exits on hint withdrawal without any signal; a counted child takes the proven signal path
+        if not old.get('stop_op') and old.get('service_stop') != 'hint':
+            # The signal path (a service without the stop operation; a journal that names no stop path takes it too). An
+            # idle service exits on hint withdrawal without any signal; a counted child takes the proven signal path
             # only when the owner accepted its loss.
-            if not counted:
+            if counted == 0:
                 old = dict(old, service_stop='hint')
                 idle_proven = True
             elif not lossy:
@@ -275,7 +280,7 @@ class OwnerOperations:
             # it acts on it); an earlier service is sent no stop while the account counts a child of this project. Either
             # way the withdrawn service stops by itself once idle, and the hand-over waits for that as for a hint stop.
             idle_only = (_version_tuple(old.get('version')) or (0, 0, 0)) >= FIRST_IDLE_ONLY_STOP_VERSION
-            held = bool(counted) and not lossy and not idle_only
+            held = counted != 0 and not lossy and not idle_only
             acknowledged = False
             if not held:
                 enroll_clients(paths, self.project_root, scope, (endpoint,), host_client=OWNER_CLIENT)

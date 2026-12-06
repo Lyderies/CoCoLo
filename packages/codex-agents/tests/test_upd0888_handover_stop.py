@@ -34,15 +34,14 @@ from tests.test_bridge import null_filled, result
 from tests.test_dcap1_dispatch import DcapHarness
 
 from codex_agents import project_driver, takeover_owner
-from codex_agents.collector_client import PACKAGE_VERSION
-from codex_agents.collector_paths import CollectorPaths, StateError, _canonical_project_root
+from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST, PACKAGE_VERSION, CollectorClient
+from codex_agents.collector_contracts import CollectorError
+from codex_agents.collector_paths import StateError
 from codex_agents.history_api import HistoryClient
 from codex_agents.history_contracts import HistoryError
-from codex_agents.learning_contracts import keyed_digest
-from codex_agents.project_host_client import _hinted_host, project_host_serving
+from codex_agents.project_host_client import project_host_serving
 from codex_agents.takeover_journal import TakeoverJournal
-from codex_agents.takeover_preflight import _registry
-from codex_agents.takeover_process import Kernel
+from codex_agents.takeover_preflight import consented_intent, read_plan
 from codex_agents.update_takeover import TakeoverError, UpdateTakeover
 
 WHY = ('Real services, enrollment, child runs and stop on disposable state; only the successor digest and the service pid '
@@ -79,33 +78,47 @@ def no_hand_over_signal():
 
 
 class HandoverStopTests(DcapHarness):
-    def handover_journal(self, *, version=PACKAGE_VERSION, project_id=None, digest=None, directory=None, consent=0,
-                         successor_version='0.8.89'):
-        """The journal the update writes for this project's running service, through the real `TakeoverJournal.create`
-        (the planning pass's shape: entry and runtime folder become entry_b64 and directory_digest). Whether the plan is
-        busy is the planning pass's own census of this project's counted children (`_registry`), read now (T0)."""
-        paths = CollectorPaths(self.state.root)
-        scope, endpoints, live = _hinted_host(paths, self.project, any_runtime=True)
-        self.assertTrue(live)
-        self.endpoint = endpoints[1]
-        root = _canonical_project_root(self.project)
-        root_digest = keyed_digest(self.state.digest_key(), str(root))
-        _, _, children = _registry(self.state, root_digest)
-        service = dict(version=version, digest=digest or scope.runtime_digest,
-                       entry=str(root / '.codex/orchestration/project_host.py'),
-                       directory=str(directory or endpoints[1].parent),
-                       project_endpoint=str(endpoints[1]), stop_op=True, service_stop='stop_op',
-                       service_generation=scope.supervisor_generation, pid=os.getpid(),
-                       birth=Kernel().identity(os.getpid())['birth'])
-        if children.get(self.project_id, 0):
-            service['busy'] = True  # read_plan's rule: the plan counted a child of this project
-        intent = dict(project_id=project_id or self.project_id, root_digest=root_digest,
-                      predecessor_collector=None, predecessor_service=service,
-                      successor=dict(version=successor_version, digest=SUCCESSOR), prior_authorization=b'')
-        # UPD-0888-11: the owner's loss consent (the child count setup's warning showed), recorded as the CLI records it.
-        if consent:
-            from codex_agents.takeover_preflight import consented_intent
-            intent = consented_intent(intent, consent)
+    @contextlib.contextmanager
+    def planned_identities(self, version=PACKAGE_VERSION):
+        """UPD-0888-14 (K4): the planning pass (`read_plan`) runs for real; only which build is which is set. The update's
+        successor is SUCCESSOR, so this build's running collector and service are its predecessors (catalogued:
+        `verified_predecessor` for this build's digest only); the service's installed tree is this build at `version`
+        (`trusted_package`; the tree supports the stop operation, as every build since 0.8.68 does), and its endpoint's
+        peer, this test process, is that service's process (`_trusted`, the launch-line proof). Real: the census, the
+        hint, the endpoint and its folder, the peer, the authorization bytes, the locks, the busy mark and the stop
+        path."""
+        from codex_agents import takeover_preflight, takeover_process
+        api = self.project / '.codex/orchestration/codex_agents/history_api.py'
+        if not api.exists():
+            api.parent.mkdir(parents=True, exist_ok=True)
+            api.write_text("OPERATIONS = ('service.stop_for_update',)\n")
+        with mock.patch.object(takeover_preflight, 'COLLECTOR_RUNTIME_DIGEST', SUCCESSOR), \
+                mock.patch.object(takeover_owner, 'COLLECTOR_RUNTIME_DIGEST', SUCCESSOR), \
+                mock.patch.object(takeover_preflight, 'trusted_package',
+                                  lambda root, releases=None: dict(version=version, digest=COLLECTOR_RUNTIME_DIGEST)), \
+                mock.patch.object(takeover_preflight, 'verified_predecessor',
+                                  lambda identity, current, releases=None: identity['digest'] == COLLECTOR_RUNTIME_DIGEST), \
+                mock.patch.object(takeover_process, '_trusted', lambda identity, *rest: identity['uid'] == os.getuid()):
+            yield
+
+    def handover_journal(self, *, version=PACKAGE_VERSION, project_id=None, digest=None, directory=None, consent=0):
+        """The journal the update writes for this project's running service: the real planning pass (`read_plan`, its
+        census decides the busy or idle plan and its stop path), the owner's consent as the CLI records it
+        (`consented_intent`, the child count setup's warning showed), then the real `TakeoverJournal.create` (entry and
+        runtime folder become entry_b64 and directory_digest). `project_id`, `digest` and `directory` name a journal
+        that does not match this service (the refusal tests). Each call plans a fresh update: a journal an earlier
+        call left (a refused stop keeps it) is removed first."""
+        if TakeoverJournal(self.state.root).read() is not None:
+            TakeoverJournal(self.state.root).remove()
+        with self.planned_identities(version):
+            plan = read_plan(self.state, self.project)
+        self.assertEqual(('planned', 'stop_op'), (plan['report']['takeover'], plan['report']['service_stop']), plan)
+        intent = consented_intent(plan['intent'], consent)
+        service = dict(intent['predecessor_service'])
+        self.assertEqual((os.getpid(), True), (service['pid'], service['stop_op']))
+        self.endpoint = Path(service['project_endpoint'])
+        service.update({key: str(value) for key, value in (('digest', digest), ('directory', directory)) if value})
+        intent = dict(intent, predecessor_service=service, project_id=project_id or intent['project_id'])
         journal = TakeoverJournal(self.state.root)
         journal.create(intent, [])
         return journal.read()
@@ -210,7 +223,7 @@ class HandoverStopTests(DcapHarness):
 
     def start_child(self):
         """A real child run, held running at a gate the test opens (the busy-child technique of test_project_driver)."""
-        context, route_path, orchestration, run_handle = self.open_run()
+        context, route_path, orchestration, run_handle = self.child_run = self.open_run()
         gate = self.tools / 'codex-gate'
         self.frames('codex', [{'type': 'thread.started', 'thread_id': 'handover-child'}, {'wait_for': str(gate)},
                               {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
@@ -348,7 +361,9 @@ class HandoverStopTests(DcapHarness):
         result, requests, calls = self.coordinator(journal)
         self.assertIsInstance(result, TakeoverError, result)
         self.assertEqual(('child_run_started', 'collector_stopped', True), (result.code, result.phase, result.undone))
-        self.assertIn('keeps running', str(result))
+        # K4: the runs go on once the collector starts again (on next use), no unconditional "keeps running".
+        self.assertIn('The collector starts again on next use (any CoCoLo command starts it); those runs can then '
+                      'finish normally', str(result))
         self.assertEqual([], requests, 'a stop was sent for a child the owner was not told about')
         self.assertEqual(['quiesce', 'stop_collector', 'undo'], calls)
         self.assertIsNone(TakeoverJournal(self.state.root).read(), 'the undone hand-over left its journal')
@@ -362,6 +377,91 @@ class HandoverStopTests(DcapHarness):
         self.assertEqual([('service.stop_for_update', 'refused', 'history_orchestration_pending')], requests)
         self.assertEqual('service_still_finishing', failure, str(self.error))
         self.assert_keeps_running(host, gate, process)
+
+    @contextlib.contextmanager
+    def successor_build(self):
+        """The successor's own steps, in this process whose code is the predecessor's: the project store and the
+        ledger record the hand-over to SUCCESSOR (this build's digest is its catalogued predecessor), and the
+        authorization names SUCCESSOR's identity (`validate_collector_runtime` of the installed successor)."""
+        from codex_agents import learning_store, project_takeover, runtime_lineage
+        old = lambda identity, current, releases=None: identity['digest'] == COLLECTOR_RUNTIME_DIGEST  # noqa: E731
+        adopt = takeover_owner.OwnerOperations.adopt_ledger
+
+        def custody(ledger, custody_digest, current_digest, **options):
+            # Both predecessors (collector and service) are this build: the second finds the link the first recorded
+            # in this same open, whose versions are equal here (the catalogue walk needs an older predecessor).
+            return (custody_digest, current_digest) == (COLLECTOR_RUNTIME_DIGEST, SUCCESSOR)
+
+        def adopt_ledger(operations, journal):  # the successor's ledger open (the collector is stopped meanwhile)
+            with mock.patch.object(learning_store, 'COLLECTOR_RUNTIME_DIGEST', SUCCESSOR), \
+                    mock.patch.object(runtime_lineage, 'verified_predecessor', old), \
+                    mock.patch.object(runtime_lineage, 'successor_custody', custody):
+                return adopt(operations, journal)
+        with mock.patch.object(project_takeover, 'COLLECTOR_RUNTIME_DIGEST', SUCCESSOR), \
+                mock.patch.object(project_takeover, 'verified_predecessor', old), \
+                mock.patch.object(takeover_owner.OwnerOperations, 'adopt_ledger', adopt_ledger), \
+                mock.patch.object(learning_store, 'validate_collector_runtime',
+                                  lambda cli_path: dict(schema_version=1, runtime_version=PACKAGE_VERSION,
+                                                        runtime_digest=SUCCESSOR)):
+            yield
+
+    def update(self, *arguments):
+        """`learning-update-takeover` as setup runs it (no --lose-children: setup's screen showed no child run)."""
+        return self.attempt('learning-update-takeover', *arguments)
+
+    @requirements('UPD-0888-16', why_not_scenario=WHY)
+    def test_UPD_0888_16_an_undone_hand_over_restarts_on_next_use_its_child_finishes_and_the_rerun_completes(self):
+        # K1: nothing of the collector side is stubbed. The real command pauses the collector (its authorization
+        # quiesced) and stops it, the final census finds a child setup did not show, and the real undo restores the
+        # authorization; the next command starts the collector again, the child finishes under its old service, and
+        # the update run again completes.
+        gate, process = self.start_child()
+        context, route_path, _, run_handle = self.child_run
+        host = self.hosts[-1]
+        from codex_agents.client_runtime import runtime_directory
+        self.endpoint = runtime_directory(self.state, self.project) / 'p.sock'
+        before = self.state.collector_authorization.read_bytes()
+        with self.planned_identities(), no_signal_sent():
+            code, reply = self.update()
+        self.assertEqual((2, False, 'child_run_started', 'collector_stopped'),
+                         (code, reply['ready'], reply['reason_code'], reply['phase']), reply)
+        self.assertIn('The update was undone', reply['error'])
+        # An undone hand-over is not a hand-over in progress: the reply says so (no `takeover: True`).
+        self.assertEqual((False, True), (reply['takeover'], reply.get('undone')), reply)
+        # Undone for real: no journal, the authorization byte for byte what it was (not quiesced), the collector
+        # stopped (the update paused it and does not start it), the service still serving its hint, its child running.
+        self.assertIsNone(TakeoverJournal(self.state.root).read(), 'the undone hand-over left its journal')
+        self.assertEqual(before, self.state.collector_authorization.read_bytes(), 'the undo did not restore it')
+        with self.assertRaises(CollectorError):
+            CollectorClient(self.paths.socket).health()
+        self.assertTrue(project_host_serving(self.state.root, self.project), 'the hint was withdrawn')
+        self.assert_keeps_running(host, gate, process)
+        # Next use: any command starts the collector again (`ensure_collector`, under the restored authorization).
+        self.cli('learning-status')
+        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, CollectorClient(self.paths.socket).health()['runtime_digest'])
+        # The child finishes under its old service; its result is recorded and its account slot freed.
+        gate.write_text('go')
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(0, process.returncode, err[-2000:])
+        dispatched = json.loads(out)
+        self.assertEqual('result', dispatched.get('bridge_report', {}).get('outcome'), out[-2000:])
+        self.record(context, route_path, run_handle, dispatched)
+        self.wait_released(1)
+        self.wait_for(lambda: self.account_slots() == 0, seconds=60)
+        self.assertEqual([], self.replacements, 'the old service was restarted')
+        # The update, run again (the idle plan now), completes.
+        with self.planned_identities(), self.successor_build(), no_signal_sent():
+            code, reply = self.update()
+            self.assertEqual((0, True, 'account_done'), (code, reply['ready'], reply['phase']), reply)
+            self.assertEqual((0, False), (reply['lost'], reply['killed']), reply)
+            # The hand-over itself started the account side again, then setup's install marks it installed.
+            CollectorClient(self.paths.socket).health()
+            code, reply = self.update('--action', 'installed')
+            self.assertEqual((0, 'installed'), (code, reply['phase']), reply)
+        self.assertEqual('installed', TakeoverJournal(self.state.root).read()['phase'])
+        self.wait_for(lambda: host._closed, seconds=30)
+        self.assertFalse(project_host_serving(self.state.root, self.project))
+        self.assertEqual(0, self.account_slots())
 
     @requirements('UPD-0888-11', why_not_scenario=WHY)
     def test_UPD_0888_11_the_consented_busy_plan_passes_the_final_census_and_ends_its_child(self):
@@ -379,12 +479,54 @@ class HandoverStopTests(DcapHarness):
         self.wait_for(lambda: process.poll() is not None, seconds=60)
         self.assertFalse(gate.exists(), 'the child was let finish instead of ending with the service')
 
+    @requirements('UPD-0888-13', why_not_scenario=WHY)
+    def test_UPD_0888_13_the_serve_loop_acts_through_the_act_point_so_work_held_since_the_grant_cancels_it(self):
+        # K3: the real serve loop (serve_project's `finished`) and a real idle-only grant (the owner client's bare
+        # stop, authorized on the writer thread while the service holds no work). From that grant on, the service holds
+        # work its pass's own check did not see (its own work_held reports it outside the pass): the act point must
+        # read it again and cancel the grant. Acting on the grant itself (stopping_for_update) stops the service.
+        from threading import local as per_thread
+        import time
+        from codex_agents.client_runtime import enroll_clients
+        from codex_agents.hosts import OWNER_CLIENT
+        from codex_agents.takeover_preflight import client_paths
+        journal = self.handover_journal()  # the idle plan
+        old, host = journal['predecessor_service'], self.hosts[-1]
+        held, passing = [False], per_thread()
+        serve_once, work_held = type(host).serve_once, type(host).work_held
+
+        def pass_(service):
+            passing.inside = True
+            try:
+                serve_once(service)
+            finally:
+                passing.inside = False
+
+        def held_now(service):
+            if service is host and not getattr(passing, 'inside', False) and service._update_stop_requested == 'if_idle':
+                held[0] = True  # work held since the grant, seen first outside a pass: where the stop is acted on
+            return (service is host and held[0] and not getattr(passing, 'inside', False)) or work_held(service)
+        with mock.patch.object(type(host), 'serve_once', pass_), mock.patch.object(type(host), 'work_held', held_now):
+            enroll_clients(client_paths(self.state), self.project,
+                           SimpleNamespace(supervisor_generation=old['service_generation']), (self.endpoint,),
+                           host_client=OWNER_CLIENT)
+            HistoryClient(self.endpoint, journal['project_id'], old['digest'], timeout=5)._call(
+                'service.stop_for_update', 'update-stop', {})  # accepted: the idle-only grant
+            self.wait_for(lambda: not host.stopping_for_update() or host._closed, seconds=30)
+            time.sleep(0.5)  # more passes of the loop
+            self.assertFalse(host._closed, 'the serve loop acted on the grant and stopped with work held')
+            self.assertFalse(host.stopping_for_update(), 'the grant was not cancelled')
+            self.assertTrue(project_host_serving(self.state.root, self.project))
+            held[0] = False
+        time.sleep(0.5)
+        self.assertFalse(host.stopping_for_update() or host._closed, 'the cancelled grant was acted on later')
+
     @requirements('UPD-0888-14', why_not_scenario=WHY)
     def test_UPD_0888_14_a_retained_hand_over_resumes_once_the_old_services_run_has_finished(self):
         # The stop-time guard's case: the final census counted no child (the idle plan), but the service holds a run
         # it did not count (here started after that census; in a real update the paused collector admits none). The
         # 0.8.88 service refuses the idle-only stop; the hand-over stops service_still_finishing and keeps its journal.
-        journal = self.handover_journal(successor_version=PACKAGE_VERSION)  # the store adoption names this build
+        journal = self.handover_journal()  # its successor is this build's version (the store adoption names it)
         self.assertNotIn('busy', journal['predecessor_service'])
         started = []
         host = self.hosts[-1]
@@ -661,6 +803,28 @@ class AcceptedPlanTests(unittest.TestCase):
         self.assertFalse(ops.killed)
 
     @requirements('UPD-0888-12')
+    def test_UPD_0888_12_a_journal_that_names_no_stop_path_is_gated_like_the_signal_path(self):
+        # K4 (defensive): the journal validation lets service_stop be absent; such a journal falls to the signal path,
+        # which ends a counted child only under the owner's consent, like a journal that names 'signal'.
+        ops, journal = self.signal_case(consent=0)
+        journal = dict(journal, predecessor_service={key: value for key, value in journal['predecessor_service'].items()
+                                                     if key != 'service_stop'})
+        journal['predecessor_service']['project_endpoint'] = '/old-host/p.sock'
+        with mock.patch('codex_agents.takeover_preflight._registry', return_value=(None, 17, {self.PROJECT: 1})), \
+                mock.patch('codex_agents.process_tree.process_gone', return_value=False), \
+                mock.patch('codex_agents.takeover_owner.pin_predecessor',
+                           side_effect=AssertionError('a running child was signalled without consent')) as pin, \
+                mock.patch('codex_agents.takeover_owner.require_free_locks'), \
+                mock.patch.object(ops, '_service_answers', return_value=True), \
+                mock.patch('codex_agents.takeover_owner.time.monotonic', side_effect=[0, 31]), \
+                mock.patch('codex_agents.takeover_owner.time.sleep'):
+            with self.assertRaises(TakeoverError) as caught:
+                ops.stop_service(journal)
+        self.assertEqual('service_still_finishing', caught.exception.code)
+        pin.assert_not_called()
+        self.assertFalse(ops.killed)
+
+    @requirements('UPD-0888-12')
     def test_UPD_0888_12_the_consented_signal_plan_still_stops_its_predecessor(self):
         ops, journal = self.signal_case(consent=1)
         pin = mock.Mock(identity=dict(birth=17))
@@ -671,6 +835,44 @@ class AcceptedPlanTests(unittest.TestCase):
                 mock.patch('codex_agents.takeover_owner.require_free_locks'):
             ops.stop_service(journal)
         pin.stop.assert_called_once_with()
+
+    @requirements('UPD-0888-11', 'UPD-0888-12')
+    def test_UPD_0888_11_a_census_that_cannot_be_read_never_lets_a_child_be_ended(self):
+        # K4 (defensive; a validated journal always names its root_digest and project_id): with no census to read,
+        # nothing proves that no unaccepted child runs, even under the owner's consent. The final census refuses, the
+        # signal path sends no signal, and a service that ends its runs on any stop is sent none.
+        signal_ops, signal_journal = self.signal_case(consent=1)
+        stop_old = dict(HandoverStopUnitTests.old('0.8.84', busy=True), entry='/old/project_host.py')
+        stop_ops = takeover_owner.OwnerOperations(SimpleNamespace(root=Path('/state')), Path('/cli'), Path('/project'),
+                                                  mock.Mock())
+        stop_ops._service_locks = mock.Mock(return_value=[])
+        for name, ops, journal in (('signal', signal_ops, signal_journal),
+                                   ('stop_op', stop_ops, dict(project_id=self.PROJECT, predecessor_service=stop_old))):
+            unread = {key: value for key, value in journal.items() if key != 'root_digest'}
+            with self.subTest(name), \
+                    mock.patch('codex_agents.takeover_preflight._registry',
+                               side_effect=AssertionError('no census without a root digest')), \
+                    mock.patch('codex_agents.takeover_preflight.client_paths', side_effect=lambda state: state), \
+                    mock.patch('codex_agents.client_runtime.enroll_clients'), \
+                    mock.patch('codex_agents.history_api.HistoryClient._call', return_value={'stopping': True}) as call, \
+                    mock.patch('codex_agents.process_tree.process_gone', return_value=False), \
+                    mock.patch('codex_agents.takeover_owner.pin_predecessor',
+                               side_effect=AssertionError('signalled with no census')) as pin, \
+                    mock.patch('codex_agents.takeover_owner.require_free_locks'), \
+                    mock.patch.object(ops, '_service_answers', return_value=True), \
+                    mock.patch('codex_agents.takeover_owner.time.monotonic', side_effect=[0, 31]), \
+                    mock.patch('codex_agents.takeover_owner.time.sleep'), \
+                    mock.patch.object(ops, '_launch_snapshot', return_value=[]), \
+                    mock.patch.object(takeover_owner.TakeoverJournal, 'reconcile', lambda journal, document, runs: document):
+                with self.assertRaises(TakeoverError) as caught:
+                    ops.reconcile_runs(unread, late=False)
+                self.assertEqual('predecessor_unverified', caught.exception.code)
+                with self.assertRaises(TakeoverError) as caught:
+                    ops.stop_service(unread)
+                self.assertEqual('service_still_finishing', caught.exception.code)
+                pin.assert_not_called()
+                call.assert_not_called()
+                self.assertFalse(ops.killed)
 
 
 class ConsentCarriedTests(unittest.TestCase):
@@ -844,18 +1046,44 @@ class HandoverWordingTests(unittest.TestCase):
         self.assertIn('./setup.sh --update', finishing)
         self.assertNotIn('told to stop', finishing)
         self.assertNotIn('3 child', finishing)
+        # K2: the held work waits on the collector the hand-over keeps paused; no promise that nothing else waits.
+        self.assertIn('The update keeps the collector paused until it finishes', finishing)
+        self.assertIn("may wait until its run's deadline", finishing)
+        self.assertNotIn('Nothing else needs doing', finishing)
         undone = str(TakeoverError('child_run_started', phase='collector_stopped', undone=True, lost=1))
-        self.assertIn('nothing was stopped and it keeps running', undone)
+        # K4: the consent is a number of runs (a run started after the plan counts too), never particular runs.
+        self.assertIn("more child runs than setup's warning showed", undone)
+        self.assertIn('a run that started after setup showed its plan counts too', undone)
+        self.assertIn('nothing was stopped', undone)
         self.assertIn('The update was undone', undone)
-        self.assertIn('When that run has finished, run ./setup.sh --update again', undone)
+        # K4: those runs go on only once the collector runs again (next use); no unconditional "keeps running".
+        self.assertIn('The collector starts again on next use', undone)
+        self.assertIn('those runs can then finish normally', undone)
+        self.assertNotIn('keeps running', undone)
+        self.assertIn('When they have finished, run ./setup.sh --update again', undone)
         kept = str(TakeoverError('child_run_started', phase='collector_stopped', undone=False))
         self.assertNotIn('undone', kept)
+        self.assertIn('the collector stays paused, so those runs wait for it', kept)
+        self.assertNotIn('keeps running', kept)
 
     @requirements('UPD-0888-15')
     def test_UPD_0888_15_the_troubleshooting_page_names_the_consent_rule(self):
-        page = ' '.join((Path(__file__).resolve().parents[3] / 'docs/troubleshooting.md').read_text().split())
-        for text in ('child_run_started', 'Only the child runs setup warned about', '--lose-children'):
+        root = Path(__file__).resolve().parents[3]
+        page = ' '.join((root / 'docs/troubleshooting.md').read_text().split())
+        for text in ('child_run_started', "Only as many child runs as setup's warning showed may be ended",
+                     'a number of runs, not particular runs', '--lose-children',
+                     # K4: after the undo the runs go on once the collector starts again (next use).
+                     'The collector starts again on next use (any CoCoLo command starts it); those runs can then '
+                     'finish normally',
+                     # K2: service_still_finishing's held work waits on the paused collector.
+                     "The update keeps the collector paused until it finishes, so that work cannot reach the "
+                     "collector and may wait until its run's deadline"):
             self.assertIn(text, page)
         # The earlier promise, broader than the code (an acknowledged stop can be withdrawn, and a late child is not
-        # always refused by the service itself), is gone.
-        self.assertNotIn('The old service makes the last check itself', page)
+        # always refused by the service itself), is gone; so are the identity promises (K4) and "nothing else" (K2).
+        for text in ('The old service makes the last check itself', 'Only the child runs setup warned about',
+                     'that run keeps running', 'nothing else needs doing'):
+            self.assertNotIn(text, page)
+        changelog = ' '.join((root / 'CHANGELOG.md').read_text().split())
+        self.assertNotIn('A child that starts after setup showed its plan is never ended', changelog)
+        self.assertIn('a number of runs, not particular runs', changelog)

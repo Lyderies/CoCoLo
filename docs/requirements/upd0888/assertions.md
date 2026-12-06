@@ -97,3 +97,67 @@ changes are fixtures only (each needed because the product now requires exactly 
 ### Data
 - scripts/test-timings.json: codex:tests.test_upd0888_handover_stop 31.7 -> 46.6 s (measured, 2 fragments; 29 tests).
 - runtime-releases.json "0.8.88": 1412f43c... -> 5666d212... (runtime files changed; 0.8.88 never installed or published).
+
+## Acceptance corrections (CORRECTIONS.md K1-K4; review 040-upd0888-stop-r2-confirm)
+No assertion was weakened or removed. Three message/page assertions were replaced because K4 requires the wording
+they pinned to change (each replacement checks the new, narrower promise and asserts the old one is gone); the other
+changes are fixtures only.
+
+### A3 (UPD-0888-11, replaced by K4): test_upd0888_handover_stop `test_UPD_0888_11_a_child_started_after_an_idle_screen_...`
+- old: `self.assertIn('keeps running', str(result))`.
+- new: `self.assertIn('The collector starts again on next use (any CoCoLo command starts it); those runs can then
+  finish normally', str(result))`.
+- why: K4 "make 'that run keeps running' after undo conditional on the collector restarting". The other assertions of
+  the test (code, phase, undone, no request, calls, journal removed, hint kept, child running) are unchanged.
+
+### A4 (UPD-0888-15, replaced by K2/K4): `HandoverWordingTests.test_UPD_0888_15_the_failures_say_exactly_what_happened`
+- old: undone `assertIn('nothing was stopped and it keeps running')`, `assertIn('When that run has finished, run
+  ./setup.sh --update again')`.
+- new: undone `assertIn("more child runs than setup's warning showed")`, `assertIn('a run that started after setup
+  showed its plan counts too')`, `assertIn('nothing was stopped')`, `assertIn('The collector starts again on next
+  use')`, `assertIn('those runs can then finish normally')`, `assertNotIn('keeps running')`, `assertIn('When they have
+  finished, run ./setup.sh --update again')`. Kept: `assertNotIn('undone')` unchanged, plus `assertIn('the collector
+  stays paused, so those runs wait for it')` and `assertNotIn('keeps running')`.
+- added (K2, finishing): `assertIn('The update keeps the collector paused until it finishes')`, `assertIn("may wait
+  until its run's deadline")`, `assertNotIn('Nothing else needs doing')`; the four earlier finishing assertions are
+  unchanged.
+- why: K4 (consent is a number of runs; "keeps running" conditional) and K2 (the held work may wait while the
+  hand-over keeps the collector paused).
+
+### A5 (UPD-0888-15, replaced by K4): `HandoverWordingTests.test_UPD_0888_15_the_troubleshooting_page_names_the_consent_rule`
+- old: `assertIn('Only the child runs setup warned about', page)`.
+- new: `assertIn("Only as many child runs as setup's warning showed may be ended", page)`, `assertIn('a number of runs,
+  not particular runs', page)`, and `assertNotIn('Only the child runs setup warned about', page)`. Kept unchanged:
+  `child_run_started`, `--lose-children`, `assertNotIn('The old service makes the last check itself')`. Added: the
+  next-use and paused-collector sentences, `assertNotIn` of 'that run keeps running' and 'nothing else needs doing', and
+  the CHANGELOG no longer says 'A child that starts after setup showed its plan is never ended' and names 'a number of
+  runs, not particular runs'.
+- why: K4 (the identity promise was broader than the count-only predicate `_loss_accepted`).
+
+### F6 (UPD-0888-7..14 integration tests, fixture; K4): test_upd0888_handover_stop `handover_journal`
+- old: the test built the predecessor_service itself (version/digest/entry/endpoint/pid/birth, `stop_op=True`,
+  `service_stop='stop_op'`, and `busy` from its own copy of read_plan's rule), `predecessor_collector=None`,
+  `prior_authorization=b''`, successor ('0.8.89' or this version, SUCCESSOR).
+- new: the real `read_plan` (under `planned_identities`: only which build is which is set: successor digest SUCCESSOR,
+  this build's digest a catalogued predecessor, the installed tree this build at `version` with the stop operation, the
+  endpoint's peer = this process is the service's process); its intent (busy mark, stop path, pid, birth, endpoint,
+  generation, collector, authorization bytes) is journaled through `consented_intent` and `TakeoverJournal.create`.
+  The refusal tests still override project_id / digest / directory after planning. A journal an earlier call left is
+  removed first (each call plans a fresh update). The `successor_version` parameter is gone (always this version).
+- why: K4 "integration tests derive busy/stop_op via read_plan". Every assertion of those tests is unchanged and green.
+
+### F7 (RS-B-B4t-3/-10, fixture; K4): test_b4t_takeover_owner, test_b4t_takeover
+- `test_a_new_service_that_ignores_its_stop_operation_has_one_thirty_second_bound` and
+  `CollectorStopTests.test_B4t_3_collector_and_new_services_are_never_signalled`: the journal gains `project_id` and
+  `root_digest`, and `takeover_preflight._registry` is patched to an empty census. Assertions unchanged (one `_call`
+  with `{}`; service_stop_failed, no sleep).
+- `test_legacy_exit_does_not_add_another_thirty_second_wait_for_an_inherited_lock`: the 0.8.66 signal-path service
+  gains `busy=True, lost_consent=1`, the journal `root_digest`, and the census counts that 1 child. Assertions
+  unchanged (predecessor_lock_inherited, one lock check, no extra wait).
+- why: K4: a census that cannot be read fails closed (no request that ends runs, no signal); these fixtures had no
+  census, and the legacy signal path now ends a counted child only under the owner's consent (UPD-0888-12).
+
+### Data
+- scripts/test-timings.json: codex:tests.test_upd0888_handover_stop 46.6 -> 52.0 s (measured, 2 fragments; 35 tests).
+- runtime-releases.json "0.8.88": 5666d212... -> 881b6da9... (takeover_owner.py, update_takeover.py, cli.py changed; 0.8.88
+  never installed or published).

@@ -751,8 +751,8 @@ class Wizard:
                             + ('run. The update stops it now: that run ends as lost. ' if count == 1 else
                                'runs. The update stops it now: those runs end as lost. ')
                             + 'Finished results are kept and can still be recorded.')
-            # UPD-0888-11: exactly the loss this warning showed is the hand-over's consent; a child that starts after it
-            # is never ended (the hand-over stops child_run_started and is undone).
+            # UPD-0888-11: the number of runs this warning showed is the hand-over's consent (a number, not particular
+            # runs); when more are counted, none is ended (the hand-over stops child_run_started and is undone).
             options += ['--lose-children', str(count)]
         if self.run_owner_cli('Handing over the earlier runtime', 'learning-update-takeover', '--project-root',
                               self.project, '--action', 'run', *options, draw=self.t.render) != 0:

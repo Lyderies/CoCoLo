@@ -804,7 +804,10 @@ class CollectorStopTests(unittest.TestCase):
             stack.enter_context(mock.patch('codex_agents.client_runtime.enroll_clients'))
             call=stack.enter_context(mock.patch('codex_agents.history_api.HistoryClient._call',return_value={'stopping':True}))
             stack.enter_context(mock.patch.object(ops,'_service_locks',return_value=[]))
-            ops.stop_service(dict(predecessor_service=old))
+            # UPD-0888-11 (K4) fixture: the journal names its project and root digest (a census that cannot be read fails
+            # closed); the stop-time census counts no child here.
+            stack.enter_context(mock.patch('codex_agents.takeover_preflight._registry',return_value=(None,17,{})))
+            ops.stop_service(dict(project_id='prj_'+'1'*32,root_digest='d'*64,predecessor_service=old))
             call.assert_called_once_with('service.stop_for_update','update-stop',{})
 
     @requirements('RS-B-B4t-3')

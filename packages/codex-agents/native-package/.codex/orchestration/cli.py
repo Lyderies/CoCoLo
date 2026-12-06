@@ -795,6 +795,10 @@ def _run_update_takeover(args):
                 phase = None if pending is None else pending['phase']
             except JournalError:
                 phase = 'unreadable intent'
+        if getattr(error, 'undone', False) is True:
+            # UPD-0888-16: an undone hand-over left no journal; it is not a hand-over in progress.
+            return {'ready': False, 'takeover': False, 'undone': True, 'phase': phase,
+                    'reason_code': error.code, 'error': str(error)}
         return {'ready': False, 'takeover': phase is not None, 'phase': phase,
                 'reason_code': getattr(error, 'code', 'takeover_unfinished'), 'error': str(error)}
     except (CollectorError, StateError, OSError, ValueError):
