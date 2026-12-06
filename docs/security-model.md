@@ -56,8 +56,10 @@ and tools installed under your home folder, which the rule then runs.
   project or local setting source (`--setting-sources ""`), so a CLAUDE.md, AGENTS.md, `.claude/` file or
   `.mcp.json` in its working folder is never read (the export never carries one either), and its
   auto-memory is off (`autoMemoryEnabled: false` in CoCoLo's settings: a populated `MEMORY.md` in the
-  client's memory folder was loaded live without it, and a child whose first frame still reports a memory
-  source is stopped, `init_memory_present`); the built-in
+  client's memory folder was loaded live without it; no caller variable that forces it back on reaches a
+  Claude child; and a child whose init frame still reports a memory source is stopped,
+  `init_memory_present`, in the bridge run, the billing probe and the runner session, whose process group
+  is stopped at once); the built-in
   plugin `cc-plugin-verbs` (2.1.333 and later) is switched off, and the `ui_invalidate` frame those builds
   may write before the init frame is ignored in its exact shape only. Under that launch Claude Code 2.1.337
   (the newest release) was compared with 2.1.332 and checked live on the same build and launch (a planted
@@ -66,7 +68,7 @@ and tools installed under your home folder, which the rule then runs.
   again. Other builds inside the range are admitted without their own check (owner decision 1128 A); a live
   recheck runs before each release.
   A Claude child also needs Claude Code 2.1.311 or later, the first version shown to hold its result to
-  the result schema (`--json-schema`); an older one is refused before launch, or stopped at its first
+  the result schema (`--json-schema`); an older one is refused before launch, or stopped at its init
   frame (`init_client_unsupported`).
   Widening the range needs the same comparison and a live containment check first.
   Managed policy is the one Claude source no launch setting removes. Its files on this machine (managed
@@ -74,8 +76,12 @@ and tools installed under your home folder, which the rule then runs.
   managed settings and policy limits the client fetches for the signed-in account during a run
   (`remote-settings.json`, `policy-limits.json` in its config folder; set by the account's organisation
   administrator and signed by the provider) cannot be refused before a launch: they are an open channel at
-  that administrator tier. What they change is still stopped at the init frame when it shows there
-  (permission mode, plugins, tools, MCP servers, model), but not otherwise.
+  that administrator tier. What they change is stopped only where an init check runs and only when the
+  init frame shows it: the bridge run and the billing probe stop a child whose permission mode, plugins,
+  tools, MCP servers, model or memory differ; the runner session is stopped on memory only; anything else
+  (a managed hook, say) is not seen. The fixed in-image container command parses no init frame, so none
+  of these checks runs on it: containers are switched off until the S26 go-live, which requires the same
+  init checks on that command first.
 - **Owner-signed attestation.** Per account in each project, you sign that extra usage and credit
   purchases are off, with your one passphrase-protected owner key. `attest.py` signs only the bytes it
   rebuilt from your answers, keys without a passphrase are refused, and signing runs without `ssh-agent`,

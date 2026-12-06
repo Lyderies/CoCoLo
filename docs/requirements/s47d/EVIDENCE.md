@@ -161,6 +161,33 @@ Read from the 2.1.337 binary (reinstalled privately, sha256 `75b51a9f...` again)
   agents claude/Explore/general-purpose/Plan/statusline-setup; built-in skills), and the run offers no Skill or Task
   tool to use them.
 
+## Fix round 2 (K1-K4; review 040-s47d-r1-confirm-run-20261206-173806)
+Read from both builds again (reinstalled privately in `build/s47d/clis`, sha256 `5b8214f8...` and `75b51a9f...`
+checked equal to the gate record; no model call, no sign-in; deleted afterwards):
+- K4 init fields. Each build has exactly one function that writes the init frame (`subtype:"init"` occurs once) and a
+  declared init schema (the SDK message schema). Their field names are recorded in
+  `tests/fixtures/s47d/claude-init-fields.json` (names only). The one field that names or carries memory is
+  `memory_paths`, declared `{auto, team}` ("Absolute directory paths for the auto-memory and team-memory stores") and
+  written only as `memory_paths = {...memoryPaths}` when the session has a memory folder (2.1.332 and 2.1.337 alike;
+  2.1.337 adds `model_invocable_skills`, `mcp_servers_denied_by_name`, `mcp_servers_left_out_by_lock`, `code_mode`,
+  `written_at`, none about memory). `child_launch.CLAUDE_INIT_MEMORY_FIELDS = ('memory_paths',)` is now the explicit
+  key; any other top-level field naming memory still stops the child (fail-closed for a later build; no recorded field
+  trips it). An offline capture of a real init frame was tried (network denied by `sandbox-exec`) but `sandbox-exec`
+  cannot run inside this builder's sandbox (exit 71, the client never started), so the fields come from the builds' code.
+- K3 auto-memory switch (both builds, same logic): `CLAUDE_CODE_DISABLE_AUTO_MEMORY` 1/true/yes/on -> off,
+  0/false/no/off -> forced ON whatever the settings; otherwise the merged settings' `autoMemoryEnabled`, on when unset
+  (the client's other switches only turn it off). The gate path passed its caller's environment through
+  (`child_launch` path `gate` removed only COCOLO_*), so a caller's `CLAUDE_CODE_DISABLE_AUTO_MEMORY=0` would have
+  turned memory on for a gated Claude child despite `autoMemoryEnabled: false`. Fixed: `child_launch.
+  CLAUDE_SOURCE_VARIABLES` (the R3 list less `CLAUDE_CONFIG_DIR`) is removed from every Claude model child's
+  environment. The gate path has no production caller yet (S20 write path off).
+- K1 container: `ClaudeAdapter.container_command` (the fixed in-image command) is called only from
+  `login_store.py`'s container spawn, reached only through a container launcher; `container_launch.launcher_for`
+  returns None with the shipped switch and refuses while any of the 8 S26 activation gates is open. Excluded in code
+  (launch-site comment), docs (security-model.md) and `docs/requirements/s26/GO-LIVE-BLOCKERS.md` item 15.
+- K2 runner: `ClaudeTransport._read` now ends the session's process group itself (SIGTERM, then SIGKILL, 2 s each)
+  before reporting `_eof`/`init_memory_present`; the runner's later close finds it released.
+
 ## Cleanup (G3)
 Raw summaries, the comparison output, the Phase B export and the private installs in `build/s47d/` were deleted after
 this record; the S47c token file was only read. Four sockets that the offline (no-sign-in) observation runs left in

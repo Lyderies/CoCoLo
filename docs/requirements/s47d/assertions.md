@@ -129,3 +129,20 @@ are unchanged.
   {"auto": "/x"})`. Same reason.
 - A20 `packages/codex-agents/runtime-releases.json` `0.8.89`: `ab952077...` -> `4369a3e2...` (runtime changed again;
   0.8.89 not installed). No other assertion changed; the launch digest is unchanged (`75fe7e9b...`).
+
+## Fix round 2 (K1-K4)
+- A21 (K3) `RemainingSourceTests.test_no_caller_variable_moves_or_reopens_a_claude_source`: every old assertion kept;
+  added: for all six Claude model launch paths, the child environment each product path builds from the hostile
+  caller carries none of the R3 variables except CLAUDE_CONFIG_DIR, and the client's auto-memory switch
+  (`client_auto_memory_on`) is off with that path's settings; four checks of the switch model. Tag `S47D-K3` added.
+  Stricter. Red: gate path (10 variables passed through); red again with the R3 setting reverted (all six paths).
+- A22 (K3/K1) `RemainingSourceTests.test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on`: every
+  old assertion kept; added: a memory-reporting init stops the bridge run (`memory_present`) and the runner session
+  (`init_memory_present`), four visible-control changes stop the bridge run with their own reasons, and the code
+  comment and security-model.md no longer claim the init checks everywhere and name the bridge run, billing probe,
+  runner session, in-image container command and S26. Tags `S47D-K3`, `S47D-K1` added. Stricter. Red: the old
+  wording; red again with the memory detector reverted.
+- A23 `packages/codex-agents/runtime-releases.json` `0.8.89`: `4369a3e2...` -> `7235c79c...` (runtime changed; 0.8.89
+  not installed). The launch digest is unchanged (`test_s47c_clients` green).
+- No other existing assertion changed. The R4 detector cases in `InitMemoryTests` (memory_stores, auto_memory, ...) all
+  still stop the child.

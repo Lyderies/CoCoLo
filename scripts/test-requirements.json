@@ -11629,6 +11629,38 @@
   "source": "tests/requirements/s47d.json#S47D-F2",
   "statement": "S47d is rebased onto the published batch/0888 and ships as package 0.8.89 with its own runtime-releases digest; the installed 0.8.88 record is unchanged and its Claude bundle is recorded as a previous release."
  },
+ "S47D-K1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.ContainedPathExclusionTests.test_the_in_image_claude_command_is_unreachable_while_the_activation_gates_are_closed",
+   "codex:tests.test_s47d_claude.ContainedPathExclusionTests.test_the_memory_fence_wording_names_only_the_enforced_paths",
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-K1",
+  "statement": "The fixed in-image Claude container command, which parses no init frame, is excluded explicitly while containers are switched off: it is reachable only through a container launcher, which is refused while any S26 activation gate is open; the launch site and the docs say so; the S26 go-live list requires the contained Claude path to run the same init checks, init_memory_present included, before activation; the code and security-model wording claims the memory and visible-control checks only where they run (bridge run, billing probe; the runner session for memory) and names the init frame, not the first frame."
+ },
+ "S47D-K2": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RunnerProcessStopTests.test_a_runner_session_reporting_memory_has_its_process_group_stopped",
+   "codex:tests.test_s47d_claude.RunnerProcessStopTests.test_a_runner_session_without_memory_keeps_running"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-K2",
+  "statement": "When a runner session's init frame reports a memory source, the session's process group is stopped and released by the transport itself (not only its events withheld), and the session ends with init_memory_present; a session without memory keeps running."
+ },
+ "S47D-K3": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_no_caller_variable_moves_or_reopens_a_claude_source",
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-K3",
+  "statement": "No caller variable forces or moves a Claude source on any Claude model launch path (bridge, billing, runner, container, gate), and the client's own auto-memory switch (CLAUDE_CODE_DISABLE_AUTO_MEMORY first, then the settings' autoMemoryEnabled, on when unset) is off for every one; the remote-policy statement is backed by the checks it names (memory and visible controls stop the bridge run, memory stops the runner session)."
+ },
+ "S47D-K4": {
+  "checks": [
+   "codex:tests.test_s47d_claude.InitMemoryFieldTests.test_the_recorded_builds_report_memory_only_in_memory_paths"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-K4",
+  "statement": "The memory fence keys on the explicit init field memory_paths, the only memory field of the Claude 2.1.332 and 2.1.337 init frames (recorded from each build's declared init schema and init-frame builder, sha256 checked); any other top-level field naming memory also stops the child, and no other recorded field ever does."
+ },
  "S47D-R1": {
   "checks": [
    "codex:tests.test_s47d_claude.RecordedGateTests.test_a_live_record_needs_exactly_probes_a_to_e_all_passed"

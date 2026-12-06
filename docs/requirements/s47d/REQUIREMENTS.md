@@ -39,3 +39,15 @@ R3 Remaining-source isolation evidence (read the worker's "sources" evidence in 
    managed path (F1), or record precisely why it cannot load, with a test.
 Then run the S47d module and its neighbours and the affected set for the S47d changes (`$PY -B scripts/parallel_tests.py --affected
 <new base>` is the primary's; run named modules). Commit; report <6 lines.
+
+## Fix round 2 (LAST; source: reviews/040-s47d-r1-confirm-run-20261206-173806, Codex + Claude NOT READY, no HIGH)
+K1 Standalone in-image container path has no memory init fence: containers are switched OFF in 0.4.0 until the S26 go-live, so EXCLUDE it
+   explicitly in code (a comment at the launch site + a test that pins that the path is unreachable while the activation gates are closed)
+   and in docs, and add a go-live requirement line (docs/requirements/s26: the contained Claude path must run the same init checks incl.
+   init_memory_present before activation). Narrow the admin-tier/"everywhere" wording in child_launch and docs/security-model.md to what
+   is enforced (bridge, probe, runner), and fix the "first frame" wording.
+K2 Runner: a test that the runner child PROCESS is stopped/retired (not only events suppressed) when init_memory_present trips, red first.
+K3 R3 tests: the two R3 tests that do not prove a fix must fail without it (strengthen or replace), red first.
+K4 Memory detector: replace the key-name heuristic with the explicit init fields that report memory (document which), or justify it with
+   a test listing the fields of the recaptured 2.1.332 and 2.1.337 init frames.
+No assertion weakened; refresh the 0.8.89 digest if runtime files change; commit; report <6 lines.

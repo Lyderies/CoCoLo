@@ -81,6 +81,11 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             self.container_stdin(request)
             return self.container_bridge_command(request, '/usr/local/bin/claude')
         self.container_stdin(request)
+        # S47D-K1: EXCLUDED from the init fences while containers are off. CoCoLo parses no frame of this fixed
+        # in-image command, so none of the init checks runs on it (no init_memory_present, no permission mode,
+        # plugin, tool or MCP check); a contained bridge (above) goes through the bridge run's checks. It is reached
+        # only through a container launcher, which container_launch.launcher_for refuses while any S26 activation
+        # gate is open; docs/requirements/s26/GO-LIVE-BLOCKERS.md requires the same init checks here before then.
         return tuple(child_launch('claude', ['/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
                 '--input-format', 'stream-json', '--tools', 'Read,Glob,Grep'], path='container').argv)
 

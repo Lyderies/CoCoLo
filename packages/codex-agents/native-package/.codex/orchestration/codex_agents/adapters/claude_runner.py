@@ -2,9 +2,14 @@
 from ..child_launch import child_launch, claude_init_reports_memory
 import json
 import queue
+import signal
 import threading
 from .. import runner_proc as orch_proc
 from .runner_transport import Adapter, offer
+
+
+# S47D-K2: each step's wait when a session that reports memory is stopped (SIGTERM, then SIGKILL).
+MEMORY_STOP_WAIT_S = 2
 
 
 class ClaudeTransport(Adapter):
@@ -58,8 +63,14 @@ class ClaudeTransport(Adapter):
                 if (isinstance(ev, dict) and ev.get("type") == "system" and ev.get("subtype") == "init"
                         and claude_init_reports_memory(ev)):
                     # S47D-R4: a session that reports a memory source is not used: nothing of it is passed on and
-                    # the session ends with the reason (the runner retires it, stopping its process group).
+                    # the session ends with the reason. S47D-K2: its process group is stopped here, at once, before
+                    # the runner hears of it, so the child never goes on with its turn (the runner's own close
+                    # afterwards finds the group released). A group that cannot be proven empty stays owned and
+                    # retried (runner_proc.unfinished), as for any other close.
                     end = {"type": "_eof", "reason": "init_memory_present"}
+                    stop = getattr(proc, "end", None)
+                    if stop is not None:
+                        stop(((signal.SIGTERM, MEMORY_STOP_WAIT_S), (signal.SIGKILL, MEMORY_STOP_WAIT_S)))
                     return
                 if isinstance(ev, dict) and not offer(q, ev, abandoned):
                     return

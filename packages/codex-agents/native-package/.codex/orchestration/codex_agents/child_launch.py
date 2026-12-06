@@ -49,8 +49,12 @@ CLAUDE_DISABLED_PLUGINS = (
 #   S47D-F1). The server-fetched remote managed settings and policy limits (`remote-settings.json`,
 #   `policy-limits.json` in the config dir, set by the signed-in account's organisation and signed by the provider)
 #   arrive during the run, so no presence check can refuse them; they stay an open channel at that administrator
-#   tier, and the init-frame checks (permission mode, plugins, tools, MCP servers, model) still stop a child whose
-#   visible controls they changed (docs/security-model.md, docs/requirements/s47d/EVIDENCE.md R3).
+#   tier. What such a policy changes is stopped only where an init check runs and only when the init frame shows it
+#   (S47D-K1): the bridge run and the billing probe check the permission mode, plugins, tools, MCP servers, model and
+#   memory; the runner session checks memory only (`init_memory_present`); the fixed in-image container command
+#   parses no init frame and checks none (containers are off until the S26 go-live, which requires those checks
+#   first: docs/requirements/s26/GO-LIVE-BLOCKERS.md). Anything else it sets (a managed hook, say) is not seen
+#   (docs/security-model.md, docs/requirements/s47d/EVIDENCE.md R3).
 CLAUDE_NO_SETTING_SOURCES = ''
 
 # P7-1/P7-6: flag settings that turn them off, for the Claude children that load no settings file of CoCoLo's own
@@ -58,6 +62,17 @@ CLAUDE_NO_SETTING_SOURCES = ''
 CLAUDE_PLUGINS_OFF = {name: False for name in CLAUDE_DISABLED_PLUGINS}
 # S47D-R3: auto-memory off for every Claude child (bridge settings file, runner/container inline settings, gate file).
 CLAUDE_AUTO_MEMORY_OFF = {'autoMemoryEnabled': False}
+# S47D-K3: the client's variables that force on or move an instruction, memory or managed-policy source (read from
+# 2.1.332 and 2.1.337). `CLAUDE_CODE_DISABLE_AUTO_MEMORY=0` turns auto-memory ON whatever the settings say, so
+# CLAUDE_AUTO_MEMORY_OFF holds only while none of these reaches the child. No Claude model child keeps any of them,
+# whatever its path (the gate path passed its caller's environment through). CLAUDE_CONFIG_DIR is not listed: the
+# runner selects the account with it (A4R-1) and the gate checks it absent on disk; it moves no source that the
+# settings above leave on.
+CLAUDE_SOURCE_VARIABLES = (
+    'CLAUDE_CODE_MANAGED_SETTINGS_PATH', 'CLAUDE_CODE_REMOTE_SETTINGS_PATH', 'CLAUDE_CODE_MOCK_REMOTE_SETTINGS',
+    'CLAUDE_CODE_REMOTE_MEMORY_DIR', 'CLAUDE_COWORK_MEMORY_PATH_OVERRIDE', 'CLAUDE_MEMORY_STORES',
+    'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_KEEP_AGENT_MEMORY', 'CLAUDE_CODE_REMOTE', 'CLAUDE_CODE_SIMPLE',
+)
 
 
 def _memory_value_present(value):
@@ -68,12 +83,27 @@ def _memory_value_present(value):
     return value is not None and value is not False and value != '' and value != 0
 
 
+# S47D-K4: the init-frame fields that report memory. Read from Claude Code 2.1.332 and 2.1.337 themselves (their
+# declared init schema and the one function that writes the init frame; tests/fixtures/s47d/claude-init-fields.json):
+# `memory_paths` is the only one, `{auto, team}` ("Absolute directory paths for the auto-memory and team-memory
+# stores"), written only while the session has a memory folder (live: `{"auto": <folder>}` with auto-memory on, absent
+# with it off). No other field of those frames names or carries memory.
+CLAUDE_INIT_MEMORY_FIELDS = ('memory_paths',)
+
+
 def claude_init_reports_memory(frame):
-    """S47D-R4: True when a Claude init frame names any memory source: a non-empty `memory_paths` (2.1.337 reports
-    `{"auto": <folder>}` while auto-memory is on, nothing once it is off) or any other key naming memory with a
-    non-empty value. Every Claude child path stops on it (`init_memory_present`)."""
-    return isinstance(frame, dict) and any(
-        isinstance(key, str) and 'memory' in key.lower() and _memory_value_present(value) for key, value in frame.items())
+    """S47D-R4/K4: True when a Claude init frame reports a memory source: a non-empty explicit memory field
+    (CLAUDE_INIT_MEMORY_FIELDS), or, failing closed for a later build that renames or adds one, any other top-level
+    field whose name contains "memory" with a non-empty value (the reviewed builds write none). The bridge run (a
+    contained bridge too), the billing probe and the runner session stop on it (`init_memory_present`); the fixed
+    in-image container command parses no init frame and is excluded while containers are off (until the S26 go-live,
+    docs/requirements/s26/GO-LIVE-BLOCKERS.md)."""
+    if not isinstance(frame, dict):
+        return False
+    if any(_memory_value_present(frame.get(field)) for field in CLAUDE_INIT_MEMORY_FIELDS):
+        return True
+    return any(isinstance(key, str) and 'memory' in key.lower() and _memory_value_present(value)
+               for key, value in frame.items())
 CLAUDE_PLUGINS_OFF_SETTINGS = json.dumps({'enabledPlugins': CLAUDE_PLUGINS_OFF, **CLAUDE_AUTO_MEMORY_OFF},
                                          separators=(',', ':'))
 # P7-8: the one other settings value a contained Claude child may carry: the bridge's claude_settings file, as
@@ -135,6 +165,9 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         return ChildLaunch(arguments, environment)
     if command_prefix is not None:
         raise ValueError('command prefix is only supported for fixed diagnostics or login')
+    if provider == 'claude':
+        for key in CLAUDE_SOURCE_VARIABLES:     # S47D-K3: on every Claude model path
+            environment.pop(key, None)
     if provider == 'codex' and path == 'observation' and arguments[1:] != OBSERVATION_ARGS:
         # A2M2-1 (fix round r1): the label never buys an unmarked, unrestricted Codex child. Observation is only the
         # fixed stdio listener the read-only session (adapters/app_server.py) drives with the allow-listed reads.

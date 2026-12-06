@@ -40,6 +40,22 @@
     {
       "id": "S47D-R4",
       "statement": "A Claude child whose init frame reports any memory source (a non-empty memory_paths, or any other non-empty memory key) is stopped before anything is trusted with the named reason init_memory_present, in the bridge run (also contained), the billing probe and the runner session; the reason is registered in the dispatch, worker and probe reason lists and has its own refusal step; every other init check is unchanged."
+    },
+    {
+      "id": "S47D-K1",
+      "statement": "The fixed in-image Claude container command, which parses no init frame, is excluded explicitly while containers are switched off: it is reachable only through a container launcher, which is refused while any S26 activation gate is open; the launch site and the docs say so; the S26 go-live list requires the contained Claude path to run the same init checks, init_memory_present included, before activation; the code and security-model wording claims the memory and visible-control checks only where they run (bridge run, billing probe; the runner session for memory) and names the init frame, not the first frame."
+    },
+    {
+      "id": "S47D-K2",
+      "statement": "When a runner session's init frame reports a memory source, the session's process group is stopped and released by the transport itself (not only its events withheld), and the session ends with init_memory_present; a session without memory keeps running."
+    },
+    {
+      "id": "S47D-K3",
+      "statement": "No caller variable forces or moves a Claude source on any Claude model launch path (bridge, billing, runner, container, gate), and the client's own auto-memory switch (CLAUDE_CODE_DISABLE_AUTO_MEMORY first, then the settings' autoMemoryEnabled, on when unset) is off for every one; the remote-policy statement is backed by the checks it names (memory and visible controls stop the bridge run, memory stops the runner session)."
+    },
+    {
+      "id": "S47D-K4",
+      "statement": "The memory fence keys on the explicit init field memory_paths, the only memory field of the Claude 2.1.332 and 2.1.337 init frames (recorded from each build's declared init schema and init-frame builder, sha256 checked); any other top-level field naming memory also stops the child, and no other recorded field ever does."
     }
   ]
 }

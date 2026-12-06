@@ -114,3 +114,35 @@ Live: `env -i PATH=/usr/bin:/bin HOME=$HOME TMPDIR=<short> LANG=C.UTF-8 $PY -B -
   test_s1_child_launch, test_s17c_installed_catalogue, test_contracts, test_b4m_compatibility + root
   test_generate_test_metadata: 33 units, 0 failed, 109 s, `metadata_errors: []` (test_reply_shape_live is a soak
   module, not run). Catalogue regenerated twice byte-identical.
+
+## Fix round 2 (K1-K4, LAST; review 040-s47d-r1-confirm-run-20261206-173806)
+- K1 DONE: the fixed in-image container command is EXCLUDED explicitly: launch-site comment
+  (`ClaudeAdapter.container_command`), security-model.md, `docs/requirements/s26/GO-LIVE-BLOCKERS.md` item 15 (the
+  contained Claude path must run the same init checks, init_memory_present included, before activation). Wording
+  narrowed in child_launch (S47D-1 comment, detector docstring) and security-model.md to what runs (bridge run +
+  billing probe: every visible control and memory; runner session: memory only; container: none, off until S26);
+  "first frame" -> "init frame" (both places). Tests `ContainedPathExclusionTests` (2: unreachable while the
+  gates are closed + single call site + launch-site/go-live text; wording).
+- K2 DONE: `ClaudeTransport._read` stops the session's process group itself (SIGTERM, SIGKILL; 2 s each) before
+  `_eof`/`init_memory_present`. Tests `RunnerProcessStopTests` (real one-line Python child): memory -> group empty and
+  released without the runner's close; no memory -> keeps running.
+- K3 DONE: both R3 tests strengthened (assertions.md A21/A22). Env test now covers all six Claude model paths through
+  their product environment builders and the client's own auto-memory switch (read from both builds): it found a real
+  gap, the gate path passed its caller's `CLAUDE_CODE_DISABLE_AUTO_MEMORY=0` (forces memory on) and the other source
+  variables through; fixed (`child_launch.CLAUDE_SOURCE_VARIABLES` removed from every Claude model child). Fails with
+  the R3 setting reverted (all six paths). Policy test now also drives the checks it names; fails with the R4
+  detector reverted.
+- K4 DONE: explicit field `child_launch.CLAUDE_INIT_MEMORY_FIELDS = ('memory_paths',)`, recorded from both builds'
+  declared init schema and init-frame builder (`tests/fixtures/s47d/claude-init-fields.json`, EVIDENCE.md fix round
+  2); the name rule stays only as a fail-closed fallback. Test `InitMemoryFieldTests` (no recorded field false-trips).
+- Red first (before any product change): 8 tests, 5 failures + 1 error (K1 x2, K2, K3 x2, K4), the no-memory runner
+  control and the auto-memory test passing; 7 s. Green: test_s47d_claude 34 OK (7 s) after refreshing the 0.8.89
+  digest (A23).
+- Run: parallel_tests --jobs 3, codex test_s47d_claude, test_s47c_clients, test_bridge, test_s1_child_launch,
+  test_s17c_installed_catalogue, test_claude_init_plugins, test_audit_a4r_runner, test_s26_container_dispatch,
+  test_s20_security, test_s20_logins, test_runtime_release, test_billing_probe_worker, test_billing_probe_api,
+  test_s18_security_corrections, test_providers, test_refusal_steps, test_s33g_check_client, test_a2a3_followups,
+  test_launch_signature_preparation + root test_generate_test_metadata: 41 units, 677 tests, 0 failed, 116 s,
+  `metadata_errors: []`. Catalogue regenerated twice byte-identical (+K1-K4). ruff clean. NOT run: `--affected`
+  (primary's: `$PY -B scripts/parallel_tests.py --affected d6049246`).
+- build/s47d (private installs) and the scratch homes deleted after the record.

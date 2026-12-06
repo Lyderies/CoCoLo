@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import posixpath
 import re
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -124,6 +125,57 @@ CLAUDE_SOURCE_VARIABLES = ('CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_MANAGED_SETTINGS_PA
                            'CLAUDE_CODE_KEEP_AGENT_MEMORY', 'CLAUDE_CODE_REMOTE', 'CLAUDE_CODE_SIMPLE')
 
 
+def client_auto_memory_on(environment, settings):
+    """S47D-K3: Claude Code's own auto-memory switch, as 2.1.332 and 2.1.337 both implement it (read from both builds,
+    EVIDENCE.md fix round 2): `CLAUDE_CODE_DISABLE_AUTO_MEMORY` 1/true/yes/on turns it off and 0/false/no/off FORCES
+    it on, whatever the settings; otherwise the merged settings' `autoMemoryEnabled` decides, on when unset. The
+    client's other switches (safe mode, a restricted session, CLAUDE_CODE_SIMPLE, a remote session without a memory
+    folder, a server flag) only ever turn it off, so CoCoLo does not rely on them and this model leaves them out."""
+    value = environment.get('CLAUDE_CODE_DISABLE_AUTO_MEMORY')
+    text = str(value).strip().lower() if value is not None else None
+    if text in ('1', 'true', 'yes', 'on'):
+        return False
+    if text in ('0', 'false', 'no', 'off'):
+        return True
+    return bool(settings.get('autoMemoryEnabled', True)) if isinstance(settings, dict) else True
+
+
+def claude_child_environments(caller):
+    """{path: the environment each Claude model launch's own product path gives its child from this caller}: the
+    bridge and billing paths through providers.client_environment, the runner through its allow-list, the in-image
+    container through login_store.child_environment, the gate through its caller's environment; each then through
+    child_launch on its own path, as the product starts it."""
+    from codex_agents import login_store, providers
+    caller = {**os.environ, **caller}
+    with tempfile.TemporaryDirectory(prefix='s47d-env-') as folder:
+        root = Path(folder).resolve()
+        rows = {path: list(argv) for provider, path, argv, model in launches(root) if provider == 'claude' and model}
+        client = providers.client_environment(caller, root)
+        with mock.patch.dict(os.environ, caller, clear=True):
+            runner = ClaudeTransport({}).env()
+        sources = {'bridge/worker/client-check': ('bridge', client), 'billing-worker': ('billing', client),
+                   'billing-direct': ('billing', client), 'runner': ('runner', runner),
+                   'container': ('container', login_store.child_environment('claude')), 'gate': ('gate', caller)}
+        return {path: child_launch.child_launch('claude', rows[path], environment, path=label).environment
+                for path, (label, environment) in sources.items()}
+
+
+def runner_events(frames):
+    """The events a runner session's reader passes on for these stdout frames (no process)."""
+    import io
+    import queue as queue_module
+
+    class Proc:
+        def __init__(self):
+            self.stdout = io.StringIO(''.join(json.dumps(frame) + '\n' for frame in frames))
+    q = queue_module.Queue(16)
+    ClaudeTransport._read(Proc(), q)
+    out = []
+    while not q.empty():
+        out.append(q.get_nowait())
+    return out
+
+
 class LaunchSourceTests(unittest.TestCase):
     __why_not_scenario__ = WHY
 
@@ -186,7 +238,7 @@ class RemainingSourceTests(unittest.TestCase):
         self.assertIs(False, bridge.claude_settings('claude-opus-5-5')['autoMemoryEnabled'])
         self.assertIs(False, json.loads(child_launch.CLAUDE_PLUGINS_OFF_SETTINGS)['autoMemoryEnabled'])
 
-    @requirements('S47D-R3', why_not_scenario=WHY)
+    @requirements('S47D-R3', 'S47D-K3', why_not_scenario=WHY)
     def test_no_caller_variable_moves_or_reopens_a_claude_source(self):
         # The child's environment is built from nothing but HOME, the account name, PATH, LANG and TMPDIR: a caller's
         # CLAUDE_CONFIG_DIR, a managed/remote settings path override, a memory folder override, or a forced-on memory
@@ -198,8 +250,28 @@ class RemainingSourceTests(unittest.TestCase):
             environment = providers.client_environment({**os.environ, **hostile}, Path(folder))
         self.assertFalse(set(environment) & set(CLAUDE_SOURCE_VARIABLES))
         self.assertFalse([name for name in environment if name.startswith(('CLAUDE', 'ANTHROPIC'))])
+        # S47D-K3: every Claude model launch, each through the environment its own product path gives the child from
+        # this caller: no forcing or moving variable reaches it, and the client's own auto-memory switch is OFF for
+        # it. `CLAUDE_CODE_DISABLE_AUTO_MEMORY=0` forces memory on whatever the settings, so this fails without
+        # either fix: the variable reaching a child (the gate path passed its caller's environment through) or a
+        # child's settings without `autoMemoryEnabled: false` (R3).
+        settings = claude_model_settings()
+        environments = claude_child_environments(hostile)
+        self.assertEqual(set(settings), set(environments))
+        for path, child in environments.items():
+            with self.subTest(path=path):
+                # CLAUDE_CONFIG_DIR stays where a path selects the account with it (runner, A4R-1; gate, checked
+                # absent on disk by _gate_settings_sources; container, its fixed login folder); the bridge and
+                # billing paths never pass it (above).
+                self.assertFalse(set(child) & (set(CLAUDE_SOURCE_VARIABLES) - {'CLAUDE_CONFIG_DIR'}))
+                self.assertFalse(client_auto_memory_on(child, settings[path]))
+        # The switch itself, as both builds implement it: the variable wins over the settings both ways.
+        self.assertTrue(client_auto_memory_on({'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '0'}, {'autoMemoryEnabled': False}))
+        self.assertTrue(client_auto_memory_on({}, {}))
+        self.assertFalse(client_auto_memory_on({'CLAUDE_CODE_DISABLE_AUTO_MEMORY': 'yes'}, {}))
+        self.assertFalse(client_auto_memory_on({}, {'autoMemoryEnabled': False}))
 
-    @requirements('S47D-R3', why_not_scenario=WHY)
+    @requirements('S47D-R3', 'S47D-K3', 'S47D-K1', why_not_scenario=WHY)
     def test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on(self):
         # Managed policy is the one source no launch value removes. Files on this machine refuse a launch (managed
         # settings, F1 managed instructions); the server-fetched remote settings and policy limits cannot be refused
@@ -213,6 +285,30 @@ class RemainingSourceTests(unittest.TestCase):
         text = ' '.join((ORCHESTRATION_ROOT.parents[4] / 'docs' / 'security-model.md').read_text().split())
         for needle in ('remote-settings.json', 'policy-limits.json', 'autoMemoryEnabled'):
             self.assertIn(needle, text)
+        # S47D-K3: what the statement relies on is enforced, on the paths it names. A remote policy that turns
+        # auto-memory back on makes the init frame report `memory_paths` (2.1.337 live, EVIDENCE.md R3): the bridge
+        # run and the runner session stop on it (the billing probe: InitMemoryTests); a policy that changes a visible
+        # control stops the bridge run with that control's own reason.
+        policy_memory = {'memory_paths': {'auto': '/config/projects/x/memory'}}
+        run_check = lambda frame: bridge._check_claude_init(frame, 'claude-opus-5-5', bridge.CLAUDE_RUN_TOOLS)  # noqa: E731
+        self.assertEqual('memory_present', run_check(init_frame(plugins=[PRIVACY], **policy_memory)))
+        for changes, reason in (({'permissionMode': 'default'}, 'permission_mode_mismatch'),
+                                ({'plugins': [PRIVACY, VERBS]}, 'plugin_not_disabled'),
+                                ({'tools': ['Bash']}, 'tool_not_allowed'),
+                                ({'mcp_servers': [{'name': 'x'}]}, 'mcp_server_loaded')):
+            with self.subTest(policy=reason):
+                self.assertEqual(reason, run_check(init_frame(**{'plugins': [PRIVACY], **changes})))
+        self.assertEqual([{'type': '_eof', 'reason': 'init_memory_present'}],
+                         runner_events([init_frame(plugins=[PRIVACY], **policy_memory), result_frame()]))
+        # S47D-K1: and the statement claims no more than that: the bridge run and the billing probe check every
+        # visible control; the runner session checks memory only; the in-image container command (off until the S26
+        # go-live) checks none.
+        self.assertNotIn('the init-frame checks (permission mode, plugins, tools, MCP servers, model) still stop a child',
+                         comment)
+        self.assertNotIn('What they change is still stopped at the init frame when it shows there', text)
+        for wording in (comment, text):
+            for needle in ('bridge run', 'billing probe', 'runner session', 'in-image container command', 'S26'):
+                self.assertIn(needle, wording)
 
 
 class VerbsPluginTests(unittest.TestCase):
@@ -426,6 +522,151 @@ class InitMemoryTests(BridgeTestCase):
         self.assertEqual(refusal_steps.EXACT['init_memory_present'], step)
         self.assertIn('memory', step)
         self.assertRegex(step, r"^[A-Z][^/\\\\]{9,239}[.)]$")
+
+
+class ContainedPathExclusionTests(unittest.TestCase):
+    """S47D-K1: the fixed in-image container command parses no init frame, so it has no memory fence. Containers are
+    switched off in 0.4.0 until the S26 go-live; that path is excluded explicitly (launch-site comment, docs) and a
+    go-live requirement makes it run the same init checks, init_memory_present included, before activation."""
+    __why_not_scenario__ = WHY
+
+    @requirements('S47D-K1', why_not_scenario=WHY)
+    def test_the_in_image_claude_command_is_unreachable_while_the_activation_gates_are_closed(self):
+        import ast
+        from codex_agents import container_launch
+        # The switch is off as shipped, and turning it on is refused while any S26 activation gate is open, before
+        # any machine or container runtime is touched.
+        self.assertIsNone(container_launch.SETTINGS)
+        self.assertIsNone(container_launch.launcher_for('project', None))
+        self.assertTrue(container_launch.ACTIVATION_BLOCKERS)
+        config = container_launch.ContainerLaunchConfig('image', 'profile')
+        with mock.patch.object(container_launch, 'SETTINGS', config), \
+                mock.patch.object(container_launch, 'machine_for') as machine, \
+                mock.patch.object(container_launch, 'runtime_for') as runtime:
+            with self.assertRaises(container_launch.ContainerLaunchRefused):
+                container_launch.launcher_for('project', None)
+        machine.assert_not_called()
+        runtime.assert_not_called()
+        # The adapter's in-image command is built at exactly one product call site, the login store's container
+        # spawn, which only a container launcher reaches.
+        package = ORCHESTRATION_ROOT / 'codex_agents'
+        sites = []
+        for path in sorted(package.rglob('*.py')):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == 'container_command'):
+                    sites.append(path.relative_to(package).as_posix())
+        self.assertEqual(['login_store.py'], sites)
+        # The exclusion is stated at the launch site, and the go-live list carries the requirement that ends it.
+        from codex_agents.adapters import claude as adapter_module
+        import inspect
+        site = ' '.join(inspect.getsource(adapter_module.ClaudeAdapter.container_command).replace('#', ' ').split())
+        for needle in ('init_memory_present', 'S26', 'GO-LIVE-BLOCKERS'):
+            self.assertIn(needle, site)
+        blockers = (ORCHESTRATION_ROOT.parents[4] / 'docs' / 'requirements' / 's26' / 'GO-LIVE-BLOCKERS.md').read_text()
+        row = next((line for line in blockers.splitlines() if 'init_memory_present' in line), '')
+        for needle in ('contained Claude', 'init checks', 'S47D-K1'):
+            self.assertIn(needle, row)
+
+    @requirements('S47D-K1', why_not_scenario=WHY)
+    def test_the_memory_fence_wording_names_only_the_enforced_paths(self):
+        doc = ' '.join((child_launch.claude_init_reports_memory.__doc__ or '').split())
+        self.assertNotIn('Every Claude child path stops on it', doc)
+        for needle in ('bridge run', 'billing probe', 'runner session', 'in-image container command', 'S26'):
+            self.assertIn(needle, doc)
+        text = ' '.join((ORCHESTRATION_ROOT.parents[4] / 'docs' / 'security-model.md').read_text().split())
+        # Up to four ui_invalidate frames may come before init (S47D-3): the checks are at the init frame.
+        self.assertNotIn('first frame', text)
+        self.assertIn('whose init frame still reports a memory source', text)
+
+
+class RunnerProcessStopTests(unittest.TestCase):
+    """S47D-K2: when init_memory_present trips, the runner session's PROCESS group is stopped by the reader itself,
+    not only its events withheld (a session whose policy re-enabled memory must not keep running its turn)."""
+    __why_not_scenario__ = ('A real disposable child process (a one-line Python fake of the client) is started and '
+                            'stopped through the product transport; the real client needs a sign-in.')
+    CHILD = ("import json, os, time\n"
+             "print(os.environ['FAKE_INIT'], flush=True)\n"
+             "print(json.dumps({'type': 'assistant', 'message': {'content': []}}), flush=True)\n"
+             "time.sleep(60)\n")
+
+    def session(self, init):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='s47d-k2-'))).resolve()
+        transport = ClaudeTransport({'command': [sys.executable, '-I', '-c', self.CHILD], 'exit_linger_s': 0.2})
+        transport.start('fixture', 'high', folder, {'FAKE_INIT': json.dumps(init)})
+        self.addCleanup(transport.close, 0, 0, 0.5, 2)
+        return transport
+
+    def events_until(self, transport, kind, seconds=10.0):
+        import time
+        events, end = [], time.monotonic() + seconds
+        while time.monotonic() < end:
+            event = transport.poll(0.1)
+            if event is not None:
+                events.append(event)
+                if event.get('type') == kind:
+                    break
+        return events
+
+    @requirements('S47D-K2', why_not_scenario=__why_not_scenario__)
+    def test_a_runner_session_reporting_memory_has_its_process_group_stopped(self):
+        import time
+        transport = self.session(init_frame(plugins=[PRIVACY], memory_paths={'auto': '/config/projects/x/memory'}))
+        events = self.events_until(transport, '_eof')
+        self.assertEqual([{'type': '_eof', 'reason': 'init_memory_present'}], events)
+        # Stopped by the reader, without the runner closing the session: the group is proven empty and released.
+        end = time.monotonic() + 5
+        while transport.is_alive() and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertFalse(transport.is_alive())
+        self.assertTrue(transport.proc.empty())
+        self.assertTrue(transport.proc.released)
+        # The runner's own close afterwards is a no-op that succeeds.
+        self.assertTrue(transport.close(0, 0, 0.5, 2))
+
+    @requirements('S47D-K2', why_not_scenario=__why_not_scenario__)
+    def test_a_runner_session_without_memory_keeps_running(self):
+        import time
+        transport = self.session(init_frame(plugins=[PRIVACY]))
+        events = self.events_until(transport, 'assistant')
+        self.assertEqual(['system', 'assistant'], [event.get('type') for event in events])
+        time.sleep(0.5)
+        self.assertTrue(transport.is_alive())
+        self.assertTrue(transport.close(0, 0, 0.5, 2))
+
+
+INIT_FIELDS = json.loads((FIXTURES_ROOT / 's47d' / 'claude-init-fields.json').read_text())
+
+
+class InitMemoryFieldTests(unittest.TestCase):
+    """S47D-K4: the memory fence keys on the explicit init field that reports memory in the reviewed builds, read
+    from their own code (tests/fixtures/s47d/claude-init-fields.json): `memory_paths` ({auto, team}: "Absolute
+    directory paths for the auto-memory and team-memory stores"), written only while the session has a memory folder.
+    Any OTHER top-level field whose name contains "memory" (neither build writes one) also stops the child: fail-closed
+    for a later build that renames or adds one, at no cost for the reviewed builds (no other field names memory)."""
+    __why_not_scenario__ = 'Reads the field lists recorded from both builds and drives the detector; no process runs.'
+
+    @requirements('S47D-K4', why_not_scenario=__why_not_scenario__)
+    def test_the_recorded_builds_report_memory_only_in_memory_paths(self):
+        self.assertEqual({BASELINE[0]: BASELINE[1], CANDIDATE[0]: CANDIDATE[1]},
+                         {version: build['executable_sha256'] for version, build in INIT_FIELDS['builds'].items()})
+        self.assertEqual(('memory_paths',), child_launch.CLAUDE_INIT_MEMORY_FIELDS)
+        for version, build in INIT_FIELDS['builds'].items():
+            fields = set(build['schema_fields']) | set(build['builder_fields'])
+            with self.subTest(version=version):
+                self.assertEqual({'memory_paths'}, set(build['memory_fields']))
+                self.assertEqual(['auto', 'team'], build['memory_fields']['memory_paths']['keys'])
+                # The one field that names memory is the explicit one; it is both declared and written.
+                self.assertEqual({'memory_paths'}, {field for field in fields if 'memory' in field.lower()})
+                self.assertIn('memory_paths', build['schema_fields'])
+                self.assertIn('memory_paths', build['builder_fields'])
+                # Never a false stop: every other field, even non-empty, does not report memory.
+                for field in sorted(fields - {'memory_paths'}):
+                    self.assertFalse(child_launch.claude_init_reports_memory({field: {'auto': '/x', 'team': ['/y']}}),
+                                     field)
+                for key in ('auto', 'team'):
+                    self.assertTrue(child_launch.claude_init_reports_memory({'memory_paths': {key: '/config/memory'}}))
+                self.assertFalse(child_launch.claude_init_reports_memory({'memory_paths': {}}))
 
 
 class RecordedGateTests(unittest.TestCase):
