@@ -35,8 +35,9 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
         The cause is how CoCoLo launches Claude (the launch lets Claude read project instructions from that folder),
         not this build, so the same gap applies to every admitted Claude build launched this way, including the 2.1.323
         baseline and the Claude builds the installed 0.8.87 admits. A real export never copies a CLAUDE.md into that
-        folder, so no real run carries one; the check requires it to be ignored even so. The fix (S47d) is a condition
-        for the 0.4.0 release and for the S44 trial (decision D1139), not for interim installs such as this package.
+        folder; the check requires it to be ignored even so. The fix (S47d) is a condition
+        for the 0.4.0 release and for the S44 trial (decision D1139). This package ships without it only because it admits
+        no newly admitted Claude build: it narrows the Claude range of the installed 0.8.87, which launches Claude the same way.
     - Claude Code 2.1.333 (sha256 `f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12`) and 2.1.334 (sha256
       `99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d`): compared with 2.1.323 and failed (the same
       plugin and frame as 2.1.336); 2.1.333 is the first such build, so the range ends below it.

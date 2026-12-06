@@ -25,7 +25,7 @@ packages/codex-agents/tests/lifetime_caps.json (see STATUS.md for each entry and
 
 ## Final-review corrections (MERGE-BRIEF "Final-review corrections")
 
-No existing test assertion was changed or removed: R1-R3 added 9 new tests. Two pinned values in a test fixture changed
+No existing test assertion was changed or removed: R1-R3 added 8 new test methods (9 cases: R2 has 2 subtests); the module has 15 methods. Two pinned values in a test fixture changed
 (both from the earlier affected-run fix 37975755, found by codex:tests.test_health_holds::
 test_unrelated_lifetime_caps_bytes_are_preserved, which pins every baseline registry entry exactly through the approved
 changes in packages/codex-agents/tests/s15-cap-shape-updates.json):

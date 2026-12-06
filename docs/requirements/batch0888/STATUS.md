@@ -133,7 +133,7 @@ almost everywhere: near-full run) and test_reply_shape_live (778 s; no reply sha
 
 ## Final-review corrections (040-batch0888-final-run-20261206-155448: NOT READY; MERGE-BRIEF "Final-review corrections")
 New requirement BATCH-0888-3 (tests/requirements/batch0888.json); BATCH-0888-2's statement now says "once the service's
-host lock is seen released". 9 new tests in codex:tests.test_batch0888_stop_kinds_journal (`stop_command` drives the
+host lock is seen released". 8 new test methods (9 cases) in codex:tests.test_batch0888_stop_kinds_journal (`stop_command` drives the
 real `service_restart._stop` against the host, with the host lock absent, held by another open file, or unknown).
 - R1 truthful attribution. The service now also records `restart-committed.json` (same owner-only atomic writer as
   `restart-superseded.json`, `service_restart.note_restart_committed`) when it begins the restart's own stop, once,
@@ -155,7 +155,7 @@ real `service_restart._stop` against the host, with the host lock absent, held b
   unless `endpoint.parent == directory` (service_restart.py), so the two are the same folder whenever `_stop` runs.
 - Not changed (verifier LOWs, for the primary): a superseded/unknown stop is still recorded with outcome 'refused' in
   service-restarts.json; the takeover_journal validate entry's `test` field names one test (the guard takes one).
-- RED on the code before these corrections (37975755 runtime): 8 failures + 1 error of the 9 new tests (e.g. R1 write
+- RED on the code before these corrections (37975755 runtime): 8 failures + 1 error across the 9 new test cases (8 methods; R2 has 2 subtests) (e.g. R1 write
   failure `'unattributed' != 'stopped'`, R1 cleanup `'superseded' != 'stopped'`, R2 held/unknown
   `'superseded_unconfirmed' != 'superseded'`, R3 `False is not true`, own record never written). GREEN: 15/15 + the 8
   unit tests.
