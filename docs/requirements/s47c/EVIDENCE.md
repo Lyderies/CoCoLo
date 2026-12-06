@@ -14,6 +14,14 @@ copy of its pins file, then `--check-local`: `matches_pin_platforms: ["darwin-ar
 | Claude Code 2.1.323 | S47C-4 baseline | `5432918d904a9b6afef7bb79d20df24d76052eabc1f41bceb84091d21f8889a7` |
 | Claude Code 2.1.336 | S47C-4 candidate | `5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772` |
 
+Resolved executable paths (G1, fix round 1 M2; relative to the worktree, inside the private test prefix `build/s47c/clis/`
+of G2; each is its own real path, no symlink): Codex `build/s47c/clis/codex-<v>/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex`,
+Claude `build/s47c/clis/claude-<v>/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude` (the paths
+`compare_clients.py` runs). Rechecked 2026-12-06 (fix round 1): each of the four files hashes to the sha256 above.
+The gate record (`packages/codex-agents/tests/fixtures/s47c/client-gates.json`) carries version, path, sha256 and launch
+digest per check; `test_s47c_clients` admits only a record naming the required candidate (version and sha256 fixed in
+the test, not read from the record), a private resolved path, and the CURRENT launch digest.
+
 Launch digests (`packages/codex-agents/tests/s47c_launch.py`: argv from the production `bridge_launch` through
 `child_launch`, the files it names, stdin, and `client_environment`, paths as placeholders):
 Codex `d9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72`,
@@ -22,6 +30,25 @@ The same digests come out of this branch (before and after the S47c code changes
 comparison ran through, so the comparison used CoCoLo's effective launch. `test_s47c_clients.LaunchIdentityTests`
 fails if the launch changes (both checks must then be rerun and recorded).
 
+What the launch digest covers, exactly (fix round 1 L4). It is ONE representative read-only launch per provider:
+- Inputs fixed in `s47c_launch.py`: Codex route `gpt-6.1-sol`/high, Claude route `claude-opus-5-5`/high with max turns 3;
+  one assignment with shell read permission on one file, no network, no MCPs, no external effects; one role prompt.
+- Covered: the complete argv the production adapter `bridge_launch` returns through `child_launch` (every option, `-c`
+  setting, `--disable` feature, tool list, permission mode, setting sources, JSON schema text), with the run folder and
+  the executable as placeholders; the sha256 of every file that argv names as a whole argument and that exists at
+  launch (Codex `control/result.schema.json`; Claude `control/settings.json` and `control/role-prompt.md`); the stdin
+  prompt's sha256; and the child environment `providers.client_environment` builds.
+- Not covered: other routes, models, efforts, permission profiles or assignments; verifier and helper launches; the
+  container path (`prepare_container_bridge`); files named inside a `key=path` argument (today's launches have none,
+  argv above) and output files that do not exist at launch (Codex `-o control/last-message.json`). The environment is
+  built from an EMPTY base: variables the caller's environment would add are not covered (`client_environment` passes
+  only LANG through), and HOME, USER and LOGNAME are placeholders, so the real-home vs disposable-home difference
+  (S47C-2 note below) cannot show in the digest; it is a G2 property of how a check is run, recorded per check.
+- Binding shown red (fix round 1): `GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes` changes one
+  launch setting at a time (Codex: `hooks` no longer disabled, approval policy `on-request`; Claude: `agents-md` plugin
+  no longer disabled, `Bash` added to the tool list; both: the child environment gains `CODEX_HOME`). Each changes the
+  digest, and the recorded comparison/live identity is then refused (red under the old gate rule, green after).
+
 ## How the comparisons ran (no model call, no credentials; G2/G3)
 Phase B's native driver and loopback mock (export of `test/phase-b-cli-contract` 305b623f, read only, run from
 `build/s47c/phase-b`): the real CLI runs the production bridge launch inside Phase B's macOS sandbox profile
@@ -29,7 +56,12 @@ Phase B's native driver and loopback mock (export of `test/phase-b-cli-contract`
 every request goes to the mock (0 outside attempts, 0 unexpected paths in every run). Each case has the driver's
 deadline; the driver stops its own process groups by process object and removes its case folders. Feature lists and
 help texts ran under `sandbox-exec` with outbound IP denied, in disposable homes. After every run no process from the
-private prefix was left (checked by path, nothing killed). Raw outputs stayed in the ignored build folder.
+private prefix was left (checked by path, nothing killed).
+Cleanup (G3, fix round 1 L1, 2026-12-06): the raw outputs (comparison JSON, feature lists, init frames, Phase B
+recorder output, run logs, the private pins copy, diagnostic scripts), the Phase B export and the two leftover disposable
+homes were deleted from `build/s47c/`; only the scrubbed summaries in this file remain. The four private CLI installs
+(`build/s47c/clis/`, ignored, never committed) are kept ONLY until the live checks run, which need these exact builds;
+they are deleted after those checks.
 
 ## S47C-1 Codex 0.174.0 vs 0.169.0: PASSED
 - Disabled features: all 13 (`apps, plugins, remote_plugin, multi_agent, multi_agent_v2, image_generation, goals,

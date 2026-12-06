@@ -14,13 +14,21 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
       and failed. It loads a new built-in plugin by default (`cc-plugin-verbs`) and writes a new frame before its init
       frame, and CoCoLo stops the child in both cases. It is outside the range until a later unit handles both and its
       live check passes.
-    - Checked live: none in this unit (no sign-in in the disposable homes these checks must use). Codex 0.164.0 was
-      checked live earlier; the live check of Codex 0.169.0 is still a condition for publishing the current range.
+    - Baselines and earlier checks: Codex 0.169.0, sha256 `739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002`
+      (compared earlier without a model call; the baseline for 0.174.0). Claude Code 2.1.323, sha256
+      `5432918d904a9b6afef7bb79d20df24d76052eabc1f41bceb84091d21f8889a7` (its init frame was captured; the baseline for
+      2.1.336). Codex 0.164.0 was checked live earlier; that check recorded no executable sha256 (none is in the
+      repository's records), so none is given here rather than one inferred later.
+    - Checked live: none in this unit (no sign-in in the disposable homes these checks must use).
+  - Codex publication condition (unchanged): the current Codex range is published only after the live containment
+    check of Codex 0.169.0 has passed; otherwise both Codex pins go back to below 0.164.1 (`<0.164.1`), consistently.
   - Accepted policy limits (owner decision 1128 A): builds inside the range other than the checked ones are admitted
-    without being checked themselves. A quick live recheck of the builds installed at the time runs before each
-    release. Phase B (the offline fake-against-real comparison) is report-only, with known gaps (sockets, the privacy
-    check before saving, one socket defect); it could not record either new build (its privacy check refused a help
-    line and a new field), and it never replaces a live check.
+    without being checked themselves. The policy calls for a quick live recheck of the builds installed at the time
+    before each release; it has NOT run for this package: it is pending the owner's sign-in step for the disposable
+    test homes, and until it passes it remains a release condition. Phase B (the offline fake-against-real
+    comparison) is report-only, with known gaps (sockets, the privacy check before saving, one socket defect); it
+    could not record either new build (its privacy check refused a help line and a new field), and it never replaces
+    a live check.
   - Updating your own Codex or Claude CLI is your choice. A build outside the shipped range is refused with the
     existing message ("Client is outside the reviewed range; a COCOLO patch is required before use.").
   - Codex children now also require `--ephemeral` in `codex exec --help` (the launch uses it); a build without it is

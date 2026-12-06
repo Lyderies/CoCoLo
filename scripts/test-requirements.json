@@ -11410,6 +11410,9 @@
  },
  "S47C-1": {
   "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_record_for_another_candidate_is_refused",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_each_check_records_its_resolved_private_executable",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_every_option_the_codex_launch_needs_is_required",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
    "codex:tests.test_s47c_clients.RuntimeRefusalTests.test_a_codex_build_missing_ephemeral_is_refused_before_launch"
@@ -11420,6 +11423,7 @@
  "S47C-3": {
   "checks": [
    "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_record_for_another_candidate_is_refused",
    "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build",
    "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate"
@@ -11430,6 +11434,9 @@
  "S47C-4": {
   "checks": [
    "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_record_for_another_candidate_is_refused",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_each_check_records_its_resolved_private_executable",
    "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
@@ -11450,6 +11457,7 @@
  },
  "S47C-6": {
   "checks": [
+   "codex:tests.test_s47c_clients.InitFieldsFailClosedTests.test_a_missing_additional_directories_is_still_accepted",
    "codex:tests.test_s47c_clients.InitFieldsFailClosedTests.test_missing_fields_fail_closed",
    "codex:tests.test_s47c_clients.RuntimeRefusalTests.test_a_claude_child_whose_init_omits_permission_mode_stops"
   ],
@@ -11459,6 +11467,9 @@
  "S47C-8": {
   "checks": [
    "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_record_for_another_candidate_is_refused",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_each_check_records_its_resolved_private_executable",
    "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
    "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",

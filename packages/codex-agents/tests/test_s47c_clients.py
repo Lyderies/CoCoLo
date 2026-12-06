@@ -1,22 +1,25 @@
 """S47c: the Codex and Claude client ranges follow the recorded comparison and live checks (docs/requirements/s47c).
 
-The gate record (fixtures/s47c/client-gates.json) holds each check's result with the exact build, its executable
-sha256 and the digest of CoCoLo's effective launch (G1). A range is widened (Codex) or kept (Claude) only when the
-comparison AND the live check passed on one identity; a failed, skipped, timed-out, inconclusive or not-run check
+The gate record (fixtures/s47c/client-gates.json) holds each check's result with the exact build, its resolved
+executable path and sha256, and the digest of CoCoLo's effective launch (G1). A range is widened (Codex) or kept
+(Claude) only when the comparison AND the live check passed on the required candidate's identity (its version and
+sha256 fixed below, the current launch digest, a private executable); a failed, skipped, timed-out, inconclusive or not-run check
 fails (G4), and then the Codex pins stay where they were and the Claude pins exclude 2.1.336 (S47C-3/4/5).
 The expected statuses below are derived from the bounds selected by that rule and quote client_check.py's messages.
 """
 # ruff: noqa: I001 -- tests.support bootstraps the native package import path.
 import json
+import posixpath
 import re
 import unittest
+from unittest import mock
 
 from tests import support  # noqa: F401 -- bootstrap package path
 from tests.support import FIXTURES_ROOT, ORCHESTRATION_ROOT
 from tests.test_bridge import BridgeTestCase, RATE_LIMIT, init_frame, result_frame
 from test_framework import requirements
 
-from codex_agents import bridge, client_check, routing
+from codex_agents import bridge, child_launch, client_check, providers, routing
 from codex_agents.bridge import BridgeRefused
 from codex_agents.model_catalogue import version_constraints, version_reviewed
 
@@ -31,21 +34,46 @@ WHY = 'The shipped configuration files and the recorded gate are read as install
 WHY_FAKE = ('The real bridge dispatch runs against the fake client process at its process boundary; a real-client run of '
             'these refusals needs a provider sign-in, which is the live check (S47C-2/4), not a test.')
 
+# FIX-R1 M1: the candidate each gate can admit is fixed here, independently of the gate record: the exact build that
+# REQUIREMENTS.md names (S47C-1 0.174.N, S47C-4 2.1.336) and its darwin-arm64 executable sha256, which matched the
+# publisher's checksum (EVIDENCE.md, Identities). A record naming another version, executable or launch never admits.
+CANDIDATES = {
+    'codex': {'version': '0.174.0', 'executable_sha256': '5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7'},
+    'claude': {'version': '2.1.336', 'executable_sha256': '5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772'},
+}
+# G2: every check runs an executable installed under the private test prefix (worktree-relative), never an owner install.
+PRIVATE_PREFIX = 'build/s47c/clis/'
 
-def admitted(gate):
-    """G1 + G4: both checks passed, on the same exact build, executable and effective launch."""
-    comparison, live = gate['comparison'], gate['live']
-    return (comparison['result'] == 'passed' and live['result'] == 'passed'
-            and isinstance(comparison['executable_sha256'], str) and re.fullmatch('[0-9a-f]{64}', comparison['executable_sha256'])
-            and isinstance(comparison['launch_digest'], str) and re.fullmatch('[0-9a-f]{64}', comparison['launch_digest'])
-            and (comparison['version'], comparison['executable_sha256'], comparison['launch_digest'])
-            == (live['version'], live['executable_sha256'], live['launch_digest'])) is True
+
+def private_executable(path, provider, version):
+    """FIX-R1 M2 (G1/G2): the recorded path is resolved (no '.', '..' or doubled separator), relative to the worktree,
+    and inside the private test prefix folder of that exact build."""
+    return (isinstance(path, str) and not path.startswith('/') and posixpath.normpath(path) == path
+            and '..' not in path.split('/') and path.startswith(f'{PRIVATE_PREFIX}{provider}-{version}/'))
 
 
-def selected(provider, gate):
+def current_launch_digest(provider):
+    from tests import s47c_launch
+    return s47c_launch.launch(provider)['launch_digest']
+
+
+def admitted(provider, gate, launch_digest):
+    """G1 + G4: both checks passed on the REQUIRED candidate (FIX-R1 M1): its exact version and executable sha256 (fixed
+    in CANDIDATES, not taken from the record), a resolved executable inside the private test prefix (M2), and the
+    digest of CoCoLo's CURRENT effective launch, so a record made before a launch change no longer admits."""
+    candidate = CANDIDATES[provider]
+    expected = (candidate['version'], candidate['executable_sha256'], launch_digest)
+    return (isinstance(launch_digest, str) and re.fullmatch('[0-9a-f]{64}', launch_digest) is not None
+            and all(isinstance(check, dict) and check.get('result') == 'passed'
+                    and (check.get('version'), check.get('executable_sha256'), check.get('launch_digest')) == expected
+                    and private_executable(check.get('executable_path'), provider, candidate['version'])
+                    for check in (gate['comparison'], gate['live'])))
+
+
+def selected(provider, gate, launch_digest):
     if provider == 'codex':
-        return gate['widened_range'] if admitted(gate) else gate['previous_range']
-    return gate['kept_range'] if admitted(gate) else gate['fallback_range']
+        return gate['widened_range'] if admitted(provider, gate, launch_digest) else gate['previous_range']
+    return gate['kept_range'] if admitted(provider, gate, launch_digest) else gate['fallback_range']
 
 
 def catalogue_range(provider):
@@ -60,9 +88,16 @@ def policy_bounds(provider):
 class GateRuleTests(unittest.TestCase):
     __why_not_scenario__ = WHY
 
+    @classmethod
+    def setUpClass(cls):
+        cls.digest = {provider: current_launch_digest(provider) for provider in ('codex', 'claude')}
+
+    def admitted(self, provider, gate):
+        return admitted(provider, gate, self.digest[provider])
+
     def passing(self, provider):
         gate = json.loads(json.dumps(GATES[provider]))
-        identity = {key: gate['comparison'][key] for key in ('version', 'executable_sha256', 'launch_digest')}
+        identity = {key: gate['comparison'][key] for key in ('version', 'executable_sha256', 'executable_path', 'launch_digest')}
         gate['comparison'].update(result='passed')
         gate['live'].update(result='passed', **identity)
         return gate
@@ -71,35 +106,108 @@ class GateRuleTests(unittest.TestCase):
     def test_only_two_passes_on_one_identity_admit(self):
         for provider in ('codex', 'claude'):
             with self.subTest(provider=provider):
-                self.assertTrue(admitted(self.passing(provider)))
+                self.assertTrue(self.admitted(provider, self.passing(provider)))
                 for check in ('comparison', 'live'):
                     for result in ('failed', 'inconclusive', 'not_run', 'skipped', 'timed_out', None, True):
                         gate = self.passing(provider)
                         gate[check]['result'] = result
-                        self.assertFalse(admitted(gate), (check, result))
+                        self.assertFalse(self.admitted(provider, gate), (check, result))
                 for key, value in (('version', '0.0.1'), ('executable_sha256', 'f' * 64), ('launch_digest', 'e' * 64),
                                    ('executable_sha256', None), ('launch_digest', None)):
                     gate = self.passing(provider)
                     gate['live'][key] = value
-                    self.assertFalse(admitted(gate), key)
+                    self.assertFalse(self.admitted(provider, gate), key)
                     gate = self.passing(provider)
                     gate['comparison'][key] = gate['live'][key] = value
-                    self.assertEqual(value is not None, admitted(gate), key)
+                    self.assertFalse(self.admitted(provider, gate), key)
 
     @requirements('S47C-8', 'S47C-3', 'S47C-4', 'S47C-5', why_not_scenario=WHY)
     def test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336(self):
         for provider, admitted_range, fallback in (('codex', '>=0.164.0,<0.175.0', '>=0.164.0,<0.170.0'),
                                                    ('claude', '>=2.1.0,<2.2.0', '>=2.1.0,<2.1.336')):
             with self.subTest(provider=provider):
-                self.assertEqual(admitted_range, selected(provider, self.passing(provider)))
+                self.assertEqual(admitted_range, selected(provider, self.passing(provider), self.digest[provider]))
                 for check in ('comparison', 'live'):
                     for result in ('failed', 'inconclusive', 'not_run'):
                         gate = self.passing(provider)
                         gate[check]['result'] = result
-                        self.assertEqual(fallback, selected(provider, gate))
+                        self.assertEqual(fallback, selected(provider, gate, self.digest[provider]))
         gate = self.passing('claude')
         gate['live']['result'] = 'inconclusive'
-        self.assertFalse(version_reviewed('2.1.336', selected('claude', gate)))
+        self.assertFalse(version_reviewed('2.1.336', selected('claude', gate, self.digest['claude'])))
+
+    @requirements('S47C-8', 'S47C-1', 'S47C-3', 'S47C-4', why_not_scenario=WHY)
+    def test_a_record_for_another_candidate_is_refused(self):
+        # FIX-R1 M1: both records agreeing is not enough; they must name the required candidate and the current launch.
+        others = {'codex': ('0.174.1', '0.169.0', '0.0.1'), 'claude': ('2.1.335', '2.1.337', '2.1.323')}
+        for provider, other in (('codex', 'claude'), ('claude', 'codex')):
+            with self.subTest(provider=provider):
+                self.assertEqual(CANDIDATES[provider]['version'], GATES[provider]['comparison']['version'])
+                self.assertEqual(CANDIDATES[provider]['executable_sha256'], GATES[provider]['comparison']['executable_sha256'])
+                self.assertTrue(self.admitted(provider, self.passing(provider)))
+                for key, values in (('version', others[provider]),
+                                    ('executable_sha256', ('f' * 64, GATES[provider]['baseline']['executable_sha256'],
+                                                           CANDIDATES[other]['executable_sha256'])),
+                                    ('launch_digest', ('e' * 64, self.digest[other]))):
+                    for value in values:
+                        gate = self.passing(provider)
+                        gate['comparison'][key] = gate['live'][key] = value
+                        self.assertFalse(self.admitted(provider, gate), (key, value))
+
+    @requirements('S47C-8', 'S47C-1', 'S47C-4', why_not_scenario=WHY)
+    def test_a_stale_record_is_refused_once_the_launch_changes(self):
+        # FIX-R1 M1 + L4 (G1): a launch change invalidates the evidence. Each mutation of a launch setting CoCoLo passes
+        # changes the digest, so the recorded identity (comparison and live) no longer admits until both are rerun.
+        environment = providers.client_environment
+        mutations = {
+            'codex': {
+                'hooks feature no longer disabled': mock.patch.object(
+                    child_launch, 'CODEX_DISABLED_FEATURES',
+                    tuple(f for f in child_launch.CODEX_DISABLED_FEATURES if f != 'hooks')),
+                'approval policy changed': mock.patch.object(bridge, 'CODEX_APPROVAL_SETTING', 'approval_policy="on-request"'),
+            },
+            'claude': {
+                'agents-md plugin no longer disabled': mock.patch.object(
+                    bridge, 'CLAUDE_DISABLED_PLUGINS',
+                    tuple(p for p in bridge.CLAUDE_DISABLED_PLUGINS if p != 'cc-plugin-agents-md@builtin')),
+                'tool list changed': mock.patch.object(bridge, 'CLAUDE_TOOLS', (*bridge.CLAUDE_TOOLS, 'Bash')),
+            },
+        }
+        for provider, changes in mutations.items():
+            changes['child environment gains CODEX_HOME'] = mock.patch.object(
+                providers, 'client_environment', lambda environ, tmp: {**environment(environ, tmp), 'CODEX_HOME': '/elsewhere'})
+            gate = self.passing(provider)
+            self.assertEqual(GATES[provider]['comparison']['launch_digest'], self.digest[provider])
+            self.assertTrue(self.admitted(provider, gate))
+            for name, change in changes.items():
+                with self.subTest(provider=provider, change=name), change:
+                    changed = current_launch_digest(provider)
+                    self.assertNotEqual(GATES[provider]['comparison']['launch_digest'], changed)
+                    self.assertFalse(admitted(provider, gate, changed))
+            self.assertEqual(self.digest[provider], current_launch_digest(provider))
+
+    @requirements('S47C-8', 'S47C-1', 'S47C-4', why_not_scenario=WHY)
+    def test_each_check_records_its_resolved_private_executable(self):
+        # FIX-R1 M2 (G1): the record names the resolved executable each check ran, inside the private test prefix (G2).
+        owner = {'codex': '/opt/homebrew/bin/codex', 'claude': '~/.local/bin/claude'}
+        for provider in ('codex', 'claude'):
+            record, version = GATES[provider], CANDIDATES[provider]['version']
+            with self.subTest(provider=provider):
+                self.assertTrue(private_executable(record['comparison']['executable_path'], provider, version))
+                self.assertTrue(private_executable(record['baseline']['executable_path'], provider, record['baseline']['version']))
+                self.assertIn('executable_path', record['live'])
+                baseline_path = record['baseline']['executable_path']
+                for value in (None, '', owner[provider], f'/{PRIVATE_PREFIX}{provider}-{version}/x',
+                              f'{PRIVATE_PREFIX}{provider}-{version}/../../../../../usr/local/bin/{provider}',
+                              f'{PRIVATE_PREFIX}{provider}-{version}//x', f'./{PRIVATE_PREFIX}{provider}-{version}/x', baseline_path):
+                    for checks in (('comparison',), ('live',), ('comparison', 'live')):
+                        gate = self.passing(provider)
+                        for check in checks:
+                            gate[check]['executable_path'] = value
+                        self.assertFalse(self.admitted(provider, gate), (checks, value))
+                gate = self.passing(provider)
+                del gate['live']['executable_path']
+                self.assertFalse(self.admitted(provider, gate))
 
 
 class ShippedPinTests(unittest.TestCase):
@@ -109,7 +217,7 @@ class ShippedPinTests(unittest.TestCase):
     def test_both_pin_formats_follow_the_recorded_gate(self):
         for provider in ('codex', 'claude'):
             with self.subTest(provider=provider):
-                shipped = selected(provider, GATES[provider])
+                shipped = selected(provider, GATES[provider], current_launch_digest(provider))
                 self.assertEqual(shipped, catalogue_range(provider))
                 bounds = dict(version_constraints(shipped))
                 minimum, maximum = ('.'.join(map(str, bounds[op])) for op in ('>=', '<'))
@@ -119,7 +227,7 @@ class ShippedPinTests(unittest.TestCase):
 
     @requirements('S47C-4', 'S47C-5', why_not_scenario=WHY)
     def test_claude_2_1_336_is_not_admitted_until_its_checks_pass(self):
-        self.assertFalse(admitted(GATES['claude']))
+        self.assertFalse(admitted('claude', GATES['claude'], current_launch_digest('claude')))
         for version in ('2.1.336', '2.1.337'):
             self.assertFalse(version_reviewed(version, catalogue_range('claude')))
             self.assertEqual(OUTSIDE, client_check.range_status(version, catalogue_range('claude'))['message'])
@@ -202,6 +310,16 @@ class InitFieldsFailClosedTests(unittest.TestCase):
         older = init_frame(model='claude-haiku-5-5', tools=[], claude_code_version='2.1.311')
         older.pop('permissionMode', None)
         self.assertEqual('permission_mode_mismatch', check(older))
+
+    @requirements('S47C-6', why_not_scenario=WHY)
+    def test_a_missing_additional_directories_is_still_accepted(self):
+        # FIX-R1 L3 (assertions.md item 2): S47c does not require additional_directories; a frame that reports the
+        # permission mode and the plugin list but not additional_directories passes, and a non-empty list still stops.
+        check = lambda frame: bridge._check_claude_init(frame, 'claude-haiku-5-5')  # noqa: E731
+        frame = self.frame()
+        del frame['additional_directories']
+        self.assertIsNone(check(frame))
+        self.assertEqual('additional_directories_present', check(self.frame(additional_directories=['/elsewhere'])))
 
 
 class RuntimeRefusalTests(BridgeTestCase):

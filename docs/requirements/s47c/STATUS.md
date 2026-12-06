@@ -11,6 +11,24 @@
 - Details, identities and digests: [EVIDENCE.md](EVIDENCE.md). Gate record read by the tests:
   `packages/codex-agents/tests/fixtures/s47c/client-gates.json`.
 
+## Fix round 1 (FIX-R1.md; review 040-s47c-build-review-run-20261206-134002, READY WITH CORRECTIONS) — done
+- M1: `test_s47c_clients.admitted(provider, gate, launch_digest)` binds both records to the REQUIRED candidate
+  (`CANDIDATES`: version + sha256 fixed in the test, not read from the record) and to the CURRENT launch digest.
+  Red -> green: `GateRuleTests.test_a_record_for_another_candidate_is_refused` (wrong version / sha256 / launch on
+  both records), `test_a_stale_record_is_refused_once_the_launch_changes` (6 launch mutations).
+- M2: every check in `client-gates.json` records `executable_path` (resolved, worktree-relative, private prefix
+  `build/s47c/clis/<provider>-<version>/`); red -> green `test_each_check_records_its_resolved_private_executable`.
+- L1: raw outputs, the Phase B export and leftover disposable homes deleted from `build/s47c/` (EVIDENCE.md, Cleanup).
+  The four private CLI installs in `build/s47c/clis/` (ignored, ~1.4 GiB) stay ONLY until the live checks run (they need
+  these exact builds); delete them right after.
+- L2/L5: CHANGELOG.md S47c entry: baseline sha256 (0.169.0, 2.1.323); 0.164.0's live check recorded no sha256 (none in
+  any repository ref; not inferred); the Codex publication condition with its `<0.164.1` fallback; the pre-release live
+  recheck stated as NOT run, pending the owner's sign-in step.
+- L3: `InitFieldsFailClosedTests.test_a_missing_additional_directories_is_still_accepted` (red under a temporary
+  mutation refusing a missing list, green on the real code); assertions.md item 2 corrected.
+- L4: EVIDENCE.md states exactly what the launch digest covers and does not; the stale-record test is the binding going red.
+- Assertion changed: assertions.md item 7 (stricter); fixture item 8.
+
 ## Requirement -> evidence
 | ID | Evidence |
 | --- | --- |
@@ -54,7 +72,8 @@
    merge (`packages/codex-agents/runtime-releases.json`).
 
 ## Resume
-Private CLIs: `build/s47c/clis/{codex-0.169.0,codex-0.174.0,claude-2.1.323,claude-2.1.336}` (ignored; reinstall with
+Private CLIs (kept only until the live checks; see fix round 1 L1):
+`build/s47c/clis/{codex-0.169.0,codex-0.174.0,claude-2.1.323,claude-2.1.336}` (ignored; reinstall with
 `npm install --prefix build/s47c/clis/<name> --cache build/s47c/npm-cache <package>@<version>` under a disposable HOME).
 Comparison: `docs/requirements/s47c/compare_clients.py <phase-b export> <clis> <out.json>` and `capture_claude_init.py` (export: `git archive
 test/phase-b-cli-contract`). Launch digest: `cd packages/codex-agents && python -B -m tests.s47c_launch`.
@@ -76,3 +95,10 @@ Tests: `cd packages/codex-agents && $PY -B -m unittest tests.test_s47c_clients` 
   Metadata proof after adding the scenario rationale: `metadata_errors: []`, `failed_units: []` (23 s).
 - Catalogue `scripts/test-requirements.json` generated twice, byte-identical. ruff clean; `git diff --check` clean.
 - NOT run: `--affected` (bridge.py is imported almost everywhere; the primary runs it before merge).
+- Fix round 1 (only test, fixture and doc files changed; no runtime file): red first `tests.test_s47c_clients`
+  15 tests, 10 failing subtests in the 3 new gate tests (2 s); L3 test red under a temporary mutation of
+  `adapters/claude.py` (restored, no diff). Green: 15 OK (2 s). `parallel_tests.py --jobs 3 --module` over
+  codex:test_s47c_clients, codex:test_claude_init_plugins, codex:test_b4m_compatibility (reads CHANGELOG),
+  root:test_s53g_off (reads CHANGELOG), root:test_generate_test_metadata, root:test_test_framework: 6 units,
+  `failed_units: []`, `metadata_errors: []`, 31 s wall. Catalogue (`generate_test_metadata.py --catalogue`) twice
+  byte-identical (+11 lines: the 4 new tests). ruff clean.
