@@ -75,6 +75,8 @@ class HistoryAuthorization:
     # D-CAP-1: (reason, cause, detail, ms since) of the last dispatch the host ended without a result, or its client
     # reported refused, for the same report.
     dispatch_failure: tuple | None = None
+    # UNF-2b: whether the service accepted learning-restart-service's stop (its journal was still as proven).
+    restart_stop: bool | None = None
 
     learning_grant_digest: str | None = None
 
@@ -453,6 +455,8 @@ class HistoryService:
                               **({'record': None} if review else {})}
             elif request.operation == 'service.stop_for_update':
                 result = {'stopping': True}
+            elif request.operation == 'service.stop_for_restart':
+                result = {'stopping': authorization.restart_stop is True}
             elif request.operation == 'history.takeover_report':
                 from .project_takeover import takeover_report
                 result = takeover_report(self._history(), run_handle=request.payload.get('run_handle'))
@@ -583,7 +587,7 @@ class HistoryService:
             decode_history_response(reply, request)
             # Serialization and authorization may reenter trusted lifecycle code.
             # Consult the original owner again before releasing any cached reply.
-            if request.operation != 'service.stop_for_update':
+            if request.operation not in ('service.stop_for_update', 'service.stop_for_restart'):
                 self._history()._require_owner()
             elif self._closed or self._pid != os.getpid() or self._thread is not threading.current_thread():
                 raise HistoryError('history_wrong_owner')

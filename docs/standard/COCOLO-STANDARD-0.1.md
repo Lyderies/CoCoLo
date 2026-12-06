@@ -725,6 +725,7 @@ one is either in a step above or listed as not in 0.1:
 | `dispatch-preflight` | not in 0.1: a dry check, not a lifecycle step |
 | `learning-bind-host-agent` | not in 0.1: native (non-bridged) children only |
 | `learning-observe-host-run` | not in 0.1: native (non-bridged) children only |
+| `learning-restart-service` | not in 0.1: recovery of a frozen project service, not a lifecycle step |
 <!-- std:end -->
 
 ### 6.3 Open, dispatch and recording

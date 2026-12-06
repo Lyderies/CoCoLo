@@ -572,6 +572,47 @@ dispatch again. An orchestration that was already closed as unattended (the serv
 silence) keeps its results readable until their retention ends, and cannot be closed again; only waiting
 frees that space. `learning-status` shows `project_capacity.results_in_flight` against how many fit.
 
+## Every review refused and nothing frees the space: restarting a frozen project service
+
+A run whose child ended without a usable result can keep its result slot held in the project's service; once
+enough are held, every new review is refused (`result_capacity_busy`) and its orchestration will not close
+(`history_orchestration_pending`). From 0.8.87 the service settles such a run itself. If one is still held, the
+primary session (Claude Code or Codex) or you, from your own terminal, can run this in the project folder:
+
+```sh
+python3 -I -B -S -X pycache_prefix=/dev/null .codex/orchestration/cli.py learning-restart-service --project-root .
+```
+
+From your own terminal means a real terminal: a process with no Claude Code or Codex markers and no terminal of its
+own (for example something a review started) is refused `host_client_unknown`, and a review child is refused
+`restart_child_refused`, before anything is read. The stop is sent only with the owner's enrollment, whose key lives
+only in CoCoLo's owner-only state folder: a session that cannot read that folder as its owner (a sandboxed review
+child cannot) is refused `owner_state_unavailable`, also before anything is read. Known limit, by design (the trust
+model decided on 2026-11-13): any process of your own user that is not sandboxed can read that folder, so one that
+carries no markers and opens a terminal of its own is a trusted caller like you; the markers and the terminal check
+are a consistency check, not a proof of who is typing. The service still refuses while any child of its own may be
+starting or running.
+
+It first proves, from the launch journal and the process table, that no child of any run the project holds is
+still alive, and that the running service is your own service for this project. A run in a container counts as
+ended only once its container was recorded gone (`container_unproven` otherwise). Only then does it ask the service
+to stop through the service's own stop (no signal, no install, the collector is untouched). The service makes the
+final decision itself: it refuses (`proof_changed`) if anything was claimed or started since the proof, or if any
+child of its own may still be starting or running, whatever it was told. The next CoCoLo request starts a fresh
+service, which releases what the old one held. If any proof is missing it refuses with a reason (for example
+`child_alive`: a child is still running and keeps running; `child_unproven`, `journal_unreadable`,
+`service_unreadable`, `service_not_this_project`) and changes nothing; "not running" is said only when no service
+holds the project's lock.
+`service_stop_incomplete` means the service accepted the stop but had not stopped in time. A service that had not
+begun stopping within its short window (10 seconds) took the stop back by itself and serves and launches exactly as
+before; one that had begun finishes by itself. `learning-status` shows which; running the command again is safe.
+`service_stop_unanswered` means the stop request got no answer (the same applies): the command gives the service a
+deadline for its decision (15 seconds, shorter than it waits for the answer), and a service that could not decide by
+then refuses, so it never stops after the command has said it serves on. `restart_check_failed` means an unexpected
+error before anything was asked (nothing changed). `learning-status` shows each use under `service_restarts`; uses by
+a session that may not restart the service (a review child, an unknown host) are only counted there
+(`refused_callers`), apart from the last ten uses, and a refused session's reply never says what was recorded.
+
 ## A run's open refused with `open_capacity_full` (or `open_busy` before 0.4.0)
 
 This project already has as many runs being opened, or opened and not yet claimed, as the account allows:

@@ -13092,6 +13092,164 @@
   "source": "tests/requirements/unverified-hold.json#UH-7",
   "statement": "The unverified-hold health finding reads live holds only through the live partial index: its work does not grow with released history (1k vs 100k released rows) and it completes within the health deadline."
  },
+ "UNF-1": {
+  "checks": [
+   "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_1_with_no_service_running_nothing_is_stopped",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_3_a_frozen_service_is_restarted_and_a_new_review_is_admitted"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1",
+  "statement": "One CLI command, learning-restart-service --project-root P, stops this project's service through its own authenticated stop operation (owner-only runtime folder, this account's peer, a launch line naming this project and state folder); never a raw signal, an install or the collector."
+ },
+ "UNF-1b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_a_primary_session_may_restart_the_service",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_a_review_child_is_refused_with_each_child_marker",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_an_unknown_or_mismatched_host_class_is_refused"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1b",
+  "statement": "Primary decision on owner 1065: the primary session (the Claude Code or Codex primary host class, decided by the existing host-class check, as for the other primary learning-* commands) and the owner's own terminal may run learning-restart-service; a review child (the child session marker, the per-run custody marker, or --host-client from a child) and an unknown or mismatched host class are refused with nothing changed."
+ },
+ "UNF-1c": {
+  "checks": [
+   "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1c_a_child_launched_without_any_marker_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1c_a_child_learns_nothing_of_the_records_and_cannot_push_uses_out",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_1c_the_harness_clears_the_run_marker_of_the_process_it_runs_in"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1c",
+  "statement": "FIX-R1 M3: with no host marker and no --host-client, only the owner's own terminal may run learning-restart-service, proven by the existing owner-terminal check (stdin and stdout one terminal of this user, the process's controlling terminal); a child launched without any marker (pipes, no terminal) is refused host_client_unknown. The host class is checked before any record is read, so a refused child learns nothing of the records, and a child's refusals never push other uses out (FIX-R2 P3: they are counted apart, UNF-5c)."
+ },
+ "UNF-1d": {
+  "checks": [
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_1d_a_markerless_caller_with_its_own_terminal_but_no_owner_state_is_refused",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_1d_the_stop_is_never_sent_without_the_owner_enrollment_from_the_owner_only_state"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1d",
+  "statement": "FIX-R2 P1 (trust model, owner 2026-11-13: a caller able to read the owner-only state root is trusted; a sandboxed review child cannot read it): learning-restart-service checks, right after the host class and before any record is read, that the state root and its client-runtimes folder open as owner-only folders of this user, and sends the stop only after reading the owner enrollment's key (the project's host key, a 0600 file there); a caller that cannot (a markerless process with a terminal of its own under a sandbox profile denying the state root) is refused owner_state_unavailable with nothing changed, and the stop is never sent unenrolled. Residual by design, documented: an unsandboxed same-user process is a trusted caller."
+ },
+ "UNF-2": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_held_run_with_no_entry_or_an_earlier_versions_slot_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_journal_folder_others_can_read_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_missing_journal_proves_only_an_empty_hold",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_run_claimed_but_never_spawned_is_proven",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_spawning_entry_has_no_proof",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_watched_child_that_is_alive_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_an_entry_that_kept_changing_while_read_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_an_unreadable_entry_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_held_run_with_no_entry_or_an_earlier_versions_slot_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_journal_folder_others_can_read_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_missing_journal_proves_only_an_empty_hold",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_run_claimed_but_never_spawned_is_proven",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_spawning_entry_has_no_proof",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_watched_child_that_is_alive_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_an_entry_that_kept_changing_while_read_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_an_unreadable_entry_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_failed_process_check_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_live_child_is_refused_and_keeps_running"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2",
+  "statement": "Before any stop, every run the project holds is proven to have no live child (launch journal plus process identity checks, the evidence D-CAP-1 uses); a proof that is missing or uncertain (process check failed, journal unreadable, identity unproven, a held run with no entry) refuses with a named reason code and changes nothing."
+ },
+ "UNF-2b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2b_a_changed_journal_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2b_the_proven_digest_closes_the_gate_and_no_claim_or_spawn_follows",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_claim_racing_the_decision_is_never_blocked_by_its_reads_and_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_2b_a_claim_arriving_between_the_proof_and_the_stop_is_refused_and_nothing_stops"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2b",
+  "statement": "The final no-child decision is made by the service itself at stop time, under the lock every launch journal write takes: it stops only if its journal is exactly as proven (same digest) and then closes its launch gate (no claim intent, spawn or container creation after it); a claim arriving between the proof and the stop is refused and nothing is stopped."
+ },
+ "UNF-2c": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_claim_racing_the_decision_is_never_blocked_by_its_reads_and_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_starting_or_running_child_refuses_the_closure_whatever_the_digest",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_more_entries_than_the_bound_are_never_read_and_never_proven",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_2c_the_stop_sent_directly_with_the_current_digest_is_refused_while_a_child_runs"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2c",
+  "statement": "FIX-R1 M1 and L-M: the service's own stop check refuses, whatever digest it is sent, while any launch journal entry is spawning or launched, watched with a child not proven gone, or a container intent admitted, started, stopping or not proven stopped; it reads and checks the entries outside the lock every journal write takes (bounded to MAX_ENTRIES files) and only compares the write generation under that lock, so a slow read never holds up a claim or settlement and a write meanwhile keeps the gate open."
+ },
+ "UNF-2d": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.ContainerGateTests.test_UNF_2d_a_container_run_is_proven_once_its_container_is_gone_else_refused_with_its_reason",
+   "codex:tests.test_unfreeze_refusals.ContainerGateTests.test_UNF_2d_an_admitted_or_started_container_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.ContainerGateTests.test_UNF_2d_once_the_gate_is_closed_no_container_is_created"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2d",
+  "statement": "FIX-R1 M2: once the launch gate is closed no container is created (its admitted intent is read back under the open gate before creation, and an admitted or started container keeps the gate from closing); a container-mode freeze is cleared when its containers are recorded gone or settled, and otherwise refused container_unproven with nothing changed."
+ },
+ "UNF-3": {
+  "checks": [
+   "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_3_a_frozen_service_is_restarted_and_a_new_review_is_admitted"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-3",
+  "statement": "After the stop, the next request starts a fresh service as today and the slots the old one held are released by the existing rules: a frozen service (held result slots with no child, new reviews refused) is cleared by the command and a new review is admitted, end to end."
+ },
+ "UNF-4": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_watched_child_that_is_alive_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_watched_child_that_is_alive_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_a_primary_session_may_restart_the_service",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_a_review_child_is_refused_with_each_child_marker",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_an_unknown_or_mismatched_host_class_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_failed_process_check_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_live_child_is_refused_and_keeps_running",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_service_that_is_not_this_projects_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_stop_that_does_not_complete_is_reported_and_nothing_else_changes"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-4",
+  "statement": "Refused, with nothing changed: a live child (it keeps running), a failed process check, a service that is not this project's, a command from a review child; a stop that does not complete is reported and nothing else is changed."
+ },
+ "UNF-4b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4b_an_accepted_closure_reopens_unless_the_service_begins_stopping_in_time",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_stop_that_does_not_complete_is_reported_and_nothing_else_changes",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_4b_a_launch_refused_inside_the_window_does_not_strand_its_slot",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_4b_the_hosts_own_check_past_the_window_withdraws_the_stop_and_launches_go_on"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-4b",
+  "statement": "FIX-R1 H1: an accepted restart stop closes the launch gate only for a bounded window: a service that has not begun stopping within it withdraws the stop and launches again, so a stop that does not complete leaves the service serving and launching as before; the reply (service_stop_incomplete) says so in plain words and a re-run of the command can clear the freeze."
+ },
+ "UNF-4c": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4c_the_service_decides_only_before_its_deadline",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4c_the_service_never_decides_after_the_command_has_stopped_waiting",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_4c_a_decision_the_command_has_given_up_on_is_never_acted_on"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-4c",
+  "statement": "FIX-R2 P2: the service's restart decision is bounded: the command sends its deadline (decide_by_ms, STOP_DECISION_SECONDS 15 s, shorter than its request of 20 s) and the service also caps it (RESTART_DECISION_SECONDS 15 s from the request); a decision that would come later (slow reads included) is refused and changes nothing, so the service never stops after the command reported that it serves on as before; the accepted stop's commit window ends before the command stops waiting."
+ },
+ "UNF-5": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.RefusalWordsTests.test_UNF_5_every_refusal_says_what_happened_and_names_its_own_next_step",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5_refusals_are_recorded_and_shown_in_learning_status",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_1_with_no_service_running_nothing_is_stopped",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_3_a_frozen_service_is_restarted_and_a_new_review_is_admitted"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-5",
+  "statement": "Each use (stopped, not running or refused, its reason, the held slots and those released) is recorded beside the project's store and shown in learning-status; the reply says in plain words what happened and names its next step."
+ },
+ "UNF-5b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_a_stop_is_reported_only_once_the_host_lock_is_seen_released",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_a_stop_the_service_did_not_answer_has_its_own_reason",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_an_unexpected_error_has_a_named_outcome_and_a_use_record",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_unreadable_service_discovery_is_never_reported_as_not_running"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-5b",
+  "statement": "FIX-R1 L-M and LOW: every failure has a named outcome and a use record: unreadable service discovery while a service holds the project's host lock is service_unreadable (not running only when no live service holds it), an unexpected error is restart_check_failed, a stop request that got no answer is service_stop_unanswered, and a stop is reported only once the host lock is seen free or gone (a lock that cannot be checked is not released)."
+ },
+ "UNF-5c": {
+  "checks": [
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_5c_refused_callers_are_counted_apart_from_ten_genuine_uses"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-5c",
+  "statement": "FIX-R2 P3: refusals of the caller's host class are counted apart from the last ten uses (a count and the latest, in the same record; learning-status shows refused_callers): they never evict a genuine use (tested at ten), never replace a record that cannot be read, and the refused caller's reply is the same whatever the records hold or whether the project is registered (recorded null)."
+ },
  "USAGE-RECHECK-1": {
   "checks": [
    "codex:tests.test_usage_recheck.RecheckDueTests.test_a_far_reset_exhaustion_is_due_for_a_recheck_after_the_interval",

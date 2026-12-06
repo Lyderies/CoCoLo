@@ -57,6 +57,32 @@ EXACT = {
                                      "it once its launch journal proves no child is left, so run "
                                      "learning-close-orchestration again shortly; an older service's run waits for its "
                                      "next start.",
+    # UNFREEZE (UNF-5): learning-restart-service's refusals; nothing was changed by any of them.
+    'restart_child_refused': "Ask the primary session (or the owner) to run learning-restart-service; a review child "
+                             "cannot.",
+    # FIX-R2 P1: the caller could not read the owner-only state (where the owner enrollment's key is kept).
+    'owner_state_unavailable': "Run learning-restart-service from the primary session or the owner's own terminal, "
+                               "as the user who owns CoCoLo's state; a sandboxed review child cannot.",
+    'restart_project_unknown': "Give the project root CoCoLo was set up in (run learning-status there), then try again.",
+    'restart_records_unreadable': "Run learning-status to check the collector and its records, then try again.",
+    'service_unreadable': "Wait a moment and run learning-restart-service again; learning-status shows the service.",
+    'service_unproven': "Run learning-status to check this project's service; the restart stays refused until it "
+                        "is proven to be your own.",
+    'service_not_this_project': "Check the project root you gave: only that project's own service can be restarted "
+                                "this way.",
+    'process_check_failed': "Wait a moment and try again; if it repeats, run learning-status.",
+    'journal_unreadable': "Run learning-status (its unresolved launches show the entry), then try again.",
+    'child_alive': "Wait for the running child to finish (learning-run-status shows it), then try again.",
+    'child_unproven': "Wait a moment and try again; learning-status shows the runs whose end is not yet confirmed.",
+    'run_unproven': "Run learning-status to see the held run; it is released by the account's own rules in time.",
+    'container_unproven': "Wait for the container run to end (learning-status shows container holds); its service "
+                          "or the next one's container recovery settles it, then try again.",
+    'proof_changed': "A run moved on while it was checked: run learning-restart-service again.",
+    'service_stop_incomplete': "Run learning-status in a moment to see whether the service stopped; if it still "
+                               "serves, run learning-restart-service again.",
+    'service_stop_unanswered': "Run learning-status in a moment, then run learning-restart-service again.",
+    'restart_check_failed': "Try learning-restart-service again in a moment; if it repeats, run learning-status and "
+                            "report it.",
     'history_orchestration_other_scope': "Opened before a CoCoLo update: try learning-close-orchestration with the "
                                          "same handle. Without update hand-over, it ends after 24 idle hours. "
                                          "Open a new one with learning-open-orchestration.",
