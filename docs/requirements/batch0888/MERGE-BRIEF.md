@@ -27,3 +27,16 @@ C3 (LOW) fix the misleading 'read only' docstring; when the update stop wins, th
    itself (not 'stopped'); note the inherited flag race in STATUS.md.
 Show C1 tests red on a deliberately broken variant (e.g. restart acted before the update decision) and green on the merge; no assertion
 weakened; commit on batch/0888; report <6 lines.
+
+## Affected-run failures on batch/0888 d772b44b (848 units, 2 failed; heavy-run log summary in the control repo hand-off)
+F1 codex:tests.test_lifetime_cap_guard::test_every_count_based_limit_in_the_runtime_is_listed_with_its_end: 10 problems, first
+   "launch_journal.py::_write: 0 limit checks, 1 listed; describe the change" (UNFREEZE moved/added count limits in launch_journal and
+   friends). Update the registry (packages/codex-agents/tests/lifetime_caps.json or wherever the guard reads it) so every count-based
+   limit in the runtime is listed with its real end, after checking each one in the code (a removed check must really be gone, a new one
+   must really bound something). Do NOT relax the guard itself.
+F2 codex:tests.test_admission_capture_bytes::test_U2_1...follows_a_product_change: assertNotEqual(base, fixed("claude")) fails 640 == 640:
+   after S47c the Claude client-version text happens to have the same length, so the fixed charge coincides. Keep the test's intent (the
+   tool follows a product change): make the variant provably change the bytes (e.g. a different version string length or another
+   changed field), never drop the check; list the assertion change old -> new in assertions.md and justify that it is not weaker.
+Also run root/codex audits named in BUILDER-RULES for SQL/count-limit changes (test_s14g_hold_queries, test_lifetime_cap_guard,
+test_test_framework, test_s33d_terminal_release, test_generate_test_metadata). Commit on batch/0888; report <6 lines.

@@ -1398,7 +1398,7 @@
    "test": "test_D6a_successive_listings_reach_every_entry_past_the_cap",
    "kind": "count"
   },
-  "launch_journal.py::_write": {
+  "launch_journal.py::_write_locked": {
    "checks": 1,
    "ends": "Actual journal JSON passes at its exact reduced file ceiling and reading/writing refuses one byte beyond without replacing it. A real cleanup marker gains one byte and stops proving cleanup. Three actual log records cross a two-record byte ceiling, rotating exactly two records and retaining one in the current log.",
    "kind": "bytes",
@@ -3223,9 +3223,9 @@
    "kind": "count"
   },
   "takeover_journal.py::validate": {
-   "checks": 7,
+   "checks": 8,
    "test": "test_reaudited_takeover_validator_crosses_authorization_bytes_directly",
-   "ends": "A1: fixed integer, version, path, authorization and at-most-64 listed-run widths; one journal ends at completion or pre-stop undo.",
+   "ends": "A1: fixed integer, version, path, authorization and at-most-64 listed-run widths; one journal ends at completion or pre-stop undo. UPD-0888-11 adds the owner's loss consent (`lost_consent`), a fixed-width positive integer (1..MAX_INTEGER) present only with the busy plan, refused past that width (test_reaudited_takeover_validator_bounds_the_owner_loss_consent_to_its_integer_width).",
    "kind": "bytes"
   },
   "takeover_journal.py::widest": {
@@ -4251,6 +4251,45 @@
    "kind": "count",
    "ends": "A4-T fix round 2: one group's custody record lists at most CUSTODY_DESCENDANTS_MAX processes the runner could not inspect; past it the record is marked (`uncertain_truncated`), outstanding() counts its custody as unknown (no new session starts), a restored marked group stays unknown for good and release-custody refuses it. Each entry ends when its process is verified or proven gone with its group and session empty.",
    "test": "test_uncertainty_past_the_cap_is_marked_and_blocks"
+  },
+  "launch_journal.py::_restart_snapshot": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "UNF-2b/FIX-R2 P4: one restart proof reads at most MAX_ENTRIES journal entry files; past it there is no digest, the service never closes its gate for it and the command refuses journal_unreadable unread with nothing changed. Entry files end through the journal's own removal and prune passes (tombstones past TOMBSTONE_MS), after which the proof is taken again; no lifetime count.",
+   "test": "test_UNF_2c_more_entries_than_the_bound_are_never_read_and_never_proven"
+  },
+  "service_restart.py::_held_runs": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "UNFREEZE: the restart reads at most MAX_HELD_RUNS unreleased, not-crashed capacity rows of this project (SQL LIMIT MAX+1) and refuses restart_records_unreadable past them, read only, nothing changed. Each counted run ends when its capacity row is released (or is a crashed claim); a later restart reads the remaining runs.",
+   "test": "test_reaudited_restart_held_runs_past_the_cap_refuse_and_a_released_run_admits_again"
+  },
+  "service_restart.py::_read_record": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "UNFREEZE/FIX-R2 P3: service-restarts.json is one owner-only file replaced whole on each use, holding only the last MAX_RECORDED_USES uses (MAX_RECORD_BYTES read ceiling). A record past either bound reads as unreadable; the next trusted use starts a new record in its place, so the bound never refuses a restart for good.",
+   "test": "test_reaudited_restart_record_and_superseded_files_cross_their_byte_and_use_limits"
+  },
+  "service_restart.py::_superseded": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "BATCH-0888-2: restart-superseded.json is one owner-only file naming one request, replaced atomically by the service and removed by the command that matches it; a file past MAX_SUPERSEDED_BYTES is ignored (not consumed) and replaced by the next record.",
+   "test": "test_reaudited_restart_record_and_superseded_files_cross_their_byte_and_use_limits"
+  },
+  "service_restart.py::_checked_use": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "UNFREEZE: shape check of one recorded use: held_slots and released_at_stop are at most MAX_HELD_RUNS, the most _held_runs ever reads; nothing is counted or kept here."
+  },
+  "service_restart.py::_checked_refusals": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "FIX-R2 P3: shape check of the refused callers' tally; _record saturates the count at MAX_REFUSAL_COUNT (min), so it never exceeds the bound or refuses anything; nothing is kept here beyond the one record file."
+  },
+  "takeover_owner.py::_stop_service": {
+   "checks": 1,
+   "kind": "precondition",
+   "ends": "UPD-0888-8: a version comparison (predecessor version >= FIRST_IDLE_ONLY_STOP_VERSION selects the idle-only stop), not a count; nothing is counted or kept."
   }
  }
 }

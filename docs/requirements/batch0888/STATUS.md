@@ -110,3 +110,23 @@ almost everywhere: near-full run) and test_reply_shape_live (778 s; no reply sha
 - Runtime: service_host.py, service_restart.py, refusal_steps.py changed -> 0.8.88 digest 72abe157... -> 80dbf92c...
   (never installed). Requirement BATCH-0888-2 added; scripts/test-requirements.json regenerated twice, byte-identical.
 - No existing assertion changed or removed.
+
+## Affected-run failures on d772b44b (848 units, 2 failed) - fixed
+- F1 test_lifetime_cap_guard (guard unchanged; registry tests/lifetime_caps.json only), each site checked in code:
+  - launch_journal.py::_write -> ::_write_locked: the MAX_ENTRY_BYTES check moved with the body into `_write_locked`
+    (`_write` only takes `_gate`); same entry and test (test_launch_journal_file_marker_and_rotation_cross_byte_limits
+    calls `journal._write`, which reaches the check).
+  - launch_journal.py::_restart_snapshot (new, count, 1): proof digest refuses > MAX_ENTRIES entry files;
+    test_UNF_2c_more_entries_than_the_bound_are_never_read_and_never_proven (existing).
+  - takeover_journal.py::validate 7 -> 8: UPD-0888-11 `lost_consent` in 1..MAX_INTEGER; new
+    test_reaudited_takeover_validator_bounds_the_owner_loss_consent_to_its_integer_width (the entry keeps its test).
+  - service_restart.py::_held_runs (new, count, 2: SQL LIMIT MAX_HELD_RUNS+1 and the refusal), ::_read_record (new,
+    count, 2: MAX_RECORD_BYTES, MAX_RECORDED_USES), ::_superseded (new, bytes, 1: MAX_SUPERSEDED_BYTES): new past-limit
+    tests in test_s15_owner_caps (held runs refuse past the cap read-only and a release admits again; record refused
+    past bytes/uses and a trusted use starts a new record; superseded file ignored past its bytes, not consumed).
+    Each new test shown red on a broken variant (cap line disabled) and green on the code.
+  - service_restart.py::_checked_use, ::_checked_refusals (validation: shape bounds; the refusal tally saturates via
+    min(), never refuses), takeover_owner.py::_stop_service (precondition: version >= FIRST_IDLE_ONLY_STOP_VERSION,
+    not a count).
+- F2 test_admission_capture_bytes U2_1: provider variant pinned exactly (assertions.md).
+- scripts/test-requirements.json regenerated twice, byte-identical (3 new S15-O0C-BINDINGS checks).
