@@ -1201,7 +1201,8 @@ class ProviderRoutingTests(unittest.TestCase):
         )
         self.assertEqual(
             {
-                "client_versions": {"minimum": "2.1.0", "maximum_exclusive": "2.2.0"},
+                # S47C-4/5: Claude 2.1.336 failed its comparison, so the range excludes it.
+                "client_versions": {"minimum": "2.1.0", "maximum_exclusive": "2.1.336"},
                 "max_admissions_per_window": 40,
             },
             admission_settings(self.policy, "claude"),

@@ -4,6 +4,30 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- S47c, newest Codex and Claude clients (next package; the version is set when the batch is merged):
+  - Admitted ranges: Codex CLI from 0.164.0 up to, not including, 0.170.0 (unchanged; not widened). Claude Code
+    from 2.1.0 up to, not including, 2.1.336 (narrowed from 2.2.0, so 2.1.336 and later are refused).
+  - Exact builds checked (macOS arm64 executables, matched to the publishers' checksums):
+    - Codex 0.174.0, sha256 `5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7`: compared with 0.169.0 under
+      CoCoLo's launch, without a model call, and passed. Its live containment check has not run, so it is not admitted.
+    - Claude Code 2.1.336, sha256 `5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772`: compared with 2.1.323
+      and failed. It loads a new built-in plugin by default (`cc-plugin-verbs`) and writes a new frame before its init
+      frame, and CoCoLo stops the child in both cases. It is outside the range until a later unit handles both and its
+      live check passes.
+    - Checked live: none in this unit (no sign-in in the disposable homes these checks must use). Codex 0.164.0 was
+      checked live earlier; the live check of Codex 0.169.0 is still a condition for publishing the current range.
+  - Accepted policy limits (owner decision 1128 A): builds inside the range other than the checked ones are admitted
+    without being checked themselves. A quick live recheck of the builds installed at the time runs before each
+    release. Phase B (the offline fake-against-real comparison) is report-only, with known gaps (sockets, the privacy
+    check before saving, one socket defect); it could not record either new build (its privacy check refused a help
+    line and a new field), and it never replaces a live check.
+  - Updating your own Codex or Claude CLI is your choice. A build outside the shipped range is refused with the
+    existing message ("Client is outside the reviewed range; a COCOLO patch is required before use.").
+  - Codex children now also require `--ephemeral` in `codex exec --help` (the launch uses it); a build without it is
+    refused before launch (`codex_exec_options_unavailable`).
+  - A Claude child whose init frame does not report the permission mode is stopped
+    (`init_permission_mode_mismatch`), as one without a plugin list already was.
+
 - Package 0.8.87:
   - S26 (switch stays off): read-only children can run in labelled containers with a per-run proxy network, the task on stdin and OS custody; the selected CoCoLo login is reserved at admission (one writer per login, plain `cocolo_login_unavailable` / `cocolo_login_busy` refusals) and recovered only after its container is proven gone; process mode is unchanged.
   - Audit A4-D: a clean stop needs a complete journal sweep with nothing pending; a cut-off resend waits for the stored, confirmed retirement of the cut-off run's preparation; one usage entry's failure never stops the others; the review record is written in `finish`, after both stage bindings verified.

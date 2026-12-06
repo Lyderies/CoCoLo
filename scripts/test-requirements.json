@@ -11408,6 +11408,65 @@
   "source": "tests/requirements/s44a.json#S44A-3",
   "statement": "A usage report says plainly when its window holds no usage data: nothing recorded at all, a window before the first run was recorded, or a window between recorded runs, naming the first and last recorded times; and when runs lack complete usage it says so and leaves their tokens empty."
  },
+ "S47C-1": {
+  "checks": [
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_every_option_the_codex_launch_needs_is_required",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
+   "codex:tests.test_s47c_clients.RuntimeRefusalTests.test_a_codex_build_missing_ephemeral_is_refused_before_launch"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-1",
+  "statement": "Codex comparison of the exact build against the 0.169.0 record: every disabled feature exists and is off in the final launch, code_mode_host stays on, no new default-on feature adds a tool, codex exec --help lists every option the launch uses (--ignore-user-config, --ignore-rules, --ephemeral) and a build missing any of them is refused before launch, event/item names unchanged, role instructions rendered as a developer message."
+ },
+ "S47C-3": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-3",
+  "statement": "Both Codex pins are widened to >=0.164.0,<0.175.0 consistently only after S47C-1 and S47C-2 pass on one identity (exact build, executable sha256, launch digest); bridge.py's Codex comment states per build what was checked live, compared, or admitted unverified."
+ },
+ "S47C-4": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_claude_2_1_336_is_not_admitted_until_its_checks_pass"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-4",
+  "statement": "Claude 2.1.336: comparison against the 2.1.323 record and a live check through the real launch, on one identity; pass keeps >=2.1.0,<2.2.0, a failed or inconclusive check makes both Claude pins exclude 2.1.336 consistently; bridge.py's Claude comment states what stands behind 2.1.336."
+ },
+ "S47C-5": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_claude_2_1_336_is_not_admitted_until_its_checks_pass"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-5",
+  "statement": "Until S47C-4 passes, no build is published whose Claude pins admit 2.1.336."
+ },
+ "S47C-6": {
+  "checks": [
+   "codex:tests.test_s47c_clients.InitFieldsFailClosedTests.test_missing_fields_fail_closed",
+   "codex:tests.test_s47c_clients.RuntimeRefusalTests.test_a_claude_child_whose_init_omits_permission_mode_stops"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-6",
+  "statement": "The bridge's runtime permissionMode and plugin-list init checks fail closed (child refused) when the client does not report the field."
+ },
+ "S47C-8": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_status_boundaries_and_equivalence_of_both_formats"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-8",
+  "statement": "Tests: an inventory of the pins; boundary and equivalence tests for both pin formats (catalogue range string and routing min/max) with status expectations derived from the selected bounds and quoting client_check.py's messages; missing-option refusal; gate-failure tests (a failed or inconclusive S47C-2/4 means no widening / Claude exclusion)."
+ },
  "S8-HM3-1": {
   "checks": [
    "codex:tests.test_health_holds.HoldsTests.test_account_orphan_is_reported",

@@ -1065,6 +1065,7 @@
  "codex:tests.test_claude_activity.ClaudeActivityTests.test_ordinary_output_that_repeats_itself_keeps_counting": 0.0,
  "codex:tests.test_claude_gate_transport": 0.92,
  "codex:tests.test_claude_init_plugins": 7.71,
+ "codex:tests.test_s47c_clients": 4.0,
  "codex:tests.test_claude_structured_output": 24.29,
  "codex:tests.test_cleanup_contracts": 6.57,
  "codex:tests.test_cleanup_contracts.CleanupContractTests.test_deterministic_roundtrip_exact_domain_frozen_values_and_no_authority": 0.66,

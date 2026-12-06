@@ -103,6 +103,8 @@ def init_frame(**changes) -> dict:
         # Corrected for O10 VF (requirement): a client held to --json-schema also advertises its output tool.
         # and reports its version (O10 VF-6: a schema-held run refuses an init with none).
         "claude_code_version": "2.1.311",
+        # S47C-6: the mode COCOLO sets is required in the init frame (a frame without it stops the child).
+        "permissionMode": "dontAsk",
         "mcp_servers": [], "tools": ["StructuredOutput", "Read", "Glob", "Grep"], **changes,
     }
 
@@ -2178,7 +2180,8 @@ class CodexBridgeTests(BridgeTestCase):
         # An owner `allow` rule would otherwise run a matching command unsandboxed.
         self.assertIn("--ignore-rules", argv)
         self.assertIn("--ignore-user-config", argv)
-        self.assertEqual(("--ignore-user-config", "--ignore-rules"),
+        # Changed for S47C-1 (requirement): --ephemeral, which the launch also uses, is required too.
+        self.assertEqual(("--ignore-user-config", "--ignore-rules", "--ephemeral"),
                          bridge.CODEX_REQUIRED_EXEC_OPTIONS)
         # A client whose help does not list the option is refused before launch.
         launches = len(self.invocations("codex"))

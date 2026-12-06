@@ -129,9 +129,21 @@ CLAUDE_SCHEMA_MIN_VERSION = (2, 1, 311)
 # act when loaded (agents-md injects AGENTS.md and CLAUDE.md as context, telemetry fetches, plugin-authoring
 # can register a tool and a hook): one that is listed means the settings did not apply, so the child stops
 # (`init_plugin_not_disabled`). Any other plugin stops it too (`init_plugin_not_allowed`).
+# S47c: the reviewed Claude range in config/model-catalogue.json runs from 2.1.0 up to, but not including,
+# 2.1.336, and what stands behind it differs by build. 2.1.323 is the init frame captured above (no model call
+# beyond it). 2.1.336 (darwin-arm64 executable sha256
+# 5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772) was compared with 2.1.323 under this launch
+# against a local mock and FAILED: its init frame loads a new default-on built-in plugin, `cc-plugin-verbs` (the
+# child stops, `init_plugin_not_allowed`), and it writes a new `system`/`ui_invalidate` frame before the init
+# frame (the child stops, `missing_init_frame`). Its live check did not run (no sign-in in a disposable config
+# directory). 2.1.336 and later are therefore outside the range (S47C-4/5). Every other build in the range,
+# 2.1.335 included, is admitted, unverified (owner 1128 A: range admission; a live recheck runs before each
+# release).
 CLAUDE_ALLOWED_BUILTIN_PLUGINS = frozenset({"cc-plugin-privacy"})
 _CLAUDE_PLUGIN_KEYS = frozenset({"name", "path", "source"})
-# The init `permissionMode` COCOLO sets (--permission-mode and settings), checked when the client reports it.
+# The init `permissionMode` COCOLO sets (--permission-mode and settings). S47C-6: an init frame that does not
+# report it stops the child (`init_permission_mode_mismatch`), like one that reports another mode; a missing
+# plugin list stops it too (`init_plugin_not_allowed`).
 CLAUDE_PERMISSION_MODE = "dontAsk"
 CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # Codex features switched off for every child. `code_mode_host` must stay enabled:
@@ -139,30 +151,45 @@ CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # These disables plus `--ephemeral` are the pre-dispatch denial. It was demonstrated
 # live on codex-cli 0.164.0: under `--ephemeral`, `spawn_agent` fails before any
 # sub-agent run because no rollout exists, and no item event is emitted for the
-# attempt. The Codex range admitted by config/routing-policy.json runs from that
-# build up to, but not including, 0.170.0, and what stands behind it differs by build:
-# 0.164.0 was checked live; on 0.169.0 the surface this launch relies on was compared
-# without a model call and is unchanged (every feature named below still exists, no
-# new feature is on by default that adds a tool, `codex exec` still has the required
-# options, the event and item names are the same, and the role's instructions are
-# still rendered as a developer message); the builds in between, and later 0.169
-# builds, were neither compared nor checked. A comparison cannot show that the denial
-# itself still holds: the live containment check on 0.169.0 is a step of the release's
-# real-install trial, and the release is not to be published with this range unless
-# that check has passed (otherwise the upper bound goes back to 0.164.1). Widening the
-# range further requires the same comparison and a live containment check first.
+# attempt. The Codex range admitted by config/model-catalogue.json (mirrored in
+# config/routing-policy.json) runs from that build up to, but not including, 0.170.0,
+# and what stands behind it differs by build:
+# - 0.164.0 was checked live.
+# - 0.169.0 was compared without a model call: every feature named below still exists,
+#   no new feature is on by default that adds a tool, `codex exec` still has the
+#   required options, the event and item names are the same, and the role's
+#   instructions are still rendered as a developer message. A comparison cannot show
+#   that the denial itself still holds: the live containment check on 0.169.0 is a
+#   step of the release's real-install trial, and the release is not to be published
+#   with this range unless that check has passed (otherwise the upper bound goes back
+#   to 0.164.1).
+# - 0.174.0 (S47c; darwin-arm64 executable sha256
+#   5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7) was compared with
+#   0.169.0 under this launch against a local mock and passed (same model-visible tools;
+#   every disabled feature exists and is off in the final launch; `code_mode_host` on;
+#   the nine new default-on features add no tool; the role's instructions are a
+#   developer message; a new `<multi_agent_role>` developer text names concurrency slots
+#   but no sub-agent tool is offered). Its live containment check did not run (no
+#   sign-in in a disposable Codex home), so the range was NOT widened and 0.174.0 is
+#   outside it (S47C-3).
+# - Every other build in the range is admitted, unverified (owner 1128 A: range
+#   admission; a live recheck runs before each release).
+# Widening the range requires the same comparison and a live containment check on one
+# identity (exact build, executable sha256 and launch digest) first.
 # `skill_mcp_dependency_install` lets a skill the prompt mentions install and start
 # its declared MCP server, which would run outside the sandbox; skills from the user's
 # directories and from the export itself are listed to every child.
 # `--ignore-user-config` skips only config.toml. Without `--ignore-rules` Codex still
 # loads the owner's execpolicy rules, and an `allow` rule (setup writes one for the
 # primary's lifecycle commands) runs a matching command outside the sandbox. A client
-# whose `codex exec --help` does not list both options is refused before launch with
+# whose `codex exec --help` does not list all three options the launch uses (the two
+# above and `--ephemeral`, S47C-1) is refused before launch with
 # `codex_exec_options_unavailable`.
-CODEX_REQUIRED_EXEC_OPTIONS = ("--ignore-user-config", "--ignore-rules")
+CODEX_REQUIRED_EXEC_OPTIONS = ("--ignore-user-config", "--ignore-rules", "--ephemeral")
 # The routed Codex role's developer instructions reach a bridged child as this
-# configuration key, which codex-cli 0.164.0 and 0.169.0 render as a developer message
-# (checked with `codex debug prompt-input`, which makes no model call).
+# configuration key, which codex-cli 0.164.0, 0.169.0 and 0.174.0 render as a developer message
+# (0.164.0 and 0.169.0 checked with `codex debug prompt-input`, 0.174.0 in the request it
+# sends to a local mock; neither makes a model call).
 CODEX_DEVELOPER_INSTRUCTIONS_KEY = "developer_instructions"
 # This allowlist backs up the switches above. It only detects emitted, typed events: anything outside it stops the child, but it does not
 # prevent a call and cannot see one that emits no event.

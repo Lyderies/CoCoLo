@@ -48,10 +48,14 @@ and tools installed under your home folder, which the rule then runs.
   attestation, unknown or paid-usage billing, exhausted headroom (90% of a window) or a run cap, and
   re-checks at launch.
 - **Reviewed client versions only.** The installed routing policy admits Claude Code from 2.1.0 up to,
-  not including, 2.2.0, and Codex CLI from 0.164.0 up to, not including, 0.170.0. Codex 0.164.0 was
+  not including, 2.1.336, and Codex CLI from 0.164.0 up to, not including, 0.170.0. Codex 0.164.0 was
   checked live; for 0.169.0 the launch surface was compared without a model call, and the live
   containment check on 0.169.0 is part of this release's real-install trial. The release is not to be
   published with that range unless the check passes; otherwise the upper bound goes back to 0.164.1.
+  Codex 0.174.0 was compared and passed, but its live check has not run, so the range was not widened.
+  Claude Code 2.1.336 failed its comparison (a new built-in plugin on by default, a new frame before the
+  init frame), so it and later builds are outside the range. Other builds inside the range are admitted
+  without their own check (owner decision 1128 A); a live recheck runs before each release.
   A Claude child also needs Claude Code 2.1.311 or later, the first version shown to hold its result to
   the result schema (`--json-schema`); an older one is refused before launch, or stopped at its first
   frame (`init_client_unsupported`).

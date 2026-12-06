@@ -125,10 +125,12 @@ class InitCheckTests(unittest.TestCase):
                 self.assertEqual("additional_directories_present",
                                  self.check(frame_2_1_323(additional_directories=value)))
 
-    def test_CI_2_an_older_client_without_those_keys_still_passes(self):
+    def test_CI_2_S47C_6_a_client_without_permission_mode_stops_the_child(self):
+        # Changed for S47C-6 (requirement): a missing permissionMode fails closed instead of being skipped.
         frame = init_frame(model="claude-haiku-5-5", tools=[], claude_code_version="2.1.311")
-        self.assertNotIn("permissionMode", frame)
-        self.assertIsNone(self.check(frame))
+        del frame["permissionMode"]
+        self.assertNotIn("additional_directories", frame)
+        self.assertEqual("permission_mode_mismatch", self.check(frame))
 
     def test_CI_4_only_a_plain_version_is_recorded(self):
         self.assertEqual("2.1.323", bridge._init_client_version(frame_2_1_323()))

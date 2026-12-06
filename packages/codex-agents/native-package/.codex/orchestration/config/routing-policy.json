@@ -210,7 +210,7 @@
           "medium": {"model": "claude-sonnet-5-5", "effort": "medium"}
         }
       },
-      "client_versions": {"minimum": "2.1.0", "maximum_exclusive": "2.2.0"},
+      "client_versions": {"minimum": "2.1.0", "maximum_exclusive": "2.1.336"},
       "max_admissions_per_window": 40
     },
     "codex": {
