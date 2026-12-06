@@ -26,6 +26,7 @@ WHY = 'Real services, journal and stop; only the service process launch line is 
 COMMAND = 'learning-restart-service'
 MARKERS = ('CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'COCOLO_CHILD_SESSION')
 FLAGS = ['-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null']
+PRIMARY = {'CODEX_THREAD_ID': 'unfreeze-primary'}
 
 
 @contextlib.contextmanager
@@ -65,11 +66,14 @@ class UnfreezeHarness(DcapHarness):
             yield
 
     def owner(self, *arguments, env=None, line=None, error=None):
-        """The command from the owner's own terminal (no agent markers), or with the markers `env` gives."""
+        """The command from the primary session (a Codex primary's markers, the host class the brief names: "the
+        primary clears this without the owner"), or with exactly the markers `env` gives. Round 1 of the fix (M3):
+        an environment with no markers is the owner's terminal only when the existing owner-terminal check says so,
+        so the default is no longer the unmarked environment."""
         with mock.patch.dict(os.environ), self.service_process(line, error):
             for name in MARKERS:
                 os.environ.pop(name, None)
-            os.environ.update(env or {})
+            os.environ.update(PRIMARY if env is None else env)
             return self.attempt(COMMAND, *arguments)
 
     def restart_status(self):
@@ -114,6 +118,8 @@ class FrozenServiceRestartTests(UnfreezeHarness):
         blocked = self.open_run()
         code, refused = self.dispatch(blocked)
         self.assertEqual(2, code, refused)
+        # FIX-R1 M4: refused for the held capacity itself, not for any other reason.
+        self.assertEqual('result_capacity_busy', refused.get('reason_code'), refused)
         self.assertEqual([], self.replacements)
         old = self.hosts[-1]
 

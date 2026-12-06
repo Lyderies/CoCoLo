@@ -12,6 +12,11 @@
    "statement": "Primary decision on owner 1065: the primary session (the Claude Code or Codex primary host class, decided by the existing host-class check, as for the other primary learning-* commands) and the owner's own terminal may run learning-restart-service; a review child (the child session marker, the per-run custody marker, or --host-client from a child) and an unknown or mismatched host class are refused with nothing changed."
   },
   {
+   "id": "UNF-1c",
+   "source": "tests/requirements/unfreeze.json#UNF-1c",
+   "statement": "FIX-R1 M3: with no host marker and no --host-client, only the owner's own terminal may run learning-restart-service, proven by the existing owner-terminal check (stdin and stdout one terminal of this user, the process's controlling terminal); a child launched without any marker (pipes, no terminal) is refused host_client_unknown. The host class is checked before any record is read, so a refused child learns nothing of the records, and the record keeps only the latest host-class refusal, so a child's refusals never push other uses out."
+  },
+  {
    "id": "UNF-2",
    "source": "tests/requirements/unfreeze.json#UNF-2",
    "statement": "Before any stop, every run the project holds is proven to have no live child (launch journal plus process identity checks, the evidence D-CAP-1 uses); a proof that is missing or uncertain (process check failed, journal unreadable, identity unproven, a held run with no entry) refuses with a named reason code and changes nothing."
@@ -20,6 +25,16 @@
    "id": "UNF-2b",
    "source": "tests/requirements/unfreeze.json#UNF-2b",
    "statement": "The final no-child decision is made by the service itself at stop time, under the lock every launch journal write takes: it stops only if its journal is exactly as proven (same digest) and then closes its launch gate (no claim intent, spawn or container creation after it); a claim arriving between the proof and the stop is refused and nothing is stopped."
+  },
+  {
+   "id": "UNF-2c",
+   "source": "tests/requirements/unfreeze.json#UNF-2c",
+   "statement": "FIX-R1 M1 and L-M: the service's own stop check refuses, whatever digest it is sent, while any launch journal entry is spawning or launched, watched with a child not proven gone, or a container intent admitted, started, stopping or not proven stopped; it reads and checks the entries outside the lock every journal write takes (bounded to MAX_ENTRIES files) and only compares the write generation under that lock, so a slow read never holds up a claim or settlement and a write meanwhile keeps the gate open."
+  },
+  {
+   "id": "UNF-2d",
+   "source": "tests/requirements/unfreeze.json#UNF-2d",
+   "statement": "FIX-R1 M2: once the launch gate is closed no container is created (its admitted intent is read back under the open gate before creation, and an admitted or started container keeps the gate from closing); a container-mode freeze is cleared when its containers are recorded gone or settled, and otherwise refused container_unproven with nothing changed."
   },
   {
    "id": "UNF-3",
@@ -32,9 +47,19 @@
    "statement": "Refused, with nothing changed: a live child (it keeps running), a failed process check, a service that is not this project's, a command from a review child; a stop that does not complete is reported and nothing else is changed."
   },
   {
+   "id": "UNF-4b",
+   "source": "tests/requirements/unfreeze.json#UNF-4b",
+   "statement": "FIX-R1 H1: an accepted restart stop closes the launch gate only for a bounded window: a service that has not begun stopping within it withdraws the stop and launches again, so a stop that does not complete leaves the service serving and launching as before; the reply (service_stop_incomplete) says so in plain words and a re-run of the command can clear the freeze."
+  },
+  {
    "id": "UNF-5",
    "source": "tests/requirements/unfreeze.json#UNF-5",
    "statement": "Each use (stopped, not running or refused, its reason, the held slots and those released) is recorded beside the project's store and shown in learning-status; the reply says in plain words what happened and names its next step."
+  },
+  {
+   "id": "UNF-5b",
+   "source": "tests/requirements/unfreeze.json#UNF-5b",
+   "statement": "FIX-R1 L-M and LOW: every failure has a named outcome and a use record: unreadable service discovery while a service holds the project's host lock is service_unreadable (not running only when no live service holds it), an unexpected error is restart_check_failed, a stop request that got no answer is service_stop_unanswered, and a stop is reported only once the host lock is seen free or gone (a lock that cannot be checked is not released)."
   }
  ]
 }

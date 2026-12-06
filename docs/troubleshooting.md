@@ -583,17 +583,26 @@ primary session (Claude Code or Codex) or you, from your own terminal, can run t
 python3 -I -B -S -X pycache_prefix=/dev/null .codex/orchestration/cli.py learning-restart-service --project-root .
 ```
 
+From your own terminal means a real terminal: a process with no Claude Code or Codex markers and no terminal of its
+own (for example something a review started) is refused `host_client_unknown`, and a review child is refused
+`restart_child_refused`, before anything is read.
+
 It first proves, from the launch journal and the process table, that no child of any run the project holds is
-still alive, and that the running service is your own service for this project. Only then does it ask the service
-to stop through the service's own stop (no signal, no install, the collector is untouched); the service itself
-checks, under its launch journal's lock, that nothing was claimed or started since the proof, and refuses
-(`proof_changed`) if anything was. The next CoCoLo
-request starts a fresh service, which releases what the old one held. If any proof is missing it refuses with a
-reason (for example `child_alive`: a child is still running and keeps running; `child_unproven`,
-`journal_unreadable`, `service_not_this_project`, `restart_child_refused`: a review child cannot run it) and
-changes nothing.
-`service_stop_incomplete` means the stop was asked for but the service had not stopped in time; it stops by itself
-once it can. `learning-status` shows each use under `service_restarts`.
+still alive, and that the running service is your own service for this project. A run in a container counts as
+ended only once its container was recorded gone (`container_unproven` otherwise). Only then does it ask the service
+to stop through the service's own stop (no signal, no install, the collector is untouched). The service makes the
+final decision itself: it refuses (`proof_changed`) if anything was claimed or started since the proof, or if any
+child of its own may still be starting or running, whatever it was told. The next CoCoLo request starts a fresh
+service, which releases what the old one held. If any proof is missing it refuses with a reason (for example
+`child_alive`: a child is still running and keeps running; `child_unproven`, `journal_unreadable`,
+`service_unreadable`, `service_not_this_project`) and changes nothing; "not running" is said only when no service
+holds the project's lock.
+`service_stop_incomplete` means the service accepted the stop but had not stopped in time. A service that had not
+begun stopping within its short window (10 seconds) took the stop back by itself and serves and launches exactly as
+before; one that had begun finishes by itself. `learning-status` shows which; running the command again is safe.
+`service_stop_unanswered` means the stop request got no answer (the same applies), and `restart_check_failed` an
+unexpected error before anything was asked (nothing changed). `learning-status` shows each use under
+`service_restarts`.
 
 ## A run's open refused with `open_capacity_full` (or `open_busy` before 0.4.0)
 

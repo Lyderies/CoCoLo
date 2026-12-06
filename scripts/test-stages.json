@@ -669,5 +669,6 @@
  "root:test_s53g_enforce_r2": "e2e",
  "root:test_s53g_off": "e2e",
  "codex:tests.test_unfreeze_restart": "integration",
- "codex:tests.test_unfreeze_refusals": "integration"
+ "codex:tests.test_unfreeze_refusals": "integration",
+ "codex:tests.test_unfreeze_live": "integration"
 }

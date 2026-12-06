@@ -595,12 +595,15 @@ class ProjectServiceHost:
             if (entry.enrolled.host_client != OWNER_CLIENT
                     or entry.enrolled.request_digest != history_request_digest(request)):
                 return None
+            # FIX-R1 M1: the journal refuses while any child may be starting or alive, whatever the digest; H1: the
+            # stop is only requested here and begins at the next serve pass (`stopping_for_update`) while its window
+            # is open, else it is withdrawn and the gate reopens.
             try:
                 stopping = self._driver is not None and self._driver.close_for_restart(request.payload['proof_digest'])
             except Exception:
                 stopping = False
             if stopping:
-                self._update_stop_requested = True
+                self._restart_stop_requested = True
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
                                         'host', frozenset({request.operation}), restart_stop=stopping is True)
         if entry.enrolled.host_client == OWNER_CLIENT and request.operation not in OWNER_HISTORY_OPERATIONS:
@@ -792,7 +795,18 @@ class ProjectServiceHost:
             return True
 
     def stopping_for_update(self):
-        return getattr(self, '_update_stop_requested', False)
+        if getattr(self, '_update_stop_requested', False):
+            return True
+        if getattr(self, '_restart_stop_requested', False):
+            # FIX-R1 H1: learning-restart-service's accepted stop begins only while its launch gate's window is open;
+            # once that has ended it is withdrawn (the gate is open again) and this service serves on.
+            try:
+                if self._driver is not None and self._driver.commit_restart_stop():
+                    return True
+            except Exception:
+                pass
+            self._restart_stop_requested = False
+        return False
 
     def exhausted(self):
         self._owner()

@@ -669,5 +669,6 @@
  "root:test_s53g_enforce_r2": "scenario",
  "root:test_s53g_off": "scenario",
  "codex:tests.test_unfreeze_restart": "scenario",
- "codex:tests.test_unfreeze_refusals": "scenario"
+ "codex:tests.test_unfreeze_refusals": "scenario",
+ "codex:tests.test_unfreeze_live": "scenario"
 }

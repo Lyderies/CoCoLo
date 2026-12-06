@@ -28,3 +28,34 @@ and UNF-6 forbids a version bump here: the primary sets the version (and its run
 - scripts/cocolo_standard.py `CONSUMER_NOT_IN_01` gains `learning-restart-service` (a recovery command, not a
   consumer-lifecycle step), with its row in docs/standard/COCOLO-STANDARD-0.1.md and the regenerated
   consumer-lifecycle schema (`cocolo_standard.py --write`: one added name); the drift checks are unchanged.
+
+Fix round 1 (FIX-R1.md; nothing weakened; every change below is listed old -> new):
+- test_unfreeze_refusals `test_UNF_2b_a_claim_racing_the_decision_waits_for_it_and_is_then_refused` (old: a journal
+  write racing the decision WAITS while the decision reads the entries under the writer lock, is then refused, and
+  the gate closes) -> replaced by `test_UNF_2c_a_claim_racing_the_decision_is_never_blocked_by_its_reads_and_keeps_
+  the_gate_open` (new: the write is not blocked, it is written, the decision sees it under the lock and refuses, the
+  gate stays open and a later intent is written). Reason: FIX-R1 L-M (the review's finding is exactly the I/O under
+  the writer lock the old test pinned). The invariant is kept: nothing slips past a closed gate (no closure after a
+  write the decision did not read). Its catalogue line under UNF-2b was removed by hand (GEN-1 keeps committed checks).
+- test_unfreeze_restart `UnfreezeHarness.owner()` default environment: old no host markers (the owner's terminal,
+  accepted without proof) -> new a Codex primary's marker (`CODEX_THREAD_ID`), exactly `env` when given. Reason:
+  FIX-R1 M3 (an unmarked environment is the owner's only when the existing owner-terminal check says so; a test
+  process has no terminal). Every test's expected outcome is unchanged.
+- test_unfreeze_refusals `test_UNF_1b_a_primary_session_may_restart_the_service`: the 'owner terminal' subtest now
+  runs with `core_api._owner_terminal` answering True (the others False); its expectation (stopped) is unchanged.
+  The same environment without a terminal is refused by the new `test_UNF_1c_a_child_launched_without_any_marker_
+  is_refused` (real subprocess, and in process).
+- test_unfreeze_refusals `RefusalHarness.assert_unchanged`: ADDED the launch-gate-open check (a claim intent is
+  written and removed) to every refusal; nothing removed.
+- test_unfreeze_refusals `test_UNF_4_a_stop_that_does_not_complete_is_reported_and_nothing_else_changes`: setup
+  adds the service's commit window patch (`launch_journal.RESTART_COMMIT_SECONDS` 0.3 s, beside the command's wait of
+  1 s it already patched, which must outlast it); ADDED requirement UNF-4b and the assertions that the gate is open
+  (assert_unchanged) and that running the command again stops the service; the old assertions are unchanged.
+- test_unfreeze_refusals `test_UNF_4_a_live_child_is_refused_and_keeps_running`: its setup moved verbatim into the
+  harness helper `live_child()` (shared with the new direct-op test); assertions unchanged.
+- test_unfreeze_restart `test_UNF_3_...`: ADDED `reason_code == 'result_capacity_busy'` for the refused dispatch
+  (FIX-R1 M4); nothing removed.
+- service_restart.REASONS texts: `service_stop_incomplete`, `proof_changed` and `host_client_unknown` reworded to
+  say what is now true (the existing 'did not stop' and 'try again' message assertions still hold);
+  refusal_steps EXACT `service_stop_incomplete` reworded; new codes `container_unproven`, `service_stop_unanswered`,
+  `restart_check_failed` with their own steps (RefusalWordsTests covers each).

@@ -4306,5 +4306,6 @@
  "root:test_s53g_enforce_r2": 32.0,
  "root:test_s53g_off": 15.0,
  "codex:tests.test_unfreeze_restart": 26.0,
- "codex:tests.test_unfreeze_refusals": 32.0
+ "codex:tests.test_unfreeze_refusals": 32.0,
+ "codex:tests.test_unfreeze_live": 12.0
 }

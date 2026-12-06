@@ -125,6 +125,10 @@ RECHECK_SECONDS = 0.2
 MAX_MARKER_BYTES = 4_096
 PS_PATHS = ('/bin/ps', '/usr/bin/ps')
 PS_TIMEOUT_SECONDS = 5
+# UNFREEZE FIX-R1 H1: how long a launch gate closed for learning-restart-service stays closed before its service
+# begins stopping (`commit_restart_stop`, at its next serve pass); a service that has not begun by then withdraws the
+# stop and launches again. The command waits longer than this (service_restart.STOP_WAIT_SECONDS) before it reports.
+RESTART_COMMIT_SECONDS = 10.0
 _BRIDGE = re.compile(r'brg_[0-9a-f]{32}')
 _TOKEN = re.compile(r'lnc_[0-9a-f]{32}')
 _PROCESS_TOKEN = re.compile(r'pit_[0-9a-f]{32}')  # A process intent's file name (version 3).
@@ -288,8 +292,13 @@ class LaunchJournal:
         self._released = False
         # UNF-2b: every entry write and removal takes this lock, and the launch gate (claim intents, spawns, container
         # creation) is checked under it, so a restart's final decision (`close_for_restart`) sees no write half-way.
+        # FIX-R1 L-M: each write and removal counts one generation, so that decision reads the entries outside the
+        # lock and only compares the generation under it.
         self._gate = threading.RLock()
-        self._closed_for_restart = False
+        self._generation = 0
+        # FIX-R1 H1: closed for a restart until this monotonic time unless the stop is committed by then.
+        self._restart_until = None
+        self._restart_committed = False
         self._lock_pid = os.getpid()
         # Where the next bounded listing starts, per purpose: successive passes reach every file.
         self._cursors = {}
@@ -358,19 +367,50 @@ class LaunchJournal:
             raise JournalError('launch journal is released')
 
     def _launch_open(self):
-        """UNF-2b: called under `_gate` before anything that leads to a claim or a child; refused once closed."""
-        if self._closed_for_restart:
+        """UNF-2b: called under `_gate` before anything that leads to a claim or a child; refused while closed for a
+        restart: for good once the stop is committed, else until the commit window ends (FIX-R1 H1)."""
+        if self._restart_committed or (self._restart_until is not None and time.monotonic() < self._restart_until):
             raise JournalError('launch journal is closed for a restart')
 
     def close_for_restart(self, digest):
-        """UNF-2b (learning-restart-service): the service's own final decision, under the lock every entry write
-        takes. True, and from then on no claim intent, spawn or container creation, only when the entries are exactly
-        those the restart proved (`proof_digest`); False (nothing changed) when anything moved on since."""
+        """UNF-2b (learning-restart-service): the service's own final decision. True, and from then on no claim
+        intent, spawn or container creation (until the stop is committed or its window ends), only when
+
+        - FIX-R1 M1: no entry may have a child starting or alive or a container that may exist (`_restart_blocks`),
+          whatever digest was sent: the service checks this itself; and
+        - the entries are exactly those the restart proved (`proof_digest`).
+
+        FIX-R1 L-M: the entries are read and checked outside the lock every entry write takes (bounded: at most
+        MAX_ENTRIES files, each at most MAX_ENTRY_BYTES), so a slow read never holds up a claim or a settlement;
+        under the lock only the write generation is compared, and any write meanwhile refuses. False: nothing
+        changed (the gate stays as it was)."""
         with self._gate:
-            if self._released or digest is None or proof_digest(self.directory) != digest:
+            if self._released or digest is None:
                 return False
-            self._closed_for_restart = True
+            if self._restart_committed:
+                return True  # already stopping
+            generation = self._generation
+        if _restart_snapshot(self.directory, check=True) != digest:
+            return False
+        with self._gate:
+            if self._released or self._generation != generation:
+                return False
+            if not self._restart_committed:
+                self._restart_until = time.monotonic() + RESTART_COMMIT_SECONDS
             return True
+
+    def commit_restart_stop(self):
+        """FIX-R1 H1: the service begins its restart stop (its serve loop, before it leaves). True: the gate stays
+        closed for good; False when no closure is pending or its window ended (withdrawn: the gate is open again and
+        the service serves on as before)."""
+        with self._gate:
+            if self._restart_committed:
+                return True
+            if self._restart_until is not None and time.monotonic() < self._restart_until:
+                self._restart_committed = True
+                return True
+            self._restart_until = None
+            return False
 
     def _sync_directory(self):
         descriptor = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
@@ -386,6 +426,7 @@ class LaunchJournal:
 
     def _write_locked(self, bridge_run_id, value):
         self._writable()
+        self._generation += 1
         value = {name: item for name, item in value.items() if name != 'marker_path'}
         if checked_entry(value) is None or entry_key(value) != bridge_run_id:
             raise JournalError('launch entry is invalid')
@@ -655,6 +696,7 @@ class LaunchJournal:
 
     def _remove_locked(self, bridge_run_id):
         self._writable()
+        self._generation += 1
         path = self._path(bridge_run_id)
         if _matches(bridge_run_id, _BRIDGE):
             with contextlib.suppress(OSError):
@@ -895,8 +937,37 @@ def unresolved(directory, *, now_ms=None):
 
 def proof_digest(directory):
     """UNF-2b: one digest of every entry file in that folder (name and checked content), as a restart proved them
-    and as the service checks them again at its stop; None when the folder or an entry cannot be read. A missing
-    folder is an empty journal."""
+    and as the service checks them again at its stop; None when the folder or an entry cannot be read, or it holds
+    more than MAX_ENTRIES entry files (FIX-R1 L-M: bounded). A missing folder is an empty journal."""
+    return _restart_snapshot(directory)
+
+
+def _restart_blocks(directory, value):
+    """FIX-R1 M1: whether this entry keeps a restart from closing the launch gate, whatever digest was sent.
+
+    Never blocks: a settled entry; a run still `claimed` (never spawned: the closed gate refuses its spawn) or
+    recorded `gone`; a container entry the OS reported gone, or an intent not yet admitted (a container is created
+    only from an admitted intent read back under the open gate); a process intent (no child exists before its
+    `claimed` entry and a spawn). Blocks: a run spawning or launched; a watched run whose child is not proven gone
+    (`tree_state`); a container intent admitted, started, stopping or not proven stopped."""
+    state, version = value['state'], value['version']
+    if state == 'settled':
+        return False
+    if version == 1:
+        if state in ('claimed', 'gone'):
+            return False
+        if state == 'watched':
+            return tree_state({**value, 'marker_path': str(Path(directory) / (value['bridge_run_id'] + '.done'))}) \
+                != 'gone'
+        return True
+    if version == 2:
+        return not (state == 'gone' or (state == 'intent' and value['bridge_run_id'] is None))
+    return False
+
+
+def _restart_snapshot(directory, *, check=False):
+    """The proof digest of that folder (see `proof_digest`); with `check`, None also when any entry blocks a
+    restart (`_restart_blocks`)."""
     import hashlib
     directory = Path(directory)
     try:
@@ -904,6 +975,8 @@ def proof_digest(directory):
     except FileNotFoundError:
         names = []
     except OSError:
+        return None
+    if len(names) > MAX_ENTRIES:
         return None
     rows = []
     for name in names:
@@ -914,6 +987,8 @@ def proof_digest(directory):
         if value is None:
             if not (directory / name).exists():
                 continue  # removed since it was listed
+            return None
+        if check and _restart_blocks(directory, value):
             return None
         rows.append([name, value])
     return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode('ascii')).hexdigest()

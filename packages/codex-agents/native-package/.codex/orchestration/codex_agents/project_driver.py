@@ -3714,6 +3714,12 @@ class RunDriver:
         journal = getattr(self, '_journal', None)
         return journal is not None and journal.close_for_restart(digest)
 
+    def commit_restart_stop(self):
+        """FIX-R1 H1: the service begins the restart stop it accepted; False once its window ended (withdrawn: its
+        launch gate is open again and it serves on)."""
+        journal = getattr(self, '_journal', None)
+        return journal is not None and journal.commit_restart_stop()
+
     def stuck_slots(self):
         """Stranded runs and abandoned monitor slots; cleanup keeps its live retry duty."""
         return sum(1 for run in self._runs.values() if self._stranded(run)) + len(self._stuck_monitor)

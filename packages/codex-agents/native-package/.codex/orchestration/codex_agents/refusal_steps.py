@@ -72,8 +72,14 @@ EXACT = {
     'child_alive': "Wait for the running child to finish (learning-run-status shows it), then try again.",
     'child_unproven': "Wait a moment and try again; learning-status shows the runs whose end is not yet confirmed.",
     'run_unproven': "Run learning-status to see the held run; it is released by the account's own rules in time.",
+    'container_unproven': "Wait for the container run to end (learning-status shows container holds); its service "
+                          "or the next one's container recovery settles it, then try again.",
     'proof_changed': "A run moved on while it was checked: run learning-restart-service again.",
-    'service_stop_incomplete': "Run learning-status in a moment: the service stops by itself once it can.",
+    'service_stop_incomplete': "Run learning-status in a moment to see whether the service stopped; if it still "
+                               "serves, run learning-restart-service again.",
+    'service_stop_unanswered': "Run learning-status in a moment, then run learning-restart-service again.",
+    'restart_check_failed': "Try learning-restart-service again in a moment; if it repeats, run learning-status and "
+                            "report it.",
     'history_orchestration_other_scope': "Opened before a CoCoLo update: try learning-close-orchestration with the "
                                          "same handle. Without update hand-over, it ends after 24 idle hours. "
                                          "Open a new one with learning-open-orchestration.",

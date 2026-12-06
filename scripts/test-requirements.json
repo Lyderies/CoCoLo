@@ -13057,6 +13057,7 @@
  },
  "UNF-1": {
   "checks": [
+   "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
    "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_1_with_no_service_running_nothing_is_stopped",
    "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_3_a_frozen_service_is_restarted_and_a_new_review_is_admitted"
   ],
@@ -13071,6 +13072,15 @@
   ],
   "source": "tests/requirements/unfreeze.json#UNF-1b",
   "statement": "Primary decision on owner 1065: the primary session (the Claude Code or Codex primary host class, decided by the existing host-class check, as for the other primary learning-* commands) and the owner's own terminal may run learning-restart-service; a review child (the child session marker, the per-run custody marker, or --host-client from a child) and an unknown or mismatched host class are refused with nothing changed."
+ },
+ "UNF-1c": {
+  "checks": [
+   "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1c_a_child_launched_without_any_marker_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1c_a_child_learns_nothing_of_the_records_and_cannot_push_uses_out"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1c",
+  "statement": "FIX-R1 M3: with no host marker and no --host-client, only the owner's own terminal may run learning-restart-service, proven by the existing owner-terminal check (stdin and stdout one terminal of this user, the process's controlling terminal); a child launched without any marker (pipes, no terminal) is refused host_client_unknown. The host class is checked before any record is read, so a refused child learns nothing of the records, and the record keeps only the latest host-class refusal, so a child's refusals never push other uses out."
  },
  "UNF-2": {
   "checks": [
@@ -13099,15 +13109,34 @@
  "UNF-2b": {
   "checks": [
    "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2b_a_changed_journal_keeps_the_gate_open",
-   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2b_a_claim_racing_the_decision_waits_for_it_and_is_then_refused",
    "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2b_the_proven_digest_closes_the_gate_and_no_claim_or_spawn_follows",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_claim_racing_the_decision_is_never_blocked_by_its_reads_and_keeps_the_gate_open",
    "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_2b_a_claim_arriving_between_the_proof_and_the_stop_is_refused_and_nothing_stops"
   ],
   "source": "tests/requirements/unfreeze.json#UNF-2b",
   "statement": "The final no-child decision is made by the service itself at stop time, under the lock every launch journal write takes: it stops only if its journal is exactly as proven (same digest) and then closes its launch gate (no claim intent, spawn or container creation after it); a claim arriving between the proof and the stop is refused and nothing is stopped."
  },
+ "UNF-2c": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_claim_racing_the_decision_is_never_blocked_by_its_reads_and_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_starting_or_running_child_refuses_the_closure_whatever_the_digest",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_2c_the_stop_sent_directly_with_the_current_digest_is_refused_while_a_child_runs"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2c",
+  "statement": "FIX-R1 M1 and L-M: the service's own stop check refuses, whatever digest it is sent, while any launch journal entry is spawning or launched, watched with a child not proven gone, or a container intent admitted, started, stopping or not proven stopped; it reads and checks the entries outside the lock every journal write takes (bounded to MAX_ENTRIES files) and only compares the write generation under that lock, so a slow read never holds up a claim or settlement and a write meanwhile keeps the gate open."
+ },
+ "UNF-2d": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.ContainerGateTests.test_UNF_2d_a_container_run_is_proven_once_its_container_is_gone_else_refused_with_its_reason",
+   "codex:tests.test_unfreeze_refusals.ContainerGateTests.test_UNF_2d_an_admitted_or_started_container_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.ContainerGateTests.test_UNF_2d_once_the_gate_is_closed_no_container_is_created"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2d",
+  "statement": "FIX-R1 M2: once the launch gate is closed no container is created (its admitted intent is read back under the open gate before creation, and an admitted or started container keeps the gate from closing); a container-mode freeze is cleared when its containers are recorded gone or settled, and otherwise refused container_unproven with nothing changed."
+ },
  "UNF-3": {
   "checks": [
+   "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
    "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_3_a_frozen_service_is_restarted_and_a_new_review_is_admitted"
   ],
   "source": "tests/requirements/unfreeze.json#UNF-3",
@@ -13128,6 +13157,14 @@
   "source": "tests/requirements/unfreeze.json#UNF-4",
   "statement": "Refused, with nothing changed: a live child (it keeps running), a failed process check, a service that is not this project's, a command from a review child; a stop that does not complete is reported and nothing else is changed."
  },
+ "UNF-4b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4b_an_accepted_closure_reopens_unless_the_service_begins_stopping_in_time",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_stop_that_does_not_complete_is_reported_and_nothing_else_changes"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-4b",
+  "statement": "FIX-R1 H1: an accepted restart stop closes the launch gate only for a bounded window: a service that has not begun stopping within it withdraws the stop and launches again, so a stop that does not complete leaves the service serving and launching as before; the reply (service_stop_incomplete) says so in plain words and a re-run of the command can clear the freeze."
+ },
  "UNF-5": {
   "checks": [
    "codex:tests.test_unfreeze_refusals.RefusalWordsTests.test_UNF_5_every_refusal_says_what_happened_and_names_its_own_next_step",
@@ -13137,6 +13174,16 @@
   ],
   "source": "tests/requirements/unfreeze.json#UNF-5",
   "statement": "Each use (stopped, not running or refused, its reason, the held slots and those released) is recorded beside the project's store and shown in learning-status; the reply says in plain words what happened and names its next step."
+ },
+ "UNF-5b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_a_stop_is_reported_only_once_the_host_lock_is_seen_released",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_a_stop_the_service_did_not_answer_has_its_own_reason",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_an_unexpected_error_has_a_named_outcome_and_a_use_record",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_unreadable_service_discovery_is_never_reported_as_not_running"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-5b",
+  "statement": "FIX-R1 L-M and LOW: every failure has a named outcome and a use record: unreadable service discovery while a service holds the project's host lock is service_unreadable (not running only when no live service holds it), an unexpected error is restart_check_failed, a stop request that got no answer is service_stop_unanswered, and a stop is reported only once the host lock is seen free or gone (a lock that cannot be checked is not released)."
  },
  "USAGE-RECHECK-1": {
   "checks": [

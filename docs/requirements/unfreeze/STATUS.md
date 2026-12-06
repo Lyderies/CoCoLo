@@ -5,25 +5,43 @@ feat/0889-self-unfreeze, base batch/0887 10e556ca. Brief: BRIEF.md (owner decisi
 Requirement registry: tests/requirements/unfreeze.json (UNF-1..UNF-5; UNF-6 = no version bump, evidence: VERSION and
 runtime-releases.json untouched).
 
-## Design
-- New `learning-restart-service --project-root P [--state-root S]` (cli.py; module codex_agents/service_restart.py,
-  listed in runtime_files.py). Not a primary-host command, so a protected runtime copy refuses it.
-- Order: read-only ledger (project id; runs the account still counts, `active_run_capacity`, not crashed, LIMIT 65)
-  -> host class (any Codex/Claude marker, a CoCoLo child marker or an explicit --host-client refuses
-  `owner_host_required`) -> service identity (hint names the registered project; runtime folder this uid and 0700;
-  socket peer this uid; launch line `takeover_process.same_project_service`: this state and project) -> journal proof
-  (`prove_no_child`: every unsettled entry of any instance must be `launch_journal.tree_state` 'gone'; every counted
-  run must have such an entry or a settled one; `legacy_unknown` never proven) -> journal re-read must equal the
-  snapshot taken before the proof (`proof_changed`) -> the service's own `service.stop_for_update` as OWNER_CLIENT
-  (enrolled with the CollectorPaths client type) -> wait for the host lock release (STOP_WAIT_SECONDS 30) ->
-  re-read the counted runs (released_at_stop).
-- No service running: outcome `not_running`, nothing done. The command never starts a service: the next request does.
-- Reason codes (fixed, each with its own refusal_steps EXACT step): owner_host_required, restart_project_unknown,
-  restart_records_unreadable, service_unreadable, service_unproven, service_not_this_project, process_check_failed,
-  journal_unreadable, child_alive, child_unproven, run_unproven, proof_changed, service_stop_incomplete.
-- Record: `<state>/projects/<id>/service-restarts.json` (0600, atomic replace, last 10 uses: at_ms, outcome,
-  reason_code, held_slots, released_at_stop); only into the existing owner-only project folder. learning-status:
-  `service_restarts` {uses, last, summary} or null. docs/troubleshooting.md has a new section.
+## Design (current, after fix round 1; the round notes below keep the history)
+- `learning-restart-service --project-root P [--state-root S] [--host-client H]` (cli.py; module
+  codex_agents/service_restart.py, in runtime_files.py; in PRIMARY_HOST_COMMANDS since round 2).
+- Order: host class FIRST, before any record is read (FIX-R1 LOW): child session marker or run custody marker ->
+  `restart_child_refused`; a primary's markers via `hosts.resolve_host_client`; no marker and no --host-client ->
+  allowed only when `core_api._owner_terminal()` (the existing owner-terminal check) says so, else
+  `host_client_unknown` (FIX-R1 M3: a child launched without markers has pipes, no terminal) -> read-only ledger
+  (project id; runs the account still counts, `active_run_capacity`, not crashed, LIMIT 65) -> service discovery:
+  the project's host lock (`<state>/rt/<digest>/host.lock`) free or absent -> `not_running`; uncheckable ->
+  `service_unreadable`; held -> hint (unreadable -> `service_unreadable`, FIX-R1 L-M), runtime folder this uid and
+  0700, socket peer this uid, launch line `takeover_process.same_project_service` -> `launch_journal.proof_digest`
+  (bounded to MAX_ENTRIES files) -> journal proof `prove_no_child` (every unsettled v1 entry `tree_state` 'gone';
+  a v2 container entry proven only when 'gone', an unadmitted intent has none, anything else
+  `container_unproven` (FIX-R1 M2); every counted run covered by a proven or settled entry) -> owner enrollment
+  (CollectorPaths client type) -> `service.stop_for_restart` {proof_digest} (timeout STOP_REQUEST_SECONDS 20).
+- Service side (`_authorize_history` -> RunDriver.close_for_restart -> LaunchJournal.close_for_restart): reads the
+  entries OUTSIDE the journal's writer lock `_gate` (FIX-R1 L-M), refusing if any entry blocks a restart whatever
+  the digest (`_restart_blocks`, FIX-R1 M1: v1 spawning/launched, watched with a child not `tree_state` 'gone'; v2
+  admitted intent/started/stopping/stop_failed) or the digest differs; then under `_gate` compares only the write
+  generation (every `_write_locked`/`_remove_locked` counts one) and closes the launch gate for
+  `RESTART_COMMIT_SECONDS` (10 s). Reply {stopping: true|false}; false -> `proof_changed`, nothing changed.
+- FIX-R1 H1: the host sets `_restart_stop_requested`; its serve loop's `stopping_for_update()` commits the stop
+  (`commit_restart_stop`: gate closed for good) only inside the window; after it the stop is withdrawn, the gate
+  reopens and the service serves on. The CLI waits STOP_WAIT_SECONDS (30 s, longer than the window) for the host
+  lock to be seen free or absent (an uncheckable lock is never "released") -> `stopped`; else
+  `service_stop_incomplete` (answered) or `service_stop_unanswered` (the request got no answer). Any unexpected
+  error before the request -> `restart_check_failed`. Every outcome is recorded.
+- The launch gate (`_launch_open`, under `_gate`): claim intents (v2 container, v3 process), `check_intent` (the
+  container read-back before creation) and `spawning`. `claimed`, `admitted` and settlement writes are not gated.
+- Reason codes (each with its refusal_steps EXACT step except host_client_unknown, the existing one):
+  restart_child_refused, host_client_unknown, restart_project_unknown, restart_records_unreadable,
+  service_unreadable, service_unproven, service_not_this_project, process_check_failed, journal_unreadable,
+  child_alive, child_unproven, run_unproven, container_unproven, proof_changed, service_stop_incomplete,
+  service_stop_unanswered, restart_check_failed.
+- Record: `<state>/projects/<id>/service-restarts.json` (0600, atomic replace, last 10 uses; only the latest
+  host-class refusal is kept, FIX-R1 LOW); learning-status `service_restarts` {uses, last, summary} or null.
+  docs/troubleshooting.md section updated for fix round 1.
 
 ## Tests (RED first, then GREEN)
 - RED (before any code): tests.test_unfreeze_restart 2 errors (argparse: invalid choice 'learning-restart-service'
@@ -67,6 +85,38 @@ runtime-releases.json untouched).
   parallel_tests --module (both unfreeze modules): metadata_errors [], failed_units [], requirement_failures [];
   catalogue regenerated twice byte-identical (the renamed round-1 check removed from UNF-4 by hand: GEN-1 keeps
   committed checks); root generate_test_metadata + s1_launch_metadata OK; ruff clean.
+
+## Fix round 1 (FIX-R1.md; review reviews/040-unfreeze-security-run-20261206-131049, both NOT READY)
+New requirement IDs (tests/requirements/unfreeze.json): UNF-1c (M3 + LOW), UNF-2c (M1 + L-M lock), UNF-2d (M2),
+UNF-4b (H1), UNF-5b (L-M + LOW). New module tests.test_unfreeze_live (real collector and project service
+processes, the E2c harness; registered scenario/integration).
+- RED (before any code, base b35b6331): unfreeze modules 43 tests, 10 failures + 4 errors, each the finding:
+  H1 incomplete-stop test JournalError 'closed for a restart' at the new gate-open check; UNF-4b no
+  commit_restart_stop; M1 direct op {'stopping': True} on a live child, journal close True on spawning/launched/
+  watched; M2 close True on an admitted intent and at podman create, prove_no_child child_unproven/run_unproven
+  instead of container_unproven/proven; M3 subprocess child without markers -> service_not_this_project (it went
+  on), child on an unregistered root -> restart_project_unknown, 12 child refusals evicted the real use; L-M the
+  racing claim blocked by the decision's reads, unreadable hint -> not_running, lock uncheckable -> stopped,
+  enrollment error escaped (RuntimeError); LOW HistoryError -> service_stop_incomplete. tests.test_unfreeze_live
+  RED: a child with no marker STOPPED a real service. (test_UNF_2d_once_the_gate_is_closed_no_container_is_created
+  and the UNF-3 result_capacity_busy assertion held on the base: proofs of existing behaviour.)
+- GREEN: test_unfreeze_restart + test_unfreeze_refusals + test_unfreeze_live 44 OK 82 s (live module 7 s).
+  parallel_tests --module (all three): metadata_errors [], failed_units [], requirement_failures []. Catalogue
+  regenerated twice byte-identical (the replaced racing check removed from UNF-2b by hand, GEN-1).
+- Regression (named modules): refusal_steps, reply_shape_compatibility, b2_service_outcome, launch_journal,
+  container_launch_journal, rsf_s7_journal 147 OK 31 s; dupd1_idle_handover, dupd1_service_launch,
+  b4t_takeover_owner, service_protocol, dcap1_dispatch, health_holds, a4t_custody, host_commands 228 tests 80 s:
+  only the 2 known base failures in dcap1_dispatch (ReviewReplyCauseTests/SavedReplyCauseTests, see round 1);
+  b4m_compatibility 7 OK; root generate_test_metadata + s1_launch_metadata OK; test_runtime_release fails only on
+  the known runtime digest pin (UNF-6). ruff clean.
+- Not run here: `parallel_tests.py --affected 10e556ca` (service_host, project_driver and launch_journal are
+  widely imported) and test_reply_shape_live (778 s; the stop_for_restart reply shape is unchanged): for the primary
+  before merge.
+- Remaining (recorded, not fixed): the `recorded` field of a host-class refusal still says whether the project's
+  record folder exists; the owner-terminal check cannot tell the owner from a same-user process that opens a pty of
+  its own (its documented limit); markers remain a consistency check, not identity (hosts.py trust model); the
+  freeze itself is reproduced only in process (a real service cannot be given D-CAP-1 off), the real-process test
+  proves the identity check, stop and fresh start.
 
 ## Open points for the primary / owner
 - (Round 1 open points on the host class and the race are closed by UNF-1b and UNF-2b above.)

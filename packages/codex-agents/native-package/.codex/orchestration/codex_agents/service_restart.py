@@ -1,21 +1,33 @@
 """UNFREEZE (owner decision 1065): a proof-gated restart of this project's frozen service.
 
 `learning-restart-service` stops this project's service through its own authenticated stop operation
-(`service.stop_for_update`, the verified idle stop the update hand-over uses), never by a signal, an install or the
-collector, and only once CoCoLo has proven that no child of any run the project holds is alive:
+(`service.stop_for_restart`, owner enrollment as for the update hand-over's stop), never by a signal, an install or
+the collector, and only once CoCoLo has proven that no child of any run the project holds is alive:
 
 - every unsettled launch journal entry (whatever service instance wrote it) has `launch_journal.tree_state` 'gone'
   (a claimed run never spawned; a watched one passes the two-sample kernel proof with its watchdog's confirmation);
+  a container entry is proven only once the OS reported its container gone (an intent not yet admitted has none);
 - every run the account still counts for the project has such an entry (an earlier version's slot never does).
+
+Who may run it (UNF-1b, FIX-R1 M3): a primary session (the existing host-class check) or the owner's own terminal
+(no host marker, and the existing owner-terminal check: a controlling terminal of this user); a review child (its
+child or run marker) or anything else is refused, before any record is read.
 
 The service must be this account's service for exactly this project: its hint names the registered project, its
 private folder is this user's and owner-only, its socket peer is this user's, and its launch line names this state
-and project folder (`takeover_process.same_project_service`). Anything missing or uncertain refuses with a fixed
-reason and changes nothing. After the stop the next CoCoLo request starts a fresh service, which settles what the
-old one held by the existing rules. Each use is recorded beside the project's store and shown by learning-status.
+and project folder (`takeover_process.same_project_service`). "Not running" is said only when no live service holds
+the project's host lock; anything missing or uncertain refuses with a fixed reason and changes nothing.
+
+The final decision is the service's own (UNF-2b, FIX-R1 M1): it stops only if its launch journal is still exactly as
+proven AND none of its entries has a child starting or alive or a container that may exist; it then closes its launch
+gate and begins stopping at its next pass. If it has not begun within its window (launch_journal.RESTART_COMMIT_SECONDS)
+it withdraws the stop and serves on as before (FIX-R1 H1). After the stop the next CoCoLo request starts a fresh
+service, which settles what the old one held by the existing rules. Each use is recorded beside the project's store
+and shown by learning-status; every failure has a named reason.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -24,19 +36,27 @@ import secrets
 import stat
 import time
 
+# How long the command waits for the service's host lock to be released once it asked for the stop: longer than the
+# service's own commit window (launch_journal.RESTART_COMMIT_SECONDS), so a stop it withdrew is withdrawn by then.
 STOP_WAIT_SECONDS = 30.0
+# The stop request itself: the service checks its journal (and any watched child) before it answers.
+STOP_REQUEST_SECONDS = 20.0
 RECORD_NAME = 'service-restarts.json'
 MAX_RECORDED_USES = 10
 MAX_RECORD_BYTES = 8192
 MAX_HELD_RUNS = 64
 OUTCOMES = frozenset({'stopped', 'not_running', 'refused'})
+# FIX-R1 LOW: refusals of the caller's host class; the record keeps only the latest of them, so a child calling again
+# and again never pushes the other uses out.
+HOST_REFUSALS = frozenset({'restart_child_refused', 'host_client_unknown'})
 
 _NOTHING = ' Nothing was changed.'
 REASONS = {
     'restart_child_refused': 'A review child cannot restart the project service; only the primary session or the owner '
                              'can.' + _NOTHING,
     'host_client_unknown': 'The session running this command is neither one primary host nor the owner\'s own '
-                           'terminal (its host markers are missing, mixed or disagree with --host-client).' + _NOTHING,
+                           'terminal (its host markers are missing, mixed or disagree with --host-client, or it has '
+                           'none and is not at a terminal of its own).' + _NOTHING,
     'restart_project_unknown': 'This project is not registered with CoCoLo.' + _NOTHING,
     'restart_records_unreadable': "CoCoLo's account records could not be read to list the runs this project holds." + _NOTHING,
     'service_unreadable': "This project's service details could not be read just now; try again in a moment."
@@ -52,11 +72,19 @@ REASONS = {
     'child_unproven': "CoCoLo could not prove that every child of the runs this project holds has ended (a process "
                       "check failed or a run's end is not confirmed)." + _NOTHING,
     'run_unproven': 'A run this project holds has no launch record that proves its child ended.' + _NOTHING,
-    'proof_changed': 'A run was claimed or moved on after it was checked, so the service did not stop; try again.'
-                     + _NOTHING,
-    'service_stop_incomplete': 'The stop was asked for, but the service did not stop in time. Nothing else was '
-                               'changed: if it accepted the stop it stops by itself once it can; run learning-status '
-                               'to check.',
+    'container_unproven': 'A run this project holds is in a container that CoCoLo has not proven stopped (it may '
+                          'still be starting or running), so the service was not stopped.' + _NOTHING,
+    'proof_changed': "The service's own final check found a run claimed, starting or running, or its launch records "
+                     'changed after CoCoLo checked them, so the service did not stop; try again.' + _NOTHING,
+    'service_stop_incomplete': 'The service accepted the stop but did not stop in time. A service that had not begun '
+                               'stopping within its short window withdrew the stop by itself and serves on exactly as '
+                               'before, launches included; one that had begun finishes stopping by itself. Run '
+                               'learning-status to see which; running this command again is safe.',
+    'service_stop_unanswered': 'The service did not answer the stop request and did not stop in time. Had it '
+                               'accepted the stop, it withdraws it by itself unless it had begun stopping, so it '
+                               'serves on as before; run learning-status, then try again.',
+    'restart_check_failed': 'CoCoLo hit an unexpected error while checking whether the service could be restarted, '
+                            'so it did not stop it.' + _NOTHING,
 }
 
 
@@ -70,10 +98,12 @@ def _host_refusal(environ, explicit_host):
     """UNF-1b: the reason this caller may not restart the service, or None.
 
     The existing host-class check decides (`hosts.resolve_host_client`, as for every primary learning-* command): a
-    primary session (Claude Code or Codex) may, and so may the owner's own terminal (no host marker, no explicit
-    host). A review child never may: the child session marker every Codex child carries (A2M2-1) or the per-run
-    custody marker every bridged or contained child carries (`process_tree.RUN_TAG_VARIABLE`), whatever host it
-    claims. Anything the check cannot read refuses."""
+    primary session (Claude Code or Codex) may. With no host marker and no explicit host, only the owner's own
+    terminal may, proven by the existing owner-terminal check (`core_api._owner_terminal`: stdin and stdout are one
+    terminal of this user and the process's controlling terminal); FIX-R1 M3: a process launched as a child is (pipes,
+    no terminal) with no marker at all is refused like any unknown host class. A review child never may: the child
+    session marker every Codex child carries (A2M2-1) or the per-run custody marker every bridged or contained child
+    carries (`process_tree.RUN_TAG_VARIABLE`), whatever host it claims. Anything the check cannot read refuses."""
     try:
         from .child_launch import CHILD_SESSION_MARKER
         from .hosts import (CLAUDE_MARKER, CLAUDE_SESSION_MARKER, CODEX_THREAD_MARKERS, HostClientUnknown,
@@ -87,7 +117,9 @@ def _host_refusal(environ, explicit_host):
         except HostClientUnknown:
             markers = (CLAUDE_MARKER, CLAUDE_SESSION_MARKER, *CODEX_THREAD_MARKERS)
             if explicit_host is None and not any(environ.get(name) for name in markers):
-                return None  # the owner's own terminal
+                from . import core_api
+                if core_api._owner_terminal() is True:
+                    return None  # the owner's own terminal
             return 'host_client_unknown'
     except Exception:
         return 'host_client_unknown'
@@ -173,10 +205,22 @@ def prove_no_child(directory, held):
     entries = _snapshot(directory)
     proven, settled = set(), set()
     for name, value in (entries or {}).items():
+        version, bridge_run_id = value.get('version'), value.get('bridge_run_id')
         if value.get('state') == 'settled':
-            if value.get('version') == 1:
-                settled.add(value['bridge_run_id'])
+            if version in (1, 2) and bridge_run_id is not None:
+                settled.add(bridge_run_id)
             continue
+        if version == 2:
+            # FIX-R1 M2: a container run is proven only by its container's recorded end (the OS said it is gone). An
+            # intent not yet admitted has no container (one is created only from an admitted intent, read back under
+            # the service's open launch gate); anything else may exist: refused with its own reason.
+            if value.get('state') == 'gone':
+                if bridge_run_id is not None:
+                    proven.add(bridge_run_id)
+                continue
+            if value.get('state') == 'intent' and bridge_run_id is None:
+                continue
+            raise RestartRefused('container_unproven')
         entry = dict(value)
         if value.get('version') == 1:
             entry['marker_path'] = str(directory / (value['bridge_run_id'] + '.done'))
@@ -193,34 +237,60 @@ def prove_no_child(directory, held):
     return proven
 
 
+def _host_lock(directory):
+    """This project's host lock (`project_host_client.HOST_LOCK`, held by a live service for its whole life; the
+    kernel drops it when the service ends): 'held', 'free', 'absent' (no lock file), or 'unknown' when it could not
+    be checked (FIX-R1 L-M: never read as free). A probe that wins the lock releases it at once."""
+    from .project_host_client import HOST_LOCK
+    try:
+        descriptor = os.open(Path(directory) / HOST_LOCK, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return 'absent'
+    except OSError:
+        return 'unknown'
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 'held'
+        except OSError:
+            return 'unknown'
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        return 'free'
+    except OSError:
+        return 'unknown'
+    finally:
+        os.close(descriptor)
+
+
 def _service(state, root, project_id):
-    """(scope, endpoint, directory) of this project's own live service, None when none runs; refuses otherwise."""
-    from .client_runtime import _read_runtime_endpoints, runtime_directory
-    from .collector_paths import StateError
-    from .dispatch_api import DispatchError
+    """(scope, endpoint, directory) of this project's own live service, None when none runs; refuses otherwise.
+
+    FIX-R1 L-M: "none runs" only when no live service holds the project's host lock (positive evidence: the kernel
+    drops it when a service ends); a held lock whose service details cannot be read is `service_unreadable`."""
+    from .client_runtime import runtime_directory
     from .project_host_client import _hinted_host
     from .takeover_preflight import _peer, client_paths
     from .takeover_process import Kernel, same_project_service
     from .update_takeover import TakeoverError
     paths = client_paths(state)
+    directory = runtime_directory(state, root)
+    lock = _host_lock(directory)
+    if lock in ('free', 'absent'):
+        return None
+    if lock != 'held':
+        raise RestartRefused('service_unreadable')
     hinted = _hinted_host(paths, root, any_runtime=True)
     if hinted is None:
-        try:
-            _read_runtime_endpoints(paths, root, any_runtime=True)
-        except (DispatchError, StateError, OSError, ValueError):
-            return None  # no readable hint: nothing serves this project
-        except Exception:
-            raise RestartRefused('service_unreadable') from None
-        raise RestartRefused('service_unreadable')  # a hint exists but could not be read under its lock now
+        raise RestartRefused('service_unreadable')  # a live service whose details could not be read now
     scope, endpoints, alive = hinted
     if alive is False:
-        return None
+        return None  # it ended since the lock was checked (the kernel released its lock)
     if alive is not True:
         raise RestartRefused('service_unproven')  # endpoints not published by a product host
     if scope.project_id != project_id:
         raise RestartRefused('service_not_this_project')
     endpoint = endpoints[1]
-    directory = runtime_directory(state, root)
     try:
         info = directory.lstat()
     except OSError:
@@ -243,29 +313,40 @@ def _service(state, root, project_id):
 
 def _stop(state, root, scope, endpoint, directory, digest):
     """Ask the service to stop through its own `service.stop_for_restart`, which it accepts only if its launch journal
-    is still exactly as proven (`digest`), closing its launch gate under the journal's lock (UNF-2b). False when it
-    refused (nothing changed); True once its host lock is released in time; None when it did not stop in time."""
+    is still exactly as proven (`digest`) and no child of it may be starting or alive (UNF-2b, FIX-R1 M1).
+
+    'refused' when it refused (nothing changed); 'stopped' once its host lock is seen free or gone; 'incomplete'
+    when it accepted but did not stop in time; 'unanswered' when the request failed on the way (no answer) and it
+    did not stop in time. A lock that cannot be checked is never read as released (FIX-R1 L-M). Enrollment errors
+    raise (nothing was asked yet); nothing after the request raises."""
     from .client_runtime import enroll_clients
     from .history_api import HistoryClient
     from .history_contracts import HistoryError
     from .hosts import OWNER_CLIENT
-    from .project_host_client import _host_alive
     from .takeover_preflight import client_paths
     # The client paths type, not the owner's LearningState: the host key is read only through it (capability_path).
     enroll_clients(client_paths(state), root, scope, (endpoint,), host_client=OWNER_CLIENT)
+    answered = True
     try:
-        reply = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=2)._call(
+        reply = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=STOP_REQUEST_SECONDS)._call(
             'service.stop_for_restart', 'restart-stop', {'proof_digest': digest})
         if reply.get('stopping') is not True:
-            return False
+            return 'refused'
     except HistoryError:
-        pass  # A closing service can race its acknowledgement; only its released lock proves the stop.
+        answered = False  # A closing service can race its acknowledgement; only its released lock proves the stop.
+    except Exception:
+        answered = False
     deadline = time.monotonic() + STOP_WAIT_SECONDS
-    while _host_alive(directory) is True:
+    while True:
+        try:
+            lock = _host_lock(directory)
+        except Exception:
+            lock = 'unknown'
+        if lock in ('free', 'absent'):
+            return 'stopped'
         if time.monotonic() >= deadline:
-            return None
+            return 'incomplete' if answered else 'unanswered'
         time.sleep(0.05)
-    return True
 
 
 def _record_path(state, project_id):
@@ -323,8 +404,12 @@ def _record(state, project_id, use):
         info = os.lstat(path.parent)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
             return False
-        uses = read_uses(state.root, project_id)
-        uses = ([] if uses is None else uses)[-(MAX_RECORDED_USES - 1):] + [use]
+        uses = read_uses(state.root, project_id) or []
+        if use['reason_code'] in HOST_REFUSALS:
+            # FIX-R1 LOW: only the latest refusal of a caller's host class is kept, so a child calling again and
+            # again never pushes the other uses out of the bounded record.
+            uses = [kept for kept in uses if kept['reason_code'] not in HOST_REFUSALS]
+        uses = uses[-(MAX_RECORDED_USES - 1):] + [use]
         temporary = path.with_name('.' + RECORD_NAME + '-' + secrets.token_hex(8))
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
@@ -365,15 +450,22 @@ def restart_service(state_root, project_root, *, environ=None, explicit_host=Non
     state, project_id, held = None, None, None
     outcome, reason, released = 'refused', None, None
     try:
+        # FIX-R1 LOW: the caller's host class first, before any record is read: a refused child learns nothing of
+        # the account's records (whether this project is registered); the project is looked up only to record it.
+        refusal = _host_refusal(environ, explicit_host)
+        if refusal is not None:
+            try:
+                state = LearningState(None if state_root is None else Path(state_root), create=False)
+                project_id, _ = _held_runs(state, _canonical_project_root(Path(project_root)))
+            except Exception:
+                project_id = None
+            raise RestartRefused(refusal)
         try:
             state = LearningState(None if state_root is None else Path(state_root), create=False)
             root = _canonical_project_root(Path(project_root))
         except Exception:
             raise RestartRefused('restart_records_unreadable') from None
         project_id, counted = _held_runs(state, root)
-        refusal = _host_refusal(environ, explicit_host)
-        if refusal is not None:
-            raise RestartRefused(refusal)
         service = _service(state, root, project_id)
         if service is None:
             outcome = 'not_running'
@@ -388,18 +480,21 @@ def restart_service(state_root, project_root, *, environ=None, explicit_host=Non
             proven = prove_no_child(directory, counted)
             held = len({bridge for bridge, _ in counted} | proven)
             stopped = _stop(state, root, *service, digest)
-            if stopped is False:
-                raise RestartRefused('proof_changed')
-            if stopped is None:
-                raise RestartRefused('service_stop_incomplete')
+            if stopped != 'stopped':
+                raise RestartRefused({'refused': 'proof_changed', 'incomplete': 'service_stop_incomplete',
+                                      'unanswered': 'service_stop_unanswered'}[stopped])
             outcome = 'stopped'
             try:
                 _, after = _held_runs(state, root)
                 released = len({bridge for bridge, _ in counted} - {bridge for bridge, _ in after})
-            except RestartRefused:
+            except Exception:
                 released = None
     except RestartRefused as refusal:
         outcome, reason = 'refused', refusal.code
+    except Exception:
+        # FIX-R1 L-M: every failure has a named outcome and a use record. Nothing raises once the stop was asked
+        # for (`_stop`), so this is always before it: nothing was changed.
+        outcome, reason = 'refused', 'restart_check_failed'
     use = {'at_ms': now_ms, 'outcome': outcome, 'reason_code': reason, 'held_slots': held,
            'released_at_stop': released}
     recorded = state is not None and project_id is not None and _record(state, project_id, use)

@@ -4,36 +4,89 @@ Integration stage for the service refusals (the in-process services of test_unfr
 service's launch line is faked). Unit stage for the launch journal proof on its own (a disposable journal with real
 processes): a live child, an unreadable entry, a held run with no entry.
 """
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from test_framework import requirements
 
-from tests.support import TEMP_ROOT
+from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT
 from tests.test_launch_journal import BRIDGE, OTHER, TAG, birth, claimed, spawn
-from tests.test_unfreeze_restart import COMMAND, WHY, UnfreezeHarness
+from tests.test_unfreeze_restart import COMMAND, MARKERS, WHY, UnfreezeHarness
 
 from codex_agents import launch_journal, service_restart
+from codex_agents.collector_paths import _canonical_project_root
 from codex_agents.host_commands import PRIMARY_HOST_COMMANDS
-from codex_agents.launch_journal import JournalError, LaunchJournal
+from codex_agents.launch_journal import JournalError, LaunchJournal, new_process_token
 from codex_agents.project_host_client import project_host_serving
 
 UNIT = 'Unit: the journal proof on a disposable journal with real processes; the services are the integration tests.'
 
 
+def process_intent(journal, project_id, token=None):
+    token = token or new_process_token()
+    journal.process_intent(token, run_handle='hrn_' + 'f' * 48, attempt=1, host_client='codex-host-v1',
+                           lease={'project_id': project_id}, identity_digest='c' * 64,
+                           claim_request_id='claim-' + 'f' * 32, storage_evidence=b'{"evidence":1}', workspace=None)
+    return token
+
+
 class RefusalHarness(UnfreezeHarness):
     def assert_unchanged(self, host, slots):
-        """Nothing changed: the same service still serves, holding what it held."""
+        """Nothing changed: the same service still serves, holding what it held, and can still launch."""
         self.assertIs(host, self.hosts[-1])
         self.assertFalse(host._closed)
         self.assertTrue(project_host_serving(self.state.root, self.project))
         self.assertEqual(slots, self.account_slots())
         self.assertEqual([], self.replacements)
+        self.assert_launches_open(host)
+
+    def assert_launches_open(self, host):
+        """FIX-R1 H1: the service's launch gate is open: a claim intent (the first step of every launch) is written."""
+        journal = host._driver._journal
+        token = process_intent(journal, self.project_id)
+        journal.remove(token)
+
+    def launches(self):
+        return self.state.root / 'projects' / self.project_id / 'launches'
+
+    def stop_directly(self, digest):
+        """The service's own stop operation, sent as the restart sends it (owner enrollment, this digest), but with
+        none of the command's own checks: the service's decision alone. Enrolled on this thread only, so a dispatch
+        running on another thread of this test process keeps its own enrollment (as separate processes would)."""
+        from codex_agents.client_runtime import _read_runtime_endpoints, enroll_clients, thread_enrollment
+        from codex_agents.history_api import HistoryClient
+        from codex_agents.hosts import OWNER_CLIENT
+        from codex_agents.takeover_preflight import client_paths
+        paths, root = client_paths(self.state), _canonical_project_root(Path(self.project))
+        scope, endpoints = _read_runtime_endpoints(paths, root, any_runtime=True)
+        with thread_enrollment('unfreeze-direct-stop'):
+            enroll_clients(paths, root, scope, (endpoints[1],), host_client=OWNER_CLIENT)
+            return HistoryClient(endpoints[1], scope.project_id, scope.runtime_digest, timeout=30)._call(
+                'service.stop_for_restart', 'restart-stop', {'proof_digest': digest})
+
+    def live_child(self, seconds=6):
+        """A dispatch whose child runs for `seconds`; (thread, replies) once its journal entry is watched."""
+        self.frames('codex', [{'sleep': seconds}, {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        self.succeed_result_only()
+        run = self.open_run()
+        replies = []
+        thread = threading.Thread(target=lambda: replies.append(self.dispatch(run)))
+        thread.start()
+        self.addCleanup(thread.join, 60)
+        self.wait_for(lambda: 'watched' in self.journal().values(), seconds=30)
+        return thread, replies
+
+    def succeed_result_only(self):
+        from tests.test_bridge import null_filled, result
+        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
 
     def refused(self, reason, arguments=(), **options):
         host, slots = self.hosts[-1], self.account_slots()
@@ -48,24 +101,12 @@ class RefusalHarness(UnfreezeHarness):
 class ServiceRefusalTests(RefusalHarness):
     @requirements('UNF-2', 'UNF-4', why_not_scenario=WHY)
     def test_UNF_4_a_live_child_is_refused_and_keeps_running(self):
-        self.frames('codex', [{'sleep': 6}, {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-        self.succeed_result_only()
-        run = self.open_run()
-        replies = []
-        thread = threading.Thread(target=lambda: replies.append(self.dispatch(run)))
-        thread.start()
-        self.addCleanup(thread.join, 60)
-        self.wait_for(lambda: 'watched' in self.journal().values(), seconds=30)
+        thread, replies = self.live_child()
         self.refused('child_alive')
         thread.join(60)
         code, dispatched = replies[0]
         # The child was never stopped: it finished and its result came back.
         self.assertEqual((0, 'result'), (code, dispatched.get('bridge_report', {}).get('outcome')), dispatched)
-
-    def succeed_result_only(self):
-        import json
-        from tests.test_bridge import null_filled, result
-        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
 
     @requirements('UNF-2', 'UNF-4', why_not_scenario=WHY)
     def test_UNF_4_a_failed_process_check_is_refused(self):
@@ -87,15 +128,105 @@ class ServiceRefusalTests(RefusalHarness):
             with self.subTest(line=line[6:]):
                 self.refused('service_not_this_project', line=line)
 
-    @requirements('UNF-4', why_not_scenario=WHY)
+    @requirements('UNF-4', 'UNF-4b', why_not_scenario=WHY)
     def test_UNF_4_a_stop_that_does_not_complete_is_reported_and_nothing_else_changes(self):
         self.frozen()
         self.stuck_review()
         from codex_agents import service_host
+        # FIX-R1 H1: the service accepts the stop (its gate closes) but never begins stopping; its own commit window
+        # (shortened here with the command's wait, which must outlast it) runs out, so it withdraws the stop.
         with mock.patch.object(service_restart, 'STOP_WAIT_SECONDS', 1.0), \
+                mock.patch.object(launch_journal, 'RESTART_COMMIT_SECONDS', 0.3, create=True), \
                 mock.patch.object(service_host.ProjectServiceHost, 'stopping_for_update', return_value=False):
-            reply = self.refused('service_stop_incomplete')
+            reply = self.refused('service_stop_incomplete')  # assert_unchanged: the service can launch again
         self.assertIn('did not stop', reply['message'])
+        # H1: the frozen project is not left frozen by this command: running it again clears it.
+        code, again = self.owner()
+        self.assertEqual((0, 'stopped'), (code, again.get('outcome')), again)
+        self.assertFalse(project_host_serving(self.state.root, self.project))
+
+    @requirements('UNF-2c', why_not_scenario=WHY)
+    def test_UNF_2c_the_stop_sent_directly_with_the_current_digest_is_refused_while_a_child_runs(self):
+        """FIX-R1 M1: the service itself refuses while a child of its journal runs, whatever digest it is sent: the
+        op called directly (none of the command's checks) with the journal's exact current digest."""
+        thread, replies = self.live_child()
+        host = self.hosts[-1]
+        digest = launch_journal.proof_digest(self.launches())
+        self.assertIsNotNone(digest)
+        self.assertEqual({'stopping': False}, self.stop_directly(digest))
+        self.assertFalse(getattr(host, '_update_stop_requested', False))
+        self.assertFalse(getattr(host, '_restart_stop_requested', False))
+        self.assert_unchanged(host, self.account_slots())
+        thread.join(60)
+        code, dispatched = replies[0]
+        self.assertEqual((0, 'result'), (code, dispatched.get('bridge_report', {}).get('outcome')), dispatched)
+
+    @requirements('UNF-5b', why_not_scenario=WHY)
+    def test_UNF_5b_unreadable_service_discovery_is_never_reported_as_not_running(self):
+        """FIX-R1 L-M: the service runs (its host lock is held) but its published details cannot be read: refused
+        `service_unreadable`, never "not running"."""
+        from codex_agents.client_runtime import runtime_hint_path
+        from codex_agents.takeover_preflight import client_paths
+        hint = runtime_hint_path(client_paths(self.state), _canonical_project_root(Path(self.project)))
+        os.chmod(hint, 0o644)
+        self.addCleanup(lambda: hint.exists() and os.chmod(hint, 0o600))  # if the test fails before it is restored
+        with mock.patch.object(service_restart, 'STOP_WAIT_SECONDS', 1.0):
+            host, slots = self.hosts[-1], self.account_slots()
+            code, reply = self.owner()
+        self.assertEqual((2, 'refused', 'service_unreadable'),
+                         (code, reply.get('outcome'), reply.get('reason_code')), reply)
+        os.chmod(hint, 0o600)
+        self.assert_unchanged(host, slots)
+
+    @requirements('UNF-5b', why_not_scenario=WHY)
+    def test_UNF_5b_an_unexpected_error_has_a_named_outcome_and_a_use_record(self):
+        from codex_agents import client_runtime
+        with mock.patch.object(client_runtime, 'enroll_clients', side_effect=RuntimeError('enrollment broke')):
+            reply = self.refused('restart_check_failed')
+        self.assertTrue(reply['recorded'], reply)
+        self.assertEqual('restart_check_failed', self.restart_status()['last']['reason_code'])
+
+    @requirements('UNF-5b', why_not_scenario=WHY)
+    def test_UNF_5b_a_stop_the_service_did_not_answer_has_its_own_reason(self):
+        """FIX-R1 LOW: the stop request failed on the way (no answer): its own reason, not "did not stop in time"."""
+        from codex_agents.history_api import HistoryClient
+        from codex_agents.history_contracts import HistoryError
+        call = HistoryClient._call
+
+        def unanswered(client, operation, identity, payload):
+            if operation == 'service.stop_for_restart':
+                raise HistoryError('history_service_unavailable')
+            return call(client, operation, identity, payload)
+        with mock.patch.object(service_restart, 'STOP_WAIT_SECONDS', 1.0), \
+                mock.patch.object(HistoryClient, '_call', unanswered):
+            reply = self.refused('service_stop_unanswered')
+        self.assertIn('did not answer', reply['message'])
+
+    @requirements('UNF-5b', why_not_scenario=WHY)
+    def test_UNF_5b_a_stop_is_reported_only_once_the_host_lock_is_seen_released(self):
+        """FIX-R1 L-M: a lock that cannot be checked is not a released lock: the stop is not reported done."""
+        from codex_agents import service_host
+        from codex_agents.history_api import HistoryClient
+        call, real_open, asked = HistoryClient._call, os.open, []
+
+        def sent(client, operation, identity, payload):
+            reply = call(client, operation, identity, payload)
+            asked.append(operation)
+            return reply
+
+        def lock_unreadable(path, *arguments, **options):
+            if asked and os.path.basename(str(path)) == 'host.lock':
+                raise PermissionError('lock unreadable')
+            return real_open(path, *arguments, **options)
+        host, slots = self.hosts[-1], self.account_slots()
+        with mock.patch.object(service_restart, 'STOP_WAIT_SECONDS', 1.0), \
+                mock.patch.object(launch_journal, 'RESTART_COMMIT_SECONDS', 0.3, create=True), \
+                mock.patch.object(service_host.ProjectServiceHost, 'stopping_for_update', return_value=False), \
+                mock.patch.object(HistoryClient, '_call', sent), mock.patch('os.open', lock_unreadable):
+            code, reply = self.owner()
+        self.assertEqual((2, 'refused', 'service_stop_incomplete'),
+                         (code, reply.get('outcome'), reply.get('reason_code')), reply)
+        self.assert_unchanged(host, slots)
 
     @requirements('UNF-1b', 'UNF-4', why_not_scenario=WHY)
     def test_UNF_1b_a_primary_session_may_restart_the_service(self):
@@ -108,7 +239,10 @@ class ServiceRefusalTests(RefusalHarness):
             with self.subTest(label=label):
                 self.cli('learning-start-project-service')
                 arguments = ('--host-client', 'codex-host-v1') if label == 'codex explicit' else ()
-                code, reply = self.owner(*arguments, env=env)
+                # FIX-R1 M3: no markers is the owner's terminal only when the existing owner-terminal check (a
+                # controlling terminal of this user on stdin and stdout) says so; a test process has none.
+                with mock.patch('codex_agents.core_api._owner_terminal', return_value=label == 'owner terminal'):
+                    code, reply = self.owner(*arguments, env=env)
                 self.assertEqual((0, 'stopped'), (code, reply.get('outcome')), reply)
                 self.assertFalse(project_host_serving(self.state.root, self.project))
 
@@ -123,6 +257,42 @@ class ServiceRefusalTests(RefusalHarness):
         # A child naming the primary's host class explicitly is still a child.
         self.refused('restart_child_refused', env={'COCOLO_CHILD_SESSION': '1', 'CODEX_THREAD_ID': 'child'},
                      arguments=('--host-client', 'codex-host-v1'))
+
+    @requirements('UNF-1c', why_not_scenario=WHY)
+    def test_UNF_1c_a_child_launched_without_any_marker_is_refused(self):
+        """FIX-R1 M3: the real command in a separate process launched as a child is (pipes for its input and output,
+        no controlling terminal) with no host or child marker at all: not the owner's terminal, so refused."""
+        env = {name: value for name, value in os.environ.items() if name not in MARKERS
+               and name != 'COCOLO_RUN_TAG' and not any(s in name.upper() for s in ('API_KEY', 'TOKEN', 'SECRET'))}
+        host, slots = self.hosts[-1], self.account_slots()
+        done = subprocess.run([sys.executable, '-I', '-B', '-S', str(ORCHESTRATION_ROOT / 'cli.py'), COMMAND,
+                               '--state-root', str(self.state.root), '--project-root', str(self.project)],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                              timeout=60, check=False, start_new_session=True)
+        reply = json.loads(done.stdout or b'{}')
+        self.assertEqual((2, 'refused', 'host_client_unknown'),
+                         (done.returncode, reply.get('outcome'), reply.get('reason_code')),
+                         (done.stdout + done.stderr).decode(errors='replace'))
+        self.assert_unchanged(host, slots)
+        # In process too, with no terminal: the unmarked environment alone is not the owner.
+        with mock.patch('codex_agents.core_api._owner_terminal', return_value=False):
+            self.refused('host_client_unknown', env={})
+
+    @requirements('UNF-1c', why_not_scenario=WHY)
+    def test_UNF_1c_a_child_learns_nothing_of_the_records_and_cannot_push_uses_out(self):
+        """FIX-R1 LOW: the host class is checked before any record is read (a child is refused alike whether or not a
+        project is registered), and a child's refusals never push the other uses out of the bounded record."""
+        unregistered = Path(tempfile.mkdtemp(dir=TEMP_ROOT))
+        self.addCleanup(os.rmdir, unregistered)
+        child = {'COCOLO_CHILD_SESSION': '1'}
+        reply = service_restart.restart_service(self.state.root, unregistered, environ=child)
+        self.assertEqual(('refused', 'restart_child_refused'), (reply['outcome'], reply['reason_code']), reply)
+        self.refused('process_check_failed', error=OSError('process identity unavailable'))
+        for _ in range(service_restart.MAX_RECORDED_USES + 2):
+            self.refused('restart_child_refused', env=child)
+        uses = service_restart.read_uses(self.state.root, self.project_id)
+        self.assertIn('process_check_failed', [use['reason_code'] for use in uses], uses)
+        self.assertEqual(1, [use['reason_code'] for use in uses].count('restart_child_refused'), uses)
 
     @requirements('UNF-1b', 'UNF-4', why_not_scenario=WHY)
     def test_UNF_1b_an_unknown_or_mismatched_host_class_is_refused(self):
@@ -321,24 +491,28 @@ class JournalGateTests(JournalProofTests):
         self.journal.remove(token)
         self.assertFalse(self.journal.close_for_restart(None))
 
-    @requirements('UNF-2b', why_not_scenario=UNIT)
-    def test_UNF_2b_a_claim_racing_the_decision_waits_for_it_and_is_then_refused(self):
+    @requirements('UNF-2b', 'UNF-2c', why_not_scenario=UNIT)
+    def test_UNF_2c_a_claim_racing_the_decision_is_never_blocked_by_its_reads_and_keeps_the_gate_open(self):
+        """FIX-R1 L-M: the decision reads and checks the entries outside the lock every journal write takes (a slow or
+        stalled read never blocks a claim or a settlement); a write made meanwhile is seen under the lock, so the gate
+        stays open and nothing slips past it."""
         claimed(self.journal)
         digest = launch_journal.proof_digest(self.directory)
-        computed, outcome = launch_journal.proof_digest, []
+        read, outcome, raced = launch_journal._read_entry, [], []
 
-        def racing(directory):
-            claim = threading.Thread(target=lambda: outcome.append(self.attempt_intent()))
-            claim.start()
-            claim.join(0.3)
-            self.assertTrue(claim.is_alive(), 'a journal write waits while the service decides')
-            self.addCleanup(claim.join, 5)
-            self.racer = claim
-            return computed(directory)
-        with mock.patch.object(launch_journal, 'proof_digest', racing):
-            self.assertTrue(self.journal.close_for_restart(digest))
-        self.racer.join(5)
-        self.assertEqual(['refused'], outcome)
+        def racing(path):
+            if not raced:
+                raced.append(True)
+                claim = threading.Thread(target=lambda: outcome.append(self.attempt_intent()))
+                claim.start()
+                claim.join(2)
+                self.addCleanup(claim.join, 5)
+                self.assertFalse(claim.is_alive(), 'a journal write never waits for the decision\'s reads')
+            return read(path)
+        with mock.patch.object(launch_journal, '_read_entry', racing):
+            self.assertFalse(self.journal.close_for_restart(digest))
+        self.assertEqual(['written'], outcome)
+        self.assertEqual('written', self.attempt_intent())  # the gate stayed open
 
     def attempt_intent(self):
         try:
@@ -346,6 +520,105 @@ class JournalGateTests(JournalProofTests):
             return 'written'
         except JournalError:
             return 'refused'
+
+    @requirements('UNF-2c', why_not_scenario=UNIT)
+    def test_UNF_2c_a_starting_or_running_child_refuses_the_closure_whatever_the_digest(self):
+        """FIX-R1 M1: the service's own check, independent of the digest: an entry spawning, launched, or watched with
+        a child not proven gone keeps the gate open."""
+        claimed(self.journal)
+        self.journal.spawning(BRIDGE)
+        self.assertFalse(self.journal.close_for_restart(launch_journal.proof_digest(self.directory)))
+        child, watchdog = self.sleeper(), self.sleeper()
+        self.journal.launched(BRIDGE, child.pid, birth(child.pid), TAG)
+        self.assertFalse(self.journal.close_for_restart(launch_journal.proof_digest(self.directory)))
+        self.journal.watched(BRIDGE, watchdog.pid, birth(watchdog.pid))
+        self.assertFalse(self.journal.close_for_restart(launch_journal.proof_digest(self.directory)))
+        self.assertEqual('written', self.attempt_intent())
+        self.assertIsNone(child.poll(), 'the child keeps running')
+
+    @requirements('UNF-4b', why_not_scenario=UNIT)
+    def test_UNF_4b_an_accepted_closure_reopens_unless_the_service_begins_stopping_in_time(self):
+        """FIX-R1 H1: the closure is bounded: a service that does not begin its stop within the commit window
+        withdraws it and launches again; one that begins in time stays closed for good."""
+        claimed(self.journal)
+        with mock.patch.object(launch_journal, 'RESTART_COMMIT_SECONDS', 0.3, create=True):
+            self.assertTrue(self.journal.close_for_restart(launch_journal.proof_digest(self.directory)))
+            self.assertEqual('refused', self.attempt_intent())
+            time.sleep(0.4)
+            self.assertFalse(self.journal.commit_restart_stop())  # too late: withdrawn
+            self.assertEqual('written', self.attempt_intent())
+            self.journal.spawning(BRIDGE)  # launches go on
+        other = LaunchJournal(self.directory.parent / 'committed')
+        self.addCleanup(other.release)
+        claimed(other)
+        with mock.patch.object(launch_journal, 'RESTART_COMMIT_SECONDS', 0.3, create=True):
+            self.assertTrue(other.close_for_restart(launch_journal.proof_digest(other.directory)))
+            self.assertTrue(other.commit_restart_stop())
+            time.sleep(0.4)
+            with self.assertRaises(JournalError):
+                other.spawning(BRIDGE)  # committed: closed for good, whatever the time
+
+
+class ContainerGateTests(unittest.TestCase):
+    """FIX-R1 M2 on the container path (the fake podman of the C2 tests; nothing real is created)."""
+
+    def setUp(self):
+        from tests.test_container_launch_journal import fake_launcher, write_intent
+        self.launcher = fake_launcher(self)
+        self.directory = self.journal.directory
+        self.token = write_intent(self.launcher)
+        self.name = self.journal.entry(self.token)['container_name']
+
+    def digest(self):
+        return launch_journal.proof_digest(self.directory)
+
+    def admit(self):
+        from tests.test_container_launch_journal import deadline_ms
+        self.journal.admitted(self.token, BRIDGE, deadline_ms())
+
+    def start(self):
+        return self.launcher.start(BRIDGE, ('python3', '-c', 'print(1)'), workspace=self.workspace,
+                                   run_tag='0' * 32, deadline_ns=time.monotonic_ns() + 30 * 10 ** 9)
+
+    @requirements('UNF-2d', why_not_scenario=UNIT)
+    def test_UNF_2d_once_the_gate_is_closed_no_container_is_created(self):
+        from codex_agents.container_launch import ContainerLaunchRefused
+        self.assertTrue(self.journal.close_for_restart(self.digest()))  # an intent not yet admitted: no container
+        self.admit()  # the account's admission is still recorded (written after the admission was made)
+        with self.assertRaises(ContainerLaunchRefused) as refused:
+            self.start()
+        self.assertEqual('record_failed', refused.exception.reason)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('UNF-2d', why_not_scenario=UNIT)
+    def test_UNF_2d_an_admitted_or_started_container_keeps_the_gate_open(self):
+        self.admit()
+        self.assertFalse(self.journal.close_for_restart(self.digest()))  # admitted: it may be created any moment
+        at_create = []
+        # Between the read-back (`check_intent`) and the creation: the closure is refused.
+        self.podman.on_create = lambda args: at_create.append(self.journal.close_for_restart(self.digest()))
+        started = self.start()
+        self.assertEqual([False], at_create)
+        self.assertFalse(self.journal.close_for_restart(self.digest()))  # started
+        self.assertTrue(self.launcher.stop(started))
+        self.assertEqual('gone', self.journal.entry(self.token)['state'])
+        self.assertTrue(self.journal.close_for_restart(self.digest()))  # the OS says it is gone
+
+    @requirements('UNF-2d', why_not_scenario=UNIT)
+    def test_UNF_2d_a_container_run_is_proven_once_its_container_is_gone_else_refused_with_its_reason(self):
+        self.admit()
+        held = [(BRIDGE, 'claimed')]
+        with self.assertRaises(service_restart.RestartRefused) as refused:
+            service_restart.prove_no_child(self.directory, held)
+        self.assertEqual('container_unproven', refused.exception.code)
+        started = self.start()
+        with self.assertRaises(service_restart.RestartRefused) as refused:
+            service_restart.prove_no_child(self.directory, held)
+        self.assertEqual('container_unproven', refused.exception.code)
+        self.assertTrue(self.launcher.stop(started))
+        self.assertEqual({BRIDGE}, service_restart.prove_no_child(self.directory, held))
+        self.journal.settled(self.token, 'settled')
+        self.assertEqual(set(), service_restart.prove_no_child(self.directory, held))  # settled: nothing left to prove
 
 
 if __name__ == '__main__':
