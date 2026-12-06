@@ -28,6 +28,9 @@ FIRST_IDENTITY_STOP_VERSION = (0, 8, 56)
 # signal path (row 3) or `service_still_finishing` (row 4). The signal's own TERM/KILL bounds are
 # separate (takeover_process.PinnedPredecessor.stop).
 SERVICE_SELF_STOP_SECONDS = 30.0
+# UPD-0888-8: from this version a project service's bare `service.stop_for_update` stops it only when it holds no work;
+# the busy plan's stop says the update's documented loss (`lose_running`). Earlier services know only the bare stop.
+FIRST_IDLE_ONLY_STOP_VERSION = (0, 8, 88)
 
 
 class OwnerOperations:
@@ -36,6 +39,7 @@ class OwnerOperations:
         self.read_preflight, self.descriptor = preflight, descriptor
         self.pinned = None
         self.killed = False
+        self.refusal = None  # UPD-0888-10: the reason code of a refused stop request, named if the stop then fails
 
     def preflight(self):
         return self.read_preflight()
@@ -187,6 +191,16 @@ class OwnerOperations:
             return error.errno not in (errno.ENOENT,errno.ECONNREFUSED)
 
     def stop_service(self, journal):
+        self.refusal = None
+        try:
+            return self._stop_service(journal)
+        except TakeoverError as error:
+            # UPD-0888-10: a refused stop request is named in the hand-over failure (D1121 showed only service_stop_failed).
+            if self.refusal is None or error.refusal is not None:
+                raise
+            raise TakeoverError(error.code, phase=error.phase, refusal=self.refusal) from None
+
+    def _stop_service(self, journal):
         old = self._old(journal)
         if old is None or old['digest'] == COLLECTOR_RUNTIME_DIGEST or not old.get('directory'):
             return
@@ -209,29 +223,42 @@ class OwnerOperations:
             from .hosts import OWNER_CLIENT
             from types import SimpleNamespace
             from .history_contracts import HistoryError
+            from .takeover_preflight import client_paths
             scope = SimpleNamespace(supervisor_generation=old.get('service_generation',
                 (old.get('scope') or {}).get('supervisor_generation')))
             project_id = journal.get('project_id', (old.get('scope') or {}).get('project_id'))
-            from .collector_paths import StateError
-            from .takeover_preflight import client_paths
             endpoint = Path(old['project_endpoint'])
             # UPD-0888-7: the key is read through the client paths type (`capability_path` refuses the owner
-            # command's LearningState, which left the stop unenrolled: service_refused_enrollment). A state root
-            # that gives no client paths keeps the earlier outcome: unenrolled, so the lock proof below decides.
-            try:
-                paths = client_paths(self.state)
-            except (StateError, OSError):
-                paths = self.state
-            enroll_clients(paths, self.project_root, scope, (endpoint,), host_client=OWNER_CLIENT)
+            # command's LearningState, which left the stop unenrolled: service_refused_enrollment). UPD-0888-10: a
+            # state root that gives no client paths fails here, before any request (no unenrolled fallback).
+            paths = client_paths(self.state)
+            # UPD-0888-8: only the busy plan (recorded at T0; its update said the running child ends as lost) may stop
+            # a service that holds work. Under the idle plan the service makes the final no-child decision itself: a
+            # 0.8.88 or later service refuses the bare stop while it holds a run (history_orchestration_pending), on its
+            # own owner thread. An earlier service ends its runs on any stop, so it is sent none while the account still
+            # counts a child of this project (the collector, the only admitter, has stopped by this phase). Either way
+            # the withdrawn service then stops by itself once idle, and the hand-over waits for that as for a hint stop.
+            busy = old.get('busy') is True
+            idle_only = (_version_tuple(old.get('version')) or (0, 0, 0)) >= FIRST_IDLE_ONLY_STOP_VERSION
+            held = False
+            if not busy and not idle_only and 'root_digest' in journal:
+                from .takeover_preflight import _registry
+                _, _, children = _registry(self.state, journal['root_digest'])
+                held = bool(children.get(journal['project_id'], 0))
             acknowledged = False
-            try:
-                HistoryClient(endpoint, project_id, old['digest'], timeout=2)._call(
-                    'service.stop_for_update', 'update-stop', {})
-                acknowledged = True
-            except HistoryError:
-                # A normal close can race its acknowledgement; only the lock
-                # proof below can then establish successful exclusion.
-                pass
+            if not held:
+                enroll_clients(paths, self.project_root, scope, (endpoint,), host_client=OWNER_CLIENT)
+                try:
+                    HistoryClient(endpoint, project_id, old['digest'], timeout=2)._call(
+                        'service.stop_for_update', 'update-stop', {'lose_running': True} if busy and idle_only else {})
+                    acknowledged = True
+                except HistoryError as error:
+                    # A normal close can race its acknowledgement; only the lock proof below can then establish
+                    # successful exclusion. UPD-0888-10: the reason is kept and named if the hand-over then fails.
+                    self.refusal = error.reason_code
+                    held = not busy and self.refusal == 'history_orchestration_pending'
+            if held:
+                old = dict(old, stop_op=False, service_stop='hint')
         elif old.get('service_stop') != 'hint':
             from .process_tree import process_gone
             if not process_gone(old['pid']):

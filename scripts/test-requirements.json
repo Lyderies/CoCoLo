@@ -13071,6 +13071,15 @@
   "source": "tests/requirements/upd0888.json#UPD-0888-1",
   "statement": "Updating an install made by an earlier version whose runtime file list differs passes setup's bytecode proof and the update proceeds: the installed bytecode is judged by the digest the installed version itself used (its own shipped runtime_files.py list, read without executing it). No weaker check: tampered, foreign, unbound or symlinked installed bytecode, or an edited or unreadable installed runtime list, is still refused and removed."
  },
+ "UPD-0888-10": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_9_a_stop_for_another_project_or_runtime_is_refused_by_the_service_and_nothing_is_stopped",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopUnitTests.test_UPD_0888_10_a_state_root_with_no_client_paths_fails_explicitly_and_sends_nothing",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopUnitTests.test_UPD_0888_10_the_coordinator_keeps_the_refusal_in_the_hand_over_failure"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-10",
+  "statement": "Fix round 1 of the hand-over stop (review L1, L2): a state root that gives no client paths fails the stop explicitly before any request (the unenrolled fallback is gone), and a service's refusal of the stop request is named in the hand-over failure (TakeoverError.refusal and its message, kept through the coordinator's phase failure)."
+ },
  "UPD-0888-2": {
   "checks": [
    "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_old_digest_folder_beside_a_prepared_one_is_nothing_to_prove",
@@ -13126,6 +13135,26 @@
   ],
   "source": "tests/requirements/upd0888.json#UPD-0888-7",
   "statement": "The update hand-over's stop of a running project service through its own service.stop_for_update (docs/requirements/upd0888/FIX-STOP.md) is enrolled and accepted from the owner command's LearningState: the key is read through the client paths type (client_paths), as the UNFREEZE command does. Before, capability_path refused the LearningState, the stop went unenrolled (service_refused_enrollment) and a service a withdrawn hint does not stop (one holding a stuck run) ended the hand-over with service_stop_failed. Every check of the idle stop is kept (no child counted, owner-only runtime folder, launch line naming this project and state folder) and the stop never signals."
+ },
+ "UPD-0888-8": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_8_a_child_admitted_after_an_idle_plan_is_refused_by_the_service_and_keeps_running",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_8_an_earlier_predecessor_is_not_sent_the_stop_while_its_project_counts_a_child",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_8_the_busy_plan_stops_the_service_and_its_child_ends_as_documented",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopUnitTests.test_UPD_0888_8_each_plan_sends_the_stop_its_predecessor_understands",
+   "codex:tests.test_upd0888_handover_stop.PlannedConsentTests.test_UPD_0888_8_the_journal_refuses_a_busy_mark_that_is_not_true",
+   "codex:tests.test_upd0888_handover_stop.PlannedConsentTests.test_UPD_0888_8_the_plan_and_its_journal_record_the_busy_plan"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-8",
+  "statement": "Fix round 1 of the hand-over stop (review M1, docs/requirements/upd0888/FIX-STOP-R1.md): under an IDLE plan (the planning pass counted no child of this project) the final no-child decision is the service's own: a 0.8.88 or later service refuses the bare service.stop_for_update (history_orchestration_pending) while it holds a run, decided on its own owner thread, and an earlier service is sent no stop while the account still counts a child of the project; the child keeps running and the hand-over stops with service_still_finishing, nothing half-done, and a re-run resumes once the withdrawn service has finished. Only the busy plan, which the journal records at the plan (predecessor_service busy) and whose child the update says ends as lost, stops a service holding work (lose_running to a 0.8.88 or later service, the bare stop to an earlier one), as docs/troubleshooting.md 'Update hand-over' documents."
+ },
+ "UPD-0888-9": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_9_a_journal_bound_to_another_runtime_folder_is_refused_and_nothing_is_stopped",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_9_a_stop_for_another_project_or_runtime_is_refused_by_the_service_and_nothing_is_stopped"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-9",
+  "statement": "Fix round 1 of the hand-over stop (review T1): the stop runs on the journal written by TakeoverJournal.create (entry_b64 and directory_digest), so the endpoint is bound to this project's runtime folder: a journal bound to another runtime folder is refused predecessor_unverified before any request, and a stop naming another project or another runtime digest is refused by the service (history_not_authorized) with nothing stopped."
  },
  "USAGE-RECHECK-1": {
   "checks": [

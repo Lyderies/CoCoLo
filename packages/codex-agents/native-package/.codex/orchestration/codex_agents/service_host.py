@@ -386,6 +386,11 @@ class ProjectServiceHost:
         self._pid, self._thread = os.getpid(), threading.current_thread()
         self._closed = self._published = self._issued = False
         self._runtime = self._frontend = self._lock_fd = self._driver = None
+        # UPD-0888-8: an update's bare stop is granted (on the writer thread, which authorizes requests) only while the
+        # last finished owner pass held no work; the owner thread rechecks after every pass and withdraws a granted
+        # idle-only stop if work was admitted meanwhile. Until a first pass has finished, work counts as held.
+        self._stop_gate = threading.Lock()
+        self._work_seen, self._update_stop_requested = True, False
         try:
             self._project_root = _canonical_project_root(Path(project_root))
             directory = runtime_directory(state, self._project_root)
@@ -586,7 +591,18 @@ class ProjectServiceHost:
             if (entry.enrolled.host_client != OWNER_CLIENT
                     or entry.enrolled.request_digest != history_request_digest(request)):
                 return None
-            self._update_stop_requested = True
+            if request.payload.get('lose_running') is True:
+                # The busy plan: its update said this project's running child ends as lost (docs/troubleshooting.md,
+                # 'Update hand-over'), so the stop does not wait for held work.
+                self._update_stop_requested = True
+            else:
+                # UPD-0888-8: under the idle plan the final no-child decision is this service's own: it refuses while
+                # it holds a run (a child starting or running, a claim in flight, unfinished work for one), as its
+                # withdrawn hint already waits for. The hand-over then waits for it to stop by itself.
+                with self._stop_gate:
+                    if self._work_seen:
+                        raise HistoryError('history_orchestration_pending')
+                    self._update_stop_requested = 'if_idle'
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
                                         'host', frozenset({request.operation}))
         if entry.enrolled.host_client == OWNER_CLIENT and request.operation not in OWNER_HISTORY_OPERATIONS:
@@ -749,10 +765,21 @@ class ProjectServiceHost:
         self._owner()
         if self._closed:
             raise HistoryError('history_service_unavailable')
-        self._frontend.step()
-        self._runtime.run_once()
-        if self._driver is not None:
-            self._driver.step()
+        try:
+            self._frontend.step()
+            self._runtime.run_once()
+            if self._driver is not None:
+                self._driver.step()
+        except BaseException:
+            with self._stop_gate:
+                self._work_seen = True
+            raise
+        held = self.work_held()
+        with self._stop_gate:
+            self._work_seen = held
+            if held and self._update_stop_requested == 'if_idle':
+                # UPD-0888-8: work admitted after an idle-only stop was granted keeps this service; nothing is ended.
+                self._update_stop_requested = False
 
     def serve(self, stopped, *, idle_seconds=FAST_PASS_SECONDS, pacer=None):
         """Serve until stopped, pausing between passes as `PassPacer` decides (S13d-1)."""
@@ -778,7 +805,7 @@ class ProjectServiceHost:
             return True
 
     def stopping_for_update(self):
-        return getattr(self, '_update_stop_requested', False)
+        return bool(getattr(self, '_update_stop_requested', False))
 
     def exhausted(self):
         self._owner()

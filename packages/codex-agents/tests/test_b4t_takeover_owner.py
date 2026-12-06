@@ -121,7 +121,9 @@ class OwnerIntegrationTests(unittest.TestCase):
                    project_endpoint='/old-service/project.sock', pid=123, birth=1)
         ops = OwnerOperations(SimpleNamespace(root=Path('/state')), Path('/cli'), Path('/project'), mock.Mock())
         ops._service_locks = mock.Mock(return_value=[])
-        with mock.patch('codex_agents.client_runtime.enroll_clients'), \
+        # UPD-0888-10 fixture: no state root on disk, so its client paths are supplied (enrollment is mocked).
+        with mock.patch('codex_agents.takeover_preflight.client_paths', side_effect=lambda state: state), \
+                mock.patch('codex_agents.client_runtime.enroll_clients'), \
                 mock.patch('codex_agents.history_api.HistoryClient') as client, \
                 mock.patch('codex_agents.takeover_owner.require_free_locks',
                            side_effect=TakeoverError('predecessor_lock_inherited')), \

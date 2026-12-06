@@ -26,3 +26,34 @@ measured).
 ## UPD-0888-7 (FIX-STOP.md)
 No existing assertion changed or removed. New module test_upd0888_handover_stop (2 tests). Only release-record data
 moved: runtime-releases.json "0.8.88" digest 5f8d9349... -> 2c63c2ed... (a runtime file changed; 0.8.88 unpublished).
+
+## Hand-over stop fix round 1 (FIX-STOP-R1.md; review 040-upd0888-stop-review: M1, T1, L1, L2)
+No assertion was weakened or removed; every existing assertion line is unchanged. Fixture changes only (each needed
+because the product changed exactly what the fixture leaned on), plus test-timings data:
+
+### F1 (UPD-0888-7 tests, same module): packages/codex-agents/tests/test_upd0888_handover_stop.py `handover_journal`
+- old: journal version `'0.8.87'`; no busy mark; built with `TakeoverJournal.create` (already entry_b64/directory_digest).
+- new: version = this build's PACKAGE_VERSION (the in-process service IS this build's code, as the review noted);
+  `busy: True` added exactly when the planning pass's own census (`takeover_preflight._registry`) counts a child of the
+  project, as read_plan now records it. Both UPD-0888-7 tests keep every assertion ("exactly one accepted
+  stop_for_update", no failure, stopping_for_update, stops serving). The stuck-run test's comment "(no child, so the plan
+  was the idle stop)" was inaccurate (its account slot is counted, so the real plan is busy) and now says so.
+- why: under UPD-0888-8 a 0.8.88 service refuses the bare stop while it holds work; the stuck-run service is stopped only
+  by the busy plan's `lose_running` stop, which needs the true version and the plan's busy mark.
+
+### F2 (RS-B-B4t-3): packages/codex-agents/tests/test_b4t_takeover.py
+- `test_stop_for_update_requires_the_owner_and_the_exact_enrolled_request`: the host built with `__new__` gains
+  `_stop_gate` and `_work_seen = False` (a host whose last pass held no work). All assertions unchanged.
+- `test_B4t_3_collector_and_new_services_are_never_signalled`: `takeover_preflight.client_paths` is patched to return the
+  fixture state (its SimpleNamespace state root `/state` does not exist; enrollment was already mocked). Assertions
+  unchanged (still `call.assert_called_once_with('service.stop_for_update','update-stop',{})`).
+- why: UPD-0888-8 (the bare stop is the idle-only stop) and UPD-0888-10 (L1: no unenrolled fallback; the review asked to
+  "remove it and fix the unit-test fixtures instead").
+
+### F3 (RS-B-B4t-3, RS-B-B4t-10): packages/codex-agents/tests/test_b4t_takeover_owner.py
+- `test_a_new_service_that_ignores_its_stop_operation_has_one_thirty_second_bound`: `client_paths` patched as in F2.
+  Assertions unchanged (service_stop_failed, no sleep, one `_call`).
+
+### Data
+- scripts/test-timings.json: codex:tests.test_upd0888_handover_stop 12.1 -> 31.7 s (measured; 12 tests).
+- runtime-releases.json "0.8.88": 2c63c2ed... -> 1412f43c... (runtime files changed; 0.8.88 never installed or published).

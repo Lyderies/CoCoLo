@@ -62,7 +62,7 @@ def validate(document):
             if identity is None and name != 'successor':
                 continue
             allowed = {'digest', 'version'} | ({'entry_b64', 'directory_digest', 'service_generation',
-                       'service_stop', 'pid', 'birth'} if name == 'predecessor_service' else set())
+                       'service_stop', 'pid', 'birth', 'busy'} if name == 'predecessor_service' else set())
             if (type(identity) is not dict or set(identity) - allowed or not _hex(identity['digest'], 64)
                     or not re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}', identity['version'])):
                 raise ValueError()
@@ -98,6 +98,8 @@ def validate(document):
                         or (type(birth) is int and 0 <= birth <= MAX_INTEGER)):
                     raise ValueError()
             if 'service_stop' in service and service['service_stop'] not in ('none','hint','signal','stop_op'):
+                raise ValueError()
+            if 'busy' in service and service['busy'] is not True:  # UPD-0888-8: present only for the busy plan
                 raise ValueError()
         seen = set()
         for run in document['runs']:

@@ -161,7 +161,9 @@ def _validate_request(request: HistoryRequest) -> None:
                 or request.request_id != payload['host_outcome_digest']):
             raise HistoryError('history_invalid_request')
     elif operation == 'service.stop_for_update':
-        if not _closed(payload, set()) or request.request_id != 'update-stop':
+        # UPD-0888-8: bare (stop only when no work is held) or the busy plan's documented loss (lose_running).
+        if (not (_closed(payload, set()) or (_closed(payload, {'lose_running'}) and payload['lose_running'] is True))
+                or request.request_id != 'update-stop'):
             raise HistoryError('history_invalid_request')
     elif operation == 'history.takeover_report':
         if (not (_closed(payload, set()) or (_closed(payload, {'run_handle'})

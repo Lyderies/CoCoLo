@@ -362,6 +362,11 @@ def read_plan(state, project_root, *, runtime_locked=False):
                   service_version=None if service is None else service['version'])
     if not needed:
         return dict(needed=False, intent=None, report=report)
+    if service is not None and report['service'] == 'busy':
+        # UPD-0888-8: the busy plan, recorded at the plan (T0). Only this plan's update says the project's running child
+        # ends as lost, so only its hand-over may stop a service that holds work; an idle plan's stop is refused by the
+        # service (or, to an earlier service, not sent) while it holds a run admitted since.
+        service['busy'] = True
     intent = dict(project_id=row['project_id'], root_digest=root_digest, predecessor_collector=collector,
                   predecessor_service=service, successor=dict(version=PACKAGE_VERSION, digest=COLLECTOR_RUNTIME_DIGEST),
                   prior_authorization=prior, collector_children=bool(children))

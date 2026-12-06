@@ -1,7 +1,7 @@
 # UPD-0888 status (branch fix/0888-update-bytecode, worktree ~/Code/temp/cocolo-0888upd)
 
-State: fix round 1 (FIX-R1.md) DONE (46f68a83); UPD-0888-7 hand-over stop (FIX-STOP.md) DONE, committed on top of
-46f68a83 (see git log and the last section). Brief: BRIEF.md. Changed assertions:
+State: fix round 1 (FIX-R1.md) DONE (46f68a83); UPD-0888-7 hand-over stop (FIX-STOP.md) DONE (d3741f04); its fix
+round 1 (FIX-STOP-R1.md, UPD-0888-8..10) DONE, committed on top of d3741f04 (see git log and the last section). Brief: BRIEF.md. Changed assertions:
 assertions.md. Round 1 section at the end.
 
 ## Cause (confirmed by a failing test before any code change)
@@ -139,3 +139,58 @@ test_setup_sh (269 s ceiling). ruff check . clean.
   failed_units [], metadata_errors []. First attempt without the StateError guard failed two existing unit tests
   (they pass a SimpleNamespace state with a non-existent root and mock enroll_clients); the guard keeps them unchanged.
   Catalogue regenerated twice byte-identical; ruff check . clean. Not run: --affected (primary).
+
+## UPD-0888-7 fix round 1 (FIX-STOP-R1.md; review reviews/040-upd0888-stop-review-run-20261206-124512, NOT READY)
+- M1 -> UPD-0888-8. The idle-plan stop is decided by the SERVICE. Wire: `service.stop_for_update` payload `{}` (bare) or
+  `{'lose_running': True}` (history_api accepts exactly these). service_host: the bare stop is granted on the writer
+  thread (where requests are authorized) only while the last finished owner pass held no work (`_work_seen`, under
+  `_stop_gate`; True until a first pass ends); otherwise refused `history_orchestration_pending` (existing reason code:
+  unfinished work). After every pass the owner thread recomputes `work_held()` and withdraws a granted idle-only stop if
+  work was admitted meanwhile (never ends that work; the hand-over then fails service_stop_failed, named). `lose_running`
+  stops as before. "Work held" = the service's existing `work_held()` (runs, pool and result jobs), the same rule its
+  withdrawn hint already uses. Plan: read_plan records `predecessor_service.busy = True` when it counted a child of this
+  project (report service 'busy', the plan the wizard warns "ends as lost"); takeover_journal accepts `busy` only as
+  True. takeover_owner.stop_service: busy plan -> `lose_running` to >= 0.8.88, bare `{}` to earlier services (their only
+  stop, documented loss); idle plan -> bare `{}`; for an EARLIER service (< 0.8.88, no idle-only stop: it ends runs on
+  any stop) the hand-over first re-reads the account census (`_registry`, as the signal path does; the collector has
+  stopped by this phase) and sends nothing while the project counts a child. A refused (or unsent) idle stop then waits
+  as a hint stop: locks free and endpoint gone, else `service_still_finishing` (existing message: finishes, then rerun).
+  Version gate `FIRST_IDLE_ONLY_STOP_VERSION = (0, 8, 88)` (journal version is the trusted predecessor identity).
+- T1 -> UPD-0888-9. The test journal was already written by `TakeoverJournal.create` (entry_b64 + directory_digest, so
+  `_old` binds the endpoint to this project's runtime folder); now also the busy mark from the planning census. New
+  guards: a journal bound to another runtime folder -> predecessor_unverified, no request, hint kept; a stop naming
+  another project or another runtime digest -> the real service refuses history_not_authorized (HistoryService checks
+  project/digest before the authorizer, so no stop flag), nothing stopped. Both passed on d3741f04 (guards) except the
+  new refusal naming.
+- L1 -> UPD-0888-10. The StateError/OSError fallback is removed: `client_paths(self.state)` fails before any request.
+  The two unit fixtures that relied on it patch `takeover_preflight.client_paths` (assertions.md F2/F3).
+- L2 -> UPD-0888-10. `TakeoverError(refusal=...)` (sanitised reason code, appended to the message: "The old service
+  refused the stop request (X)."); stop_service records the HistoryError reason and names it if the stop then fails;
+  UpdateTakeover.run keeps it when re-raising with the phase.
+- Tests (codex:tests.test_upd0888_handover_stop, 12 tests, 30-32 s; 10 new + 2 UPD-0888-7 with fixture F1): red on
+  d3741f04 code 11 of 12 (idle-plan child test: the stop was accepted and the service killed its child, killpg SIGKILL
+  x3; earlier-predecessor test: the same; busy plan / stuck-run tests: JournalError, no busy mark; payload test:
+  0.8.88 busy sent `{}`; L1 test: "Exception not raised" (fallback sent the unenrolled stop); L2 tests: no `refusal`;
+  plan test: no busy mark). Guard green on both: journal bound to another runtime folder. Green after: 12/12.
+  Not covered in-process: the resume after the child ends (the withdrawn service holds the finished run in `releasing`
+  until its result is recorded, then stops by itself; re-run = the existing hint-stop proof).
+- Named-module runs (parallel_tests --jobs 3, COCOLO_SKIP_REAL_PODMAN=1), failed_units [] and metadata_errors []:
+  run 1 (92 s wall): upd0888_handover_stop, test_b4t_takeover(*), test_b4t_takeover_owner(*), test_b4t_takeover_store,
+  test_dupd1_idle_handover, test_dupd1_service_launch, test_b4t_native, _p68, _p69, test_runtime_release,
+  test_b4m_compatibility, test_stale_pending_binding, test_b2_service_outcome, root test_install_journal,
+  test_generate_test_metadata(*) [(*) failed here: the three fixtures F2/F3 and the uncommitted catalogue; fixed];
+  run 2 (136 s): test_b4t_takeover, test_b4t_takeover_owner, test_service_host, test_gate_socket, test_collector_exit,
+  test_host_slots, test_dcap1_dispatch, test_s15_owner_caps, test_upd0888_older_install_bytecode, root
+  test_generate_test_metadata, test_setup_update_b4t, test_setup_update_b4t_2, test_e2e_dupd1_upgrade_journey (43.6 s),
+  test_e2e_dupd1_upgrade_journey_busy (54.2 s); run 3 (64 s): upd0888_handover_stop, test_s12_account_lanes,
+  test_ledger_owner_wiring, test_learning_cli_host, test_b2_service_outcome, test_b4t_native, test_dupd1_idle_handover,
+  root test_generate_test_metadata. Report-only budget: test_upd0888_older_install_bytecode 72 s > 60 s (unchanged
+  module). Catalogue regenerated twice byte-identical; ruff check . clean. Not run: --affected (service_host.py and
+  takeover code are imported almost everywhere: near-full run, primary).
+- 0.8.88 runtime digest refreshed: 2c63c2ed... -> 1412f43c... (runtime files changed; never installed or published).
+- Open for the primary/owner: (1) the 'signal' plan (old predecessors without stop_op) still re-reads the census at stop
+  time and signals a child admitted after an idle plan (pre-existing, outside FIX-STOP-R1 scope). (2) A rare race (work
+  admitted in the same owner pass that a bare stop was granted) leaves an acknowledged stop withdrawn: nothing is ended
+  and the hand-over fails service_stop_failed after its 30 s bound (named, resumable). (3) The busy mark is the plan the
+  hand-over itself reads under the runtime lock (T0), not the wizard's earlier display: a child admitted between the
+  wizard's plan and T0 is in the busy plan (ends as lost, as documented) although the wizard showed no warning for it.

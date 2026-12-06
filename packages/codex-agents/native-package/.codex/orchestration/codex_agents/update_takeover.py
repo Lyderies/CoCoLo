@@ -32,8 +32,11 @@ A1_IDLE_UNPROVEN = {
 
 
 class TakeoverError(RuntimeError):
-    def __init__(self, code, *, phase=None, undone=False, lost=0, update_message=None, pid=None):
+    def __init__(self, code, *, phase=None, undone=False, lost=0, update_message=None, pid=None, refusal=None):
         self.code, self.phase, self.undone = code, phase, undone
+        # UPD-0888-10: a reason code the old service gave when it refused the hand-over's stop request, named in the
+        # failure so a deterministic refusal (service_refused_enrollment, D1121) never hides behind a generic stop failure.
+        self.refusal = refusal if type(refusal) is str and refusal.isascii() and refusal.replace('_', '').isalnum() else None
         if phase is None:
             detail = {
                 'predecessor_unverified': "the running version could not be confirmed from this install's records",
@@ -76,6 +79,8 @@ class TakeoverError(RuntimeError):
                        "but another program still holds this project's records lock, so nothing was taken over yet. "
                        "The update goes on when that program ends: run ./setup.sh --update again. "
                        "docs/troubleshooting.md, 'Update hand-over', shows how to see which program it is.")
+        if self.refusal is not None:
+            message += f' The old service refused the stop request ({self.refusal}).'
         super().__init__(message)
 
 
@@ -163,7 +168,8 @@ class UpdateTakeover:
                     undone = True
                 except (OSError, ValueError, TakeoverError):
                     pass
-            raise TakeoverError(code, phase=document['phase'], undone=undone, lost=len(document['runs']) + document.get('runs_unlisted', 0)) from None
+            raise TakeoverError(code, phase=document['phase'], undone=undone, lost=len(document['runs']) + document.get('runs_unlisted', 0),
+                                refusal=getattr(error, 'refusal', None)) from None
         return document
 
     def installed(self):

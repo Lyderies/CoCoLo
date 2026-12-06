@@ -230,6 +230,16 @@ Setup and update now start the project service only from its protected runtime
 copy under `~/.codex/agent-orchestration/` or the project's installed copy,
 never from a CoCoLo source clone.
 
+The old service makes the last check itself. When the update found no child run
+but one started before the old service was stopped, the old service refuses to
+stop (0.8.88 and later), or the update does not ask an earlier one to stop while
+that run is counted. The run keeps going and the update stops with
+`service_still_finishing`. Nothing else needs doing: when that run has finished,
+the old service stops by itself; then run `./setup.sh --update` to finish. Only
+an update that said beforehand that a running child ends as lost stops an old
+service that still holds a run. If the old service refused the update's stop
+request, the update's message names the reason it gave.
+
 `predecessor_unproven` means a busy old service (one with a child run in
 progress) could not be confirmed as this project's own service. Nothing was
 changed and its child keeps running. When that run ends, run
