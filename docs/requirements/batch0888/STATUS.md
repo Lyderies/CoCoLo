@@ -2,7 +2,7 @@
 
 Branch batch/0888 (~/Code/temp/cocolo-0888b) = batch/0887 10e556ca + test/api3-peer-uid (D1127) + feat/0889-self-unfreeze
 (D1133) + fix/0888-update-bytecode (head 276967be, D1125 + D1135), merged per MERGE-BRIEF.md (code-writing builder,
-NATIVE-LAUNCHES.md). feat/s47c-clients is NOT merged (its live checks are still running).
+NATIVE-LAUNCHES.md), then feat/s47c-clients (merge 56bf2d9b; runtime digest refreshed in d772b44b).
 
 ## service_host.py (the one code conflict): how the two stop kinds were combined
 - Both sides changed the service's stop path. UNFREEZE made `stopping_for_update()` the serve loop's act point for the
@@ -130,3 +130,50 @@ almost everywhere: near-full run) and test_reply_shape_live (778 s; no reply sha
     not a count).
 - F2 test_admission_capture_bytes U2_1: provider variant pinned exactly (assertions.md).
 - scripts/test-requirements.json regenerated twice, byte-identical (3 new S15-O0C-BINDINGS checks).
+
+## Final-review corrections (040-batch0888-final-run-20261206-155448: NOT READY; MERGE-BRIEF "Final-review corrections")
+New requirement BATCH-0888-3 (tests/requirements/batch0888.json); BATCH-0888-2's statement now says "once the service's
+host lock is seen released". 9 new tests in codex:tests.test_batch0888_stop_kinds_journal (`stop_command` drives the
+real `service_restart._stop` against the host, with the host lock absent, held by another open file, or unknown).
+- R1 truthful attribution. The service now also records `restart-committed.json` (same owner-only atomic writer as
+  `restart-superseded.json`, `service_restart.note_restart_committed`) when it begins the restart's own stop, once,
+  under the stop gate and before it leaves. `_stop` with the lock released: own record -> 'stopped'; superseded record
+  -> 'superseded' (`service_stopped_for_update`); neither -> 'unattributed' -> new refusal `service_stop_cause_unknown`
+  (failed marker write, no request, unreadable record). The shared reader `_stop_record` decides by validation alone;
+  removal is a separate best effort (registry key `_superseded` -> `_stop_record`, same check and test).
+  `service_host._stop_acted` keeps the first stop acted on ('update' or 'restart'), so a restart already committed is
+  never re-labelled superseded.
+- R2: at the command's deadline with the lock still held or unknown, a superseded record gives 'superseded_unconfirmed'
+  -> new refusal `service_update_stop_unconfirmed` ("not yet confirmed"); `service_stopped_for_update` is said only
+  after the lock was seen released. An own committed record at the deadline stays `service_stop_incomplete` (its text
+  already says one that had begun finishes by itself).
+- R3 race closed: the writer thread, after the journal closed its gate, records the request under the stop gate and,
+  if the owner thread already acted on an update stop (`_stop_acted == 'update'`), writes the superseded record itself
+  instead of setting the flag.
+- Folder equality (verifier LOW): the service writes into `_endpoints['project'].parent` = `runtime_directory(state,
+  root)` (service_host __init__); the command reads `_service`'s `directory`, and `_service` refuses `service_unproven`
+  unless `endpoint.parent == directory` (service_restart.py), so the two are the same folder whenever `_stop` runs.
+- Not changed (verifier LOWs, for the primary): a superseded/unknown stop is still recorded with outcome 'refused' in
+  service-restarts.json; the takeover_journal validate entry's `test` field names one test (the guard takes one).
+- RED on the code before these corrections (37975755 runtime): 8 failures + 1 error of the 9 new tests (e.g. R1 write
+  failure `'unattributed' != 'stopped'`, R1 cleanup `'superseded' != 'stopped'`, R2 held/unknown
+  `'superseded_unconfirmed' != 'superseded'`, R3 `False is not true`, own record never written). GREEN: 15/15 + the 8
+  unit tests.
+- R4: CHANGELOG 0.8.88 bullets rewritten (four plain outcomes, the "neither request decides the other" wording
+  replaced, the Claude probe list names probe (d) the planted-configuration probe, the CLAUDE.md gap applies to every
+  admitted Claude build launched this way incl. 2.1.323 and installed 0.8.87, real exports never copy CLAUDE.md, the
+  S47d fix is a condition for the 0.4.0 release and S44 per D1139, not for interim installs). docs/troubleshooting.md
+  and refusal_steps (two new exact steps) updated.
+- Runtime: service_host.py, service_restart.py, refusal_steps.py -> 0.8.88 digest cbda45ef... -> 7a31611f... (never
+  installed). scripts/test-requirements.json regenerated twice, byte-identical.
+- Pre-existing failure found and fixed (from 37975755, not these corrections): codex:tests.test_health_holds
+  test_unrelated_lifetime_caps_bytes_are_preserved; its approved-changes fixture tests/s15-cap-shape-updates.json
+  now records the `launch_journal.py::_write` -> `_write_locked` move and the takeover_journal validate 7 -> 8 entry
+  (assertions.md).
+- Tests: named-module run (parallel_tests --jobs 3, COCOLO_SKIP_REAL_PODMAN=1, short TMPDIR, clean env; 105.6 s
+  elapsed, 119 s wall, 25 units, 346 tests): codex test_batch0888_stop_kinds, _journal, test_unfreeze_restart,
+  _refusals, _live, _trust, test_upd0888_handover_stop, test_dupd1_idle_handover, test_dupd1_service_launch,
+  test_runtime_release, test_refusal_steps, test_s15_owner_caps, test_lifetime_cap_guard,
+  test_b2_service_outcome_paths, test_health_holds; root test_generate_test_metadata, test_test_framework,
+  test_e2e_dupd1_upgrade_journey, _busy: only test_health_holds failed (above); after its fix it passed (16 s).
+  metadata_errors []. ruff check . clean. Not run: `--affected` (primary).

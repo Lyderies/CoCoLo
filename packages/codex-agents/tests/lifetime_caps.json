@@ -4270,10 +4270,10 @@
    "ends": "UNFREEZE/FIX-R2 P3: service-restarts.json is one owner-only file replaced whole on each use, holding only the last MAX_RECORDED_USES uses (MAX_RECORD_BYTES read ceiling). A record past either bound reads as unreadable; the next trusted use starts a new record in its place, so the bound never refuses a restart for good.",
    "test": "test_reaudited_restart_record_and_superseded_files_cross_their_byte_and_use_limits"
   },
-  "service_restart.py::_superseded": {
+  "service_restart.py::_stop_record": {
    "checks": 1,
    "kind": "bytes",
-   "ends": "BATCH-0888-2: restart-superseded.json is one owner-only file naming one request, replaced atomically by the service and removed by the command that matches it; a file past MAX_SUPERSEDED_BYTES is ignored (not consumed) and replaced by the next record.",
+   "ends": "BATCH-0888-2/-3: restart-superseded.json and restart-committed.json (read by _superseded and _committed through this one reader) are one owner-only file each, naming one request, replaced atomically by the service and removed (best effort) by the command that matches it; a file past MAX_SUPERSEDED_BYTES is ignored (not consumed) and replaced by the next record of its kind.",
    "test": "test_reaudited_restart_record_and_superseded_files_cross_their_byte_and_use_limits"
   },
   "service_restart.py::_checked_use": {

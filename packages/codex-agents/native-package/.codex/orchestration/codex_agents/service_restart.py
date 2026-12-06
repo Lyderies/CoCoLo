@@ -102,17 +102,35 @@ REASONS = {
     'service_stopped_for_update': 'The service stopped for a CoCoLo update hand-over that was due at the same time, '
                                   "not through this command's own stop (an update's stop goes first), so this command "
                                   'did not stop it itself. The next CoCoLo request starts the updated service.',
+    'service_update_stop_unconfirmed': 'A CoCoLo update hand-over that was due at the same time took over the stop '
+                                       "(an update's stop goes first), so this command did not stop the service "
+                                       "itself. The old service's shutdown was not yet confirmed when this command "
+                                       'stopped waiting: its lock was still held (it may still be finishing, or the '
+                                       'updated service may already hold it) or could not be checked.',
+    'service_stop_cause_unknown': "This project's service has stopped, but CoCoLo could not confirm whether this "
+                                  "command's own stop or a CoCoLo update hand-over's stop ended it (the service's note "
+                                  'of which stop it acted on was missing or unreadable). The next CoCoLo request '
+                                  'starts a fresh service.',
     'restart_check_failed': 'CoCoLo hit an unexpected error while checking whether the service could be restarted, '
                             'so it did not stop it.' + _NOTHING,
 }
 
 
 # How each stop that did not end in this command's own stop is reported (`_stop`'s answers).
+# BATCH-0888-3 (final review R1, R2): 'stopped' only when the service recorded that it began this request's own stop;
+# 'superseded' when it recorded that an update's stop won AND its lock was then seen released; 'superseded_unconfirmed'
+# when it recorded that but its lock was never seen released; 'unattributed' when the lock was released and neither
+# record names this request (a record that could not be written or read: the cause is not known either way).
 STOP_REFUSALS = {'refused': 'proof_changed', 'incomplete': 'service_stop_incomplete',
-                 'unanswered': 'service_stop_unanswered', 'superseded': 'service_stopped_for_update'}
-# BATCH-0888-2 (merge review C3): in the service's runtime folder, beside its host lock: the restart request (its proof
-# digest and deadline) whose accepted stop the service withdrew because an update's stop won at its act point.
+                 'unanswered': 'service_stop_unanswered', 'superseded': 'service_stopped_for_update',
+                 'superseded_unconfirmed': 'service_update_stop_unconfirmed',
+                 'unattributed': 'service_stop_cause_unknown'}
+# In the service's runtime folder, beside its host lock, each naming one restart request (its proof digest and
+# deadline): BATCH-0888-2 (merge review C3) the request whose accepted stop the service withdrew because an update's stop
+# won at its act point; BATCH-0888-3 (final review R1) the request whose own stop the service began. Each is written by
+# the service before it releases its host lock and is at most MAX_SUPERSEDED_BYTES.
 RESTART_SUPERSEDED = 'restart-superseded.json'
+RESTART_COMMITTED = 'restart-committed.json'
 MAX_SUPERSEDED_BYTES = 512
 
 
@@ -364,11 +382,15 @@ def _stop(state, root, scope, endpoint, directory, digest):
     """Ask the service to stop through its own `service.stop_for_restart`, which it accepts only if its launch journal
     is still exactly as proven (`digest`) and no child of it may be starting or alive (UNF-2b, FIX-R1 M1).
 
-    'refused' when it refused (nothing changed); 'stopped' once its host lock is seen free or gone; 'incomplete'
-    when it accepted but did not stop in time; 'unanswered' when the request failed on the way (no answer) and it
-    did not stop in time; 'superseded' when the service recorded that an update's stop won over this accepted stop
-    (BATCH-0888-2: it stopped, but not through this stop). A lock that cannot be checked is never read as released
-    (FIX-R1 L-M). Enrollment errors raise (nothing was asked yet); nothing after the request raises."""
+    'refused' when it refused (nothing changed). Once its host lock is seen free or gone (BATCH-0888-3, final review
+    R1: who stopped it is said only from the service's own record, never assumed): 'stopped' when the service recorded
+    that it began this request's own stop; 'superseded' when it recorded that an update's stop won over this accepted
+    stop (BATCH-0888-2: it stopped, but not through this stop); 'unattributed' when neither record names this request.
+    When the lock is not seen released in time: 'superseded_unconfirmed' (R2) when the service recorded that an
+    update's stop won (its shutdown is not confirmed: the old service may still hold the lock, or the updated one
+    already); else 'incomplete' when it accepted, 'unanswered' when the request failed on the way (no answer). A lock
+    that cannot be checked is never read as released (FIX-R1 L-M). Enrollment errors raise (nothing was asked yet);
+    nothing after the request raises."""
     from .client_runtime import enroll_clients
     from .history_api import HistoryClient
     from .history_contracts import HistoryError
@@ -403,22 +425,40 @@ def _stop(state, root, scope, endpoint, directory, digest):
         except Exception:
             lock = 'unknown'
         if lock in ('free', 'absent'):
-            # BATCH-0888-2: an update's stop that won over this accepted stop was recorded before the lock was freed.
-            return 'superseded' if _superseded(directory, digest, decide_by_ms) else 'stopped'
-        if time.monotonic() >= deadline:
+            # Each record is written by the service before it releases its lock (BATCH-0888-2, -3).
+            if _committed(directory, digest, decide_by_ms):
+                return 'stopped'
             if _superseded(directory, digest, decide_by_ms):
-                return 'superseded'  # the update's own new service may already hold the lock again
+                return 'superseded'
+            return 'unattributed'
+        if time.monotonic() >= deadline:
+            # R2: the update took over, but the old service was never seen leaving (the updated one may hold the lock
+            # already, or the old one is still finishing): not reported as stopped.
+            committed = _committed(directory, digest, decide_by_ms)  # its own stop begun, not finished: incomplete
+            if not committed and _superseded(directory, digest, decide_by_ms):
+                return 'superseded_unconfirmed'
             return 'incomplete' if answered else 'unanswered'
         time.sleep(0.05)
 
 
 def note_superseded(directory, digest, decide_by_ms):
-    """BATCH-0888-2: written by the service (its owner thread, under its stop gate) when an update's stop won over the
-    restart stop it had accepted, before it releases its host lock: the command that then sees the lock released reads
-    it (`_superseded`). Owner-only, replaced atomically; it names exactly one request (digest and deadline)."""
+    """BATCH-0888-2: written by the service (under its stop gate) when an update's stop won over the restart stop it
+    had accepted, before it releases its host lock: the command that then sees the lock released reads it
+    (`_superseded`). Owner-only, replaced atomically; it names exactly one request (digest and deadline)."""
+    _note(directory, RESTART_SUPERSEDED, digest, decide_by_ms)
+
+
+def note_restart_committed(directory, digest, decide_by_ms):
+    """BATCH-0888-3 (final review R1): written by the service (its owner thread, under its stop gate) when it begins
+    the restart stop it accepted for exactly this request, before it releases its host lock: the command reports
+    'stopped' only when it reads this (`_committed`). As `note_superseded`."""
+    _note(directory, RESTART_COMMITTED, digest, decide_by_ms)
+
+
+def _note(directory, name, digest, decide_by_ms):
     directory = Path(directory)
     body = json.dumps({'proof_digest': digest, 'decide_by_ms': decide_by_ms}, sort_keys=True).encode('ascii')
-    temporary = directory / ('.' + RESTART_SUPERSEDED + '.' + secrets.token_hex(8))
+    temporary = directory / ('.' + name + '.' + secrets.token_hex(8))
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     try:
         try:
@@ -426,17 +466,27 @@ def note_superseded(directory, digest, decide_by_ms):
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
-        os.replace(temporary, directory / RESTART_SUPERSEDED)
+        os.replace(temporary, directory / name)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
 
 
 def _superseded(directory, proof_digest, decide_by_ms):
-    """BATCH-0888-2: whether the service recorded that an update's stop, not this request's, stopped it (the record
-    names exactly this request; it is then removed). Never raises: anything unreadable or foreign is not such a
-    record."""
-    path = Path(directory) / RESTART_SUPERSEDED
+    """BATCH-0888-2: whether the service recorded that an update's stop, not this request's, stopped it."""
+    return _stop_record(directory, RESTART_SUPERSEDED, proof_digest, decide_by_ms)
+
+
+def _committed(directory, proof_digest, decide_by_ms):
+    """BATCH-0888-3: whether the service recorded that it began this request's own stop."""
+    return _stop_record(directory, RESTART_COMMITTED, proof_digest, decide_by_ms)
+
+
+def _stop_record(directory, name, proof_digest, decide_by_ms):
+    """Whether the record `name` names exactly this request. Never raises: anything unreadable or foreign is not such a
+    record. Final review R1: the answer is the validation alone; a record that names this request is then removed as
+    best effort (a removal that fails changes nothing: the next record of either kind replaces it)."""
+    path = Path(directory) / name
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
@@ -454,10 +504,13 @@ def _superseded(directory, proof_digest, decide_by_ms):
         if (type(value) is not dict or value != {'proof_digest': proof_digest, 'decide_by_ms': decide_by_ms}
                 or type(value['decide_by_ms']) is not int):
             return False
-        path.unlink(missing_ok=True)
-        return True
     except Exception:
         return False
+    try:
+        path.unlink(missing_ok=True)
+    except Exception:
+        pass
+    return True
 
 
 def _record_path(state, project_id):

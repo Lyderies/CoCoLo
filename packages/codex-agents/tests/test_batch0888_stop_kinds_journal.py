@@ -2,6 +2,7 @@
 restart's stop and the update's idle-only stop meet against the REAL launch journal (its `_gate`, launch gate and commit
 window), the real run driver's delegation and `busy`, and the service host's real serve pass and act point. The host
 and its request path are those of test_batch0888_stop_kinds (a host built without sockets)."""
+import contextlib
 import os
 from pathlib import Path
 import tempfile
@@ -223,6 +224,143 @@ class RealJournalStopKindsTests(unittest.TestCase):
         digest = launch_journal.proof_digest(self.journal.directory)
         service_restart.note_superseded(self.runtime, digest, 1)  # an earlier request's record (another deadline)
         self.assertEqual('stopped', self.command(with_update=False))
+
+
+    # Final review (040-batch0888-final-run-20261206-155448) R1-R3, BATCH-0888-3: the command reports who stopped the
+    # service only from what the service positively recorded, and a stop it cannot attribute is said to be unknown.
+
+    def stop_command(self, *, with_update, between=None, lock='absent', wait=0.3):
+        """`service_restart._stop` against this host, as `command` does, with `between` run after the service accepted
+        the restart and before its act point, and the host lock as `lock` says: 'absent' (the service left), 'held'
+        (still held by a process: the old service, or the update's new one) or 'unknown' (cannot be checked)."""
+        host = self.host
+
+        class Client:
+            def __init__(self, *arguments, **options):
+                pass
+
+            def _call(self, operation, identity, payload):
+                reply = ask(host, operation, payload, OWNER_CLIENT)
+                if with_update:
+                    ask(host, 'service.stop_for_update', {}, OWNER_CLIENT)
+                if between is not None:
+                    between()
+                if not host.service_stop_due():
+                    raise AssertionError('the service did not stop')
+                return {'stopping': reply.restart_stop is True}
+
+        scope = SimpleNamespace(project_id='prj_' + '1' * 32, runtime_digest='a' * 64)
+        digest = launch_journal.proof_digest(self.journal.directory)
+        held = None
+        if lock == 'held':
+            from codex_agents.project_host_client import HOST_LOCK
+            import fcntl
+            held = os.open(self.runtime / HOST_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+            fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            with contextlib.ExitStack() as stack:
+                for target in ('codex_agents.takeover_preflight.client_paths',
+                               'codex_agents.service_enrollment.read_capability',
+                               'codex_agents.client_runtime.enroll_clients'):
+                    stack.enter_context(mock.patch(target))
+                stack.enter_context(mock.patch('codex_agents.history_api.HistoryClient', Client))
+                stack.enter_context(mock.patch.object(service_restart, 'STOP_WAIT_SECONDS', wait))
+                if lock == 'unknown':
+                    stack.enter_context(mock.patch.object(service_restart, '_host_lock', return_value='unknown'))
+                return service_restart._stop(None, None, scope, None, self.runtime, digest)
+        finally:
+            if held is not None:
+                os.close(held)
+
+    def records(self):
+        return sorted(path.name for path in self.runtime.iterdir() if path.name.startswith('restart-'))
+
+    @requirements('BATCH-0888-3', why_not_scenario=WHY)
+    def test_R1_the_restarts_own_stop_is_reported_stopped_because_the_service_recorded_it(self):
+        real, seen = service_restart._stop_record, []
+
+        def read(directory, name, *request):
+            seen.append(self.records())  # what the service left when the command saw its lock released
+            return real(directory, name, *request)
+        with mock.patch.object(service_restart, '_stop_record', read, create=True):
+            self.assertEqual('stopped', self.stop_command(with_update=False))
+        # Recorded by the service before it left (before its host lock was released), and only that record.
+        self.assertEqual(['restart-committed.json'], seen[0] if seen else [], 'the committed stop was not recorded')
+        self.assertEqual([], self.records(), 'the command did not consume its own record')
+
+    @requirements('BATCH-0888-3', why_not_scenario=WHY)
+    def test_R1_the_restarts_own_stop_whose_record_could_not_be_written_is_not_reported_stopped(self):
+        with mock.patch.object(service_restart, 'note_restart_committed', side_effect=OSError('disk full'),
+                               create=True):
+            outcome = self.stop_command(with_update=False)
+        self.assertEqual('unattributed', outcome, 'a stop the service did not record was reported as its own')
+
+    @requirements('BATCH-0888-3', why_not_scenario=WHY)
+    def test_R1_an_update_stop_whose_superseded_record_could_not_be_written_is_not_reported_stopped(self):
+        with mock.patch.object(service_restart, 'note_superseded', side_effect=OSError('disk full')):
+            outcome = self.stop_command(with_update=True)
+        self.assertEqual('unattributed', outcome, "an update's stop was reported as the restart's own")
+
+    @requirements('BATCH-0888-3', why_not_scenario=WHY)
+    def test_R1_an_update_stop_with_no_recorded_request_is_not_reported_stopped(self):
+        def lose_the_request():
+            self.host._restart_request = None
+        self.assertEqual('unattributed', self.stop_command(with_update=True, between=lose_the_request))
+
+    @requirements('BATCH-0888-3', why_not_scenario=WHY)
+    def test_R1_a_valid_superseded_record_whose_removal_fails_is_still_reported_superseded(self):
+        unlink, os_unlink = Path.unlink, os.unlink
+
+        def refuse(path, *arguments, **options):
+            if Path(path).name == service_restart.RESTART_SUPERSEDED:
+                raise PermissionError('cannot remove')
+            return (unlink if isinstance(path, Path) else os_unlink)(path, *arguments, **options)
+        with mock.patch.object(Path, 'unlink', refuse), mock.patch('os.unlink', refuse):
+            outcome = self.stop_command(with_update=True)
+        self.assertEqual('superseded', outcome, 'a failed clean-up turned a valid record into another outcome')
+
+    @requirements('BATCH-0888-3', why_not_scenario=WHY)
+    def test_R1_each_outcome_is_reported_with_its_own_plain_reason(self):
+        self.assertEqual({'superseded': 'service_stopped_for_update',
+                          'superseded_unconfirmed': 'service_update_stop_unconfirmed',
+                          'unattributed': 'service_stop_cause_unknown'},
+                         {key: service_restart.STOP_REFUSALS.get(key)
+                          for key in ('superseded', 'superseded_unconfirmed', 'unattributed')})
+        unknown = service_restart.REASONS['service_stop_cause_unknown']
+        self.assertIn('could not confirm', unknown)
+        self.assertIn('has stopped', unknown)
+        unconfirmed = service_restart.REASONS['service_update_stop_unconfirmed']
+        self.assertIn('not yet confirmed', unconfirmed)
+        self.assertNotIn('stopped for', unconfirmed)
+
+    @requirements('BATCH-0888-3', why_not_scenario=WHY)
+    def test_R2_an_update_takeover_with_the_host_lock_still_held_at_the_deadline_is_not_reported_stopped(self):
+        for lock in ('held', 'unknown'):
+            with self.subTest(lock=lock):
+                if lock == 'unknown':
+                    self.setUp()  # a fresh service for the second request
+                self.assertEqual('superseded_unconfirmed', self.stop_command(with_update=True, lock=lock),
+                                 'the service was said to have stopped while its lock was not seen released')
+                self.assertEqual([], self.records())
+
+    @requirements('BATCH-0888-3', why_not_scenario=WHY)
+    def test_R3_an_update_stop_acted_on_before_the_restart_flag_is_set_is_reported_superseded(self):
+        """The verifier's race: the journal closes the launch gate for the restart on the writer thread, and the
+        owner thread acts on a due update stop before the restart's request is recorded under the stop gate."""
+        real = self.journal.close_for_restart
+        acted = []
+
+        def close_then_the_owner_thread_acts(*arguments, **options):
+            result = real(*arguments, **options)
+            acted.append(self.host.service_stop_due())
+            return result
+        self.update_stop()
+        self.journal.close_for_restart = close_then_the_owner_thread_acts
+        request = self.restart_stop()
+        self.assertEqual([True], acted, "the update's stop was not acted on inside the window")
+        self.assertEqual('idle', self.host._update_stop_requested)
+        self.assertTrue(service_restart._superseded(self.runtime, **request),
+                        'the restart request recorded after the update stop won was not reported superseded')
 
 
 

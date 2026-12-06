@@ -22,3 +22,25 @@ F2 codex:tests.test_admission_capture_bytes::test_U2_1_the_tool_equals_the_real_
 
 F1 codex:tests.test_lifetime_cap_guard: no assertion and no guard code changed; only the registry
 packages/codex-agents/tests/lifetime_caps.json (see STATUS.md for each entry and the code it was checked against).
+
+## Final-review corrections (MERGE-BRIEF "Final-review corrections")
+
+No existing test assertion was changed or removed: R1-R3 added 9 new tests. Two pinned values in a test fixture changed
+(both from the earlier affected-run fix 37975755, found by codex:tests.test_health_holds::
+test_unrelated_lifetime_caps_bytes_are_preserved, which pins every baseline registry entry exactly through the approved
+changes in packages/codex-agents/tests/s15-cap-shape-updates.json):
+
+1. `takeover_journal.py::validate` approved `new`:
+   - OLD: checks 7, ends "A1: fixed integer, version, path, authorization and at-most-64 listed-run widths; one journal
+     ends at completion or pre-stop undo."
+   - NEW: checks 8, the same ends text plus the UPD-0888-11 `lost_consent` sentence (kind bytes and test unchanged).
+   - WHY / NOT WEAKER: UPD-0888-11 added one bounded check (`lost_consent` in 1..MAX_INTEGER) with its own past-limit test
+     (test_reaudited_takeover_validator_bounds_the_owner_loss_consent_to_its_integer_width); the pin stays an exact
+     equality of the whole entry, one more check is pinned.
+2. `launch_journal.py::_write`: new approved relocation `{old: <the entry>, new: null, moved_to:
+   launch_journal.py::_write_locked}`.
+   - WHY / NOT WEAKER: the size check moved with the body into `_write_locked`; the test then asserts the old key is gone
+     AND the entry at the new key equals the old one exactly (`moved_entry` defaults to `old`), so nothing is unpinned.
+
+Registry (not a test): tests/lifetime_caps.json key `service_restart.py::_superseded` -> `service_restart.py::_stop_record`
+(the one bytes check moved into the shared reader of both records; same check count, kind and test).

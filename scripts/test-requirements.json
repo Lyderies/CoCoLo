@@ -1083,7 +1083,21 @@
    "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C3_the_restarts_own_stop_is_still_reported_stopped_whatever_earlier_record_is_left"
   ],
   "source": "tests/requirements/batch0888.json#BATCH-0888-2",
-  "statement": "Batch 0.8.88 merge review C3: when the update hand-over's stop wins at the serve loop's act point over a restart stop the service had accepted, the restart's own stop is never begun: the service withdraws it and, before it releases its host lock, records in its runtime folder that exactly that request (proof digest and deadline) was superseded; learning-restart-service then reports refused service_stopped_for_update (it did not stop the service itself), never stopped. Its own committed stop is still reported stopped, whatever earlier record is left."
+  "statement": "Batch 0.8.88 merge review C3: when the update hand-over's stop wins at the serve loop's act point over a restart stop the service had accepted, the restart's own stop is never begun: the service withdraws it and, before it releases its host lock, records in its runtime folder that exactly that request (proof digest and deadline) was superseded; learning-restart-service then reports refused service_stopped_for_update (it did not stop the service itself) once the service's host lock is seen released, never stopped. Its own committed stop is still reported stopped, whatever earlier record is left."
+ },
+ "BATCH-0888-3": {
+  "checks": [
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_a_valid_superseded_record_whose_removal_fails_is_still_reported_superseded",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_an_update_stop_whose_superseded_record_could_not_be_written_is_not_reported_stopped",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_an_update_stop_with_no_recorded_request_is_not_reported_stopped",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_each_outcome_is_reported_with_its_own_plain_reason",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_the_restarts_own_stop_is_reported_stopped_because_the_service_recorded_it",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_the_restarts_own_stop_whose_record_could_not_be_written_is_not_reported_stopped",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R2_an_update_takeover_with_the_host_lock_still_held_at_the_deadline_is_not_reported_stopped",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R3_an_update_stop_acted_on_before_the_restart_flag_is_set_is_reported_superseded"
+  ],
+  "source": "tests/requirements/batch0888.json#BATCH-0888-3",
+  "statement": "Batch 0.8.88 final review R1-R3: learning-restart-service says who stopped the service only from the service's own positive record. stopped only when the service recorded, before releasing its host lock, that it began exactly this request's own stop; service_stopped_for_update only when it recorded that an update's stop won over this request AND the host lock was then seen released; service_update_stop_unconfirmed when that record exists but the lock was still held or could not be checked at the command's deadline (the shutdown is not claimed); service_stop_cause_unknown when the lock was released and no record names this request (a record that could not be written, a missing request or an unreadable record). A valid record counts even when its removal fails. A restart request whose launch gate the journal closed after the service had already acted on an update's stop is recorded as superseded."
  },
  "CANCEL-1": {
   "checks": [

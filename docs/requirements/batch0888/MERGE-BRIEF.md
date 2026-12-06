@@ -40,3 +40,16 @@ F2 codex:tests.test_admission_capture_bytes::test_U2_1...follows_a_product_chang
    changed field), never drop the check; list the assertion change old -> new in assertions.md and justify that it is not weaker.
 Also run root/codex audits named in BUILDER-RULES for SQL/count-limit changes (test_s14g_hold_queries, test_lifetime_cap_guard,
 test_test_framework, test_s33d_terminal_release, test_generate_test_metadata). Commit on batch/0888; report <6 lines.
+
+## Final-review corrections (reviews/040-batch0888-final-run-20261206-155448: Codex + Claude NOT READY)
+R1 (MEDIUM) Truthful stop attribution: a failed marker write, a None request or a failed cleanup of a valid marker must not turn an update
+   stop into "stopped" (by the restart). Distinguish: restart-completed (positively established), superseded-by-update (valid marker),
+   and stop-cause-unknown (no proof either way); validation of the marker is separate from best-effort cleanup. Tests for each path.
+R2 (MEDIUM) "superseded" must not claim the service stopped while the lock is still held or unknown: report "the update took over the
+   stop; shutdown not yet confirmed" until the old service has actually left (lock released), with a test for the held-lock deadline.
+R3 (LOW-MEDIUM) The race between close_for_restart and setting the flag (verifier): close it or document why it cannot mislead, with a test.
+R4 CHANGELOG (owner-facing, plain): drop the unconditional "reports service_stopped_for_update" promise (describe the three outcomes);
+   fix "neither request decides the other"; name the CLAUDE.md probe plainly; say the CLAUDE.md gap applies to every admitted Claude
+   build launched this way (incl. 2.1.323 and the installed 0.8.87), that real exports never copy CLAUDE.md, and that the fix is a
+   condition for the 0.4.0 RELEASE and the S44 trial (decision D1139), not for interim installs. Update STATUS.md (s47c merged).
+Red first where code changes; no assertion weakened; refresh the 0.8.88 digest if runtime files change (never installed); commit; report <6 lines.

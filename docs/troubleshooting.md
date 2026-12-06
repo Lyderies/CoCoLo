@@ -641,9 +641,14 @@ before; one that had begun finishes by itself. `learning-status` shows which; ru
 `service_stop_unanswered` means the stop request got no answer (the same applies): the command gives the service a
 deadline for its decision (15 seconds, shorter than it waits for the answer), and a service that could not decide by
 then refuses, so it never stops after the command has said it serves on. `service_stopped_for_update` means a CoCoLo
-update hand-over's stop was due at the same moment and went first: the service stopped for the update, not through
-this command's own stop, so the command did not stop it itself; the next request starts the updated service, and
-running the command again is safe if the project still holds stuck runs. `restart_check_failed` means an unexpected
+update hand-over's stop was due at the same moment and went first: the service recorded that it stopped for the
+update, not through this command's own stop, and was then seen to leave, so the command did not stop it itself; the
+next request starts the updated service, and running the command again is safe if the project still holds stuck runs.
+`service_update_stop_unconfirmed` means the same, except that the old service was not yet seen to leave when the
+command stopped waiting (its lock was still held, perhaps already by the updated service, or could not be checked);
+`learning-status` shows whether a service runs. `service_stop_cause_unknown` means the service left but CoCoLo could
+not confirm which stop it acted on (the service's record of it was missing or unreadable); the command reports
+`stopped` only when the service recorded that it began this command's own stop. `restart_check_failed` means an unexpected
 error before anything was asked (nothing changed). `learning-status` shows each use under `service_restarts`; uses by
 a session that may not restart the service (a review child, an unknown host) are only counted there
 (`refused_callers`), apart from the last ten uses, and a refused session's reply never says what was recorded.

@@ -83,6 +83,10 @@ EXACT = {
     'service_stop_unanswered': "Run learning-status in a moment, then run learning-restart-service again.",
     'service_stopped_for_update': "Run learning-status to see the updated service; if the project still holds stuck "
                                   "runs, run learning-restart-service again.",
+    'service_update_stop_unconfirmed': "Run learning-status in a moment to see whether the updated service runs; if "
+                                       "the project still holds stuck runs, run learning-restart-service again.",
+    'service_stop_cause_unknown': "Run learning-status to see the service; if the project still holds stuck runs, run "
+                                  "learning-restart-service again.",
     'restart_check_failed': "Try learning-restart-service again in a moment; if it repeats, run learning-status and "
                             "report it.",
     'history_orchestration_other_scope': "Opened before a CoCoLo update: try learning-close-orchestration with the "

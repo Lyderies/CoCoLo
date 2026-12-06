@@ -654,9 +654,15 @@ class ProjectServiceHost:
                 # Merge review C3: set under the stop gate, as the act point withdraws it under the gate (the flag
                 # race inherited from UNFREEZE: a new request's flag could be cleared by a pass withdrawing an expired
                 # one); kept with the request it is for, so the command can be told if an update's stop won.
+                # Final review R3 (BATCH-0888-3): the journal closed its gate above, outside this gate, so the owner
+                # thread may already have acted on an update's stop in between, without this request: then the
+                # service is already leaving for the update, and this request is recorded as superseded here.
                 with self._stop_gate:
-                    self._restart_stop_requested = True
                     self._restart_request = (request.payload['proof_digest'], request.payload['decide_by_ms'])
+                    if getattr(self, '_stop_acted', None) == 'update':
+                        self._note_restart_stop('superseded')
+                    else:
+                        self._restart_stop_requested = True
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
                                         'host', frozenset({request.operation}), restart_stop=stopping is True)
         if entry.enrolled.host_client == OWNER_CLIENT and request.operation not in OWNER_HISTORY_OPERATIONS:
@@ -873,10 +879,16 @@ class ProjectServiceHost:
             return True
         if getattr(self, '_restart_stop_requested', False):
             try:
-                if self._driver is not None and self._driver.commit_restart_stop():
-                    return True
+                committed = self._driver is not None and self._driver.commit_restart_stop()
             except Exception:
-                pass
+                committed = False
+            if committed:
+                if getattr(self, '_stop_acted', None) is None:
+                    # BATCH-0888-3 (final review R1): recorded once, before this service leaves (its host lock is
+                    # released only then), so the command reports 'stopped' only from this positive record.
+                    self._stop_acted = 'restart'
+                    self._note_restart_stop('committed')
+                return True
             self._restart_stop_requested = False
         return False
 
@@ -903,26 +915,36 @@ class ProjectServiceHost:
 
         Merge review C3: when the update's stop wins, an accepted restart stop is never begun: it is withdrawn here
         (its gate stays closed until this service has left, then the journal goes with it) and the service records,
-        before its host lock is released, that this request's stop was not its own, so learning-restart-service
-        reports `service_stopped_for_update`, never `stopped`."""
+        before its host lock is released, that this request's stop was not its own. Final review R1-R3
+        (BATCH-0888-3): the first stop acted on is kept (`_stop_acted`), and the restart's own stop is recorded too
+        when it begins; learning-restart-service reports `stopped` only from that record, `service_stopped_for_update`
+        only from the superseded record once the lock is released, and an unknown cause when neither could be
+        written or read."""
         self._owner()
         with self._stop_gate:
             if self._update_stop_due_locked():
+                if getattr(self, '_stop_acted', None) is None:
+                    self._stop_acted = 'update'
                 if getattr(self, '_restart_stop_requested', False):
                     self._restart_stop_requested = False
-                    self._note_restart_superseded()
+                    if self._stop_acted == 'update':
+                        self._note_restart_stop('superseded')
                 return True
             return self.stopping_for_update()
 
-    def _note_restart_superseded(self):
+    def _note_restart_stop(self, kind):
+        """Under the stop gate: record for the restart request (`_restart_request`) which stop this service acted on.
+        Best effort: a record that cannot be written (or no request) is reported by the command as an unknown cause,
+        never as its own stop (final review R1)."""
         request = getattr(self, '_restart_request', None)
         if request is None:
             return
         try:
-            from .service_restart import note_superseded
-            note_superseded(self._endpoints['project'].parent, *request)
+            from . import service_restart
+            note = service_restart.note_restart_committed if kind == 'committed' else service_restart.note_superseded
+            note(self._endpoints['project'].parent, *request)
         except Exception:
-            pass  # the command then reports the stop as it sees it (its own record is best effort)
+            pass
 
     def exhausted(self):
         self._owner()
