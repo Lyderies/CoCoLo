@@ -146,3 +146,9 @@ are unchanged.
   not installed). The launch digest is unchanged (`test_s47c_clients` green).
 - No other existing assertion changed. The R4 detector cases in `InitMemoryTests` (memory_stores, auto_memory, ...) all
   still stop the child.
+
+## Acceptance corrections (A1, A2; review 040-s47d-r2-confirm-run-20261206-175844)
+- A24 `packages/codex-agents/runtime-releases.json` `0.8.89`: `7235c79c...` -> `1d745d6d...` (runtime changed:
+  `adapters/claude_runner.py`; 0.8.89 not installed). Read by `test_s47d_claude.VersionRecordTests`.
+- No existing test assertion changed or removed. New: `RunnerManagedSourceTests` (2, S47D-A1),
+  `RemotePolicyResidualTests` (1, S47D-A2).

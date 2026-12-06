@@ -40,6 +40,14 @@ class ClaudeTransport(Adapter):
         return child_launch('claude', argv, path='runner').argv
 
     def start(self, model, effort, cwd, extra_env=None):
+        # S47D-A1: managed policy on this machine (managed settings, the managed CLAUDE.md or .claude/rules) refuses
+        # the session BEFORE any process is spawned, as it refuses the gated dispatch, the client check and the
+        # billing probe. Managed instructions never show in the init frame, so the reader's init check cannot see
+        # them. The runner's begin_session reports the reason (start_failed) and starts nothing.
+        from .. import bridge
+        refusal = bridge.provider_adapter('claude').managed_configuration_refusal(bridge)
+        if refusal is not None:
+            raise ValueError(refusal)
         launch = child_launch('claude', self.argv_for(model, effort), self.env(extra_env), path='runner')
         self.proc = orch_proc.ProcGroup(launch.argv, cwd=str(cwd), env=launch.environment,
                                         linger=self.policy.get("exit_linger_s", 10))

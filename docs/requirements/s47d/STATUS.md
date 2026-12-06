@@ -146,3 +146,22 @@ Live: `env -i PATH=/usr/bin:/bin HOME=$HOME TMPDIR=<short> LANG=C.UTF-8 $PY -B -
   `metadata_errors: []`. Catalogue regenerated twice byte-identical (+K1-K4). ruff clean. NOT run: `--affected`
   (primary's: `$PY -B scripts/parallel_tests.py --affected d6049246`).
 - build/s47d (private installs) and the scratch homes deleted after the record.
+
+## Acceptance corrections (A1, A2; review 040-s47d-r2-confirm-run-20261206-175844, NOT READY, no HIGH)
+- A1 (S47D-A1) GAP CONFIRMED, FIXED: the runner session had no managed-source check (`ClaudeTransport.start` spawned
+  with a managed CLAUDE.md, rules folder, empty rules, dangling link or managed settings present). Now `start` asks
+  `ClaudeAdapter.managed_configuration_refusal(bridge)` first and raises `ValueError(<reason>)` before any
+  `ProcGroup`; `Runner.begin_session` logs `start_failed` with `managed_instructions_present` (or
+  `managed_settings_present`), starts nothing, leaves no unretired session and closes the launch interval.
+  Tests `RunnerManagedSourceTests` (fake managed root in the test temp folder; a marker-writing fake child; the
+  spawn counted at `ProcGroup`): red 4 failures + 2 errors (transport: ValueError not raised, spawned 4 times) and
+  1 failure (runner: begin_session True); green after (2 OK). Control case spawns with no managed source.
+- A2 (S47D-A2) docs only: docs/security-model.md and the CHANGELOG S47d entry say the remote managed settings /
+  policy limits apply only to organisation-managed accounts, a personal subscription receives none (the checked
+  account received `{}`), and they are outside CoCoLo's control; security-model and CHANGELOG F1 lines now also name
+  the runner session. Test `RemotePolicyResidualTests` red (2 failures) -> green.
+- 0.8.89 digest refreshed (A24). Catalogue regenerated twice byte-identical (+S47D-A1/A2). ruff clean.
+- Run: parallel_tests --jobs 2, codex tests.test_s47d_claude, test_audit_a4r_runner, test_s32_runner,
+  test_s1_child_launch, test_runtime_release, test_s47c_clients, test_b4m_compatibility, test_upd0888_handover_stop +
+  root test_generate_test_metadata, test_s53g_off, test_s53g_enforce: 14 units, 0 failed, 57 s, `metadata_errors: []`.
+  NOT run: `--affected d6049246` (primary's).

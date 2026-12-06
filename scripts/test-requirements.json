@@ -11612,6 +11612,21 @@
   "source": "tests/requirements/s47d.json#S47D-4",
   "statement": "The newest released Claude build (2.1.337, sha256 recorded) is compared with 2.1.332 and checked live with probes a-e under the S47c rules; both Claude pins are widened only if all pass on one identity (exact build, executable sha256, launch digest), otherwise they stay below 2.1.333."
  },
+ "S47D-A1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RunnerManagedSourceTests.test_a_managed_source_refuses_the_runner_transport_before_any_spawn",
+   "codex:tests.test_s47d_claude.RunnerManagedSourceTests.test_the_runner_refuses_a_claude_session_with_a_managed_source_before_any_spawn"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-A1",
+  "statement": "The runner session refuses to start a Claude child while a managed CLAUDE.md, a managed .claude/rules folder or managed settings exist (managed_instructions_present; managed settings keep managed_settings_present) before any process is spawned, like the gated dispatch, the client check and the billing probe; the session start fails with the reason and leaves nothing owned."
+ },
+ "S47D-A2": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RemotePolicyResidualTests.test_the_remote_policy_residual_is_scoped_to_organisation_managed_accounts"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-A2",
+  "statement": "The remote managed settings and policy limits stay a documented residual (no code change): docs/security-model.md and the CHANGELOG say plainly that they apply only to organisation-managed accounts, that a personal subscription receives none (the checked account received {}), and that they are outside CoCoLo's control."
+ },
  "S47D-F1": {
   "checks": [
    "codex:tests.test_s47d_claude.ManagedInstructionTests.test_a_managed_instruction_source_refuses_a_claude_dispatch_before_any_child",

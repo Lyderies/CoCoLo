@@ -72,11 +72,16 @@ and tools installed under your home folder, which the rule then runs.
   frame (`init_client_unsupported`).
   Widening the range needs the same comparison and a live containment check first.
   Managed policy is the one Claude source no launch setting removes. Its files on this machine (managed
-  settings, and the managed `CLAUDE.md` and `.claude/rules`) refuse every Claude launch. The remote
+  settings, and the managed `CLAUDE.md` and `.claude/rules`) refuse every Claude launch, the runner
+  session included, before any process starts. The remote
   managed settings and policy limits the client fetches for the signed-in account during a run
   (`remote-settings.json`, `policy-limits.json` in its config folder; set by the account's organisation
   administrator and signed by the provider) cannot be refused before a launch: they are an open channel at
-  that administrator tier. What they change is stopped only where an init check runs and only when the
+  that administrator tier. This applies only to organisation-managed accounts, whose administrator can set
+  such a policy; a personal subscription has no administrator and receives none (the personal account
+  checked live received `{}` as its remote managed settings, and policy limits holding only restriction
+  flags: no settings, hooks or instructions). What an organisation sends this way is outside CoCoLo's
+  control. What they change is stopped only where an init check runs and only when the
   init frame shows it: the bridge run and the billing probe stop a child whose permission mode, plugins,
   tools, MCP servers, model or memory differ; the runner session is stopped on memory only; anything else
   (a managed hook, say) is not seen. The fixed in-image container command parses no init frame, so none

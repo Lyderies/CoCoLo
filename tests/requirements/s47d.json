@@ -56,6 +56,14 @@
     {
       "id": "S47D-K4",
       "statement": "The memory fence keys on the explicit init field memory_paths, the only memory field of the Claude 2.1.332 and 2.1.337 init frames (recorded from each build's declared init schema and init-frame builder, sha256 checked); any other top-level field naming memory also stops the child, and no other recorded field ever does."
+    },
+    {
+      "id": "S47D-A1",
+      "statement": "The runner session refuses to start a Claude child while a managed CLAUDE.md, a managed .claude/rules folder or managed settings exist (managed_instructions_present; managed settings keep managed_settings_present) before any process is spawned, like the gated dispatch, the client check and the billing probe; the session start fails with the reason and leaves nothing owned."
+    },
+    {
+      "id": "S47D-A2",
+      "statement": "The remote managed settings and policy limits stay a documented residual (no code change): docs/security-model.md and the CHANGELOG say plainly that they apply only to organisation-managed accounts, that a personal subscription receives none (the checked account received {}), and that they are outside CoCoLo's control."
     }
   ]
 }

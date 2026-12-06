@@ -51,3 +51,13 @@ K3 R3 tests: the two R3 tests that do not prove a fix must fail without it (stre
 K4 Memory detector: replace the key-name heuristic with the explicit init fields that report memory (document which), or justify it with
    a test listing the fields of the recaptured 2.1.332 and 2.1.337 init frames.
 No assertion weakened; refresh the 0.8.89 digest if runtime files change; commit; report <6 lines.
+
+## Acceptance corrections (after the last fix round; source: reviews/040-s47d-r2-confirm-run-20261206-175844, Codex + Claude NOT READY,
+## no HIGH). Then an INDEPENDENT decision.
+A1 Runner pre-launch: prove (and add if missing) that the runner session refuses to start a Claude child when a managed CLAUDE.md or
+   .claude/rules exists (managed_instructions_present) BEFORE any spawn, like the gated dispatch, client check and billing probe; test on a
+   fake managed root, red first if it was missing.
+A2 Remote managed settings / policy limits (delivered by an organisation admin through the provider account during the run): keep as a
+   documented residual; make docs/security-model.md and the CHANGELOG say plainly that this applies only to organisation-managed accounts,
+   that personal subscriptions receive none (the test account received {}), and that it is outside CoCoLo's control. No code change.
+Commit; report <5 lines.

@@ -72,12 +72,15 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
   - A managed `CLAUDE.md` or managed `.claude/rules` folder of Claude Code (`/Library/Application Support/ClaudeCode/`
     on macOS, `/etc/claude-code/` on Linux; writing there needs admin rights) is read as instructions whatever the
     setting sources are, so its presence now refuses every Claude child launch and probe with
-    `managed_instructions_present`, as managed settings already did (`managed_settings_present`).
+    `managed_instructions_present`, as managed settings already did (`managed_settings_present`). The runner session
+    is refused the same way before it starts any process.
   - A Claude child's auto-memory is off (`autoMemoryEnabled: false` in CoCoLo's settings for every Claude child): a
     `MEMORY.md` in the client's memory folder for the working folder was otherwise still read into the child's
     context (seen live). The remote managed settings and policy limits the client fetches for the signed-in account
     during a run cannot be refused before a launch; they are stated as the one open managed-policy channel
-    (docs/security-model.md). A Claude child whose init frame still reports a memory source (`memory_paths`, the one
+    (docs/security-model.md). This applies only to organisation-managed accounts: a personal subscription has no
+    administrator and receives none (the personal account checked live received `{}` as its remote managed
+    settings), and what an organisation sends this way is outside CoCoLo's control. A Claude child whose init frame still reports a memory source (`memory_paths`, the one
     memory field of the 2.1.332 and 2.1.337 init frames) is stopped (`init_memory_present`) in the bridge run, the
     billing probe and the runner session, whose process group is now stopped at once. No caller variable that forces
     auto-memory back on (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=0`) or moves a memory or managed-settings source reaches
