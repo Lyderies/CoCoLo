@@ -93,7 +93,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             raise ValueError('a nonempty contained prompt is required')
         return prompt_stdin(prompt, stream_json=True)
 
-    # None until owner records exact help/docs and GA-16 evidence for >=2.1.0,<2.2.0.
+    # None until owner records exact help/docs and GA-16 evidence for >=2.1.0,<2.1.336.
     gate_setting_sources = None
 
     def _gate_settings_sources(self, *, cwd, environ, settings):
@@ -327,8 +327,9 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             not isinstance(tool, str) or tool not in allowed for tool in tools
         ):
             return "tool_not_allowed"
-        # CI-2: newer clients report these; one that does must report what COCOLO set (older ones report neither).
-        if "permissionMode" in frame and frame["permissionMode"] != CLAUDE_PERMISSION_MODE:
+        # CI-2: the client must report the mode COCOLO set. S47C-6: a frame that does not report it fails
+        # closed like one that reports another mode (a missing plugin list already stops above).
+        if frame.get("permissionMode") != CLAUDE_PERMISSION_MODE:
             return "permission_mode_mismatch"
         if "additional_directories" in frame and frame["additional_directories"] != []:
             return "additional_directories_present"

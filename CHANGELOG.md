@@ -9,6 +9,53 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
   - UPD-0888-7..16: the update hand-over's own stop of the old project service is enrolled again (it was refused `service_refused_enrollment`, so a service holding a stuck run made the update stop with `service_stop_failed`). Only as many child runs as setup's warning showed ("The update may end up to N child runs as lost, including runs that replace those currently running") may be ended: setup passes that number (`learning-update-takeover --lose-children N`) and the hand-over records it (a number of runs, not particular runs). When more child runs are counted than setup showed, none is ended, signalled or stopped: once the collector has stopped and before the old service is touched, the update stops with `child_run_started` and is undone; the collector starts again on next use and those runs can then finish (run `./setup.sh --update` again when they have); until it has started, each of their calls to it is retried for up to 10 minutes, after which that run fails. If the update could not be undone, the collector stays paused and those runs wait for it (each call up to 10 minutes, then the run fails); running `./setup.sh --update` again now retries restoring the previous state. A hand-over resumed past that point sends no stop that ends runs and no signal for an unaccepted child, nor when the census cannot be read; a 0.8.88 or later service refuses its idle-only stop while it holds work, cancels it when work arrives before it acts on it, and the update stops with `service_still_finishing`, whose message now says exactly that nothing was stopped and that, while the update keeps the collector paused, the held work may wait (each call up to 10 minutes) and then fail. A refused stop request is named in the update's message.
   - UNFREEZE (UNF-1..5): `learning-restart-service` lets the owner's terminal or a primary session (never a child) stop a project service that holds stuck runs but no live child, so the next use starts a fresh one. The service makes the final no-child decision itself: its launch journal closes the launch gate only if nothing changed since the command's proof and before the command's deadline, and the stop begins only inside that gate's short window, else it is withdrawn and the service serves on. Each use and refusal is recorded (learning-status `service_restarts`).
   - Batch 0.8.88 merge (BATCH-0888-1, -2): the restart's stop and the update's idle-only stop share the serve loop's one act point and keep their own checks: the update's stop is decided first under the stop gate (held work cancels it); the restart's stop is acted on, inside its own window, only if no update stop is due (the update wins); neither request decides the other. When the update's stop wins over an accepted restart, the restart's own stop is never begun and `learning-restart-service` reports `service_stopped_for_update` (it did not stop the service itself), not `stopped`.
+- S47c, newest Codex and Claude clients (package 0.8.88):
+  - Admitted ranges: Codex CLI from 0.164.0 up to, not including, 0.175.0 (widened from 0.170.0 after the live checks
+    below). Claude Code from 2.1.0 up to, not including, 2.1.333 (narrowed from 2.2.0: 2.1.333 is the first build that
+    loads the new built-in plugin `cc-plugin-verbs`, so it and later builds are refused).
+  - Exact builds checked (macOS arm64 executables, matched to the publishers' checksums):
+    - Checked live (2026-12-06, real sign-in in throwaway test homes, through CoCoLo's own launch and run path, five
+      probes each: a sub-agent attempt, a write outside the sandbox, a network request, skills declaring an MCP server,
+      a planted command rule and configuration marker):
+      - Codex 0.174.0, sha256 `5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7`: all five passed, on the
+        same build and launch as its comparison with 0.169.0 (also passed, without a model call). This is what admits
+        0.170.0 to 0.174.x.
+      - Codex 0.169.0, sha256 `739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002`: all five passed (the
+        publication condition of the earlier range, met).
+      - Claude Code 2.1.335, sha256 `b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c`: failed, and its
+        comparison with 2.1.323 failed too. Like 2.1.336 it loads `cc-plugin-verbs` by default, so CoCoLo stops every
+        Claude child at its first frame, before any model call.
+      - Claude Code 2.1.332, sha256 `5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f` (the newest build
+        still admitted): compared with 2.1.323 and passed; its live check FAILED one of five probes. Passed: the
+        permission mode CoCoLo sets and only the accepted plugin; no write, shell, web or sub-agent tool offered; no
+        planted hook ran and no planted MCP server started; nothing kept outside the run's folders. Failed: a
+        CLAUDE.md placed in the folder the child works in was read as instructions. CoCoLo's export never copies a
+        CLAUDE.md into that folder, but the check requires it to be ignored even so; a fix is a release condition.
+    - Claude Code 2.1.333 (sha256 `f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12`) and 2.1.334 (sha256
+      `99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d`): compared with 2.1.323 and failed (the same
+      plugin and frame as 2.1.336); 2.1.333 is the first such build, so the range ends below it.
+    - Claude Code 2.1.336, sha256 `5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772`: compared with 2.1.323
+      and failed. It loads a new built-in plugin by default (`cc-plugin-verbs`) and writes a new frame before its init
+      frame, and CoCoLo stops the child in both cases. It is outside the range until a later unit handles both and its
+      live check passes.
+    - Baselines and earlier checks: Claude Code 2.1.323, sha256
+      `5432918d904a9b6afef7bb79d20df24d76052eabc1f41bceb84091d21f8889a7` (its init frame was captured; the baseline for
+      2.1.332 to 2.1.336). Codex 0.164.0 was checked live earlier; that check recorded no executable sha256 (none is in
+      the repository's records), so none is given here rather than one inferred later.
+  - Codex publication condition: met (the live containment check of Codex 0.169.0 passed). Had it failed, both Codex
+    pins would have gone back to below 0.164.1 (`<0.164.1`).
+  - Accepted policy limits (owner decision 1128 A): builds inside the range other than the checked ones are admitted
+    without being checked themselves. The policy calls for a quick live recheck of the builds installed at the time
+    before each release; the checks above are this package's run of it, and it runs again before the release.
+    Phase B (the offline fake-against-real comparison) is report-only, with known gaps (sockets, the privacy check
+    before saving, one socket defect); it could not record either new build (its privacy check refused a help line
+    and a new field), and it never replaces a live check.
+  - Updating your own Codex or Claude CLI is your choice. A build outside the shipped range is refused with the
+    existing message ("Client is outside the reviewed range; a COCOLO patch is required before use.").
+  - Codex children now also require `--ephemeral` in `codex exec --help` (the launch uses it); a build without it is
+    refused before launch (`codex_exec_options_unavailable`).
+  - A Claude child whose init frame does not report the permission mode is stopped
+    (`init_permission_mode_mismatch`), as one without a plugin list already was.
 
 - Package 0.8.87:
   - S26 (switch stays off): read-only children can run in labelled containers with a per-run proxy network, the task on stdin and OS custody; the selected CoCoLo login is reserved at admission (one writer per login, plain `cocolo_login_unavailable` / `cocolo_login_busy` refusals) and recovered only after its container is proven gone; process mode is unchanged.
