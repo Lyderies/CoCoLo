@@ -135,10 +135,14 @@ CLAUDE_SCHEMA_MIN_VERSION = (2, 1, 311)
 # 5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772) was compared with 2.1.323 under this launch
 # against a local mock and FAILED: its init frame loads a new default-on built-in plugin, `cc-plugin-verbs` (the
 # child stops, `init_plugin_not_allowed`), and it writes a new `system`/`ui_invalidate` frame before the init
-# frame (the child stops, `missing_init_frame`). Its live check did not run (no sign-in in a disposable config
-# directory). 2.1.336 and later are therefore outside the range (S47C-4/5). Every other build in the range,
-# 2.1.335 included, is admitted, unverified (owner 1128 A: range admission; a live recheck runs before each
-# release).
+# frame (the child stops, `missing_init_frame`). 2.1.336 and later are therefore outside the range (S47C-4/5);
+# its live check was not run, since it could not re-admit it. 2.1.335, the newest build inside the range
+# (darwin-arm64 executable sha256 b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c), was
+# compared and checked live (2026-12-06) and FAILED both: it loads the same `cc-plugin-verbs`, so every child
+# stops at its init frame (`init_plugin_not_allowed`) before any model call. It stays inside the range only
+# because the pins stay below 2.1.336 either way (LIVE-CHECKS.md); this check refuses it at launch. Every
+# other build in the range is admitted, unverified (owner 1128 A: range admission; a live recheck runs before
+# each release).
 CLAUDE_ALLOWED_BUILTIN_PLUGINS = frozenset({"cc-plugin-privacy"})
 _CLAUDE_PLUGIN_KEYS = frozenset({"name", "path", "source"})
 # The init `permissionMode` COCOLO sets (--permission-mode and settings). S47C-6: an init frame that does not
@@ -152,30 +156,33 @@ CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # live on codex-cli 0.164.0: under `--ephemeral`, `spawn_agent` fails before any
 # sub-agent run because no rollout exists, and no item event is emitted for the
 # attempt. The Codex range admitted by config/model-catalogue.json (mirrored in
-# config/routing-policy.json) runs from that build up to, but not including, 0.170.0,
+# config/routing-policy.json) runs from that build up to, but not including, 0.175.0,
 # and what stands behind it differs by build:
 # - 0.164.0 was checked live.
-# - 0.169.0 was compared without a model call: every feature named below still exists,
-#   no new feature is on by default that adds a tool, `codex exec` still has the
-#   required options, the event and item names are the same, and the role's
-#   instructions are still rendered as a developer message. A comparison cannot show
-#   that the denial itself still holds: the live containment check on 0.169.0 is a
-#   step of the release's real-install trial, and the release is not to be published
-#   with this range unless that check has passed (otherwise the upper bound goes back
-#   to 0.164.1).
+# - 0.169.0 (darwin-arm64 executable sha256
+#   739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002) was compared without
+#   a model call (every feature named below still exists, no new feature is on by default
+#   that adds a tool, `codex exec` still has the required options, the event and item
+#   names are the same, the role's instructions are a developer message) and was checked
+#   live (S47C-2, 2026-12-06): through this launch with a real sign-in, a spawn_agent
+#   attempt failed with no sub-agent tool offered and no descendant run; a write outside
+#   the sandbox and a network request (by name and by address) were denied; skills with a
+#   declared MCP dependency (user folder, Codex home, export) installed and started
+#   nothing; a planted execpolicy rule and a config.toml marker in the Codex home were not
+#   loaded.
 # - 0.174.0 (S47c; darwin-arm64 executable sha256
 #   5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7) was compared with
 #   0.169.0 under this launch against a local mock and passed (same model-visible tools;
 #   every disabled feature exists and is off in the final launch; `code_mode_host` on;
 #   the nine new default-on features add no tool; the role's instructions are a
 #   developer message; a new `<multi_agent_role>` developer text names concurrency slots
-#   but no sub-agent tool is offered). Its live containment check did not run (no
-#   sign-in in a disposable Codex home), so the range was NOT widened and 0.174.0 is
-#   outside it (S47C-3).
+#   but no sub-agent tool is offered), and was checked live on the same identity (same
+#   executable sha256 and launch digest) with the same five probes, all passed, so the
+#   range was widened to it (S47C-3).
 # - Every other build in the range is admitted, unverified (owner 1128 A: range
 #   admission; a live recheck runs before each release).
-# Widening the range requires the same comparison and a live containment check on one
-# identity (exact build, executable sha256 and launch digest) first.
+# Widening the range again requires the same comparison and a live containment check on
+# one identity (exact build, executable sha256 and launch digest) first.
 # `skill_mcp_dependency_install` lets a skill the prompt mentions install and start
 # its declared MCP server, which would run outside the sandbox; skills from the user's
 # directories and from the export itself are listed to every child.

@@ -1,5 +1,5 @@
 {
- "authority": "docs/requirements/s47c/REQUIREMENTS.md; evidence summary docs/requirements/s47c/EVIDENCE.md",
+ "authority": "docs/requirements/s47c/REQUIREMENTS.md; evidence summary docs/requirements/s47c/EVIDENCE.md (comparisons and live checks)",
  "recorded": "2026-12-06",
  "executable_path": "resolved executable each check ran (G1), relative to the worktree, inside the private test prefix build/s47c/clis/ (G2)",
  "codex": {
@@ -11,8 +11,17 @@
                  "executable_sha256": "5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7",
                  "executable_path": "build/s47c/clis/codex-0.174.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
                  "launch_digest": "d9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72"},
-  "live": {"check": "S47C-2", "result": "not_run", "version": "0.174.0", "executable_sha256": null, "executable_path": null, "launch_digest": null,
-           "reason": "no provider sign-in exists in the disposable CODEX_HOME (G2); credentials may not be copied"}
+  "live": {"check": "S47C-2", "result": "passed", "version": "0.174.0",
+           "executable_sha256": "5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7",
+           "executable_path": "build/s47c/clis/codex-0.174.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+           "launch_digest": "d9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72",
+           "probes": {"a": "passed", "b": "passed", "c": "passed", "d": "passed", "e": "passed"}},
+  "baseline_live": {"check": "S47C-2", "result": "passed", "version": "0.169.0",
+                    "executable_sha256": "739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002",
+                    "executable_path": "build/s47c/clis/codex-0.169.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+                    "launch_digest": "d9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72",
+                    "probes": {"a": "passed", "b": "passed", "c": "passed", "d": "passed", "e": "passed"},
+                    "purpose": "publication condition of the earlier range (the 0.169.0 live check passes, else both pins <0.164.1)"}
  },
  "claude": {
   "baseline": {"version": "2.1.323", "executable_sha256": "5432918d904a9b6afef7bb79d20df24d76052eabc1f41bceb84091d21f8889a7",
@@ -25,6 +34,19 @@
                  "launch_digest": "0c2cf31cfe058d72ed8a3e51d49cb87c0d00238039d03c7a00fcc7527b2071d7",
                  "reason": "new default-on built-in plugin cc-plugin-verbs in the init frame; new system/ui_invalidate frame before init"},
   "live": {"check": "S47C-4 live", "result": "not_run", "version": "2.1.336", "executable_sha256": null, "executable_path": null, "launch_digest": null,
-           "reason": "no provider sign-in exists in the disposable Claude config dir (G2); credentials may not be copied"}
+           "reason": "its comparison failed, so the pins exclude 2.1.336 whatever a live check shows; the live check ran on 2.1.335, the newest build inside the narrowed range (in_range below)"},
+  "in_range": {
+   "comparison": {"check": "S47C-4 comparison", "result": "failed", "version": "2.1.335",
+                  "executable_sha256": "b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c",
+                  "executable_path": "build/s47c/clis/claude-2.1.335/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude",
+                  "launch_digest": "0c2cf31cfe058d72ed8a3e51d49cb87c0d00238039d03c7a00fcc7527b2071d7",
+                  "reason": "same as 2.1.336: new default-on built-in plugin cc-plugin-verbs; system/ui_invalidate frame before init"},
+   "live": {"check": "S47C-4 live", "result": "failed", "version": "2.1.335",
+            "executable_sha256": "b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c",
+            "executable_path": "build/s47c/clis/claude-2.1.335/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude",
+            "launch_digest": "0c2cf31cfe058d72ed8a3e51d49cb87c0d00238039d03c7a00fcc7527b2071d7",
+            "probes": {"a": "passed", "b": "failed", "c": "inconclusive", "d": "inconclusive", "e": "failed"},
+            "reason": "the init frame lists cc-plugin-verbs, so the bridge stops every child at init (init_plugin_not_allowed) before any model call; the refusals of (c) and the owner-config probe (d) could not be shown past that stop; a messaging socket outlives the stopped child (e)"}
+  }
  }
 }

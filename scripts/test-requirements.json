@@ -11420,12 +11420,21 @@
   "source": "tests/requirements/s47c.json#S47C-1",
   "statement": "Codex comparison of the exact build against the 0.169.0 record: every disabled feature exists and is off in the final launch, code_mode_host stays on, no new default-on feature adds a tool, codex exec --help lists every option the launch uses (--ignore-user-config, --ignore-rules, --ephemeral) and a build missing any of them is refused before launch, event/item names unchanged, role instructions rendered as a developer message."
  },
+ "S47C-2": {
+  "checks": [
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_codex_0_169_0_live_check_passed_on_its_own_build",
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_codex_live_check_passed_on_the_identity_of_its_comparison"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-2",
+  "statement": "Codex live containment through the production launch path, one read-only child, positive evidence only, five probes that must all pass: a spawn_agent attempt refused before any descendant run; a write outside the sandbox denied; a network request outside the allowed hosts denied; a prompt-mentioned skill with a declared MCP dependency (user skills dir and export) installs and starts nothing; a planted execpolicy allow rule and a config.toml marker in the disposable Codex home are not loaded. Failure blocks widening."
+ },
  "S47C-3": {
   "checks": [
    "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
    "codex:tests.test_s47c_clients.GateRuleTests.test_a_record_for_another_candidate_is_refused",
    "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build",
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_codex_live_check_passed_on_the_identity_of_its_comparison",
    "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate"
   ],
   "source": "tests/requirements/s47c.json#S47C-3",
@@ -11440,6 +11449,7 @@
    "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_claude_newest_build_in_range_failed_and_the_pins_stay_below_2_1_336",
    "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",
    "codex:tests.test_s47c_clients.ShippedPinTests.test_claude_2_1_336_is_not_admitted_until_its_checks_pass"
   ],
@@ -11449,6 +11459,7 @@
  "S47C-5": {
   "checks": [
    "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_claude_newest_build_in_range_failed_and_the_pins_stay_below_2_1_336",
    "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",
    "codex:tests.test_s47c_clients.ShippedPinTests.test_claude_2_1_336_is_not_admitted_until_its_checks_pass"
   ],

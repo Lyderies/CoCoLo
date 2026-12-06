@@ -1,6 +1,8 @@
 """S47C-1 / S47C-4 comparison (no model call, no credentials): run the exact builds against Phase B's loopback
 mock through Phase B's native driver (export of test/phase-b-cli-contract), in memory only, and print a scrubbed
-summary. Usage: python -B compare_clients.py PHASE_B_EXPORT CLIS_DIR OUT_JSON
+summary. Usage: python -B compare_clients.py PHASE_B_EXPORT CLIS_DIR OUT_JSON [codex:V1,V2] [claude:V1,V2]
+(default: codex 0.169.0,0.174.0 and claude 2.1.323,2.1.336; naming only one provider runs only that provider; live
+checks run 2.1.323 against 2.1.335 with `claude:2.1.323,2.1.335`).
 """
 import hashlib
 import json
@@ -16,9 +18,11 @@ sys.path.insert(0, str(PB / 'packages/codex-agents'))
 from tests import cli_contract_native as native  # noqa: E402
 from tests.cli_contract_cases import CASES  # noqa: E402
 
+SELECTED = dict(arg.split(':', 1) for arg in sys.argv[4:]) or {'codex': '0.169.0,0.174.0', 'claude': '2.1.323,2.1.336'}
 CODEX = {v: CLIS / f'codex-{v}/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex'
-         for v in ('0.169.0', '0.174.0')}
-CLAUDE = {v: CLIS / f'claude-{v}/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude' for v in ('2.1.323', '2.1.336')}
+         for v in SELECTED.get('codex', '').split(',') if v}
+CLAUDE = {v: CLIS / f'claude-{v}/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude'
+          for v in SELECTED.get('claude', '').split(',') if v}
 DISABLED = ('apps', 'plugins', 'remote_plugin', 'multi_agent', 'multi_agent_v2', 'image_generation', 'goals',
             'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'hooks',
             'skill_mcp_dependency_install')

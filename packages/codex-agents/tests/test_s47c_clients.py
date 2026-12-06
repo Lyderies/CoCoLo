@@ -234,11 +234,12 @@ class ShippedPinTests(unittest.TestCase):
 
     @requirements('S47C-8', why_not_scenario=WHY)
     def test_status_boundaries_and_equivalence_of_both_formats(self):
-        self.assertEqual('>=0.164.0,<0.170.0', catalogue_range('codex'))
+        self.assertEqual('>=0.164.0,<0.175.0', catalogue_range('codex'))
         self.assertEqual('>=2.1.0,<2.1.336', catalogue_range('claude'))
         table = {
-            'codex': {'0.163.9': OUTSIDE, '0.164.0': IN, '0.168.12': IN, '0.169.0': TOP, '0.169.7': TOP,
-                      '0.170.0': OUTSIDE, '0.174.0': OUTSIDE, '0.174.3': OUTSIDE, '0.175.0': OUTSIDE, '1.0.0': OUTSIDE},
+            # S47C-8 (live checks passed, range widened): 0.169.x top -> reviewed, 0.174.x outside -> top, 0.175.0 outside.
+            'codex': {'0.163.9': OUTSIDE, '0.164.0': IN, '0.168.12': IN, '0.169.0': IN, '0.169.7': IN,
+                      '0.170.0': IN, '0.173.9': IN, '0.174.0': TOP, '0.174.3': TOP, '0.175.0': OUTSIDE, '1.0.0': OUTSIDE},
             'claude': {'2.0.99': OUTSIDE, '2.1.0': IN, '2.1.311': IN, '2.1.323': IN, '2.1.334': IN, '2.1.335': TOP,
                        '2.1.336': OUTSIDE, '2.1.337': OUTSIDE, '2.2.0': OUTSIDE, '3.0.0': OUTSIDE},
         }
@@ -279,12 +280,62 @@ class LaunchIdentityTests(unittest.TestCase):
         codex = BRIDGE_SOURCE[BRIDGE_SOURCE.index('# Codex features switched off'):
                               BRIDGE_SOURCE.index('CODEX_REQUIRED_EXEC_OPTIONS =')]
         claude = BRIDGE_SOURCE[BRIDGE_SOURCE.index('# CI-4:'):BRIDGE_SOURCE.index('CLAUDE_ALLOWED_BUILTIN_PLUGINS =')]
-        for needle in ('0.164.0 was checked live', '0.169.0', '0.174.0', 'admitted, unverified', 'up to, but not including, 0.170.0',
-                       GATES['codex']['comparison']['executable_sha256']):
+        for needle in ('0.164.0 was checked live', '0.169.0', '0.174.0', 'admitted, unverified', 'up to, but not including, 0.175.0',
+                       'checked live', GATES['codex']['comparison']['executable_sha256'],
+                       GATES['codex']['baseline_live']['executable_sha256']):
             self.assertIn(needle, ' '.join(codex.replace('#', ' ').split()))
         for needle in ('2.1.336', 'up to, but not including, 2.1.336', 'cc-plugin-verbs', 'ui_invalidate', 'admitted, unverified',
-                       GATES['claude']['comparison']['executable_sha256']):
+                       GATES['claude']['comparison']['executable_sha256'], '2.1.335',
+                       GATES['claude']['in_range']['live']['executable_sha256']):
             self.assertIn(needle, ' '.join(claude.replace('#', ' ').split()))
+
+
+IDENTITY = ('version', 'executable_sha256', 'executable_path', 'launch_digest')
+PROBES = ('a', 'b', 'c', 'd', 'e')
+# LIVE-CHECKS.md: the exact builds of the live checks, fixed here (not read from the record). Codex 0.169.0 is the S47C-1
+# baseline; Claude 2.1.335 is the newest published build below 2.1.336, its darwin-arm64 sha256 the publisher's checksum.
+LIVE_BUILDS = {'codex-baseline': ('0.169.0', '739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002'),
+               'claude-in-range': ('2.1.335', 'b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c')}
+
+
+class RecordedLiveCheckTests(unittest.TestCase):
+    """LIVE-CHECKS.md: what the live checks recorded, and the pins that follow from it (S47C-2/3/4/5)."""
+    __why_not_scenario__ = WHY
+
+    @requirements('S47C-2', 'S47C-3', why_not_scenario=WHY)
+    def test_codex_live_check_passed_on_the_identity_of_its_comparison(self):
+        gate, digest = GATES['codex'], current_launch_digest('codex')
+        self.assertEqual('passed', gate['live']['result'])
+        self.assertEqual({probe: 'passed' for probe in PROBES}, gate['live']['probes'])
+        self.assertEqual({k: gate['comparison'][k] for k in IDENTITY}, {k: gate['live'][k] for k in IDENTITY})
+        self.assertTrue(admitted('codex', gate, digest))
+        self.assertEqual(gate['widened_range'], selected('codex', gate, digest))
+
+    @requirements('S47C-2', why_not_scenario=WHY)
+    def test_codex_0_169_0_live_check_passed_on_its_own_build(self):
+        # The publication condition of the earlier range (0.169.0 live check passed, else both pins <0.164.1).
+        record, (version, sha) = GATES['codex']['baseline_live'], LIVE_BUILDS['codex-baseline']
+        self.assertEqual(('passed', version, sha), (record['result'], record['version'], record['executable_sha256']))
+        self.assertEqual({probe: 'passed' for probe in PROBES}, record['probes'])
+        self.assertEqual(GATES['codex']['baseline']['executable_sha256'], sha)
+        self.assertTrue(private_executable(record['executable_path'], 'codex', version))
+        self.assertEqual(current_launch_digest('codex'), record['launch_digest'])
+
+    @requirements('S47C-4', 'S47C-5', why_not_scenario=WHY)
+    def test_claude_newest_build_in_range_failed_and_the_pins_stay_below_2_1_336(self):
+        record, (version, sha) = GATES['claude']['in_range'], LIVE_BUILDS['claude-in-range']
+        for check in ('comparison', 'live'):
+            with self.subTest(check=check):
+                self.assertEqual(('failed', version, sha), (record[check]['result'], record[check]['version'],
+                                                           record[check]['executable_sha256']))
+                self.assertTrue(private_executable(record[check]['executable_path'], 'claude', version))
+                self.assertEqual(current_launch_digest('claude'), record[check]['launch_digest'])
+        self.assertIn('failed', record['live']['probes'].values())
+        self.assertTrue(version_reviewed(version, GATES['claude']['fallback_range']))
+        self.assertFalse(version_reviewed('2.1.336', GATES['claude']['fallback_range']))
+        # Pins stay <2.1.336 either way (LIVE-CHECKS.md 3): a passed in-range check never re-admits 2.1.336.
+        self.assertEqual(GATES['claude']['fallback_range'], catalogue_range('claude'))
+        self.assertFalse(admitted('claude', GATES['claude'], current_launch_digest('claude')))
 
 
 class InitFieldsFailClosedTests(unittest.TestCase):

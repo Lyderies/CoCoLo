@@ -43,6 +43,30 @@ Fix round 1 (FIX-R1 M1/M2, test-side gate rule, stricter only):
 8. Fixture `tests/fixtures/s47c/client-gates.json`: every check (baseline, comparison, live) gains `executable_path`
    (M2; null for the live checks that did not run). No result, version, sha256 or digest changed.
 
+Live checks (LIVE-CHECKS.md; S47C-3 widening after S47C-1 and S47C-2 passed on one identity; S47C-8 derived values):
+9. `tests/test_s47c_clients.py::ShippedPinTests.test_status_boundaries_and_equivalence_of_both_formats`
+   old: `assertEqual('>=0.164.0,<0.170.0', catalogue_range('codex'))`; rows 0.169.0/0.169.7 TOP, 0.170.0/0.174.0/0.174.3
+   OUTSIDE
+   new: `assertEqual('>=0.164.0,<0.175.0', ...)`; 0.169.0/0.169.7/0.170.0 IN (new row 0.173.9 IN), 0.174.0/0.174.3 TOP,
+   0.175.0 and 1.0.0 still OUTSIDE (S47C-8: "0.169.x top -> reviewed, 0.174.x outside -> top, 0.175.0 outside").
+10. `tests/test_s47c_clients.py::LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build`
+   old needle: 'up to, but not including, 0.170.0'; new: 'up to, but not including, 0.175.0' (stricter otherwise: adds
+   'checked live', the 0.169.0 sha256, '2.1.335' and its sha256).
+11. `tests/test_routing.py::ProviderRoutingTests.test_policy_validates_admission_settings`
+   old: codex `{"minimum": "0.164.0", "maximum_exclusive": "0.170.0"}`; mutation `versions(minimum="0.170.0")` must raise
+   "ascending semantic version range"
+   new: codex `{"minimum": "0.164.0", "maximum_exclusive": "0.175.0"}`; mutation `versions(minimum="0.175.0")` (the same
+   case: a minimum equal to the shipped upper bound; 0.170.0 is now a valid minimum below it).
+12. `tests/test_s17c_installed_catalogue.py::...test_low4_admission_range_comes_from_catalogue`
+   old: `{'minimum': '0.164.0', 'maximum_exclusive': '0.170.0'}`; new: `{... 'maximum_exclusive': '0.175.0'}` (the
+   catalogue still wins over the policy mirror's 99.0.0..100.0.0).
+13. `tests/test_providers.py::...test_client_version_must_be_inside_the_reviewed_range` (Codex rows)
+   old: ("codex-cli 0.170.0", False) "the upper boundary is outside"
+   new: ("codex-cli 0.170.0", True) inside the widened range; added ("codex-cli 0.174.0", True), ("codex-cli 0.174.99",
+   True), ("codex-cli 0.175.0", False) "the upper boundary is outside". Other rows unchanged.
+14. Fixture `tests/fixtures/s47c/client-gates.json`: codex `live` now `passed` with the 0.174.0 identity and per-probe
+   results; new `codex.baseline_live` (0.169.0, passed); claude `live` (2.1.336) reason updated (still `not_run`); new
+   `claude.in_range` (2.1.335: comparison and live `failed`). New tests: `RecordedLiveCheckTests` (3).
+
 No assertion was removed. Unrelated assertions kept: `test_providers` Claude boundary rows (2.1.0, 2.1.123 admitted;
-2.2.0, 2.0.99 refused) still hold under `<2.1.336`; `test_s33g_check_client` uses its own literal `>=2.1.0,<2.2.0`
-range; Codex pins and their tests are unchanged (no widening).
+2.2.0, 2.0.99 refused) still hold under `<2.1.336`; `test_s33g_check_client` uses its own literal ranges.

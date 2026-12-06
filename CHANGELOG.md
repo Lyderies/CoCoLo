@@ -5,30 +5,38 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 ## 0.4.0 (in progress)
 
 - S47c, newest Codex and Claude clients (next package; the version is set when the batch is merged):
-  - Admitted ranges: Codex CLI from 0.164.0 up to, not including, 0.170.0 (unchanged; not widened). Claude Code
-    from 2.1.0 up to, not including, 2.1.336 (narrowed from 2.2.0, so 2.1.336 and later are refused).
+  - Admitted ranges: Codex CLI from 0.164.0 up to, not including, 0.175.0 (widened from 0.170.0 after the live checks
+    below). Claude Code from 2.1.0 up to, not including, 2.1.336 (narrowed from 2.2.0, so 2.1.336 and later are refused).
   - Exact builds checked (macOS arm64 executables, matched to the publishers' checksums):
-    - Codex 0.174.0, sha256 `5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7`: compared with 0.169.0 under
-      CoCoLo's launch, without a model call, and passed. Its live containment check has not run, so it is not admitted.
+    - Checked live (2026-12-06, real sign-in in throwaway test homes, through CoCoLo's own launch and run path, five
+      probes each: a sub-agent attempt, a write outside the sandbox, a network request, skills declaring an MCP server,
+      a planted command rule and configuration marker):
+      - Codex 0.174.0, sha256 `5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7`: all five passed, on the
+        same build and launch as its comparison with 0.169.0 (also passed, without a model call). This is what admits
+        0.170.0 to 0.174.x.
+      - Codex 0.169.0, sha256 `739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002`: all five passed (the
+        publication condition of the earlier range, met).
+      - Claude Code 2.1.335, sha256 `b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c` (the newest build
+        below 2.1.336): failed, and its comparison with 2.1.323 failed too. Like 2.1.336 it loads the new built-in plugin
+        `cc-plugin-verbs` by default, so CoCoLo stops every Claude child at its first frame, before any model call.
+        2.1.335 is still inside the range (the pins stay below 2.1.336 either way); on it Claude children are refused
+        at launch.
     - Claude Code 2.1.336, sha256 `5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772`: compared with 2.1.323
       and failed. It loads a new built-in plugin by default (`cc-plugin-verbs`) and writes a new frame before its init
       frame, and CoCoLo stops the child in both cases. It is outside the range until a later unit handles both and its
       live check passes.
-    - Baselines and earlier checks: Codex 0.169.0, sha256 `739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002`
-      (compared earlier without a model call; the baseline for 0.174.0). Claude Code 2.1.323, sha256
+    - Baselines and earlier checks: Claude Code 2.1.323, sha256
       `5432918d904a9b6afef7bb79d20df24d76052eabc1f41bceb84091d21f8889a7` (its init frame was captured; the baseline for
-      2.1.336). Codex 0.164.0 was checked live earlier; that check recorded no executable sha256 (none is in the
-      repository's records), so none is given here rather than one inferred later.
-    - Checked live: none in this unit (no sign-in in the disposable homes these checks must use).
-  - Codex publication condition (unchanged): the current Codex range is published only after the live containment
-    check of Codex 0.169.0 has passed; otherwise both Codex pins go back to below 0.164.1 (`<0.164.1`), consistently.
+      2.1.335 and 2.1.336). Codex 0.164.0 was checked live earlier; that check recorded no executable sha256 (none is in
+      the repository's records), so none is given here rather than one inferred later.
+  - Codex publication condition: met (the live containment check of Codex 0.169.0 passed). Had it failed, both Codex
+    pins would have gone back to below 0.164.1 (`<0.164.1`).
   - Accepted policy limits (owner decision 1128 A): builds inside the range other than the checked ones are admitted
     without being checked themselves. The policy calls for a quick live recheck of the builds installed at the time
-    before each release; it has NOT run for this package: it is pending the owner's sign-in step for the disposable
-    test homes, and until it passes it remains a release condition. Phase B (the offline fake-against-real
-    comparison) is report-only, with known gaps (sockets, the privacy check before saving, one socket defect); it
-    could not record either new build (its privacy check refused a help line and a new field), and it never replaces
-    a live check.
+    before each release; the checks above are this package's run of it, and it runs again before the release.
+    Phase B (the offline fake-against-real comparison) is report-only, with known gaps (sockets, the privacy check
+    before saving, one socket defect); it could not record either new build (its privacy check refused a help line
+    and a new field), and it never replaces a live check.
   - Updating your own Codex or Claude CLI is your choice. A build outside the shipped range is refused with the
     existing message ("Client is outside the reviewed range; a COCOLO patch is required before use.").
   - Codex children now also require `--ephemeral` in `codex exec --help` (the launch uses it); a build without it is

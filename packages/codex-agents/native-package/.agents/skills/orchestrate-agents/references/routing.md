@@ -360,14 +360,12 @@ provider API key, and a run handle that was already dispatched.
   (`--disable <feature>`, never `code_mode_host`) and web search
   (`web_search="disabled"`). The feature disables plus `--ephemeral` are the pre-dispatch denial (on
   codex-cli 0.164.0, `spawn_agent` fails before any sub-agent run because no rollout
-  exists). The admitted Codex range runs from 0.164.0 up to, but not including, 0.170.0.
-  Only 0.164.0 was checked live. On 0.169.0 the options, features, event names and
-  developer-message rendering this launch relies on were compared without a model call
-  and are unchanged; the builds in between were neither compared nor checked. The live
-  containment check on 0.169.0 belongs to the release's real-install trial and must pass
-  before the release is published with this range. 0.174.0 was compared and passed, but
-  its live containment check has not run, so it stays outside the range. Widening it
-  further needs the same comparison and a live containment check first. The event
+  exists). The admitted Codex range runs from 0.164.0 up to, but not including, 0.175.0.
+  0.164.0, 0.169.0 and 0.174.0 were checked live; on 0.169.0 and 0.174.0 the options,
+  features, event names and developer-message rendering this launch relies on were also
+  compared without a model call and are unchanged (0.174.0 on the same build and launch
+  as its live check). The builds in between were neither compared nor checked. Widening
+  the range further needs the same comparison and a live containment check first. The event
   stream is allowlisted only to
   detect emitted, typed events: only the events `thread.started`, `turn.started`,
   `turn.completed`, `turn.failed`, `error` and `item.started/updated/completed`, and
