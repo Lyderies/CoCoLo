@@ -111,7 +111,7 @@ class OwnerOperations:
         """UPD-0888-11/-12: the last census before anything of the old service is touched (collector stopped, hint not
         yet withdrawn). A child the owner did not accept as lost (setup showed none, or fewer) stops the hand-over here,
         before any stop request or signal; the coordinator undoes it (the phase precedes hint_withdrawn) and the child
-        keeps running under its old service."""
+        can finish normally after the collector restarts."""
         old = journal.get('predecessor_service')
         if old is None or old.get('digest') == COLLECTOR_RUNTIME_DIGEST:
             return

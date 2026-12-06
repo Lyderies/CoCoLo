@@ -410,11 +410,11 @@ class HandoverStopTests(DcapHarness):
         return self.attempt('learning-update-takeover', *arguments)
 
     @requirements('UPD-0888-16', why_not_scenario=WHY)
-    def test_UPD_0888_16_an_undone_hand_over_restarts_on_next_use_its_child_finishes_and_the_rerun_completes(self):
+    def test_UPD_0888_16_an_undone_hand_over_restarts_on_next_use_its_child_finishes_and_the_rerun_reaches_installed(self):
         # K1: nothing of the collector side is stubbed. The real command pauses the collector (its authorization
         # quiesced) and stops it, the final census finds a child setup did not show, and the real undo restores the
         # authorization; the next command starts the collector again, the child finishes under its old service, and
-        # the update run again completes.
+        # the update run again reaches installed (setup's `--action complete` step, complete(), is not exercised).
         gate, process = self.start_child()
         context, route_path, _, run_handle = self.child_run
         host = self.hosts[-1]
@@ -449,7 +449,7 @@ class HandoverStopTests(DcapHarness):
         self.wait_released(1)
         self.wait_for(lambda: self.account_slots() == 0, seconds=60)
         self.assertEqual([], self.replacements, 'the old service was restarted')
-        # The update, run again (the idle plan now), completes.
+        # The update, run again (the idle plan now), reaches installed (complete() is not exercised here).
         with self.planned_identities(), self.successor_build(), no_signal_sent():
             code, reply = self.update()
             self.assertEqual((0, True, 'account_done'), (code, reply['ready'], reply['phase']), reply)
@@ -465,7 +465,7 @@ class HandoverStopTests(DcapHarness):
 
     @requirements('UPD-0888-11', why_not_scenario=WHY)
     def test_UPD_0888_11_the_consented_busy_plan_passes_the_final_census_and_ends_its_child(self):
-        # The plan setup showed (1 child run, "that run ends as lost") and the hand-over's own plan agree.
+        # The plan setup showed (1 child run, "may end up to 1 child run as lost") and the hand-over's own plan agree.
         gate, process = self.start_child()
         journal = self.handover_journal(consent=1)
         self.assertEqual(1, journal['predecessor_service']['lost_consent'])
@@ -895,9 +895,15 @@ class ConsentCarriedTests(unittest.TestCase):
     @requirements('UPD-0888-11')
     def test_UPD_0888_11_setup_passes_the_child_count_its_warning_showed(self):
         shown = self.wizard(1)
+        # Correction 1 (UPD-0888-7 decision): the warning names a number of runs, not particular runs.
         self.assertIn(mock.call('warn', "This project's service (CoCoLo 0.8.87) is running 1 child run. The update "
-                                "stops it now: that run ends as lost. Finished results are kept and can still be "
-                                "recorded."), shown.t.list_add.call_args_list)
+                                "may end up to 1 child run as lost, including runs that replace those currently "
+                                "running. Finished results are kept and can still be recorded."),
+                      shown.t.list_add.call_args_list)
+        self.assertIn(mock.call('warn', "This project's service (CoCoLo 0.8.87) is running 2 child runs. The update "
+                                "may end up to 2 child runs as lost, including runs that replace those currently "
+                                "running. Finished results are kept and can still be recorded."),
+                      self.wizard(2).t.list_add.call_args_list)
         arguments = shown.run_owner_cli.call_args.args
         self.assertEqual('1', arguments[arguments.index('--lose-children') + 1])
         self.assertNotIn('--lose-children', self.wizard(0).run_owner_cli.call_args.args)
@@ -1048,7 +1054,9 @@ class HandoverWordingTests(unittest.TestCase):
         self.assertNotIn('3 child', finishing)
         # K2: the held work waits on the collector the hand-over keeps paused; no promise that nothing else waits.
         self.assertIn('The update keeps the collector paused until it finishes', finishing)
-        self.assertIn("may wait until its run's deadline", finishing)
+        # Correction 5 (UPD-0888-7 decision): each call retries for up to 10 minutes (ACCOUNT_RETRY_SECONDS), then fails.
+        self.assertIn('may wait (each call up to 10 minutes) and then fail', finishing)
+        self.assertNotIn("until its run's deadline", finishing)
         self.assertNotIn('Nothing else needs doing', finishing)
         undone = str(TakeoverError('child_run_started', phase='collector_stopped', undone=True, lost=1))
         # K4: the consent is a number of runs (a run started after the plan counts too), never particular runs.
@@ -1059,12 +1067,20 @@ class HandoverWordingTests(unittest.TestCase):
         # K4: those runs go on only once the collector runs again (next use); no unconditional "keeps running".
         self.assertIn('The collector starts again on next use', undone)
         self.assertIn('those runs can then finish normally', undone)
+        # Correction 5: until the collector has started, each call retries for up to 10 minutes, then the run fails.
+        self.assertIn('until it has started, each of their calls to it is retried for up to 10 minutes, after which '
+                      'that run fails', undone)
+        self.assertNotIn('any of their calls to it wait', undone)
         self.assertNotIn('keeps running', undone)
         self.assertIn('When they have finished, run ./setup.sh --update again', undone)
         kept = str(TakeoverError('child_run_started', phase='collector_stopped', undone=False))
         self.assertNotIn('undone', kept)
-        self.assertIn('the collector stays paused, so those runs wait for it', kept)
+        self.assertIn('the collector stays paused, so those runs wait for it (each call up to 10 minutes, then the run '
+                      'fails)', kept)
         self.assertNotIn('keeps running', kept)
+        # Correction 2: after an unsuccessful undo a rerun is a retry, not a guaranteed restore.
+        self.assertIn('Run ./setup.sh --update again now to retry restoring the previous state', kept)
+        self.assertNotIn('puts everything back', kept)
 
     @requirements('UPD-0888-15')
     def test_UPD_0888_15_the_troubleshooting_page_names_the_consent_rule(self):
@@ -1075,15 +1091,29 @@ class HandoverWordingTests(unittest.TestCase):
                      # K4: after the undo the runs go on once the collector starts again (next use).
                      'The collector starts again on next use (any CoCoLo command starts it); those runs can then '
                      'finish normally',
-                     # K2: service_still_finishing's held work waits on the paused collector.
+                     # Correction 5: each call retries for up to 10 minutes, then the run fails.
+                     'until it has started, each of their calls to it is retried for up to 10 minutes, after which '
+                     'that run fails',
+                     'those runs wait for it (each call up to 10 minutes, then the run fails)',
+                     # Correction 2: after an unsuccessful undo a rerun is a retry, not a guaranteed restore.
+                     'Run `./setup.sh --update` again now to retry restoring the previous state',
+                     # K2 + correction 5: service_still_finishing's held work waits on the paused collector.
                      "The update keeps the collector paused until it finishes, so that work cannot reach the "
-                     "collector and may wait until its run's deadline"):
+                     "collector and may wait (each call up to 10 minutes) and then fail"):
             self.assertIn(text, page)
         # The earlier promise, broader than the code (an acknowledged stop can be withdrawn, and a late child is not
         # always refused by the service itself), is gone; so are the identity promises (K4) and "nothing else" (K2).
         for text in ('The old service makes the last check itself', 'Only the child runs setup warned about',
-                     'that run keeps running', 'nothing else needs doing'):
+                     'that run keeps running', 'nothing else needs doing', "until its run's deadline",
+                     'any of their calls to it wait', 'puts everything back as it was', 'that run ends as lost'):
             self.assertNotIn(text, page)
         changelog = ' '.join((root / 'CHANGELOG.md').read_text().split())
         self.assertNotIn('A child that starts after setup showed its plan is never ended', changelog)
         self.assertIn('a number of runs, not particular runs', changelog)
+        # Corrections 1 and 5: the CHANGELOG quotes setup's count warning and the 10-minute call bound.
+        self.assertIn('may end up to N child runs as lost, including runs that replace those currently running',
+                      changelog)
+        self.assertIn('each of their calls to it is retried for up to 10 minutes, after which that run fails', changelog)
+        self.assertIn('may wait (each call up to 10 minutes) and then fail', changelog)
+        for text in ('that run ends as lost', "until its run's deadline"):
+            self.assertNotIn(text, changelog)

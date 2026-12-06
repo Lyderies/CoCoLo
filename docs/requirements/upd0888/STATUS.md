@@ -3,7 +3,7 @@
 State: fix round 1 (FIX-R1.md) DONE (46f68a83); UPD-0888-7 hand-over stop (FIX-STOP.md) DONE (d3741f04); its fix
 round 1 (FIX-STOP-R1.md, UPD-0888-8..10) DONE (e7145171); its fix round 2 (FIX-STOP-R2.md, UPD-0888-11..15, the LAST
 round) DONE (3a91b1d9); the acceptance corrections (CORRECTIONS.md, K1-K4, UPD-0888-16 new) DONE, committed on top of 3a91b1d9 (see git
-log and the last section). Brief: BRIEF.md. Changed assertions: assertions.md. Round 1 section at
+log and the last section); the independent decision's accept corrections (ACCEPT-CORRECTIONS.md 1-5, wording only) DONE. Brief: BRIEF.md. Changed assertions: assertions.md. Round 1 section at
 the end.
 
 ## Cause (confirmed by a failing test before any code change)
@@ -300,3 +300,20 @@ test_setup_sh (269 s ceiling). ruff check . clean.
   install_journal, generate_test_metadata, runtime_release. Catalogue regenerated twice byte-identical; ruff clean.
   Not run: --affected (primary), service_host modules (service_host.py unchanged this round).
 - 0.8.88 runtime digest: 5666d212... -> 881b6da9... (never installed or published).
+
+## Accept corrections (ACCEPT-CORRECTIONS.md 1-5; independent decision reviews/040-upd0888-stop-independent, ACCEPT)
+Wording/reporting only, no behaviour change. Assertions: assertions.md "Accept corrections" (C1-C4, all stricter).
+- 1: setup's warning (flow.py) "The update may end up to N child runs as lost, including runs that replace those
+  currently running"; the consented_intent docstring, CHANGELOG quote and troubleshooting description follow.
+- 2: child_run_started not undone (message + troubleshooting): "Run ./setup.sh --update again now to retry restoring
+  the previous state" (no guaranteed restore).
+- 3: takeover_owner `_final_census` docstring: the child "can finish normally after the collector restarts".
+- 4: UPD-0888-16 test renamed `..._the_rerun_reaches_installed`; comments and statement narrowed (complete() not
+  exercised).
+- 5: the 10-minute per-call bound (ACCOUNT_RETRY_SECONDS) in child_run_started (undone / not undone) and
+  service_still_finishing, mirrored in troubleshooting.md, CHANGELOG and the UPD-0888-15 statement.
+- Red before the change: 3 failures (both UPD-0888-15 wording tests, UPD-0888-11 setup warning); green after.
+- Run (parallel_tests --jobs 2, COCOLO_SKIP_REAL_PODMAN=1): upd0888_handover_stop, root test_e2e_dupd1_upgrade_journey,
+  _busy, generate_test_metadata, setup_update_b4t_2, runtime_release: 9 units, failed_units [], metadata_errors [],
+  90 s. Catalogue regenerated twice byte-identical; ruff clean.
+- 0.8.88 runtime digest: 881b6da9... -> 37d7f38b... (never installed or published).

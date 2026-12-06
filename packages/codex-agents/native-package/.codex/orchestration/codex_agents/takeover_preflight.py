@@ -174,9 +174,10 @@ def client_paths(state):
 
 def consented_intent(intent, lose_children):
     """UPD-0888-11: the plan as the owner accepted it. `lose_children` is the number of this project's running child runs
-    setup's warning showed would end as lost ("The update stops it now: that run ends as lost"); it is recorded with
-    the predecessor service (`lost_consent`) and is the only authority for the hand-over to end a running child. 0 (no
-    warning shown, or no service to stop) records nothing. A new intent is returned; the plan itself is not changed."""
+    setup's warning showed may end as lost ("The update may end up to N child runs as lost, including runs that replace
+    those currently running"); it is recorded with the predecessor service (`lost_consent`) and is the only authority
+    for the hand-over to end a running child. 0 (no warning shown, or no service to stop) records nothing. A new intent
+    is returned; the plan itself is not changed."""
     if type(lose_children) is not int or lose_children < 0:
         raise TakeoverError('predecessor_unverified')
     service = intent.get('predecessor_service')

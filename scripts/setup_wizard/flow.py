@@ -747,10 +747,10 @@ class Wizard:
         count, version = plan.get('children', 0), plan.get('service_version')
         options = ['--upgrade-ledger'] if self.ledger_upgrade_approved else []
         if type(count) is int and count > 0 and isinstance(version, str):
-            self.t.list_add('warn', f"This project's service (CoCoLo {version}) is running {count} child "
-                            + ('run. The update stops it now: that run ends as lost. ' if count == 1 else
-                               'runs. The update stops it now: those runs end as lost. ')
-                            + 'Finished results are kept and can still be recorded.')
+            runs = 'child run' if count == 1 else 'child runs'
+            self.t.list_add('warn', f"This project's service (CoCoLo {version}) is running {count} {runs}. The update "
+                            f"may end up to {count} {runs} as lost, including runs that replace those currently "
+                            'running. Finished results are kept and can still be recorded.')
             # UPD-0888-11: the number of runs this warning showed is the hand-over's consent (a number, not particular
             # runs); when more are counted, none is ended (the hand-over stops child_run_started and is undone).
             options += ['--lose-children', str(count)]

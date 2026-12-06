@@ -161,3 +161,54 @@ changes are fixtures only.
 - scripts/test-timings.json: codex:tests.test_upd0888_handover_stop 46.6 -> 52.0 s (measured, 2 fragments; 35 tests).
 - runtime-releases.json "0.8.88": 5666d212... -> 881b6da9... (takeover_owner.py, update_takeover.py, cli.py changed; 0.8.88
   never installed or published).
+
+## Accept corrections (ACCEPT-CORRECTIONS.md 1-5; independent decision reviews/040-upd0888-stop-independent, ACCEPT with corrections)
+Wording/reporting only; no behaviour change. Every changed assertion is stricter (the new text asserted, the old text
+asserted absent); none was removed.
+
+### C1 (UPD-0888-11, correction 1): `ConsentCarriedTests.test_UPD_0888_11_setup_passes_the_child_count_its_warning_showed`
+- old: `assertIn(call('warn', "... is running 1 child run. The update stops it now: that run ends as lost. Finished results
+  are kept and can still be recorded."))`.
+- new: `assertIn(call('warn', "... is running 1 child run. The update may end up to 1 child run as lost, including runs
+  that replace those currently running. Finished results are kept and can still be recorded."))`, plus the same for 2
+  child runs (plural).
+- why: the consent is a number of runs, not particular runs ('that run' named a particular run).
+
+### C2 (RS-B-B4t, correction 1): `tests/test_setup_update_b4t_2.py` `test_B4t_the_busy_takeover_finishes_before_install_and_completes_after_service_start`
+- old: `assertIn('that run ends as lost', flat)`.
+- new: `assertIn('The update may end up to 1 child run as lost, including runs that replace those currently running',
+  flat)` and `assertNotIn('that run ends as lost', flat)`.
+- why: setup's warning text changed (correction 1); same screen, same position.
+
+### C3 (UPD-0888-15, corrections 2 and 5): `HandoverWordingTests.test_UPD_0888_15_the_failures_say_exactly_what_happened`
+- old: `assertIn("may wait until its run's deadline", finishing)`.
+  new: `assertIn('may wait (each call up to 10 minutes) and then fail', finishing)`, `assertNotIn("until its run's
+  deadline", finishing)`.
+- added (undone): `assertIn('until it has started, each of their calls to it is retried for up to 10 minutes, after
+  which that run fails')`, `assertNotIn('any of their calls to it wait')`.
+- old: `assertIn('the collector stays paused, so those runs wait for it', kept)`.
+  new: `assertIn('the collector stays paused, so those runs wait for it (each call up to 10 minutes, then the run
+  fails)', kept)`, `assertIn('Run ./setup.sh --update again now to retry restoring the previous state', kept)`,
+  `assertNotIn('puts everything back', kept)`.
+- why: the driver retries each account call for ACCOUNT_RETRY_SECONDS (600 s) and then fails the run; after an
+  unsuccessful undo a rerun retries, it does not guarantee a restore.
+
+### C4 (UPD-0888-15, corrections 1, 2 and 5): `HandoverWordingTests.test_UPD_0888_15_the_troubleshooting_page_names_the_consent_rule`
+- old: `assertIn("The update keeps the collector paused until it finishes, so that work cannot reach the collector and
+  may wait until its run's deadline", page)`.
+  new: the same sentence ending "may wait (each call up to 10 minutes) and then fail".
+- added (page): the undone 10-minute sentence, 'those runs wait for it (each call up to 10 minutes, then the run
+  fails)', 'Run `./setup.sh --update` again now to retry restoring the previous state'; absent: "until its run's
+  deadline", 'any of their calls to it wait', 'puts everything back as it was', 'that run ends as lost'.
+- added (CHANGELOG): the new warning quote, the 10-minute sentences; absent: 'that run ends as lost', "until its run's
+  deadline".
+
+### Renamed (UPD-0888-16, correction 4)
+- `test_UPD_0888_16_..._and_the_rerun_completes` -> `test_UPD_0888_16_..._and_the_rerun_reaches_installed`; its comments
+  and the UPD-0888-16 statement say "reaches installed" (complete() is not exercised). Assertions unchanged. The stale
+  check name was dropped from scripts/test-requirements.json (GEN-1 keeps committed checks), then regenerated twice,
+  byte-identical.
+
+### Data
+- runtime-releases.json "0.8.88": 881b6da9... -> 37d7f38b... (update_takeover.py, takeover_owner.py,
+  takeover_preflight.py changed; 0.8.88 never installed or published).

@@ -19,7 +19,9 @@ class SetupUpdateTests(_HomeSetupUpdateTests):
         code, screen = self.update(project, {**REGISTERED, 'FAKE_CHILDREN': plan, 'FAKE_TAKEOVER': reply})
         self.assertEqual(0, code, screen[-1500:])
         flat = ' '.join(screen.split())
-        self.assertIn('that run ends as lost', flat)
+        self.assertIn('The update may end up to 1 child run as lost, including runs that replace those currently '
+                      'running', flat)
+        self.assertNotIn('that run ends as lost', flat)
         self.assertIn('Finished results are kept and can still be recorded', flat)
         self.assertIn('1 child run ended (lost, ended by the update). 2 finished results kept.', flat)
         self.assertNotIn('try again when none is running', flat)
