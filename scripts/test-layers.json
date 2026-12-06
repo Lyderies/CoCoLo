@@ -125,6 +125,7 @@
  "codex:tests.test_control_process": "scenario",
  "codex:tests.test_core_api_events": "scenario",
  "codex:tests.test_core_api_hardening": "scenario",
+ "codex:tests.test_core_api_peer_uid": "scenario",
  "codex:tests.test_core_api_reads": "scenario",
  "codex:tests.test_core_api_round3": "scenario",
  "codex:tests.test_core_api_round4": "scenario",

@@ -383,7 +383,7 @@ def mock_stderr():
 
 
 class RunnerIntegrationTests(unittest.TestCase):
-    def run_fixture(self, body='self.assertEqual(2, 1 + 1)', tagged=True, timeout='600', extra_module=False, malformed=False, layer='scenario', extra_args=(), siblings=False, module_import='', interrupt=False, fixture_source=None, fixture_checks=None, estimates=None, budget=None, env=None, ci_only=None, select_args=('--module', 'root:test_probe')):
+    def run_fixture(self, body='self.assertEqual(2, 1 + 1)', tagged=True, timeout='600', extra_module=False, malformed=False, layer='scenario', extra_args=(), siblings=False, module_import='', interrupt=False, fixture_source=None, fixture_checks=None, estimates=None, budget=None, env=None, ci_only=None, select_args=('--module', 'root:test_probe'), catalogue_extra=None):
         with tempfile.TemporaryDirectory(prefix='tf-run-') as folder:
             root = Path(folder)
             (root / 'tests').mkdir()
@@ -411,6 +411,7 @@ class RunnerIntegrationTests(unittest.TestCase):
                 catalogue['TF-1']['checks'] = []
             if fixture_checks is not None:
                 catalogue['TF-1']['checks'] = fixture_checks
+            catalogue['TF-1'].update(catalogue_extra or {})
             (root / 'source.json').write_text(json.dumps({'requirements': [{'id': 'TF-1', 'statement': 'Retain isolated worker execution.'}]}))
             for name, data in [('test-stages.json', stages), ('test-layers.json', layers),
                                ('test-requirements.json', catalogue), ('test-timings.json', estimates or {'obsolete': 99999}),
@@ -654,6 +655,49 @@ class RunnerIntegrationTests(unittest.TestCase):
         self.assertEqual(0, code, output)
         self.assertEqual('only_skipped', report['requirements']['TF-1'])
         self.assertIn('only_skipped requirements (1): TF-1', output)
+
+    @requirements('API3-R1', why_not_scenario='Real runner fixtures: a marked proof that skips fails a CI run (--include-ci-only) '
+                                              'on its platform, while a local run still only reports the skip.')
+    def test_api3_r1_a_skipped_ci_proof_fails_the_ci_run_on_its_platform(self):
+        import platform
+        marked = {'ci_proof_platform': platform.system()}  # this machine, so the rule is shown on any system
+        skip = 'self.skipTest("fixture: no sudo here")'
+        code, output, report = self.run_fixture(skip, catalogue_extra=marked, extra_args=('--include-ci-only',))
+        self.assertEqual(1, code, output)
+        self.assertIn('CI PROOF NOT PASSED (fails this CI run): TF-1', output)
+        code, output, report = self.run_fixture(skip, catalogue_extra=marked)  # a local run: reported, not failed
+        self.assertEqual(0, code, output)
+        self.assertEqual('only_skipped', report['requirements']['TF-1'])
+        code, output, report = self.run_fixture(catalogue_extra=marked, extra_args=('--include-ci-only',))
+        self.assertEqual(0, code, output)
+        self.assertEqual('demonstrated', report['requirements']['TF-1'])
+
+    @requirements('API3-R4', why_not_scenario='Real runner fixtures: the run record written by the real runner is passed '
+                                              'to the real requirement-gate command, with no field set by hand.')
+    def test_api3_r4_the_real_run_record_carries_the_platform_the_gate_judges(self):
+        import contextlib
+        import io
+        import platform
+        here = platform.system()
+        other = 'Linux' if here != 'Linux' else 'Darwin'
+        with tempfile.TemporaryDirectory(prefix='tf-gate-') as folder:
+            for mark, expected in ((here, 0), (other, 1)):
+                with self.subTest(mark=mark, platform=here):
+                    code, output, report = self.run_fixture(catalogue_extra={'ci_proof_platform': mark},
+                                                            extra_args=('--include-ci-only',))
+                    self.assertEqual(0, code, output)
+                    for key in ('fixture_child_stopped', 'fixture_import_child'):  # added by run_fixture, not the runner
+                        report.pop(key)
+                    self.assertEqual(here, report.get('platform'), 'the real run record does not name its platform')
+                    path = Path(folder) / f'{mark}.run.json'
+                    path.write_text(json.dumps(report))
+                    gate = io.StringIO()
+                    with contextlib.redirect_stdout(gate), contextlib.redirect_stderr(gate):
+                        self.assertEqual(expected, parallel_tests.main(['--requirement-gate', str(path)]), gate.getvalue())
+                    if expected:
+                        self.assertIn(f"'TF-1': 'not passed on {other}", gate.getvalue())
+                    else:
+                        self.assertIn('"TF-1": "demonstrated"', gate.getvalue())
 
     @requirements('TF-9', why_not_scenario='Verify preflight failure writes zero job seconds and discovery time using isolated framework fixtures.')
     def test_preflight_failure_writes_zero_job_seconds_and_discovery_time(self):
