@@ -287,7 +287,7 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(route["verification_required"])
         self.assertIsNone(route["verifier"])
 
-    def test_bounded_deterministic_verification_prefers_sol_high(self) -> None:
+    def test_bounded_deterministic_verification_prefers_luna_high(self) -> None:
         route = route_task(
             self.task(
                 family="verification",
@@ -297,7 +297,9 @@ class RoutingTests(unittest.TestCase):
             ),
             self.policy,
         )
-        self.assertEqual(("gpt-6.1-sol", "high"), (route["model"], route["effort"]))
+        # S46r RT2-REVIEW-5 (D1361): medium-risk bounded verification starts on gpt-6-luna high (was gpt-6.1-sol
+        # high); high and critical keep gpt-6.1-sol high (test_routing_risk golden).
+        self.assertEqual(("gpt-6-luna", "high"), (route["model"], route["effort"]))
         self.assertEqual("bounded_deterministic_verification", route["reason"])
 
     def test_judgment_verification_uses_gpt6_sol(self) -> None:
@@ -421,7 +423,8 @@ class RoutingTests(unittest.TestCase):
                 route["verifier"]["agent_path"],
             )
             self.assertEqual("read-only", route["verifier"]["sandbox_mode"])
-            self.assertEqual(("gpt-6.1-sol", "high"),
+            # S46r RT2-REVIEW-5 (D1361): medium-risk research exploration is gpt-6.1-sol medium (was high).
+            self.assertEqual(("gpt-6.1-sol", "medium"),
                              (route["model"], route["effort"]))
             verifier_route = route_task(
                 self.task(

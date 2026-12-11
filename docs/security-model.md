@@ -45,7 +45,7 @@ and tools installed under your home folder, which the rule then runs.
 
 - **Subscription only.** Admission fails closed on an API key in the environment, an unreviewed client
   version, an identity or billing reading over 30 minutes old, a non-subscription plan, a missing
-  attestation, unknown or paid-usage billing, exhausted headroom (90% of a window) or a run cap, and
+  attestation, unknown or paid-usage billing, exhausted headroom (100% of a window, or a provider refusal) or a run cap, and
   re-checks at launch.
 - **Reviewed client versions only.** The installed routing policy admits Claude Code from 2.1.0 up to,
   not including, 2.2.0, and Codex CLI from 0.164.0 up to, not including, 0.175.0. Codex 0.164.0,

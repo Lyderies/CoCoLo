@@ -29,7 +29,7 @@ SPIRAL_RANGES = {
     'run_stall_ms': (60_000, DAY_MS),
     'review_round_limit': (2, 20),
     'usage_warning_percent': (1, 98),
-    'usage_stop_percent': (2, 99),
+    'usage_stop_percent': (2, 100),
     'usage_check_max_age_ms': (60_000, DAY_MS),
     'scope_growth_percent': (100, 1000),
     'drift_window_ms': (60 * 60 * 1000, 7 * DAY_MS),

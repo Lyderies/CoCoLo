@@ -64,6 +64,30 @@ class SpiralTests(unittest.TestCase):
     def reasons(self):
         return [f.reason_code for f in self.check()]
 
+    @requirements('HM-S5', 'S35-LIMITS')
+    def test_explicit_full_allowance_preserves_default_stop_and_other_settings(self):
+        from codex_agents import user_settings
+        self.assertEqual(90, user_settings.load(self.state).usage_stop_percent)
+        for stop in (90, 99, 100):
+            self.user_settings(usage_stop_percent=stop, run_stall_ms=8 * MINUTE)
+            settings = user_settings.load(self.state)
+            self.assertIsNone(settings.warning)
+            self.assertEqual((stop, 8 * MINUTE), (settings.usage_stop_percent, settings.run_stall_ms))
+            limits = self.store.limits(settings)
+            for provider in ('codex', 'claude'):
+                for used in (89.99, 90, 92, 99.99, 100):
+                    with self.subTest(stop=stop, provider=provider, used=used):
+                        self.store.note_usage(self.records, provider,
+                            dict(primary=dict(used_percent=used), observed=NOW / 1000), NOW)
+                        refusal = self.store.launch_block(self.records, NOW, provider, limits)
+                        self.assertEqual(used >= stop, refusal is not None)
+                        if refusal:
+                            self.assertTrue(refusal.startswith('USAGE LIMIT'))
+        for bad in (101, True, 100.0, -1):
+            self.user_settings(usage_stop_percent=bad)
+            loaded = user_settings.load(self.state)
+            self.assertEqual((90, user_settings.WARNING), (loaded.usage_stop_percent, loaded.warning))
+
     @requirements('HM-S1')
     def test_HM_S1_fake_reviews_third_round_and_nonfalling_severity(self):
         self.project(reviews=[review(1, 4), review(2, 3)])
@@ -787,7 +811,8 @@ class Round2Tests(unittest.TestCase):
         runner_records.Records(self.records, clock=lambda: NOW / 1000).set_step('S35')
         spec = {'id': 'rev1', 'summary': 'a review', 'packet': 'reviews/x', 'context': ['reviews/x/README.md'],
                 'objective': 'review it', 'verify_objective': 'check it', 'expected_output': 'findings',
-                'evidence': [{'id': 'a', 'description': 'point a'}]}
+                'evidence': [{'id': 'a', 'description': 'point a'}],
+                'task': {'type': 'code_review', 'risk': 'medium', 'reason': '', 'prior_findings': []}}  # S46r: specs name their job type
         (self.root / 'reviews' / 'x').mkdir(parents=True)
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
@@ -823,7 +848,7 @@ class Round2Tests(unittest.TestCase):
                                 usage_checked=True)
         self.assertIn('run_stalled', self.reasons())
         for bad in ({'no_merge_warning_ms': 3_999_999_999_999}, {'run_stall_ms': 3_999_999_999_999},
-                    {'review_round_limit': 10 ** 12}, {'usage_stop_percent': 100}, {'usage_warning_percent': 95},
+                    {'review_round_limit': 10 ** 12}, {'usage_stop_percent': 101}, {'usage_warning_percent': 95},
                     {'run_stall_ms': True}):
             with self.subTest(bad=bad):
                 self.user_settings(**bad)

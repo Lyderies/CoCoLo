@@ -70,7 +70,8 @@ class ReviewRunnerTests(unittest.TestCase):
         key.chmod(0o600)
         self.spec = {'id': 'rev1', 'summary': 'a review', 'packet': 'reviews/x', 'context': ['reviews/x/README.md'],
                      'objective': 'review it', 'verify_objective': 'check it', 'expected_output': 'findings',
-                     'evidence': [{'id': 'a', 'description': 'point a'}]}
+                     'evidence': [{'id': 'a', 'description': 'point a'}],
+                     'task': {'type': 'code_review', 'risk': 'medium', 'reason': '', 'prior_findings': []}}  # S46r: specs name their job type
 
     def guard_real_state(self):
         """No test may read the developer's real host state (its digest key): a runner that is not given a
@@ -307,7 +308,8 @@ class ReviewRunnerDefaultStateTests(unittest.TestCase):
             (home / 'reviews' / 'x').mkdir(parents=True)
             spec = {'id': 'fresh', 'summary': 'fresh install review', 'packet': 'reviews/x',
                     'context': [], 'objective': 'review it', 'verify_objective': 'check it',
-                    'expected_output': 'findings', 'evidence': [{'id': 'a', 'description': 'point a'}]}
+                    'expected_output': 'findings', 'evidence': [{'id': 'a', 'description': 'point a'}],
+                    'task': {'type': 'code_review', 'risk': 'medium', 'reason': '', 'prior_findings': []}}
             environment = {key: value for key, value in os.environ.items() if key != 'XDG_STATE_HOME'}
             with mock.patch.dict(os.environ, environment, clear=True), \
                     mock.patch.object(host_paths, 'account_home', return_value=home), \
@@ -343,7 +345,8 @@ class ReviewRunnerDefaultStateTests(unittest.TestCase):
             spec = {'id': 'fresh', 'summary': 'fresh install review', 'packet': 'reviews/x',
                     'context': ['reviews/x/README.md'], 'objective': 'review it',
                     'verify_objective': 'check it', 'expected_output': 'findings',
-                    'evidence': [{'id': 'a', 'description': 'point a'}]}
+                    'evidence': [{'id': 'a', 'description': 'point a'}],
+                    'task': {'type': 'code_review', 'risk': 'medium', 'reason': '', 'prior_findings': []}}
             environment = {key: value for key, value in os.environ.items() if key != 'XDG_STATE_HOME'}
             with mock.patch.dict(os.environ, environment, clear=True), \
                     mock.patch.object(host_paths, 'account_home', return_value=home), \

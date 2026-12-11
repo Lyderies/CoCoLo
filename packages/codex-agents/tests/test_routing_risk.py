@@ -285,9 +285,12 @@ class GoldenTests(unittest.TestCase):
         cls.shipped = load_policy(POLICY_PATH)
 
     def test_shipped_policy_carries_only_approved_risk_entries(self) -> None:
-        self.assertEqual({"coding", "research", "planning"}, set(self.shipped["risk_candidates"]))
+        # S46r RT2-REVIEW-5 (D1361) adds verification.bounded low/medium (was coding, research, planning only).
+        self.assertEqual({"coding", "research", "planning", "verification"}, set(self.shipped["risk_candidates"]))
         expected_keys = {"coding": {"bounded", "exploratory", "judgment"},
                          "research": {"exploratory", "judgment"}, "planning": {"synthesis"}}
+        self.assertEqual({"bounded"}, set(self.shipped["risk_candidates"]["verification"]))
+        self.assertEqual({"low", "medium"}, set(self.shipped["risk_candidates"]["verification"]["bounded"]))
         for family, keys in expected_keys.items():
             self.assertEqual(keys, set(self.shipped["risk_candidates"][family]))
             for bands in self.shipped["risk_candidates"][family].values():

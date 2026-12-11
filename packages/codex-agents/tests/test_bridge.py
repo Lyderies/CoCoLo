@@ -852,7 +852,7 @@ class SecurityReviewFixTests(BridgeTestCase):
         for change, reason in (
             ({"credits": {"hasCredits": True, "unlimited": False}}, "paid_usage_usable"),
             ({"planType": "free"}, "codex_plan_not_subscription"),
-            ({"secondary": {"usedPercent": 95, "windowDurationMins": 300,
+            ({"secondary": {"usedPercent": 100, "windowDurationMins": 300,
                             "resetsAt": soon}}, "provider_exhausted"),
         ):
             with self.subTest(reason=reason):
@@ -3883,17 +3883,32 @@ class ClaudeHostReviewTests(ClaudePrimaryCase):
         self.project_id = self.ledger.register_project(project, now_ms=1)
         self.admit("claude")
 
-    def test_exhausted_window_blocks_probes_at_ninety_percent(self) -> None:
+    def test_exhausted_window_blocks_probes_at_full_allowance(self) -> None:
         self.admit("claude")
         future = (time.time_ns() // 1_000_000 + 3_600_000) // 1000
         busy = {**RATE_LIMIT, "rate_limit_info": {
-            **RATE_LIMIT["rate_limit_info"], "utilization": 0.9, "resetsAt": future,
+            **RATE_LIMIT["rate_limit_info"], "utilization": 1.0, "resetsAt": future,
         }}
         with self.stale_evidence():
             self.probe(busy)
             self.assertEqual(
                 "provider_exhausted", self.probe(FAVOURABLE, expected=2)["reason_code"]
             )
+
+    def test_remaining_allowance_allows_fresh_probes(self) -> None:
+        self.admit("claude")
+        future = (time.time_ns() // 1_000_000 + 3_600_000) // 1000
+        with self.stale_evidence():
+            for utilization in (0.9, 0.92, 0.9999):
+                with self.subTest(utilization=utilization):
+                    before = self.launches()
+                    busy = {**RATE_LIMIT, "rate_limit_info": {
+                        **RATE_LIMIT["rate_limit_info"], "utilization": utilization,
+                        "resetsAt": future,
+                    }}
+                    self.probe(busy)
+                    self.probe(FAVOURABLE)
+                    self.assertEqual(before + 2, self.launches())
 
     def test_bootstrap_allows_exactly_one_probe(self) -> None:
         self.admit("claude")

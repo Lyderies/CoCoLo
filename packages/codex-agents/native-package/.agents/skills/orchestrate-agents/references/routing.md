@@ -110,7 +110,7 @@ project and whatever it returned, refuses with `probe_cooldown`. Each event is p
 its own, and the merge of every valid event is stored. When the probe aborts, times out,
 overflows or reports an invalid event, only the merge's restrictive parts are stored
 (billing not shown off, or a non-ample window), so an incomplete probe never refreshes
-clean evidence; the probe still reports failure. Claude windows use the Codex thresholds: 90 percent is exhausted and 75 percent
+clean evidence; the probe still reports failure. Claude windows use the Codex thresholds: 100 percent is exhausted and 75 percent
 constrained. The markers only catch accidental
 misuse; they are not proof of identity. Admission, the bridge flag and the read-only sandbox are the
 authority gates. The Claude primary's skill is `.claude/skills/agent-orchestration`,
@@ -234,7 +234,7 @@ first failure denies with a stable `reason_code`:
    attestation form stays valid. `codex_spend_control_reached`: any Codex reading in the
    last day reports `spendControlReached: true`; this denies whatever the attestation says.
 8. `provider_exhausted`: the most restrictive headroom that has not reset yet is
-   exhausted. That is Codex at 90 percent or more on any window, or ordinary usage not
+   exhausted. That is Codex at 100 percent or more on any window, or ordinary usage not
    allowed, and Claude with a rejected or full window. A later favourable observation
    never clears a restriction that still applies.
 9. `window_run_cap_reached`: the account already has `max_admissions_per_window`

@@ -110,7 +110,14 @@ EXACT = {
                       "until then, then run provider-observe again.",
     'probe_busy': "The billing probe is busy: wait a moment, then try again.",
     'review_invalid_spec': "Fix the review spec: it needs exactly id, summary, packet (a folder inside the "
-                           "project), context, objective, verify_objective, expected_output and evidence.",
+                           "project), context, objective, verify_objective, expected_output, evidence and task. "
+                           "task has exactly type (lookup, summary, bounded_research, open_research, confirmation, "
+                           "code_review, design_review, security_review or verification), risk (low, medium or high; "
+                           "high for security_review), "
+                           "reason (required for security_review, design_review or high risk) and prior_findings "
+                           "(the earlier finding ids; required for a confirmation).",
+    'review_task_changed': "The spec's task (job type or risk) differs from the one recorded when the worker ran: "
+                           "restore the task the worker ran with, or start a new review run.",
     'review_no_verdict': "The child gave no verdict: run that review stage again (a recorded result without one "
                          "cannot pass operational QA).",
     'recheck_result_mismatch': "The result you handed is not the one the service stored: read the stored result "

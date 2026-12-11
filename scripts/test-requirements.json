@@ -3011,6 +3011,7 @@
  "HM-S5": {
   "checks": [
    "codex:tests.test_s35_health_spiral.SpiralTests.test_HM_S5_70_warning_90_blocks_and_unchecked_launch",
+   "codex:tests.test_s35_health_spiral.SpiralTests.test_explicit_full_allowance_preserves_default_stop_and_other_settings",
    "codex:tests.test_s35_health_spiral.WiringTests.test_runner_records_step_and_end_and_usage_gate_precedes_adapter_start",
    "codex:tests.test_s35_health_spiral.WiringTests.test_runner_usage_readings_feed_monitor_and_mark_unknown_without_zero"
   ],
@@ -6026,7 +6027,7 @@
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_0887_and_0888",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_0887_0888_and_0889",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_archived_0866_and_0832_cannot_reopen_either_published_store",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_an_old_binary_cannot_reopen_either_store",
@@ -6173,7 +6174,7 @@
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_0887_and_0888",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_0887_0888_and_0889",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_revoked_enrollment_refuses_recording",
@@ -6977,7 +6978,7 @@
    "codex:tests.test_route_exhausted.RouteExhaustedTests.test_boundaries_unknown_and_billing_share_the_admission_classifier"
   ],
   "source": "tests/requirements/route-exhausted.json#RT-RX-2",
-  "statement": "### RT-RX-2 \u2014 State boundaries and unknown evidence\n\nA live numeric window at or above 90% exhausts either provider; 75% through below 90% is constrained; usable live numeric readings below 75% are ample in the absence of a stronger applicable restriction. Claude `rejected` exhausts and `allowed_warning` constrains even for an empty windows collection, subject to RT-RX-3\u20135. The most restrictive applicable evidence wins except for the expressly authorized supersession. Missing Codex windows, all-null utilization, or only expired usage evidence shall be reported as unknown when no other applicable evidence establishes a state. Unknown shall not be invented as ample, shall not cause a usage skip, and shall pass the headroom gate at open; other admission gates still apply. Keep the current Codex `ordinary_usage_allowed=false` exhaustion rule separately identifiable as a billing-derived usage restriction.\n\n**Acceptance:** Both providers classify numeric 74.99/75/89.99/90 as ample/constrained/constrained/exhausted; either a second live 90% window or Claude rejection dominates a low numeric reading. A Codex account with no usable window is `known: false` (\"unknown\") in the route snapshot, remains a routing candidate, is still rated ample by admission's headroom_state, and is admitted with otherwise passing evidence. Codex ordinary-usage denial remains exhausted, including the existing future-evidence case. Partial numeric coverage and Claude allowed-without-utilization are OPEN-2.\n\n**Keeps/changes:** Keeps thresholds/status precedence at `admission_metadata.py:29`, `admission_metadata.py:64`, and billing exhaustion at `admission_metadata.py:407`. KEEPS admission's three-value rating vocabulary (exhausted/constrained/ample) and its ample default for absent or expired evidence (`admission_metadata.py:88`, `:395`) unchanged (primary 2026-11-24: no new stored or returned rating value; shrinking/expanding validated vocabularies breaks real-ledger upgrades). \"Unknown\" exists only in the route's provider-state snapshot, as `known: false` for a provider with no applicable evidence, and in the route audit. Authority: 124.1 and standing rule."
+  "statement": "### RT-RX-2 \u2014 State boundaries and unknown evidence\n\nA live numeric window at or above 100% exhausts either provider; 75% through below 100% is constrained (decision 1356: the remaining allowance below 100% is usable; the default usage_stop_percent 90 still stops new launches); usable live numeric readings below 75% are ample in the absence of a stronger applicable restriction. Claude `rejected` exhausts and `allowed_warning` constrains even for an empty windows collection, subject to RT-RX-3\u20135. The most restrictive applicable evidence wins except for the expressly authorized supersession. Missing Codex windows, all-null utilization, or only expired usage evidence shall be reported as unknown when no other applicable evidence establishes a state. Unknown shall not be invented as ample, shall not cause a usage skip, and shall pass the headroom gate at open; other admission gates still apply. Keep the current Codex `ordinary_usage_allowed=false` exhaustion rule separately identifiable as a billing-derived usage restriction.\n\n**Acceptance:** Both providers classify numeric 74.99/75/89.99/90/99.99/100 as ample/constrained/constrained/constrained/constrained/exhausted; either a second live 100% window or Claude rejection dominates a low numeric reading. A Codex account with no usable window is `known: false` (\"unknown\") in the route snapshot, remains a routing candidate, is still rated ample by admission's headroom_state, and is admitted with otherwise passing evidence. Codex ordinary-usage denial remains exhausted, including the existing future-evidence case. Partial numeric coverage and Claude allowed-without-utilization are OPEN-2.\n\n**Keeps/changes:** Keeps the status precedence, the constrained threshold (CODEX_CONSTRAINED_PERCENT, 75) and the billing-derived exhaustion in `admission_metadata.py` unchanged; CHANGES the exhaustion threshold (CODEX_EXHAUSTED_PERCENT) from 90 to 100 (decision 1356). (Line numbers were dropped here: they had moved.) KEEPS admission's three-value rating vocabulary (exhausted/constrained/ample) and its ample default for absent or expired evidence (`admission_metadata.py:88`, `:395`) unchanged (primary 2026-11-24: no new stored or returned rating value; shrinking/expanding validated vocabularies breaks real-ledger upgrades). \"Unknown\" exists only in the route's provider-state snapshot, as `known: false` for a provider with no applicable evidence, and in the route audit. Authority: 124.1 and standing rule."
  },
  "RT-RX-20": {
   "checks": [
@@ -7051,7 +7052,7 @@
    "codex:tests.test_route_exhausted.RouteExhaustedTests.test_policy_order_survives_all_non_exhausted_states_and_retries"
   ],
   "source": "tests/requirements/route-exhausted.json#RT-RX-8",
-  "statement": "### RT-RX-8 \u2014 Worker selection preserves policy order\n\nWithin the existing eligible provider/model/agent candidates, select the first policy-ordered candidate whose provider is not exhausted. Do not rank ample ahead of constrained or unknown, insert an unconfigured provider, change risk cells, or change model/effort merely because utilization differs below 90%. Usage skips are additional to existing configuration, allowlist, mapping and containment exclusions. The standing rule to continue on the other provider applies when that provider has an eligible candidate.\n\n**Acceptance:** For each policy order and both primary providers, the first eligible candidate wins with ample/constrained/unknown states in any combination. At 90% the exhausted first provider is skipped and the next eligible provider wins with its existing model/effort/agent/dispatch. At 89.99% it is not skipped. Disabled, disallowed or unavailable-agent alternatives are never synthesized to continue work.\n\n**Keeps/changes:** Keeps first-eligible order at `routing.py:1603`, candidate construction at `routing.py:1639`, and configuration/agent exclusions at `routing.py:1660`; adds exhaustion filtering inside eligibility at `routing.py:1652`. Authority: 124.1 and standing rule; corrects the analysis's rejected reordering proposal at analysis line 9."
+  "statement": "### RT-RX-8 \u2014 Worker selection preserves policy order\n\nWithin the existing eligible provider/model/agent candidates, select the first policy-ordered candidate whose provider is not exhausted. Do not rank ample ahead of constrained or unknown, insert an unconfigured provider, change risk cells, or change model/effort merely because utilization differs below 100%. Usage skips are additional to existing configuration, allowlist, mapping and containment exclusions. The standing rule to continue on the other provider applies when that provider has an eligible candidate.\n\n**Acceptance:** For each policy order and both primary providers, the first eligible candidate wins with ample/constrained/unknown states in any combination. At 100% the exhausted first provider is skipped and the next eligible provider wins with its existing model/effort/agent/dispatch. At 99.99% it is not skipped (decision 1356; was 90/89.99). Disabled, disallowed or unavailable-agent alternatives are never synthesized to continue work.\n\n**Keeps/changes:** Keeps first-eligible order at `routing.py:1603`, candidate construction at `routing.py:1639`, and configuration/agent exclusions at `routing.py:1660`; adds exhaustion filtering inside eligibility at `routing.py:1652`. Authority: 124.1 and standing rule; corrects the analysis's rejected reordering proposal at analysis line 9."
  },
  "RT-RX-9": {
   "checks": [
@@ -7082,6 +7083,54 @@
   ],
   "source": "tests/requirements/route-exhausted.json#RT-RX-LIVE-ROOT-3",
   "statement": "### RT-RX-LIVE-ROOT-3 \u2014 The installed trust pin on the state root is unchanged\n\nAn installed CLI still refuses a non-default `--state-root` for its primary-host commands (`OwnRootRefused`), before any route or service work; the RT-RX-LIVE-ROOT-1 fix resolves only the default and gives a caller no way to move the state root.\n\n**Acceptance:** On the installed layout, `learning-route --state-root <another folder>` exits 2 with the fixed refusal `--state-root is refused: an installed CLI uses only the default learning state`, and nothing is written in that folder.\n\n**Keeps/changes:** Keeps `_require_own_roots` (`cli.py`) as it is, including `args.state_root = None` for the accepted default, which LearningState/CollectorPaths and the legacy-state move read as the default."
+ },
+ "RT2-REVIEW-1": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_an_accepted_security_review_keeps_the_strong_worker_and_verifier_child",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_a_spec_without_a_valid_task_is_refused_before_any_step",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_every_review_job_type_with_its_required_fields_is_accepted"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-1",
+  "statement": "A learning-review spec carries a required task object with exactly type, risk, reason and prior_findings; type is one of the nine review job types, risk low/medium/high, reason non-empty for security_review, design_review or high risk, prior_findings non-empty strings and non-empty for a confirmation, and a security_review is always high risk (below it its verifier child would fall to a weaker model); anything else is refused as review_invalid_spec before any step."
+ },
+ "RT2-REVIEW-2": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_the_worker_task_follows_the_job_type_and_the_spec_risk"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-2",
+  "statement": "The worker task's family, operation, complexity, ambiguity, context breadth and acceptance fields come from the job type's fixed row and its risk from the spec; no review is fixed to security or high risk."
+ },
+ "RT2-REVIEW-3": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_a_missing_or_foreign_worker_task_record_refuses_the_verify_step",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_a_type_only_or_risk_only_change_is_refused_and_no_verifier_is_routed",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_the_verifier_task_names_the_worker_family_and_carries_the_spec_risk",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_the_verify_step_refuses_a_task_changed_since_the_worker_step"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-3",
+  "statement": "The verifier task names the worker's family as verification_for_family and carries the spec's risk; the verify step takes the job type and risk only as recorded at the worker step: if the spec's task would build a different worker task than the saved one, the step is refused (review_task_changed) before any verifier is routed."
+ },
+ "RT2-REVIEW-4": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_a_confirmation_and_a_security_review_route_differently_and_security_stays_strong",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_each_job_type_reaches_its_intended_policy_cell"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-4",
+  "statement": "Through the shipped policy and the real router each review job type reaches its intended policy cell; a confirmation and a security review route to different models; a security review keeps the strong security route."
+ },
+ "RT2-REVIEW-5": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_the_shipped_policy_starts_review_cells_on_the_evidence_favoured_models"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-5",
+  "statement": "Shipped policy: verification bounded at low and medium risk starts gpt-6-luna high then claude-haiku-5-5 high; research exploratory low starts gpt-6.1-sol low then claude-haiku-5-5 medium; research exploratory medium and research judgment low/medium start gpt-6.1-sol medium then claude-sonnet-5-5 medium; security, high and critical routes unchanged."
+ },
+ "RT2-REVIEW-6": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRefusalTextTests.test_the_bad_spec_next_step_names_the_task_object_and_its_types"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-6",
+  "statement": "The review_invalid_spec next step names the task object and its allowed job types."
  },
  "RUN-PKG": {
   "checks": [
@@ -10194,6 +10243,7 @@
  },
  "S35-LIMITS": {
   "checks": [
+   "codex:tests.test_s35_health_spiral.SpiralTests.test_explicit_full_allowance_preserves_default_stop_and_other_settings",
    "codex:tests.test_s35_health_spiral.SpiralTests.test_no_merge_and_scope_limits_change_without_restart_and_bad_settings_block_launch",
    "codex:tests.test_s35_health_spiral.SpiralTests.test_owner_drift_limits_apply_and_priority_projection_repairs_after_interruption",
    "codex:tests.test_s35_health_spiral.SpiralTests.test_owner_settings_validated_reloaded_and_all_limits_configurable",
@@ -11490,6 +11540,24 @@
   ],
   "source": "tests/requirements/s44a.json#S44A-3",
   "statement": "A usage report says plainly when its window holds no usage data: nothing recorded at all, a window before the first run was recorded, or a window between recorded runs, naming the first and last recorded times; and when runs lack complete usage it says so and leaves their tokens empty."
+ },
+ "S45E-LINK-1": {
+  "checks": [
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_a_findings_review_with_its_outcome_record_still_gets_its_fix_unit",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_a_review_result_with_its_outcome_record_names_it_as_the_evidence_source",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_an_outcome_record_that_is_not_a_ledger_identifier_is_not_used",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_the_real_ledger_links_the_review_outcome_to_the_goal_evidence_copy",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_the_review_evidence_names_its_unit_and_keeps_it_through_compaction",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_without_an_outcome_record_the_source_stays_the_unit"
+  ],
+  "source": "tests/requirements/s45e.json#S45E-LINK-1",
+  "statement": "A finished review unit whose launcher result carries outcome_record_id (the CoCoLo outcome record of that review run, in the ledger identifier shape) records its goal review evidence with that id as source, so the evidence's ledger copy names the review outcome (source_record_id) and the ledger links outcome -> evidence (S36F-LINEAGE). Without one, or with one that is not a ledger identifier, the source stays the unit id as before. Authority: RT-16 (D1359), control-project DESIGN-0.4.0-S45e-evidence-record.md."
+ },
+ "S45E-LINK-2": {
+  "checks": [],
+  "source": "tests/requirements/s45e.json#S45E-LINK-2",
+  "statement": "The live goal launcher (S36h) returns the CoCoLo outcome record id of each review run it launched as outcome_record_id in that unit's result. Authority: RT-16 (D1359); built with S36h's live wiring.",
+  "status": "planned"
  },
  "S47C-1": {
   "checks": [

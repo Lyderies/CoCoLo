@@ -31,7 +31,7 @@ class RouteExhaustedOpenTests(unittest.TestCase):
     def snapshot(self):
         return self.ledger.provider_state_snapshot(self.project, now_ms=self.base.clock + 1)
 
-    def store_head(self, provider, used=95, *, at=None, project=None, reset=None):
+    def store_head(self, provider, used=100, *, at=None, project=None, reset=None):
         stamp = self.base.tick() if at is None else at
         record = headroom_record(provider=provider, account_fingerprint=self.accounts[provider],
             windows=[{'scope': None, 'window_minutes': 300, 'used_percent': used, 'resets_at': reset}],
@@ -258,7 +258,7 @@ class RouteExhaustedOpenTests(unittest.TestCase):
                 verification_for_provider=worker['provider'], verification_for_family='research')
             stale_verifier = invoke('learning-route', verification)
             self.assertEqual(('codex', False), (stale_verifier['provider'], stale_verifier['independent']))
-            self.store_head('codex', 95)
+            self.store_head('codex', 100)
             refused = invoke('learning-route', task, expected=2)
             self.assertEqual(('unsatisfied', False, 'no_provider_allowance'),
                 (refused['status'], refused['ready'], refused['reason_code']))

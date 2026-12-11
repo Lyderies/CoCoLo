@@ -322,6 +322,18 @@
     ]
   },
   "risk_candidates": {
+    "verification": {
+      "bounded": {
+        "low": [
+          {"provider": "codex", "model": "gpt-6-luna", "effort": "high"},
+          {"provider": "claude", "model": "claude-haiku-5-5", "effort": "high"}
+        ],
+        "medium": [
+          {"provider": "codex", "model": "gpt-6-luna", "effort": "high"},
+          {"provider": "claude", "model": "claude-haiku-5-5", "effort": "high"}
+        ]
+      }
+    },
     "coding": {
       "bounded": {
         "low": [
@@ -408,24 +420,24 @@
           {
             "provider": "codex",
             "model": "gpt-6.1-sol",
-            "effort": "high"
+            "effort": "low"
           },
           {
             "provider": "claude",
-            "model": "claude-sonnet-5-5",
-            "effort": "high"
+            "model": "claude-haiku-5-5",
+            "effort": "medium"
           }
         ],
         "medium": [
           {
             "provider": "codex",
             "model": "gpt-6.1-sol",
-            "effort": "high"
+            "effort": "medium"
           },
           {
             "provider": "claude",
             "model": "claude-sonnet-5-5",
-            "effort": "high"
+            "effort": "medium"
           }
         ]
       },
@@ -434,24 +446,24 @@
           {
             "provider": "codex",
             "model": "gpt-6.1-sol",
-            "effort": "high"
+            "effort": "medium"
           },
           {
             "provider": "claude",
             "model": "claude-sonnet-5-5",
-            "effort": "high"
+            "effort": "medium"
           }
         ],
         "medium": [
           {
             "provider": "codex",
             "model": "gpt-6.1-sol",
-            "effort": "high"
+            "effort": "medium"
           },
           {
             "provider": "claude",
             "model": "claude-sonnet-5-5",
-            "effort": "high"
+            "effort": "medium"
           }
         ]
       }

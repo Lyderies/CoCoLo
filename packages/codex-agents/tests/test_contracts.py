@@ -546,7 +546,8 @@ class ContractTests(unittest.TestCase):
             "objective": "Read one fixture",
             "role": "codex_agents_researcher",
             "model": "gpt-6.1-sol",
-            "effort": "high",
+            # S46r RT2-REVIEW-5: the low-risk research fixture now routes at low effort (was "high").
+            "effort": "low",
             "attempt": 1,
             "meaningful": True,
             "owned_paths": [],

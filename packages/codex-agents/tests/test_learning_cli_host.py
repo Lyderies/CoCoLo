@@ -43,6 +43,7 @@ class LearningCliTests(LearningCliBase):
             "prohibited_actions": ["network"],
         }
         assigned = assignment()
+        assigned["effort"] = "low"  # S46r RT2-REVIEW-5: a low-risk research task now routes gpt-6.1-sol low (was high)
         parent_grant = {
             "tools": ["shell"],
             "filesystem": ["source.txt:read"],
@@ -199,6 +200,7 @@ class LearningCliTests(LearningCliBase):
         other_task["id"] = "task-2"
         other_assigned = assignment()
         other_assigned.update(assignment_id="assignment-2", task_id="task-2")
+        other_assigned["effort"] = "low"  # S46r RT2-REVIEW-5: same low-risk research route as the first task
         other_result = result()
         other_result["assignment_id"] = "assignment-2"
         wrong_assignment_observation = {
@@ -357,6 +359,7 @@ class LearningCliTests(LearningCliBase):
             "owned_paths": [], "prohibited_actions": ["network"],
         }
         primary_assignment = assignment()
+        primary_assignment["effort"] = "low"  # S46r RT2-REVIEW-5: a low-risk research task now routes gpt-6.1-sol low (was high)
         parent = {
             "tools": ["shell"], "filesystem": ["source.txt:read"],
             "network": False, "mcps": [], "external_effects": False,

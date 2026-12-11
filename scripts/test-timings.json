@@ -4315,5 +4315,7 @@
  "codex:tests.test_upd0888_older_install_bytecode": 67.5,
  "codex:tests.test_upd0888_handover_stop": 52.0,
  "codex:tests.test_batch0888_stop_kinds": 1.0,
- "codex:tests.test_batch0888_stop_kinds_journal": 1.0
+ "codex:tests.test_batch0888_stop_kinds_journal": 1.0,
+ "codex:tests.test_review_task_routing": 0.1,
+ "codex:tests.test_s45e_goal_links": 0.8
 }

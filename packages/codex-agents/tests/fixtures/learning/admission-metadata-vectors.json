@@ -793,7 +793,7 @@
                 {
                   "window_minutes": 300,
                   "resets_at": 10003600000,
-                  "used_percent": 95
+                  "used_percent": 100
                 }
               ]
             },
@@ -2008,7 +2008,7 @@
                 {
                   "window_minutes": 300,
                   "resets_at": 10003600000,
-                  "used_percent": 95
+                  "used_percent": 100
                 }
               ]
             },

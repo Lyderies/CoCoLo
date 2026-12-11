@@ -23,7 +23,63 @@ from .dispatch_api import cause_detail
 from .host_paths import redact_home
 
 _DIGEST = re.compile(r'[0-9a-f]{64}')
-_SPEC_KEYS = {'id', 'summary', 'packet', 'context', 'objective', 'verify_objective', 'expected_output', 'evidence'}
+_SPEC_KEYS = {'id', 'summary', 'packet', 'context', 'objective', 'verify_objective', 'expected_output', 'evidence',
+              'task'}
+_TASK_KEYS = {'type', 'risk', 'reason', 'prior_findings'}
+_TASK_RISKS = ('low', 'medium', 'high')
+
+# S46r (RT-2; owner decisions 1357, 1358, 1361): the routing facts of each review job type. The worker task takes its
+# row and the spec's risk; the policy then picks the model (RESEARCH-0.4.0-model-routing-deep.md section 5).
+# Columns: family, operation, complexity, ambiguity, context_breadth, acceptance_strength, deterministic_validation.
+REVIEW_TYPES = {
+    'lookup': ('inventory', 'exploration', 'low', 'known', 'repository', 'independent_judgment', False),
+    'summary': ('inventory', 'exploration', 'low', 'known', 'narrow', 'independent_judgment', False),
+    'bounded_research': ('research', 'exploration', 'medium', 'known', 'repository', 'independent_judgment', False),
+    'open_research': ('research', 'exploration', 'high', 'partial', 'cross_system', 'independent_judgment', False),
+    'confirmation': ('coding', 'review', 'low', 'known', 'narrow', 'independent_judgment', False),
+    'code_review': ('coding', 'review', 'medium', 'known', 'repository', 'independent_judgment', False),
+    'design_review': ('planning', 'review', 'high', 'high', 'cross_system', 'independent_judgment', False),
+    'security_review': ('security', 'review', 'medium', 'known', 'repository', 'independent_judgment', False),
+    'verification': ('verification', 'review', 'medium', 'known', 'narrow', 'deterministic', True),
+}
+_NEEDS_REASON = {'security_review', 'design_review'}
+
+
+def _task_ok(block) -> bool:
+    """RT2-REVIEW-1: the spec's closed task object."""
+    return (type(block) is dict and set(block) == _TASK_KEYS
+            and type(block['type']) is str and block['type'] in REVIEW_TYPES
+            and type(block['risk']) is str and block['risk'] in _TASK_RISKS
+            and type(block['reason']) is str
+            and (bool(block['reason'].strip()) or (block['type'] not in _NEEDS_REASON and block['risk'] != 'high'))
+            and type(block['prior_findings']) is list
+            and all(type(item) is str and item.strip() for item in block['prior_findings'])
+            and (block['type'] != 'confirmation' or bool(block['prior_findings']))
+            # A security review is always high risk: below it, its verifier child would fall to a weaker model.
+            and (block['type'] != 'security_review' or block['risk'] == 'high'))
+
+
+def _base_task(task_id, objective, owned_paths, risk):
+    return {'id': task_id, 'objective': objective, 'risk': risk, 'routing_evidence_refs': [], 'meaningful': True,
+            'independent_parts': 1, 'parallel_safe': False, 'failed_attempts': 0, 'failure_events': [],
+            'owned_paths': list(owned_paths)}
+
+
+def review_task(task_id, block, objective, owned_paths):
+    """RT2-REVIEW-2: the worker task for a review job type at the spec's risk."""
+    family, operation, complexity, ambiguity, breadth, acceptance, deterministic = REVIEW_TYPES[block['type']]
+    return {**_base_task(task_id, objective, owned_paths, block['risk']), 'family': family, 'operation': operation,
+            'complexity': complexity, 'ambiguity': ambiguity, 'context_breadth': breadth,
+            'acceptance_strength': acceptance, 'deterministic_validation': deterministic}
+
+
+def verifier_task(task_id, block, objective, owned_paths, worker_provider, worker_digest):
+    """RT2-REVIEW-3: the verifier task names the worker's family and keeps the spec's risk."""
+    return {**_base_task(task_id, objective, owned_paths, block['risk']), 'family': 'verification',
+            'operation': 'review', 'complexity': 'medium', 'ambiguity': 'known', 'context_breadth': 'narrow',
+            'acceptance_strength': 'independent_judgment', 'deterministic_validation': False,
+            'verification_for_family': REVIEW_TYPES[block['type']][0],
+            'verification_for_provider': worker_provider, 'verification_for_outcome': worker_digest}
 
 
 class ReviewError(RuntimeError):
@@ -44,7 +100,8 @@ def check_spec(spec, project_root: Path) -> None:
               and type(spec['evidence']) is list and spec['evidence']
               and all(type(item) is dict and set(item) == {'id', 'description'}
                       and type(item['id']) is str and item['id'] and type(item['description']) is str
-                      and item['description'] for item in spec['evidence']))  # F5
+                      and item['description'] for item in spec['evidence'])  # F5
+              and _task_ok(spec['task']))
         if ok:
             root = Path(project_root).resolve()
             packet = (root / spec['packet']).resolve()
@@ -215,13 +272,6 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
             raise ReviewError(code if type(code) is str else 'review_step_refused', name, cause=cause)
         return reply
 
-    def task(task_id, family, objective, extra=None):
-        return {'id': task_id, 'objective': objective, 'family': family, 'complexity': 'medium', 'risk': 'high',
-                'operation': 'review', 'ambiguity': 'known', 'context_breadth': 'narrow',
-                'acceptance_strength': 'independent_judgment', 'routing_evidence_refs': [], 'meaningful': True,
-                'deterministic_validation': False, 'independent_parts': 1, 'parallel_safe': False,
-                'failed_attempts': 0, 'failure_events': [], 'owned_paths': [spec['packet']], **(extra or {})}
-
     def assignment(task_id, route, objective, context):
         return {'assignment_id': task_id + '-a1', 'task_id': task_id, 'objective': objective,
                 'role': route['agent_type'], 'model': route['execution_configuration']['model'],
@@ -310,17 +360,19 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
 
     if step == 'worker':
         orchestration = call('orchestration.json', 'learning-open-orchestration', *root)['orchestration_handle']
-        worker = child('', task(spec['id'], 'security', spec['summary']), spec['objective'], spec['context'],
-                       orchestration)
+        worker = child('', review_task(spec['id'], spec['task'], spec['summary'], [spec['packet']]),
+                       spec['objective'], spec['context'], orchestration)
         save('worker.json', worker)
         return worker
     if step == 'verify':
         orchestration, worker = load('orchestration.json')['orchestration_handle'], load_stage('worker.json', '')
-        verifier = child('v', task(spec['id'] + '-verify', 'verification',
-                                   'Independently check the recorded review: ' + spec['summary'],
-                                   {'verification_for_family': 'security',
-                                    'verification_for_provider': worker['provider'],
-                                    'verification_for_outcome': worker['digest']}),
+        # RT2-REVIEW-3 (review round 1, gap a): the verifier is routed from the job type and risk recorded at the
+        # worker step; a spec whose task now builds another worker task is refused before any verifier is routed.
+        if load('task.json') != review_task(spec['id'], spec['task'], spec['summary'], [spec['packet']]):
+            raise ReviewError('review_task_changed', 'task.json')
+        verifier = child('v', verifier_task(spec['id'] + '-verify', spec['task'],
+                                            'Independently check the recorded review: ' + spec['summary'],
+                                            [spec['packet']], worker['provider'], worker['digest']),
                          spec['verify_objective'], [worker['digest']], orchestration)
         save('verifier.json', verifier)
         return verifier

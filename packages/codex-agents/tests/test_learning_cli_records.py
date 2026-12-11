@@ -214,6 +214,7 @@ class LearningCliTests(LearningCliBase):
             "owned_paths": [], "prohibited_actions": ["network"],
         }
         assigned = assignment()
+        assigned["effort"] = "low"  # S46r RT2-REVIEW-5: a low-risk research task now routes gpt-6.1-sol low (was high)
         parent = {
             "tools": ["shell"], "filesystem": ["source.txt:read"],
             "network": False, "mcps": [], "external_effects": False,
@@ -309,6 +310,7 @@ class LearningCliTests(LearningCliBase):
             "owned_paths": [], "prohibited_actions": ["network"],
         }
         assigned = assignment()
+        assigned["effort"] = "low"  # S46r RT2-REVIEW-5: a low-risk research task now routes gpt-6.1-sol low (was high)
         parent = {
             "tools": ["shell"], "filesystem": ["source.txt:read"],
             "network": False, "mcps": [], "external_effects": False,

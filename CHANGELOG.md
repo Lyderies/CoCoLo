@@ -106,6 +106,24 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Package 0.8.90:
+  - S46r, reviews routed by job type (owner decisions 1357, 1358, 1361): a learning-review spec now names its job
+    (lookup, summary, bounded_research, open_research, confirmation, code_review, design_review, security_review or
+    verification), its risk (low, medium or high; a security review is always high), a reason, and the earlier findings
+    a confirmation checks. The worker and verifier are routed from that job type instead of every review being treated as
+    a high-risk security review. Research at low and medium risk starts on gpt-6.1-sol at low or medium effort (Haiku or
+    Sonnet medium on Claude). Bounded, deterministically checked verification at low and medium risk starts on
+    gpt-6-luna high (Haiku high on Claude). Security, high and critical routes are unchanged.
+  - Remaining allowance (owner decision 1356): a provider counts as exhausted only at 100% of its usage window (was 90%),
+    and an owner may set the stop to 100. The default stop (90) and warning (70), and the run-count and spending gates,
+    are unchanged.
+  - S45e step 1 (RT-16, owner decision 1359): when a goal review unit's result names the CoCoLo outcome record of its
+    review run, the goal's review evidence names that outcome as its source, so the ledger links the review outcome to
+    the goal evidence (acceptance, merge and owner decisions travel the same way). Without it, nothing changes. The live
+    goal launcher returns that id with S36h.
+  - Review round 1 corrections: a review's check step refuses a spec whose job type or risk changed since its worker
+    ran (review_task_changed); the 90% wording of two usage requirements now says 100%; stronger S45e tests.
+
 - Package 0.8.87:
   - S26 (switch stays off): read-only children can run in labelled containers with a per-run proxy network, the task on stdin and OS custody; the selected CoCoLo login is reserved at admission (one writer per login, plain `cocolo_login_unavailable` / `cocolo_login_busy` refusals) and recovered only after its container is proven gone; process mode is unchanged.
   - Audit A4-D: a clean stop needs a complete journal sweep with nothing pending; a cut-off resend waits for the stored, confirmed retirement of the cut-off run's preparation; one usage entry's failure never stops the others; the review record is written in `finish`, after both stage bindings verified.

@@ -22,6 +22,20 @@ LEGACY_PATH = FIXTURES_ROOT / "routing-policy-v5.json"
 LEGACY_GOLDEN = FIXTURES_ROOT / "routing-policy-v5-golden.json"
 
 
+def _band(codex_effort, claude_model, claude_effort):
+    return [{"provider": "codex", "model": "gpt-6.1-sol", "effort": codex_effort},
+            {"provider": "claude", "model": claude_model, "effort": claude_effort}]
+
+
+# S46r RT2-REVIEW-5 (D1361): the shipped research risk bands.
+RESEARCH_BANDS = {
+    ("exploratory", "low"): _band("low", "claude-haiku-5-5", "medium"),
+    ("exploratory", "medium"): _band("medium", "claude-sonnet-5-5", "medium"),
+    ("judgment", "low"): _band("medium", "claude-sonnet-5-5", "medium"),
+    ("judgment", "medium"): _band("medium", "claude-sonnet-5-5", "medium"),
+}
+
+
 def judgment(**overrides):
     return base_task(operation="review", acceptance_strength="independent_judgment",
                      deterministic_validation=False, **overrides)
@@ -48,6 +62,9 @@ class JudgmentRoutingTests(unittest.TestCase):
                         effort = "medium" if family == "coding" and risk == "low" else "high"
                         expected = [{"provider": "codex", "model": "gpt-6.1-sol", "effort": effort},
                                     {"provider": "claude", "model": "claude-sonnet-5-5", "effort": effort}]
+                        # S46r RT2-REVIEW-5 (D1361): research bands moved off high effort (were sol high / sonnet high).
+                        if family == "research":
+                            expected = RESEARCH_BANDS[(key, risk)]
                         self.assertEqual(expected, self.policy.get("risk_candidates", {}).get(
                             family, {}).get(key, {}).get(risk))
                         task = judgment(family=family, risk=risk,
@@ -66,7 +83,13 @@ class JudgmentRoutingTests(unittest.TestCase):
                 with self.subTest(family=family, risk=risk):
                     medium = self.route(judgment(family=family, risk=risk, complexity="medium"))
                     extreme = self.route(judgment(family=family, risk=risk, complexity="extreme"))
-                    self.assertEqual(short(medium), short(extreme))
+                    if family == "research":
+                        # S46r RT2-REVIEW-5: research exploratory and judgment bands now differ at low risk, so each
+                        # complexity is checked against its own band (was: medium routes the same as extreme).
+                        self.assertEqual(tuple(RESEARCH_BANDS[("exploratory", risk)][0].values()), short(medium))
+                        self.assertEqual(tuple(RESEARCH_BANDS[("judgment", risk)][0].values()), short(extreme))
+                    else:
+                        self.assertEqual(short(medium), short(extreme))
                     self.assertEqual(risk, medium["routing_basis"]["risk_band"])
 
     @requirements("RT-RX-21", why_not_scenario="Pure legacy route golden comparison.")
@@ -127,7 +150,8 @@ class JudgmentRoutingTests(unittest.TestCase):
                     self.assertEqual(2, record["attempt"])
                     ladder = [short(rung) for rung in self.policy["escalation"]["ladders"][family]]
                     self.assertEqual(ladder[ladder.index(short(initial)) + 1], short(retry))
-                    expected_effort = "medium" if family == "coding" and risk == "low" else "high"
+                    # S46r RT2-REVIEW-5: research starts on sol medium, so its next rung is sonnet medium (was high).
+                    expected_effort = "medium" if family == "research" or (family == "coding" and risk == "low") else "high"
                     self.assertEqual(("claude", "claude-sonnet-5-5", expected_effort), short(retry))
                     required = [
                         ("codex", "gpt-6.1-sol", "medium"),
