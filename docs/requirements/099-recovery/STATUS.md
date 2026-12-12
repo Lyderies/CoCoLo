@@ -95,3 +95,27 @@ post-refusal check. The final verification rule in UPD-0888-5 and -6
 refuses unverified siblings and staging. The trial was withdrawn. Keep
 the strict proof and the pending comparison with interrupted setup.
 No installer, runtime, recovery policy or assertion change shipped.
+
+## Concurrent native package operations
+
+S13H-U2 and S13H-U6. In the first red test, a second preparation succeeded
+during the first writer's staging and the unchanged inventory and identity
+check failed. In the second, native operations did not consistently stop
+when an existing descriptor held the project lock. Both new tests retain
+their original assertions.
+
+Before mutation the native package installer now acquires a nonblocking
+exclusive lock on the opened project directory. The target descriptor
+releases it on close. Preparation, package apply, uninstall and the final
+proof participate. When the lock is unavailable the proof cannot start.
+The installer reports failure before cleanup and does not clear the
+unproven marker. The fresh compilation checks themselves are unchanged.
+
+The 23 focused checks passed in 7.802 seconds. The wider 84 checks passed
+in 48.038 seconds including the same 23. Sixteen root checks passed in
+25.146 seconds including the prepared candidate refusal, interrupted
+publication resume and catalogue checks. Lint passed. This serializes
+individual operations on one project only. It cannot establish past file
+ownership, shared copy coordination, a complete wizard transaction or
+service recovery. The cold and interrupted preparation failures remain
+open. No historical upgrade acceptance.

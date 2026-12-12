@@ -23,6 +23,7 @@ if __name__ == '__main__':
 
 import argparse
 import errno
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -91,12 +92,29 @@ class PendingInstallError(InstallError):
                          f'docs/troubleshooting.md to recover using this download. (invalid pending install: {reason})')
 
 
+class _WriterUnavailable(InstallError):
+    """No permission to mutate this target, including proof failure cleanup."""
+
+
 class TargetRoot:
     """One validated target directory pinned by an open no-follow descriptor."""
 
     def __init__(self, path: Path, descriptor: int) -> None:
         self.path = path
         self.descriptor = descriptor
+
+    def claim_write(self) -> None:
+        """Serialize this installer operation on the already opened project.
+
+        Closing the target releases the lock. This does not establish ownership
+        of a previous writer's files or cover the later service handover.
+        """
+        try:
+            fcntl.flock(self.descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise _WriterUnavailable("An installation is in progress for this project. Retry when it finishes.") from None
+        except OSError as exc:
+            raise _WriterUnavailable("Cannot lock the project for installation. Retry setup.") from exc
 
     def close(self) -> None:
         os.close(self.descriptor)
@@ -1074,8 +1092,13 @@ def verify_bytecode(path: Path) -> dict:
     try:
         try:
             target = _target_root(path)
+            target.claim_write()
             manifest = _load_manifest(target)
             problems = bytecode_runtime.fresh_problem(check)
+        except _WriterUnavailable:
+            # Proof never started. Do not clear the persisted unproven marker
+            # or run failure cleanup against another operation's active files.
+            raise
         except Exception as error:  # fail closed: whatever could not be proven goes
             stuck = []
             # The installed folder is removed without the manifest (it may be the part that failed to load).
@@ -1204,6 +1227,8 @@ def install(
 ) -> dict:
     target = _target_root(target_path)
     try:
+        if apply:
+            target.claim_write()
         project_configuration, configuration_actions = _project_configuration_plan(
             target,
             project_agent_routing=project_agent_routing,
@@ -1372,6 +1397,8 @@ def verify(target_path: Path) -> dict:
 def remove(target_path: Path, apply: bool) -> dict:
     target = _target_root(target_path)
     try:
+        if apply:
+            target.claim_write()
         manifest = _load_manifest(target)
         if manifest is None:
             raise InstallError("package is not installed")
@@ -1473,6 +1500,7 @@ def main() -> int:
                 raise InstallError('bytecode preparation needs --apply')
             target = _target_root(args.target)
             try:
+                target.claim_write()
                 files, manifest = _plan_install(target, update=_load_manifest(target) is not None)
                 extras = orchestration_extras(target, manifest, files)
                 if extras:

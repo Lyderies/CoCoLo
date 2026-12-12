@@ -20,3 +20,8 @@ The original positive persisted-byte assertion stays unchanged.
 
 Added a fully prepared control without interrupted staging. Extracted
 shared preparation with every original assertion retained by syntax tree.
+
+Two new tests cover a competing preparation at the first real staging
+write, refusal of package operations and cleanup while a writer holds
+the project lock, and successful retry after release. No changes to
+existing assertions.
