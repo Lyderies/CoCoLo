@@ -246,3 +246,11 @@ the active reference and the per-run record. Refuse both delayed
 decisions and automatic retry when the two disagree. Keep the
 evidence intact. A digest check is for consistency, not authority to
 restore or remove any files.
+
+## Contents between verification and handover
+
+L11.2. Neither a verified attempt nor its restart decision may rely
+on unchanged directory identities when the selected prepared bytes
+changed. Exercise both paths against the project candidate, nested
+protected source, interpreter record and lifetime file. Leave all
+observed changes intact. No restoration or service action.

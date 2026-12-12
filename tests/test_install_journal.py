@@ -53,6 +53,48 @@ sys.exit(module.main())
 
 
 class HandoverDecisionTests(unittest.TestCase):
+    @requirements("L11.2", why_not_scenario="Same-length file changes after preparation, with the same containing folder.")
+    def test_in_place_file_changes_prevent_entry_and_restart_fencing(self):
+        from setup_wizard import handover
+        import tempfile
+        for target in ("project", "protected", "record", "lifetime"):
+            for restart in (False, True):
+                with self.subTest(target=target, restart=restart), tempfile.TemporaryDirectory() as temp:
+                    home = Path(temp).resolve()
+                    root = home / "project"
+                    root.mkdir()
+                    project = hashlib.sha256(str(root).encode()).hexdigest()
+                    runtime, interpreter = "a" * 64, "b" * 64
+                    cache = Path(".codex/orchestration/.cocolo-bytecode") / runtime / interpreter
+                    copies = home / ".codex/agent-orchestration" / project[:12]
+                    paths = {
+                        "project": root / cache / "sample.pyc",
+                        "protected": copies / runtime / ".codex/orchestration/part/example.py",
+                        "record": copies / ".pins" / f"{runtime}.{interpreter}.install.json",
+                        "lifetime": copies / ".pins" / (runtime + ".lifetime"),
+                    }
+                    path = paths[target]
+                    args = ["learning-update-takeover", "--project-root", str(root), "--action", "run"]
+                    with handover.preparation(home, root, runtime, interpreter) as verified:
+                        for item in paths.values():
+                            item.parent.mkdir(parents=True, exist_ok=True)
+                            item.write_bytes(b"first")
+                        ticket = verified({"ready": True, "bytecode_digest": "c" * 64, "writes": []})
+                        info = path.stat()
+                        path.write_bytes(b"later")
+                        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+                        self.assertEqual(info.st_ino, path.stat().st_ino)
+                        if not restart:
+                            with handover.dispatch(ticket, args), self.assertRaises(ValueError):
+                                handover.receive(args)
+                    if restart:
+                        with self.assertRaises(ValueError), handover.preparation(home, root, runtime, interpreter):
+                            self.fail("an older preparation changed")
+                    store = home / ".codex/cocolo-setup" / project
+                    receipt, = store.glob("*.json")
+                    self.assertEqual("prepared" if restart else "fenced", json.loads(receipt.read_bytes())["phase"])
+                    self.assertEqual(b"later", path.read_bytes())
+
     @requirements("L11.2", why_not_scenario="Crash between the two durable writes of the wizard decision.")
     def test_interrupted_decision_publication_never_reopens_the_older_request(self):
         from setup_wizard import handover
