@@ -121,3 +121,9 @@ Add a separate native prepare attempt after the real wizard dies between
 publication steps. Require explicit handover refusal, no reported writes and
 exact preservation of all three inventories. The existing three interrupted
 wizard retries still execute their prior assertions with no contender.
+
+Add a separate native contender before retry also in the protected and
+record interruption cases. Preserve all prior restart checks. Verify the
+start marker, missing completion, explicit publication message and service
+socket. After normal publication a repeat native prepare must succeed with
+no project writes. No prior assertion was changed or dropped.

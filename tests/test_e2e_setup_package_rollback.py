@@ -853,6 +853,9 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertFalse(os.path.lexists(pins / (runtime + ".registered")))
             self.assertFalse(journal.exists())
             managed, protected, private = inventory(world.project), inventory(copies), inventory(store)
+            started = store / (record["run"] + ".promoting")
+            self.assertEqual(project + ":" + record["run"] + ":" + digest(path.read_bytes()), started.read_text())
+            self.assertFalse((store / (record["run"] + ".published")).exists())
             if contend:
                 other = python_tool(world, ROOT / "packages/codex-agents", "install.py",
                                     "prepare-bytecode", "--target", str(world.project), "--apply")
@@ -872,7 +875,6 @@ class PackageRecoveryTests(unittest.TestCase):
                         self.assertEqual(0, changes, f"{label} changed on {changes} entries after native preparation")
                 self.assertFalse(journal.exists())
                 self.assertTrue(safety.observe(world, ready=True).ready)
-                return
             self.assertIsNotNone(protected.pop(f"{project[:12]}/.pins/bytecode-unproven.json"))
             # A new process has no authority to classify this as a never-entered refusal.
             safety.write_patches(world, [])
@@ -884,6 +886,8 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertEqual(protected, inventory(copies))
             self.assertEqual(private, inventory(store))
             self.assertFalse(journal.exists())
+            self.assertTrue(world._service_answers(safety.shared.state_dir(world)))
+            self.assertIn("publication", " ".join(second.text.lower().split()))
             current = safety.observe(world, ready=True)
             self.assertTrue(current.ready)
             self.assertEqual((prior.pids, prior.service_pids), (current.pids, current.service_pids))
@@ -898,11 +902,11 @@ class PackageRecoveryTests(unittest.TestCase):
 
     @requirements("L11.2", why_not_scenario="Wizard exits after publishing the protected copy without its record.")
     def test_interrupted_protected_publication_is_not_a_cold_refusal(self):
-        self.interrupted_publication("protected")
+        self.interrupted_publication("protected", contend=True)
 
     @requirements("L11.2", why_not_scenario="Wizard exits after recording the copy but before the lifetime file.")
     def test_interrupted_record_publication_is_not_a_cold_refusal(self):
-        self.interrupted_publication("record")
+        self.interrupted_publication("record", contend=True)
 
     @requirements("L11.2", why_not_scenario="Competing native writer at dispatch and verified publication at owner entry.")
     def test_wizard_excludes_native_writer_until_both_copies_are_published(self):
@@ -960,6 +964,15 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
             self.assertTrue(safety.observe(world, ready=True).ready)
             self.assertEqual("busy", (marker / "competing-writer").read_text())
+            store = world.home / ".codex/cocolo-setup" / digest(str(world.project.resolve()).encode())
+            path, = store.glob("*.json")
+            started = store / (path.stem + ".promoting")
+            done = store / (path.stem + ".published")
+            self.assertEqual(digest(started.read_bytes()), done.read_text())
+            other = python_tool(world, ROOT / "packages/codex-agents", "install.py",
+                                "prepare-bytecode", "--target", str(world.project), "--apply")
+            self.assertEqual(0, other.returncode, e2e_support.diagnostic_tail(other.stdout))
+            self.assertEqual([], json.loads(other.stdout)["writes"])
 
     @requirements("L11.2", why_not_scenario="Disposable 0.8.66 wizard stops before dispatch or loses the receiver reply.")
     def test_takeover_entry_distinguishes_refusal_from_a_lost_reply(self):
