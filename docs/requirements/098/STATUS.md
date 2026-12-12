@@ -57,3 +57,13 @@ Retain tracking and confined helper checks. Keep the original busy refusal,
 idle handoff, direct jump, history, ownership and project assertions in force.
 
 The new E2ELEAK-2 control failed in 0.026 seconds. Git was registered while alive and its record was pruned after exit. The caller mapping stayed unchanged but the environment passed to the child had an extra COCOLO_E2E_SPAWN key. The three upgrade failures remain separate observations until the unmodified journeys run again.
+
+The disposable tracker now preserves the explicit environment of directly
+invoked Git. Parent registration, locking, record retirement and Python helper
+ownership checks are unchanged. The new check passed. All three journeys
+progressed past project validation but stopped at installation. The busy case
+first passed the refusal, retained service and child, and settlement assertions.
+In the idle case the prepared runtime verified against its candidate. During
+handover the collector start then rejected the difference between the earlier
+installed version and the new protected copy. Keep the release on hold. No
+relaxation of the installed version, source or bytecode checks.

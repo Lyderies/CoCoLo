@@ -188,7 +188,16 @@ def install_tracking(base):
                 note = _spawn_note(base, nonce)
                 write_json(note, {'marker': owner and owner.get('marker'), 'parent': os.getpid()})
                 self._e2e_note = note
-                kwargs['env'] = {**(kwargs.get('env') if kwargs.get('env') is not None else os.environ), SPAWN_ENV: nonce}
+                # Git has an exact, pre-approved environment. Its parent still
+                # records and reaps it here. Only boot.py reads a spawn note.
+                command = args[0] if args else kwargs.get('args')
+                direct_git = (kwargs.get('env') is not None and not kwargs.get('shell')
+                              and kwargs.get('executable') is None and isinstance(command, (list, tuple))
+                              and command and isinstance(command[0], str) and os.path.isabs(command[0])
+                              and os.path.basename(command[0]) == 'git')
+                if not direct_git:
+                    kwargs['env'] = {**(kwargs.get('env') if kwargs.get('env') is not None else os.environ),
+                                     SPAWN_ENV: nonce}
                 try:
                     super().__init__(*args, **kwargs)
                 except BaseException:

@@ -27,3 +27,9 @@ The three cleanup callbacks also check the success result of doCleanups. No prod
 ## GL-CUS-3 and GL-CUS-6 monitor boundary
 
 No existing assertion removed or changed. One new started-run path checks the monitor classification, unchanged launcher ownership and deadline, retained resources, no early network release requests, then the existing single-reply and single-row checks over repeated recovery.
+
+## E2ELEAK-2, DUPD1-U3 and VJ-1
+
+One new process-tracking test checks the explicit Git environment, parent
+ownership and retirement. No existing assertion changed. Original historical
+upgrade journeys remain red until the handover can finish.
