@@ -224,160 +224,156 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         stdin_data = runtime.prompt_stdin(runtime.child_prompt(assignment, worker_result_path=worker_result_path))
         return child_launch('codex', arguments, child_environment, path='bridge').argv, stdin_data, original_schema
 
-    def bridge_run_codex(self, runtime, **kwargs):
+    def bridge_run_codex(self, runtime, *, ledger, project_id, route, assignment, export, control, schema, environ, deadline_seconds, executable, worker_result_path, role_prompt, _execution, raw_answer):
         refuse_native('codex', 'bridge')  # GL-SCOPE-1 backstop; bridge.dispatch refuses before its intent
         try:
-            return self._bridge_run_codex(runtime, **kwargs)
+            CODEX_ALLOWED_EVENTS = runtime.CODEX_ALLOWED_EVENTS
+            CODEX_ALLOWED_ITEMS = runtime.CODEX_ALLOWED_ITEMS
+            CODEX_ITEM_EVENTS = runtime.CODEX_ITEM_EVENTS
+            CODEX_REROUTE_EVENTS = runtime.CODEX_REROUTE_EVENTS
+            MAX_RESULT_BYTES = runtime.MAX_RESULT_BYTES
+            _SCRUB_MARGIN_BYTES = runtime._SCRUB_MARGIN_BYTES
+            model = route["model"]
+            environment = runtime.client_environment(environ, control.parent / 'tmp')
+            check_codex_personal_instructions(environment)
+            arguments, stdin_data, original_schema = self.bridge_launch(runtime, route=route, assignment=assignment,
+                role_prompt=role_prompt, export=export, control=control, schema=schema, executable=executable,
+                worker_result_path=worker_result_path, child_environment=environment)
+            last_message = control / "last-message.json"
+            contained = self.prepare_container_bridge(_execution, arguments, stdin_data, control.parent)
+            # VF-INV-e: the host counts the child's model turns and commands, and stops it above the
+            # nominal tool-call limit (the client has no limit of its own).
+            command_limit = runtime._command_limit(route, assignment)
+            state: dict[str, runtime.Any] = {
+                "usage": None, "rerouted": False, "observed_model": None, "failed": False,
+                "container_result": None, "turns": 0, "commands": 0, "peak_input": None, "command_ids": set(), "open_unnamed": 0,
+            }
+            activity = (runtime.CodexActivity() if type(_execution) is runtime.ExecutionTicket
+                        and _execution.activity_enabled() else None)
+
+            def on_frame(frame: dict[str, runtime.Any]) -> None:
+                kind = frame.get("type")
+                if not isinstance(kind, str):
+                    raise runtime._Abort("codex_tool_not_allowed:unknown")
+                if kind in CODEX_REROUTE_EVENTS:
+                    state["rerouted"] = True
+                elif kind not in CODEX_ALLOWED_EVENTS:
+                    raise runtime._Abort(f"codex_tool_not_allowed:{runtime._event_label(kind)}")
+                elif kind in CODEX_ITEM_EVENTS:
+                    item = frame.get("item")
+                    item_type = item.get("type") if isinstance(item, dict) else None
+                    if not isinstance(item_type, str) or item_type not in CODEX_ALLOWED_ITEMS:
+                        raise runtime._Abort(f"codex_tool_not_allowed:{runtime._event_label(item_type)}")
+                    if contained and kind == 'item.completed' and item_type == 'agent_message':
+                        state['container_result'] = item.get('text')
+                    if item_type == "command_execution" and kind != "item.updated":
+                        runtime._count_command(state, kind, item.get("id"))
+                        if command_limit is not None and state["commands"] > command_limit:
+                            raise runtime._Abort("tool_call_limit_exceeded")
+                for key in ("model", "to_model"):
+                    value = frame.get(key)
+                    if isinstance(value, str):
+                        state["observed_model"] = value
+                        if value != model:
+                            state["rerouted"] = True
+                if kind == "turn.completed":
+                    state["turns"] += 1
+                if kind == "turn.completed" and isinstance(frame.get("usage"), dict):
+                    usage = frame["usage"]
+                    peak = usage.get("input_tokens")
+                    if type(peak) is int and peak >= 0:
+                        state["peak_input"] = max(state["peak_input"] or 0, peak)
+                    state["usage"] = {
+                        name: usage.get(name)
+                        for name in (
+                            "input_tokens", "cached_input_tokens", "output_tokens",
+                            "reasoning_output_tokens",
+                        )
+                    }
+                if usage_cutoff_event(frame):
+                    raise runtime._Abort('usage_exhausted')
+                if kind in {"turn.failed", "error"}:
+                    state["failed"] = True
+                if activity is not None and not state["rerouted"] and not state["failed"]:
+                    try:
+                        category = activity.observe(frame)
+                    except runtime.CodexActivityError as error:
+                        _execution.fail_activity()
+                        raise runtime._Abort(error.reason_code) from None
+                    if category is not None:
+                        try:
+                            _execution.publish_activity(category)
+                        except runtime.ExecutionCustodyError:
+                            raise runtime._Abort("monitor_unavailable") from None
+
+            shapes = runtime.event_shapes.recorder("codex", requested=route["model"], effort=route["effort"])
+            started = runtime.time.monotonic()
+            launch = child_launch('codex', arguments, environment, path='bridge')
+            try:
+                outcome = runtime.run_child(
+                    launch.argv,
+                    stdin_data=stdin_data,
+                    environment=launch.environment,
+                    cwd=export,
+                    deadline_seconds=deadline_seconds,
+                    on_frame=runtime.event_shapes.recorded(shapes, on_frame),
+                    **({"_execution": _execution} if _execution is not None else {}),
+                )
+            except BaseException:
+                runtime.event_shapes.finished(shapes)
+                raise
+            runtime.event_shapes.finished(shapes, outcome)
+            report = {
+                "provider": "codex",
+                "requested_model": model,
+                "observed_model": state["observed_model"] or model,
+                "effort": route["effort"],
+                "wall_seconds": round(runtime.time.monotonic() - started, 3),
+                "read_containment": "advisory",
+                "rerouted": state["rerouted"],
+                "usage": state["usage"],
+                "codex_turns": state["turns"],
+                "codex_commands": state["commands"],
+                "peak_turn_input_tokens": state["peak_input"],
+                "command_limit": command_limit,
+            }
+            if "launch_refusal" in outcome:
+                report["launch_refusal"] = outcome["launch_refusal"]
+            if outcome["abort"] is not None:
+                return None, {**report, "outcome": outcome["abort"]}
+            if outcome["returncode"] != 0 or state["failed"]:
+                return None, {**report, "outcome": "child_reported_error"}
+            if contained:
+                text = state['container_result']
+                if not isinstance(text, str):
+                    return None, {**report, "outcome": "missing_result"}
+                raw = text.encode('utf-8')
+            else:
+                try:
+                    raw = _last_message(last_message, MAX_RESULT_BYTES + 1 + _SCRUB_MARGIN_BYTES)
+                except OSError:
+                    return None, {**report, "outcome": "missing_result"}
+            if raw_answer is not None:
+                runtime._offer_raw_answer(raw_answer, raw)
+            if len(raw) > MAX_RESULT_BYTES:
+                return None, {**report, "outcome": "unparseable_result"}
+            result = runtime._result_object(raw.decode("utf-8", "replace"))
+            if result is None:
+                return None, {**report, "outcome": "unparseable_result"}
+            # The strict schema makes Codex fill optional keys with null; remove those
+            # so the result goes through the ordinary validation unchanged.
+            try:
+                normalized = runtime.remove_optional_nulls(result, original_schema)
+            except RecursionError:
+                # Some supported JSON parsers accept deeper values than this schema
+                # projection can traverse. Preserve the ordinary failed-result fence.
+                return None, {**report, "outcome": "unparseable_result"}
+            return normalized, {**report, "outcome": "result"}
         except CodexPersonalInstructionsRefused as error:
-            route = kwargs['route']
             return None, {'provider': 'codex', 'requested_model': route['model'], 'observed_model': None,
                           'effort': route['effort'], 'wall_seconds': 0, 'read_containment': 'advisory',
                           'rerouted': False, 'usage': None, 'outcome': error.reason_code,
                           'launch_refusal': error.message}
-
-    def _bridge_run_codex(self, runtime, *, ledger, project_id, route, assignment, export, control, schema, environ, deadline_seconds, executable, worker_result_path, role_prompt, _execution, raw_answer):
-        CODEX_ALLOWED_EVENTS = runtime.CODEX_ALLOWED_EVENTS
-        CODEX_ALLOWED_ITEMS = runtime.CODEX_ALLOWED_ITEMS
-        CODEX_ITEM_EVENTS = runtime.CODEX_ITEM_EVENTS
-        CODEX_REROUTE_EVENTS = runtime.CODEX_REROUTE_EVENTS
-        MAX_RESULT_BYTES = runtime.MAX_RESULT_BYTES
-        _SCRUB_MARGIN_BYTES = runtime._SCRUB_MARGIN_BYTES
-        model = route["model"]
-        environment = runtime.client_environment(environ, control.parent / 'tmp')
-        check_codex_personal_instructions(environment)
-        arguments, stdin_data, original_schema = self.bridge_launch(runtime, route=route, assignment=assignment,
-            role_prompt=role_prompt, export=export, control=control, schema=schema, executable=executable,
-            worker_result_path=worker_result_path, child_environment=environment)
-        last_message = control / "last-message.json"
-        contained = self.prepare_container_bridge(_execution, arguments, stdin_data, control.parent)
-        # VF-INV-e: the host counts the child's model turns and commands, and stops it above the
-        # nominal tool-call limit (the client has no limit of its own).
-        command_limit = runtime._command_limit(route, assignment)
-        state: dict[str, runtime.Any] = {
-            "usage": None, "rerouted": False, "observed_model": None, "failed": False,
-            "container_result": None, "turns": 0, "commands": 0, "peak_input": None, "command_ids": set(), "open_unnamed": 0,
-        }
-        activity = (runtime.CodexActivity() if type(_execution) is runtime.ExecutionTicket
-                    and _execution.activity_enabled() else None)
-
-        def on_frame(frame: dict[str, runtime.Any]) -> None:
-            kind = frame.get("type")
-            if not isinstance(kind, str):
-                raise runtime._Abort("codex_tool_not_allowed:unknown")
-            if kind in CODEX_REROUTE_EVENTS:
-                state["rerouted"] = True
-            elif kind not in CODEX_ALLOWED_EVENTS:
-                raise runtime._Abort(f"codex_tool_not_allowed:{runtime._event_label(kind)}")
-            elif kind in CODEX_ITEM_EVENTS:
-                item = frame.get("item")
-                item_type = item.get("type") if isinstance(item, dict) else None
-                if not isinstance(item_type, str) or item_type not in CODEX_ALLOWED_ITEMS:
-                    raise runtime._Abort(f"codex_tool_not_allowed:{runtime._event_label(item_type)}")
-                if contained and kind == 'item.completed' and item_type == 'agent_message':
-                    state['container_result'] = item.get('text')
-                if item_type == "command_execution" and kind != "item.updated":
-                    runtime._count_command(state, kind, item.get("id"))
-                    if command_limit is not None and state["commands"] > command_limit:
-                        raise runtime._Abort("tool_call_limit_exceeded")
-            for key in ("model", "to_model"):
-                value = frame.get(key)
-                if isinstance(value, str):
-                    state["observed_model"] = value
-                    if value != model:
-                        state["rerouted"] = True
-            if kind == "turn.completed":
-                state["turns"] += 1
-            if kind == "turn.completed" and isinstance(frame.get("usage"), dict):
-                usage = frame["usage"]
-                peak = usage.get("input_tokens")
-                if type(peak) is int and peak >= 0:
-                    state["peak_input"] = max(state["peak_input"] or 0, peak)
-                state["usage"] = {
-                    name: usage.get(name)
-                    for name in (
-                        "input_tokens", "cached_input_tokens", "output_tokens",
-                        "reasoning_output_tokens",
-                    )
-                }
-            if usage_cutoff_event(frame):
-                raise runtime._Abort('usage_exhausted')
-            if kind in {"turn.failed", "error"}:
-                state["failed"] = True
-            if activity is not None and not state["rerouted"] and not state["failed"]:
-                try:
-                    category = activity.observe(frame)
-                except runtime.CodexActivityError as error:
-                    _execution.fail_activity()
-                    raise runtime._Abort(error.reason_code) from None
-                if category is not None:
-                    try:
-                        _execution.publish_activity(category)
-                    except runtime.ExecutionCustodyError:
-                        raise runtime._Abort("monitor_unavailable") from None
-
-        shapes = runtime.event_shapes.recorder("codex", requested=route["model"], effort=route["effort"])
-        started = runtime.time.monotonic()
-        launch = child_launch('codex', arguments, environment, path='bridge')
-        try:
-            outcome = runtime.run_child(
-                launch.argv,
-                stdin_data=stdin_data,
-                environment=launch.environment,
-                cwd=export,
-                deadline_seconds=deadline_seconds,
-                on_frame=runtime.event_shapes.recorded(shapes, on_frame),
-                **({"_execution": _execution} if _execution is not None else {}),
-            )
-        except BaseException:
-            runtime.event_shapes.finished(shapes)
-            raise
-        runtime.event_shapes.finished(shapes, outcome)
-        report = {
-            "provider": "codex",
-            "requested_model": model,
-            "observed_model": state["observed_model"] or model,
-            "effort": route["effort"],
-            "wall_seconds": round(runtime.time.monotonic() - started, 3),
-            "read_containment": "advisory",
-            "rerouted": state["rerouted"],
-            "usage": state["usage"],
-            "codex_turns": state["turns"],
-            "codex_commands": state["commands"],
-            "peak_turn_input_tokens": state["peak_input"],
-            "command_limit": command_limit,
-        }
-        if "launch_refusal" in outcome:
-            report["launch_refusal"] = outcome["launch_refusal"]
-        if outcome["abort"] is not None:
-            return None, {**report, "outcome": outcome["abort"]}
-        if outcome["returncode"] != 0 or state["failed"]:
-            return None, {**report, "outcome": "child_reported_error"}
-        if contained:
-            text = state['container_result']
-            if not isinstance(text, str):
-                return None, {**report, "outcome": "missing_result"}
-            raw = text.encode('utf-8')
-        else:
-            try:
-                raw = _last_message(last_message, MAX_RESULT_BYTES + 1 + _SCRUB_MARGIN_BYTES)
-            except OSError:
-                return None, {**report, "outcome": "missing_result"}
-        if raw_answer is not None:
-            runtime._offer_raw_answer(raw_answer, raw)
-        if len(raw) > MAX_RESULT_BYTES:
-            return None, {**report, "outcome": "unparseable_result"}
-        result = runtime._result_object(raw.decode("utf-8", "replace"))
-        if result is None:
-            return None, {**report, "outcome": "unparseable_result"}
-        # The strict schema makes Codex fill optional keys with null; remove those
-        # so the result goes through the ordinary validation unchanged.
-        try:
-            normalized = runtime.remove_optional_nulls(result, original_schema)
-        except RecursionError:
-            # Some supported JSON parsers accept deeper values than this schema
-            # projection can traverse. Preserve the ordinary failed-result fence.
-            return None, {**report, "outcome": "unparseable_result"}
-        return normalized, {**report, "outcome": "result"}
 
     def bridge_codex_managed_configuration_present(self, runtime):
         CODEX_MANAGED_PATHS = runtime.CODEX_MANAGED_PATHS
