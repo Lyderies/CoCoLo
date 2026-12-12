@@ -388,7 +388,13 @@ class UmbrellaInstallTests(UmbrellaInstallTestsBase):
         new = Path(os.environ["XDG_STATE_HOME"]) / "codex-agents"
         with mock.patch.object(installer.attest.host_paths, "owner_state_root", lambda: old):
             self.assertEqual(installer.attest.default_state_root(), old)
-            self.assertTrue(self.install(apply=True)["ok"])
+            # Direct installation cannot approve a move. The settings operation
+            # still delegates record placement to the runtime-selected folder.
+            with mock.patch.object(installer, "check_target", side_effect=AssertionError("reached Git")):
+                with self.assertRaisesRegex(installer.InstallRefused, "guided setup"):
+                    self.install(apply=True)
+            self.assertFalse((old / "installer").exists())
+            installer.apply_settings(self.target, installer.plan_settings(self.target, "install"))
             name = installer.OwnerState.record_name(self.target)
             record = json.loads((old / "installer" / name).read_text())
         self.assertEqual(record["deny"], installer.deny_rules())
@@ -825,8 +831,13 @@ class FreshHomeInstallerTests(unittest.TestCase):
 
     def test_R2_preview_missing_chain_is_read_only(self) -> None:
         before = inventory(self.target)
+        complete = self.tree_snapshot(self.base)
         completed, report = self.run_install()
-        self.assert_ok(completed, report)
+        self.assertEqual(2, completed.returncode, report)
+        self.assertEqual({"operation", "refused"}, set(report))
+        self.assertIn("Run ./setup.sh first", report["refused"])
+        self.assertIn("preview", report["refused"])
+        self.assertEqual(complete, self.tree_snapshot(self.base))
         self.assertFalse(os.path.lexists(self.home / ".local"))
         self.assertEqual(inventory(self.target), before)
         self.assert_no_launch_history()
@@ -939,15 +950,18 @@ class FreshHomeInstallerTests(unittest.TestCase):
         record = legacy / "installer" / installer.OwnerState.record_name(self.target)
         for apply in (False, True):
             with self.subTest(apply=apply):
+                complete = self.tree_snapshot(self.base)
                 completed, report = self.run_install(apply=apply)
-                self.assert_ok(completed, report)
+                self.assertEqual(2, completed.returncode, report)
+                self.assertEqual({"operation", "refused"}, set(report))
+                self.assertIn("guided setup", report["refused"])
+                self.assertIn("./setup.sh", report["refused"])
+                self.assertIn("approve", report["refused"])
+                self.assertEqual(complete, self.tree_snapshot(self.base))
                 self.assertFalse(os.path.lexists(self.home / ".local"))
                 self.assertTrue(legacy.is_dir())
                 self.assertEqual(self.tree_snapshot(unrelated), retained)
-                if apply:
-                    self.assertTrue(record.is_file(), record)
-                else:
-                    self.assertFalse(os.path.lexists(record))
+                self.assertFalse(os.path.lexists(record))
 
 
 @unittest.skipIf(HOOK_PYTHON is None, "no Python here may be named in the learning hooks")

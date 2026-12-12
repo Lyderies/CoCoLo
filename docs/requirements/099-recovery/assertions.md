@@ -139,3 +139,21 @@ run the fresh proof when pending, preserve the marker even after successful
 installed-file verification, and stop before any new handover. No existing
 assertion changes. All previous restart, lost reply and publication checks
 remain separate.
+
+## Direct installation policy for first use and older Mac records
+
+The owner approved the following behavior on 13 December 2026.
+
+* Fresh preview previously required a successful file plan. It now requires
+  exit 2, a setup-first explanation and no partial plan. Original no-write
+  and no-history assertions remain, with a whole fixture comparison added.
+* Direct legacy preview and apply previously required success, and apply
+  required an ownership record. Both now require exit 2 with directions to
+  guided setup for approval, an unchanged whole fixture and no new record.
+  Preserve the old resolver, retained bytes and absent default checks.
+* The alternate owner-folder test previously required a successful umbrella
+  installation. It now requires refusal before target checks and calls the
+  production settings step directly. All owner lookup, record path, deny
+  rules and absent-default assertions remain. The separate real macOS
+  component test still requires exact settings and ownership data. Full
+  preview and install success still apply to prepared state.

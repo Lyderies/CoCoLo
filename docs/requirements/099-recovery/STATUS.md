@@ -351,3 +351,11 @@ handover lock without creating a folder. A private preparation with no
 verified snapshot blocks retry. Still run the mandatory fresh proof for
 pending installed files. Success alone cannot settle the pending record
 for that private attempt. No change to service or publication order.
+
+## Direct install and preview
+
+Older Mac records require guided setup to obtain approval before moving
+anything. Direct install and preview must refuse before inspecting the
+project. Preview on a new Mac must explain how to initialize setup without
+creating state. Keep checks for invalid locations, competing roots, surviving
+admission history, active sessions, working prepared previews and installation.
