@@ -33,3 +33,14 @@ The 690-method account selection after the evaluation changes hit one error whil
 Initial focused selection in 8.121 seconds. All three new owner assertions failed, while the 21 guards passed. In isolation the S39c method reached its cleanup check, as distinct from the earlier setup refusal in the wider run.
 
 The lifecycle and routing tests register cleanup before setup. Keep normal teardown and release each temporary rollback fixture before the next example. The exact 24-method selection passed in 8.160 seconds. Source comparison retained every original assertion and loop iterator. A clean combined replay is still required.
+
+## H-N25, GL-CUS-3 and GL-CUS-6 monitor expiry with a live launcher
+
+STATUS-u4 lines 598–602 call for concurrent ownership coverage when local time advances.
+Exercise the real monitor sweep on a started run at the admitted deadline, with an
+unchanged future admission on the launcher. Hold both the writer and network until
+the container is gone and helpers finish. Observe the first release request. A
+competing recovery and repeated restarts must produce one durable settlement and one
+reply. The engines are synthetic. Actual platform cleanup and service exit remain open.
+
+With the normal monitor clock the new check saw live instead of ended. The 21 guard cases passed in that 22-method control (8.740 seconds). An earlier draft checked inside the monitor and recorded only a generic check failure, so the new observation is made in the test thread. This red control checks test sensitivity, not a runtime failure.

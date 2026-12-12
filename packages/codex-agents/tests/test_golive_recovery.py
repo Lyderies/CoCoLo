@@ -1330,7 +1330,20 @@ class OverlappingRecoveryTests(unittest.TestCase):
         self.assertEqual(runtime.state_root / 'projects' / c.fixture.project / 'launches', c.journal.directory)
         c.launcher.observe_after(c.started, c.admitted)
         c.podman.stop_does_nothing = c.podman.rm_fails = True
-        if state == 'expired':
+        if state == 'started':
+            # Vary only the monitor's clock, never the stored admission or launcher.
+            deadline = c.receipt['deadline_at_ms']
+            owner = c.journal.instance
+            classified, observations = Event(), []
+
+            def at_boundary(directory, **kwargs):
+                intents = launch_journal.container_intents(directory, **kwargs)
+                observations.append((directory, intents[c.token][0]))
+                classified.set()
+                return intents
+
+            self.enterContext(mock.patch.object(health_containers, 'container_intents', at_boundary))
+        elif state == 'expired':
             # Simulate a deadline that passed while the service was still alive.
             entry = c.journal.entry(c.token)
             c.journal._write(c.token, {**entry, 'deadline_at_ms': int(time.time() * 1000) - 1000})
@@ -1358,7 +1371,20 @@ class OverlappingRecoveryTests(unittest.TestCase):
                 ThreadPoolExecutor(max_workers=1) as pool:
             check = pool.submit(monitor.run, context(30))
             try:
+                if state == 'started':
+                    self.assertTrue(classified.wait(5), 'monitor did not classify the started container')
+                    self.assertEqual([(c.journal.directory, container_runtime.INTENT_ENDED)], observations)
                 self.assertTrue(entered.wait(5), check.result() if check.done() else 'monitor did not reach stop')
+                if state == 'started':
+                    entry = c.journal.entry(c.token)
+                    self.assertEqual(('started', owner, deadline),
+                                     (entry['state'], entry['instance'], entry['deadline_at_ms']))
+                    self.assertLess(time.time_ns() // 1_000_000, deadline)
+                    live = launch_journal.container_intents(c.journal.directory)
+                    self.assertEqual(container_runtime.INTENT_LIVE, live[c.token][0])
+                    self.assertFalse(c.journal.custody_closed(c.token))
+                    self.assert_retained()
+                    self.assertEqual([], releases)
                 self.assertFalse(c.launcher.stop(c.started, now=True))
                 self.assertEqual('stop_failed', c.journal.entry(c.token)['state'])
                 self.assert_retained()
@@ -1384,6 +1410,8 @@ class OverlappingRecoveryTests(unittest.TestCase):
         self.assertTrue(c.journal.entry(c.token)['container_gone'])
         self.assertFalse(c.journal.custody_closed(c.token))
         self.assert_retained()
+        if state == 'started':
+            self.assertEqual([], releases)
         c.finish_helpers()
         self.assertTrue(c.launcher.stop(c.started, now=True))
         self.assertTrue(c.journal.custody_closed(c.token))
@@ -1400,6 +1428,13 @@ class OverlappingRecoveryTests(unittest.TestCase):
         self.assertEqual(1, len(c.replies))
         self.assertEqual(1, c.fixture.store._connection.execute(
             'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+        if state == 'started':
+            self.assertTrue(releases)
+            self.assertTrue(all(item == (c.token, True) for item in releases), releases)
+
+    def test_monitor_reaches_deadline_while_launcher_is_live(self):
+        self.overlap('started', monitor_wins=True)
 
     def test_stop_pending_during_monitor_sweep(self):
         self.overlap('stopping')
