@@ -49,7 +49,7 @@
   "module_ast_sha256": "42da4d7e195fbbd6c98d72d855e4448fdeb79ff9d4b560b8fa3ba9aa48fa81b8"
  },
  "codex_agents/account_observation.py": {
-  "module_ast_sha256": "6518b9f2e1fad776f4ca909b9e365dc5a3947de84731fb8f57c508585e1850a0"
+  "module_ast_sha256": "5d99e318e5b6d559df6c1e4ebdd85e038cd6446ffd4b8fa45b202d2437afb2f9"
  },
  "codex_agents/account_observation_failure.py": {
   "module_ast_sha256": "25e2ac932f280f1a6427b36dafe4330d2eb07ec62e60a0abecf9d625acaf74ad"
@@ -116,7 +116,7 @@
   "module_ast_sha256": "3544597532d5a2b80592dfaa220e9cebc304de067f9f3158170f6367a6585c5d"
  },
  "codex_agents/adapters/codex.py": {
-  "module_ast_sha256": "9afeb758a10066ce5b9f967f5ee031490754e6c4d198620200590c96773c8101"
+  "module_ast_sha256": "9e4a456c4e1a2a5f84f1b933bcd173d4774d01b74c0f6f3a8a7d47a4ebb253b4"
  },
  "codex_agents/adapters/codex_activity.py": {
   "module_ast_sha256": "1fa66e964154db02e2c86293c315b7ec4534671e90db466f8f77beb315c6f167"
@@ -125,7 +125,7 @@
   "module_ast_sha256": "e32978737248429730921abd93b6930b036e44a7d7969ef316b5e95f70865933"
  },
  "codex_agents/adapters/codex_runner.py": {
-  "module_ast_sha256": "4dd376a83f602d2484cf94771a3ac07a3553766c74f60c5d6cc1424f6a38ecb5"
+  "module_ast_sha256": "2688b431abc65fb39169f9784d986fdd41b62270f231dad9ddd02cf3638c4658"
  },
  "codex_agents/adapters/contained_transport.py": {
   "module_ast_sha256": "03618b70349b1d503e86154d096aa981c6fa8216cd295dc2bb0573786202320d"
@@ -176,11 +176,11 @@
   "module_ast_sha256": "0936cda9b94b478dbe5a3e1b3b6c15fe62271ddaa14b68a8fc7900ec06790f53"
  },
  "codex_agents/bridge.py": {
-  "module_ast_sha256": "3269b8bfe55687623e68d9412ae914b614631073cdf756343fa3727a6cc9ed9c"
+  "module_ast_sha256": "f434d4fe7d3c960365f420911b77aa27d0667820f8052dbce30efd69e86af123"
  },
  "codex_agents/bridge.py:_WatchdogOwner.start:subprocess.Popen:0": {
   "call": "subprocess.Popen([sys.executable, *PYTHON_ISOLATION_FLAGS, str(helper), str(root), birth, repr(deadline_monotonic), *tail], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True, env=environment)",
-  "module_ast_sha256": "3269b8bfe55687623e68d9412ae914b614631073cdf756343fa3727a6cc9ed9c"
+  "module_ast_sha256": "f434d4fe7d3c960365f420911b77aa27d0667820f8052dbce30efd69e86af123"
  },
  "codex_agents/bridge_liveness.py": {
   "module_ast_sha256": "a98d8ee01940aa37eba90cd2ddb8b82d6ac377099c96a4d8e4a89cb17060b064"
@@ -192,7 +192,7 @@
   "module_ast_sha256": "e192384e51e268adaa4ae158606d30c8ee1437c6b7ccf54054ed096511873339"
  },
  "codex_agents/child_launch.py": {
-  "module_ast_sha256": "f8337607d9051284ac727d192ca577a8f928db098c40b58896955a5e16a63fbe"
+  "module_ast_sha256": "6ff932e75d0f801bbc1811040acd83088ae3fd36e384bfbf9f92ec30527f3045"
  },
  "codex_agents/claim_admission.py": {
   "module_ast_sha256": "5d047e925f4f3c03310096e55f0542ec46c4cc4e8897b82dfe04ed392feeb557"
@@ -228,7 +228,7 @@
   "module_ast_sha256": "197f81bdbc06510760cdc60dd8d5dc5e3a03024d8e65e42dcfefc2e880658d1a"
  },
  "codex_agents/codex_worker.py": {
-  "module_ast_sha256": "2ce8ce26e2acce461328e149a99cc85fbc669c524f5bf31abfbe97d20e087b8e"
+  "module_ast_sha256": "2776c7c5342d5589b2b5a722915e69e6f59dbb84b461c55fb5501dd98b967f04"
  },
  "codex_agents/collector_client.py": {
   "module_ast_sha256": "1aa625dd32058b40fe2ec47d8866915eb00ba4ef76fbf5756d35378d22ec3e26"
@@ -288,7 +288,7 @@
   "module_ast_sha256": "9784d36b950de2e8ac7d9843851c467c58215a8a332600be3c4f22f4821812c2"
  },
  "codex_agents/dispatch_api.py": {
-  "module_ast_sha256": "82b4006f920876b24cabef9b6a945d12d374b3d667a4abcb628a534a4fa8a27e"
+  "module_ast_sha256": "b24eadf0e0d66cfe440e2f8b6eee699c49b99082b27ad2d0fc3a10fb5b85f483"
  },
  "codex_agents/egress_proxy.py": {
   "module_ast_sha256": "2efd2556cd4eb44d0a53208467544bb0e816153f3d0fbf092d5e159c4132679f"
@@ -431,7 +431,7 @@
   "module_ast_sha256": "5a40814828c1d6bfbf0ed370d6e5866562b7677d799f2ce75ba98f8ab2f0aee8"
  },
  "codex_agents/learning_contracts.py": {
-  "module_ast_sha256": "b18732cc8981d59884cb65ff7bbdb138080eb3178f6a299a3bed9b7ddbe668c4"
+  "module_ast_sha256": "5e351bb45dffa55bd0e6c9a05f45b46a624f0b698accf1ad78f326a37f8cacc7"
  },
  "codex_agents/learning_cycle_core.py": {
   "module_ast_sha256": "2333107cf7ad82d17eb1f3d241598bd15b87be2802a797700cc4066613f13946"
@@ -489,7 +489,7 @@
   "module_ast_sha256": "f218c69aeba641fe4141ed90cd968eaa56f624c2ed1ab5f8465fc555bcebf467"
  },
  "codex_agents/login_store.py": {
-  "module_ast_sha256": "4f20791623a8682ef37b0b330e53c6d2418b930e7ddbb6e5b736482beb7a892a"
+  "module_ast_sha256": "282a1aabc0b663bf70c998666b5d5eb0cd4f051c538fdcdce2e1de5080e74f61"
  },
  "codex_agents/lost_run_closure.py": {
   "module_ast_sha256": "fae1d346cf08307a35f45953da3edca6c99d9abc25d3fd5ff455c49a4c33911a"
@@ -558,7 +558,7 @@
   "module_ast_sha256": "cd30edba58d8c8afdd1d62785689265e5a7276cf3851e335f707ac22f883b63f"
  },
  "codex_agents/preparation_reasons.py": {
-  "module_ast_sha256": "bfb192aada6a14dc6afc55f6898607c3c76c68fd12ae5a9f64283fedf9459170"
+  "module_ast_sha256": "0b651a3fa1d79a1fd90fc5f2f4e62b26729cc5c8bee4b8ef358fc3586ceda66a"
  },
  "codex_agents/prepared_dispatch.py": {
   "module_ast_sha256": "2dbc630960533c768feb5ce6a2f3e45997da08753582c8ff12638d53fabb38f6"
@@ -688,7 +688,7 @@
   "module_ast_sha256": "faf80d624e5dcec47796ae4f7ac60ddc5fbc13dceda99ed34eee7fe4f0c1b674"
  },
  "codex_agents/provider_observation_contracts.py": {
-  "module_ast_sha256": "7d43cf9f093d4d50284a54a73ef92d92adb311eaabbd70c2469b78adaf6c281b"
+  "module_ast_sha256": "ce109793f240bdff121f79e252be2fbb6eb33ad5d590f3bf17ac09df086ecf3d"
  },
  "codex_agents/provider_registry.py": {
   "module_ast_sha256": "95c0d95077210d8c8cfb90502c41b3362ec41a54a3ead8e4f85ccb8fe950aad0"
@@ -709,7 +709,7 @@
   "module_ast_sha256": "748577ffb34409cb0c45a46b419d13fedc2fb028ab27d1b36084b46090722486"
  },
  "codex_agents/refusal_steps.py": {
-  "module_ast_sha256": "a93bf994b780d9f1a0e2f7197b8fc2e10a0a5048bdb9866c67ccf23dc502fd8f"
+  "module_ast_sha256": "8c2afef8901992cf9e79062b4694ff3e6c784204262ca0bd5376d6b1d54e7fe5"
  },
  "codex_agents/release_contracts.py": {
   "module_ast_sha256": "cb5fabedae21be3c96f76c9b517a05348984f0433698ee9054a2843b5c162dfd"
@@ -757,7 +757,7 @@
   "module_ast_sha256": "d02340dca2672ee741d791c0a3de87ab3cb714367e67289c888de46dbb5d1d29"
  },
  "codex_agents/runner.py": {
-  "module_ast_sha256": "ec4b823a9888c4c6fb9c23d9deb72045539cd46f560b0d5c0fea0b7feca165be"
+  "module_ast_sha256": "b6bdc08877a86390e0a58f6eb8f1fff128efe6a5286b2c0e156f16710c24e9e9"
  },
  "codex_agents/runner_archive.py": {
   "module_ast_sha256": "20c2e10dedc45a37afbf280ed72caaf281adf86d6b06cceeb874e19ed4c3888e"
