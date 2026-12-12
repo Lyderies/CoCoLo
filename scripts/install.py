@@ -47,6 +47,7 @@ if __name__ == '__main__':
 
 import argparse
 import ast
+import contextlib
 import contextvars
 import fcntl
 import errno
@@ -2210,6 +2211,30 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
     target = target.absolute()
     if not apply or operation == "verify":
         return _operate(operation, target, apply=apply, codex_options=codex_options)
+    if _PROJECT_WRITER.get() is not None:
+        # The wizard owns the transaction until registration. Check the
+        # original directory again before the installer can change it.
+        project_writer_fd(target)
+        return _operate(operation, target, apply=apply, codex_options=codex_options)
+    with project_writer(target):
+        return _operate(operation, target, apply=apply, codex_options=codex_options)
+
+
+def project_writer_fd(target: Path) -> int | None:
+    writer = _PROJECT_WRITER.get()
+    if writer is not None:
+        try:
+            if not os.path.samestat(os.fstat(writer), target.lstat()):
+                raise InstallRefused("The installation project changed. Retry setup.")
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise InstallRefused("Cannot confirm the project lock. Retry setup.") from exc
+    return writer
+
+
+@contextlib.contextmanager
+def project_writer(target: Path):
+    """Always take a fresh lock for an independent installation attempt."""
     try:
         writer, _ = _open_root(target)
     except OSError as exc:
@@ -2222,7 +2247,7 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         except OSError as exc:
             raise InstallRefused("Cannot lock the project for installation. Retry setup.") from exc
         with _PROJECT_WRITER.set(writer):
-            return _operate(operation, target, apply=apply, codex_options=codex_options)
+            yield
     finally:
         # Never LOCK_UN here. A writing child may outlive this caller and
         # shares the open file description until its own last close.

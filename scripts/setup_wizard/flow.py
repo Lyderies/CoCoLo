@@ -2595,6 +2595,23 @@ class Wizard:
         except effects.EffectRefused as exc:
             raise Stop(1, str(exc), stderr=True) from exc
 
+    def _install_and_register(self) -> bool:
+        """Serialize an update from its final check through the owner checkpoints."""
+        install = effects.installer()
+        project = Path(self.project)
+        guard = install.project_writer(project) if self.install_exists else contextlib.nullcontext()
+        try:
+            with guard:
+                if not self.step_install():
+                    return False
+                if self.install_exists:
+                    install.project_writer_fd(project)
+                self.step_collector()
+                return True
+        except install.InstallRefused as exc:
+            self.forget_refused()
+            raise Stop(1, str(exc)) from None
+
     def run_steps(self, start: str) -> None:
         entry_intent, entry_setup = self.entry_install_intent, self.entry_setup
         self.settle_legacy_state()
@@ -2614,10 +2631,9 @@ class Wizard:
                 if not self.step_providers():
                     self.mark_step(4, "skip", self.fail_reason)
                     self.skip_rest(self.fail_reason)
-                elif not self.step_install():
+                elif not self._install_and_register():
                     self.skip_rest(self.fail_reason)
                 else:
-                    self.step_collector()
                     self.step_billing()
                     if not self.go_back:
                         self.step_profile()

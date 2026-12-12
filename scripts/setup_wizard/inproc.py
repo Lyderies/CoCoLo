@@ -400,8 +400,9 @@ def run_nested(args):
     _load_nested(path)
     sys.argv = [path, *args[1:]]
     pair = handover.preparing()
-    if pair and args[1:2] == ["prepare-bytecode"] and path == str(CLONE / "packages/codex-agents/scripts/install.py"):
-        return _NESTED[path].main(stage=lambda *items: pair.prepare(_NESTED[path], *items))
+    if args[1:2] == ["prepare-bytecode"] and path == str(CLONE / "packages/codex-agents/scripts/install.py"):
+        stage = (lambda *items: pair.prepare(_NESTED[path], *items)) if pair else None
+        return _NESTED[path].main(stage=stage, project_writer=effects.installer()._PROJECT_WRITER.get())
     return _NESTED[path].main()
 
 

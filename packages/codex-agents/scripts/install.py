@@ -1557,7 +1557,7 @@ def remove(target_path: Path, apply: bool, *, writer: int | None = None) -> dict
         target.close()
 
 
-def main(*, stage=None) -> int:
+def main(*, stage=None, project_writer=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     for command in ("install", "update", "remove", "prepare-bytecode"):
@@ -1589,7 +1589,7 @@ def main(*, stage=None) -> int:
                 raise InstallError('bytecode preparation needs --apply')
             target = _target_root(args.target)
             try:
-                target.claim_package_write()
+                target.claim_package_write(project_writer)
                 files, manifest = _plan_install(target, update=_load_manifest(target) is not None)
                 extras = orchestration_extras(target, manifest, files)
                 if extras:
