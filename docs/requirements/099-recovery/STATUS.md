@@ -291,3 +291,7 @@ cases to stop at the normal uncommitted-files check. Use an exclusive
 run directory on the pinned project root alongside the managed prefixes.
 Retain genuine project-relative write paths, the full Git comparison,
 the original managed-files checks and the final verification.
+
+The activation guard rejected a change to a reviewed dynamic assignment.
+Preserve that assignment and identify the receiving handler by its wrapped
+function identity at call time. No guard or reviewed allowance changed.

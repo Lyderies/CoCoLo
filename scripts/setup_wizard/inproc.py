@@ -321,12 +321,12 @@ _CHECKPOINTED = ("_start_collector_quietly", "_unpark_start", "_start_project_ho
                  "_run_update_takeover", "record_setup_launch", "migrate_legacy_state")
 
 
-def checkpointed(step, *, takeover=False):
+def checkpointed(step):
     """`step` that first passes the cancellation checkpoint (a no-op inside a protected scope, see `checkpoint`)."""
     def wrapped(*a, **k):
         checkpoint()
         boundary()  # ONE-9b: a later phase of a protected hand-over does not start once the scope's deadline has passed
-        if takeover:
+        if _CLI and getattr(_CLI[0], "_run_update_takeover", None) is wrapped:
             handover.publish()
         return step(*a, **k)
     return wrapped
@@ -351,7 +351,7 @@ def load_cli():
     for name in _CHECKPOINTED:
         step = getattr(module, name, None)
         if callable(step):
-            setattr(module, name, checkpointed(step, takeover=name == "_run_update_takeover"))
+            setattr(module, name, checkpointed(step))
     _CLI.append(module)
     return module
 
