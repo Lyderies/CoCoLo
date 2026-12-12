@@ -644,9 +644,7 @@ def orchestration_extras(target: TargetRoot, manifest: dict | None, candidate_fi
         owned.update(relative.removeprefix(ORCHESTRATION_PREFIX)
                      for relative in (pending or {}).get('obsolete_bytecode', {}))
         sources, compiled, digest, bound = _prepare_bytecode(target, candidate_files)
-        # prepare-bytecode can be interrupted before source publication creates
-        # its marker. Private unpublished staging is disposable in either phase.
-        staged, directories = _staged_bytecode(target, digest)
+        staged, directories = _staged_bytecode(target, digest, refuse_overlap=True)
         owned.update(relative.removeprefix(ORCHESTRATION_PREFIX) for relative in staged)
         # The interruption may precede the staging folder's first file.
         owned.update(relative.removeprefix(ORCHESTRATION_PREFIX) + '/' + bytecode_runtime.MANIFEST
@@ -760,14 +758,23 @@ def _bytecode_paths(target: Target, files: dict[str, Path] | None = None) -> lis
     return sorted(set(paths))
 
 
-def _staged_bytecode(target: Target, digest: str) -> tuple[list[str], list[str]]:
+def _staged_bytecode(target: Target, digest: str, *, refuse_overlap: bool = False) -> tuple[list[str], list[str]]:
     """Interrupted private staging folders, never a published cache or a symlink target."""
     prefix = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER / digest).as_posix() + '/'
     paths, directories = _bytecode_tree(target)
     def staged(relative):
         return relative.startswith(prefix) and re.fullmatch(
             r'\.building-[0-9a-f]{16}', relative[len(prefix):].split('/')[0]) is not None
-    return [p for p in paths if staged(p)], [p for p in directories if staged(p)]
+    files = [p for p in paths if staged(p)]
+    folders = [p for p in directories if staged(p)]
+    # Publication renames a staging directory to the interpreter key. Reuse
+    # never stages again, so a second directory has no established owner.
+    # Use the same descriptor-based inventory for both sides of the check.
+    if refuse_overlap and (files or folders):
+        published = prefix + bytecode_runtime.interpreter_key()
+        if published in directories or published in paths:
+            raise InstallError("unfinished setup files beside an existing bytecode cache")
+    return files, folders
 
 
 def _remove_bytecode(target: Target) -> None:
@@ -834,7 +841,7 @@ def _cache_directory(target, relative):
 
 def _write_bytecode(target: Target, files: dict[str, Path], prepared=None) -> str:
     sources, compiled, digest, bound = prepared or _prepare_bytecode(target, files)
-    staged, directories = _staged_bytecode(target, digest)
+    staged, directories = _staged_bytecode(target, digest, refuse_overlap=True)
     for relative in staged:
         _unlink_managed(target, relative)
     for relative in directories:

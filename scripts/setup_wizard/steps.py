@@ -289,6 +289,9 @@ _REMOVE_EXACT = ("remove the package files themselves, exactly these: " + ", ".j
 # setup.sh's explain_installer, in its order: the first pattern that matches gives the fixed message.
 # The installer's own text is only matched, never shown.
 _INSTALLER_REFUSALS = (
+    (("*unfinished setup files beside an existing bytecode cache*",),
+     "There are unfinished setup files beside an existing copy of the program. Wait for any other setup "
+     "to finish and try again. If this message returns, leave the files in place and ask for help."),
     (("*codex_install_pending*", "*invalid pending install*"),
      "A Codex package update did not finish. Rerun ./setup.sh --update from its unfinished version with the original Python "
      "first on PATH. If that download or Python is no longer available, follow 'Interrupted package update' in "
