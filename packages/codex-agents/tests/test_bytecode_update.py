@@ -475,6 +475,30 @@ else: raise AssertionError('newer store was accepted')
         self.assertEqual([], json.loads(retry.stdout)["writes"])
         self.assertFalse(list(project.rglob('.building-*')))
 
+    @requirements('S13H-U2', 'S13H-U6')
+    def test_active_writer_excludes_package_apply_and_destructive_proof_until_release(self):
+        import fcntl
+        import os
+        installer, target, inputs, _ = self.installed()
+        before = self.snapshot(target)
+        descriptor = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for name, action in (
+                ("update", lambda: installer.install(target, apply=True, update=True, **inputs)),
+                ("install", lambda: installer.install(target, apply=True, **inputs)),
+                ("verify-bytecode", lambda: installer.verify_bytecode(target)),
+                ("uninstall", lambda: installer.remove(target, apply=True)),
+            ):
+                with self.subTest(action=name):
+                    with self.assertRaisesRegex(installer.InstallError, "in progress"):
+                        action()
+                    self.assertEqual(before, self.snapshot(target))
+        finally:
+            os.close(descriptor)
+        self.assertEqual(before, self.snapshot(target))
+        self.assertTrue(installer.verify_bytecode(target)["ready"])
+
     @requirements('S13H-U2', 'S13H-U5', 'S13H-S1')
     def test_prepared_successor_inventory_survives_the_source_switch(self):
         from tests.test_installer import installer, InstallerTests

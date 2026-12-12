@@ -10193,6 +10193,7 @@
   "checks": [
    "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_takeover_native_active.BytecodeTakeoverNativeActiveTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_active_writer_excludes_package_apply_and_destructive_proof_until_release",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_compile_failure_mid_update_changes_nothing",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_concurrent_preparation_cannot_take_an_active_writers_staging",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_declined_records_upgrade_creates_no_prepared_folders",
@@ -10249,6 +10250,7 @@
   "checks": [
    "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_takeover_native_active.BytecodeTakeoverNativeActiveTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_active_writer_excludes_package_apply_and_destructive_proof_until_release",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_archived_release_ignores_all_version_folders_and_refuses_newer_store",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_compile_failure_mid_update_changes_nothing",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_concurrent_preparation_cannot_take_an_active_writers_staging",
