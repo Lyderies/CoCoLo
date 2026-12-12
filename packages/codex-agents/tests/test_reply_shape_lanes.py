@@ -150,3 +150,19 @@ class ReplayBoundaryTests(unittest.TestCase):
                     else:
                         self.fail('owned lane descendant survived cleanup')
 
+
+    def test_one_real_module_discovers_and_completes_all_ordered_cases(self):
+        modules = ('test_project_orchestration',)
+        group, result, issues = self.lanes.run_one('outcomes/lanes', modules, time.monotonic() + 45)
+        self.assertEqual('outcomes/lanes', group)
+        self.assertEqual(issues, [])
+        self.assertGreater(result['count'], 0)
+        self.assertTrue(all(name.startswith('tests.test_project_orchestration.') for name in result['ids']))
+        self.assertEqual(result['ids'], [name for name, _ in result['events']])
+
+    def test_duplicate_missing_or_wrong_module_cannot_supply_replay_results(self):
+        expected = ('test_a', 'test_b')
+        for ids in (['tests.test_a.T.test_x'], ['tests.test_a.T.test_x', 'tests.test_c.T.test_z'],
+                    ['tests.test_b.T.test_x', 'tests.test_a.T.test_z']):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                self.lanes.check_modules(expected, ids)
