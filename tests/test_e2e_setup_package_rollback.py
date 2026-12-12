@@ -20,9 +20,8 @@ sys.path.insert(1, str(CLAUDE / "src"))
 from claude_agents import packaging  # noqa: E402
 from e2e_checks_run import trusted_interpreter_checks  # noqa: E402
 from e2e_checks_setup import summary_states  # noqa: E402
-from e2e_checks_shared import write_patches  # noqa: E402
 from e2e_checks_update_history import counts_by_kind  # noqa: E402
-from e2e_checks_update_safety import FORCED_FAILURE, update_run  # noqa: E402
+from e2e_checks_update_safety import update_run  # noqa: E402
 import e2e_support  # noqa: E402
 from test_framework import requirements  # noqa: E402
 
@@ -113,11 +112,15 @@ def observe_update(world):
 
 @contextlib.contextmanager
 def failed_write(world):
-    write_patches(world, FORCED_FAILURE)
+    # Only the disposable Claude agent directory is read-only. Codex can
+    # restore its own files, and Claude can settle its separate journal.
+    folder = (world.project / FIRST_AGENT).parent
+    mode = stat.S_IMODE(folder.stat().st_mode)
     try:
+        folder.chmod(mode & ~0o222)
         yield
     finally:
-        write_patches(world, [])
+        folder.chmod(mode)
 
 
 @unittest.skipUnless(sys.platform == "darwin" and os.geteuid() != 0, "needs the non-root macOS wizard fixture")

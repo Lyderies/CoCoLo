@@ -19,3 +19,18 @@ validation remains real. In the red control with the legacy fault helper,
 the second package saw the complete intended first-package guide digest.
 Neither the expected permission failure nor the package error occurred.
 The control failed on its event list. The 58 guard and launch checks passed.
+
+The same-runtime package control passed. With only the disposable Claude
+agents directory made read-only, the second installer saw the intended Codex
+guide bytes, hit a real permission error on its first changed agent file
+while the pending marker existed and returned operation_failed. The agents
+directory mode was restored by the fixture. Full project and protected
+copy inventories, HEAD, Git status and account row identities and counts
+matched. Retry succeeded, published the current documents and manifests,
+left no Claude lock or marker, advanced HEAD and ended clean. The focused
+selection passed 63 checks including one temporary catalogue check, with
+another 58 guards and launch checks passing separately.
+
+H-099-scripted-1 remains open for the original historical handover. This
+control has no older service, cross-version record migration, or live
+provider. It cannot establish project history contents or availability.
