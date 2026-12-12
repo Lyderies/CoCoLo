@@ -1352,6 +1352,9 @@ class OverlappingRecoveryTests(unittest.TestCase):
                 self.assertEqual('stop_failed', c.journal.entry(c.token)['state'])
                 self.assert_retained()
                 self.competing_recovery()
+                if monitor_wins:
+                    # The engine recovers only after the owner and competing service have both yielded.
+                    c.podman.stop_does_nothing = c.podman.rm_fails = False
             finally:
                 resume.set()
             findings = check.result(timeout=25)

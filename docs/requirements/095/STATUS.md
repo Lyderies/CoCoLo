@@ -28,3 +28,5 @@ The separate inventory selection found two stale comparisons in 25 tests. The me
 After regeneration, all 234 selected tests passed across 17 modules, including the launch inventory, routing, activation, lifetime, identity, login, takeover and release checks. All eight catalogue checks passed. Two catalogue generations matched and lint passed. The installer and client suites, affected run, source review and independent package decision remain open.
 
 The [overlap selection](overlap.md) exercised a real disposable ledger and journal with synthetic containers. All three competing stop and recovery cases passed. Keep the live resource handoff pending.
+
+The monitor-first ordering also passed across all three starting states. Six overlap cases are registered. Independent confirmation and real platform obligations remain pending.
