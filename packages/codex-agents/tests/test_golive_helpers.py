@@ -297,6 +297,74 @@ class RemainingCallerTests(unittest.TestCase):
                     pass
                 start.assert_not_called()
 
+    @requirements('GL-ID-3', 'S26-REFUSAL')
+    def test_review_open_busy_cli_exit_keeps_plain_retry(self):
+        import contextlib
+        import io
+        import json
+        from types import SimpleNamespace
+        from tests.test_bridge import cli
+        from tests.test_review_runner import ReviewRunnerTests, FakeCli
+        from codex_agents import review_runner
+        case = ReviewRunnerTests('runTest')
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        route = {'provider': 'codex', 'dispatch': 'host'}
+        args = SimpleNamespace(command='learning-open-host-run', host_client='codex-host-v1',
+            project_root=self.project, state_root=case.state, task='task', route='route',
+            assignment='assignment', parent_grant=None, fallback_receipt=None)
+        refusal = cli.RuntimeOpenError('cocolo_login_busy', message='The selected login is busy. Please retry later.')
+        out = io.StringIO()
+        with mock.patch.object(cli, 'build_parser') as parser, \
+                mock.patch.object(cli, '_require_protected_runtime'), mock.patch.object(cli, '_require_own_roots'), \
+                mock.patch.object(cli, '_json_input', side_effect=[{}, route, {}, None]), \
+                mock.patch.object(cli, 'validate_assignment'), mock.patch.object(cli, 'load_effective_policy'), \
+                mock.patch.object(cli, '_installed_route', return_value=route), \
+                mock.patch.object(cli, '_start_project_host'), mock.patch.object(cli, 'api_keys_present', return_value=False), \
+                mock.patch.object(cli, 'open_routed_task', side_effect=refusal) as opened, \
+                contextlib.redirect_stdout(out):
+            parser.return_value.parse_args.return_value = args
+            rc = cli.main()
+        opened.assert_called_once()
+        self.assertEqual(2, rc)
+        reply = json.loads(out.getvalue())
+        self.assertIs(reply['ready'], False)
+        self.assertEqual('cocolo_login_busy', reply['reason_code'])
+        other = FakeCli()
+        def invoke(name, *values):
+            if name == 'learning-open-host-run':
+                return review_runner.project_cli(self.project)(name, *values)
+            return other(name, *values)
+        done = runner_proc.Result(rc, out.getvalue().encode(), b'', False, False)
+        with mock.patch.object(runner_proc, 'run', return_value=done) as run, \
+                self.assertRaises(review_runner.ReviewError) as caught:
+            case.run_step('worker', invoke)
+        run.assert_called_once()
+        self.assertEqual('learning-open-host-run', run.call_args.args[0][7])
+        self.assertNotIn('dispatch', other.calls)
+        self.assertEqual('cocolo_login_busy', caught.exception.reason_code)
+        self.assertRegex(str(caught.exception), 'busy.*retry')
+
+    @requirements('GL-STORE-11', 'GL-ID-3')
+    def test_busy_label_does_not_accept_other_failed_process_replies(self):
+        import contextlib
+        from codex_agents import installed_helpers, review_runner
+        busy = b'{"ready":false,"reason_code":"cocolo_login_busy","error":"busy","next_step":"retry"}'
+        name = 'learning-open-host-run'
+        cases = [(name, 1, busy, False, False), ('dispatch', 2, busy, False, False),
+                 (name, 2, busy, True, False), (name, 2, busy, False, True)]
+        for raw in (busy.replace(b'false', b'true'), busy.replace(b'false', b'0'),
+                    busy + b'{}', busy.replace(b'"ready":', b'"ready":true,"ready":'),
+                    busy.replace(b'login_busy', b'login_unavailable'), busy[:-1] + b',"run_handle":"unexpected"}'):
+            cases.append((name, 2, raw, False, False))
+        for command, code, raw, timeout, cut in cases:
+            with self.subTest(command=command, code=code, raw=raw, timeout=timeout, cut=cut), \
+                    mock.patch.object(installed_helpers, 'protected_helper',
+                                      return_value=contextlib.nullcontext(self.runtime / 'cli.py')), \
+                    mock.patch.object(runner_proc, 'run', return_value=runner_proc.Result(code, raw, b'', timeout, cut)):
+                self.assertEqual({'ready': False, 'reason_code': 'review_step_unreadable'},
+                                 review_runner.project_cli(self.project)(command))
+
     @requirements('GL-STORE-11')
     def test_review_reply_bounds_refuse_and_recover(self):
         from codex_agents import review_runner

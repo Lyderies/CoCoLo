@@ -17,3 +17,9 @@ The ordered red selection ran 25 tests with three failure and two error reports 
 ### Nested upgrade callers
 
 A same-process sequence of two existing upgrade methods, the source selection check and the release guards exposed incomplete cleanup. Both callers ran the nested CLI teardown but left ten callbacks and a working slot registered. A focused diagnostic confirmed this separately for each setup. Register the nested cleanup before setup so it runs even on a setup exception, and after the existing teardown on success. No assertions changed. The focused diagnostic and guards now pass all 23 methods. Broader acceptance and the independent decision remain open.
+
+## U14 batch acceptance checks for GL-ID-3 and GL-STORE-11
+
+Keep an existing accounting record unchanged and show a plain refusal when the owner-state check fails before loading or before closing orphan launches. Keep a selected busy writer in place and return the registered runner lock without taking capacity. Preserve a plain retry from the protected review caller on an explicit busy refusal from host open. Continue to reject ambiguous, cut, timed out or unrelated failed replies.
+
+The first diagnostic used an incomplete hand-written record and missed the second path. Replaced that fixture before committing with a record created via Runner.save_state carrying today's cost of 5. In the repeated 25-method run, the busy runner check and 21 guards passed. The review lost its busy code, a pre-load error replaced the 5 with 0 and both state errors escaped the command. The second lookup retained 5 but replaced the original bytes. Added a separate check of ten negative review reply cases. These are tests with a disposable store, simulated service refusal and fake engine. No existing assertions changed. No production changes. All switches stay off.

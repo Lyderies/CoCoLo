@@ -3255,6 +3255,7 @@
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_production_begin_session_protects_exact_reserved_login_before_start",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_production_scrubber_refusal_releases_reservation_before_start",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_recovery_settlement_removes_runner_binding",
+   "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_registered_runner_busy_before_capacity_releases_project_lock",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_runner_selected_login_scrubs_real_transport_result",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_successor_retains_predecessor_selection_after_config_change",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_uncertain_runner_binding_lives_until_composite_custody_closes",
@@ -3766,6 +3767,8 @@
  },
  "GL-ID-3": {
   "checks": [
+   "codex:tests.test_golive_helpers.RemainingCallerTests.test_busy_label_does_not_accept_other_failed_process_replies",
+   "codex:tests.test_golive_helpers.RemainingCallerTests.test_review_open_busy_cli_exit_keeps_plain_retry",
    "codex:tests.test_golive_routing.RoutingTests.test_both_writers_busy_refuses_plainly",
    "codex:tests.test_golive_routing.RoutingTests.test_busy_selected_runner_provider_is_not_substituted",
    "codex:tests.test_golive_routing.RoutingTests.test_cancelled_same_provider_successor_preserves_predecessor_custody",
@@ -3825,6 +3828,7 @@
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_production_begin_session_protects_exact_reserved_login_before_start",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_production_scrubber_refusal_releases_reservation_before_start",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_recovery_settlement_removes_runner_binding",
+   "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_registered_runner_busy_before_capacity_releases_project_lock",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_runner_selected_login_scrubs_real_transport_result",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_successor_retains_predecessor_selection_after_config_change",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_uncertain_runner_binding_lives_until_composite_custody_closes",
@@ -4322,6 +4326,7 @@
   "checks": [
    "codex:tests.test_golive_exchange.FixRoundTwoTests.test_ordinary_claude_line_limit_refuses_excess_and_recovers",
    "codex:tests.test_golive_exchange.FixRoundTwoTests.test_ordinary_large_event_and_answer_survive_contained_refuses",
+   "codex:tests.test_golive_helpers.RemainingCallerTests.test_busy_label_does_not_accept_other_failed_process_replies",
    "codex:tests.test_golive_helpers.RemainingCallerTests.test_review_reply_bounds_refuse_and_recover",
    "codex:tests.test_golive_imports.ImmutableImportsTests.test_app_server_stream_refuses_nonfinite_and_deep_json",
    "codex:tests.test_golive_imports.ImmutableImportsTests.test_archive_and_goal_readers_refuse_hardlinks",
@@ -4361,6 +4366,8 @@
    "codex:tests.test_golive_imports.ImmutableImportsTests.test_tombstone_refuses_hardlinks",
    "codex:tests.test_golive_imports.ImmutableImportsTests.test_usage_rollout_refuses_hardlinks_and_changes_before_consuming",
    "codex:tests.test_golive_imports.ImmutableImportsTests.test_whole_history_refuses_over_bound_and_recovers",
+   "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_registered_runner_reports_state_lookup_failure_before_load",
+   "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_registered_runner_reports_state_lookup_failure_before_orphan_closure",
    "codex:tests.test_routing.RoutingTests.test_mapped_project_agent_symlink_is_rejected",
    "codex:tests.test_routing.RoutingTests.test_mapped_project_skill_symlink_is_rejected",
    "codex:tests.test_runner_strict_records.StrictRecordsTests.test_custody_refused_records_remain_unknown",
@@ -12118,6 +12125,7 @@
  },
  "S26-REFUSAL": {
   "checks": [
+   "codex:tests.test_golive_helpers.RemainingCallerTests.test_review_open_busy_cli_exit_keeps_plain_retry",
    "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_read_only_dispatch_still_refuses_writable_config",
    "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access",
    "codex:tests.test_s26_container_dispatch.DefaultTests.test_r1_review_gates_are_activation_blockers_in_code",

@@ -103,6 +103,102 @@ class RunnerScrubberIntegrationTests(unittest.TestCase):
         reserve.assert_not_called()
         self.assertEqual([], self.podman.commands('create'))
 
+    def registered_runner(self):
+        from codex_agents import runner_store
+        from codex_agents.learning_store import LearningLedger, LearningState
+        state = Path(self.launcher.runtime.state_root).parent / 'runner-owner'
+        ledger = LearningLedger(LearningState(state))
+        try:
+            ledger.register_project(Path(self.workspace), now_ms=1)
+        finally:
+            ledger.close()
+        store = runner_store.open_store(Path(self.workspace), state)
+        r = self.production_runner(owner_scope=True)
+        r.state_dir, r._settings_root = store.root, state
+        r.records.dir = r.core.dir = store.root / 'records'
+        r.ledger.path = store.root / 'records' / 'commands.jsonl'
+        r.catalogue = SimpleNamespace(provider_for_model=lambda model: 'codex')
+        self.enterContext(mock.patch.object(runner.signal, 'signal'))
+        return r
+
+    def assert_runner_released(self, r):
+        self.assertIsNone(r._lock_fd)
+        self.assertIsNone(r._contained_owner_store)
+        fd = os.open(r.state_dir / 'runner.lock', os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(fd)
+        self.assertEqual([], self.podman.commands('create'))
+
+    def test_registered_runner_busy_before_capacity_releases_project_lock(self):
+        r = self.registered_runner()
+        other = self.store.reserve('codex', 'selected')
+        self.addCleanup(other.writer.finish, gone=True)
+        r.lifetime = mock.Mock()
+        r.lifetime.admission_selection.return_value = {'provider': 'codex', 'model': 'fixture-model'}
+        r.lifetime.start.side_effect = AssertionError('busy selection took capacity')
+        r.loop = mock.Mock(side_effect=AssertionError('busy runner entered loop'))
+        with mock.patch.object(r, '_require_contained_owner', wraps=r._require_contained_owner) as owner:
+            result = r.run(first_message='fixture', model='fixture-model', effort='high')
+        owner.assert_called_once()
+        r.lifetime.start.assert_not_called()
+        self.assertEqual(1, result)
+        self.assertRegex(r.display.out.getvalue().lower(), 'busy.*retry|writer.*retry')
+        self.assert_runner_released(r)
+        with self.assertRaises(LoginBusy):
+            self.store.reserve('codex', 'selected')
+
+    def state_path_failure(self, call, error):
+        r = self.registered_runner()
+        state = r.state_dir / 'state.json'
+        # Build a valid record through the production writer, then simulate a fresh process.
+        r._owner_record_anchor = r.state_dir
+        r._accrue(5)
+        r.save_state()
+        original = state.read_bytes()
+        self.assertEqual(5, json.loads(original)['daily']['cost_usd'])
+        r.daily_cost = 0
+        del r._owner_record_anchor
+        path = r._state_refusal_path
+        seen = []
+        def check(*args, **kwargs):
+            seen.append(True)
+            if len(seen) == call:
+                raise error
+            return path(*args, **kwargs)
+        stderr = io.StringIO()
+        # Dispatch only the inert status parser into this disposable run. The run gate stays closed.
+        with mock.patch.object(r, '_state_refusal_path', side_effect=check), \
+                mock.patch.object(r, 'begin_session', side_effect=AssertionError('session started')), \
+                mock.patch.object(runner, '_owner_command', side_effect=lambda *args, admission: r.run()), \
+                mock.patch.object(runner.sys, 'stderr', stderr):
+            caught = None
+            try:
+                result = runner.main(['status', '--project', str(self.workspace), '--state-root', str(r._settings_root)])
+            except (OSError, ValueError) as exc:
+                caught, result = exc, None
+        self.assertGreaterEqual(len(seen), call, (caught, stderr.getvalue(), r.display.out.getvalue()))
+        self.assert_runner_released(r)
+        with self.subTest(record='preserved'):
+            self.assertEqual(5, json.loads(state.read_bytes())['daily']['cost_usd'])
+            self.assertEqual(original, state.read_bytes())
+        with self.subTest(report='plain'):
+            self.assertIsNone(caught, 'refusal escaped the command')
+            self.assertNotEqual(0, result)
+            report = stderr.getvalue() + r.display.out.getvalue()
+            self.assertRegex(report.lower(), 'accounting|refusal|state.*unavailable')
+            self.assertNotIn('Traceback', report)
+            self.assertNotIn('private-fixture', report)
+
+    @requirements('GL-STORE-11')
+    def test_registered_runner_reports_state_lookup_failure_before_load(self):
+        self.state_path_failure(1, OSError('private-fixture'))
+
+    @requirements('GL-STORE-11')
+    def test_registered_runner_reports_state_lookup_failure_before_orphan_closure(self):
+        self.state_path_failure(2, ValueError('private-fixture'))
+
     def test_owner_run_holds_lock_through_contained_custody_and_billing_release(self):
         from codex_agents import child_launch, runner_store
         from codex_agents.learning_store import LearningLedger, LearningState
