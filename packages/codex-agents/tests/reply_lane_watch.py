@@ -14,7 +14,7 @@ def supervise(argv, deadline):
         child = subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE)
         try:
-            print(child.pid, flush=True)
+            os.write(1, f'{child.pid}\n'.encode())
             monitor.register(child.stdout, selectors.EVENT_READ)
             while time.monotonic() < deadline:
                 for key, _ in monitor.select(0.1):
@@ -22,13 +22,15 @@ def supervise(argv, deadline):
                         return 124
                     chunk = os.read(child.stdout.fileno(), 65536)
                     if chunk:
-                        sys.stdout.buffer.write(chunk)
-                        sys.stdout.buffer.flush()
+                        while chunk:
+                            chunk = chunk[os.write(1, chunk):]
                     else:
                         monitor.unregister(child.stdout)
                 if child.poll() is not None and len(monitor.get_map()) == 1:
                     return child.returncode
             return 124
+        except BrokenPipeError:
+            return 125
         finally:
             # This session is created above and belongs only to this test invocation.
             try:
@@ -41,4 +43,3 @@ def supervise(argv, deadline):
 
 if __name__ == '__main__':
     raise SystemExit(supervise(sys.argv[2:], float(sys.argv[1])))
-

@@ -166,3 +166,31 @@ class ReplayBoundaryTests(unittest.TestCase):
                     ['tests.test_b.T.test_x', 'tests.test_a.T.test_z']):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
                 self.lanes.check_modules(expected, ids)
+
+    def test_incomplete_proof_invalidates_even_individual_outer_selectors(self):
+        from tests.reply_lanes import replay
+        failure = self.lanes.LaneError('no terminal record')
+        with mock.patch.object(self.lanes, 'run_one', side_effect=failure) as run:
+            with self.assertRaisesRegex(self.lanes.LaneError, 'no terminal record'):
+                replay(live)
+            self.assertEqual(run.call_count, 4)
+        methods = unittest.defaultTestLoader.getTestCaseNames(live.LiveReplyShapeTests)
+        self.assertEqual(len(methods), 5)
+        with mock.patch.object(live.LiveReplyShapeTests, 'recorder', None), \
+                mock.patch.object(self.lanes, 'run_one', side_effect=failure) as run:
+            for name in methods:
+                with self.subTest(name=name), self.assertRaises(self.lanes.LaneError):
+                    getattr(live.LiveReplyShapeTests(name), name)()
+            self.assertEqual(run.call_count, 4)
+
+    def test_coordinator_accepts_all_lanes_once_and_retains_original_group_failures(self):
+        from tests.reply_lanes import replay
+        def fake(group, modules, deadline):
+            issues = ['nested check failed'] if modules == ('test_project_driver',) else []
+            return group, {'seen': {'op': [[modules[0]]]}, 'bad': {}}, issues
+        with mock.patch.object(self.lanes, 'run_one', side_effect=fake) as run:
+            recorder = replay(live)
+        self.assertEqual(run.call_count, 4)
+        self.assertEqual(len({call.args[2] for call in run.call_args_list}), 1)
+        self.assertEqual(len(recorder.seen['op']), 4)
+        self.assertEqual([name for name, _ in recorder.driver_failures], ['outcomes/lanes'])

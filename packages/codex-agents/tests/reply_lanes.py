@@ -155,3 +155,125 @@ def exchange(command, deadline, *, limit=4096, env=None):
             proc.stdout.close()
             proc.wait(timeout=5)
 
+
+def check_modules(modules, ids):
+    from itertools import groupby
+    order = tuple(key for key, _ in groupby(name.split('.')[1] for name in ids))
+    if order != modules:
+        raise ValueError('unexpected driver order or missing driver')
+
+
+def paths(modules):
+    base = Path(__file__).resolve().parent
+    runtime = base.parent / 'native-package' / '.codex' / 'orchestration' / 'codex_agents'
+    result = {'tests.' + key: base / (key + '.py')
+              for key in (*modules, 'support', 'learning_support', 'test_reply_shape_live',
+                          'reply_lanes', 'reply_lane_watch')}
+    result.update({'codex_agents.' + key: runtime / (key + '.py')
+                   for key in ('account_api', 'history_api', 'account_service', 'history_service', 'reply_shapes')})
+    return result
+
+
+def manifest(files):
+    result = {}
+    for key, path in files.items():
+        if path.resolve(strict=True) != path:
+            raise ValueError('unexpected source path')
+        result[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def run_one(group, modules, deadline):
+    import secrets
+    import tempfile
+    token = secrets.token_hex(16)
+    files = paths(modules)
+    pins = manifest(files)
+    with tempfile.TemporaryDirectory(prefix='lr-', dir='/private/tmp' if sys.platform == 'darwin' else '/tmp') as tmp:
+        env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'COCOLO_SKIP_REAL_PODMAN')
+               if key in os.environ}
+        env.update(HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=tmp + '/.cache')
+        cmd = [sys.executable, '-I', '-B', '-X', 'pycache_prefix=/dev/null',
+               str(Path(__file__).resolve()), token, *modules]
+        pid, record = exchange(cmd, deadline, env=env, limit=4 * 1024 * 1024)
+        issues = validate(record, pins, token, pid)
+        check_modules(modules, record['ids'])
+        if manifest(files) != pins:
+            raise LaneError('replay source changed during run')
+        return group, record, issues
+
+
+def identities(test):
+    import unittest
+    if isinstance(test, unittest.TestSuite):
+        for child in test:
+            yield from identities(child)
+    else:
+        yield test.id()
+
+
+def capture(modules, token):
+    import io
+    import tempfile
+    import unittest
+    from tests import test_reply_shape_live as live
+
+    class Outcomes(unittest.TextTestResult):
+        def startTest(self, test):
+            self.before = len(self.errors), len(self.failures)
+            super().startTest(test)
+
+        def stopTest(self, test):
+            if len(self.errors) > self.before[0]:
+                status = 'error'
+            elif len(self.failures) > self.before[1]:
+                status = 'failure'
+            elif test in self.unexpectedSuccesses:
+                status = 'unexpectedSuccess'
+            elif any(t is test for t, _ in self.skipped):
+                status = 'skipped'
+            elif any(t is test for t, _ in self.expectedFailures):
+                status = 'expectedFailure'
+            else:
+                status = 'ok'
+            events.append([test.id(), status])
+            super().stopTest(test)
+
+    events = []
+    files = paths(modules)
+    pins = manifest(files)
+    recorder = live.Recorder()
+    with contextlib.ExitStack() as stack:
+        tools = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='reply-shape-clients-'))) / 'tools'
+        live.fake_provider_tools(tools)
+        stack.enter_context(live.trusted_tools(tools))
+        trace = stack.enter_context(track(recorder))
+        for patch in recorder.patches():
+            stack.enter_context(patch)
+        suite = unittest.defaultTestLoader.loadTestsFromNames([f'tests.{name}' for name in modules])
+        ids = list(identities(suite))
+        check_modules(modules, ids)
+        for key, path in files.items():
+            if key not in ('tests.reply_lanes', 'tests.reply_lane_watch'):
+                check_origin(sys.modules[key], path, pins[key])
+        stream = io.StringIO()
+        result = unittest.TextTestRunner(stream=stream, verbosity=0, resultclass=Outcomes).run(suite)
+    notes = []
+    if not result.wasSuccessful() or result.skipped or result.expectedFailures:
+        notes.append(stream.getvalue()[-4000:])
+    if trace.missing or recorder.operations.conflicts:
+        notes.append(f'unattributed replies {trace.missing}, conflicting mappings {len(recorder.operations.conflicts)}')
+    return dict(token=token, pid=os.getpid(), sources=pins, ids=ids, events=events, count=result.testsRun,
+                seen={k: sorted(v) for k, v in recorder.seen.items()},
+                bad={k: sorted(v) for k, v in recorder.bad.items()},
+                diagnostics='\n'.join(notes), complete=True)
+
+
+if __name__ == '__main__':
+    base = Path(__file__).resolve().parent.parent
+    sys.path[:0] = [str(base), str(base.parents[1] / 'scripts'), str(base / 'tests')]
+    # Reserve an independent non-inheritable report channel before loading any driver.
+    with os.fdopen(os.dup(1), 'w', encoding='utf-8') as channel:
+        os.dup2(2, 1)
+        output = capture(tuple(sys.argv[2:]), sys.argv[1])
+        json.dump(output, channel, allow_nan=False)
