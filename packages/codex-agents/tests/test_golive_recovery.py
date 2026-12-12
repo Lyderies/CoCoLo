@@ -1308,7 +1308,7 @@ class OverlappingRecoveryTests(unittest.TestCase):
         self.assert_retained()
         peer.release()
 
-    def overlap(self, state, *, monitor_wins=False):
+    def overlap(self, state, *, monitor_wins=False, owner_exit=False):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
         from tests.test_health_containers import context
@@ -1366,6 +1366,8 @@ class OverlappingRecoveryTests(unittest.TestCase):
             self.assertIn('orphan_stop_failed', [item.reason_code for item in findings])
         self.assert_retained()
         c.podman.stop_does_nothing = c.podman.rm_fails = False
+        if owner_exit:
+            return self.recover_after_exit(monitor, context)
         # A live launcher still owns the writer. Container death alone does not end helper custody.
         self.assertFalse(c.launcher.stop(c.started, now=True))
         self.assertTrue(c.journal.entry(c.token)['container_gone'])
@@ -1405,3 +1407,55 @@ class OverlappingRecoveryTests(unittest.TestCase):
 
     def test_monitor_removes_after_expiry(self):
         self.overlap('expired', monitor_wins=True)
+
+    def recover_after_exit(self, monitor, context):
+        from codex_agents.login_store import LoginBusy
+
+        c = self.case
+        owner = c.journal.instance
+        old = c.launcher.runtime
+        c.restart()
+        self.assertTrue(c.journal.instance_stopped(owner))
+        c.launcher.runtime = container_runtime.ContainerRuntime(c.fixture.project, runner=c.podman,
+            host_files=c.host, workspace_base=Path(c.workspace).parent, state_root=old.state_root,
+            monotonic=c.clock.monotonic, sleep=c.clock.sleep)
+        c.live_driver()
+
+        def held():
+            with self.assertRaisesRegex(LoginBusy, 'unsettled writer'):
+                selected = c.store.reserve('codex', 'reader')
+                selected.writer.finish(gone=True)
+            self.assertIn(c.networks.network_name(c.token), c.netpod.networks)
+            self.assertEqual(('held', None), c.slot())
+            self.assertEqual(('pending', None), c.binding())
+            self.assertEqual([], c.capacity_requests)
+            self.assertEqual([], c.replies)
+            self.assertEqual(0, c.fixture.store._connection.execute(
+                'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+        held()
+        c.sweep()
+        self.assertEqual(c.journal.instance, c.journal.entry(c.token)['instance'])
+        self.assertTrue(c.journal.entry(c.token)['container_gone'])
+        self.assertFalse(c.journal.custody_closed(c.token))
+        held()
+        c.finish_helpers()
+        c.sweep()
+        c.assert_settled()
+        self.assertTrue(c.journal.custody_closed(c.token))
+        selected = c.store.reserve('codex', 'reader')
+        selected.writer.finish(gone=True)
+        with mock.patch.object(container_launch, 'networks_for_runtime', return_value=c.networks):
+            monitor.run(context(30))
+        self.assertNotIn(c.networks.network_name(c.token), c.netpod.networks)
+        c.restart()
+        c.sweep()
+        self.assertEqual(1, len(c.replies))
+        self.assertEqual(1, c.fixture.store._connection.execute(
+            'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+    def test_exit_after_both_stops_fail(self):
+        self.overlap('stop_failed', owner_exit=True)
+
+    def test_exit_after_monitor_removal(self):
+        self.overlap('expired', monitor_wins=True, owner_exit=True)
