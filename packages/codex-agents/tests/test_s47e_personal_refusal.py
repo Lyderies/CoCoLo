@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from tests import support
+from tests.test_s1_child_launch import isolated_owner_state
 from test_framework import requirements
 from codex_agents import child_launch, refusal_steps
 from codex_agents.adapters.codex_runner import CodexTransport
@@ -23,6 +24,7 @@ class PersonalInstructionsTests(unittest.TestCase):
 
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='s47e-r2-'))).resolve()
+        self.enterContext(isolated_owner_state(self.home))
         self.env = {'HOME': str(self.home), 'CODEX_HOME': str(self.home / 'codex')}
         Path(self.env['CODEX_HOME']).mkdir()
         self.enterContext(mock.patch.dict(os.environ, self.env))

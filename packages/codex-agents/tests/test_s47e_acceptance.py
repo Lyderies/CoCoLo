@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 from tests import support
 from tests.learning_support import assignment
+from tests.test_s1_child_launch import isolated_owner_state
 from test_framework import requirements
 from codex_agents import bridge, child_launch, providers
 from codex_agents.adapters.codex import CodexAdapter
@@ -32,6 +33,7 @@ class AcceptanceTests(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(isolated_owner_state(self.root))
         self.clean, self.unsafe = self.root / 'clean', self.root / 'unsafe'
         for home in (self.clean, self.unsafe):
             (home / '.codex').mkdir(parents=True)

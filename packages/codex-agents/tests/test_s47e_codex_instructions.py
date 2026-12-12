@@ -25,7 +25,7 @@ from unittest import mock
 
 from tests import support  # noqa: F401 -- bootstrap package path
 from tests.support import FIXTURES_ROOT, ORCHESTRATION_ROOT
-from tests.test_s1_child_launch import launches
+from tests.test_s1_child_launch import isolated_owner_state, launches
 from test_framework import requirements
 
 from codex_agents import bridge, child_launch, client_check, routing
@@ -118,8 +118,9 @@ class LaunchTests(unittest.TestCase):
     __why_not_scenario__ = WHY
 
     def setUp(self):
-        home = self.enterContext(tempfile.TemporaryDirectory(prefix='s47e-launch-'))
+        home = str(Path(self.enterContext(tempfile.TemporaryDirectory(prefix='s47e-launch-'))).resolve())
         self.home = home
+        self.enterContext(isolated_owner_state(home))
         Path(home, '.codex').mkdir()
         self.enterContext(mock.patch.dict(os.environ, {'HOME': home, 'CODEX_HOME': home}))
         self.enterContext(mock.patch.object(child_launch.pwd, 'getpwuid',

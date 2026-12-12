@@ -1,6 +1,7 @@
 """S-1 argv contracts; no provider calls or real-CLI evidence claimed."""
 import importlib
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -31,6 +32,20 @@ NETWORK = {'WebFetch', 'WebSearch', 'ToolSearch'}
 # Fixed non-model commands: version/help/status diagnostics and owner login.
 NON_MODEL_TAILS = {('--version',), ('exec', '--help'), ('auth', 'status', '--json'),
                    ('login', '--device-auth'), ('auth', 'login')}
+
+
+@contextmanager
+def isolated_owner_state(home):
+    """Give the real session guard private, empty state in a disposable account home."""
+    from codex_agents import host_paths
+    home = Path(home).resolve()
+    state = home
+    for name in ('.local', 'state', 'codex-agents'):
+        state = state / name
+        state.mkdir(mode=0o700, exist_ok=True)
+    with mock.patch.object(host_paths, 'account_home', return_value=home), \
+            mock.patch.dict(os.environ, {'XDG_STATE_HOME': ''}):
+        yield
 
 
 def disabled(argv):
@@ -177,8 +192,9 @@ def claude_plugin_settings(argv):
 def launches(root):
     # S47E-R2-4: the observation builder must inspect a temporary account home, never the owner's.
     from codex_agents import providers
+    root = Path(root).resolve()
     (root / '.codex').mkdir(exist_ok=True)
-    with mock.patch.object(providers, '_home', return_value=str(root)):
+    with isolated_owner_state(root), mock.patch.object(providers, '_home', return_value=str(root)):
         return _launches(root)
 
 
@@ -323,6 +339,13 @@ def _credential_sweep(profile, home):
 def production_child_environments():
     """The process-bound environment of every builder that passes on its caller's environment (not the minimal client
     environment): the Codex and Claude runners, the runner's Codex version diagnostic and the checked Claude gate."""
+    with tempfile.TemporaryDirectory() as directory, isolated_owner_state(directory):
+        directory = str(Path(directory).resolve())
+        with mock.patch.dict(os.environ, {'HOME': directory, 'CODEX_HOME': directory}):
+            return _production_child_environments(directory)
+
+
+def _production_child_environments(directory):
     import hashlib
     import os
     from codex_agents import runner as runner_module
@@ -345,22 +368,22 @@ def production_child_environments():
                 mock.patch.object(runner_module.orch_proc, 'run', side_effect=OSError('unit boundary')) as run:
             runner.codex_unavailable_reason()
             rows.append(('codex', 'runner-version', run.call_args.kwargs['env']))
-    with tempfile.TemporaryDirectory() as directory:
-        captured = []
-        argv = ('/fake/claude', '-p')
-        caller = {'HOME': directory, **CREDENTIALS, **MARKERS}
-        gated = claude_module.GatedLaunch(ClaudeAdapter(), 'fixture', directory, argv, directory, caller,
-                                          hashlib.sha256(b'gate').hexdigest())
-        with mock.patch('codex_agents.hook_config.read_gate_settings', return_value=b'gate'), \
-                mock.patch.object(ClaudeAdapter, 'gated_command', return_value=argv):
-            gated.spawn(popen=lambda argv, **options: captured.append(options['env']))
-        rows.append(('claude', 'gate', captured[0]))
+    captured = []
+    argv = ('/fake/claude', '-p')
+    caller = {'HOME': directory, **CREDENTIALS, **MARKERS}
+    gated = claude_module.GatedLaunch(ClaudeAdapter(), 'fixture', directory, argv, directory, caller,
+                                      hashlib.sha256(b'gate').hexdigest())
+    with mock.patch('codex_agents.hook_config.read_gate_settings', return_value=b'gate'), \
+            mock.patch.object(ClaudeAdapter, 'gated_command', return_value=argv):
+        gated.spawn(popen=lambda argv, **options: captured.append(options['env']))
+    rows.append(('claude', 'gate', captured[0]))
     return rows
 
 
 class ChildLaunchTests(unittest.TestCase):
     def setUp(self):
-        self.home = self.enterContext(tempfile.TemporaryDirectory())
+        self.home = str(Path(self.enterContext(tempfile.TemporaryDirectory())).resolve())
+        self.enterContext(isolated_owner_state(self.home))
         Path(self.home, '.codex').mkdir()
         self.enterContext(mock.patch.dict(os.environ, {'HOME': self.home, 'CODEX_HOME': self.home}))
         from codex_agents import child_launch
@@ -589,7 +612,8 @@ class RunnerPluginTests(unittest.TestCase):
         expected = {name: False for name in bridge.CLAUDE_DISABLED_PLUGINS}
         self.assertEqual(expected, self.plugin_settings(self.default_argv()))
         # The process the runner actually starts carries it too.
-        with mock.patch.object(claude_runner.orch_proc, 'ProcGroup') as group, \
+        with tempfile.TemporaryDirectory() as home, isolated_owner_state(home), \
+                mock.patch.object(claude_runner.orch_proc, 'ProcGroup') as group, \
                 mock.patch.object(claude_runner.threading, 'Thread'):
             ClaudeTransport({}).start('fixture', 'high', '/fixture')
         self.assertEqual(expected, self.plugin_settings(group.call_args.args[0]))
