@@ -30,3 +30,5 @@ After regeneration, all 234 selected tests passed across 17 modules, including t
 The [overlap selection](overlap.md) exercised a real disposable ledger and journal with synthetic containers. All three competing stop and recovery cases passed. Keep the live resource handoff pending.
 
 The monitor-first ordering also passed across all three starting states. Six overlap cases are registered. Independent confirmation and real platform obligations remain pending.
+
+Two more H-N25 cases exercise real last-holder exit on injected engines. See overlap.md. The 29-case selection passed. Final independent source and live evidence remain open.

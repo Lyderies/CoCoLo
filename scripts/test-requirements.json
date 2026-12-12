@@ -3418,6 +3418,8 @@
    "codex:tests.test_golive_orphans.OrphanTableTests.test_ambiguous_identities_are_held_and_reported_never_stopped",
    "codex:tests.test_golive_orphans.OrphanTableTests.test_common_sweep_stops_runner_orphans_and_keeps_custody_until_death_proof",
    "codex:tests.test_golive_orphans.OrphanTableTests.test_three_outcome_orphan_table",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_exit_after_both_stops_fail",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_exit_after_monitor_removal",
    "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_expired_container_during_monitor_sweep",
    "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_monitor_removes_after_expiry",
    "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_monitor_removes_during_failed_stop_retry",
@@ -3466,6 +3468,8 @@
  "GL-CUS-6": {
   "checks": [
    "codex:tests.test_golive_identity.IdentityBindingTests.test_H4_binding_write_failure_prevents_container_creation",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_exit_after_both_stops_fail",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_exit_after_monitor_removal",
    "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_expired_container_during_monitor_sweep",
    "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_monitor_removes_after_expiry",
    "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_monitor_removes_during_failed_stop_retry",
