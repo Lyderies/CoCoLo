@@ -361,6 +361,84 @@ class AcceptanceProvenanceTests(unittest.TestCase):
 
 @requirements('GL-STORE-12', why_not_scenario='Real installation and selection with disposable owner paths; no process launch.')
 class FixtureSelectionTests(unittest.TestCase):
+    def test_pin_cleanup_respects_each_callers_own_overrides(self):
+        from codex_agents import host_paths, installed_helpers, project_host_client
+        from tests.helper_pins import pin_helper_processes
+
+        original = (host_paths.account_home, project_host_client._service_entry, installed_helpers.RUNTIME_ROOT)
+        for _ in range(2):
+            home, entry = mock.Mock(), mock.Mock()
+            with mock.patch.object(host_paths, 'account_home', home), \
+                    mock.patch.object(project_host_client, '_service_entry', entry):
+                case = unittest.TestCase()
+                try:
+                    pin_helper_processes(case)
+                    self.assertIsNot(home, host_paths.account_home)
+                    self.assertIsNot(entry, project_host_client._service_entry)
+                finally:
+                    case.doCleanups()
+                self.assertIs(home, host_paths.account_home)
+                self.assertIs(entry, project_host_client._service_entry)
+            self.assertEqual(original, (host_paths.account_home, project_host_client._service_entry,
+                                        installed_helpers.RUNTIME_ROOT))
+
+    def test_nested_pin_keeps_outer_files_and_restores_its_selection(self):
+        from codex_agents import host_commands, host_paths, installed_helpers, project_host_client
+        from tests.helper_pins import pin_helper_processes
+
+        outer = unittest.TestCase()
+        self.addCleanup(outer.doCleanups)
+        first = pin_helper_processes(outer)
+        folder = host_commands.account_home()
+        self.assertTrue(folder.is_relative_to(Path(tempfile.gettempdir()).resolve()))
+        marker = folder / 'outer-only'
+        marker.write_bytes(b'outer')
+        home, entry = host_paths.account_home, project_host_client._service_entry
+        for _ in range(2):
+            nested = unittest.TestCase()
+            try:
+                second = pin_helper_processes(nested)
+                self.assertTrue(marker.is_file(), 'outer home was replaced while in use')
+                self.assertNotEqual(first, second)
+                self.assertNotEqual(folder, host_commands.account_home())
+                self.assertFalse((host_commands.account_home() / marker.name).exists())
+                with installed_helpers.protected_helper('cli.py') as selected:
+                    self.assertEqual(second / 'cli.py', selected)
+            finally:
+                nested.doCleanups()
+            self.assertIs(home, host_paths.account_home)
+            self.assertIs(entry, project_host_client._service_entry)
+            self.assertEqual(first, installed_helpers.RUNTIME_ROOT)
+            self.assertEqual(b'outer', marker.read_bytes())
+            with installed_helpers.protected_helper('cli.py') as selected:
+                self.assertEqual(first / 'cli.py', selected)
+
+    def test_fixture_reset_restores_project_home_and_state_contents(self):
+        from codex_agents import host_commands
+        from codex_agents.collector_paths import default_state_root
+        from tests.helper_pins import pin_helpers
+
+        case = unittest.TestCase()
+        try:
+            runtime = pin_helpers(case)
+            project = host_commands.bound_project_root(runtime)
+            roots = (project, host_commands.account_home(), default_state_root())
+            self.assertEqual(3, len(set(roots)))
+            for path in roots:
+                self.assertTrue(path.is_relative_to(Path(tempfile.gettempdir()).resolve()))
+                (path / 'case-only').write_bytes(b'from first case')
+            manifest = project / host_commands.MANIFEST_RELATIVE
+            original = manifest.read_bytes()
+            manifest.write_bytes(b'changed')
+        finally:
+            case.doCleanups()
+        fresh = pin_helpers(self)
+        self.assertEqual(roots, (host_commands.bound_project_root(fresh), host_commands.account_home(),
+                                 default_state_root()))
+        self.assertEqual(original, manifest.read_bytes())
+        for path in roots:
+            self.assertFalse((path / 'case-only').exists())
+
     def test_fixture_cache_isolates_tampering_and_account_paths(self):
         from codex_agents import host_commands, installed_helpers
         from codex_agents.collector_paths import default_state_root
