@@ -43,7 +43,8 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
                 with launcher._stops_lock:
                     reserved = launcher._admissions.get(intent['run_handle']) if intent else None
                     if reserved is not None:
-                        selected = reserved[1]
+                        from ..login_store import validate_login
+                        selected = validate_login(reserved.selected, require_writer=True)
                         if selected.provider != 'codex':
                             raise ValueError('wrong login provider')
                         home = selected.path
@@ -53,27 +54,28 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
                         if not isinstance(name, str) or not _NAME.fullmatch(name):
                             raise ValueError('unnamed login')
                         home = _plain_path(launcher.current_runtime().state_root / 'logins' / 'codex' / name)
-            except (AttributeError, KeyError, TypeError, ValueError):
+            except (AttributeError, KeyError, OSError, TypeError, ValueError):
                 raise CodexPersonalInstructionsRefused('<unnamed container login home>', home=True) from None
             check_codex_personal_instructions({'CODEX_HOME': str(home)})
             execution.prepare_container(self, {'bridge_argv': tuple(arguments), 'bridge_stdin': stdin_data,
-                'workspace': str(workspace), '_codex_home': str(home)}, workspace)
+                'workspace': str(workspace)}, workspace)
             return True
         return super().prepare_container_bridge(execution, arguments, stdin_data, workspace)
 
-    def container_command(self, request):
-        """S20: fixed in-image command; check the host path of the selected login mount."""
+    def container_command(self, request, *, container_home=None):
+        """S20: LoginStore supplies the selected host home outside the bridge payload."""
         if not isinstance(request, dict):
             raise ValueError('a nonempty contained prompt is required')
-        home = request.get('_codex_home')
-        if home is None:
+        if '_codex_home' in request:
+            raise ValueError('invalid contained bridge request; owner fields are not accepted')
+        if container_home is None:
             raise CodexPersonalInstructionsRefused('<unnamed container login home>', home=True)
-        check_codex_personal_instructions({'CODEX_HOME': str(home)})
+        check_codex_personal_instructions({'CODEX_HOME': str(container_home)})
         if isinstance(request, dict) and 'bridge_argv' in request:
             self.container_stdin(request)
             return self.container_bridge_command(request, '/usr/local/bin/codex')
         self.container_stdin(request)
-        return tuple(child_launch('codex', ['/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-'], path='container', container_home=home).argv)
+        return tuple(child_launch('codex', ['/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-'], path='container', container_home=container_home).argv)
 
     def container_stdin(self, request):
         if isinstance(request, dict) and 'bridge_argv' in request:

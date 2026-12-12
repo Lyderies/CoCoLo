@@ -828,7 +828,13 @@ class DispatchTests(unittest.TestCase):
                 owner, request, workspace = registry._entry(ticket).provider_container
                 self.assertIs(owner, adapter)
                 self.assertEqual(root, workspace)
-                command = adapter.container_command(request)
+                self.assertNotIn('_codex_home', request)
+                boundary = mock.Mock(return_value='inert-handle')
+                lease = self.store.start(adapter, 'reader', request=request, run=boundary)
+                try:
+                    command = boundary.call_args.args[0].command
+                finally:
+                    lease.finish(gone=True)
                 self.assertIn('/usr/local/bin/' + adapter.provider_id, command)
                 self.assertNotIn(str(root), ' '.join(command))
                 if adapter.provider_id == 'codex':
@@ -858,9 +864,9 @@ class DispatchTests(unittest.TestCase):
                         str(root / 'control/last-message.json')) if adapter.provider_id == 'codex' else
                        ('--settings', str(root / 'control/settings.json')))
             request = {'prompt': 'S26_TASK_ONLY_ON_STDIN', 'bridge_argv': ('/host/client', *options),
-                'bridge_stdin': b'read ' + str(root / 'export/context.json').encode(), 'workspace': str(root),
-                '_codex_home': str(self.codex_home)}
-            command = adapter.container_command(request)
+                'bridge_stdin': b'read ' + str(root / 'export/context.json').encode(), 'workspace': str(root)}
+            command = adapter.container_command(request, **(
+                {'container_home': self.codex_home} if adapter.provider_id == 'codex' else {}))
             self.assertIn('/usr/local/bin/' + adapter.provider_id, command)
             self.assertIn('/workspace/control/settings.json', command)
             if adapter.provider_id == 'codex':
@@ -871,6 +877,9 @@ class DispatchTests(unittest.TestCase):
                                               str(root / 'control/last-message.json'))})
             self.assertNotIn(str(root), ' '.join(command))
             self.assertEqual(b'read /workspace/export/context.json', adapter.container_stdin(request))
+            with self.assertRaisesRegex(ValueError, 'owner fields'):
+                adapter.container_command({**request, '_codex_home': str(self.codex_home)}, **(
+                    {'container_home': self.codex_home} if adapter.provider_id == 'codex' else {}))
 
     @requirements('S26-DISPATCH')
     def test_bridge_stdin_cap_rejects_oversize_before_and_after_path_mapping(self):
