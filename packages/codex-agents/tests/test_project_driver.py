@@ -146,6 +146,23 @@ class DriverHarness(ServiceHarness, CliTestCase):
 
     dispatch_pycache = None  # set per class by setUpClass
 
+    def separate_preview(self, *arguments, expected=0):
+        """A real preview CLI cannot share the serving host's process-wide admission policy."""
+        env = {name: os.environ[name] for name in ('PATH', 'TMPDIR', 'LANG', 'LC_ALL') if name in os.environ}
+        env['HOME'] = str(self.user_settings)
+        if self.primary == 'claude':
+            env.update(CLAUDECODE='1', CLAUDE_CODE_SESSION_ID='claude-primary')
+        else:
+            env['CODEX_THREAD_ID'] = 'driver-primary'
+        run = subprocess.run(
+            [sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+             str(Path(__file__).with_name('driver_preview.py')), str(self.bundle), str(self.tools),
+             '--state-root', str(self.state.root), '--project-root', str(self.project), *arguments],
+            env=env, cwd=self.temporary.name, stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, timeout=60, check=False)
+        self.assertEqual(expected, run.returncode, (run.stdout, run.stderr))
+        return json.loads(run.stdout)
+
     def separate_dispatch(self, context, route_path, run_handle, project=None):
         """A second primary process waits on dispatch while this one inspects the run."""
         env = {k: v for k, v in os.environ.items() if not any(m in k.upper() for m in ('API_KEY', 'ACCESS_TOKEN', 'SECRET'))}
@@ -909,7 +926,7 @@ class LifecycleBoundaryTests(DriverHarness):
         context = ('--task', task, '--assignment', self.write('assignment.json', self.assignment_for(route)),
                    '--parent-grant', self.write('grant.json', PARENT_GRANT))
         with mock.patch.object(learning_store.LearningLedger, '__init__', side_effect=AssertionError('ledger opened')):
-            preview = self.cli('dispatch-preflight', *context)
+            preview = self.separate_preview(*context)
         self.assertTrue(preview['preflight_only'])
         self.assertFalse(preview['admission_created'])
         route_path = self.write('route.json', route)
@@ -1878,7 +1895,7 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
         route_path = self.write('l6-route.json', route)
         orchestration = self.cli_for(self.project, 'learning-open-orchestration')['orchestration_handle']
         started = []
-        preflight = self.cli_for(self.project, 'dispatch-preflight', *common, expected=2)
+        preflight = self.separate_preview(*common, expected=2)
         with mock.patch.object(cli, '_start_project_host', side_effect=lambda *a, **k: started.append(a)), \
                 mock.patch.object(cli, 'check_backend', side_effect=lambda *a, **k: started.append(a)):
             opened = self.cli_for(self.project, 'learning-open-host-run', *common, '--route', route_path,
