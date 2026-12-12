@@ -79,3 +79,13 @@ during lock acquisition. A late installed checkpoint rewound complete.
 The local correction compares the observed attempt and phase with the
 journal under the runtime lock. It does not change service startup order.
 Earlier preinstall and reporting failures remain open. Do not activate.
+
+## Startup after publication
+
+RS-B-B4t-1 and RS-B-B4t-10. After an installer success on an authorized
+attempt, startup failure must preserve the same authorized journal. Retry
+must reach actual readiness before recording account_done. Interruption
+after that write must allow installed once without repeated startup or
+earlier service effects. Registration remains later. The recording port
+test cannot establish actual startup, exclusion or installed provenance.
+Keep existing earlier crash cuts and native provenance checks.

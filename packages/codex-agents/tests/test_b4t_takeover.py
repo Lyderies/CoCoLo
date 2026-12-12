@@ -206,6 +206,55 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(before, journal.path.read_bytes())
         self.assertEqual([], self.ops.events)
 
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_postpublication_start_failure_and_account_checkpoint_cut_resume_in_order(self):
+        """Recording port only. Native installation and readiness remain separate checks."""
+        from codex_agents.update_takeover import TakeoverError
+        journal = self.journal()
+        original = journal.create(self.ops.preflight(), self.ops.runs)
+        authorized = journal.phase(original, 'authorized')
+        self.ops.authorization = b'successor'
+        self.ops.collector = self.ops.service = None
+        managed = self.root / 'managed'
+        managed.write_bytes(b'published')
+        starts = []
+        phases = []
+        start = self.ops.start_collector
+
+        def readiness(document):
+            starts.append((journal.read()['phase'], managed.read_bytes()))
+            if len(starts) == 1:
+                raise TakeoverError('collector_start_failed', phase='authorized')
+            start(document)
+
+        def interrupt(phase, document):
+            phases.append((phase, self.ops.collector, journal.read()['phase']))
+            if phase == 'account_done':
+                raise Cut()
+
+        self.ops.start_collector = readiness
+        with self.assertRaises(TakeoverError) as failure:
+            self.takeover(interrupt).installed()
+        self.assertEqual([('authorized', b'published')], starts)
+        self.assertEqual('collector_start_failed', failure.exception.code)
+        self.assertEqual(authorized, journal.read())
+        self.assertIsNone(self.ops.collector)
+        self.assertEqual([], phases)
+
+        with self.assertRaises(Cut):
+            self.takeover(interrupt).installed()
+        self.assertEqual([('account_done', B, 'account_done')], phases)
+        self.assertEqual('account_done', journal.read()['phase'])
+        resumed = self.takeover(interrupt)
+        self.assertEqual('installed', resumed.installed()['phase'])
+        self.assertEqual('installed', resumed.installed()['phase'])
+        self.assertEqual([('account_done', B, 'account_done'), ('installed', B, 'installed')], phases)
+        self.assertEqual([('authorized', b'published')] * 2, starts)
+        self.assertEqual(authorized['takeover_id'], journal.read()['takeover_id'])
+        self.assertEqual(['start_collector'], self.ops.events)
+        self.assertIsNone(self.ops.service)
+        self.assertEqual(b'published', managed.read_bytes())
+
     @requirements('RS-B-B4t-0', 'RS-B-B4t-1')
     def test_B4t_0_update_with_a_running_child_goes_ahead(self):
         with mock.patch('os.kill', side_effect=AssertionError('collector signal')), \
