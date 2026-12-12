@@ -717,17 +717,26 @@ def _update_check_result(children, replace, *, unreadable):
 def _takeover_check_report(args):
     """Existing write-free UPDFIX evaluation plus B4t's trusted read-only plan."""
     from codex_agents.takeover_preflight import read_plan
-    from codex_agents.update_takeover import TakeoverError
+    from codex_agents.update_takeover import TakeoverError, attempt_state
+    scope = getattr(args, '_wizard_update', None)
     report = _update_check_report(args.state_root, args.project_root)
     if report['refused']:
         return report
     root = Path(args.state_root).expanduser() if args.state_root is not None else default_state_root()
     try:
+        observed = None
         if not (root / 'learning.sqlite3').exists():
             report['takeover'] = {'takeover': 'none', 'records_upgrade': False}
         else:
             plan = read_plan(LearningState(args.state_root, create=False), args.project_root)
             report['takeover'] = plan['report']
+            if scope is not None and plan['needed']:
+                observed = attempt_state(plan['intent'])
+        if scope is not None:
+            if scope and scope.get('expected') != observed:
+                raise TakeoverError('takeover_unfinished')
+            if not scope:
+                scope.update(expected=observed, action='run')
     except TakeoverError as error:
         report.update(refused=True, reason=error.code, message=str(error))
     except (CollectorError, StateError, OSError, ValueError):
@@ -742,9 +751,13 @@ def _run_update_takeover(args):
     from codex_agents.takeover_preflight import consented_intent, read_plan
     from codex_agents.update_takeover import TakeoverError, attempt_state
     root = Path(args.state_root).expanduser() if args.state_root is not None else default_state_root()
+    scope = getattr(args, '_wizard_update', None)
     try:
         os.lstat(root / 'learning.sqlite3')
     except FileNotFoundError:
+        if scope is not None:
+            error = TakeoverError('takeover_unfinished')
+            return {'ready': False, 'takeover': False, 'phase': None, 'reason_code': error.code, 'error': str(error)}
         return {'ready': True, 'takeover': False, 'phase': None}
     except OSError:
         return {'ready': False, 'takeover': False, 'phase': None,
@@ -757,6 +770,9 @@ def _run_update_takeover(args):
     try:
         validate_collector_runtime(ORCHESTRATION_ROOT / 'cli.py')
         plan = read_plan(state, args.project_root)
+        if scope is not None and (not plan['needed'] or scope.get('action') != args.action
+                                  or scope.get('expected') != attempt_state(plan['intent'])):
+            raise TakeoverError('takeover_unfinished')
         if not plan['needed']:
             return {'ready': True, 'takeover': False, 'phase': None}
         if plan['report']['records_upgrade'] and not args.upgrade_ledger:
@@ -774,6 +790,12 @@ def _run_update_takeover(args):
             return consented_intent(fresh['intent'], getattr(args, 'lose_children', 0))
         operations = OwnerOperations(state, ORCHESTRATION_ROOT / 'cli.py', args.project_root, checked)
         document = run_owner_takeover(operations, action=args.action)
+        if scope is not None:
+            if args.action == 'complete':
+                scope.update(expected=None, action=None)
+            else:
+                scope.update(expected=attempt_state(document),
+                             action='installed' if args.action == 'run' else 'complete')
         predecessor = next((identity for identity in (plan['intent']['predecessor_service'],
             plan['intent']['predecessor_collector']) if identity and identity['digest'] != COLLECTOR_RUNTIME_DIGEST), {})
         outcomes = (plan['intent'] if document is None else document).get('outcomes', {})
@@ -781,8 +803,10 @@ def _run_update_takeover(args):
                             outcomes.get('lost', 0) + outcomes.get('lost_held', 0))
         from codex_agents.client_runtime import account_takeover_report_client
         from codex_agents.hosts import OWNER_CLIENT
-        account = account_takeover_report_client(args.state_root, args.project_root, host_client=OWNER_CLIENT,
-                                                 predecessor_version=predecessor.get('version'), await_start=True)
+        account = None
+        if document is None or document['phase'] in ('account_done', 'installed', 'complete'):
+            account = account_takeover_report_client(args.state_root, args.project_root, host_client=OWNER_CLIENT,
+                                                     predecessor_version=predecessor.get('version'), await_start=True)
         return {'ready': True, 'takeover': True, 'phase': args.action if document is None else document['phase'],
                 'predecessor_version': predecessor.get('version'),
                 'successor_version': PACKAGE_VERSION, 'killed': operations.killed,

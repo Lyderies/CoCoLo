@@ -153,8 +153,7 @@ class UpdateTakeover:
         return document
 
     def run(self):
-        # The caller holds collector-runtime.lock throughout this method and the
-        # account start. Preflight itself is read-only, including on a resume.
+        # Only authorize here. The installer must publish before account startup.
         intent = self.operations.preflight()
         document = self._current(intent)
         if document is None:
@@ -162,7 +161,7 @@ class UpdateTakeover:
             if self.checkpoint is not None:
                 self.checkpoint('intent', document)
         start = PHASES.index(document['phase'])
-        if start > PHASES.index('account_done'):
+        if start >= PHASES.index('authorized'):
             return document
         actions = {
             'quiesced': self.operations.quiesce,
@@ -171,15 +170,14 @@ class UpdateTakeover:
             'store_adopting': self.operations.adopt_project,
             'ledger_migrating': self.operations.adopt_ledger,
             'authorized': self.operations.authorize,
-            'account_done': self.operations.start_collector,
         }
         try:
-            for phase in PHASES[max(1, start):PHASES.index('account_done') + 1]:
+            for phase in PHASES[max(1, start):PHASES.index('authorized') + 1]:
                 # Completed-state markers follow their effect. Intent and
                 # stopping/adopting markers precede destructive operations.
                 # The preceding durable intent also covers a crash between an
                 # atomic authorization replacement and its completed marker.
-                if phase in ('quiesced', 'authorized', 'account_done'):
+                if phase in ('quiesced', 'authorized'):
                     actions[phase](document)
                     document = self._phase(document, phase)
                 elif phase in ('runs_reconciled', 'late_runs_reconciled'):
@@ -218,8 +216,15 @@ class UpdateTakeover:
 
     def installed(self):
         document = self._current(self.operations.preflight())
-        if document is None or document['phase'] not in ('account_done', 'installed'):
+        if document is None or document['phase'] not in ('authorized', 'account_done', 'installed'):
             raise TakeoverError('takeover_unfinished', phase='installed')
+        if document['phase'] == 'authorized':
+            try:
+                self.operations.start_collector(document)
+            except Exception:
+                raise TakeoverError('collector_start_failed', phase='authorized',
+                                    lost=len(document['runs']) + document.get('runs_unlisted', 0)) from None
+            document = self._phase(self._current(document), 'account_done')
         if document['phase'] == 'installed':
             return document
         return self._phase(document, 'installed')

@@ -18,6 +18,21 @@ from . import staging
 _DIRECTORY = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
 _preparing = contextvars.ContextVar("wizard_pair", default=None)
 _dispatch = contextvars.ContextVar("wizard_handover", default=None)
+_wizard_update = contextvars.ContextVar("wizard_update", default=None)
+
+
+@contextlib.contextmanager
+def update_scope():
+    """Share one observation only among owner commands in this wizard attempt."""
+    token = _wizard_update.set({})
+    try:
+        yield
+    finally:
+        _wizard_update.reset(token)
+
+
+def wizard_update():
+    return _wizard_update.get()
 
 
 @contextlib.contextmanager

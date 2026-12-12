@@ -463,9 +463,13 @@ class OwnerOperations:
         authorize_collector_runtime(self.state, self.cli_path, project_root=self.project_root)
 
     def start_collector(self, journal):
-        from .learning_store import CollectorMaintenance
-        descriptor, self.descriptor = self.descriptor, None
-        CollectorMaintenance(self.state, self.cli_path, self.project_root, descriptor, restart=True).resume()
+        from .collector_runtime import _start_collector_locked
+        # The coordinator owns this lock until the outcome is durable, even on failure.
+        if self.descriptor is None or not os.path.samestat(
+                os.fstat(self.descriptor), os.lstat(self.state.runtime_lock)):
+            raise TakeoverError('update_busy')
+        fcntl.flock(self.descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _start_collector_locked(self.state, self.cli_path, project_root=self.project_root)
 
     def undo(self, journal):
         prior = base64.b64decode(journal['prior_authorization'], validate=True)

@@ -318,7 +318,7 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
 
 # Steps of the CLI that change things after an earlier step: each checks for a cancellation first (ONE-9a).
 _CHECKPOINTED = ("_start_collector_quietly", "_unpark_start", "_start_project_host", "_register_project",
-                 "_run_update_takeover", "record_setup_launch", "migrate_legacy_state")
+                 "_takeover_check_report", "_run_update_takeover", "record_setup_launch", "migrate_legacy_state")
 
 
 def checkpointed(step):
@@ -326,7 +326,10 @@ def checkpointed(step):
     def wrapped(*a, **k):
         checkpoint()
         boundary()  # ONE-9b: a later phase of a protected hand-over does not start once the scope's deadline has passed
+        if _CLI and getattr(_CLI[0], "_takeover_check_report", None) is wrapped:
+            a[0]._wizard_update = handover.wizard_update()
         if _CLI and getattr(_CLI[0], "_run_update_takeover", None) is wrapped:
+            a[0]._wizard_update = handover.wizard_update()
             handover.publish()
         return step(*a, **k)
     return wrapped

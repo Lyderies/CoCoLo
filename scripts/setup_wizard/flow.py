@@ -740,7 +740,7 @@ class Wizard:
         return False
 
     def prepare_update_takeover(self) -> bool:
-        """Owner choices and the hand-over both finish before installer --apply."""
+        """Authorize the successor before installer --apply. Startup follows publication."""
         plan = self.takeover_plan
         if plan.get('records_upgrade') and not self.ledger_upgrade_approved:
             if not self.approve_ledger_upgrade():
@@ -797,25 +797,32 @@ class Wizard:
         if self.takeover_active:
             old, new = steps.get(self.last_reply, 'predecessor_version'), steps.get(self.last_reply, 'successor_version')
             lost, kept = self.last_reply.get('lost', 0), self.last_reply.get('finished_kept', 0)
-            self.takeover_outcome = dict(version=new, lost=lost)
-            self.t.list_add('ok', f'Handed over from CoCoLo {old} to {new}. {lost} child '
+            self.takeover_outcome = dict(version=new, lost=lost, phase=self.last_reply.get('phase'))
+            status = 'Authorized the update' if self.last_reply.get('phase') == 'authorized' else 'Handed over'
+            self.t.list_add('ok', f'{status} from CoCoLo {old} to {new}. {lost} child '
                             + ('run ended' if lost == 1 else 'runs ended')
                             + f' (lost, ended by the update). {kept} finished results kept.')
-            for other in (self.last_reply.get('other_projects') or {}).get('updates', []):
-                children, version = other['children'], other['version'] or '(number unavailable)'
-                self.t.list_add('warn', f"1 other project still runs CoCoLo {version} and has {children} child "
-                    + ('run. ' if children == 1 else 'runs. ')
-                    + 'It keeps running. To record it, update that project: ' + other['update_message'])
+            self._report_other_projects()
             if self.last_reply.get('killed') is True:
                 self.t.list_add('warn', 'The old service did not stop in time and was ended. Its child run may still '
                                 'be running. Its slot stays held until it is proven gone, at most until its deadline.')
         return True
 
+    def _report_other_projects(self):
+        for other in (self.last_reply.get('other_projects') or {}).get('updates', []):
+            children, version = other['children'], other['version'] or '(number unavailable)'
+            self.t.list_add('warn', f"1 other project still runs CoCoLo {version} and has {children} child "
+                + ('run. ' if children == 1 else 'runs. ')
+                + 'It keeps running. To record it, update that project: ' + other['update_message'])
+
     def takeover_checkpoint(self, action):
         if not self.takeover_active:
             return True
-        return self.run_owner_cli('Finishing the update hand-over', 'learning-update-takeover', '--project-root',
-                                  self.project, '--action', action, draw=self.t.render) == 0
+        success = self.run_owner_cli('Finishing the update hand-over', 'learning-update-takeover', '--project-root',
+                                     self.project, '--action', action, draw=self.t.render) == 0
+        if success and action == 'installed':
+            self._report_other_projects()
+        return success
 
     def prepare_project_inputs(self, folder: str) -> None:
         self.install_opts = []
@@ -1234,6 +1241,11 @@ class Wizard:
                 raise Stop(1, f'The update hand-over did not finish. Run {steps.update_command(project)} to finish.')
             self.failure_menu()
             return False
+        if self.install_exists:
+            effects.installer().project_writer_fd(Path(project))
+        if self.takeover_active and handover.wizard_update() is not None and self.update_refusal(project):
+            self.forget_refused()
+            raise Stop(1, f'The hand-over could not be verified. Run {steps.update_command(project)} to resume.')
         self.remember_accepted()  # the last check that can refuse has passed
         if self.run_installer("Installing", "install", "--target", project, *self.install_opts, "--apply",
                               draw=t.render) != 0:
@@ -1244,7 +1256,9 @@ class Wizard:
             if self.takeover_active:
                 outcome = self.takeover_outcome
                 lost = outcome['lost']
-                t.list_sub("The update stopped at step 4. The hand-over was done: the old service was stopped and "
+                if outcome.get('phase') == 'authorized':
+                    t.list_sub("The collector stays paused until the update installs the new files.")
+                t.list_sub("The update stopped at step 4. The old service was stopped and "
                            f"{lost} child " + ('run ended' if lost == 1 else 'runs ended') + " as lost. "
                            f"This project's records now belong to CoCoLo {outcome['version']}. "
                            f"Run the update again to finish: {steps.update_command(project)}.")
@@ -2601,7 +2615,8 @@ class Wizard:
         project = Path(self.project)
         guard = install.project_writer(project) if self.install_exists else contextlib.nullcontext()
         try:
-            with guard:
+            scope = handover.update_scope() if self.install_exists else contextlib.nullcontext()
+            with guard, scope:
                 if not self.step_install():
                     return False
                 if self.install_exists:
