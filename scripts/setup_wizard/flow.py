@@ -765,6 +765,10 @@ class Wizard:
                     return True
                 ticket = prepared(self.last_reply) if prepared else None
                 return self._dispatch_takeover(plan, ticket)
+        except handover.PublicationUnconfirmed:
+            self.t.list_add('fail', 'Setup could not confirm the hand-over record. File publication may have stopped '
+                            'partway through the earlier update. Keep both copies and check the earlier setup before retrying.')
+            return False
         except (OSError, ValueError) as error:
             self.t.list_add('fail', 'Setup could not confirm the hand-over record (' + type(error).__name__
                             + '). Keep the existing files and check the earlier setup before retrying.')

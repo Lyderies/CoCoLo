@@ -222,6 +222,10 @@ def _previous(folder, project):
     return record
 
 
+class PublicationUnconfirmed(ValueError):
+    """The receiving command entered, but both installations cannot be confirmed."""
+
+
 def _publication_start(record):
     if record["phase"] != "entered":
         raise ValueError("handover was not entered")
@@ -318,8 +322,12 @@ def preparation(home, root, runtime, interpreter, *, private=False):
             moved = (prior["phase"] == "entered" and all(current[k][-1] is None
                      for k in ("project_stage", "protected_stage")) and all(current[k][-1] is not None
                      for k in ("project", "protected", "record", "lifetime")))
-            if moved != _publication_complete(folder, prior):
-                raise ValueError("handover publication did not match the installed locations")
+            try:
+                complete = _publication_complete(folder, prior)
+            except (ValueError, OSError) as exc:
+                raise PublicationUnconfirmed from exc
+            if moved != complete:
+                raise PublicationUnconfirmed
             if moved:
                 stage = None  # ordinary native verification is still required
             elif (not private or prior.get("after") != current or prior.get("runtime") != runtime
