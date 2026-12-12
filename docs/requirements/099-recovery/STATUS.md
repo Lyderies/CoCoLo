@@ -391,3 +391,12 @@ checks passed but two owner checks and the rollback lock check failed
 during fixture Git initialization. Use the same private state preparation
 as the existing removal fixture before building either installed project.
 Keep the guard, missing-state tests and all assertions unchanged.
+
+## Wizard ownership across installer calls
+
+L11.2 requires one wizard with exclusive access on the existing project
+from before the final update check through preparation, both package writes
+and any undo, the installed checkpoint and registration. A competing wizard
+with the same visible plan must not enter. Other projects and a later
+genuine retry may proceed. Interruptions must release the project lock.
+This does not prove which durable attempt a caller is entitled to resume.

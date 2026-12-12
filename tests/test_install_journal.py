@@ -53,6 +53,91 @@ sys.exit(module.main())
 
 
 class HandoverDecisionTests(unittest.TestCase):
+    @requirements("L11.2", why_not_scenario="Two independent wizard attempts on the same project and recovery phase.")
+    def test_wizard_excludes_a_second_attempt_until_registration_then_allows_retry(self):
+        import fcntl
+        import tempfile
+        from setup_wizard import inproc
+
+        base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        project = base / "project"
+        project.mkdir()
+        other = base / "other"
+        other.mkdir()
+        self.enterContext(mock.patch.object(inproc, "sink", None))
+        install = effects.installer()
+        events = []
+
+        def wizard(root, label):
+            candidate = make_wizard()
+
+            def selected(path):
+                candidate.project = path
+                candidate.install_exists = True
+                candidate.takeover_plan = {"takeover": "resume", "phase": "authorized"}
+
+            candidate.step_project = selected
+            candidate.step_providers = lambda: True
+            for name in ("settle_legacy_state", "step_checks", "init_logdir", "prove_left_unproven",
+                         "step_billing", "step_profile", "step_commands", "step_bytecode_proof", "step_done"):
+                setattr(candidate, name, lambda: None)
+            candidate.step_install = lambda: events.append((label, "install")) or True
+            candidate.step_collector = lambda: events.append((label, "register"))
+            return lambda: candidate.run_steps(str(root)), candidate
+
+        def probe(when):
+            fd = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    events.append((when, "busy"))
+                else:
+                    events.append((when, "available"))
+            finally:
+                os.close(fd)
+
+        def compete(when):
+            probe(when)
+            run, _ = wizard(project, "competing")
+            try:
+                run()
+            except Stop as exc:
+                self.assertEqual(1, exc.code)
+                self.assertIn("in progress", exc.message)
+                events.append((when, "refused"))
+
+        def publish():
+            compete("before")
+            run, _ = wizard(other, "unrelated")
+            run()
+            with mock.patch.object(install, "_operate", side_effect=lambda *a, **kw: probe("apply")):
+                install.operate("install", project, apply=True)
+            compete("after")
+            return True
+
+        run, first = wizard(project, "original")
+        first.step_install = publish
+        first.step_collector = lambda: compete("registration")
+        run()
+        probe("closed")
+        retry, _ = wizard(project, "retry")
+        retry()
+        self.assertEqual([
+            ("before", "busy"), ("before", "refused"), ("unrelated", "install"), ("unrelated", "register"),
+            ("apply", "busy"), ("after", "busy"), ("after", "refused"),
+            ("registration", "busy"), ("registration", "refused"), ("closed", "available"),
+            ("retry", "install"), ("retry", "register"),
+        ], events)
+
+        for step in ("step_install", "step_collector"):
+            run, interrupted = wizard(project, "interrupted")
+            setattr(interrupted, step, mock.Mock(side_effect=Stop(1, "interruption")))
+            with self.assertRaisesRegex(Stop, "interruption"):
+                run()
+            probe(step)
+            self.assertEqual((step, "available"), events[-1])
+
     @requirements("L11.2", why_not_scenario="Same-length file changes after preparation, with the same containing folder.")
     def test_in_place_file_changes_prevent_entry_and_restart_fencing(self):
         from setup_wizard import handover

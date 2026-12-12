@@ -5746,7 +5746,8 @@
    "root:test_install_journal.HandoverDecisionTests.test_interrupted_decision_publication_never_reopens_the_older_request",
    "root:test_install_journal.HandoverDecisionTests.test_receiver_and_refusal_exclude_each_other_after_process_exit",
    "root:test_install_journal.HandoverDecisionTests.test_receiver_refuses_a_replaced_prepared_directory",
-   "root:test_install_journal.HandoverDecisionTests.test_restart_refuses_missing_partial_changed_or_busy_decisions"
+   "root:test_install_journal.HandoverDecisionTests.test_restart_refuses_missing_partial_changed_or_busy_decisions",
+   "root:test_install_journal.HandoverDecisionTests.test_wizard_excludes_a_second_attempt_until_registration_then_allows_retry"
   ],
   "lifecycle_checks": [
    "lifecycle:l11_2_update_failed_part_way_is_rolled_back_records_unchanged_next_attempt_succeeds"
