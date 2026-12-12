@@ -198,3 +198,65 @@ class ReplayBoundaryTests(unittest.TestCase):
         self.assertEqual(len({call.args[2] for call in run.call_args_list}), 1)
         self.assertEqual(len(recorder.seen['op']), 4)
         self.assertEqual([name for name, _ in recorder.driver_failures], ['outcomes/lanes'])
+
+    def test_equal_digest_or_compatible_shape_cannot_move_an_observation(self):
+        from tests.reply_provenance import Proof
+        proof = Proof()
+        proof.active = self
+        proof.register('account', 'd', 'account.first')
+        proof.register('history', 'd', 'history.second')
+        self.assertTrue(proof.errors)
+        for service, op in [('history', 'account.first'), ('account', 'account.other')]:
+            with self.subTest(service=service, op=op):
+                proof = Proof()
+                proof.active = self
+                proof.register('account', 'd', 'account.first')
+                proof.observe(service, 'd', op, {'identical': True})
+                self.assertTrue(proof.errors)
+        proof = Proof()
+        proof.active = self
+        proof.register('account', 'd', 'account.first')
+        proof.active = unittest.TestCase()
+        proof.observe('account', 'd', 'account.first', {'identical': True})
+        self.assertTrue(proof.errors)
+
+    def test_frame_requires_one_exact_direct_call_and_no_registered_or_billing_mapping(self):
+        from tests.reply_provenance import Proof, FRAME
+        from tests import test_account_api as api
+        case = api.AccountApiTests(FRAME.split('.')[-1])
+        case.projects = ['prj_' + 'a' * 32]
+        request = case.request('account.owner_public_key', identity='r' * 160)
+        labels = dict(request_id=request.request_id, project_id=request.project_id,
+                      runtime_digest=request.runtime_digest, request_digest=api.account_request_digest(request))
+        result = dict.fromkeys(('fingerprint', 'last_replaced_at_ms', 'public_key',
+                                'replacements', 'sequence', 'state'), 1)
+        code = getattr(case, case._testMethodName).__code__
+        for change in ('registered', 'billing', 'caller', 'digest', 'fields', 'other', 'duplicate', 'absent', 'ok'):
+            with self.subTest(change=change):
+                proof = Proof()
+                proof.active = case if change != 'other' else self
+                if change == 'registered':
+                    proof.register('account', labels['request_digest'], request.operation)
+                for _ in range({'duplicate': 2, 'absent': 0}.get(change, 1)):
+                    proof.frame({**labels, 'request_digest': 'other'} if change == 'digest' else labels,
+                                None if change == 'caller' else code,
+                                'account.billing_probe' if change == 'billing' else None,
+                                {} if change == 'fields' else result)
+                if change == 'ok':
+                    proof.require_frame([FRAME], True)
+                    self.assertEqual(proof.frames, 1)
+                    self.assertFalse(proof.errors)
+                else:
+                    with self.assertRaises(ValueError):
+                        proof.require_frame([FRAME], True)
+        with self.assertRaises(ValueError):
+            Proof().require_frame([], True)
+
+    def test_real_frame_is_separate_from_real_owner_responses(self):
+        group, report, issues = self.lanes.run_one('account/history', ('test_account_api',), time.monotonic() + 60)
+        self.assertEqual(issues, [])
+        self.assertEqual(report['proof']['frames'], 1)
+        self.assertEqual(report['proof']['unexplained'], 0)
+        self.assertTrue(report['seen']['account.owner_public_key'])
+        self.assertGreater(report['proof']['real'], 0)
+        self.assertEqual(group, 'account/history')
