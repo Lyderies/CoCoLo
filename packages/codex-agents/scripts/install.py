@@ -1477,7 +1477,7 @@ def remove(target_path: Path, apply: bool) -> dict:
         target.close()
 
 
-def main() -> int:
+def main(*, stage=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     for command in ("install", "update", "remove", "prepare-bytecode"):
@@ -1526,6 +1526,17 @@ def main() -> int:
                         eligible = True
                     except HostCommandError:
                         pass  # The existing commands step reports its own refusal.
+                if stage is not None:
+                    from codex_agents.host_paths import HostPathError
+                    if not eligible:
+                        raise InstallError("the private bytecode destination is unavailable")
+                    try:
+                        stage(target, files, prepared)
+                    except (HostCommandError, HostPathError, OSError, SyntaxError, ValueError,
+                            KeyError, TypeError, EOFError):
+                        raise InstallError("Private bytecode preparation failed. Check the earlier setup before retrying.") from None
+                    print(json.dumps({"ready": True, "bytecode_digest": prepared[3], **_LEDGER.report()}))
+                    return 0
                 if eligible:
                     from codex_agents.host_commands import install_runtime_copy
                     from codex_agents.runtime_files import RUNTIME_FILES

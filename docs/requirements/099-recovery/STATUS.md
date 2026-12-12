@@ -267,3 +267,21 @@ file or exclude later adoption. All 130 focused methods passed in
 70.186 seconds. No new restoration path or runtime change.
 
 Require an earlier wizard to record preparation before the first staging directory, independently verify the persisted project cache against final source names and keep both destinations and external bindings absent at dispatch. Retain the private artifacts on this intermediate refusal. The prior exact restoration requirement remains open.
+
+## Private preparation before a handover
+
+The earlier wizard exposed both destinations and the lifetime and installation
+records at dispatch. A competing native target handle acquired the project
+write lock. The two new controls failed on those observations.
+
+For two absent candidates the wizard now retains the native write lock and
+prepares a private project cache and a protected tree outside the launch
+locations. Intent binds the parent identities and stage names. Verify sources,
+binding, manifest and bytecode with final filenames. Reopen and check again
+on retry. The actual owner handler publishes only after receiver entry, with
+the protected project lock held. Standalone preparation is unchanged.
+
+This is intermediate work. Keep the private pair after an early refusal.
+Do not infer permission to delete from a digest or from a local receipt.
+The original exact rollback test remains required. Interruption between
+publication steps and recovery of incomplete preparation need separate proof.

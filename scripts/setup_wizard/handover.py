@@ -12,8 +12,11 @@ import secrets
 import stat
 from typing import Callable, NamedTuple
 
+from . import staging
+
 
 _DIRECTORY = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
+_preparing = contextvars.ContextVar("wizard_pair", default=None)
 _dispatch = contextvars.ContextVar("wizard_handover", default=None)
 
 
@@ -219,8 +222,7 @@ def _previous(folder, project):
     return record
 
 
-def _exclude_late_entry(folder, project, runtime, interpreter, snapshot):
-    previous = _previous(folder, project)
+def _exclude_late_entry(folder, previous, runtime, interpreter, snapshot):
     if previous is None or previous["phase"] != "prepared":
         # Only a verified prepared request can still enter. An intent alone
         # never dispatched. Entered requests stay with the owner journal.
@@ -232,7 +234,7 @@ def _exclude_late_entry(folder, project, runtime, interpreter, snapshot):
 
 
 @contextlib.contextmanager
-def preparation(home, root, runtime, interpreter):
+def preparation(home, root, runtime, interpreter, *, private=False):
     """Persist evidence before preparation. Preserve incomplete attempts for diagnosis."""
     if home is None or not all(re.fullmatch("[0-9a-f]{64}", part) for part in (runtime, interpreter)):
         raise ValueError("cannot identify the handover")
@@ -240,14 +242,46 @@ def preparation(home, root, runtime, interpreter):
     project = hashlib.sha256(str(root).encode()).hexdigest()
 
     def snapshot():
-        return _snapshot(home, root, project, runtime, interpreter)
+        facts = _snapshot(home, root, project, runtime, interpreter)
+        if stage:
+            pins = (".codex", "agent-orchestration", project[:12], ".pins")
+            facts.update(project_stage=_identity(root, (".codex", stage)),
+                         protected_stage=_identity(home, (".codex", "cocolo-setup", project, stage)),
+                         registration=_identity(home, (*pins, runtime + ".registered")))
+        return facts
 
-    with locked(home, project) as folder:
-        _exclude_late_entry(folder, project, runtime, interpreter, snapshot)
-        intent = dict(format=1, run=secrets.token_hex(16), project=project, phase="preparing",
-                      runtime=runtime, interpreter=interpreter,
-                      before=snapshot())
+    with locked(home, project) as folder, contextlib.ExitStack() as stack:
+        prior = _previous(folder, project)
+        stage = (prior or {}).get("stage")
+        if stage is not None and (not isinstance(stage, str) or not re.fullmatch(r"\.cocolo-stage-[a-f0-9]{32}", stage)):
+            raise ValueError("invalid staging name")
+        _exclude_late_entry(folder, prior, runtime, interpreter, snapshot)
+        if stage:
+            current = snapshot()
+            moved = (prior["phase"] == "entered" and all(current[k][-1] is None
+                     for k in ("project_stage", "protected_stage")) and all(current[k][-1] is not None
+                     for k in ("project", "protected", "record", "lifetime")))
+            if moved:
+                stage = None  # ordinary native verification is still required
+            elif (not private or prior.get("after") != current or prior.get("runtime") != runtime
+                  or prior.get("interpreter") != interpreter):
+                raise ValueError("cannot resume an unverified bytecode pair")
+        run = secrets.token_hex(16)
+        before = snapshot()
+        if private and not stage and before["project"][-1] is None and before["protected"][-1] is None:
+            stage = ".cocolo-stage-" + run
+            before = snapshot()
+            if any(before[k][-1] is not None for k in ("project_stage", "protected_stage", "registration",
+                                                       "lifetime", "record")):
+                raise ValueError("unexpected bytecode installation state")
+        intent = dict(format=1, run=run, project=project, phase="preparing",
+                      runtime=runtime, interpreter=interpreter, before=before)
+        pair = None
+        if stage:
+            intent["stage"] = stage
+            pair = staging.Pair(stack, folder, root, home, intent, snapshot)
         begin(folder, intent)
+        stack.callback(_preparing.reset, _preparing.set(pair))
 
         def verified(reply):
             bound = reply["bytecode_digest"]
@@ -257,8 +291,10 @@ def preparation(home, root, runtime, interpreter):
             prepared = dict(intent, phase="prepared", bound=bound, persisted=count,
                             report=hashlib.sha256(_bytes(reply)).hexdigest(),
                             after=snapshot())
+            if pair and (pair.publish is None or pair.after != prepared["after"]):
+                raise ValueError("missing or changed private preparation")
             ready(folder, intent, prepared)
-            return Ticket(folder, prepared, root, snapshot)
+            return Ticket(folder, prepared, root, snapshot, pair)
         yield verified
 
 
@@ -267,6 +303,7 @@ class Ticket(NamedTuple):
     prepared: dict
     root: Path
     snapshot: Callable[[], dict]
+    pair: staging.Pair | None = None
 
     def phase(self):
         return observe(self.folder, self.prepared)
@@ -297,3 +334,18 @@ def receive(args):
         if ticket.snapshot() != ticket.prepared["after"]:
             raise ValueError("preparation changed before handover")
         decide(ticket.folder, ticket.prepared, "entered")
+
+
+def preparing():
+    return _preparing.get()
+
+
+def publish():
+    """Called by the actual checkpointed owner handler before any owner work."""
+    pending = _dispatch.get()
+    if pending is not None:
+        ticket, _ = pending
+        if ticket.phase() != "entered":
+            raise ValueError("handover has no receiver")
+        if ticket.pair:
+            ticket.pair.publish()

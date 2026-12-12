@@ -321,11 +321,13 @@ _CHECKPOINTED = ("_start_collector_quietly", "_unpark_start", "_start_project_ho
                  "_run_update_takeover", "record_setup_launch", "migrate_legacy_state")
 
 
-def checkpointed(step):
+def checkpointed(step, *, takeover=False):
     """`step` that first passes the cancellation checkpoint (a no-op inside a protected scope, see `checkpoint`)."""
     def wrapped(*a, **k):
         checkpoint()
         boundary()  # ONE-9b: a later phase of a protected hand-over does not start once the scope's deadline has passed
+        if takeover:
+            handover.publish()
         return step(*a, **k)
     return wrapped
 
@@ -349,7 +351,7 @@ def load_cli():
     for name in _CHECKPOINTED:
         step = getattr(module, name, None)
         if callable(step):
-            setattr(module, name, checkpointed(step))
+            setattr(module, name, checkpointed(step, takeover=name == "_run_update_takeover"))
     _CLI.append(module)
     return module
 
@@ -397,6 +399,9 @@ def run_nested(args):
     path = str(args[0])
     _load_nested(path)
     sys.argv = [path, *args[1:]]
+    pair = handover.preparing()
+    if pair and args[1:2] == ["prepare-bytecode"] and path == str(CLONE / "packages/codex-agents/scripts/install.py"):
+        return _NESTED[path].main(stage=lambda *items: pair.prepare(_NESTED[path], *items))
     return _NESTED[path].main()
 
 

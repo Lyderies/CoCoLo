@@ -756,7 +756,8 @@ class Wizard:
             if pending and self.install_exists is True:
                 records = bytecode_records()
                 evidence = handover.preparation(records.record_home(), self.project,
-                                                inproc.load_cli().COLLECTOR_RUNTIME_DIGEST, records.interpreter_key())
+                                                inproc.load_cli().COLLECTOR_RUNTIME_DIGEST, records.interpreter_key(),
+                                                private=True)
             with evidence as prepared:
                 if self.install_exists and not self.prepare_bytecode_update():
                     return False
