@@ -7,9 +7,7 @@ installation on a confirmed fresh home, before checking Git. Existing and
 legacy records, update, preview, engine and reviewed commands retain their
 own checks. No approval for bypasses or changes to handover.
 
-## Outgoing hand-offs
-
-None. Scripted first use stays with this unit.
+## Tests and results
 
 Initial run stopped when the lifecycle snapshot tried to read the missing
 ledger. The new test now checks the live outcome before reading the ledger,
@@ -26,3 +24,27 @@ registration reported no trusted protected collector runtime. Keep the full
 journey red until the protected launch requirement is met. Prepare the copy
 for a new installation only after package application, runtime matching and
 registration choice. Preserve all ordinary selection and authorization.
+
+After the installer has applied a new project and the user chooses
+registration, setup uses its existing preparation operation to supply the
+protected runtime. Registration still performs ordinary verification. Updates
+use their prior path. No changes to the service, runtime or command rule.
+The full fresh setup test now passes. Invalid answers still leave the root
+absent. All 186 focused checks including one temporary registration check
+passed, and all 174 separate guard, handover and service checks passed.
+The original lifecycle checks for fresh setup, second setup and same-build
+update passed in sequence. A separate control with the optional commands
+rule declined left no rule and one protected collector copy, with ready
+status. All three selected collector behavior tests passed on their assigned
+drivers. No real provider, owner installation or release acceptance.
+
+## Outgoing hand-offs
+
+H-099-scripted-1. scripts/e2e_checks_update_safety.py:111-125 and
+scripts/e2e_support.py:79-105. The same-build forced failure control
+unexpectedly returned success and did not set its intended marker. The
+first module timestamp changed. Neither historical nor same-build rollback
+is proven. The upgrade recovery unit must prove that its disposable fault
+actually fires after the first installer applies, then show exact restoration
+and successful retry. Native end-to-end proof before upgrade acceptance.
+Keep the production source-only preload and the existing rollback assertions.

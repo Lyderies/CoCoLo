@@ -1597,6 +1597,13 @@ class Wizard:
             self.mark_step(5, "skip", "old records not moved")
             t.pause()
             return
+        # An update already prepared the protected copy before handover.
+        # A new project only became eligible after the installer wrote it.
+        # Registration needs that copy even when the commands rule is skipped.
+        if self.install_applied and not self.install_exists and not self.prepare_bytecode_update():
+            self.mark_step(5, "fail", "collector runtime preparation failed")
+            t.pause()
+            return
         approval = ['--upgrade-ledger'] if self.ledger_upgrade_approved else []
         status = self.run_owner_cli("Registering the collector", "learning-register", "--project-root", self.project,
                                     *approval, *legacy, draw=self.t.render)
