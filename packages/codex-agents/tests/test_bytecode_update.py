@@ -427,6 +427,54 @@ else: raise AssertionError('newer store was accepted')
         with self.assertRaisesRegex(HostCommandError, 'temporary directory'):
             project_cli(project)
 
+    @requirements('S13H-U2', 'S13H-U6')
+    def test_concurrent_preparation_cannot_take_an_active_writers_staging(self):
+        import contextlib
+        import io
+        from tests.test_installer import installer
+        from tests.test_host_commands import install_package
+        project = install_package(self.root / 'project')
+        (project / '.git').mkdir()
+        args = [str(Path(installer.__file__).resolve()), 'prepare-bytecode', '--target', str(project), '--apply']
+        observations = []
+        write = installer._atomic_write_managed
+
+        def prepare():
+            return subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', *args],
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+
+        def during_first_write(target, relative, *rest, **kwargs):
+            result = write(target, relative, *rest, **kwargs)
+            if not observations and '/.building-' in relative:
+                staging = project / relative
+                before = self.snapshot(project)
+                identity = staging.stat().st_ino
+                other = prepare()
+                observations.append((other, before == self.snapshot(project),
+                                     staging.exists() and identity == staging.stat().st_ino))
+            return result
+
+        output = io.StringIO()
+        with mock.patch.object(installer, '_atomic_write_managed', side_effect=during_first_write), \
+             mock.patch.object(sys, 'argv', args), contextlib.redirect_stdout(output):
+            code = installer.main()
+        self.assertEqual(1, len(observations))
+        other, unchanged, same_file = observations[0]
+        with self.subTest(writer="second"):
+            self.assertNotEqual(0, other.returncode)
+            rejected = json.loads(other.stdout)
+            self.assertIs(rejected["ready"], False)
+            self.assertIn("in progress", rejected["error"])
+            self.assertEqual([], rejected["writes"])
+        with self.subTest(writer="first"):
+            self.assertTrue(unchanged and same_file)
+            self.assertEqual(0, code, json.loads(output.getvalue()).get("error"))
+            self.assertTrue(json.loads(output.getvalue())["ready"])
+        retry = prepare()
+        self.assertEqual(0, retry.returncode, retry.stderr)
+        self.assertEqual([], json.loads(retry.stdout)["writes"])
+        self.assertFalse(list(project.rglob('.building-*')))
+
     @requirements('S13H-U2', 'S13H-U5', 'S13H-S1')
     def test_prepared_successor_inventory_survives_the_source_switch(self):
         from tests.test_installer import installer, InstallerTests
