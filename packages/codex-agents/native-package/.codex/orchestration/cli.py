@@ -740,7 +740,7 @@ def _run_update_takeover(args):
     from codex_agents.takeover_journal import TakeoverJournal, JournalError
     from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
     from codex_agents.takeover_preflight import consented_intent, read_plan
-    from codex_agents.update_takeover import TakeoverError
+    from codex_agents.update_takeover import TakeoverError, attempt_state
     root = Path(args.state_root).expanduser() if args.state_root is not None else default_state_root()
     try:
         os.lstat(root / 'learning.sqlite3')
@@ -767,6 +767,8 @@ def _run_update_takeover(args):
                 raise TakeoverError('records_upgrade_declined')
             if not fresh['needed']:
                 raise TakeoverError('predecessor_unverified')
+            if attempt_state(fresh['intent']) != attempt_state(plan['intent']):
+                raise TakeoverError('takeover_unfinished')
             # UPD-0888-11: the loss the owner accepted (the child count setup's warning showed) goes into the intent the
             # journal is created from; a resumed hand-over keeps the consent its journal recorded.
             return consented_intent(fresh['intent'], getattr(args, 'lose_children', 0))

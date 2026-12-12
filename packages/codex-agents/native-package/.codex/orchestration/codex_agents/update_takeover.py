@@ -115,14 +115,39 @@ def stop_until_excluded(stop, held, *, phase='collector_stopping'):
     raise TakeoverError('predecessor_lock_inherited', phase=phase)
 
 
+def attempt_state(intent):
+    """The identity and phase that the caller observed, independent of mutable reports."""
+    successor = intent['successor']
+    return (intent['project_id'], intent['root_digest'], successor['version'], successor['digest'],
+            intent.get('takeover_id'), intent.get('phase'))
+
+
 class UpdateTakeover:
-    def __init__(self, root, operations, *, checkpoint=None):
+    def __init__(self, root, operations, *, checkpoint=None, expected=None):
         self.journal = TakeoverJournal(root)
         self.operations = operations
         self.checkpoint = checkpoint
+        self.expected = expected
+
+    def _current(self, intent):
+        # Recheck after acquiring the runtime lock. A replacement can have
+        # the same project, successor and phase, even on an ordinary retry.
+        document = self.journal.read()
+        state = attempt_state(intent)
+        if document is None:
+            if state[4] is not None or (self.expected is not None and self.expected != state):
+                raise TakeoverError('takeover_unfinished')
+            return None
+        current = attempt_state(document)
+        if (current[:4] != state[:4] or (state[4] is not None and state != current)
+                or (self.expected is not None and self.expected != current)):
+            raise TakeoverError('takeover_unfinished')
+        self.expected = current
+        return document
 
     def _phase(self, document, phase):
         document = self.journal.phase(document, phase)
+        self.expected = attempt_state(document)
         if self.checkpoint is not None:
             self.checkpoint(phase, document)
         return document
@@ -131,12 +156,8 @@ class UpdateTakeover:
         # The caller holds collector-runtime.lock throughout this method and the
         # account start. Preflight itself is read-only, including on a resume.
         intent = self.operations.preflight()
-        document = self.journal.read()
-        if document is not None:
-            if (document['project_id'] != intent['project_id'] or document['root_digest'] != intent['root_digest']
-                    or document['successor'] != intent['successor']):
-                raise TakeoverError('takeover_unfinished')
-        else:
+        document = self._current(intent)
+        if document is None:
             document = self.journal.create(intent, self.operations.snapshot_runs())
             if self.checkpoint is not None:
                 self.checkpoint('intent', document)
@@ -196,17 +217,21 @@ class UpdateTakeover:
         return document
 
     def installed(self):
-        document = self.journal.read()
-        if document is None or PHASES.index(document['phase']) < PHASES.index('account_done'):
+        document = self._current(self.operations.preflight())
+        if document is None or document['phase'] not in ('account_done', 'installed'):
             raise TakeoverError('takeover_unfinished', phase='installed')
+        if document['phase'] == 'installed':
+            return document
         return self._phase(document, 'installed')
 
     def complete(self):
-        document = self.journal.read()
+        document = self._current(self.operations.preflight())
         if document is None:
             return
         if PHASES.index(document['phase']) < PHASES.index('installed'):
             raise TakeoverError('takeover_unfinished', phase=document['phase'])
-        self.operations.finish(document)
-        document = self._phase(document, 'complete')
+        if document['phase'] != 'complete':
+            self.operations.finish(document)
+            self._phase(document, 'complete')
         self.journal.remove()
+        self.expected = None

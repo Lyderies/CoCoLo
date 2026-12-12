@@ -72,3 +72,10 @@ The recovery candidate must retain every previous runtime digest. A stale
 installed checkpoint must never move complete back to installed. Test both
 the durable coordinator and the owner command before enabling any change
 to service startup order. Keep activation off.
+
+On the combined installer the original stale coordinator advanced all
+eight replacement cases. The owner command accepted all three replacements
+during lock acquisition. A late installed checkpoint rewound complete.
+The local correction compares the observed attempt and phase with the
+journal under the runtime lock. It does not change service startup order.
+Earlier preinstall and reporting failures remain open. Do not activate.

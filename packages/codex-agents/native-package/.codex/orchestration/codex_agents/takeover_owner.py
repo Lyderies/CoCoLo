@@ -20,7 +20,7 @@ from .collector_client import CollectorClient, COLLECTOR_RUNTIME_DIGEST
 from .collector_contracts import CollectorError, COLLECTOR_PROTOCOL_VERSION, _version_tuple
 from .takeover_journal import TakeoverJournal, atomic_owner_file, fsync_directory
 from .takeover_process import pin_predecessor, require_free_locks
-from .update_takeover import TakeoverError, UpdateTakeover, stop_until_excluded
+from .update_takeover import TakeoverError, UpdateTakeover, attempt_state, stop_until_excluded
 
 # UPG-6: these and later collectors judge the stop using their loaded digest.
 FIRST_IDENTITY_STOP_VERSION = (0, 8, 56)
@@ -500,7 +500,7 @@ class OwnerOperations:
 
 def run_owner_takeover(operations, *, action='run'):
     """T0 first; one runtime-lock descriptor stays owned through account restart."""
-    operations.preflight()
+    expected = attempt_state(operations.preflight())
     # Created as every other taker creates it (collector start, owner registration): a state root
     # whose collector was never auto-started has no lock file yet, and that is a free lock, not a
     # crash (S5 final fix, found by the native archive witness).
@@ -517,7 +517,7 @@ def run_owner_takeover(operations, *, action='run'):
                 if time.monotonic() >= deadline:
                     raise TakeoverError('update_busy') from None
                 time.sleep(0.02)
-        command = UpdateTakeover(operations.state.root, operations)
+        command = UpdateTakeover(operations.state.root, operations, expected=expected)
         return getattr(command, action)()
     finally:
         operations.close()
