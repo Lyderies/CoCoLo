@@ -376,6 +376,89 @@ class PackageRecoveryTests(unittest.TestCase):
             parents = {str(parent) for path in files for parent in path.parents if parent != Path(".")}
             self.assertEqual({str(name) for name in files} | (parents - protected.keys()), gained)
 
+    @requirements("L11.2", why_not_scenario="Disposable 0.8.66 wizard stops before dispatch or loses the receiver reply.")
+    def test_takeover_entry_distinguishes_refusal_from_a_lost_reply(self):
+        import inspect
+        import textwrap
+        for entered in (False, True):
+            with self.subTest(entered=entered), e2e_support.World() as world:
+                trusted_interpreter_checks(world)
+                safety.set_up_previous(world, safety.previous_clone(world))
+                safety.quiet(world)
+                project = digest(str(world.project.resolve()).encode())
+                store = world.home / ".codex/cocolo-setup" / project
+                copies = world.home / ".codex/agent-orchestration"
+                marker = world.home / ".e2e-bin"
+                receiver = marker / "at-receiver.json"
+                transient = f"{project[:12]}/.pins/bytecode-unproven.json"
+                self.assertNotIn(transient, inventory(copies))
+                entry = "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n"
+                observe = '''        if args[:1] == ("learning-update-takeover",) and "run" in args:
+            import hashlib, json, os, stat
+            from pathlib import Path
+''' + textwrap.indent(inspect.getsource(digest) + inspect.getsource(inventory), " " * 12) + '''
+            result = self.last_reply
+            root = Path(self.project)
+            copies = Path.home() / ".codex/agent-orchestration"
+            current = inventory(copies)
+            key = digest(str(root.resolve()).encode())
+            current.pop(f"{key[:12]}/.pins/bytecode-unproven.json", None)
+            checked = [w for w in result["writes"] if w["after"] and w["path"].endswith(".pyc")
+                       and digest((root / w["path"]).read_bytes()) == w["after"]]
+            folder = Path.home() / ".codex/cocolo-setup" / key
+            snapshot = dict(project=inventory(root), protected=current,
+                            ready=result["ready"], bound=result["bytecode_digest"],
+                            persisted=len(checked), decisions=[json.loads(p.read_bytes()) for p in folder.glob("*.json")])
+            (Path.home() / ".e2e-bin" / "pre-dispatch.json").write_text(json.dumps(snapshot))
+'''
+                if not entered:
+                    observe += '''            self.last_reply = {}
+            return 2
+'''
+                # Let the real in-process receiver and CLI dispatch run. Stop at
+                # the owner handler before service effects, without a JSON reply.
+                call = "        return _CLI[0].main()\n"
+                lost = '''        if args[:1] == ["learning-update-takeover"] and "run" in args:
+            def interrupt(parsed):
+                import hashlib, json
+                key = hashlib.sha256(str(Path(parsed.project_root).resolve()).encode()).hexdigest()
+                folder = Path.home() / ".codex/cocolo-setup" / key
+                seen = [json.loads(p.read_bytes()) for p in folder.glob("*.json")]
+                (Path.home() / ".e2e-bin/at-receiver.json").write_text(json.dumps(seen))
+                raise SystemExit(2)
+            _CLI[0]._run_update_takeover = interrupt
+'''
+                safety.write_patches(world, [
+                    {"module": "setup_wizard.flow", "old": entry, "new": entry + observe},
+                    {"module": "setup_wizard.inproc", "old": call, "new": lost + call},
+                ])
+                failed = update_run(world, refuses=True)
+                self.assertFalse(failed.timed_out)
+                self.assertNotEqual(0, failed.code)
+                witness = marker / "pre-dispatch.json"
+                self.assertTrue(witness.is_file(), e2e_support.diagnostic_tail(failed.text))
+                state = json.loads(witness.read_bytes())
+                self.assertIs(state["ready"], True)
+                self.assertRegex(state["bound"], "^[a-f0-9]{64}$")
+                self.assertGreater(state["persisted"], 0)
+                self.assertEqual(entered, receiver.is_file(), e2e_support.diagnostic_tail(failed.text))
+                for label, root in (("project", world.project), ("protected", copies)):
+                    self.assertEqual(state[label], {k: list(v) for k, v in inventory(root).items()})
+                self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
+                self.assertTrue(safety.observe(world, ready=True).ready)
+                self.assertEqual(1, len(state["decisions"]))
+                intent, = state["decisions"]
+                self.assertEqual("prepared", intent["phase"])
+                self.assertEqual(state["bound"], intent["bound"])
+                self.assertEqual(state["persisted"], intent["persisted"])
+                self.assertEqual(project, intent["project"])
+                self.assertRegex(intent["run"], "^[0-9a-f]{32}$")
+                self.assertNotEqual(intent["before"], intent["after"])
+                answer = dict(intent, phase="entered" if entered else "fenced")
+                self.assertEqual(answer, json.loads((store / (intent["run"] + ".json")).read_bytes()))
+                if entered:
+                    self.assertEqual([answer], json.loads(receiver.read_bytes()))
+
     def prepare_existing_candidate(self, world):
         prepared = python_tool(world, ROOT / "packages/codex-agents", "install.py",
                                "prepare-bytecode", "--target", str(world.project), "--apply")

@@ -5718,7 +5718,8 @@
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_first_preparation_accounts_for_project_and_protected_changes",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_refusal_before_takeover_preserves_the_earlier_install",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_refusal_retains_existing_candidate_and_interrupted_preparation",
-   "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_refusal_reuses_a_completed_candidate_without_replacing_it"
+   "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_refusal_reuses_a_completed_candidate_without_replacing_it",
+   "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_takeover_entry_distinguishes_refusal_from_a_lost_reply"
   ],
   "lifecycle_checks": [
    "lifecycle:l11_2_update_failed_part_way_is_rolled_back_records_unchanged_next_attempt_succeeds"

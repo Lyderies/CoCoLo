@@ -168,3 +168,15 @@ reuse, ambiguous staging refusal, interrupted setup resume, current
 version rollback and catalogue checks passed. No continuous availability,
 complete historical upgrade, crash ownership or installation claim.
 Keep disabled pending affected tests and independent review.
+
+## Distinguishing a refused dispatch from receiver entry
+
+L11.2. After verified preparation of a real earlier installation, inject
+either refusal before dispatch or loss of the reply at the first owner
+handler instruction. Record the same preparation evidence before both.
+Only the receiver may claim entry. A separate locked decision must
+exclude late entry when dispatch did not run. Neither state permits
+compensation here. Compare both inventories to the immediate dispatch
+snapshot, apart from the usual transient unproven marker that must be
+gone after final verification. The original pre-install comparison stays
+in force separately.
