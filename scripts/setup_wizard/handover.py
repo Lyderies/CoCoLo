@@ -21,20 +21,28 @@ _dispatch = contextvars.ContextVar("wizard_handover", default=None)
 
 
 @contextlib.contextmanager
-def locked(home, project):
+def locked(home, project, *, create=True):
     """Serialize preparation, receiver entry and fencing on a stable private directory."""
     if not re.fullmatch("[a-f0-9]{64}", project):
         raise ValueError("invalid handover project")
     fd = os.open(home, _DIRECTORY)
     try:
         for name in (".codex", "cocolo-setup", project):
+            if create:
+                try:
+                    os.mkdir(name, 0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                else:
+                    os.fsync(fd)
             try:
-                os.mkdir(name, 0o700, dir_fd=fd)
-            except FileExistsError:
-                pass
-            else:
-                os.fsync(fd)
-            parent, fd = fd, os.open(name, _DIRECTORY, dir_fd=fd)
+                child = os.open(name, _DIRECTORY, dir_fd=fd)
+            except FileNotFoundError:
+                if create:
+                    raise
+                yield None
+                return
+            parent, fd = fd, child
             os.close(parent)
             info = os.fstat(fd)
             if info.st_uid != os.geteuid() or info.st_mode & (0o022 if name == ".codex" else 0o077):
@@ -220,6 +228,18 @@ def _previous(folder, project):
     except RecursionError:
         raise ValueError("invalid handover record") from None
     return record
+
+
+@contextlib.contextmanager
+def startup_proof(home, root):
+    """Keep the existing decision locked while proving a previous run's bytecode."""
+    if home is None:
+        yield True
+        return
+    project = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()
+    with locked(home, project, create=False) as folder:
+        prior = _previous(folder, project) if folder is not None else None
+        yield not (prior and prior["phase"] == "preparing" and "stage" in prior)
 
 
 class PublicationUnconfirmed(ValueError):

@@ -2264,7 +2264,7 @@ class Wizard:
         self.verify_rule()
         self.t.pause()
 
-    def prove_bytecode(self, project: str) -> str | None:
+    def prove_bytecode(self, project: str, *, keep_pending: bool = False) -> str | None:
         """S13H-S9: one proof pass in a process that has no setup run folder and an empty memo: every module is compiled
         fresh and compared byte for byte with the installed folder, the protected copy and the release folder. None
         when proven, else the plain reason (S13H-S9b: the installer removes what it could not prove)."""
@@ -2287,7 +2287,8 @@ class Wizard:
                     f"{PROOF_SECONDS} seconds), so it may be unproven; run setup again")
         if status == 0:
             self.bytecode_unproven.discard(project)
-            return self.clear_record(project)
+            # Installed files alone cannot prove an unfinished private preparation.
+            return None if keep_pending else self.clear_record(project)
         reply = self.last_reply
         if isinstance(reply, dict) and isinstance(reply.get("error"), str):
             # The installer ran, said why and removed what failed; the on-disk record stays (S13H-S9e, S9f).
@@ -2307,7 +2308,7 @@ class Wizard:
                     + type(exc).__name__ + "), so CoCoLo keeps running this project from source; run setup again")
         return None
 
-    def final_bytecode_proof(self, projects: list[str] | None = None) -> str | None:
+    def final_bytecode_proof(self, projects: list[str] | None = None, *, keep_pending: bool = False) -> str | None:
         """S13H-S9a: prove every project whose bytecode may have been persisted (or `projects`). Runs on EVERY exit,
         before the run folder is removed. S13H-S9g: further signals are ignored BEFORE the active command is stopped,
         so no second signal can land between the two. None when nothing is pending or all passed."""
@@ -2323,7 +2324,7 @@ class Wizard:
             if not pending:
                 return None
             self.t.stop_active()
-            problems = [problem for project in pending if (problem := self.prove_bytecode(project))]
+            problems = [problem for project in pending if (problem := self.prove_bytecode(project, keep_pending=keep_pending))]
         finally:
             for number, handler in saved.items():
                 signal.signal(number, handler)
@@ -2339,12 +2340,18 @@ class Wizard:
         records = bytecode_records()
         try:
             home = records.record_home()
-            left = home is not None and records.unproven_recorded(project, home)
-        except (OSError, ValueError, KeyError):
-            left = True
-        if not left:
-            return
-        failure = self.final_bytecode_proof([project])
+            with handover.startup_proof(home, project) as allowed:
+                left = home is not None and records.unproven_recorded(project, home)
+                if left:
+                    failure = self.final_bytecode_proof([project], keep_pending=not allowed)
+                if not allowed:
+                    raise Stop(1, "Setup was interrupted before verification. Keep the project and its "
+                               "private files unchanged until the earlier setup can be checked.", stderr=True)
+                if not left:
+                    return
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            raise Stop(1, "Setup could not confirm the hand-over record. Keep the earlier files "
+                       "unchanged and check the previous setup.", stderr=True) from exc
         if failure is None:
             self.t.list_add("ok", "Bytecode an earlier setup run left unproven was checked: it is proven")
         else:

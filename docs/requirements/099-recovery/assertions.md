@@ -133,3 +133,9 @@ Added an actual process exit after both destinations are verified and before the
 ## Release test launcher warnings
 
 The earlier thread polling loop failed if the wizard exited before dispatch or waited more than 60 seconds. The terminal driver now owns the overall timeout. Require both the dispatch and contender completion markers explicitly and keep the original 30 second child deadline, post-contender marker, refusal, empty write reports, inventory and service assertions. No production change.
+
+Added a three-point interrupted preparation check. The retry must still
+run the fresh proof when pending, preserve the marker even after successful
+installed-file verification, and stop before any new handover. No existing
+assertion changes. All previous restart, lost reply and publication checks
+remain separate.

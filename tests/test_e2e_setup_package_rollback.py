@@ -1206,7 +1206,12 @@ class PackageRecoveryTests(unittest.TestCase):
 
                 original = state()
                 refuse_handover(world)
+                proof = '        if status == 0:\n            self.bytecode_unproven.discard(project)\n'
+                patches = json.loads((marker / "patches.json").read_bytes())
+                observed = proof + '            (Path.home() / ".e2e-bin/installed-verified").touch()\n'
+                safety.write_patches(world, patches + [{"module": "setup_wizard.flow", "old": proof, "new": observed}])
                 second = update_run(world, refuses=True)
+                self.assertEqual(point != "before marking", (marker / "installed-verified").is_file())
                 self.assertFalse(second.timed_out)
                 self.assertNotEqual(0, second.code)
                 self.assertFalse((marker / "refused.json").exists())

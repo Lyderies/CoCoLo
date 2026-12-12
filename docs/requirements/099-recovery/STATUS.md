@@ -344,3 +344,10 @@ stop before attempting takeover or clearing pending proof. Check abrupt
 exit before and after the marker and after staging in a real earlier
 installation. Retain project, launch and handover inventories and identities,
 earlier process IDs and the listening service. No automatic resumption.
+
+The original retry lost the pending record after either of the last two
+interruptions. On startup inspect the active decision under the existing
+handover lock without creating a folder. A private preparation with no
+verified snapshot blocks retry. Still run the mandatory fresh proof for
+pending installed files. Success alone cannot settle the pending record
+for that private attempt. No change to service or publication order.
