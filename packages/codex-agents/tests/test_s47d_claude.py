@@ -1170,6 +1170,7 @@ PUBLISHED_0893 = '2992f9789ef51d782c0cec79927c94d2639c1fc74bd605586ae6b5dcbf9178
 RECORDED_0894 = '4a8599d647a0e2c27910a2e023bfff1dd9dfe2b416133dc7f4ac039a0789dcb7'
 RECORDED_0895 = '72dda5985fadbf4a86c98e6b0fbd0fc073bedc2b502f31e4d346d8d51b8e24fc'
 RECORDED_0896 = 'c5f1d74fe3118bb9bb8a42c2014ea316afc72d19071ed0ada07c24f637c506be'
+RECORDED_0897 = '512759a9d0c4bdb971c9ab5ac37098d7fd6920ec82f086fc901ee7a8d2169057'
 
 
 class VersionRecordTests(unittest.TestCase):
@@ -1182,8 +1183,8 @@ class VersionRecordTests(unittest.TestCase):
         package = ORCHESTRATION_ROOT.parent.parent.parent
         version = (package / 'native-package' / 'VERSION').read_text().strip()
         releases = json.loads((package / 'runtime-releases.json').read_text())
-        # Runner and review changes require a distinct build after local 0.8.96.
-        self.assertEqual('0.8.97', version)
+        # Retain direct state read compatibility after local 0.8.97.
+        self.assertEqual('0.8.98', version)
         self.assertEqual(PUBLISHED_0888, releases['0.8.88'])
         self.assertEqual(PUBLISHED_0889, releases['0.8.89'])
         self.assertEqual(PUBLISHED_0890, releases['0.8.90'])
@@ -1196,14 +1197,16 @@ class VersionRecordTests(unittest.TestCase):
         self.assertNotEqual(RECORDED_0895, COLLECTOR_RUNTIME_DIGEST)
         self.assertEqual(RECORDED_0896, releases['0.8.96'])
         self.assertNotEqual(RECORDED_0896, COLLECTOR_RUNTIME_DIGEST)
-        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.97'])
+        self.assertEqual(RECORDED_0897, releases['0.8.97'])
+        self.assertNotEqual(RECORDED_0897, COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.98'])
         self.assertNotEqual(PUBLISHED_0888, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0889, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0890, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0891, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0892, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0893, COLLECTOR_RUNTIME_DIGEST)
-        self.assertEqual(['0.8.93', '0.8.94', '0.8.95', '0.8.96', '0.8.97'], list(releases)[-5:])
+        self.assertEqual(['0.8.93', '0.8.94', '0.8.95', '0.8.96', '0.8.97', '0.8.98'], list(releases)[-6:])
 
 
 if __name__ == '__main__':
