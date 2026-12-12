@@ -30,3 +30,18 @@ the old manifest version matched. Retry stopped during handover at step four.
 These are four failed assertions in one scenario. A rollback after partial
 apply has yet to be demonstrated. All eight catalogue tests passed. Full
 metadata validation found no errors. No implementation or assertion change.
+
+## Approved temporary service pause
+
+The owner permits a temporary shared service pause after failed installation.
+Restore the earlier project and Git state, protect the records, explain the
+pause and give a retry command. Other projects may lose record access until
+successful retry. The successor must still require a matching installed
+project. Authorization alone cannot mean it is running. A preinstall report
+must neither contact it nor report success on its behalf. Retry must retain
+the same durable authorization without repeating conversion or stops.
+
+These coordinator and reporting tests are discriminators. They cannot prove
+real rollback, exclusion between concurrent installers, restoration after
+a crash, installed readiness or a successful retry. Keep real historical
+takeover intercepted while these obligations are open.

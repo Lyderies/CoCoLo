@@ -133,6 +133,27 @@ class JournalTests(unittest.TestCase):
         from codex_agents.takeover_journal import TakeoverJournal
         return TakeoverJournal(self.root)
 
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_preinstall_authorization_does_not_start_the_successor_on_an_older_project(self):
+        """The project still holds the older files until the installer runs."""
+        phases = []
+        result = self.takeover(lambda phase, document: phases.append(phase)).run()
+        self.assertEqual('authorized', result['phase'])
+        self.assertEqual(list(PHASES[:PHASES.index('authorized') + 1]), phases)
+        self.assertNotIn('start_collector', self.ops.events)
+        self.assertIsNone(self.ops.collector)
+        self.assertIsNone(self.ops.service)
+        self.assertEqual(b'successor', self.ops.authorization)
+        self.assertEqual(result, self.journal().read())
+        # A failed package transaction leaves the earlier files in place.
+        # The new coordinator sees that same authorized attempt on retry.
+        before = list(self.ops.events)
+        retry = self.takeover().run()
+        self.assertEqual(result, retry)
+        self.assertEqual(result, self.journal().read())
+        self.assertEqual(before, self.ops.events)
+        self.assertIsNone(self.ops.collector)
+
     @requirements('RS-B-B4t-0', 'RS-B-B4t-1')
     def test_B4t_0_update_with_a_running_child_goes_ahead(self):
         with mock.patch('os.kill', side_effect=AssertionError('collector signal')), \

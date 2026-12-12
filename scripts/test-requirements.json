@@ -8370,6 +8370,7 @@
    "codex:tests.test_b4t_native_p68.RealP68LaunchCopyTests.test_B4t_0869_idle_real_P68_service_from_its_launch_copy_is_stopped_by_its_stop_op",
    "codex:tests.test_b4t_native_p69.RealP69LaunchCopyTests.test_B4t_0871_idle_real_P69_service_is_taken_over_without_a_signal_and_the_floor_rises",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_0_update_with_a_running_child_goes_ahead",
+   "codex:tests.test_b4t_takeover.JournalTests.test_preinstall_authorization_does_not_start_the_successor_on_an_older_project",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_update_check_replaces_only_the_running_child_refusal",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply",
    "root:test_e2e_dupd1_upgrade_journey_rollback.RollbackJourneyTests.test_partial_install_restores_project_and_retry_finishes"
@@ -8392,6 +8393,7 @@
    "codex:tests.test_b4t_takeover.JournalTests.test_journal_past_the_run_and_byte_limits_changes_nothing",
    "codex:tests.test_b4t_takeover.JournalTests.test_journal_rejects_symlink_oversize_duplicate_keys_and_wrong_project",
    "codex:tests.test_b4t_takeover.JournalTests.test_native_owner_failure_keeps_the_phase_and_never_exposes_raw_error_text",
+   "codex:tests.test_b4t_takeover.JournalTests.test_preinstall_authorization_does_not_start_the_successor_on_an_older_project",
    "codex:tests.test_b4t_takeover.JournalTests.test_published_phase_names_follow_exit_authorization_and_the_completed_run_reads",
    "codex:tests.test_b4t_takeover.LineageTests.test_B4t_5_chained_takeover_A_B_C",
    "codex:tests.test_b4t_takeover.MigrationCutsTests.test_B4t_10_internal_T5_crash_cuts",
@@ -8410,6 +8412,7 @@
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_straggler_past_three_rounds_never_reaches_an_owner_open",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_declined_upgrade_or_failed_takeover_does_not_start_an_install",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_owner_command_exposes_run_installed_and_complete_without_a_second_install",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_preinstall_report_does_not_request_an_account_start",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply",
    "codex:tests.test_b4t_takeover_owner.RetentionA1Tests.test_B4t_A1_takeover_tables_have_retention_and_caps",
    "codex:tests.test_b4t_takeover_owner.RetentionA1Tests.test_retention_keeps_refused_obligations_and_rolls_back_a_failed_pass",
@@ -8586,6 +8589,7 @@
    "codex:tests.test_b4t_takeover.StartBarrierTests.test_B4t_3_direct_learning_serve_is_refused_at_every_phase",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_another_projects_unfinished_takeover_names_its_verified_B4m_command",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_owner_report_reads_other_projects_after_account_handover_without_a_project_service",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_preinstall_report_does_not_request_an_account_start",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_recovery_handover_names_the_B4m_update_command"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-7",
