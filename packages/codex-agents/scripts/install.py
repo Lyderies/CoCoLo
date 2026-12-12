@@ -96,14 +96,35 @@ class _WriterUnavailable(InstallError):
     """No permission to mutate this target, including proof failure cleanup."""
 
 
-def _publication_receipt(folder, name):
+def _publication_receipt(folder, name, limit=256):
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 256):
+                or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > limit):
             raise ValueError("unsafe handover record")
-        return stream.read(257)
+        data = stream.read(limit + 1)
+        if len(data) != info.st_size:
+            raise ValueError("truncated handover record")
+        return data
+
+
+def _active_handover(folder, project):
+    """An entered private pair needs completion even if both side files were lost."""
+    active = _publication_receipt(folder, "active", 97)
+    if not re.fullmatch(rb"[a-f0-9]{32}:[a-f0-9]{64}", active):
+        raise ValueError("invalid handover pointer")
+    run, digest = active.decode("ascii").split(":")
+    data = _publication_receipt(folder, run + ".json", 16384)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("changed handover record")
+    record = json.loads(data)
+    if (not isinstance(record, dict) or record.get("format") != 1 or record.get("project") != project
+            or record.get("run") != run or record.get("phase") not in {"preparing", "prepared", "entered", "fenced"}):
+        raise ValueError("unrelated handover record")
+    if record["phase"] == "entered" and "stage" in record:
+        return run
+    return None
 
 
 def _check_wizard_publication(root):
@@ -126,17 +147,22 @@ def _check_wizard_publication(root):
                     raise ValueError("unsafe wizard folder")
             names = os.listdir(folder)
             runs = {n.split(".")[0] for n in names if n.endswith((".promoting", ".published"))}
+            if names:
+                active = _active_handover(folder, project)
+                if active is not None:
+                    runs.add(active)
             for run in runs:
                 if not re.fullmatch("[a-f0-9]{32}", run):
                     raise ValueError("invalid handover run")
                 start = _publication_receipt(folder, run + ".promoting")
                 complete = _publication_receipt(folder, run + ".published")
-                if (not re.fullmatch((project + ":" + run + ":[a-f0-9]{64}").encode(), start)
-                        or complete != hashlib.sha256(start).hexdigest().encode()):
+                decision = _publication_receipt(folder, run + ".json", 16384)
+                expected = project + ":" + run + ":" + hashlib.sha256(decision).hexdigest()
+                if start != expected.encode() or complete != hashlib.sha256(start).hexdigest().encode():
                     raise ValueError("incomplete handover")
         finally:
             os.close(folder)
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError, RecursionError):
         raise _WriterUnavailable("An earlier handover could not be confirmed. Keep the installation files "
                                  "unchanged and check the earlier setup before retrying.") from None
 

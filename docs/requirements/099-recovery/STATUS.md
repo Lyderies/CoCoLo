@@ -322,3 +322,13 @@ project's publication records after taking its target lock before package
 changes. The separate final bytecode proof is unchanged. An incomplete
 publication stops for investigation. No automatic continuation, adoption
 or disposal. Marker consistency does not establish ownership.
+
+## Last publication boundary
+
+An earlier native prepare succeeded after forced exit with both final
+locations present and both publication markers missing. Require the active
+wizard decision to match its project, run and exact bytes before any package
+write. An entered private pair requires its start and completion records
+even when neither marker was discovered. Check each listed publication
+against its saved decision. Keep the final proof separate. These checks
+detect missing or contradictory local evidence and do not prove ownership.
