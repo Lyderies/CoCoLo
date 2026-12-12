@@ -1,5 +1,7 @@
 """Shared RT-18 stream transport; no provider selection or import effects."""
 import os
+import json
+import time
 import queue
 import signal
 import sys
@@ -21,6 +23,94 @@ CHILD_ENV_PROVIDER = {
 _SEAM_MODULE, _SEAM_PREFIX = "cocolo_test_seams", "FAKE_"
 
 EVENTS_MAX = 4096           # A4R-5: events held between a reader thread and the runner (reader backpressure beyond it)
+
+
+EVENT_LINE_MAX = 64 << 10
+EVENT_BYTES_MAX = 1 << 20
+
+
+def bounded_json(item):
+    """Snapshot JSON without materialising an unbounded string or container encoding.
+
+    String chunks allocate at most 6 KiB of escaped data; retained bytes never exceed
+    the event ceiling. Iteration stops at the first excess byte, including nested data.
+    """
+    out = bytearray()
+    def emit(raw):
+        if len(out) + len(raw) > EVENT_LINE_MAX:
+            raise ValueError('event exceeds 64 KiB')
+        out.extend(raw)
+    def encode(value):
+        if isinstance(value, str):
+            emit(b'"')
+            for start in range(0, len(value), 1024):
+                emit(json.dumps(value[start:start + 1024], ensure_ascii=False)[1:-1].encode())
+            emit(b'"')
+        elif isinstance(value, dict):
+            emit(b'{')
+            for index, (key, child) in enumerate(value.items()):
+                if not isinstance(key, str):
+                    raise ValueError('event keys must be strings')
+                if index:
+                    emit(b', ')
+                encode(key)
+                emit(b': ')
+                encode(child)
+            emit(b'}')
+        elif isinstance(value, (list, tuple)):
+            emit(b'[')
+            for index, child in enumerate(value):
+                if index:
+                    emit(b', ')
+                encode(child)
+            emit(b']')
+        elif value is None or isinstance(value, (bool, int, float)):
+            emit(json.dumps(value, allow_nan=False).encode())
+        else:
+            raise ValueError('event must contain JSON data')
+    try:
+        encode(item)
+    except RecursionError:
+        raise ValueError('event nesting exceeds limit') from None
+    return bytes(out)
+
+
+class EventQueue(queue.Queue):
+    """Count and byte backpressure. Stored JSON snapshots cannot grow after put().
+    The reader waits on the queue condition only; owner commands never take this lock.
+    """
+    def __init__(self):
+        super().__init__(maxsize=EVENTS_MAX)
+        self.bytes_pending = 0
+        self.closed = False
+
+    def put(self, item, block=True, timeout=None):
+        raw = bounded_json(item)
+        with self.not_full:
+            end = None if timeout is None else time.monotonic() + timeout
+            while not self.closed and (self._qsize() >= self.maxsize or self.bytes_pending + len(raw) > EVENT_BYTES_MAX):
+                if not block:
+                    raise queue.Full
+                left = None if end is None else end - time.monotonic()
+                if left is not None and left <= 0:
+                    raise queue.Full
+                self.not_full.wait(left)
+            if self.closed:
+                raise ValueError('event queue abandoned')
+            self._put(raw)
+            self.bytes_pending += len(raw)
+            self.unfinished_tasks += 1
+            self.not_empty.notify()
+
+    def close(self):
+        with self.not_full:
+            self.closed = True
+            self.not_full.notify_all()
+
+    def _get(self):
+        raw = super()._get()
+        self.bytes_pending -= len(raw)
+        return json.loads(raw)
 
 
 def _fixture_prefixes():
@@ -50,13 +140,18 @@ def child_environment(provider, environ, extra=None, scrubbed=()):
 def offer(q, item, abandoned=None, step=0.2):
     """Put `item` on a bounded queue, waiting while it is full (backpressure on the reader). Dropped once the
     process group has been ended (`abandoned` set): nobody reads that queue any more. True when queued."""
-    while True:
+    while abandoned is None or not abandoned.is_set():
         try:
             q.put(item, timeout=step)
             return True
+        except ValueError:
+            if getattr(q, 'closed', False):
+                return False
+            raise
         except queue.Full:
             if abandoned is not None and abandoned.is_set():
                 return False
+    return False
 
 
 class Adapter:
@@ -130,6 +225,9 @@ class Adapter:
         """End: close stdin, wait, then SIGINT, then SIGTERM, then SIGKILL, each step until the process group is
         empty. Safe to call again: a group already ended is never signalled (orch_proc.ProcGroup). False when the
         group could not be emptied: it is still owned and retried (orch_proc.unfinished)."""
+        close = getattr(self.events, 'close', None)
+        if close is not None:
+            close()
         p = self.proc
         if p is None:
             return True

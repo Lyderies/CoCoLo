@@ -26,3 +26,10 @@ compared with that map plus explicit run environment, and engine HTTP proxy inhe
 The bundled profile's source is the single `BUNDLED_SECCOMP_PATH` point. Choice 6 remains OPEN; bundled is interim.
 The engine receives an owner-only private copy of the exact hashed bytes under the CoCoLo state root. Containers
 remain disabled. Real init, platform seccomp and reviewed image acceptance remain primary/owner work.
+
+S26 go-live U17d (GL-CON-3a, S20 LOW-D): `engine_environment` lists, by name only, the variables the container engine
+itself adds that a start may show: `container` (must read back as `podman`), `HOSTNAME` (must equal the inspected
+Config.Hostname and be a plain host name) and `HOME` (must be `/`, podman's value for a user with no passwd entry, seen
+on the egress proxy). The value rules live in `container_runtime.ENGINE_ENVIRONMENT_RULES`; a listed name without a rule
+makes the recipe invalid, any other added variable refuses the start, and a recipe without the list keeps the exact
+comparison. Every variable CoCoLo intends (including a child's own HOME) is still compared exactly.

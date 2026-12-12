@@ -1,14 +1,26 @@
-"""S-1: the sole provider-child configuration boundary, with no import-time I/O.
+"""S-1: the sole provider-child configuration boundary, with an import-time spawn guard.
 
 Callers retain their task arguments, sandbox, provider credentials and process custody.
 No child receives CoCoLo's own credentials or endpoints (A2M1-1).
 Existing launch contracts remain stable, including resumed turns.
 Diagnostics and interactive owner login cannot execute a model turn.
+S26 go-live U9 (GL-SCOPE-1, GL-LAUNCH-2): while any CoCoLo runner session is recorded, no provider child starts on
+this computer (see `native_refusal` and the import-installed process-wide guard below).
 """
+import hashlib
+import heapq
 import json
 import os
 import posixpath
 import pwd
+import re
+import shutil
+import fcntl
+from contextlib import contextmanager
+import stat
+import sys
+from threading import RLock, get_ident, local as _thread_local
+import time
 from typing import NamedTuple
 
 CODEX_DISABLED_FEATURES = (
@@ -120,6 +132,11 @@ CHILD_COCOLO_VARIABLES = frozenset({'COCOLO_RUN_TAG', 'COCOLO_TEST_CUSTODY', 'CO
 # after the A2M1-1 filter (a caller's copy is removed), only as '1', and grants nothing: the one COCOLO_* name besides
 # the custody markers a child carries (docs/requirements/batch0887/REQUIREMENTS.md, seam S2).
 CHILD_SESSION_MARKER = 'COCOLO_CHILD_SESSION'
+# Read-only root bind, outside every writable mount; no host data is exposed.
+CHILD_CONTAINMENT_FILE = '/.cocolo-contained'
+BILLING_DIAGNOSIS_LIMIT = 10
+BILLING_LABEL_LIMIT = 120
+SESSION_DIAGNOSIS_BYTES = 4096
 CHILD_SESSION_PATHS = frozenset({'restricted', 'bridge', 'container', 'gate', 'billing'})
 # A2M2-1 (fix round r1): the one Codex command the observation path builds (account observation, no turn).
 OBSERVATION_ARGS = ['app-server', '--listen', 'stdio://']
@@ -296,3 +313,485 @@ def _check_app_server(path, environment):
     if any(type(account) is str and account.startswith('/')
            and posixpath.normpath(home) == posixpath.normpath(posixpath.join(account, '.codex')) for account in accounts):
         raise ValueError("an app-server child must not use the account's own Codex home")
+
+
+# S26 go-live U9 (GL-SCOPE-1, GL-LAUNCH-2; docs/requirements/s26/GO-LIVE-REQUIREMENTS.md). Owner decision 1048 A: a
+# runner's children run only inside S26 containers, and D1060: every model child path is contained while a runner
+# session exists. A runner session is recorded HERE, in the owner's state (never a project folder), by the sealed
+# runner-write start (`container_launch.ContainerLauncher.start_runner`) before its first container is created, and is
+# ended only by its owner once custody allows (U10/U11). While any record exists, every host spawn of a provider client
+# is refused with one plain reason (`native_refusal`): each reviewed host sink asks first (the S1 profile sinks, pinned
+# by tests.test_golive_profiles), and a process-wide audit hook denies unlisted executables from import onward. The
+# refusal is terminal and is never a failed start. With no record (the shipped state: the runner is off) nothing changes.
+RUNNER_SESSIONS_FOLDER = 'runner-sessions'
+NATIVE_REFUSAL_REASON = 'runner_session_contained_only'
+# GL-SCOPE-1's model child paths (child_launch's paths, less the contained one). The guard's own label is 'spawn'.
+MODEL_CHILD_PATHS = ('runner', 'restricted', 'bridge', 'gate', 'observation', 'billing')
+NATIVE_SPAWN_PATH = 'spawn'
+PROVIDER_CLIENTS = frozenset({'codex', 'claude'})
+_SESSION_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+_SPAWN_EVENTS = frozenset({'subprocess.Popen', 'os.exec', 'os.posix_spawn', 'os.spawn', 'os.system'})
+# Resolved once at the first required spawn check; no user-managed installation roots or git shims.
+NATIVE_TOOL_PATHS = ('/bin/ps', '/usr/bin/ps', '/usr/bin/getconf')
+_NATIVE_TOOLS = {}
+_PROVIDER_IDENTITIES = []
+_PINS_LOCK = RLock()
+_PINS_READY = None
+_SESSION_LOCK = RLock()
+_SESSION_LOCK_LOCAL = _thread_local()
+_GUARD = _thread_local()
+_GIT_PERMIT = _thread_local()
+_GUARD_INSTALLED = []
+
+
+def runner_sessions_root():
+    """Where runner sessions are recorded: `<owner default state>/runner-sessions`. None when the owner's state folder
+    is not usable: absence of a session then cannot be established."""
+    from .host_paths import HostPathError, default_state_root
+    try:
+        return default_state_root() / RUNNER_SESSIONS_FOLDER
+    except (HostPathError, OSError):
+        return None
+
+
+def _diagnostic_label(value):
+    label = ''.join(c if c.isprintable() else '?' for c in str(value))
+    return label[:BILLING_LABEL_LIMIT] if len(label) > BILLING_LABEL_LIMIT else label
+
+
+def _session_diagnosis(root, name):
+    """Record bytes are diagnostic only: neither validity nor pid proves absence."""
+    path = root / name
+    label = _diagnostic_label(path)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > SESSION_DIAGNOSIS_BYTES:
+                raise ValueError('not a bounded record')
+            value = json.loads(stream.read(SESSION_DIAGNOSIS_BYTES + 1))
+        project = value['project']
+        session = value['session']
+        if type(project) is not str or not project or not _SESSION_NAME.fullmatch(session):
+            raise ValueError('invalid identity')
+        return (f'session {session}, project {_diagnostic_label(project)}, record {label}; '
+                f'use orch release-custody {_diagnostic_label(name)!r} --project <that project directory>')
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return (f'an unrecognised/unreadable record: {label}; project unknown; '
+                'use orch release-custody <record filename> --project <a registered project directory> '
+                '(checks custody across all projects)')
+
+
+def runner_session_active():
+    """Any entry blocks. Bounded diagnostics never truncate the actual absence check."""
+    try:
+        root = runner_sessions_root()
+        if root is None:
+            return 'cannot rule out a session: the owner state root is unresolved'
+        _safe_session_parent(root)
+    except (OSError, ValueError):
+        return 'cannot rule out a session: the owner state root is unsafe or unreadable'
+    try:
+        info = os.lstat(root)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return f'its records could not be read: {_diagnostic_label(root)}'
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        return (f'its records folder is not private: {_diagnostic_label(root)}; supported repair: '
+                f'restore a real directory owned by uid {os.geteuid()} with permissions 0700 (chmod 0700); '
+                'have the owner or administrator correct ownership; preserve every record')
+    total = 0
+    def names():
+        nonlocal total
+        with os.scandir(root) as entries:
+            for entry in entries:
+                total += 1
+                yield entry.name
+    try:
+        selected = heapq.nsmallest(BILLING_DIAGNOSIS_LIMIT, names())
+    except OSError:
+        return f'its records could not be read: {_diagnostic_label(root)}'
+    if not total:
+        return None
+    diagnosis = '; '.join(_session_diagnosis(root, name) for name in selected)
+    if total > BILLING_DIAGNOSIS_LIMIT:
+        diagnosis += f'; {total - BILLING_DIAGNOSIS_LIMIT} more blocking records'
+    return diagnosis
+
+
+def _marker_present(path):
+    """True when a containment marker is present OR its absence cannot be confirmed (U17g acceptance, D1234): only a
+    FileNotFoundError from lstat counts as absent; any other lookup error is treated as containment evidence."""
+    if os.path.exists(path):
+        return True
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def billing_refusal():
+    """OD-4: any CoCoLo containment evidence refuses without needing host inventory."""
+    marker = os.environ.get(CHILD_SESSION_MARKER)
+    identity = True
+    if marker == '1':
+        active = 'a CoCoLo child session (COCOLO_CHILD_SESSION=1)'
+    elif marker is not None:
+        active = 'ambiguous COCOLO_CHILD_SESSION: the launcher sets this marker only to 1'
+    elif _marker_present(CHILD_CONTAINMENT_FILE):
+        active = 'a CoCoLo child session (read-only launcher marker, or its absence cannot be confirmed)'
+    elif os.uname().nodename == 'cocolo-contained' and _marker_present('/run/.containerenv'):
+        active = 'ambiguous CoCoLo child identity: contained hostname and engine marker'
+    else:
+        identity = False
+        active = runner_session_active()
+    if active is None:
+        return None
+    guidance = ('If the child identity is ambiguous, retry from a host shell outside the child session. '
+                if identity else '')
+    return ('Billing checks are unavailable while any CoCoLo runner session exists '
+            'or its absence cannot be verified. The billing probe was not started on host or container. '
+            f'Diagnosis: {active}. End the session; for stuck custody, use the owner command '
+            '`orch release-custody` for the named project after stopping its workload. ' + guidance +
+            'Billing checks return once no runner session remains and the session records are readable. '
+            'This is not a failed start.')
+
+
+def native_refusal(provider, path):
+    """GL-SCOPE-1: None when a `provider` child on `path` may start on this computer (no runner session); else the
+    plain refusal. Its own reason, never a failed start: the child was not started, and may run after the session."""
+    # Installed adapters own provider validation. A builtin-only list here would break their native routes even
+    # with no session; while a session exists they must receive the same contained-only refusal.
+    if type(provider) is not str or not provider or path not in MODEL_CHILD_PATHS + (NATIVE_SPAWN_PATH,):
+        raise ValueError('unknown provider child path')
+    if path == 'billing':
+        message = billing_refusal()
+        return None if message is None else f'{message} Provider: {provider}.'
+    active = runner_session_active()
+    if active is None:
+        return None
+    install_native_spawn_guard()
+    child = 'this child' if path == NATIVE_SPAWN_PATH else f'this {path} child'
+    premise = (f'CoCoLo {active}' if active.startswith('cannot rule out')
+               else f'A CoCoLo runner session is running ({active})')
+    return (f'{premise}, so {provider} model children run only inside '
+            f"CoCoLo's containers; {child} was not started on this computer. This is not a failed start: it can run "
+            'once the runner session has ended.')
+
+
+def refuse_native(provider, path):
+    """Raise providers.NativeLaunchRefused while a runner session exists (see native_refusal)."""
+    message = native_refusal(provider, path)
+    if message is not None:
+        from .providers import NativeLaunchRefused
+        raise NativeLaunchRefused(message, provider=provider, path=path)
+
+
+def _session_record(session_id):
+    if type(session_id) is not str or not _SESSION_NAME.fullmatch(session_id):
+        raise ValueError('invalid runner session name')
+    root = runner_sessions_root()
+    return root, None if root is None else root / (session_id + '.json')
+
+
+def _safe_session_parent(root):
+    if not root.is_absolute() or os.path.realpath(root.parent) != str(root.parent):
+        raise ValueError('the owner state root is not resolved')
+    info = os.lstat(root.parent)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise ValueError('the owner state root is not private')
+
+
+@contextmanager
+def runner_session_lock():
+    """Serialize registration, ownership checks and retirement across threads and processes."""
+    with _SESSION_LOCK:
+        if getattr(_SESSION_LOCK_LOCAL, 'held', False):
+            yield
+            return
+        root = runner_sessions_root()
+        if root is None:
+            raise ValueError('the owner state root is unresolved')
+        _safe_session_parent(root)
+        # The private parent is stable and exists even before the sessions folder does.
+        fd = os.open(root.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            _SESSION_LOCK_LOCAL.held = True
+            yield
+        finally:
+            _SESSION_LOCK_LOCAL.held = False
+            os.close(fd)
+
+
+def runner_session_identity(session_id):
+    """Called under runner_session_lock; identity of this attempt's private record."""
+    _root, record = _session_record(session_id)
+    info = os.lstat(record)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise ValueError('the runner session record is not private')
+    return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
+
+
+def register_runner_session(session_id, project_id):
+    with runner_session_lock():
+        return _register_runner_session(session_id, project_id)
+
+
+def _register_runner_session(session_id, project_id):
+    """Record a runner session before its first container is created (owner-only, never replaced). True when it was
+    recorded now (an ownership receipt), False when it already was. From here on no provider child starts on this computer."""
+    install_native_spawn_guard()
+    root, record = _session_record(session_id)
+    if type(project_id) is not str or not project_id or '\0' in project_id or len(project_id) > 256:
+        raise ValueError('invalid runner session project')
+    if root is None:
+        raise ValueError("the owner's state folder is not usable, so no runner session can be recorded")
+    _safe_session_parent(root)
+    try:
+        os.mkdir(root, 0o700)
+    except FileExistsError:
+        pass
+    info = os.lstat(root)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise ValueError('the runner session records folder is not private')
+    body = json.dumps({'session': session_id, 'project': project_id, 'pid': os.getpid(),
+                       'recorded_ns': time.time_ns()}, sort_keys=True).encode()
+    try:
+        fd = os.open(record, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except FileExistsError:
+        return False
+    created = None
+    try:
+        info = os.lstat(record)
+        created = (info.st_dev, info.st_ino)
+        os.write(fd, body)  # a partial record still counts as a session (fail closed)
+        os.fsync(fd)
+        info = os.fstat(fd)
+        receipt = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
+    except BaseException:
+        # Still under the registration lock; retire only the inode we created.
+        # Capture ownership before write/fsync/fstat can fail; never retry the failed fstat.
+        # mtime/size may have changed during a partial write, so compare the created inode.
+        try:
+            info = os.lstat(record)
+            if created == (info.st_dev, info.st_ino):
+                os.unlink(record)
+        except OSError:
+            pass  # Preserve the original error; uncertain records remain fail-closed.
+        raise
+    finally:
+        os.close(fd)
+    return receipt
+
+
+def end_runner_session(session_id):
+    with runner_session_lock():
+        _end_runner_session(session_id)
+
+
+def _end_runner_session(session_id):
+    """Remove a runner session's record (idempotent). Only its owner calls this, once custody allows (U10/U11)."""
+    root, record = _session_record(session_id)
+    if record is None:
+        return
+    try:
+        os.unlink(record)
+    except FileNotFoundError:
+        pass
+
+
+def retire_runner_session(session_id, receipt):
+    """Unwind this registration, never a replacement, under the cross-process lock."""
+    with runner_session_lock():
+        try:
+            if runner_session_identity(session_id) == receipt:
+                _end_runner_session(session_id)
+        except FileNotFoundError:
+            pass
+
+
+def _file_identity(path):
+    with open(path, 'rb') as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError('not a regular executable')
+        digest = hashlib.file_digest(source, 'sha256').digest()
+    return info.st_dev, info.st_ino, info.st_size, digest
+
+
+def _root_owned_tool(path):
+    real = os.path.realpath(path, strict=True)
+    current = real
+    while True:
+        info = os.stat(current)
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError('system tool or ancestor is writable by a non-root user')
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return real, _file_identity(real)
+
+
+def _provider_identity(identity):
+    return any(identity[:2] == client[:2] or identity[2:] == client[2:]
+               for client in _PROVIDER_IDENTITIES)
+
+
+def _allowed_native_tool(event, args):
+    """Exact installation pins only; copied provider bytes and inode aliases are excluded."""
+    if event == 'os.system':
+        return False
+    program = os.fsdecode(args[1] if event == 'os.spawn' else args[0])
+    if not os.path.isabs(program):
+        return False
+    # os.environ cannot reveal os.putenv/native setenv changes. Never inherit.
+    environment = args[-1]
+    if environment is None:
+        return False
+    # All supported native audit events put the explicit environment last.
+    # Deny loader controls even for root-owned binaries.
+    for key in environment:
+        name = os.fsdecode(key)
+        if name.startswith(('LD_', 'DYLD_', '_RLD', 'LDR_')) or name in {
+                'LIBPATH', 'SHLIB_PATH', 'GLIBC_TUNABLES'}:
+            return False
+    if not _ensure_native_tool_pins():
+        return False
+    resolved = os.path.realpath(program, strict=True)
+    if program != resolved or program not in _NATIVE_TOOLS:
+        return False
+    real, identity = _root_owned_tool(resolved)
+    return identity == _NATIVE_TOOLS[real] and not _provider_identity(identity)
+
+
+@contextmanager
+def _git_spawn_permit(arguments, environment, cwd=None, *, _route=None, private=None, _binding=None):
+    """Issue one exact subprocess event, only at the fixed route boundary."""
+    from . import git_plumbing as git
+    from .hardened_git import _call_problem
+    if _route is not git._ROUTE_KEY:
+        raise ValueError('host git permit is issued only by run_git')
+    argv = tuple(arguments)
+    independent = argv[1:1 + len(git.GIT_OPTIONS)] == git.GIT_OPTIONS
+    offset = 1 if independent else 3
+    prefix = offset + len(git.GIT_OPTIONS)
+    selectors = independent or (len(argv) > 2 and (
+        (argv[1].startswith('--git-dir=/') and argv[2].startswith('--work-tree=/'))
+        or argv[1:3] == ('--git-dir=.git', '--work-tree=.')
+        or (_binding is not None and argv[1:3] == ('--git-dir=' + _binding.selector, '--work-tree=.'))))
+    if (len(argv) <= prefix + 2 or not selectors
+            or argv[offset:prefix] != git.GIT_OPTIONS or argv[prefix] != '-c'
+            or not argv[prefix + 1].startswith('core.hooksPath=/')
+            or (independent and argv[prefix + 2] not in {'version', 'merge-file'})
+            or _call_problem(argv[prefix + 2:], private) is not None):
+        raise ValueError('host git permit requires fixed selectors or a repository-independent command')
+    if not _ensure_native_tool_pins():
+        raise ValueError('host git identity initialization failed')
+    git._pinned_executable(argv[0])
+    if getattr(_GIT_PERMIT, 'event', None) is not None:
+        raise ValueError('host git permit cannot be nested')
+    _GIT_PERMIT.event = (os.getpid(), get_ident(), argv[0], argv, os.fspath(cwd), dict(environment))
+    _GIT_PERMIT.used = False
+    try:
+        yield
+    finally:
+        _GIT_PERMIT.event = None
+        _GIT_PERMIT.used = True
+
+
+def _consume_git_permit(event, args):
+    """Match all audit fields, process and thread; checks survive session teardown."""
+    permit = getattr(_GIT_PERMIT, 'event', None)
+    if permit is None or _GIT_PERMIT.used or event != 'subprocess.Popen':
+        return False
+    try:
+        program, argv, cwd, environment = args
+        actual = (os.getpid(), get_ident(), os.fsdecode(program), tuple(argv),
+                  os.fspath(cwd), dict(environment))
+        if actual != permit:
+            return False
+        from .git_plumbing import _pinned_executable
+        _pinned_executable(actual[2])
+    except (OSError, TypeError, ValueError):
+        return False
+    _GIT_PERMIT.used = True
+    return True
+
+
+def _native_spawn_guard(event, args):
+    """Deny every unsealed executable except fixed non-provider tools during a session."""
+    if event not in _SPAWN_EVENTS or getattr(_GUARD, 'busy', False):
+        return
+    _GUARD.busy = True
+    try:
+        pending = getattr(_GIT_PERMIT, 'event', None) is not None
+        try:
+            permitted = _consume_git_permit(event, args)
+        except Exception:
+            permitted = False
+        if permitted:
+            return
+        message = native_refusal('provider', NATIVE_SPAWN_PATH)
+        if pending:
+            from .providers import NativeLaunchRefused
+            raise NativeLaunchRefused('host git event does not match its one-shot permit',
+                                      provider='provider', path=NATIVE_SPAWN_PATH)
+        if message is None:
+            return
+        try:
+            allowed = _allowed_native_tool(event, args)
+        except Exception:
+            allowed = False
+        if not allowed:
+            from .providers import NativeLaunchRefused
+            raise NativeLaunchRefused(message, provider='provider', path=NATIVE_SPAWN_PATH)
+    finally:
+        _GUARD.busy = False
+
+
+def _ensure_native_tool_pins():
+    """A1: compute one complete snapshot on demand; cache failures and never expose partial pins."""
+    global _PINS_READY
+    with _PINS_LOCK:
+        if _PINS_READY is not None:
+            return _PINS_READY
+        # Also refuse a reentrant check while initialization is still in progress.
+        _PINS_READY = False
+        clients, native_tools = [], {}
+        try:
+            for name in PROVIDER_CLIENTS:
+                client = shutil.which(name)
+                if client is not None:
+                    clients.append(_file_identity(client))
+            for paths, pins in ((NATIVE_TOOL_PATHS, native_tools),):
+                for path in paths:
+                    try:
+                        real, identity = _root_owned_tool(path)
+                    except (FileNotFoundError, ValueError):
+                        # Missing or unsafe candidates grant no pin, without poisoning safe alternatives.
+                        continue
+                    if not any(identity[:2] == client[:2] or identity[2:] == client[2:] for client in clients):
+                        pins[real] = identity
+        except (OSError, ValueError):
+            return False
+        _PROVIDER_IDENTITIES[:] = clients
+        _NATIVE_TOOLS.update(native_tools)
+        _PINS_READY = True
+        return True
+
+
+def install_native_spawn_guard():
+    """Install at import in every process, without file I/O or executable discovery."""
+    with _PINS_LOCK:
+        if not _GUARD_INSTALLED:
+            sys.addaudithook(_native_spawn_guard)
+            _GUARD_INSTALLED.append(True)
+
+
+install_native_spawn_guard()

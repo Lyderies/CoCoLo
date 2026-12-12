@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import runner_proc as orch_proc
+from .immutable_import import UnsafeImport, snapshot, parse_json
 
 PACKET_MAX_CHARS = 12000          # the packet's budget in UTF-8 BYTES (r5): a token is at least one byte in the
 #                                   tokenizers in use, so this is a hard bound of 12000 tokens; about 3k for English
@@ -39,7 +40,7 @@ _CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 _DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 
 
-class UnsafeRecord(OSError):
+class UnsafeRecord(UnsafeImport):
     """A4R-5/A4R-6: a record that is a link, not a regular file, not ours, hard-linked or over its bound."""
 
 
@@ -81,35 +82,18 @@ def _read_fd(fd, cap):
 
 
 def read_bounded(path, cap=RECORD_MAX):
-    """The whole of a regular file of at most `cap` bytes: the size is checked before reading and the read stops at
-    cap + 1 bytes (a file that grows meanwhile is refused too). UnsafeRecord for a link, FIFO or oversize file."""
-    fd = open_regular(path)
+    """One immutable import; keep the existing public refusal type."""
     try:
-        if os.fstat(fd).st_size > cap:
-            raise UnsafeRecord("%s exceeds its bound" % Path(path).name)
-        data = _read_fd(fd, cap)
-    finally:
-        os.close(fd)
-    if len(data) > cap:
-        raise UnsafeRecord("%s exceeds its bound" % Path(path).name)
-    return data
+        return snapshot(path, cap)
+    except UnsafeImport as error:
+        raise UnsafeRecord(str(error)) from error
 
 
 def read_tail(path, cap=RECORD_MAX):
-    """At most the newest `cap` bytes of a regular file, from a line start (an append-only record read for its newest
-    rows). FileNotFoundError when it is missing; UnsafeRecord for a link or special file."""
-    fd = open_regular(path)
     try:
-        size = os.fstat(fd).st_size
-        start = max(0, size - cap)
-        os.lseek(fd, start, os.SEEK_SET)
-        data = _read_fd(fd, cap)[:cap]
-    finally:
-        os.close(fd)
-    if start:
-        nl = data.find(b"\n")
-        data = data[nl + 1:] if nl >= 0 else b""
-    return data
+        return snapshot(path, cap, tail=True)
+    except UnsafeImport as error:
+        raise UnsafeRecord(str(error)) from error
 
 
 # ---- A4R-6: writes under the project never follow a link -----------------------------------------------------
@@ -243,14 +227,18 @@ def secure_dir(directory, anchor=None, mode=0o700):
         os.close(fd)
 
 
-def atomic_write(path, data, durable=False, anchor=None):
+def atomic_write(path, data, durable=False, anchor=None, confirm=False):
     """Write to a temp file of its own (created exclusively, never shared between writers), fsync, rename; a failure
     leaves no temp file. durable=True also fsyncs the directory, so the rename itself survives a power loss.
+    A file-sync error always propagates. A directory-sync error propagates only with confirm=True (D1257: the legacy
+    migration must prove its rename durable); otherwise it is tolerated as before, because some file systems refuse to
+    sync a directory and ordinary state saves must keep working there. After a raised directory-sync failure the
+    published name may exist but is not confirmed durable.
     A4R-6: with an `anchor` the folder is reached without following a link below it (no anchor: the folder as given);
     the rename replaces the name, never writing through a link or into a hard-linked inode."""
     path = Path(path)
     if anchor is None:              # no anchor: the folder as given (its own final rename still never follows a link)
-        _atomic_write_path(path, data, durable)
+        _atomic_write_path(path, data, durable, confirm)
         return
     dfd = dir_fd(path.parent, anchor)
     try:
@@ -279,12 +267,13 @@ def atomic_write(path, data, durable=False, anchor=None):
             try:
                 os.fsync(dfd)
             except OSError:
-                pass
+                if confirm:
+                    raise
     finally:
         os.close(dfd)
 
 
-def _atomic_write_path(path, data, durable):
+def _atomic_write_path(path, data, durable, confirm=False):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = _exclusive_temp(path)
     try:
@@ -304,7 +293,8 @@ def _atomic_write_path(path, data, durable):
         try:
             os.fsync(dfd)
         except OSError:
-            pass
+            if confirm:
+                raise
         finally:
             os.close(dfd)
 
@@ -324,7 +314,7 @@ def locked(directory, anchor=None):
 
 def _read_json(path):
     try:
-        v = json.loads(read_bounded(path, RECORD_MAX).decode("utf-8"))
+        v = parse_json(read_bounded(path, RECORD_MAX))
         return v if isinstance(v, dict) else None
     except (OSError, ValueError, RecursionError):
         return None
@@ -343,10 +333,19 @@ class Records:
         self.max_decisions = max_decisions
         self.clock = clock
 
+    def _lock(self):
+        """The lock every read-modify-write below takes: the folder's own `.records.lock`. GL-STORE-1: the protected
+        runner store (runner_store.StoreRecords) replaces it with the store's one shared lock."""
+        return locked(self.dir, self.anchor)
+
+    def _read_json(self, path):
+        """Read seam: protected stores retain their checked directory descriptor through the read."""
+        return _read_json(path)
+
     # ---- continuous state ---------------------------------------------------------------------
     def state(self):
         st = _empty_state()
-        cur = _read_json(self.dir / "state.json")
+        cur = self._read_json(self.dir / "state.json")
         if cur:
             st.update(cur)
         return st
@@ -356,7 +355,7 @@ class Records:
         atomic_write(self.dir / "state.json", st, anchor=self.anchor)
 
     def _mutate(self, **fields):
-        with locked(self.dir, self.anchor):
+        with self._lock():
             st = self.state()
             st.update(fields)
             self._save(st)
@@ -382,20 +381,20 @@ class Records:
                      head=head if head is None else str(head)[:META_MAX])
 
     def add_question(self, qid, text):
-        with locked(self.dir, self.anchor):
+        with self._lock():
             st = self.state()
             st["questions"] = ([q for q in st["questions"] if q.get("id") != qid]
                                + [{"id": str(qid)[:META_MAX], "text": str(text)[:FIELD_MAX]}])[-MAX_QUESTIONS:]
             self._save(st)
 
     def resolve_question(self, qid):
-        with locked(self.dir, self.anchor):
+        with self._lock():
             st = self.state()
             st["questions"] = [q for q in st["questions"] if q.get("id") != qid]
             self._save(st)
 
     def note_decision(self, text):
-        with locked(self.dir, self.anchor):
+        with self._lock():
             st = self.state()
             st["decisions"] = (st["decisions"] + [{"ts": self._now(), "text": str(text)[:FIELD_MAX]}])[-self.max_decisions:]
             self._save(st)
@@ -404,7 +403,7 @@ class Records:
         """Best-effort branch and HEAD; never raises."""
         def git(*a):
             try:
-                r = orch_proc.git(cwd, *a, timeout=5, limit=4096)  # decision 669: hardened
+                r = orch_proc.git(cwd, *a, timeout=5, limit=4096)  # GL-STORE-9: config-proof, no process
             except (OSError, ValueError):
                 return None
             return r.stdout.decode("utf-8", "replace").strip() if r.returncode == 0 else None
@@ -419,7 +418,7 @@ class Records:
     def handoffs(self):
         out = []
         for p in sorted(self._hdir().glob("h-*.json")):
-            rec = _read_json(p)
+            rec = self._read_json(p)
             if rec and "version" in rec:
                 out.append(rec)
         return sorted(out, key=lambda r: r["version"])
@@ -434,14 +433,14 @@ class Records:
     def write_handoff(self, text, nxt, session=None, reason=None):
         """Store a new full hand-off record; older ones beyond keep_full are reduced to a summary in place. The
         version is allocated and every file published under the records lock (r4: two writers never share one)."""
-        with locked(self.dir, self.anchor):
+        with self._lock():
             return self._write_handoff(text, nxt, session, reason)
 
     def defer_handoff(self, version, why):
         """Mark a written hand-off as not used: the close was deferred and the session kept working after it."""
-        with locked(self.dir, self.anchor):
+        with self._lock():
             p = self._hdir() / ("h-%04d.json" % version)
-            rec = _read_json(p)
+            rec = self._read_json(p)
             if rec and rec.get("version") == version:
                 rec["deferred"] = str(why)[:META_MAX]
                 atomic_write(p, rec, anchor=self.anchor)

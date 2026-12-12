@@ -495,6 +495,9 @@ class GL13Handoff(Env):
 
     def start(self, base):
         from codex_agents import runner as orch_runner
+        # This legacy fake runner has no owner registry; the U14 store gate is
+        # covered by its own tests, while this fixture exercises goal handoff.
+        self.enterContext(mock.patch('codex_agents.runner_store.open_owner_store', return_value=None))
         self.fake(base=base, grow=0, handoff="good")
         self.shown = []
         cap = type("Cap", (), {"write": lambda _s, t: self.shown.append(t) or len(t), "flush": lambda _s: None})()

@@ -20,6 +20,7 @@ RUNTIME_FILES = (
     'codex_agents/adapters/codex_activity.py',
     'codex_agents/adapters/codex_gate.py',
     'codex_agents/adapters/codex_runner.py',
+    'codex_agents/adapters/contained_transport.py',
     'codex_agents/adapters/gate_transport.py',
     'codex_agents/adapters/read_only.py',
     'codex_agents/adapters/runner_transport.py',

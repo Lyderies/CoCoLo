@@ -85,6 +85,8 @@ class SignatureCaptureLimitTests(unittest.TestCase):
 
 class SignatureInputOwnerTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name)

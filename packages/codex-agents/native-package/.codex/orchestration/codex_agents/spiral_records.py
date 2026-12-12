@@ -177,7 +177,7 @@ def _read(fd, name, limit):
     if over:
         raise ValueError('spiral record size')
     try:
-        return json.loads(data)
+        return drift.parse_json(data)
     except (ValueError, RecursionError):
         raise ValueError('spiral record JSON') from None
 

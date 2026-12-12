@@ -186,58 +186,52 @@ class CommandLedger:
         """Pass each new complete line (bytes, at most LINE_MAX) to handle(line); the offset moves past exactly the
         lines handled or skipped. A handler that raises stops the pass before its line (the line is read again).
         Stops while PENDING_MAX acknowledgements are outstanding or IDS_MAX ids are held in this generation."""
-        from .runner_records import dir_fd, open_regular
-        try:                    # A4R-5: no link, no FIFO (never blocks), a regular file only; reads stay bounded
-            if self.anchor is None:
-                fh = os.fdopen(open_regular(self.path), "rb")
-            else:               # A4-R fix round 1: no linked folder below the anchor either
-                dfd = dir_fd(self.path.parent, self.anchor, create=False)
-                try:
-                    fh = os.fdopen(open_regular(self.path.name, dir_fd=dfd), "rb")
-                finally:
-                    os.close(dfd)
-        except OSError:
+        from .immutable_import import command_snapshot
+        try:
+            if self.anchor is not None:
+                self.path.absolute().relative_to(Path(self.anchor).absolute())
+            offset = self.legacy['offset'] if self.legacy and self.stream is None else self.offset
+            fh, st = command_snapshot(self.path, offset, READ_MAX, HEAD_MAX, TAIL_MAX)
+        except (OSError, ValueError):
             return
-        with fh:
-            st = os.fstat(fh.fileno())
-            if self.legacy and self.stream is None:
-                self._adopt_legacy(fh, st)
-            start = 0 if self.offset <= HEAD_MAX else self.offset - TAIL_MAX
-            fh.seek(start)
-            buf = fh.read(self.offset - start + READ_MAX)      # one snapshot: handlers and the seal use these bytes
-            if not self._same_stream(fh, st, buf, start):
-                self._new_stream(st)
-                start = 0
-                fh.seek(0)
-                buf = fh.read(READ_MAX)
-            data = buf[self.offset - start:]
-            pos = 0
-            if self.skipping:
-                nl = data.find(b"\n")
-                pos = len(data) if nl < 0 else nl + 1
-                self.skipping = nl < 0
+        if self.legacy and self.stream is None:
+            self._adopt_legacy(fh, st)
+        start = 0 if self.offset <= HEAD_MAX else self.offset - TAIL_MAX
+        fh.seek(start)
+        buf = fh.read(self.offset - start + READ_MAX)      # one snapshot: handlers and the seal use these bytes
+        if not self._same_stream(fh, st, buf, start):
+            self._new_stream(st)
+            start = 0
+            fh.seek(0)
+            buf = fh.read(READ_MAX)
+        data = buf[self.offset - start:]
+        pos = 0
+        if self.skipping:
+            nl = data.find(b"\n")
+            pos = len(data) if nl < 0 else nl + 1
+            self.skipping = nl < 0
+        self.full = len(self.ids.get(self.generation, ())) >= IDS_MAX
+        while pos < len(data) and len(self.pending) < PENDING_MAX and not self.full:
+            nl = data.find(b"\n", pos)
+            if nl < 0:
+                if pos == 0 and len(data) >= READ_MAX:      # one line longer than a whole read: skip to its end
+                    self.skipping = True
+                    pos = len(data)
+                break                                       # else a partial line: read again from its start
+            line, at = data[pos:nl], pos
+            pos = nl + 1
+            if len(line) <= LINE_MAX:
+                try:
+                    handle(line)
+                except Exception:   # noqa: BLE001 - the handler recorded why; this line is read again
+                    pos = at
+                    self.dirty = True
+                    break
             self.full = len(self.ids.get(self.generation, ())) >= IDS_MAX
-            while pos < len(data) and len(self.pending) < PENDING_MAX and not self.full:
-                nl = data.find(b"\n", pos)
-                if nl < 0:
-                    if pos == 0 and len(data) >= READ_MAX:      # one line longer than a whole read: skip to its end
-                        self.skipping = True
-                        pos = len(data)
-                    break                                       # else a partial line: read again from its start
-                line, at = data[pos:nl], pos
-                pos = nl + 1
-                if len(line) <= LINE_MAX:
-                    try:
-                        handle(line)
-                    except Exception:   # noqa: BLE001 - the handler recorded why; this line is read again
-                        pos = at
-                        self.dirty = True
-                        break
-                self.full = len(self.ids.get(self.generation, ())) >= IDS_MAX
-            if pos:
-                self.offset += pos
-                self.dirty = True
-                self._seal(buf, start, fh)
+        if pos:
+            self.offset += pos
+            self.dirty = True
+            self._seal(buf, start, fh)
 
     def compact(self):
         """Bound replay-id memory without rewriting the append-only API-23 audit file.

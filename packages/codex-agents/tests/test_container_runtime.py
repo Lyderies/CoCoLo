@@ -9,7 +9,9 @@ with a per-test project label, and remove exactly those, by name. They never pru
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -22,7 +24,9 @@ import tempfile
 import textwrap
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
+from tests.helper_pins import pin_engine
 
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
@@ -56,6 +60,29 @@ def option_values(args, flag):
     return [arg[len(prefix):] for arg in args if arg.startswith(prefix)]
 
 
+def run_tmpfs_probe(probe, mounts):
+    """Execute the real probe against mountinfo-escaped fake engine observations."""
+    def escape(path):
+        for character, octal in (('\\', '134'), (' ', '040'), ('\t', '011'), ('\n', '012')):
+            path = path.replace(character, '\\' + octal)
+        return path
+
+    rows = ''.join(f'1 0 0:1 / {escape(path)} rw - {value[0]} none rw\n'
+                   for path, value in mounts.items())
+
+    def statvfs(path):
+        # Without a mask, the underlying directory still has statvfs data, but no tmpfs row.
+        value = mounts.get(path, [None, 0, False])
+        return SimpleNamespace(f_frsize=1, f_blocks=value[1],
+                               f_flag=os.ST_RDONLY if len(value) > 2 and value[2] else 0)
+
+    output = io.StringIO()
+    with mock.patch('builtins.open', mock.mock_open(read_data=rows)), \
+            mock.patch.object(os, 'statvfs', side_effect=statvfs), contextlib.redirect_stdout(output):
+        exec(probe, {})
+    return output.getvalue()
+
+
 class FakeHostFiles:
     """The podman host's files (the VM on macOS): cgroup files and /proc status."""
 
@@ -63,6 +90,9 @@ class FakeHostFiles:
         self.files: dict[str, str] = {}
         self.unreadable = False
         self.reads: list[tuple[str, ...]] = []
+
+    def time_ms(self):
+        return time.time_ns() / 1_000_000
 
     def read(self, paths):
         self.reads.append(tuple(paths))
@@ -127,10 +157,17 @@ class FakePodman:
 
     def _run(self, container):
         container.status = "running"
+        container.started_at = datetime.now(timezone.utc).isoformat()
         container.pid = 40000 + self._next
         self._next += 1
         container.cgroup_path = "/machine.slice/libpod-" + container.id + ".scope"
         args = container.args
+        timeout = option_values(args, '--timeout')
+        container.conmon_pid = container.pid + 10000
+        container.timeout = int(timeout[0]) if timeout else 60
+        self.host.files[f'/proc/{container.conmon_pid}/cmdline'] = (
+            f'/usr/bin/conmon\0-c\0{container.id}\0-T\0{container.timeout}\0')
+        self.host.files[f'/proc/{container.conmon_pid}/status'] = 'Name:\tconmon\nState:\tS (sleeping)\n'
         base = "/sys/fs/cgroup" + container.cgroup_path
         pids = option_values(args, "--pids-limit")
         memory = option_values(args, "--memory")
@@ -191,9 +228,11 @@ class FakePodman:
                  "Pid": container.pid, "ExitCode": container.exit_code}
         if container.status == "running":
             state["CgroupPath"] = container.cgroup_path
+            state['ConmonPid'] = container.conmon_pid
+            state['StartedAt'] = container.started_at
         return {
             "Id": container.id, "Name": container.name, "State": state,
-            "Config": {"Labels": container.labels, "Env": ["PATH=/usr/bin:/bin", *option_values(args, "--env")]},
+            "Config": {"Timeout": getattr(container, "timeout", 0), "Labels": container.labels, "Env": ["PATH=/usr/bin:/bin", *option_values(args, "--env")]},
             "HostConfig": {"Init": "--init" in args, "ReadonlyRootfs": "--read-only" in args,
                            "NetworkMode": "none" if mode == "none" else "bridge"},
             "Mounts": mounts, "NetworkSettings": {"Networks": networks},
@@ -260,7 +299,9 @@ class FakePodman:
                     target, options = value.split(':', 1)
                     size = next(int(option[5:]) for option in options.split(',') if option.startswith('size='))
                     mounts[target] = ['tmpfs', size]
-                return cr.PodmanResult(0, json.dumps(mounts), '')
+                    if target not in ('/tmp', cr.CONTAINER_HOME) and 'readonly_paths' in command[-1]:
+                        mounts[target].append('ro' in options.split(','))
+                return cr.PodmanResult(0, run_tmpfs_probe(command[-1], mounts), '')
             if command[:1] == ("unshare",):
                 if self.unshare_result is not None:
                     return cr.PodmanResult(self.unshare_result[0], "", self.unshare_result[1])
@@ -358,7 +399,11 @@ class RuntimeCase(unittest.TestCase):
         self.recorded.append(identity)
 
     def launch(self, spec=None, runtime=None):
-        return (runtime or self.runtime).launch(spec or self.spec(), self.record)
+        # Model the enclosing host per launch; some cases rebuild setUp repeatedly.
+        from codex_agents.git_admission import admission_authority
+        selected = runtime or self.runtime
+        with admission_authority(Path(selected.state_root)):
+            return selected.launch(spec or self.spec(), self.record)
 
     def assert_refused(self, result, reason):
         self.assertIsInstance(result, cr.Refusal, result)
@@ -422,7 +467,7 @@ class LaunchIdentityTests(RuntimeCase):
         # Location (decision 501): the copy lives under this run's private profile folder inside the test's state root.
         private = os.path.join(self.root, 'state', 'container-profiles') + os.sep
         self.assertTrue(profiles[0].removeprefix("--security-opt=seccomp=").startswith(private), profiles[0])
-        self.assertEqual([f"{self.workspace}:/workspace:ro"], option_values(args, "--volume"))
+        self.assertEqual([f"{self.workspace}:/workspace:ro", "/dev/null:/.cocolo-contained:ro"], option_values(args, "--volume"))
         self.assertFalse([arg for arg in args if arg.startswith(("--mount", "-v", "--privileged", "--cap-add",
                                                                  "--device", "--env-host", "--pid=", "--ipc=host"))])
         # The image, then the gate entrypoint's arguments: the command itself.
@@ -432,7 +477,7 @@ class LaunchIdentityTests(RuntimeCase):
         launched = self.launch(self.spec(workspace_writable=True))
         self.assertTrue(launched.ok, launched)
         args = self.podman.commands("create")[0]
-        self.assertEqual([f"{self.workspace}:/workspace:rw"], option_values(args, "--volume"))
+        self.assertEqual([f"{self.workspace}:/workspace:rw", "/dev/null:/.cocolo-contained:ro"], option_values(args, "--volume"))
 
     def test_internal_network_is_used(self):
         self.podman.networks["cocolo-run-net"] = True
@@ -800,7 +845,9 @@ class UnavailablePodmanTests(RuntimeCase):
         self.assertEqual("unknown", self.runtime.gone("x").state)
 
     def test_the_subprocess_runner_with_no_podman_binary(self):
-        runner = cr.SubprocessPodman(podman_path=os.path.join(self.root, "no-podman"))
+        missing = pin_engine(self)
+        Path(missing).unlink()  # installed and pinned, then removed: still reports podman_missing
+        runner = cr.SubprocessPodman(podman_path=missing)
         runtime = cr.ContainerRuntime(self.project, runner=runner, host_files=self.host)
         self.assertEqual("podman_missing", runtime.gone("x").refusal.reason)
         self.assertEqual("podman_missing", runtime.sweep_orphans(set()).refusal.reason)
@@ -952,6 +999,11 @@ KILLABLE_STOP_TOOL = textwrap.dedent('''
     import sys
     sys.path.insert(0, sys.argv[1])
     from codex_agents import container_runtime as cr
+    import hashlib
+    from pathlib import Path
+    from codex_agents import installed_helpers
+    cr.PODMAN_PATHS = (sys.argv[2],)
+    installed_helpers.ENGINE_DIGESTS = {sys.argv[2]: hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()}
     cr.SubprocessPodman(sys.argv[2])(["stop", "x"], 120)
 ''')
 
@@ -966,6 +1018,11 @@ HOLDING_CALLER = textwrap.dedent('''
         time.sleep(600)
 
     cr._end_group = hold
+    import hashlib
+    from pathlib import Path
+    from codex_agents import installed_helpers
+    cr.PODMAN_PATHS = (sys.argv[2],)
+    installed_helpers.ENGINE_DIGESTS = {sys.argv[2]: hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()}
     cr.SubprocessPodman(sys.argv[2])(["stop", "x"], 120)
 ''')
 
@@ -998,6 +1055,7 @@ class StopToolProcessTests(unittest.TestCase):
         Path(self.podman).write_text(FAKE_PODMAN_SCRIPT.replace("@PYTHON@", sys.executable)
                                      .replace("@FOLDER@", repr(self.folder)))
         os.chmod(self.podman, 0o700)
+        pin_engine(self, self.podman)
 
     def cleanup(self):
         for pid in self.pids("call") + self.pids("child"):

@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-ID-4",
+   "source": "tests/requirements/s26-golive-u3.json#GL-ID-4",
+   "statement": "A login whose writer marker could not be recovered (skipped and noted since S26 round 1) shows a plain owner reconciliation step in status, and is never guessed away."
+  }
+ ]
+}

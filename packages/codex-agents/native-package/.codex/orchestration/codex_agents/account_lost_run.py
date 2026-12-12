@@ -19,7 +19,10 @@ from .lost_run_contracts import LOST_RUN_REASON, SettleLostInput, decode_settle_
 
 def _tombstone_evidence(run_id, settle):
     """B4s r1: what the binding's tombstone keeps of a lost settlement (its receipt is this evidence's digest)."""
-    return {'d': 'lost-v1', 'r': run_id, 'b': settle.bridge_run_id, 'l': settle.lease_digest}
+    evidence = {'d': 'lost-v1', 'r': run_id, 'b': settle.bridge_run_id, 'l': settle.lease_digest}
+    if settle.outcome is not None:
+        evidence['outcome'] = settle.outcome
+    return evidence
 
 
 def _known_claim(ledger, project_id, runtime_digest, caller_scope, settle, launch, expected):
@@ -83,6 +86,17 @@ def _run_state(ledger, project_id, handle, run_id, settle):
         if row['binding_run_id'] != run_id:
             raise ClaimError('claim_cleanup_unavailable')
         state['lost'] = row['binding_state'] == 'abandoned' and row['abandoned_reason'] == LOST_RUN_REASON
+        if state['lost']:
+            tombstone = holds.get('binding')
+            expected = canonical_json(_tombstone_evidence(run_id, settle)).decode()
+            # Before replay evidence was retained, the live binding plus a released service-loss
+            # tombstone proved an ordinary loss. Never reinterpret that older row as a mismatch.
+            older = (tombstone is not None and tombstone['state'] == 'released'
+                     and tombstone['release_kind'] == LOST_RUN_REASON
+                     and tombstone['evidence'] is None and tombstone['receipt'] is None
+                     and settle.outcome is None)
+            if not older and (tombstone is None or tombstone['evidence'] != expected):
+                raise ClaimError('claim_cleanup_unavailable')
         return state
     # OP-2 purged the binding with its open: only its released register row is left. A lost settlement is answered
     # from it only with the replay evidence the settlement kept there, for this run, claim and lease.
@@ -133,11 +147,18 @@ def settle_lost_run(ledger, project_id, *, runtime_digest, caller_scope, settle,
         if current is None or current['receipt_digest'] != known['receipt_digest']:
             raise ClaimError('claim_cleanup_unavailable')
         row = _run_state(ledger, project_id, context.handle, expected.run_id, settle)
-        if row['lost']:
+        if settle.capacity_only:
+            # Death proof releases execution capacity only. Identity, publication and usage remain undecided.
+            if row['binding_state'] != 'pending' or row['lost']:
+                raise ClaimError('claim_cleanup_unavailable')
+            first = ledger._release_slot_locked(project_id, context.handle, 'process_gone', ledger._clock_ms(),
+                                                ledger._capacity_clock_reference())
+            state = 'released'
+        elif row['lost']:
             # Checked first: since O0b RS-A a lost settlement also releases the slot (as `lost`), and its
             # replay must still answer `settled` (B4s r1: also once the binding was purged, from its tombstone).
             state, first = 'settled', False
-        elif row['released_at_ms'] is not None:
+        elif row['released_at_ms'] is not None and row['slot_kind'] != 'process_gone':
             state, first = 'released', False  # Its own service released it; nothing is left to settle.
         elif row['binding_state'] == 'pending':
             changed = ledger._connection.execute(
@@ -179,7 +200,7 @@ def lost_run_closure(ledger, project_id, *, runtime_digest, caller_scope, settle
     from .lost_run_closure import lost_run_closure as closure
     from .account_claim_contracts import _DIGEST, matches
 
-    if type(settle) is not SettleLostInput or not matches(request_digest, _DIGEST):
+    if type(settle) is not SettleLostInput or settle.capacity_only or not matches(request_digest, _DIGEST):
         raise ClaimError('claim_cleanup_invalid')
     settle = decode_settle_lost(settle.payload())
     expected, raw = capture_storage_evidence(storage_binding, storage_evidence)
@@ -210,7 +231,7 @@ def lost_run_closure(ledger, project_id, *, runtime_digest, caller_scope, settle
     # As settle_lost_run answers: a lost settlement first (it also released the slot as `lost`), else its own
     # release (`completed`). The slot's recorded release kind decides. B5a: a `crashed` slot also needs this
     # lease's durable process proof; the timed account decision alone still has no project closure.
-    if row['lost'] and row['slot_kind'] == 'lost':
+    if row['lost'] and row['slot_kind'] in {'lost', 'process_gone'}:
         state = 'settled'
     elif not row['lost'] and row['slot_kind'] == 'completed':
         state = 'released'

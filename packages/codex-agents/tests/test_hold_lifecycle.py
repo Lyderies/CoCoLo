@@ -37,6 +37,7 @@ from tests.test_bridge import null_filled, result
 from tests.test_container_launch_journal import TimeoutPodman, reviewed_fixture
 from tests.test_container_runtime import FakeClock, FakeHostFiles
 from tests.test_lost_run_settlement import LostRunAfterStopTests
+from tests.login_identity_support import observed_sign_in
 from tests.test_result_lifetime import ResultLifetimeTests
 
 from codex_agents import codex_preparation, container_launch
@@ -164,6 +165,11 @@ class ContainerRunHoldTests(HoldLifecycleTests):
     fake podman; the run's command runs locally in the container's place, as its attached output.
     """
 
+    def admit(self, provider):
+        fingerprint = super().admit(provider)
+        self._login_fingerprint = fingerprint
+        return fingerprint
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
         self.addCleanup(folder.cleanup)
@@ -181,7 +187,11 @@ class ContainerRunHoldTests(HoldLifecycleTests):
                                           state_root=container_launch.journal_state_root(journal))
             config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
                                                             grace_seconds=1, login_names=(('codex', 'reader'),))
-            return container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
+            launcher = container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
+            # S26 go-live U2 (GL-ID-1): the owner's sign-in stand-in binds the login to the account the fake
+            # provider reports (fixture only, no assertion change; see tests/login_identity_support.py).
+            observed_sign_in(launcher, placeholder=self._login_fingerprint)
+            return launcher
 
         patcher = mock.patch.object(container_launch, 'launcher_for', launcher_for)
         patcher.start()

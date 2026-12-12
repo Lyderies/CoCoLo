@@ -146,12 +146,16 @@ class ReviewRoundOneDriverTests(SettlementHarness):
         from codex_agents.container_recovery import ContainerRecovery
         order = []
         journal = mock.Mock(settled=lambda token, outcome: order.append('journal'))
-        recovery = ContainerRecovery(mock.Mock(), journal, fence=None,
+        import tempfile
+        state = self.enterContext(tempfile.TemporaryDirectory())
+        launcher = mock.Mock(runtime=mock.Mock(state_root=Path(state)))
+        recovery = ContainerRecovery(launcher, journal, fence=None,
                                      settle=lambda entry: (order.append('settled'), {'state': 'settled'})[1],
                                      remove_workspace=lambda workspace: order.append('workspace') and False,
                                      clock=lambda: 0.0)
         # S26 MED-2: every recorded container entry names its container (the gone container's login is recovered first).
         self.assertIsNone(recovery._settle_gone({'token': 't', 'bridge_run_id': 'brg_' + '0' * 32,
+                                                          'version': 2, 'identity_outcome': 'admitted',
                                                  'workspace': '/w', 'container_name': 'cocolo-run-' + '1' * 32}))
         self.assertEqual(['settled', 'workspace'], order)
 
@@ -299,6 +303,14 @@ class ReviewRoundOneDriverTests(SettlementHarness):
         self.wait_for(lambda: self.intents() == [], seconds=30)
         self.wait_for(lambda: self.journal_states() in ([], ['settled']), seconds=30)
         self.assertEqual([(run_handle, 1, 'lost')], self.settlements())
+
+
+@requirements('U18-I1', 'RS-B-B4')
+class StageIBoundaryTests(unittest.TestCase):
+    """Replay the original workspace gate without unrelated socket setup."""
+
+    def test_I1_workspace_still_blocks_journal(self):
+        ReviewRoundOneDriverTests.test_r1_M2_the_container_recovery_writes_no_journal_while_the_workspace_remains(self)
 
 
 if __name__ == '__main__':

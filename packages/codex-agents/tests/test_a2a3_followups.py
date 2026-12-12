@@ -157,6 +157,10 @@ class SpiralCase(unittest.TestCase):
         self.records = self.root / 'project' / '.orch' / 'records'
         self.state = self.root / 'account-state'
         self.state.mkdir(mode=0o700)
+        self.records.parent.parent.mkdir()
+        # Real-clock record tests need an existing project and isolated account lookup.
+        # Never let the developer's registry or prior U16 admission fixtures decide it.
+        self.enterContext(mock.patch('codex_agents.collector_paths.default_state_root', return_value=self.state))
 
     def note(self, used, observed_ms=NOW, now_ms=NOW, **options):
         sr().note_usage(self.records, PROV, dict(primary=dict(used_percent=used, resets_at=(now_ms + HOUR) / 1000),
@@ -236,6 +240,8 @@ class FutureUsageTests(SpiralCase):
         from codex_agents.runner import main
         snapshot = dict(v=1, steps=[], reviews=[], runs=[], last_merge_ms=None,
                         usage={PROV: dict(used_pct=used, checked_ms=checked_ms, handoff_planned=False)})
+        # S26 U7 (D1215): the runner store needs an existing project folder; the fixture now creates it.
+        self.records.parent.parent.mkdir(parents=True, exist_ok=True)
         with mock.patch('sys.stderr', io.StringIO()):
             return main(['record', 'project ' + json.dumps(snapshot), '--project', str(self.records.parent.parent),
                          *extra])

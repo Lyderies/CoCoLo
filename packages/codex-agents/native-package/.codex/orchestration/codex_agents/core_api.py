@@ -552,17 +552,9 @@ def _read_jsonl_cut(path):
 def _read_jsonl_file(path):
     cut = False
     try:
-        fd = _open_nofollow(path, os.O_RDONLY)
-        with os.fdopen(fd, "rb") as handle:
-            size = os.fstat(handle.fileno()).st_size
-            if size > READ_MAX_BYTES:  # read the newest tail only, from the first whole line
-                cut = True
-                handle.seek(size - READ_MAX_BYTES)
-                data = handle.read(READ_MAX_BYTES)
-                newline = data.find(b"\n")
-                data = data[newline + 1:] if newline != -1 else b""
-            else:
-                data = handle.read(READ_MAX_BYTES)
+        from .immutable_import import snapshot
+        data, info = snapshot(path, READ_MAX_BYTES, tail=True, with_info=True)
+        cut = info.st_size > READ_MAX_BYTES
         text = data.decode("utf-8")
     except FileNotFoundError:
         return None, 0, False
@@ -576,7 +568,8 @@ def _read_jsonl_file(path):
         if not line.strip():
             continue
         try:
-            row = json.loads(line)
+            from .immutable_import import parse_json
+            row = parse_json(line)
         except (ValueError, RecursionError):
             bad += 1
             continue
@@ -590,14 +583,11 @@ def _read_jsonl_file(path):
 def _read_json(path, *, regular=False):
     """Return the parsed object, or None when missing or unreadable."""
     try:
-        flags = os.O_RDONLY | (os.O_NONBLOCK if regular else 0)
-        with os.fdopen(_open_nofollow(path, flags), "rb") as handle:
-            if regular and not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return None
-            data = handle.read(READ_MAX_BYTES + 1)
+        from .immutable_import import snapshot, parse_json
+        data = snapshot(path, READ_MAX_BYTES)
         if len(data) > READ_MAX_BYTES:
             return None
-        return json.loads(data.decode("utf-8"))
+        return parse_json(data)
     except (OSError, ValueError, UnicodeDecodeError, RecursionError):
         return None
 
@@ -1718,11 +1708,11 @@ class CoreService:
         from .runner_core_records import touched_path
         unknown = {"agents": "unknown", "note": DIFF_UNAVAILABLE}
         try:
-            with os.fdopen(_open_nofollow(self.records / "changes.json", os.O_RDONLY | os.O_NONBLOCK), "rb") as handle:
-                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                    return unknown
-                data = handle.read(CHANGES_MAX_BYTES + 1)
-            doc = json.loads(data.decode("utf-8"), parse_constant=_no_constant) if len(data) <= CHANGES_MAX_BYTES else None
+            from .immutable_import import snapshot, parse_json
+            raw = snapshot(self.records / "changes.json", CHANGES_MAX_BYTES)
+            if len(raw) > CHANGES_MAX_BYTES:
+                return unknown
+            doc = parse_json(raw, parse_constant=_no_constant)
         except (OSError, ValueError, UnicodeDecodeError, RecursionError):
             return unknown
         count = (lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0)  # noqa: E731
@@ -3005,23 +2995,24 @@ class CoreService:
         return 0
 
     def _scan_max_id(self, prefix):
-        """The highest id with this prefix in its whole record, streamed line by line (no size cap): used only
+        """The highest id in a complete bounded snapshot; overflow refuses, never truncates. Used only
         when ids.json has no counter for it yet."""
         name, key = ID_SOURCES[prefix]
         best = 0
         try:
-            with os.fdopen(_open_nofollow(self.records / name, os.O_RDONLY), "rb") as handle:
-                for n, line in enumerate(handle):
-                    if n % 5000 == 4999:
-                        self._check_current()
-                    if key.encode() not in line:
-                        continue
-                    try:
-                        row = json.loads(line)
-                    except (ValueError, RecursionError):
-                        continue
-                    if isinstance(row, dict):
-                        best = max(best, self._id_number(row.get(key), prefix))
+            from .immutable_import import snapshot, parse_json
+            data = snapshot(self.records / name, READ_MAX_BYTES)
+            for n, line in enumerate(data.splitlines()):
+                if n % 5000 == 4999:
+                    self._check_current()
+                if key.encode() not in line:
+                    continue
+                try:
+                    row = parse_json(line)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(row, dict):
+                    best = max(best, self._id_number(row.get(key), prefix))
         except FileNotFoundError:
             pass
         except OSError:

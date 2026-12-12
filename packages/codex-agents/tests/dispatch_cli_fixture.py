@@ -80,6 +80,12 @@ def _run_check_ready(stack):
 
 
 def main():
+    import atexit
+    import unittest
+    from tests.helper_pins import pin_helper_processes
+    fixture_authority = unittest.TestCase()
+    pin_helper_processes(fixture_authority)
+    atexit.register(fixture_authority.doCleanups)
     # tests.support selects a default host for in-process tests. This fresh CLI
     # must instead exercise the markers explicitly supplied by its caller.
     for name, value in _CALLER_ENV.items():

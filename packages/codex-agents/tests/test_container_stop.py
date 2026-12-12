@@ -34,6 +34,9 @@ they create containers named `cocolo-test-*` with a per-test project label and r
 from __future__ import annotations
 
 from concurrent.futures import Future
+from types import SimpleNamespace
+from test_framework import requirements
+from tests.login_identity_support import PLACEHOLDER, fixture_bind_identity, install_after_observer
 import contextlib
 import json
 import os
@@ -49,6 +52,7 @@ import threading
 import time
 import unittest
 from unittest import mock
+from tests.helper_pins import pin_engine, engine_bootstrap
 
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, REPOSITORY_ROOT, SHORT_TMP
@@ -94,6 +98,8 @@ class RunningPodman(TimeoutPodman):
 
 def stop_launcher(test, *, grace_seconds=1):
     """A launcher over the running fake podman; its back-off clock is the test's fake clock."""
+    from tests.helper_pins import pin_helpers
+    pin_helpers(test)
     root = private_folder(test)
     test.workspace = os.path.join(root, 'workspace')
     os.mkdir(test.workspace)
@@ -479,12 +485,17 @@ class Immediately:
         pass
 
 
+@requirements('U18-I2', why_not_scenario='Real own-ended driver and identity decisions with injected account transport.')
 class OwnEndedRunTests(unittest.TestCase):
     def setUp(self):
         self.driver = driver(self)
         self.driver._sweeper = Immediately()
         self.driver._settle_entry = mock.Mock(return_value={'state': 'settled'})
         self.driver._runs = {}
+        self.observations = install_after_observer(self, self.driver, self.driver._containers, self.journal)
+        from codex_agents.login_store import LoginStore
+        store = LoginStore(self.driver._containers.runtime.state_root)
+        fixture_bind_identity(store, 'codex', 'reader', PLACEHOLDER)
 
     def admitted_run(self, *, state='failed', container='gone', bridge_run_id=BRIDGE, reason='startup_silence'):
         """A run of this service whose claim the account admitted, with its container entry in that state."""
@@ -493,12 +504,16 @@ class OwnEndedRunTests(unittest.TestCase):
         run.key = (HANDLE[:-1] + str(len(self.driver._runs)), 1)
         token = run.launch_token
         self.journal.admitted(token, bridge_run_id, deadline_ms())
+        self.journal.bind_identity_observation(token, 'codex', 'reader', PLACEHOLDER)
+        run.prospective = SimpleNamespace(route={'provider': 'codex'})
         if container != 'intent':
             self.journal.started(token, 'a' * 64, '/machine.slice/libpod-x.scope')
             if container in ('gone', 'stop_failed'):
                 self.journal.stopping(token, reason)
                 self.journal.stopped(token, container == 'gone', 'the container no longer exists'
                                      if container == 'gone' else 'not gone 10 s after the kill; hold its slot')
+        if container == 'gone':
+            self.driver._containers.restore_observation(token)
         run.receipt = {'state': 'claimed', 'bridge_run_id': bridge_run_id, 'deadline_at_ms': deadline_ms()}
         run.state, run.reason, run.prepared = state, reason, 'preparation-' + bridge_run_id
         self.driver._runs[run.key] = run
@@ -509,6 +524,8 @@ class OwnEndedRunTests(unittest.TestCase):
         self.driver._settle_own_ended()
         self.driver._settle_own_ended()
         self.driver._settle_entry.assert_called_once()
+        self.assertEqual(1, len(self.observations))
+        self.assertEqual('admitted', self.journal.entry(run.launch_token)['identity_outcome'])
         [settled] = self.driver._settle_entry.call_args.args
         self.assertEqual((run.launch_token, BRIDGE), (settled['token'], settled['bridge_run_id']))
         entry = self.journal.entry(run.launch_token)
@@ -925,7 +942,8 @@ class WatchdogTests(unittest.TestCase):
 
     def test_the_launcher_gives_the_watchdog_the_container_and_podman_environment(self):
         launcher = stop_launcher(self, grace_seconds=3)
-        runner = cr.SubprocessPodman('/opt/example/podman', global_args=('--url', 'unix:///run/x.sock'))
+        engine = pin_engine(self)
+        runner = cr.SubprocessPodman(engine, global_args=('--url', 'unix:///run/x.sock'))
         real = container_launch.ContainerLauncher(cr.ContainerRuntime(CONTAINER_PROJECT, runner=runner),
                                                   launcher.journal, launcher.config)
         started = container_launch.StartedContainer('lnc_' + '1' * 32, 'cocolo-run-' + '2' * 32, '3' * 64,
@@ -934,7 +952,7 @@ class WatchdogTests(unittest.TestCase):
             config = real.watchdog_config(started)
         argument = json.loads(config['argument'])
         self.assertEqual({'project': CONTAINER_PROJECT, 'prefix': cr.DEFAULT_NAME_PREFIX,
-                          'podman': '/opt/example/podman', 'global': ['--url', 'unix:///run/x.sock'],
+                          'podman': engine, 'global': ['--url', 'unix:///run/x.sock'],
                           'name': started.name, 'grace': 3, 'cgroup': started.cgroup_path, 'parent': os.getpid(),
                           'run': started.token,  # decision 49: the run label the stop checks before it stops
                           'record': str(launcher.journal.watchdog_result_path(started.token))}, argument)
@@ -1098,7 +1116,8 @@ class WatchdogProductionPathTests(unittest.TestCase):
                   'run': self.RUN, 'record': self.record}
         self.started = time.monotonic()
         watchdog = subprocess.Popen(
-            [sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', process_tree.__file__,
+            [sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', '-c',
+             engine_bootstrap(podman) + "import runpy; sys.argv = ['process_tree.py', *sys.argv[1:]]; runpy.run_module('codex_agents.process_tree', run_name='__main__')",
              str(child.pid), tree.root_birth, repr(time.monotonic() + 600), '--container', json.dumps(config)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True, env={'PATH': os.defpath})

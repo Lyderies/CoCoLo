@@ -16,8 +16,10 @@ and new ones are built on the same ledger.
 """
 import contextlib
 import subprocess
+import sys
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -30,7 +32,7 @@ from tests.learning_support import trusted_tools
 from tests.test_account_restart import IDLE, NOW, lane, lanes
 
 from codex_agents import account_billing_admission, account_host, account_restart, bridge, billing_probe_worker
-from codex_agents import client_runtime
+from codex_agents import account_ingress, account_observation_jobs, client_runtime, learning_store, signature_worker_pool
 from codex_agents import signature_execution as execution
 from codex_agents.account_api import (
     ACCOUNT_OPERATIONS, AccountError, AccountRequest, account_request_digest, decode_account_response,
@@ -57,7 +59,20 @@ def notes_of(**views):
     return lanes(**views)
 
 
-class LaneRestartDecisionTests(unittest.TestCase):
+SERVICE_WORKER_NAMES = frozenset({'account-observation', 'signature-fixed-worker',
+                                  'codex-agents-collector', 'account-ingress'})
+
+
+class RestartTestCase(unittest.TestCase):
+    """Install custody before even a partial setUp starts workers."""
+
+    def _callSetUp(self):
+        self.workers = AbandonedWorkers(self)
+        self.addCleanup(self.workers.stop)
+        super()._callSetUp()
+
+
+class LaneRestartDecisionTests(RestartTestCase):
     def check(self, notes, children=lambda: []):
         return account_restart.check(lambda: notes, lambda: IDLE, None, now_ms=NOW, read_children=children)
 
@@ -137,17 +152,68 @@ class Unproven:
     """A retained execution context that proves nothing (as a corrupted or foreign one would)."""
 
 
+class AbandonedWorkers:
+    """Test-only custody of worker handles, released only after the test body."""
+
+    def __init__(self, test):
+        self.test = test
+        # Keep real synchronization semantics until cleanup, including anonymous parking events.
+        real_threading = threading
+        self.worker_events, self.worker_threads, self.ingresses = [], [], []
+        self.releasing_workers = False
+
+        def event():
+            result = real_threading.Event()
+            self.worker_events.append(result)
+            if self.releasing_workers:
+                result.set()
+            return result
+
+        def thread(*args, **kwargs):
+            result = real_threading.Thread(*args, **kwargs)
+            if result.name in SERVICE_WORKER_NAMES:
+                self.worker_threads.append(result)
+                owner = getattr(kwargs.get('target'), '__self__', None)
+                if result.name == 'account-ingress' and hasattr(owner, 'request_close'):
+                    self.ingresses.append(owner)
+            return result
+
+        local_threading = types.SimpleNamespace(**vars(real_threading))
+        local_threading.Event, local_threading.Thread = event, thread
+        for module in (signature_worker_pool, account_observation_jobs, learning_store,
+                       account_ingress, billing_probe_worker, sys.modules[__name__]):
+            test.enterContext(mock.patch.object(module, 'threading', local_threading))
+
+    def stop(self, gates=lambda: ()):
+        # Keep the abandonment/custody assertions intact until the test body has finished.
+        # A collector exits its process; this in-process fixture instead releases its held events.
+        for gate in gates():
+            gate.set()
+        for ingress in self.ingresses:
+            ingress.request_close()
+        self.releasing_workers = True
+        for event in self.worker_events:
+            event.set()  # stop/cancellation flags and the anonymous retained/fault parking events
+        deadline = time.monotonic() + 10
+        for thread in self.worker_threads:
+            if thread.ident is not None:
+                thread.join(max(0, deadline - time.monotonic()))
+        self.test.assertFalse(any(thread.is_alive() for thread in self.worker_threads),
+                              'abandoned service workers did not stop')
+
+
 @unittest.skipUnless(SIGNATURE_WORKER, 'needs the macOS sandbox-exec policy or Linux')
-class SignatureLaneRestartTests(unittest.TestCase):
+class SignatureLaneRestartTests(RestartTestCase):
     __why_not_scenario__ = "Real lane jobs and owned children, with adverse cleanup injected at the proof boundary."
     """M8 with real signature workers and claims (the claims harness of test_account_claim_jobs)."""
 
     def setUp(self):
+        workers = self.workers
         self.claims = claim_tests.AccountClaimJobTests('test_C5_a_submitted_claim_is_busy_in_the_lane_notes')
-        self.claims.setUp()
-        # Its tearDown drains the pool, which a stuck worker never lets happen: the stuck pool is
-        # abandoned here as the collector abandons it, and the fixture's own cleanups still run.
         self.addCleanup(lambda: self.assertTrue(self.claims.doCleanups()))
+        # Registered before setUp so partially bootstrapped pools stop before stores close.
+        self.addCleanup(workers.stop, lambda: getattr(self.claims, 'gates', ()))
+        self.claims.setUp()
 
     def drive_until(self, jobs, condition, timeout=20):
         end = time.monotonic() + timeout
@@ -387,15 +453,18 @@ class SignatureLaneRestartTests(unittest.TestCase):
 
 
 @unittest.skipUnless(SIGNATURE_WORKER, 'original fixed macOS signature worker guard')
-class BillingLaneRestartTests(unittest.TestCase):
+class BillingLaneRestartTests(RestartTestCase):
     __why_not_scenario__ = "Real lane jobs and owned children, with adverse cleanup injected at the proof boundary."
     """M9 and M10 with the real billing phases and a fake Claude (the test_account_billing_jobs fixture)."""
 
     def setUp(self):
+        workers = self.workers
         self.fixture = bridge_fixtures.BridgeTestCase(methodName='runTest')
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
         self.addCleanup(self.fixture.tearDown)
+        # After abandon callbacks, before bridge teardown; also covers a failed build().
+        self.addCleanup(workers.stop)
         self.fixture.admit('claude')
         self.ledger = self.fixture.ledger
         self.runtime, self.token = 'a' * 64, object()
@@ -753,7 +822,7 @@ class BillingLaneRestartTests(unittest.TestCase):
         self.assertEqual('probe_records_unkept', self.services['billing'].health.view()['last_failure']['cause'])
 
 
-class ObservationGroupTests(unittest.TestCase):
+class ObservationGroupTests(RestartTestCase):
     __why_not_scenario__ = "Real lane jobs and owned children, with adverse cleanup injected at the proof boundary."
     @requirements('S12-N1')
     def test_N1_a_child_the_probe_reaped_itself_never_has_its_group_killed(self):
@@ -779,13 +848,16 @@ class ObservationGroupTests(unittest.TestCase):
         self.assertEqual(signal.SIGKILL, -unrelated.returncode)
 
 
-class ObservationLaneRestartTests(unittest.TestCase):
+class ObservationLaneRestartTests(RestartTestCase):
+    __why_not_scenario__ = "Real observation workers and owned children, with adverse cleanup injected at the proof boundary."
     """Review M4 (R5): the observation lane's provider CLIs are children of the account process too."""
 
     def setUp(self):
         from tests import test_account_observation_jobs as observation_tests
         self.obs = observation_tests.AccountObservationJobTests('test_C5_a_submitted_observation_is_counted_before_the_owner_drives')
         self.obs.setUp()
+        # Let stop_jobs drain in-flight results before releasing worker cancellation events.
+        # RestartTestCase registered the final worker release before this fixture cleanup.
         self.addCleanup(lambda: self.assertTrue(self.obs.doCleanups()))
         self.children = []
         self.addCleanup(self.kill_children)
@@ -811,6 +883,7 @@ class ObservationLaneRestartTests(unittest.TestCase):
         self.assertEqual('codex', reply['provider'], reply)
         self.assertEqual([], self.unended())
 
+    @requirements('GL-LANE-THREADS-L7')
     def test_M4_an_observation_in_flight_is_not_proven_gone(self):
         entered, resume, patcher = self.obs.hold_first_project()
         with patcher:

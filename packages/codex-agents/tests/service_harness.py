@@ -49,6 +49,8 @@ class ServiceHarness:
     threads = ()
 
     def start_services(self, *, project_host=True):
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
         self.ledger.close()
         self.ledger = LiveLedger(self)
         self.paths = CollectorPaths(self.state.root)

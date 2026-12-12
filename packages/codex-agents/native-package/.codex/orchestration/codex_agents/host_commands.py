@@ -335,39 +335,13 @@ def _read_nofollow(root: Path, relative: str, limit: int) -> bytes | None:
     refuses. `root` itself is opened as given (callers pass canonical paths).
     """
 
-    parts = PurePosixPath(relative).parts
+    from .immutable_import import snapshot
     try:
-        descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        return snapshot(root / relative, limit)
     except FileNotFoundError:
         return None
     except OSError as exc:
-        raise HostCommandError("a runtime file is unavailable") from exc
-    try:
-        for part in parts[:-1]:
-            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = child
-        handle = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
-    except FileNotFoundError:
-        os.close(descriptor)
-        return None
-    except OSError as exc:
-        os.close(descriptor)
-        raise HostCommandError("a runtime file is a symlink or unavailable") from exc
-    os.close(descriptor)
-    try:
-        if not stat.S_ISREG(os.fstat(handle).st_mode):
-            raise HostCommandError("a runtime file is not a regular file")
-        chunks = []
-        received = 0
-        while chunk := os.read(handle, 1_048_576):
-            received += len(chunk)
-            if received > limit:
-                raise HostCommandError("a runtime file is too large")
-            chunks.append(chunk)
-        return b"".join(chunks)
-    finally:
-        os.close(handle)
+        raise HostCommandError("a runtime file is unsafe or exceeds its bound") from exc
 
 
 def _manifest_files(raw: bytes) -> dict[str, str]:

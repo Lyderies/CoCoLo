@@ -307,9 +307,10 @@ class RoundTwoTests(Base):
 
     @requirements('CH-2')
     def test_a_missing_or_null_codex_status_is_counted_never_claimed(self):
-        t = CodexTransport.__new__(CodexTransport)
+        t = CodexTransport({})
         import queue
         t.events = queue.Queue()
+        t._closed = False   # __init__ is bypassed; U13's offer() asks whether the session ended before queueing (D1245)
         row = [{'path': '/proj/a', 'kind': 'add'}]
         t._observe_item({'id': 'a', 'type': 'file_change', 'changes': row})
         t._observe_item({'id': 'b', 'type': 'file_change', 'status': None, 'changes': row})

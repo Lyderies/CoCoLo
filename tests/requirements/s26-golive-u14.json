@@ -1,0 +1,17 @@
+{
+ "authority": "docs/requirements/s26/U14-FIX-R1.md (Stages A, B, C and D, including Stage D parts 2 and 3 / D1260); U20 retains GL-STORE-13 helper body review; U14-FIX-R2.md F1-F4 / D1282; U14-ACCEPT.md Stage A / D1289; U14-ACCEPT.md Stage B / D1296; U14-ACCEPT.md Stage C merge pins / D1310; U14-ACCEPT.md Stage D fixture clashes / D1311; U14-ACCEPT.md Stage F native failures / D1331/D1342; U14-ACCEPT.md Stage G / D1345; U14-ACCEPT.md Stage H / D1350",
+ "requirements": [
+  {
+   "id": "GL-STORE-11",
+   "statement": "Host imports snapshot bounded single-link regular files through pinned parents, refuse races and malformed or deeply nested JSON."
+  },
+  {
+   "id": "GL-STORE-12",
+   "statement": "Helpers use fixed installed paths and recorded digests, never project, PATH or environment selection."
+  },
+  {
+   "id": "GL-STORE-13",
+   "statement": "Host helpers never execute child-writable project content; project inputs use immutable imports; body review remains U20."
+  }
+ ]
+}

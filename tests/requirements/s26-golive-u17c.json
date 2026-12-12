@@ -1,0 +1,75 @@
+{
+ "authority": "docs/requirements/s26/U17c-ACCEPT.md",
+ "requirements": [
+  {
+   "id": "GL-CON-2",
+   "source": "tests/requirements/s26-golive-u17c.json#GL-CON-2",
+   "statement": "S20 LOW-C: proxy ownership requires an owner-only record naming the engine Id and matching labels. Every exec requires hardened read-back with all expected fields present and exact; operations bind to that Id. Unproven ownership is refused without removing the container. Owned configuration failures record and surface an owner alert before replacement. A per-proxy process lock covers lifecycle, read-back and policy. The reviewed seccomp profile is supplied at create; effective seccomp identity and enforcement are U19 proxy-read-back probe items, not inspect claims. Everything remains switched off until U21."
+  },
+  {
+   "id": "U17C-M1",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-M1",
+   "statement": "Bind start, exec, removal and container network operations to the verified immutable engine Id."
+  },
+  {
+   "id": "U17C-M2",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-M2",
+   "statement": "Remove only containers whose owner-only record names their Id and whose labels match; refuse and preserve look-alikes, missing or tampered records and competing creates."
+  },
+  {
+   "id": "U17C-M3",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-M3",
+   "statement": "Require exact SecurityOpt and CapDrop. Do not claim seccomp is verified by inspect when the engine omits its effective profile; require the U19 live probe."
+  },
+  {
+   "id": "U17C-M4",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-M4",
+   "statement": "Require all expected inspect fields, exact hardening, namespace allowlists including CgroupnsMode, and exact tmpfs options; refuse omissions and drift."
+  },
+  {
+   "id": "U17C-L1",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-L1",
+   "statement": "Malformed proxy and network response shapes return plain refusals rather than exceptions."
+  },
+  {
+   "id": "U17C-L2",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-L2",
+   "statement": "Reserve a private per-proxy cross-process lock over read-back, reuse, replace, prepare, release and stop."
+  },
+  {
+   "id": "U17C-L3",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-L3",
+   "statement": "Persist and surface an owner alert before replacing a proxy after failed read-back."
+  },
+  {
+   "id": "U17C-L4",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-L4",
+   "statement": "Every new test has a behavioural assertion failure on the reviewed base, including each ownership-record tamper case."
+  },
+  {
+   "id": "U17C-R2-M1",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-R2-M1",
+   "statement": "Before recording ownership or starting a create reply, verify its Id, exact proxy Name and full create-time configuration. Refuse unproven containers without record, start, exec or removal."
+  },
+  {
+   "id": "U17C-R2-M2",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-R2-M2",
+   "statement": "Prove ownership from the private record Id and exact labels matching its recorded digest independently of the current command. Replace a proven-owned stale proxy with an owner alert; release and stop can clean it up. Refuse and preserve unproven proxies."
+  },
+  {
+   "id": "U17C-ACC-C1",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-ACC-C1",
+   "statement": "Before replacing a proven-owned stale proxy after an update, require no attached run networks and a readable empty project launch-token set; live or uncertain consumers refuse without effects, and replacement proceeds after they are gone."
+  },
+  {
+   "id": "U17C-ACC-C2",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-ACC-C2",
+   "statement": "A failed create-time read-back refusal names the container and the exact owner cleanup command, bound to the configured machine when present; no unproven container is automatically removed. Real-engine compatibility remains U19 work."
+  },
+  {
+   "id": "U17C-ACC-C3",
+   "source": "tests/requirements/s26-golive-u17c.json#U17C-ACC-C3",
+   "statement": "The persistent owner alert and warning describe an upgrade as routine replacement after a CoCoLo update."
+  }
+ ]
+}

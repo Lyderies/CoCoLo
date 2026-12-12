@@ -115,6 +115,7 @@ class HookClientBoundaryTests(unittest.TestCase):
                 server.stop()
                 ledger.close()
 
+    @__import__('test_framework').requirements('GL-STORE-12', why_not_scenario='Existing production-entry acceptance with disposable filesystem and hook fixture.')
     def test_unavailable_service_records_metadata_without_database_fallback(self):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             state, project = self.fixture(directory)

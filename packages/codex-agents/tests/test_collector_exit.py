@@ -237,6 +237,11 @@ PART_B = ('test_E1_the_last_self_restart_is_shown_from_start_up', 'test_H1c_3_a_
 class CollectorExitProcessTests(support.CollectorExitProcessBase):
     """Part a: the real collector process, each way it stops is recorded (part b: test_collector_exit_b)."""
 
+    def setUp(self):
+        super().setUp()
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
+
 
 for _name in PART_B:
     setattr(CollectorExitProcessTests, _name, None)

@@ -1,5 +1,5 @@
 """Codex's existing subscription-only, read-only execution boundary."""
-from ..child_launch import child_launch
+from ..child_launch import child_launch, refuse_native
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
@@ -190,6 +190,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         return child_launch('codex', arguments, path='bridge').argv, stdin_data, original_schema
 
     def bridge_run_codex(self, runtime, *, ledger, project_id, route, assignment, export, control, schema, environ, deadline_seconds, executable, worker_result_path, role_prompt, _execution, raw_answer):
+        refuse_native('codex', 'bridge')  # GL-SCOPE-1 backstop; bridge.dispatch refuses before its intent
         CODEX_ALLOWED_EVENTS = runtime.CODEX_ALLOWED_EVENTS
         CODEX_ALLOWED_ITEMS = runtime.CODEX_ALLOWED_ITEMS
         CODEX_ITEM_EVENTS = runtime.CODEX_ITEM_EVENTS
@@ -311,14 +312,9 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             raw = text.encode('utf-8')
         else:
             try:
-                descriptor = runtime.os.open(last_message, runtime.os.O_RDONLY | runtime.os.O_NOFOLLOW)
+                raw = _last_message(last_message, MAX_RESULT_BYTES + 1 + _SCRUB_MARGIN_BYTES)
             except OSError:
                 return None, {**report, "outcome": "missing_result"}
-            with runtime.os.fdopen(descriptor, "rb") as handle:
-                if not runtime.stat.S_ISREG(runtime.os.fstat(handle.fileno()).st_mode):
-                    return None, {**report, "outcome": "missing_result"}
-                # Preserve the scrub margin across the result cap.
-                raw = handle.read(MAX_RESULT_BYTES + 1 + _SCRUB_MARGIN_BYTES)
         if raw_answer is not None:
             runtime._offer_raw_answer(raw_answer, raw)
         if len(raw) > MAX_RESULT_BYTES:
@@ -401,6 +397,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         return prompt
 
     def providers_codex_exec_options(self, runtime, executable, *, environ, tmpdir, popen, timeout):
+        refuse_native('codex', 'observation')  # GL-SCOPE-1: refused, never read as "no options"
         HELP_OPTION_PATTERN = runtime.HELP_OPTION_PATTERN
         """The long options the resolved client's `codex exec --help` lists; empty on failure.
 
@@ -792,7 +789,8 @@ def _agent_candidate(
     errors: list[str] = []
     warnings: list[str] = []
     try:
-        raw = path.read_bytes()
+        from ..immutable_import import snapshot
+        raw = snapshot(path, 1 << 20)
         data = tomllib.loads(raw.decode("utf-8"))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
         return {
@@ -904,3 +902,8 @@ def usage_cutoff_event(frame):
     error = frame.get('error')
     # Decision 691 L4: a short rate limit is not a usage window running out; it fails the run like any error.
     return type(error) is dict and error.get('code') == 'usage_limit_reached'
+
+
+def _last_message(path, limit):
+    from ..immutable_import import snapshot
+    return snapshot(path, limit)

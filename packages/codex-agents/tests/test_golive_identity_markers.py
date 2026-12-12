@@ -1,0 +1,631 @@
+"""S26 go-live U3 (GL-ID-4, BLK-13): a login whose writer marker could not be recovered shows a plain owner
+reconciliation step in status, and is never guessed away.
+
+S26 round 1 made `LoginStore.recover_container` skip an unsafe or unreadable lock file (never clearing it, so its login
+stays refused as an unsettled writer). U3 makes that skip durable and visible: the login store writes an owner-only note
+beside `login-locks/` (only after OS proof of the container's death, i.e. never while containers are switched off), and
+status reads those notes without opening or locking any lock file and shows one plain step per refused login until the
+owner has actually reconciled it.
+
+Synthetic state roots only: no engine, no container, no sign-in, no owner credentials.
+"""
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+import unittest
+from unittest import mock
+
+from tests.support import ORCHESTRATION_ROOT
+from test_framework import requirements
+from codex_agents import client_runtime, container_runtime as cr, login_store as ls
+
+CONTAINER = 'cocolo-run-' + 'a' * 12
+PROJECT_ID = 'prj_' + 'a' * 32
+
+
+class MarkerCase(unittest.TestCase):
+    __why_not_scenario__ = ('Synthetic login state roots and a status read with its services replaced; the skipped '
+                            'marker is planted on disk, no engine or sign-in is used.')
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(os.path.realpath(folder.name))
+        self.owner = self.root / 'owner'
+        self.owner.mkdir()
+        self.state = self.state_root(self.root / 'state')
+        self.store = ls.LoginStore(self.state, owner_home=self.owner)
+        self.store.login('claude', 'other')
+        self.lock = self.state / 'login-locks' / 'claude-other.lock'
+        self.project = self.root / 'project'
+        (self.project / '.git').mkdir(parents=True)
+
+    @staticmethod
+    def state_root(path):
+        """A real collector state root (status reads its digest key), as an installed project has."""
+        from codex_agents.learning_store import LearningState, authorize_collector_runtime
+        state = LearningState(path)
+        authorize_collector_runtime(state, ORCHESTRATION_ROOT / 'cli.py')
+        return Path(state.root)
+
+    def plant(self, content=f'container:{CONTAINER}\n', mode=0o600):
+        self.lock.write_text(content)
+        os.chmod(self.lock, mode)
+
+    def status(self):
+        with mock.patch.object(client_runtime, '_account_target', side_effect=OSError('no account here')), \
+                mock.patch.object(client_runtime.CollectorClient, 'health',
+                                  side_effect=client_runtime.CollectorError('x')):
+            return client_runtime.status_client(self.state, self.project)
+
+    def snapshot(self):
+        """Every file under the state root with its bytes and mode, to prove status wrote nothing."""
+        found = {}
+        for path in sorted(self.state.rglob('*')):
+            info = os.lstat(path)
+            found[str(path)] = (stat.S_IMODE(info.st_mode), path.read_bytes() if stat.S_ISREG(info.st_mode) else None)
+        return found
+
+    def steps(self, report):
+        items = report.get('login_reconciliation')
+        self.assertIsInstance(items, list, report.get('login_reconciliation'))
+        return items
+
+
+
+class SkippedMarkerTests(MarkerCase):
+    @requirements('GL-ID-4')
+    def test_skipped_marker_shows_owner_reconciliation_step(self):
+        self.plant(mode=0o644)  # unsafe: readable by others, so recovery must skip it
+        self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        # Never guessed away: the marker is unchanged and the login stays refused.
+        self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+        with self.assertRaises(ValueError):
+            self.store.reserve('claude', 'other')
+        before = self.snapshot()
+        report = self.status()
+        [item] = self.steps(report)
+        self.assertEqual(('claude', 'other', CONTAINER, 'unsafe', str(self.lock)),
+                         (item['provider'], item['login'], item['container'], item['reason'], item['lock']))
+        step = item['step']
+        self.assertIn("CoCoLo login claude 'other' stays refused", step)
+        self.assertIn(CONTAINER, step)
+        self.assertIn(f'delete {self.lock}', step)
+        self.assertIn('never clears it by guessing', step)
+        self.assertIn(step, report['account_health']['attention'])
+        self.assertNotEqual('ok', report['account_health']['state'])
+        # Status is read only: no lock opened, cleared or created, no note changed; asked again it says the same.
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(report['login_reconciliation'], self.status()['login_reconciliation'])
+        self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+        # A later recovery of another container never clears it either, and the step stays.
+        self.store.recover_container('cocolo-run-' + 'b' * 12)
+        self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+        [again] = self.steps(self.status())
+        self.assertEqual(CONTAINER, again['container'])
+        # The owner reconciles as the step says: the step goes, and the login can be selected again.
+        self.lock.unlink()
+        self.assertEqual([], self.steps(self.status()))
+        lease = self.store.reserve('claude', 'other').writer
+        lease.finish(gone=True)
+
+    @requirements('GL-ID-4')
+    def test_unreadable_bound_marker_keeps_login_refused_and_shows_step(self):
+        self.plant()  # safe file, bound to the dead container, but reading it fails during recovery
+        real_pread = os.pread
+
+        def failing(fd, length, offset):
+            if os.fstat(fd).st_ino == os.stat(self.lock).st_ino:
+                raise OSError(5, 'input/output error')
+            return real_pread(fd, length, offset)
+
+        with mock.patch.object(ls.os, 'pread', side_effect=failing):
+            self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+        [item] = self.steps(self.status())
+        self.assertEqual(('unreadable', CONTAINER), (item['reason'], item['container']))
+        self.assertIn(f'delete {self.lock}', item['step'])
+        # Fixing the permissions or truncating in place is not proof: only a removed or replaced lock file ends it.
+        os.chmod(self.lock, 0o600)
+        self.assertEqual(1, len(self.steps(self.status())))
+        self.lock.unlink()
+        self.lock.write_text('active\n')  # a fresh writer's new file after the owner deleted the old one
+        os.chmod(self.lock, 0o600)
+        self.assertEqual([], self.steps(self.status()))
+
+    @requirements('GL-ID-4')
+    def test_replaced_unsafe_lock_still_needs_reconciliation(self):
+        self.plant(mode=0o644)
+        self.store.recover_container(CONTAINER)
+        # Replaced by a link or an unsafe file is not reconciled: the step stays.
+        self.lock.unlink()
+        self.lock.symlink_to(self.root / 'elsewhere')
+        self.assertEqual(1, len(self.steps(self.status())))
+        self.lock.unlink()
+        self.lock.write_text('')
+        os.chmod(self.lock, 0o666)
+        self.assertEqual(1, len(self.steps(self.status())))
+
+    @requirements('GL-ID-4')
+    def test_recovered_marker_and_live_writer_need_no_step(self):
+        self.plant()
+        self.assertEqual((), self.store.recover_container(CONTAINER))  # bound, safe: recovered as before
+        self.assertEqual('', self.lock.read_text())
+        lease = self.store.reserve('claude', 'other').writer  # a live writer is never skipped or noted
+        self.addCleanup(lease.finish, gone=True)
+        self.assertEqual((), self.store.recover_container(CONTAINER))
+        self.assertEqual([], self.steps(self.status()))
+        self.assertFalse((self.state / ls.RECONCILE_FOLDER).exists() and any((self.state / ls.RECONCILE_FOLDER).iterdir()))
+
+    @requirements('GL-ID-4')
+    def test_unreadable_note_is_shown_never_hidden(self):
+        self.plant(mode=0o644)
+        self.store.recover_container(CONTAINER)
+        [note] = list((self.state / ls.RECONCILE_FOLDER).iterdir())
+        note.write_text('{not json')
+        [item] = self.steps(self.status())
+        self.assertEqual('note_unreadable', item['reason'])
+        self.assertIn(str(self.state / 'login-locks'), item['step'])
+        os.chmod(note, 0o644)  # an unsafe note is not trusted either, and is still shown
+        [item] = self.steps(self.status())
+        self.assertEqual('note_unreadable', item['reason'])
+
+    @requirements('GL-ID-4', 'S26-OFF')
+    def test_switched_off_and_fresh_state_write_nothing(self):
+        fresh = self.state_root(self.root / 'fresh')
+        with mock.patch.object(client_runtime, '_account_target', side_effect=OSError('no account here')), \
+                mock.patch.object(client_runtime.CollectorClient, 'health',
+                                  side_effect=client_runtime.CollectorError('x')):
+            report = client_runtime.status_client(fresh, self.project)
+        self.assertEqual([], report['login_reconciliation'])
+        self.assertFalse((fresh / 'login-locks').exists())
+        self.assertFalse((fresh / ls.RECONCILE_FOLDER).exists())
+        # The container switch off (HM-1's runtime): no login lock is opened and no note is written.
+        self.plant(mode=0o644)
+        runtime = cr.ContainerRuntime(PROJECT_ID, runner=mock.Mock(), host_files=mock.Mock(),
+                                      state_root=str(self.state), login_recovery=False)
+        self.assertEqual((), runtime.recover_login(CONTAINER))
+        self.assertFalse((self.state / ls.RECONCILE_FOLDER).exists())
+        [unnoted] = self.steps(self.status())
+        self.assertEqual(('unsafe', None, str(self.lock)),
+                         (unnoted['reason'], unnoted['container'], unnoted['lock']))
+        # With proof of death on (the switched-on runtime path), the skip is noted.
+        runtime.login_recovery = True
+        self.assertEqual(('claude-other.lock',), runtime.recover_login(CONTAINER))
+        [item] = self.steps(self.status())
+        self.assertEqual(CONTAINER, item['container'])
+
+    @requirements('GL-ID-4')
+    def test_notes_are_owner_only_and_bounded(self):
+        self.plant(mode=0o644)
+        self.store.recover_container(CONTAINER)
+        folder = self.state / ls.RECONCILE_FOLDER
+        self.assertEqual(0o700, stat.S_IMODE(os.lstat(folder).st_mode))
+        [note] = list(folder.iterdir())
+        self.assertEqual(0o600, stat.S_IMODE(os.lstat(note).st_mode))
+        value = json.loads(note.read_text())
+        self.assertEqual('claude-other.lock', value['lock'])
+        self.assertLessEqual(note.stat().st_size, ls.MAX_RECONCILE_NOTE_BYTES)
+        # Re-noting the same lock replaces its note (one per lock file), never adds another.
+        self.store.recover_container(CONTAINER)
+        self.assertEqual(1, len(list(folder.iterdir())))
+        # Once the owner reconciled, the next recovery removes the stale note.
+        self.lock.unlink()
+        self.store.recover_container(CONTAINER)
+        self.assertEqual([], list(folder.iterdir()))
+
+
+def _note_variants():
+    """Valid JSON notes with one wrong-typed field each (M1)."""
+    good = {'version': 1, 'lock': 'claude-other.lock', 'reason': 'unsafe', 'container': CONTAINER,
+            'at_ms': 1, 'device': 1, 'inode': 2}
+    bad = [('reason', []), ('reason', {}), ('reason', 1), ('reason', None), ('reason', 'deleted'),
+           ('version', True), ('version', '1'), ('version', 1.0), ('lock', 5), ('lock', ['claude-other.lock']),
+           ('container', 1), ('container', None), ('at_ms', 'x'), ('at_ms', True), ('at_ms', None),
+           ('device', 'x'), ('device', True), ('inode', None), ('inode', [2])]
+    yield from (({**good, key: value}, f'{key}={value!r}') for key, value in bad)
+    yield [good], 'a list'
+    yield {**good, 'extra': 1}, 'an extra field'
+    yield {key: value for key, value in good.items() if key != 'inode'}, 'a missing field'
+    yield 'claude-other.lock', 'a string'
+
+
+class FixRound1Tests(MarkerCase):
+    """U3 fix round 1 (review reviews/040-s26-u3-review-run-20261206-192421): M1, M2, L1, T1 (a), (c), (d)."""
+
+    def note_path(self, login='other'):
+        return self.state / ls.RECONCILE_FOLDER / f'claude-{login}.json'
+
+    def write_note(self, value, login='other'):
+        path = self.note_path(login)
+        path.write_text(json.dumps(value))
+        os.chmod(path, 0o600)
+
+    def noted(self, mode=0o644, content=f'container:{CONTAINER}\n'):
+        self.plant(content=content, mode=mode)
+        self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        self.assertTrue(self.note_path().exists())
+
+    # M1: a malformed note never crashes status or recovery; it is a filename-bound note_unreadable step.
+    @requirements('GL-ID-4')
+    def test_malformed_note_fields_are_shown_as_unreadable_never_raised(self):
+        self.noted()
+        for value, label in _note_variants():
+            with self.subTest(label):
+                self.write_note(value)
+                direct = ls.reconciliation_steps(self.state)
+                [item] = self.steps(self.status())
+                self.assertEqual(direct, [item])
+                self.assertEqual(('note_unreadable', 'claude', 'other', str(self.lock)),
+                                 (item['reason'], item['provider'], item['login'], item['lock']))
+                self.assertIn(str(self.note_path()), item['step'])
+                self.assertIn(item['step'], self.status()['account_health']['attention'])
+
+    @requirements('GL-ID-4')
+    def test_recovery_with_a_malformed_note_completes_and_notes_the_new_skip(self):
+        self.noted()
+        self.store.login('claude', 'second')
+        second = self.state / 'login-locks' / 'claude-second.lock'
+        for value, label in _note_variants():
+            with self.subTest(label):
+                self.write_note(value)
+                second.write_text('container:' + CONTAINER + '\n')
+                os.chmod(second, 0o644)
+                try:
+                    self.note_path('second').unlink()
+                except FileNotFoundError:
+                    pass
+                skipped = self.store.recover_container(CONTAINER)  # never raises
+                self.assertEqual({'claude-other.lock', 'claude-second.lock'}, set(skipped))
+                self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+                found = {item['login']: item for item in self.steps(self.status())}
+                self.assertEqual({'other', 'second'}, set(found))
+                self.assertEqual('unsafe', found['second']['reason'])
+                # The malformed note was replaced by a readable one for the same, still skipped, lock file.
+                self.assertEqual('unsafe', found['other']['reason'])
+
+    # M2: every outstanding marker shows its step; the owner alerts are bounded and say how many more there are.
+    @requirements('GL-ID-4')
+    def test_every_outstanding_marker_is_shown_and_bounded_alerts_say_how_many_more(self):
+        count = ls.MAX_RECONCILE_ALERTS + 54
+        for number in range(count):
+            self.store.login('claude', f'l{number:03d}')
+            path = self.state / 'login-locks' / f'claude-l{number:03d}.lock'
+            path.write_text(f'container:{CONTAINER}\n')
+            os.chmod(path, 0o644)
+        self.assertEqual(count, len(self.store.recover_container(CONTAINER)))
+        report = self.status()
+        items = self.steps(report)
+        self.assertEqual([f'l{number:03d}' for number in range(count)], [item['login'] for item in items])
+        attention = [line for line in report['account_health']['attention'] if 'CoCoLo login' in line]
+        self.assertEqual([item['step'] for item in items[:ls.MAX_RECONCILE_ALERTS]],
+                         attention[:ls.MAX_RECONCILE_ALERTS])
+        [more] = attention[ls.MAX_RECONCILE_ALERTS:]
+        self.assertIn(f'{count - ls.MAX_RECONCILE_ALERTS} more CoCoLo logins', more)
+        self.assertIn('login_reconciliation', more)
+
+    # L1: an unsafe ACTIVE (legacy, unbound) marker is skipped by the safety check and noted like any other.
+    @requirements('GL-ID-4')
+    def test_unsafe_active_marker_is_skipped_and_noted(self):
+        self.noted(content='active\n')
+        self.assertEqual('active\n', self.lock.read_text())
+        [item] = self.steps(self.status())
+        self.assertEqual(('unsafe', CONTAINER), (item['reason'], item['container']))
+        # A safe, readable active marker is not skipped: it stays refused as an unsettled writer, without a note.
+        self.lock.unlink()
+        self.store.recover_container(CONTAINER)
+        self.plant(content='active\n')
+        self.assertEqual((), self.store.recover_container(CONTAINER))
+        self.assertEqual('active\n', self.lock.read_text())
+        self.assertEqual([], self.steps(self.status()))
+
+    # T1 (a): status never opens a lock file (a byte/mode snapshot cannot see an open).
+    @requirements('GL-ID-4')
+    def test_status_never_opens_a_lock_file(self):
+        self.noted()
+        self.store.login('claude', 'unnoted')
+        unnoted = self.state / 'login-locks' / 'claude-unnoted.lock'
+        unnoted.write_text('')
+        os.chmod(unnoted, 0o644)
+        lock_root = os.path.realpath(self.state / 'login-locks')
+        opened, real_open, real_io_open = [], os.open, io.open
+
+        def spy_open(path, *args, **kwargs):
+            opened.append(os.fsdecode(path) if not isinstance(path, int) else path)
+            return real_open(path, *args, **kwargs)
+
+        def spy_io_open(file, *args, **kwargs):
+            opened.append(os.fsdecode(file) if not isinstance(file, int) else file)
+            return real_io_open(file, *args, **kwargs)
+
+        with mock.patch('os.open', side_effect=spy_open), mock.patch('io.open', side_effect=spy_io_open), \
+                mock.patch('builtins.open', side_effect=spy_io_open), \
+                mock.patch('fcntl.flock', side_effect=AssertionError('status locked a file')):
+            report = self.status()
+        self.assertEqual({'other', 'unnoted'}, {item['login'] for item in self.steps(report)})
+        self.assertTrue(any(str(path).endswith('claude-other.json') for path in opened), opened)  # the spy works
+        touched = [path for path in opened if isinstance(path, str)
+                   and (path.endswith('.lock') or os.path.realpath(path).startswith(lock_root + os.sep))]
+        self.assertEqual([], touched)
+
+    # T1 (c): a noted lock file is never cleared or reused, even once it becomes readable or safe again.
+    @requirements('GL-ID-4')
+    def test_noted_unreadable_lock_is_never_cleared_after_the_io_error_ends(self):
+        self.plant()
+        real_pread = os.pread
+
+        def failing(fd, length, offset):
+            if os.fstat(fd).st_ino == os.stat(self.lock).st_ino:
+                raise OSError(5, 'input/output error')
+            return real_pread(fd, length, offset)
+
+        with mock.patch.object(ls.os, 'pread', side_effect=failing):
+            self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        # The transient error has ended: recovery of the same dead container must still leave it alone.
+        self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+        [item] = self.steps(self.status())
+        self.assertEqual(('unreadable', CONTAINER), (item['reason'], item['container']))
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+
+    @requirements('GL-ID-4')
+    def test_noted_unsafe_lock_is_never_cleared_or_reused_after_its_permissions_recover(self):
+        self.noted()
+        os.chmod(self.lock, 0o600)  # permissions recovered in place: not the owner's reconciliation
+        self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+        self.assertEqual(['unsafe'], [item['reason'] for item in self.steps(self.status())])
+        # An empty noted lock (a reservation that was never claimed) made safe again is never reused either.
+        self.lock.unlink()
+        self.store.recover_container(CONTAINER)
+        self.noted(content='')
+        os.chmod(self.lock, 0o600)
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+        self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        self.assertEqual(1, len(self.steps(self.status())))
+        # The owner's reconciliation (delete the lock file) ends it; the fresh reservation drops the stale note even
+        # if the new file got the old inode number.
+        self.lock.unlink()
+        lease = self.store.reserve('claude', 'other').writer
+        self.addCleanup(lease.finish, gone=True)
+        self.assertFalse(self.note_path().exists())
+        self.assertEqual([], self.steps(self.status()))
+
+    # T1 (d): a note that cannot be written still leaves the owner a step, or says plainly that none was written.
+    @requirements('GL-ID-4')
+    def test_note_write_failure_still_leaves_a_visible_step_or_says_so(self):
+        self.plant(mode=0o644)
+        with mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'no space left on device')):
+            with self.assertRaises(ls.ReconcileNoteError) as raised:
+                self.store.recover_container(CONTAINER)
+        message = str(raised.exception)
+        self.assertIsInstance(raised.exception, OSError)
+        self.assertIn('claude-other.lock', message)
+        self.assertIn('stays refused', message)
+        self.assertIn('could not be written', message)
+        self.assertFalse(self.note_path().exists())
+        self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+        # Without any note, status still shows the unsafe lock file and its step (read only).
+        [item] = self.steps(self.status())
+        self.assertEqual(('claude', 'other', 'unsafe', None, str(self.lock)),
+                         (item['provider'], item['login'], item['reason'], item['container'], item['lock']))
+        self.assertIn(f'delete {self.lock}', item['step'])
+        self.assertIn('no reconciliation note', item['step'])
+        # A safe but unreadable lock cannot be seen without opening it: the failure says so in plain words.
+        self.lock.unlink()
+        self.plant()
+        with mock.patch.object(ls.os, 'pread', side_effect=OSError(5, 'input/output error')), \
+                mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'no space left on device')):
+            with self.assertRaises(ls.ReconcileNoteError) as raised:
+                self.store.recover_container(CONTAINER)
+        self.assertIn('status cannot show', str(raised.exception))
+
+
+class DeathProofTests(MarkerCase):
+    """T1 (b): integration over the real ContainerRuntime.stop and a fake engine: a failed or missing OS death proof
+    never reaches login recovery, so no note is written and no lock file is cleared; a proven death does both."""
+
+    def setUp(self):
+        super().setUp()
+        from tests.test_container_runtime import FakeClock, FakeHostFiles, FakePodman
+        self.workspace = self.root / 'workspace'
+        self.workspace.mkdir()
+        self.seccomp = self.root / 'seccomp.json'
+        self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
+        self.host, self.clock = FakeHostFiles(), FakeClock()
+        self.podman = FakePodman(self.host)
+        review = mock.patch.object(cr, 'reviewed_recipe', return_value={
+            'output_image': 'python@sha256:' + 'a' * 64, 'environment': {'PATH': '/usr/bin:/bin'}})
+        review.start()
+        self.addCleanup(review.stop)
+        self.runtime = cr.ContainerRuntime(PROJECT_ID, runner=self.podman, host_files=self.host,
+                                           workspace_base=str(self.root), state_root=str(self.state),
+                                           monotonic=self.clock.monotonic, sleep=self.clock.sleep)
+        self.store.login('claude', 'unsafe')
+        self.unsafe = self.state / 'login-locks' / 'claude-unsafe.lock'
+        self.runs = 0
+
+    def launch(self):
+        """A fresh container, with a bound safe marker (recovery would clear it) and a bound unsafe one (recovery
+        would note it)."""
+        self.runs += 1
+        spec = cr.ContainerSpec(run_id='run:' + format(self.runs, '064x'), image='python@sha256:' + 'a' * 64,
+                                command=('python3', '-c', 'print(1)'), workspace=str(self.workspace),
+                                seccomp_profile=str(self.seccomp))
+        launched = self.runtime.launch(spec, lambda identity: None)
+        self.assertTrue(launched.ok, launched)
+        self.plant(content=f'container:{launched.identity.name}\n')
+        self.unsafe.write_text(f'container:{launched.identity.name}\n')
+        os.chmod(self.unsafe, 0o644)
+        return launched
+
+    def stop(self, launched, **options):
+        # U11 requires custody provenance as well as container death. Match the production launcher's labelled
+        # stop: these kind=run containers have no host-helper domain by construction (unlike kind=runner).
+        return self.runtime.stop(launched.identity.name, cgroup_path=launched.cgroup_path,
+                                 labels=launched.identity.labels, **options)
+
+    @requirements('GL-ID-4', 'S26-GONE')
+    def test_failed_or_missing_death_proof_writes_no_note(self):
+        cases = {
+            'still running after the kill': (self.podman, ('stop_does_nothing', 'rm_fails')),
+            'cgroup still populated': (self.podman, ('cgroup_stays_populated',)),
+            'cgroup unreadable': (self.host, ('unreadable',)),
+            'engine unreachable': (self.podman, ('unreachable',)),
+        }
+        with mock.patch.object(ls.LoginStore, '_note_skipped', autospec=True,
+                               side_effect=ls.LoginStore._note_skipped) as noting:
+            for label, (target, faults) in cases.items():
+                with self.subTest(label):
+                    launched = self.launch()
+                    for fault in faults:
+                        setattr(target, fault, True)
+                    try:
+                        result = self.stop(launched, gone_timeout=2)
+                    finally:
+                        for fault in faults:
+                            setattr(target, fault, False)
+                    bound = f'container:{launched.identity.name}\n'
+                    self.assertFalse(result.gone, result)
+                    self.assertEqual((bound, bound), (self.lock.read_text(), self.unsafe.read_text()))
+                    self.assertFalse((self.state / ls.RECONCILE_FOLDER).exists())
+            noting.assert_not_called()
+            # Positive control: the OS proves the container gone, then (only then) recovery clears and notes.
+            launched = self.launch()
+            result = self.stop(launched)
+            self.assertTrue(result.gone, result)
+            noting.assert_called_once()
+        self.assertEqual('', self.lock.read_text())
+        self.assertEqual(f'container:{launched.identity.name}\n', self.unsafe.read_text())
+        [item] = self.steps(self.status())
+        self.assertEqual(('unsafe', launched.identity.name), (item['login'], item['container']))
+
+    @requirements('GL-ID-4')
+    def test_note_write_failure_after_proven_death_says_so_in_the_stop_detail(self):
+        launched = self.launch()
+        with mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'no space left on device')):
+            result = self.stop(launched)
+        self.assertTrue(result.gone, result)  # the death proof stands
+        self.assertIn('claude-unsafe.lock', result.detail)
+        self.assertIn('could not be written', result.detail)
+
+
+class FixRound2Tests(MarkerCase):
+    """U3 fix round 2: safe note cleanup, reservation race, and folder guidance."""
+
+    @requirements('GL-ID-4')
+    def test_fresh_reservation_never_unlinks_through_a_symlinked_notes_folder(self):
+        outside = self.root / 'outside'
+        outside.mkdir()
+        target = outside / 'claude-other.json'
+        target.write_text('keep me')
+        (self.state / ls.RECONCILE_FOLDER).symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(ls.LoginBusy, 'reconcil|private|untrusted'):
+            self.store.reserve('claude', 'other')
+        self.assertEqual('keep me', target.read_text())
+
+    @requirements('GL-ID-4')
+    def test_lock_created_during_fresh_reservation_is_never_adopted(self):
+        real_open = ls.os.open
+        raced = False
+
+        def race(path, flags, *args, **kwargs):
+            nonlocal raced
+            if str(path) == str(self.lock) and flags & os.O_EXCL and not raced:
+                raced = True
+                fd = real_open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+                os.close(fd)
+                raise FileExistsError(str(path))
+            return real_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(ls.os, 'open', side_effect=race):
+            with self.assertRaisesRegex(ls.LoginBusy, 'writer|reservation'):
+                self.store.reserve('claude', 'other')
+        self.assertTrue(raced)
+        self.assertEqual('', self.lock.read_text())
+
+    @requirements('GL-ID-4')
+    def test_untrusted_notes_folder_names_folder_and_owner_action(self):
+        outside = self.root / 'outside'
+        outside.mkdir()
+        folder = self.state / ls.RECONCILE_FOLDER
+        folder.symlink_to(outside, target_is_directory=True)
+        [item] = self.steps(self.status())
+        self.assertEqual('note_unreadable', item['reason'])
+        self.assertIn(str(folder), item['step'])
+        self.assertIn('remove the unsafe folder', item['step'])
+        self.assertIn('create a private 0700 directory', item['step'])
+        self.assertIn('owned by you', item['step'])
+
+    @requirements('GL-ID-4')
+    def test_stale_note_directory_refuses_reservation_with_repair_step(self):
+        note = self.state / ls.RECONCILE_FOLDER / 'claude-other.json'
+        note.parent.mkdir(mode=0o700)
+        note.mkdir()
+        with self.assertRaises(Exception) as caught:
+            self.store.reserve('claude', 'other')
+        self.assertIsInstance(caught.exception, ls.LoginBusy)
+        self.assertRegex(str(caught.exception), 'claude-other.json.*repair')
+
+    @requirements('GL-ID-4')
+    def test_stale_note_denied_unlink_refuses_reservation_with_repair_step(self):
+        note = self.state / ls.RECONCILE_FOLDER / 'claude-other.json'
+        note.parent.mkdir(mode=0o700)
+        note.write_text('stale')
+        real_unlink = ls.os.unlink
+
+        def deny(path, *args, **kwargs):
+            if path == note.name and kwargs.get('dir_fd') is not None:
+                raise PermissionError(13, 'permission denied', path)
+            return real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(ls.os, 'unlink', side_effect=deny):
+            with self.assertRaises(Exception) as caught:
+                self.store.reserve('claude', 'other')
+        self.assertIsInstance(caught.exception, ls.LoginBusy)
+        self.assertRegex(str(caught.exception), 'claude-other.json.*repair')
+        self.assertEqual('stale', note.read_text())
+
+    @requirements('GL-ID-4')
+    def test_stale_note_folder_wrong_mode_or_owner_refuses_cleanup(self):
+        folder = self.state / ls.RECONCILE_FOLDER
+        folder.mkdir(mode=0o700)
+        os.chmod(folder, 0o755)
+        with self.assertRaisesRegex(ls.LoginBusy, 'untrusted'):
+            ls._unlink_stale_note(folder, 'claude-other.json')
+        os.chmod(folder, 0o700)
+        real_fstat = ls.os.fstat
+
+        def wrong_owner(fd):
+            info = real_fstat(fd)
+            values = list(info)
+            values[4] = os.getuid() + 1
+            return os.stat_result(values)
+
+        with mock.patch.object(ls.os, 'fstat', side_effect=wrong_owner):
+            with self.assertRaisesRegex(ls.LoginBusy, 'untrusted'):
+                ls._unlink_stale_note(folder, 'claude-other.json')
+
+    @requirements('GL-ID-4')
+    def test_real_notes_folder_wrong_mode_keeps_notes_in_owner_step(self):
+        folder = self.state / ls.RECONCILE_FOLDER
+        folder.mkdir(mode=0o700)
+        (folder / 'claude-other.json').write_text('keep')
+        os.chmod(folder, 0o755)
+        self.addCleanup(os.chmod, folder, 0o700)
+        [item] = self.steps(self.status())
+        self.assertIn(str(folder), item['step'])
+        self.assertIn('fix its owner and permissions', item['step'])
+        self.assertIn(f'sudo chown "$(id -un)" {folder} && chmod 700 {folder}', item['step'])
+        self.assertIn('keep its existing notes', item['step'])
+        self.assertNotIn('remove the unsafe folder', item['step'])
+
+if __name__ == '__main__':
+    unittest.main()

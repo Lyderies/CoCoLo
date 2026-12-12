@@ -100,7 +100,10 @@ from tests.learning_support import (
 
 
 class LearningStoreTests(unittest.TestCase):
-    def setUp(self) -> None:
+    def setUp(self, *, pin_runtime: bool = True) -> None:
+        if pin_runtime:
+            from tests.helper_pins import pin_helper_processes
+            pin_helper_processes(self)
         self.temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         base = Path(self.temporary.name)
         self.state_root = base / "state"

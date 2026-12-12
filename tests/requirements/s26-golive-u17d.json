@@ -1,0 +1,100 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-CON-3a",
+   "source": "tests/requirements/s26-golive-u17d.json#GL-CON-3a",
+   "statement": "S20 LOW-D (decisions 501/502), GL-CON-3 case (a): environment variables the engine adds (container, HOSTNAME, HOME) are read back at every start and refused unless the reviewed recipe lists the name and the value passes its rule (container=podman; HOSTNAME equals the inspected Config.Hostname; HOME=/); every intended variable is still compared exactly and a refusal never shows a value."
+  },
+  {
+   "id": "GL-CON-3b",
+   "source": "tests/requirements/s26-golive-u17d.json#GL-CON-3b",
+   "statement": "S20 LOW-D, GL-CON-3(b): one workspace/git traversal budget limits depth, listed entries/names, aggregate link bytes, path operations and elapsed time; refuse plainly before create, and enforce the 64-mask cap during traversal."
+  },
+  {
+   "id": "GL-CON-3c",
+   "source": "tests/requirements/s26-golive-u17d.json#GL-CON-3c",
+   "statement": "S20 LOW-D, GL-CON-3(c): ordinary .npmrc, .config and Library content is admitted; git metadata is read-only in every profile, linked gitdirs require reciprocal repository identity, host-path links and worktree registrations are masked or refused. Credential folders including .docker/.gitconfig refuse. U19/U17a residuals: mountinfo bind sources and absolute configuration URLs."
+  },
+  {
+   "id": "U17d-H1",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-H1",
+   "statement": "Only repository-owned linked git metadata proven by reciprocal workspace .git and common .git/worktrees/name device/inode identity may be mounted; planted sibling, other-project, outside-base and forged back-links refuse."
+  },
+  {
+   "id": "U17d-M1",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-M1",
+   "statement": "Git directories, modules and relative git links remain read-only even in writable workspace profiles; contained git writing belongs to U16 GL-STORE-9."
+  },
+  {
+   "id": "U17d-M2",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-M2",
+   "statement": "Hide nested module worktree registrations; refuse unsupported worktrees aliases and absolute or escaping symbolic links; name remaining U19/U17a mountinfo and configuration residuals."
+  },
+  {
+   "id": "U17d-M3",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-M3",
+   "statement": "Charge git link reads, path resolution, aggregate link bytes and elapsed time to one traversal budget, and enforce the mask cap while walking."
+  },
+  {
+   "id": "U17d-M4",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-M4",
+   "statement": "The LOW-D ordinary-content exception is limited to .npmrc, .config and Library; .docker and .gitconfig keep the S20-4a credential exclusion."
+  },
+  {
+   "id": "U17d-M5",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-M5",
+   "statement": "Demonstrate behavioural red on the pre-U17d traversal without new APIs, retain every original assertion except documented stronger corrections, and preserve per-test red/green evidence."
+  },
+  {
+   "id": "U17d-L1",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-L1",
+   "statement": "Walk directories by no-follow parent-relative descriptors with identity checks; observe read-only tmpfs masks before the start gate."
+  },
+  {
+   "id": "U17d-R2-M1",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-R2-M1",
+   "statement": "Refuse read-only git binds at or below any hidden or masked container place, regardless of discovery order; a nested worktree cannot expose host-path backlinks."
+  },
+  {
+   "id": "U17d-R2-M2",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-R2-M2",
+   "statement": "Allow spaces in git metadata paths as single read-only volume arguments; continue refusing colon, comma and backslash volume syntax."
+  },
+  {
+   "id": "U17d-R2-M3",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-R2-M3",
+   "statement": "Supply behavioural assertion failures on pre-U17d code using real default-bound depth, entry and name-byte fixtures, including early stop and a shared outside-git budget; never invent the unidentified historical never-red test."
+  },
+  {
+   "id": "U17d-R2-L1",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-R2-L1",
+   "statement": "The operation-budget regression must require both git-link reads and path resolutions to be charged, and require the path operation budget refusal."
+  },
+  {
+   "id": "U17d-R2-L2",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-R2-L2",
+   "statement": "Classify all 16 fix1 red methods as behavioural or reconstructed/mock and reconcile distinct method counts separately from failing subtests and repeated runs."
+  },
+  {
+   "id": "U17d-C1",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-C1",
+   "statement": "Decode mountinfo octal escapes exactly once before indexing mount points; space-containing worktrees masks must pass the real probe against fake escaped mountinfo."
+  },
+  {
+   "id": "U17d-C2",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-C2",
+   "statement": "Refuse a case-alias git bind at or below a hidden or masked place by filesystem identity, in either discovery order and before create; skip alias tests only on case-sensitive filesystems with a stated reason."
+  },
+  {
+   "id": "U17d-C3",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-C3",
+   "statement": "Isolate default entry and name-byte limit tests from elapsed host time with an injected clock; retain default numeric limits, exact messages, early stop and shared outside-git budget assertions."
+  },
+  {
+   "id": "U17d-C4",
+   "source": "tests/requirements/s26-golive-u17d.json#U17d-C4",
+   "statement": "State and assert nested in-tree linked-worktree refusal before create; remove vacuous child-view evidence and document the user-visible refusal."
+  }
+ ]
+}

@@ -115,6 +115,8 @@ def reviewed_fixture(test, root, *, workspace_base=None):
 
 def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
     """A launcher over the fake podman, with its journal, podman and clock on the test."""
+    from tests.helper_pins import pin_helpers
+    pin_helpers(test)
     root = private_folder(test)
     test.workspace = os.path.join(root, 'workspace')
     os.mkdir(test.workspace)
@@ -136,8 +138,16 @@ def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
         test.addCleanup(journal.release)
     test.journal = journal
     config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=test.seccomp,
-                                                    grace_seconds=grace_seconds)
-    return container_launch.ContainerLauncher(runtime, journal, config, attach=attach)
+                                                    grace_seconds=grace_seconds,
+                                                    login_names=(('codex', 'reader'), ('claude', 'reader')))
+    launcher = container_launch.ContainerLauncher(runtime, journal, config, attach=attach)
+    start_runner = launcher.start_runner
+    def host_start_runner(*args, **kwargs):
+        from codex_agents.git_admission import admission_authority
+        with admission_authority(runtime.state_root):
+            return start_runner(*args, **kwargs)
+    launcher.start_runner = host_start_runner
+    return launcher
 
 
 def write_intent(launcher, **changes):
@@ -544,7 +554,7 @@ class ContainerLaunchTests(unittest.TestCase):
         [create] = self.podman.commands('create')
         timeout = [arg for arg in create if arg.startswith('--timeout=')]
         self.assertEqual(1, len(timeout))
-        self.assertIn(int(timeout[0][len('--timeout='):]), (42, 43))
+        self.assertIn(int(timeout[0][len('--timeout='):]), (32, 33))  # U5 M2: reserve 10 s for startup
         self.assertIn('--label=cocolo.kind=run', create)
 
     def test_dec49_the_backstop_is_applied_and_named_when_podman_supports_it(self):
@@ -552,15 +562,16 @@ class ContainerLaunchTests(unittest.TestCase):
         started = self.start()
         self.assertTrue(started.timeout_backstop.startswith('applied'), started)
 
-    def test_dec49_a_podman_without_the_run_time_limit_starts_it_without_and_says_why(self):
+    def test_u5_a_podman_without_the_run_time_limit_refuses_before_create(self):
         self.admit()
         self.podman.versions = ('3.4.2', '3.4.2')
-        started = self.start()
-        [create] = self.podman.commands('create')
-        self.assertFalse([arg for arg in create if arg.startswith('--timeout')], create)
-        self.assertTrue(started.timeout_backstop.startswith('skipped'), started)
-        self.assertIn('3.4.2', started.timeout_backstop)
-        self.assertEqual('started', self.journal.entry(self.token)['state'])  # the run still launched
+        with self.assertRaises(container_launch.ContainerLaunchRefused) as refused:
+            self.start()
+        self.assertEqual('start_check_failed', refused.exception.reason)
+        self.assertIn('independent deadline', str(refused.exception))
+        self.assertIn('3.4.2', str(refused.exception))
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertEqual('intent', self.journal.entry(self.token)['state'])
 
     def test_dec49_the_switch_stays_off(self):
         self.assertIsNone(container_launch.SETTINGS)

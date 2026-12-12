@@ -217,6 +217,8 @@ class LegacyStateMoveTests(unittest.TestCase):
     """The one-time, owner-driven copy of the pre-0.8.10 macOS state folder."""
 
     def setUp(self) -> None:
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
         # Short: the collector's socket path is limited to about 100 bytes.
         self.base = Path(tempfile.mkdtemp(prefix="mv-", dir=os.path.realpath("/tmp")))
         self.addCleanup(shutil.rmtree, self.base, True)
@@ -517,6 +519,10 @@ class LegacyStateMoveTests(unittest.TestCase):
         self.assertEqual(self.target, LearningState(create=False).root)
 
     def test_only_the_new_folder_is_normal(self) -> None:
+        from tests.helper_pins import pin_helpers
+        from tests.test_host_commands import install_package
+        install_package(self.project)
+        pin_helpers(self, authority={"home": str(self.home), "project": str(self.project)})
         LearningState(self.target)
         self.assertIsNone(migrate_legacy_state(CLI, self.project, approved_signers=self.approval()))
         self.assertEqual(self.target, LearningState(create=False).root)

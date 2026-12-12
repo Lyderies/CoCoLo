@@ -1,0 +1,70 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-LAUNCH-3",
+   "source": "tests/requirements/s26-golive-u10.json#GL-LAUNCH-3",
+   "statement": "Per-turn transport uses a long-lived container and bounded cancellable interactive stdin through a sealed launch. Codex app-server retains a thread in container-local session storage separate from authentication. STOP/PAUSE/budget gates apply at each queued dispatch; output has a 64 KiB line, 1 MiB byte and 4096-event count bound. Owner-live resume proof remains U21."
+  },
+  {
+   "id": "GL-LAUNCH-4",
+   "source": "tests/requirements/s26-golive-u10.json#GL-LAUNCH-4",
+   "statement": "Hand off before the fixed container deadline, reserving stop and death-proof time. Engine finish time and the stop record distinguish deadline kills from crashes. Attachment loss and planned handoff consume neither crash nor failed-start allowances. No successor or session retirement until container and attachment custody close. Planned rotation attempts one sealed successor using the prior turn and quoted continuation records, preserves the absolute admission deadline, and reports a distinct refusal; no native fallback or reattachment after host restart."
+  },
+  {
+   "id": "GL-U10-R2-1",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-R2-1",
+   "statement": "Admission-limited attempts end plainly at the deadline without a successor intent or container. Container-limited rotation reserves closure, startup and minimum useful work under the inherited admission deadline and uses the real threshold."
+  },
+  {
+   "id": "GL-U10-R2-2",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-R2-2",
+   "statement": "Stop-request failures cannot escape poll: retain the original error, uncertain custody and controlled transport loss on malformed-event and deadline paths."
+  },
+  {
+   "id": "GL-U10-R2-3",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-R2-3",
+   "statement": "At rotation, PAUSE ends plainly paused when a paused successor cannot start; pending owner STOP preserves the owner reason and creates no successor."
+  },
+  {
+   "id": "GL-U10-R2-4",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-R2-4",
+   "statement": "Container rotations are counted separately from owner handoffs and continue beyond the owner handoff caps, bounded by the admission deadline."
+  },
+  {
+   "id": "GL-U10-R2-5",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-R2-5",
+   "statement": "Hold one early Codex turn completion until its start acknowledgement; match the turn ID and fail closed on a second pending completion."
+  },
+  {
+   "id": "GL-U10-R2-6",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-R2-6",
+   "statement": "Decoding expansion past 64 KiB discards the line and ends an in-flight turn with a plain event-too-large failure."
+  },
+  {
+   "id": "GL-U10-R2-7",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-R2-7",
+   "statement": "Identity lookup failure keeps successor_allowed false while the session registration remains unretired, even after container and helper cleanup."
+  },
+  {
+   "id": "GL-U10-A1",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-A1",
+   "statement": "A decoded oversized provider line ends the transport via transport_lost, cancels queued dispatch, and cannot attribute late results to another turn for either provider; turn failure stays bounded."
+  },
+  {
+   "id": "GL-U10-A2",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-A2",
+   "statement": "Wall-clock rollback during a turn cannot advance or delay monotonic rotation/deadline thresholds; expired remaining time is zero."
+  },
+  {
+   "id": "GL-U10-A3",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-A3",
+   "statement": "Unproven predecessor custody at rotation takes precedence over PAUSE and owner STOP; no successor is resolved or started."
+  },
+  {
+   "id": "GL-U10-A4",
+   "source": "tests/requirements/s26-golive-u10.json#GL-U10-A4",
+   "statement": "The poll lifetime entry uses the static limit-site count: zero because the one-slot guard uses an is-not-None check; its named regression exercises the second completion."
+  }
+ ]
+}

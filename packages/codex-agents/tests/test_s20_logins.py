@@ -39,7 +39,7 @@ class LoginTests(unittest.TestCase):
             )
             self.assertEqual("handle", lease.handle)
             self.assertEqual(adapter.container_login_command(), plans[0].command)
-            self.assertEqual(str(login.path), plans[0].mount[0])
+            self.assertIsNone(plans[0].mount)  # GL-CON-11: sign-in must also stay outside workloads
             lease.finish(gone=True)
             lease = self.store.start(
                 adapter, "primary", request={"prompt": "hello"}, run=lambda p: plans.append(p)

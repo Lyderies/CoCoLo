@@ -220,14 +220,14 @@ class Corrections(unittest.TestCase):
                 path = self.project / 'policy.json'
                 path.write_text(json.dumps({key: value}))
                 with self.assertRaises(ValueError):
-                    self.mod.load_policy(path)
+                    runner_fixtures.load_owner_policy_fixture(self, json.loads(path.read_text()))
 
     @requirements('S32-R2-L4')
     def test_legacy_helper_policy_has_explicit_migration_error(self):
         path = self.project / 'legacy.json'
         path.write_text(json.dumps({'children_check': ['python3', '-I', '-B', '{orch}/orch_children_check.py']}))
         with self.assertRaisesRegex(ValueError, 'runtime|installed'):
-            self.mod.load_policy(path)
+            runner_fixtures.load_owner_policy_fixture(self, json.loads(path.read_text()))
 
     @requirements('S32-R2-L5')
     def test_emit_preserves_unrelated_call_read_cache(self):

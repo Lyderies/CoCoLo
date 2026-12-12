@@ -345,7 +345,7 @@ class Round2Tests(DriftCase):
         os.symlink(other, mine)
         self.assertEqual(['drift_input_invalid'], [f.reason_code for f in check.run(context)])
 
-    @requirements('S34-7', 'S34-9')
+    @requirements('S34-7', 'S34-9', 'GL-STORE-11')
     def test_records_are_read_through_the_pinned_directory_descriptor(self):
         mine = self.dir / 'mine'
         other = self.dir / 'other'
@@ -354,12 +354,14 @@ class Round2Tests(DriftCase):
             (folder / 'launches.jsonl').write_text(_line(launch('L1', step, 5, 3)) + '\n')
         fd = drift.open_records_dir(mine)
         try:
+            rows = drift.read_launches(mine / 'launches.jsonl', dir_fd=fd)
+            self.assertEqual(['S34'], [r['step_id'] for r in rows])
             mine.rename(self.dir / 'mine-moved')
             os.symlink(other, mine)  # swapped after the descriptor was taken
-            rows = drift.read_launches(mine / 'launches.jsonl', dir_fd=fd)
+            with self.assertRaises(drift.InputInvalid):
+                drift.read_launches(mine / 'launches.jsonl', dir_fd=fd)
         finally:
             os.close(fd)
-        self.assertEqual(['S34'], [r['step_id'] for r in rows])
 
     @requirements('S34-7', 'S34-9')
     def test_a_records_directory_others_can_write_is_refused(self):

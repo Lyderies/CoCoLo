@@ -105,10 +105,12 @@ class ContainerCheckCase(unittest.TestCase):
                                    sleep=self.clock.sleep)
 
     def live_run(self, journal, project=PROJECT, status='running'):
-        """A run whose intent is in that journal, and its container."""
+        """A run whose intent is in that journal, and its container. As the launcher does it (U4 fix round 1 M1): the
+        account's admission (its bridge run id and deadline) is recorded before the container exists."""
         launcher = container_launch.ContainerLauncher(self.runtime(project), journal, self.config,
                                                       clock=self.clock.monotonic)
         token = write_intent(launcher)
+        journal.admitted(token, 'brg_' + secrets.token_hex(16), time.time_ns() // 1_000_000 + 600_000)
         identity = self.runtime(project).identity(token)
         self.podman.add_container(identity.name, identity.labels, status=status)
         return identity
@@ -263,9 +265,14 @@ class LiveRunTests(ContainerCheckCase):
             self.assertFalse(self.container_ref(identity) & self.touched(), self.podman.calls)
         self.assertEqual([], list(findings))
 
-    def test_HM_1_4_a_stopped_instances_entry_a_settled_one_and_an_unreadable_one_count_as_live(self):
+    def test_HM_1_4_a_stopped_instances_entry_with_a_live_runner_is_kept_a_settled_one_stopped_an_unreadable_one_held(
+            self):
+        """U4 fix round 1 M1 (D-U0 orphans, verifier correction (a)): an entry is no longer live merely because its
+        file exists. A stopped instance's entry whose runner is still verified alive (here: this test process) is
+        kept; a settled entry (its stop done) is a positively matched orphan, stopped; an unreadable entry is held
+        and reported, never stopped and never counted live."""
         stopped = LaunchJournal(self.launches(PROJECT))
-        left = self.live_run(stopped)  # its service died: C4's recovery owns it, not the health check
+        left = self.live_run(stopped)  # its instance released; the runner that recorded it (this process) is alive
         stopped.release()
         current = self.journal()
         settled = self.live_run(current, status='exited')
@@ -274,10 +281,13 @@ class LiveRunTests(ContainerCheckCase):
         (self.launches(PROJECT) / (unreadable.run_id + '.json')).write_bytes(b'{not json')
         os.chmod(self.launches(PROJECT) / (unreadable.run_id + '.json'), 0o600)
         findings = self.check().run(context())
-        for identity in (left, settled, unreadable):
+        for identity in (left, unreadable):
             self.assertIn(identity.name, self.podman.containers)
             self.assertFalse(self.container_ref(identity) & self.touched(), self.podman.calls)
-        self.assertEqual([], list(findings))
+        self.assertNotIn(settled.name, self.podman.containers)
+        self.assertEqual([('live_intent_unverified', unreadable.name, 'reported'),
+                          ('orphan_removed', settled.name, 'fixed')],
+                         sorted((item.reason_code, item.subject, item.outcome) for item in findings))
 
     def test_HM_1_4_the_live_set_is_read_after_the_listing_so_a_run_launched_meanwhile_is_kept(self):
         journal = self.journal()
@@ -417,7 +427,9 @@ class BoundTests(ContainerCheckCase):
         reasons = [f['reason_code'] for f in monitor.view(PROJECT)['findings']]
         self.assertNotIn('check_timeout', reasons)
         monitor.run_pass()  # the stop still runs: no second listing, no second worker
-        self.assertEqual(1, len(lists))
+        # S26 go-live U4 (GL-CUS-3): one pass lists each container kind once (run, then runner), and no more
+        self.assertEqual([('ps', '--all', f'--filter=label={cr.KIND_LABEL}={kind}', '--format=json')
+                          for kind in cr.CONTAINER_KINDS], [tuple(args) for args in lists])
         self.assertNotIn('check_timeout', [f['reason_code'] for f in monitor.view(PROJECT)['findings']])
         release.set()
         deadline = time.monotonic() + 5

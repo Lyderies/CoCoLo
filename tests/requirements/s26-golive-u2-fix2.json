@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/s26/U2-FIX-R2.md",
+ "requirements": [
+  {
+   "id": "GL-ID-1-LOCK-BOUNDED",
+   "source": "tests/requirements/s26-golive-u2-fix2.json#GL-ID-1-LOCK-BOUNDED",
+   "statement": "M1: A contended trusted identity directory lock gives a bounded, plain refusal before claim or admission; after release, fresh registration and a fresh driver observation complete successfully."
+  }
+ ]
+}

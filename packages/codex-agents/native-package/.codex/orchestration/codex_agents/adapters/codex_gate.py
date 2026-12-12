@@ -5,7 +5,7 @@ bounded but inert. Effect permission comes only from the attempt gate, never
 from server-provided labels, execpolicy amendments or session-wide approvals.
 """
 from __future__ import annotations
-from ..child_launch import child_launch
+from ..child_launch import child_launch, refuse_native
 from copy import deepcopy
 import math
 import os
@@ -557,6 +557,7 @@ def open_session(gate, *, executable, cwd, environ, model, effort, prompt, popen
     process = None
     environ = dict(environ)  # one snapshot: the checked values are the launched values
     try:
+        refuse_native('codex', 'gate')  # GL-SCOPE-1: inside the try, so the refused gate is closed (terminal)
         check_codex_config_layers(environ, cwd, system=not injected)
         if not injected:
             from .. import providers

@@ -15,7 +15,6 @@ from pathlib import Path
 import secrets
 import stat
 import re
-import subprocess
 import sys
 
 from .collector_paths import CollectorPaths, StateError, default_state_root
@@ -91,7 +90,8 @@ class ReviewError(RuntimeError):
         self.reason_code, self.detail = reason_code, detail
         # D-CAP-1: a refused step's own cause and detail (fixed identifiers), as the step's reply gave them.
         self.cause = cause
-        super().__init__(reason_code)
+        super().__init__('The selected CoCoLo login is busy; retry later.'
+                         if reason_code == 'cocolo_login_busy' else reason_code)
 
 
 def check_spec(spec, project_root: Path) -> None:
@@ -119,11 +119,17 @@ def check_spec(spec, project_root: Path) -> None:
 def project_cli(project_root: Path):
     """The default caller: this project's installed CLI, isolated, one JSON reply per call."""
     def call(name, *args):
-        done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
-                               '.codex/orchestration/cli.py', name, *args],
-                              cwd=project_root, capture_output=True, text=True)
+        from .installed_helpers import protected_helper
+        from .immutable_import import parse_json
+        from . import runner_proc
+        with protected_helper('cli.py', project_root) as helper:
+            done = runner_proc.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+                                    str(helper), name, *args],
+                                   cwd=helper.parent, timeout=15, limit=1 << 20)
         try:
-            return json.loads(done.stdout)
+            if done.timed_out or done.cut or done.returncode != 0:
+                raise ValueError('review reply unavailable')
+            return parse_json(done.stdout)
         except (ValueError, RecursionError):
             return {'ready': False, 'reason_code': 'review_step_unreadable'}
     return call

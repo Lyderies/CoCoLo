@@ -21,11 +21,13 @@ import unittest
 from unittest import mock
 
 import tests.test_bridge as fixtures
+from tests.helper_pins import pin_helpers
 from codex_agents import bridge, process_tree
 from codex_agents import learning_store
 from codex_agents import owned_execution
 from codex_agents.learning_store import LearningLedger, LedgerError
 from codex_agents.owned_execution import ExecutionCustodyError, ExecutionTicket, OwnedExecutionKey, OwnedExecutionRegistry
+from test_framework import requirements
 
 
 def _kill_quietly(pid):
@@ -583,6 +585,11 @@ class CleanupEvidenceTests(unittest.TestCase):
 
 
 class OwnedExecutionRegistryTests(unittest.TestCase):
+    def setUp(self):
+        # These source-tree children need explicit helper authority before the
+        # watchdog can start and the frame/cleanup fault under test can occur.
+        pin_helpers(self)
+
     def key(self):
         return OwnedExecutionKey("prj_" + "a" * 32, "b" * 64, "run:" + "c" * 64, "brg_" + "d" * 32)
 
@@ -698,6 +705,7 @@ class OwnedExecutionRegistryTests(unittest.TestCase):
         self.assertNotIn(entry.process.pid, bridge._ACTIVE_CHILDREN)
         self.assert_custody_held(registry, ticket)
 
+    @requirements('GL-STORE-12', why_not_scenario='Owned-process fault injection and watchdog lifecycle; no complete dispatch scenario.')
     def test_cleanup_tracking_error_still_kills_and_waits_without_masking_interruption(self):
         registry, ticket, entry = self.owned_ticket()
         error = KeyboardInterrupt("frame interruption")
@@ -716,6 +724,7 @@ class OwnedExecutionRegistryTests(unittest.TestCase):
         self.assertNotIn(entry.process.pid, bridge._ACTIVE_CHILDREN)
         self.assert_custody_held(registry, ticket)
 
+    @requirements('GL-STORE-12', why_not_scenario='Owned-process fault injection and watchdog lifecycle; no complete dispatch scenario.')
     def test_cleanup_entry_fault_cannot_skip_stop_wait_or_mask_original_interrupt(self):
         for interrupted in (False, True):
             with self.subTest(interrupted=interrupted):
@@ -803,6 +812,7 @@ class OwnedExecutionRegistryTests(unittest.TestCase):
         with self.assertRaises(ExecutionCustodyError):
             registry.key(ticket, cleaned=True)
 
+    @requirements('GL-STORE-12', why_not_scenario='Owned-process fault injection and watchdog lifecycle; no complete dispatch scenario.')
     def test_actual_fixed_runner_waits_and_confirms_original_custody_once(self):
         registry = OwnedExecutionRegistry()
         ticket = registry.issue(self.key(), deadline_ns=time.monotonic_ns() + 60_000_000_000)

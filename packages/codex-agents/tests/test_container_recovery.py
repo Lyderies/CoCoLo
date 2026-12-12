@@ -57,6 +57,7 @@ from tests.test_container_launch_journal import (BRIDGE, CONTAINER_PROJECT, HAND
 from tests.test_bridge import null_filled, result
 from tests.test_container_runtime import FakeClock, FakeHostFiles, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 from tests.test_lost_run_settlement import LostRunAfterStopTests
+from tests.login_identity_support import observed_sign_in
 
 from codex_agents import container_launch, launch_journal
 from codex_agents import container_runtime as cr
@@ -65,6 +66,23 @@ from codex_agents.project_driver import RunDriver
 
 THIRD_BRIDGE = 'brg_' + 'e' * 32
 OTHER_PROJECT = 'cocolo-test-other'
+
+
+def complete_recovery_intent(launcher, *, identity_decided=True):
+    """A complete synthetic proof for stop/recovery tests; settlement remains their injected boundary."""
+    from codex_agents.claim_storage import encode_storage_evidence
+    from codex_agents.result_contracts import ResultLease, ResultLeaseBinding
+    from tests.test_container_launch_journal import PROJECT, CLAIM, IDENTITY, LEASE_DIGEST
+    binding = ResultLeaseBinding(PROJECT, 'primary', '3' * 64, 'supervisor', 1,
+        'orc_' + '4' * 48, HANDLE, 'run-1', 1, CLAIM, '5' * 64)
+    lease = ResultLease(binding, '6' * 64, 1, 60001, 'claim_pending', LEASE_DIGEST)
+    token = launcher.intent(run_handle=HANDLE, attempt=1, host_client='codex-host-v1',
+        lease=binding.as_data(), identity_digest=IDENTITY, claim_request_id=CLAIM,
+        storage_evidence=encode_storage_evidence(b't' * 32, lease), workspace=None)
+    # This stop/settlement fixture supplies an already verified synthetic identity decision.
+    if identity_decided:
+        launcher.journal.identity_admitted(token)
+    return token
 
 
 def settled_reply(entry):
@@ -114,7 +132,7 @@ class RecoveryCase(unittest.TestCase):
 
     # -- the earlier service's runs, left at each journal state
     def intent(self, *, admitted=None):
-        token = write_intent(self.earlier)
+        token = complete_recovery_intent(self.earlier)
         if admitted is not None:
             self.earlier_journal.admitted(token, admitted, deadline_ms())
         return token
@@ -655,6 +673,11 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
     run's container still running: the next service's recovery stops the container, the account settles
     the run as lost and its slot is free again, once."""
 
+    def admit(self, provider):
+        fingerprint = super().admit(provider)
+        self._login_fingerprint = fingerprint
+        return fingerprint
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
         self.addCleanup(folder.cleanup)
@@ -672,7 +695,11 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
                                           state_root=container_launch.journal_state_root(journal))
             config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
                                                             grace_seconds=1, login_names=(('codex', 'reader'),))
-            return container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
+            launcher = container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
+            # S26 go-live U2 (GL-ID-1): the owner's sign-in stand-in binds the login to the account the fake
+            # provider reports (fixture only, no assertion change; see tests/login_identity_support.py).
+            observed_sign_in(launcher, placeholder=self._login_fingerprint)
+            return launcher
 
         patcher = mock.patch.object(container_launch, 'launcher_for', launcher_for)
         patcher.start()

@@ -421,9 +421,65 @@ class FakeNetPodman:
     def _net_view(self, net):
         return {key: value for key, value in net.items() if key != "containers"}
 
+    def _inspect_view(self, container):
+        """`podman container inspect`'s fields, derived from the create arguments as podman reports them (U17c)."""
+        args = list(container["args"])
+
+        def last(flag):
+            values = option_values(args, flag)
+            return values[-1] if values else None
+
+        def number(flag):
+            value = last(flag)
+            return int(value) if value is not None else 0
+
+        image_at = next((index for index, arg in enumerate(args[1:], 1) if not arg.startswith("-")), None)
+        entrypoint = last("--entrypoint")
+        tmpfs = {}
+        for value in option_values(args, "--tmpfs"):
+            target, _, options = value.partition(":")
+            tmpfs[target] = ",".join(part for part in (options, "rw", "rprivate", "nosuid", "nodev", "tmpcopyup")
+                                     if part)
+        mounts = []
+        for value in option_values(args, "--volume"):
+            source, target, *mode = value.split(":")
+            mounts.append({"Type": "bind", "Source": source, "Destination": target,
+                           "RW": "ro" not in (mode[0].split(",") if mode else []), "Propagation": "rprivate"})
+        dropped = "--cap-drop=ALL" in args
+        options = option_values(args, "--security-opt")
+        return {
+            "Id": container["id"], "Name": container["name"],
+            "State": {"Status": container["status"], "Running": container["status"] == "running"},
+            "EffectiveCaps": [] if dropped else ["CAP_CHOWN", "CAP_NET_BIND_SERVICE"],
+            "BoundingCaps": [] if dropped else ["CAP_CHOWN", "CAP_NET_BIND_SERVICE"],
+            "Mounts": mounts,
+            "Config": {"Labels": container["labels"], "Env": ["PATH=/usr/bin:/bin"],
+                       "Cmd": args[image_at + 1:] if image_at is not None else [],
+                       "Entrypoint": json.loads(entrypoint) if entrypoint else [],
+                       "Image": args[image_at] if image_at is not None else ""},
+            "HostConfig": {"Init": "--init" in args, "ReadonlyRootfs": "--read-only" in args,
+                           "Privileged": "--privileged" in args, "CapAdd": option_values(args, "--cap-add"),
+                           "CapDrop": ["ALL"] if dropped else [],
+                           "SecurityOpt": [value for value in options if not value.startswith("seccomp=")],
+                           "PidsLimit": number("--pids-limit"), "Memory": number("--memory"),
+                           "MemorySwap": number("--memory-swap"), "CpuPeriod": number("--cpu-period"),
+                           "CpuQuota": number("--cpu-quota"), "Tmpfs": tmpfs, "PortBindings": {}, "Devices": [],
+                           "NetworkMode": "bridge", "PidMode": "private", "IpcMode": "shareable",
+                           "UTSMode": "private", "UsernsMode": "", "CgroupnsMode": "private"},
+            "NetworkSettings": {"Networks": {net: {"IPAddress": address}
+                                             for net, address in container["networks"].items()}},
+        }
+
     def __call__(self, args, timeout):
         args = tuple(args)
         self.calls.append(args)
+        # Podman accepts immutable engine Ids for container operations, including network joins.
+        target = (1 if args[0] == "exec" else len(args) - 1)
+        if (args[0] in ("exec", "start", "stop", "rm") or args[:2] in
+                (("container", "inspect"), ("network", "connect"), ("network", "disconnect"))):
+            name = next((name for name, item in self.containers.items() if item["id"] == args[target]), None)
+            if name is not None:
+                args = (*args[:target], name, *args[target + 1:])
         if self.missing:
             raise FileNotFoundError("podman")
         if self.time_out:
@@ -503,14 +559,7 @@ class FakeNetPodman:
             container = self.containers.get(args[-1])
             if container is None:
                 return cr.PodmanResult(125, "[]", f'Error: no such container "{args[-1]}"')
-            return self._json([{
-                "Id": container["id"], "Name": container["name"],
-                "State": {"Status": container["status"], "Running": container["status"] == "running"},
-                "Config": {"Labels": container["labels"], "Env": ["PATH=/usr/bin:/bin"]},
-                "HostConfig": {"Init": "--init" in container["args"]},
-                "NetworkSettings": {"Networks": {net: {"IPAddress": address}
-                                                 for net, address in container["networks"].items()}},
-            }])
+            return self._json([self._inspect_view(container)])
         if args[0] == "rm":
             name = args[-1]
             container = self.containers.pop(name, None)
@@ -753,9 +802,12 @@ class ProxyContainerTests(NetworkCase):
         network = self.prepared("run:a")
         proxy = self.proxy()
         proxy["labels"][rn.DIGEST_LABEL] = "0" * 64
+        before = len(self.podman.calls)
         ready = self.networks.ensure_proxy()
-        self.assertIsInstance(ready, rn.ProxyReady, ready)
-        self.assertEqual(2, len(self.podman.commands("create")))
+        self.assert_refused(ready, "proxy_name_in_use")
+        self.assertEqual(1, len(self.podman.commands("create")))
+        self.assertIs(proxy, self.proxy())
+        self.assertFalse([call for call in self.podman.calls[before:] if call[0] in ("rm", "exec", "create")])
         self.assertIn(network.name, self.proxy()["networks"])
         self.assertEqual(["run:a"], [run["run"] for run in self.podman.policy["runs"]])
 

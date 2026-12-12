@@ -1,7 +1,6 @@
 """Hand-off request text, validator and next-session parser."""
-import os
+from .immutable_import import snapshot, UnsafeImport
 import re
-import stat
 
 DEFAULT_TEMPLATE = """# Hand-off
 ## State
@@ -53,21 +52,15 @@ def parse_next(text, policy):
 
 def read_handoff(path, policy):
     """(text, error). Regular files only (no symlink, FIFO, device), size capped, strict UTF-8; never blocks."""
-    cap = policy.get("max_handoff_tokens", 2500) * 4
+    cap = min(10000, policy.get("max_handoff_tokens", 2500) * 4)
     try:
-        fd = os.open(str(path), os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+        data = snapshot(path, cap)
+    except UnsafeImport as error:
+        if 'bound' in str(error):
+            return None, "too long (limit %d bytes)" % cap
+        return None, "hand-off file is not a stable regular file"
     except OSError:
         return None, "hand-off file was not written (or is a symlink)"
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return None, "hand-off is not a regular file"
-        data = os.read(fd, cap + 1)
-    except OSError:
-        return None, "hand-off file could not be read"
-    finally:
-        os.close(fd)
-    if len(data) > cap:
-        return None, "too long (limit %d tokens)" % policy.get("max_handoff_tokens", 2500)
     try:
         return data.decode("utf-8"), None
     except UnicodeDecodeError:

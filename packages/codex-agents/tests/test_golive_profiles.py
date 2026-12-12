@@ -1,0 +1,396 @@
+"""S26 go-live U9 (GL-LAUNCH-1, GL-LAUNCH-2): the runner-write profile, the sealed launch and the structural native
+refusal.
+
+Nothing is switched on. The shipped gates stay; the runner-write route is driven only on a launcher built over the fake
+podman (as the S26 dispatch tests do), with the gates set aside inside the test. Runner-session records live in a
+private temporary folder, never in the owner's state. No provider client is ever started: process primitives are
+sentinels, and the one test that really spawns uses a stand-in script named `codex` inside a temporary folder.
+"""
+import ast
+import contextlib
+import copy
+from dataclasses import fields, replace
+import json
+import os
+from pathlib import Path
+import pickle
+import time
+import unittest
+from unittest import mock
+
+import tests.support  # noqa: F401
+from tests.support import ORCHESTRATION_ROOT
+from test_framework import requirements
+from tests import golive_native_paths as paths
+from tests.s1_launch_structure import PROFILE_SINKS, SINKS
+from tests.test_container_launch_journal import BRIDGE, deadline_ms, fake_launcher, write_intent
+from codex_agents import child_launch, container_launch, providers
+from codex_agents.adapters.codex import CodexAdapter
+
+PACKAGE = ORCHESTRATION_ROOT / 'codex_agents'
+LAUNCH_SOURCE = PACKAGE / 'container_launch.py'
+SESSION = 'sess-u9-fixture'
+PROJECT = 'prj_' + 'a' * 32
+
+
+def in_image(provider):
+    # A placeholder turn as literal prompt data: U17e's provider grammar refuses unknown options (D1210).
+    return (f'/usr/local/bin/{provider}', 'fixture-turn')
+
+
+class LauncherFixture:
+    """A launcher over the fake podman with an admitted intent; the shipped gates are set aside only here."""
+
+    def launcher(self, *, config=None):
+        launcher = fake_launcher(self)
+        # U12 reserves before creating a session record. Keep the synthetic login store
+        # beneath an existing private parent, separate from the runner-session records.
+        from codex_agents.login_store import LoginStore
+        launcher.runtime.state_root = Path(self.workspace).parent / 'state'
+        store = LoginStore(launcher.runtime.state_root)
+        for provider, name in launcher.config.login_names:
+            store.login(provider, name)
+        if config is not None:
+            launcher = container_launch.ContainerLauncher(launcher.runtime, self.journal, config)
+        self.addCleanup(launcher.close)
+        self.enterContext(mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ()))
+        token = write_intent(launcher)
+        self.journal.admitted(token, BRIDGE, deadline_ms())
+        self.token = token
+        return launcher
+
+    def create_args(self):
+        [create] = self.podman.commands('create')
+        return list(create)
+
+    def deadline(self):
+        return time.monotonic_ns() + 60_000_000_000
+
+    def normalised(self, args, token):
+        """A create command with its run's own names, deadline and workspace path replaced by placeholders."""
+        name = self.journal.entry(token)['container_name']
+        out = []
+        for arg in args:
+            arg = arg.replace(name, 'NAME').replace(token, 'TOKEN')
+            if arg.startswith('--timeout='):
+                arg = '--timeout'
+            if arg.startswith('--security-opt=seccomp='):
+                arg = 'SECCOMP'  # the runtime's per-run copy of the same reviewed profile
+            if arg.startswith('--volume=') and ':/workspace:' in arg:
+                arg = 'WORKSPACE:' + arg.rsplit(':', 1)[1]
+            out.append(arg)
+        return out
+
+
+class RunnerWriteProfileTests(LauncherFixture, unittest.TestCase):
+    __why_not_scenario__ = 'The real launcher and runtime build the container over an injected fake podman.'
+
+    def setUp(self):
+        paths.sessions_root(self)
+
+    @requirements('GL-LAUNCH-1', 'S26-REFUSAL')
+    def test_read_only_dispatch_still_refuses_writable_config(self):
+        writable = container_launch.ContainerLaunchConfig('image', 'profile', workspace_writable=True)
+        with self.assertRaises(ValueError):
+            container_launch.read_only_config(writable)
+        # Every read-only route refuses a writable launcher configuration before any container exists.
+        base = fake_launcher(self)
+        launcher = self.launcher(config=replace(base.config, workspace_writable=True))
+        with self.assertRaises(container_launch.ContainerLaunchRefused) as plain:
+            launcher.start(BRIDGE, ('python3', '-c', 'print(1)'), workspace=self.workspace, run_tag='0' * 32,
+                           deadline_ns=self.deadline())
+        self.assertEqual('invalid_spec', plain.exception.reason)
+        with self.assertRaises(container_launch.ContainerLaunchRefused):
+            launcher.start_dispatch(BRIDGE, CodexAdapter(), {'prompt': 'x'}, workspace=self.workspace,
+                                    run_tag='0' * 32, deadline_ns=self.deadline())
+        with self.assertRaises(ValueError):
+            launcher.start_provider(BRIDGE, CodexAdapter(), None, 'reader', request={'prompt': 'x'},
+                                    workspace=self.workspace, networked=True, run_tag='0' * 32,
+                                    deadline_ns=self.deadline())
+        # Nor can the runner-write route start from a writable base: its profile is derived from the read-only one.
+        with self.assertRaises(container_launch.ContainerLaunchRefused):
+            launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
+                                  workspace=self.workspace, run_tag='0' * 32, deadline_ns=self.deadline())
+        with self.assertRaises(ValueError):
+            container_launch.runner_write_config(writable)
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertEqual('intent', self.journal.entry(self.token)['state'])
+
+    @requirements('GL-LAUNCH-1')
+    def test_runner_write_profile_is_the_only_writable_route(self):
+        base = container_launch.ContainerLaunchConfig('image', 'profile')
+        derived = container_launch.runner_write_config(base)
+        # Everything but the workspace matches the read-only profile.
+        self.assertTrue(derived.workspace_writable)
+        self.assertEqual({field.name: getattr(base, field.name) for field in fields(base)
+                          if field.name != 'workspace_writable'},
+                         {field.name: getattr(derived, field.name) for field in fields(derived)
+                          if field.name != 'workspace_writable'})
+        # U11 also labels runner custody explicitly; all other profile differences remain exact.
+        launcher = self.launcher()
+        launcher.start(BRIDGE, in_image('codex'), workspace=self.workspace, run_tag='0' * 32,
+                       deadline_ns=self.deadline())
+        second, other = write_intent(launcher), 'brg_' + 'e' * 32
+        self.journal.admitted(second, other, deadline_ms())
+        launcher.start_runner(other, SESSION, provider='codex', command=in_image('codex'), workspace=self.workspace,
+                              run_tag='0' * 32, deadline_ns=self.deadline(), networked=False)
+        read_args, write_args = (self.normalised(args, token)
+                                 for args, token in zip(self.podman.commands('create'), (self.token, second)))
+        self.assertEqual(len(read_args) + 1, len(write_args), (read_args, write_args))
+        self.assertEqual(['--env=%s=1' % child_launch.CHILD_SESSION_MARKER,
+                          '--label=cocolo.kind=runner', 'WORKSPACE:rw'],
+                         sorted(set(write_args) - set(read_args)))
+        self.assertEqual(['--label=cocolo.kind=run', 'WORKSPACE:ro'], sorted(set(read_args) - set(write_args)))
+        # Statically, the writable workspace is reachable only through the runner-write profile.
+        self.assertEqual([('container_launch.py', 'runner_write_config', 'workspace_writable=True'),
+                          ('container_launch.py', 'ContainerLauncher.start', 'workspace_writable=profile.workspace_writable')],
+                         writable_spec_sites())
+        self.assertEqual([('container_launch.py', 'ContainerLauncher.start_runner')],
+                         [site[:2] for site in seal_sites() if site[2] == 'seal-runner-write'])
+
+
+def scopes(tree):
+    """{id(node): dotted enclosing scope} for every node of `tree`."""
+    found = {}
+
+    def walk(node, scope):
+        for child in ast.iter_child_nodes(node):
+            found[id(child)] = scope
+            inner = scope
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = child.name if not scope else scope + '.' + child.name
+            walk(child, inner)
+    walk(tree, '')
+    return found
+
+
+def writable_spec_sites():
+    """Every keyword `workspace_writable=` whose value is not the constant False, in the whole orchestration tree."""
+    hits = []
+    for path in sorted(ORCHESTRATION_ROOT.rglob('*.py')):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        scope = scopes(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.keyword) and node.arg == 'workspace_writable' and not (
+                    isinstance(node.value, ast.Constant) and node.value.value is False):
+                hits.append((str(path.relative_to(PACKAGE)) if path.is_relative_to(PACKAGE) else path.name,
+                             scope.get(id(node), ''), ast.unparse(node)))
+    return hits
+
+
+SEAL_PRIVATE_NAMES = {'_LAUNCH_SEAL', '_seal_launch', '_open_sealed', '_seal_values', 'SealedLaunch',
+                      '_ISSUED_SEALS', '_CONSUMED_SEALS', '_RUNNER_AUTHORIZATIONS', '_SEAL_LOCK'}
+SEAL_FIELDS = {'profile', 'provider', '_state', '_command', '_login', '_stdin_data'}
+
+
+def seal_sites():
+    """Every use of the sealed-launch internals in the orchestration tree: (file, scope, form)."""
+    hits = []
+    for path in sorted(ORCHESTRATION_ROOT.rglob('*.py')):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        scope = scopes(tree)
+        relative = str(path.relative_to(PACKAGE)) if path.is_relative_to(PACKAGE) else path.name
+        aliases = {'seal', 'sealed'}
+        # Include aliases and function parameters annotated as SealedLaunch.
+        for node in ast.walk(tree):
+            if isinstance(node, ast.arg) and 'SealedLaunch' in ast.unparse(node.annotation or ast.Constant(None)):
+                aliases.add(node.arg)
+        for _ in range(len(tree.body) + 1):
+            before = len(aliases)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assign) and (isinstance(node.value, ast.Name) and node.value.id in aliases
+                        or isinstance(node.value, ast.Call) and getattr(node.value.func, 'id', None) == '_seal_launch'):
+                    aliases.update(target.id for target in node.targets if isinstance(target, ast.Name))
+            if len(aliases) == before:
+                break
+        for node in ast.walk(tree):
+            if relative != 'container_launch.py':
+                if (isinstance(node, ast.Attribute) and node.attr in SEAL_FIELDS
+                        and any(isinstance(part, ast.Name) and part.id in aliases for part in ast.walk(node.value))):
+                    hits.append((relative, scope.get(id(node), ''), 'state-access'))
+                if (isinstance(node, ast.Call) and getattr(node.func, 'id', getattr(node.func, 'attr', None))
+                        in {'getattr', 'setattr', 'delattr', '__getattribute__', '__setattr__', '__delattr__'}
+                        and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id in aliases):
+                    hits.append((relative, scope.get(id(node), ''), 'state-access'))
+            if isinstance(node, ast.Call):
+                callee = getattr(node.func, 'id', getattr(node.func, 'attr', None))
+                if callee == '_seal_launch':
+                    profile = node.args[0] if node.args else None
+                    form = 'seal-runner-write' if getattr(profile, 'id', None) == 'PROFILE_RUNNER_WRITE' else 'seal'
+                    hits.append((relative, scope.get(id(node), ''), form))
+                elif callee in ('_open_sealed', 'SealedLaunch'):
+                    hits.append((relative, scope.get(id(node), ''), callee))
+            elif isinstance(node, (ast.Name, ast.Attribute)) and getattr(node, 'id', getattr(node, 'attr', None)) in SEAL_PRIVATE_NAMES and relative != 'container_launch.py':
+                hits.append((relative, scope.get(id(node), ''), 'reference'))
+            elif isinstance(node, ast.alias) and node.name in SEAL_PRIVATE_NAMES and \
+                    relative != 'container_launch.py':
+                hits.append((relative, scope.get(id(node), ''), 'import'))
+    return sorted(hits)
+
+
+class SealedLaunchTests(LauncherFixture, unittest.TestCase):
+    __why_not_scenario__ = 'The sealed launch is exercised on the real launcher over an injected fake podman.'
+
+    def setUp(self):
+        paths.sessions_root(self)
+
+    @requirements('GL-LAUNCH-2')
+    def test_a_sealed_launch_is_made_only_by_the_launch_module_and_consumed_once_by_start(self):
+        with self.assertRaises(TypeError):
+            container_launch.SealedLaunch(object(), profile=container_launch.PROFILE_READ_ONLY, provider=None,
+                                          command=in_image('codex'), login=None, stdin_data=None)
+        sealed = container_launch._seal_launch(container_launch.PROFILE_READ_ONLY, in_image('codex'))
+        for duplicate in (copy.copy, copy.deepcopy, pickle.dumps):
+            with self.assertRaises(TypeError):
+                duplicate(sealed)
+        with self.assertRaises(AttributeError):
+            sealed.profile = container_launch.PROFILE_RUNNER_WRITE
+        launcher = self.launcher()
+        launcher.start(BRIDGE, sealed, workspace=self.workspace, run_tag='0' * 32, deadline_ns=self.deadline())
+        self.assertEqual(1, len(self.podman.commands('create')))
+        token = write_intent(launcher)
+        self.journal.admitted(token, 'brg_' + 'e' * 32, deadline_ms())
+        with self.assertRaises(container_launch.ContainerLaunchRefused) as again:
+            launcher.start('brg_' + 'e' * 32, sealed, workspace=self.workspace, run_tag='0' * 32,
+                           deadline_ns=self.deadline())
+        self.assertEqual('invalid_spec', again.exception.reason)
+        self.assertIn('already used', str(again.exception))
+        self.assertEqual(1, len(self.podman.commands('create')))
+        # A sealed launch carries its own login, input and provider: none may be supplied beside it.
+        other = container_launch._seal_launch(container_launch.PROFILE_READ_ONLY, in_image('codex'))
+        with self.assertRaises(container_launch.ContainerLaunchRefused):
+            launcher.start('brg_' + 'e' * 32, other, workspace=self.workspace, run_tag='0' * 32,
+                           deadline_ns=self.deadline(), stdin_data=b'x')
+        # Statically: only the launch module makes, opens or names a seal; only ContainerLauncher.start opens one.
+        self.assertEqual([('container_launch.py', 'ContainerLauncher.start', '_open_sealed'),
+                          ('container_launch.py', 'ContainerLauncher.start', 'seal'),
+                          ('container_launch.py', 'ContainerLauncher.start_runner', 'seal-runner-write'),
+                          ('container_launch.py', '_seal_launch', 'SealedLaunch')], seal_sites())
+
+    @requirements('GL-LAUNCH-2')
+    def test_the_runner_write_route_stays_closed_while_any_activation_gate_is_open(self):
+        launcher = self.launcher()
+        with mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', (('runner_write_profile', 'open'),)):
+            with self.assertRaises(container_launch.ContainerLaunchRefused) as refused:
+                launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
+                                      workspace=self.workspace, run_tag='0' * 32, deadline_ns=self.deadline())
+        self.assertIn('runner', str(refused.exception))
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertIsNone(child_launch.runner_session_active())
+        # The contained orchestrator's command is the in-image client, never a host path.
+        with self.assertRaises(container_launch.ContainerLaunchRefused):
+            launcher.start_runner(BRIDGE, SESSION, provider='codex', command=('/opt/homebrew/bin/codex', 'x'),
+                                  workspace=self.workspace, run_tag='0' * 32, deadline_ns=self.deadline())
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertIsNone(child_launch.runner_session_active())
+
+
+class NativeRefusalTests(unittest.TestCase):
+    __why_not_scenario__ = 'Each host sink runs its real function with every process factory replaced by a sentinel.'
+
+    def setUp(self):
+        self.root = paths.sessions_root(self)
+
+    @requirements('GL-LAUNCH-2', 'GL-SCOPE-1')
+    def test_no_provider_executable_is_spawned_on_host_on_any_path(self):
+        # Every reviewed host provider spawn has a driver here; a new sink fails until it is gated and listed.
+        self.assertEqual(sorted(PROFILE_SINKS), sorted(paths.SINK_PATHS))
+        child_launch.register_runner_session(SESSION, PROJECT)
+        for sink, (path, provider) in sorted(paths.SINK_PATHS.items()):
+            with self.subTest(sink=sink, path=path), contextlib.ExitStack() as stack:
+                sentinels = paths.process_sentinels(stack)
+                popen = paths.Sentinel('popen argument')
+                refusal = paths.refusal_of(sink, paths.drivers(self, popen)[sink])
+                self.assertEqual([], popen.calls)
+                self.assertEqual({}, {name: s.calls for name, s in sentinels.items() if s.calls})
+                text = str(refusal)
+                self.assertIn('runner session', text)
+                self.assertIn('not a failed start', text)
+                if isinstance(refusal, providers.NativeLaunchRefused):
+                    self.assertEqual((path, provider), (refusal.path, refusal.provider))
+                    self.assertEqual(child_launch.NATIVE_REFUSAL_REASON, refusal.refusal)
+        # The refused Codex gate session is closed: the refusal is terminal.
+        self.assertEqual([True], self.codex_gate.closed_calls)
+
+    @requirements('GL-LAUNCH-2')
+    def test_every_host_sink_checks_the_runner_session_before_it_can_start_a_process(self):
+        for sink in sorted(PROFILE_SINKS):
+            with self.subTest(sink=sink):
+                path, qualified = sink.split(':')
+                tree = ast.parse((PACKAGE / path).read_text(encoding='utf-8'))
+                function = find_function(tree, qualified)
+                gate = [node.lineno for node in ast.walk(function) if isinstance(node, ast.Call)
+                        and getattr(node.func, 'id', getattr(node.func, 'attr', None)) in ('refuse_native',
+                                                                                             'native_refusal')]
+                spawns = [node.lineno for node in ast.walk(function) if isinstance(node, ast.Call)
+                          and (getattr(node.func, 'id', getattr(node.func, 'attr', None)) in SINKS | {'run'}
+                               or isinstance(node.func, ast.BoolOp))]
+                self.assertTrue(gate, f'{sink} never asks whether a runner session exists')
+                self.assertTrue(spawns, f'{sink} has no process sink (inventory drifted)')
+                self.assertLess(min(gate), min(spawns), f'{sink} can start a process before the check')
+
+    @requirements('GL-LAUNCH-2')
+    def test_the_refusal_is_its_own_plain_reason_and_never_a_failed_start(self):
+        self.assertIsNone(child_launch.native_refusal('codex', 'bridge'))
+        child_launch.register_runner_session(SESSION, PROJECT)
+        message = child_launch.native_refusal('codex', 'bridge')
+        self.assertIn('runner session', message)
+        self.assertIn('not a failed start', message)
+        self.assertNotIn('_', message.split('(')[0])  # plain words before the recorded session's name
+        with self.assertRaises(providers.NativeLaunchRefused) as raised:
+            child_launch.refuse_native('codex', 'bridge')
+        refused = raised.exception
+        self.assertFalse(refused.counts_as_failed_start)
+        self.assertEqual('runner_session_contained_only', refused.refusal)
+        # Every observation consumer reads it as an unavailable client here, never as a failed reading.
+        self.assertIsInstance(refused, providers.ObservationError)
+        self.assertEqual('client_unavailable', providers.observation_failure_reason(refused))
+        self.assertEqual(message, str(refused))
+        with self.assertRaises(ValueError):
+            child_launch.native_refusal('codex', 'somewhere-else')
+        # Ending the session lets native children run again.
+        child_launch.end_runner_session(SESSION)
+        self.assertIsNone(child_launch.native_refusal('codex', 'bridge'))
+
+    @requirements('GL-LAUNCH-2', 'GL-SCOPE-1')
+    def test_unreadable_or_unsafe_session_records_refuse_and_missing_records_do_not(self):
+        self.assertIsNone(child_launch.runner_session_active())  # no folder: no session (native as today)
+        self.root.mkdir(mode=0o700)
+        self.assertIsNone(child_launch.runner_session_active())  # empty folder: no session
+        os.chmod(self.root, 0o755)
+        self.assertIsNotNone(child_launch.runner_session_active())  # not private: fail closed
+        os.chmod(self.root, 0o700)
+        (self.root / 'stray').write_text('')
+        self.assertIsNotNone(child_launch.runner_session_active())  # anything recorded: refuse
+        (self.root / 'stray').unlink()
+        self.root.rmdir()
+        self.root.write_text('')
+        self.assertIsNotNone(child_launch.runner_session_active())  # not a folder: fail closed
+        self.root.unlink()
+        for bad in ('', '../x', '.hidden', 'a/b', 'x' * 65, 'sp ace'):
+            with self.subTest(session=bad), self.assertRaises(ValueError):
+                child_launch.register_runner_session(bad, PROJECT)
+        self.assertTrue(child_launch.register_runner_session(SESSION, PROJECT))
+        self.assertFalse(child_launch.register_runner_session(SESSION, PROJECT))  # already recorded
+        record = self.root / (SESSION + '.json')
+        self.assertEqual(0o600, record.stat().st_mode & 0o777)
+        self.assertEqual(0o700, self.root.stat().st_mode & 0o777)
+        self.assertEqual({'session': SESSION, 'project': PROJECT}, {k: v for k, v in json.loads(
+            record.read_text()).items() if k in ('session', 'project')})
+        child_launch.end_runner_session(SESSION)
+        child_launch.end_runner_session(SESSION)  # idempotent
+        self.assertIsNone(child_launch.runner_session_active())
+
+
+def find_function(tree, qualified):
+    parts = qualified.split('.')
+    nodes = tree.body
+    found = None
+    for part in parts:
+        found = next(node for node in nodes if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name == part)
+        nodes = found.body
+    return found
+
+
+if __name__ == '__main__':
+    unittest.main()

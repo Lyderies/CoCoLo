@@ -9,7 +9,7 @@ which Codex appends to after EVERY model call (so a mid-turn reading is always t
 Usage fields (measured on codex-cli 0.169.0): input includes cached, output includes reasoning, total = input +
 output. Weighted tokens are for reports and status only; the budget is the plan window.
 """
-import json
+from ..immutable_import import snapshot_region, parse_json
 import os
 import re
 import threading
@@ -154,15 +154,12 @@ class TurnMeter:
     def read(self):
         """A4R-5: at most ROLLOUT_READ_MAX bytes per call, from a regular file opened without following a link or
         blocking on a FIFO; a line longer than one read is skipped whole."""
-        from ..runner_records import open_regular
         with self._lock:
             path = self._path_fn()
             if not path:
                 return
             try:
-                with os.fdopen(open_regular(path), "rb") as fh:
-                    fh.seek(self._pos)
-                    data = fh.read(ROLLOUT_READ_MAX)
+                data = snapshot_region(path, self._pos, ROLLOUT_READ_MAX)
             except OSError:
                 return
             if self._skipping:
@@ -181,7 +178,7 @@ class TurnMeter:
             self._pos += end
             for line in data[:end].decode("utf-8", "replace").splitlines():
                 try:
-                    rec = json.loads(line)
+                    rec = parse_json(line)
                 except (ValueError, RecursionError):
                     continue
                 if isinstance(rec, dict):

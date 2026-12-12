@@ -5,9 +5,10 @@ The owner's real update (2026-12-06, control project on 0.8.85, setup from 0.8.8
 codex_agents/child_launch.py, enforce_guard.py and health_enforce.py), looked for a digest folder the old install never
 used, failed with ENOENT and removed the installed folder; every later run failed the same way.
 
-Here the installed tree is made by real 0.8.85 code (`git archive 7ef0adf5`, its own installer, in its own process),
-then this build's installer entry points run as setup runs them: `prepare-bytecode` (installer main), the
-`verify-bytecode` proof (a real installer process) and the update. Requirements: docs/requirements/upd0888/BRIEF.md.
+Real 0.8.85 code (`git archive 7ef0adf5`, its own installer, in its own process) makes the baseline. Each case uses
+a private copy at the original absolute path and runs this build's installer entry points as setup runs them:
+`prepare-bytecode` (installer main), the `verify-bytecode` proof (a real installer process) and the update.
+Requirements: docs/requirements/upd0888/BRIEF.md.
 """
 from __future__ import annotations
 
@@ -75,27 +76,48 @@ class OlderInstallBytecodeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
-        cls.old = archive(Path(os.path.realpath(cls.temp.name)) / 'rel-0885')
+        temp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
+        cls.addClassCleanup(temp.cleanup)
+        base = Path(os.path.realpath(temp.name))
+        cls.old = archive(base / 'rel-0885')
         cls.old_installer = cls.old / 'packages/codex-agents/scripts/install.py'
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.temp.cleanup()
+        cls.root = base / 'project'
+        cls.baseline = base / 'installed-0885'
 
     def setUp(self):
         from tests.test_installer import InstallerTests, installer, trust_hook_python
         self.installer = installer
         self.bc = installer.bytecode_runtime
-        self.tmp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(os.path.realpath(self.tmp.name))
         self.python = trust_hook_python(self)
-        fixture = InstallerTests()
-        self.target = fixture.target(str(self.root))
-        self.inputs = fixture.project_inputs(str(self.root))
+        cls = type(self)
+        self.addCleanup(self.discard_project)
+        setup_compiled = os.environ.pop(self.bc.RUN_VARIABLE, None)
+        if setup_compiled is not None:
+            self.addCleanup(os.environ.__setitem__, self.bc.RUN_VARIABLE, setup_compiled)
+        if not cls.baseline.is_dir():
+            self.root.mkdir(mode=0o700)
+            fixture = InstallerTests()
+            self.target = fixture.target(str(self.root))
+            self.inputs = fixture.project_inputs(str(self.root))
+            self.install_0885()
+            cls.baseline_inputs = self.inputs
+            self.root.rename(cls.baseline)
+        # Bytecode embeds the absolute source filename. Restore the entire project
+        # and its inputs to the path at which the historical installer compiled it.
+        shutil.copytree(cls.baseline, self.root, symlinks=True)
+        self.target = self.root / 'target'
+        self.inputs = cls.baseline_inputs.copy()
         self.runtime = self.target / RUNTIME
-        self.install_0885()
+
+    def discard_project(self):
+        # A later case uses the same filenames with a fresh in-memory compile memo
+        # for those files. Entries for other projects still belong to their callers.
+        prefix = str(self.root) + os.sep
+        for key in list(self.bc._COMPILED):
+            if key[0].startswith(prefix):
+                del self.bc._COMPILED[key]
+        if self.root.exists():
+            shutil.rmtree(self.root)
 
     # Helpers ---------------------------------------------------------------------------------------------------------
 
@@ -392,11 +414,14 @@ class VersionBumpTests(unittest.TestCase):
         from codex_agents.learning_store import COLLECTOR_RUNTIME_DIGEST
         version = (REPOSITORY_ROOT / 'native-package/VERSION').read_text().strip()
         releases = json.loads((REPOSITORY_ROOT / 'runtime-releases.json').read_text())
-        self.assertEqual('0.8.93', version)
-        self.assertEqual(['0.8.92', '0.8.93'], list(releases)[-2:])
+        self.assertEqual('0.8.94', version)
+        self.assertEqual(['0.8.93', '0.8.94'], list(releases)[-2:])
         self.assertEqual('4726d9cfbbe1a0f219e84406a86714ca864e864fc48909aa37b009e12aa53de8',
                          releases['0.8.92'])
+        self.assertEqual('2992f9789ef51d782c0cec79927c94d2639c1fc74bd605586ae6b5dcbf9178fe',
+                         releases['0.8.93'])
         self.assertEqual(PUBLISHED_0887, releases['0.8.87'])
         self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases[version])
         self.assertNotEqual(PUBLISHED_0887, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(releases['0.8.92'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertNotEqual(releases['0.8.93'], COLLECTOR_RUNTIME_DIGEST)

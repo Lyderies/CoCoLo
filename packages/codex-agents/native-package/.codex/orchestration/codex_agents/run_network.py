@@ -32,6 +32,15 @@ Requirements:
   internal or with DNS is removed and refused. Nothing ever falls back to podman's default
   network: a child's only path out is the proxy, so when the proxy is down the child reaches
   nothing. Every operation answers a plain Refusal when podman is missing, hangs or is stopped.
+- CN-6 (S20 LOW-C, S26 GL-CON-2) Proxy trust is never a label. A create Id, name and full create-time
+  configuration are inspected and recorded with matching labels in the owner-only state folder before start. Every exec requires the same recorded engine Id and
+  hardened read-back: exact labels, image, command, root, capabilities (including CapDrop), security options, resource
+  limits, tmpfs, mount and namespace modes, Init, Env and only this project's egress/run networks. Missing fields
+  refuse. Operations use that Id, never the reusable container name. Only a record plus labels matching its saved
+  digest authorize removal, independently of the current command digest. Unproven ownership refuses and leaves the
+  container alone; failed hardened read-back on an owned proxy records and logs an owner alert before replacement. A private per-proxy OS lock serializes lifecycle operations.
+  The reviewed seccomp profile is supplied at create, but inspect omits its effective identity: U19's live
+  `proxy-read-back` probe must verify the applied profile and kernel enforcement before U21 opens the gate.
 
 The caller's duties (not done here): call `release_run` after the run's container is gone, keep
 `sweep_networks`'s live set as complete as the container sweep's, run `ensure_proxy` from the
@@ -49,12 +58,17 @@ import dataclasses
 import contextlib
 from dataclasses import dataclass
 import hashlib
+import fcntl
+import functools
+import logging
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
+import tempfile
 import time
 from typing import Callable, Iterable, Sequence
 
@@ -79,6 +93,13 @@ NO_PROXY = "localhost,127.0.0.1,::1"
 PROXY_PIDS = 1024  # threads count: two per open tunnel, at most 256 tunnels
 PROXY_MEMORY_BYTES = 256 * 1024 * 1024
 PROXY_TMPFS_BYTES = 16 * 1024 * 1024
+# S20 LOW-C (GL-CON-2): the host's own record of the proxy container CoCoLo created and read back, in the
+# owner-only state folder (never mounted into any container). Labels are written by whoever creates a container,
+# so they are never trust on their own.
+PROXY_RECORD_FOLDER = "egress-proxies"
+PROXY_RECORD_VERSION = 1
+PROXY_RECORD_MAX_BYTES = 4096
+PROXY_ENTRYPOINT = "python3"
 DEFAULT_COMMAND_TIMEOUT_SECONDS = 30.0
 DEFAULT_READY_TIMEOUT_SECONDS = 10.0
 
@@ -89,6 +110,10 @@ _UNREACHABLE_MARKS = ("cannot connect to podman", "unable to connect to podman")
 _NOT_FOUND = ("not found", "no such network", "unable to find network")
 _NO_SUCH_CONTAINER = ("no such container", "no container with name or id")
 _IN_USE = ("being used", "associated containers", "in use")
+_CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
+# Exact supported inspect representation. Other engine versions fail closed pending U19 evidence.
+_NAMESPACE_MODES = {"NetworkMode": "bridge", "PidMode": "private", "IpcMode": "shareable",
+                    "UTSMode": "private", "UsernsMode": "", "CgroupnsMode": "private"}
 
 
 # ------------------------------------------------------------------------------------------------
@@ -175,6 +200,25 @@ def _has(text: str, marks: Iterable[str]) -> bool:
     return any(mark in lowered for mark in marks)
 
 
+def _serialized_proxy(method):
+    """Hold the cross-process reservation through the entire operation, including undo and policy."""
+    @functools.wraps(method)
+    def locked(self, *args, **kwargs):
+        if method.__name__ in ("ensure_proxy", "prepare_run"):
+            problems = cr.reviewed_image_problems(self.image)
+            if problems:
+                return Refusal("invalid_spec", "; ".join(problems))
+        try:
+            with self._proxy_lock():
+                return method(self, *args, **kwargs)
+        except _Refused as refused:
+            if method.__name__ in ("stop_proxy", "release_run"):
+                run_id = args[0] if args else kwargs.get("run_id", "")
+                return NetworkRelease(run_id, self.proxy_name, "refused", refused.refusal.message, refused.refusal)
+            return refused.refusal
+    return locked
+
+
 # ------------------------------------------------------------------------------------------------
 # Launch (CN-4)
 # ------------------------------------------------------------------------------------------------
@@ -236,6 +280,8 @@ class RunNetworks:
         digest = hashlib.sha256(project_id.encode()).hexdigest()[:24]
         self.proxy_name = f"{name_prefix}proxy-{digest}"
         self.egress_name = f"{name_prefix}egress-{digest}"
+        self._proxy_id = None
+        self._proxy_digest = None
         self.proxy_source = Path(egress_proxy.__file__).with_suffix(".py").read_text(encoding="utf-8")
 
     # -- names
@@ -297,7 +343,9 @@ class RunNetworks:
                 return None
             raise _Refused(Refusal("podman_failed", f"podman could not inspect {name}: " + _first_line(result.stderr)))
         rows = self._json(result, name)
-        return rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            raise _Refused(Refusal("proxy_unavailable", "the proxy inspect answer was not one container"))
+        return rows[0]
 
     def _project_networks(self) -> list[dict]:
         result = self._podman(["network", "ls", "--format=json", f"--filter=label={PROJECT_LABEL}={self.project_id}"])
@@ -306,16 +354,44 @@ class RunNetworks:
         rows = self._json(result, "the networks")
         if not isinstance(rows, list):
             raise _Refused(Refusal("podman_failed", "podman's network list was not readable"))
-        return [row for row in rows if isinstance(row, dict)
-                and (row.get("labels") or {}).get(PROJECT_LABEL) == self.project_id]
+        if any(not isinstance(row, dict) or not isinstance(row.get("labels"), dict) for row in rows):
+            raise _Refused(Refusal("podman_failed", "the network list has malformed labels"))
+        return [row for row in rows if row["labels"].get(PROJECT_LABEL) == self.project_id]
 
     def _run_networks(self) -> list[dict]:
-        return [row for row in self._project_networks() if (row.get("labels") or {}).get(ROLE_LABEL) == RUN_ROLE]
+        rows = [row for row in self._project_networks() if row["labels"].get(ROLE_LABEL) == RUN_ROLE]
+        for row in rows:
+            labels, subnets = row["labels"], row.get("subnets")
+            # Preserve odd/foreign names for sweep's existing explicit "skipped" result.
+            try:
+                expected = self.network_name(labels.get(RUN_LABEL))
+            except ValueError:
+                continue
+            if row.get("name") != expected:
+                continue
+            if (any(not isinstance(labels.get(key), str) for key in (RUN_LABEL, PROVIDER_LABEL))
+                    or not isinstance(row.get("name"), str) or not isinstance(subnets, list)
+                    or any(not isinstance(entry, dict) or not isinstance(entry.get("subnet"), str)
+                           for entry in subnets)):
+                raise _Refused(Refusal("podman_failed", "the run network metadata is malformed"))
+        return rows
 
     @staticmethod
     def _networks_of(info: dict | None) -> dict:
-        networks = ((info or {}).get("NetworkSettings") or {}).get("Networks") or {}
-        return networks if isinstance(networks, dict) else {}
+        if info is None:
+            return {}
+        settings = info.get("NetworkSettings")
+        networks = settings.get("Networks") if isinstance(settings, dict) else None
+        if not isinstance(networks, dict) or any(not isinstance(value, dict) for value in networks.values()):
+            raise _Refused(Refusal("proxy_unavailable", "the proxy network settings are malformed"))
+        for value in networks.values():
+            try:
+                if not isinstance(value.get("IPAddress"), str):
+                    raise ValueError("missing address")
+                ipaddress.ip_address(value["IPAddress"])
+            except ValueError:
+                raise _Refused(Refusal("proxy_unavailable", "the proxy network address is malformed")) from None
+        return networks
 
     # -- the proxy container (CN-2)
     def _proxy_arguments(self, profile=None) -> tuple[list[str], str]:
@@ -328,22 +404,283 @@ class RunNetworks:
             f"--cpu-period={CPU_PERIOD_US}", f"--cpu-quota={CPU_PERIOD_US}",
             f"--network={self.egress_name}",
             f"--volume={self.records_dir}:{egress_proxy.RECORDS_TARGET}:rw",
-            "--stop-signal=SIGTERM", "--entrypoint=" + json.dumps(["python3"]),
+            "--stop-signal=SIGTERM", "--entrypoint=" + json.dumps([PROXY_ENTRYPOINT]),
         ]
-        command = [self.image, "-I", "-c", self.proxy_source, "--policy", egress_proxy.POLICY_PATH,
-                   "--records", egress_proxy.RECORDS_TARGET, "--port", str(egress_proxy.PROXY_PORT),
-                   "--max-bytes", str(self.max_record_bytes)]
+        command = [self.image, *self._proxy_command()]
         # A private profile path changes each start; its trusted content is the identity.
         stable = [('--security-opt=seccomp=sha256:' + cr.BUNDLED_SECCOMP_SHA256)
                   if value.startswith('--security-opt=seccomp=') else value for value in options]
         digest = hashlib.sha256(json.dumps([stable, command]).encode()).hexdigest()
         return ["create", *options, f"--label={DIGEST_LABEL}={digest}", *command], digest
 
+    def _proxy_command(self) -> list[str]:
+        return ["-I", "-c", self.proxy_source, "--policy", egress_proxy.POLICY_PATH,
+                "--records", egress_proxy.RECORDS_TARGET, "--port", str(egress_proxy.PROXY_PORT),
+                "--max-bytes", str(self.max_record_bytes)]
+
+    # -- S20 LOW-C (GL-CON-2): the host record and the complete read-back
+    @property
+    def proxy_record(self) -> str:
+        """Where this project's proxy record lives: the owner-only state folder, outside every container mount."""
+        return str(self.state_root / PROXY_RECORD_FOLDER / f"{self.proxy_name}.json")
+
+    @contextlib.contextmanager
+    def _proxy_lock(self):
+        from .login_store import _plain_path, _private_directory
+        fd = None
+        try:
+            root = _plain_path(self.state_root)
+            _private_directory(root, create=True)
+            _private_directory(root / PROXY_RECORD_FOLDER, create=True)
+            fd = os.open(Path(self.proxy_record).with_suffix(".lock"),
+                         os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, 0o600)
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                    or stat.S_IMODE(info.st_mode) != 0o600):
+                raise ValueError("unsafe proxy lock")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (OSError, ValueError):
+            if fd is not None:
+                os.close(fd)
+            raise _Refused(Refusal("proxy_unavailable", "the proxy is busy or its private lock is unsafe; "
+                                   "no proxy operation was performed")) from None
+        try:
+            self._proxy_id = None
+            self._proxy_digest = None
+            yield
+        finally:
+            self._proxy_id = None
+            self._proxy_digest = None
+            os.close(fd)  # Never unlink: another process may already hold an fd for this inode.
+
+    def _replacement_alert(self, *, upgrade=False):
+        """Persist before removing anything; report the fixed message without echoing engine data."""
+        message = ("Owner alert: the egress proxy failed its read-back; replacement was requested. "
+                   "Inspect the private proxy state before enabling live execution.")
+        if upgrade:
+            message = "Owner alert: the egress proxy needs routine replacement after a CoCoLo update."
+        folder = Path(self.proxy_record).parent
+        temporary = None
+        try:
+            fd, temporary = tempfile.mkstemp(prefix=".alert-", dir=folder)
+            with os.fdopen(fd, "w") as stream:
+                stream.write(message + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, Path(self.proxy_record).with_suffix(".alert"))
+        except OSError:
+            raise _Refused(Refusal("proxy_unavailable", "the proxy failed read-back and its owner alert "
+                                   "could not be recorded; it was left alone")) from None
+        finally:
+            if temporary is not None:
+                with contextlib.suppress(OSError):
+                    os.unlink(temporary)
+        logging.getLogger(__name__).warning(message)
+
+    def _labels_match(self, info, digest):
+        config = info.get("Config") if isinstance(info, dict) else None
+        labels = config.get("Labels") if isinstance(config, dict) else None
+        return labels == {PROXY_LABEL: self.project_id, ROLE_LABEL: PROXY_ROLE, DIGEST_LABEL: digest}
+
+    def _owned_id(self, info):
+        record = self._read_record()
+        if (record is None or not isinstance(info, dict) or info.get("Id") != record["id"]
+                or not self._labels_match(info, record["digest"])):
+            raise _Refused(Refusal("proxy_name_in_use", "the proxy's ownership cannot be proved by its "
+                                   "private record and matching labels; the container was left alone. "
+                                   + self._owner_cleanup_step()))
+        return record["id"]
+
+    def _owner_cleanup_step(self):
+        machine = getattr(self.runner, "machine", None)
+        command = f"podman --connection {machine}" if machine is not None else "podman"
+        return (f"The owner must inspect container {self.proxy_name}; only after confirming it is the unused "
+                f"CoCoLo create, clear the name with `{command} rm {self.proxy_name}`, then retry.")
+
+    def _require_idle_upgrade(self, info):
+        """Under the proxy lock, refuse until both attachments and launch intents prove it idle."""
+        from .launch_journal import container_tokens
+        try:
+            joined = set(self._networks_of(info))
+        except _Refused:
+            joined = None
+        # A missing/unsafe/unreadable journal is unknown, never an empty live set. Intents precede
+        # prepare_run, whose same proxy lock prevents a new network attachment during replacement.
+        live = container_tokens(self.state_root / "projects" / self.project_id / "launches")
+        if joined != {self.egress_name} or live is None or live:
+            raise _Refused(Refusal("proxy_unavailable", "the proxy is in use by a running task; the update "
+                                   "finishes when that task ends (or its liveness can be established)"))
+
+    def _existing_proxy_id(self):
+        info = self._inspect_container(self.proxy_name)
+        if info is None:
+            return None
+        # Cleanup proves historical ownership without requiring the current image, source or profile.
+        self._proxy_id = self._owned_id(info)
+        return self._proxy_id
+
+    def _record_body(self, container_id: str, digest: str) -> dict:
+        return {"version": PROXY_RECORD_VERSION, "project": self.project_id, "name": self.proxy_name,
+                "id": container_id, "digest": digest}
+
+    def _read_record(self) -> dict | None:
+        """Read exact owner-only historical identity; the saved digest need not be the current command digest."""
+        from .login_store import _plain_path, _private_directory
+        try:
+            root = _plain_path(self.state_root)
+            _private_directory(root)
+            _private_directory(root / PROXY_RECORD_FOLDER)
+            fd = os.open(self.proxy_record, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                        or stat.S_IMODE(info.st_mode) & 0o077):
+                    return None
+                raw = stream.read(PROXY_RECORD_MAX_BYTES + 1)
+            record = json.loads(raw) if len(raw) <= PROXY_RECORD_MAX_BYTES else None
+        except (OSError, ValueError, RecursionError):
+            return None
+        if not isinstance(record, dict) or type(record.get("version")) is not int:
+            return None
+        found = record.get("id")
+        if not isinstance(found, str) or not _CONTAINER_ID.fullmatch(found):
+            return None
+        digest = record.get("digest")
+        if not isinstance(digest, str) or not _CONTAINER_ID.fullmatch(digest):
+            return None
+        return record if record == self._record_body(found, digest) else None
+
+    def _write_record(self, container_id: str, digest: str) -> None:
+        """Record verified create-time identity and configuration before start; full read-back still gates every exec."""
+        from .login_store import _plain_path, _private_directory
+        try:
+            root = _plain_path(self.state_root)
+            _private_directory(root, create=True)
+            folder = root / PROXY_RECORD_FOLDER
+            _private_directory(folder, create=True)
+            fd, temporary = tempfile.mkstemp(prefix=".proxy-", suffix=".tmp", dir=folder)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(json.dumps(self._record_body(container_id, digest), sort_keys=True).encode())
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, self.proxy_record)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(temporary)
+                raise
+        except (OSError, ValueError):
+            raise _Refused(Refusal("proxy_unavailable", "the proxy's host record could not be written in the "
+                                   "private CoCoLo state folder")) from None
+
+    def _discard_record(self) -> None:
+        with contextlib.suppress(OSError):
+            os.unlink(self.proxy_record)
+
+    def _read_back_problems(self, info: dict | None, digest: str, container_id: str | None,
+                            *, before_start: bool = False) -> list[str]:
+        """Everything the reviewed create set, as the engine reports it now. Never echo observed values."""
+        if not isinstance(info, dict):
+            return ["the proxy could not be read back"]
+        problems = []
+        if not (isinstance(container_id, str) and _CONTAINER_ID.fullmatch(container_id)
+                and info.get("Id") == container_id):
+            problems.append("the proxy is not the container CoCoLo created and recorded")
+        state, config, host = info.get("State"), info.get("Config"), info.get("HostConfig")
+        expected_status = "created" if before_start else "running"
+        if (not isinstance(state, dict) or state.get("Status") != expected_status
+                or state.get("Running") is not (not before_start)):
+            problems.append("the proxy is not in the expected lifecycle state")
+        if not isinstance(config, dict) or not isinstance(host, dict):
+            return problems + ["the proxy configuration could not be read back"]
+        if info.get("Name") != self.proxy_name or config.get("Image") != self.image:
+            problems.append("the proxy name or image differs from the reviewed proxy")
+        if not self._labels_match(info, digest):
+            problems.append("the proxy labels differ from the reviewed proxy")
+        # podman 4 reports the entrypoint as a string, podman 5 as a list.
+        if (config.get("Entrypoint") not in ([PROXY_ENTRYPOINT], PROXY_ENTRYPOINT)
+                or config.get("Cmd") != self._proxy_command()):
+            problems.append("the proxy command differs from the reviewed proxy program")
+        if host.get("ReadonlyRootfs") is not True:
+            problems.append("the proxy root filesystem is not read-only")
+        if (host.get("Privileged") is not False or host.get("CapAdd") != [] or host.get("CapDrop") != ["ALL"]
+                or info.get("EffectiveCaps") != [] or info.get("BoundingCaps") != []):
+            problems.append("the proxy holds privileges or capabilities")
+        options = host.get("SecurityOpt")
+        # Podman does not report the applied profile here. U19 must prove effective seccomp;
+        # this checks only the options it does report, not kernel enforcement or profile identity.
+        if options != ["no-new-privileges"]:
+            problems.append("the proxy security options differ from the reviewed options")
+        limits = {"PidsLimit": PROXY_PIDS, "Memory": PROXY_MEMORY_BYTES, "MemorySwap": PROXY_MEMORY_BYTES,
+                  "CpuPeriod": CPU_PERIOD_US, "CpuQuota": CPU_PERIOD_US}
+        if any(type(host.get(name)) is not int or host.get(name) != value for name, value in limits.items()):
+            problems.append("the proxy pids, memory, swap or cpu limits differ from the reviewed proxy")
+        tmpfs = host.get("Tmpfs")
+        scratch = tmpfs.get("/tmp") if isinstance(tmpfs, dict) else None
+        expected_tmpfs = {f"size={PROXY_TMPFS_BYTES}", "rw", "rprivate", "nosuid", "nodev", "tmpcopyup"}
+        if (not isinstance(scratch, str) or set(tmpfs) != {"/tmp"}
+                or len(scratch.split(",")) != len(expected_tmpfs) or set(scratch.split(",")) != expected_tmpfs):
+            problems.append("the proxy /tmp tmpfs differs from the reviewed proxy")
+        mounts = info.get("Mounts")
+        if not isinstance(mounts, list) or [
+                (mount.get("Source"), mount.get("Destination"), mount.get("RW") is True,
+                 mount.get("Type"), mount.get("Propagation")) if isinstance(mount, dict) else None
+                for mount in mounts] != [(self.records_dir, egress_proxy.RECORDS_TARGET, True, "bind", "rprivate")]:
+            problems.append("the proxy mounts differ from its records folder")
+        if host.get("PortBindings") != {} or host.get("Devices") != []:
+            problems.append("the proxy publishes a port or holds a device")
+        if any(host.get(name) != value for name, value in _NAMESPACE_MODES.items()):
+            problems.append("the proxy namespace modes differ from the reviewed proxy")
+        try:
+            networks = self._networks_of(info)
+        except _Refused:
+            return problems + ["the proxy network settings are malformed"]
+        joined = set(networks)
+        if self.egress_name not in joined:
+            problems.append("the proxy is not on its egress network")
+        elif joined - {self.egress_name}:
+            allowed = set()
+            for row in self._run_networks():
+                with contextlib.suppress(ValueError):
+                    if (row.get("internal") is True and row.get("dns_enabled") is False
+                            and row.get("name") == self.network_name(row["labels"].get(RUN_LABEL))
+                            and row["labels"].get(PROVIDER_LABEL) in PROVIDER_HOSTS):
+                        allowed.add(row["name"])
+            if joined - {self.egress_name} - allowed:
+                problems.append("the proxy is on a network that is not this project's egress or run network")
+        return problems
+
+    def _proxy_problems(self, info: dict | None, digest: str, container_id: str | None,
+                        *, before_start: bool = False) -> list[str]:
+        return (cr.reviewed_image_problems(self.image) + cr.effective_start_problems(info or {}, {})
+                + self._read_back_problems(info, digest, container_id, before_start=before_start))
+
     def _proxy_exec(self, *args: str) -> PodmanResult:
-        return self._podman(["exec", self.proxy_name, "python3", "-I", "-c", self.proxy_source, *args])
+        if self._proxy_id is None:
+            raise _Refused(Refusal("proxy_unavailable", "no verified proxy is available for execution"))
+        digest = self._proxy_digest
+        if digest is None:
+            try:
+                _, digest = self._proxy_arguments()
+            except (OSError, TypeError, ValueError):
+                raise _Refused(Refusal("invalid_spec", "the reviewed proxy arguments are unavailable")) from None
+        info = self._inspect_container(self._proxy_id)
+        self._owned_id(info)
+        if self._proxy_problems(info, digest, self._proxy_id):
+            raise _Refused(Refusal("proxy_unavailable", "the proxy failed read-back before execution"))
+        return self._podman(["exec", self._proxy_id, "python3", "-I", "-c", self.proxy_source, *args])
 
     def _remove_proxy(self) -> None:
-        self._quiet(["rm", "--force", "--time=0", self.proxy_name])
+        if self._proxy_id is None:
+            return
+        info = self._inspect_container(self._proxy_id)
+        if info is not None:
+            container_id = self._owned_id(info)
+            removed = self._podman(["rm", "--force", "--time=0", container_id])
+            if removed.returncode != 0 or self._inspect_container(container_id) is not None:
+                raise _Refused(Refusal("proxy_unavailable", "the owned proxy could not be removed"))
+        self._discard_record()
+        self._proxy_id = None
 
     def _ensure_egress(self) -> None:
         info = self._inspect_network(self.egress_name)
@@ -354,7 +691,9 @@ class RunNetworks:
                 raise _Refused(Refusal("proxy_unavailable", "the proxy's egress network could not be created: "
                                        + _first_line(created.stderr)))
             info = self._inspect_network(self.egress_name)
-        labels = (info or {}).get("labels") or {}
+        labels = (info or {}).get("labels")
+        if not isinstance(labels, dict):
+            raise _Refused(Refusal("egress_network_foreign", "the egress network labels are malformed"))
         if labels.get(PROJECT_LABEL) != self.project_id or labels.get(ROLE_LABEL) != EGRESS_ROLE:
             raise _Refused(Refusal("egress_network_foreign", f"a network named {self.egress_name} exists but is not "
                                    "this project's egress network; it was left alone"))
@@ -377,35 +716,50 @@ class RunNetworks:
         if os.path.realpath(self.records_dir) != self.records_dir or not os.path.isdir(self.records_dir):
             raise _Refused(Refusal("records_unusable", f"the records folder {self.records_dir} must exist and be "
                                    "named without symlinks"))
-        self._ensure_egress()
         arguments, digest = self._proxy_arguments(profile)
+        self._proxy_digest = digest
         info = self._inspect_container(self.proxy_name)
+        container_id = None
         if info is not None:
-            labels = (info.get("Config") or {}).get("Labels") or {}
-            if labels.get(PROXY_LABEL) != self.project_id:
-                raise _Refused(Refusal("proxy_name_in_use", f"a container named {self.proxy_name} exists but is not "
-                                       "this project's proxy; it was left alone"))
-            if (info.get("State") or {}).get("Status") != "running" or labels.get(DIGEST_LABEL) != digest:
-                self._remove_proxy()
-                if self._inspect_container(self.proxy_name) is not None:
-                    raise _Refused(Refusal("proxy_unavailable", f"the old proxy {self.proxy_name} could not be "
-                                           "removed"))
-                info = None
+            container_id = self._owned_id(info)
+            self._proxy_id = container_id
+            upgrade = not self._labels_match(info, digest)
+            if upgrade:
+                self._require_idle_upgrade(info)
+        self._ensure_egress()
+        if info is not None and self._proxy_problems(info, digest, container_id):
+            self._replacement_alert(upgrade=upgrade)
+            self._remove_proxy()
+            info, container_id = None, None
         if info is None:
+            self._discard_record()
             created = self._podman(arguments)
             if created.returncode != 0:
-                self._remove_proxy()
+                # A competing create can have won the name: it has no ownership record from us.
                 missing = _has(created.stderr, ("image not known", "no such image"))
                 raise _Refused(Refusal("proxy_unavailable", (
                     f"the proxy image {self.image} is not present (it is never pulled automatically)" if missing
-                    else "the egress proxy could not be created: " + _first_line(created.stderr))))
-            started = self._podman(["start", self.proxy_name])
+                    else "the egress proxy could not be created")))
+            container_id = (created.stdout or "").strip()
+            if not _CONTAINER_ID.fullmatch(container_id):
+                raise _Refused(Refusal("proxy_unavailable", "create did not return one container Id"))
+            try:
+                info = self._inspect_container(container_id)
+                problems = self._proxy_problems(info, digest, container_id, before_start=True)
+            except _Refused:
+                problems = ["the created proxy could not be read back"]
+            if problems:
+                raise _Refused(Refusal("proxy_unavailable", "the created proxy identity or configuration could not be verified; "
+                                       "no container was started or removed. " + self._owner_cleanup_step()))
+            # Ownership is durable before any start/removal. A record never bypasses hardened read-back.
+            self._write_record(container_id, digest)
+            self._proxy_id = container_id
+            started = self._podman(["start", container_id])
             if started.returncode != 0:
                 self._remove_proxy()
-                raise _Refused(Refusal("proxy_unavailable", "the egress proxy could not be started: "
-                                       + _first_line(started.stderr)))
-            info = self._inspect_container(self.proxy_name)
-        problems = cr.reviewed_image_problems(self.image) + cr.effective_start_problems(info or {}, {})
+                raise _Refused(Refusal("proxy_unavailable", "the egress proxy could not be started"))
+            info = self._inspect_container(container_id)
+        problems = self._proxy_problems(info, digest, container_id)
         try:
             cr.profile_bytes(profile)
             cr.profile_bytes(self.seccomp_profile)
@@ -419,8 +773,13 @@ class RunNetworks:
         joined = self._networks_of(info)
         for row in self._run_networks():
             name = row.get("name")
-            if isinstance(name, str) and name not in joined:
-                self._quiet(["network", "connect", name, self.proxy_name])
+            try:
+                expected = self.network_name(row["labels"].get(RUN_LABEL))
+            except ValueError:
+                continue
+            if (name == expected and name not in joined and row.get("internal") is True
+                    and row.get("dns_enabled") is False and row["labels"].get(PROVIDER_LABEL) in PROVIDER_HOSTS):
+                self._quiet(["network", "connect", name, self._proxy_id])
         policy = self._push_policy()
         return ProxyReady(self.proxy_name, self.egress_name, tuple(sorted(run["run"] for run in policy["runs"])))
 
@@ -438,7 +797,7 @@ class RunNetworks:
 
     def _policy(self) -> dict:
         """Derived from podman: each run network of this project that the proxy is connected to."""
-        joined = self._networks_of(self._inspect_container(self.proxy_name))
+        joined = self._networks_of(self._inspect_container(self._proxy_id))
         runs = []
         for row in self._run_networks():
             labels = row.get("labels") or {}
@@ -464,6 +823,7 @@ class RunNetworks:
                                    + _first_line(result.stderr or result.stdout)))
         return policy
 
+    @_serialized_proxy
     def ensure_proxy(self) -> ProxyReady | Refusal:
         """The project's proxy running, answering, on every run network, with the current policy."""
         try:
@@ -472,6 +832,7 @@ class RunNetworks:
             return refused.refusal
 
     # -- a run's network (CN-1, CN-2, CN-5)
+    @_serialized_proxy
     def prepare_run(self, run_id: str, provider: str) -> RunNetwork | Refusal:
         if provider not in PROVIDER_HOSTS:
             return Refusal("invalid_request", f"unknown provider {provider!r}: a run network allows one of "
@@ -503,7 +864,9 @@ class RunNetworks:
 
     def _join(self, run_id: str, provider: str, name: str, labels: dict[str, str]) -> RunNetwork:
         info = self._inspect_network(name) or {}
-        found = info.get("labels") or {}
+        found = info.get("labels")
+        if not isinstance(found, dict):
+            raise _Refused(Refusal("podman_failed", "the network labels are malformed"))
         if info.get("internal") is not True or info.get("dns_enabled") is not False:
             raise _Refused(Refusal("network_not_internal", f"the network {name} came out internal="
                                    f"{info.get('internal')} dns={info.get('dns_enabled')}; it was removed"))
@@ -516,11 +879,11 @@ class RunNetworks:
             subnet = None
         if subnet is None:
             raise _Refused(Refusal("network_failed", f"the network {name} does not have exactly one subnet"))
-        joined = self._podman(["network", "connect", name, self.proxy_name])
+        joined = self._podman(["network", "connect", name, self._proxy_id])
         if joined.returncode != 0:
             raise _Refused(Refusal("proxy_unavailable", "the proxy could not join the run's network: "
                                    + _first_line(joined.stderr)))
-        address = (self._networks_of(self._inspect_container(self.proxy_name)).get(name) or {}).get("IPAddress")
+        address = (self._networks_of(self._inspect_container(self._proxy_id)).get(name) or {}).get("IPAddress")
         try:
             inside = ipaddress.ip_address(address) in subnet
         except (TypeError, ValueError):
@@ -535,13 +898,14 @@ class RunNetworks:
 
     def _undo(self, name: str) -> None:
         """Take a half-made run network apart again (best effort; a leftover is swept later)."""
-        self._quiet(["network", "disconnect", name, self.proxy_name])
+        self._quiet(["network", "disconnect", name, self._proxy_id])
         self._quiet(["network", "rm", name])
         try:
             self._push_policy()
         except _Refused:
             pass
 
+    @_serialized_proxy
     def release_run(self, run_id: str) -> NetworkRelease:
         try:
             name = self.network_name(run_id)
@@ -551,17 +915,21 @@ class RunNetworks:
             info = self._inspect_network(name)
             if info is None:
                 return NetworkRelease(run_id, name, "absent", "the run has no network")
-            labels = info.get("labels") or {}
+            labels = info.get("labels")
+            if not isinstance(labels, dict):
+                raise _Refused(Refusal("podman_failed", "the network labels are malformed"))
             if (labels.get(PROJECT_LABEL), labels.get(RUN_LABEL), labels.get(ROLE_LABEL)) != (
                     self.project_id, run_id, RUN_ROLE):
                 return NetworkRelease(run_id, name, "skipped", "the network is not this run's; it was left alone")
-            # The proxy leaves first: from here the run reaches nothing, whatever happens next.
-            left = self._podman(["network", "disconnect", name, self.proxy_name])
+            # The proxy leaves first, but only when this install can prove its ownership.
+            self._existing_proxy_id()
+            left = (self._podman(["network", "disconnect", name, self._proxy_id])
+                    if self._proxy_id is not None else PodmanResult(0, "", ""))
             if left.returncode != 0 and not _has(left.stderr, ("not connected", "no such container", "not found")):
                 return NetworkRelease(run_id, name, "refused", "the proxy could not leave the network: "
                                       + _first_line(left.stderr),
                                       Refusal("podman_failed", _first_line(left.stderr)))
-            if self._inspect_container(self.proxy_name) is not None:
+            if self._proxy_id is not None and self._inspect_container(self._proxy_id) is not None:
                 try:
                     self._push_policy()
                 except _Refused:
@@ -612,20 +980,17 @@ class RunNetworks:
         return NetworkSweep(tuple(entries), kept)
 
     # -- shutdown and the record
+    @_serialized_proxy
     def stop_proxy(self) -> NetworkRelease:
         """Remove this project's proxy and its egress network (run networks are released separately)."""
         try:
-            info = self._inspect_container(self.proxy_name)
-            if info is not None:
-                if ((info.get("Config") or {}).get("Labels") or {}).get(PROXY_LABEL) != self.project_id:
-                    return NetworkRelease("", self.proxy_name, "skipped", "not this project's proxy; left alone")
-                self._podman(["rm", "--force", "--time=0", self.proxy_name])
-                if self._inspect_container(self.proxy_name) is not None:
-                    return NetworkRelease("", self.proxy_name, "refused", "the proxy could not be removed",
-                                          Refusal("podman_failed", "the proxy could not be removed"))
+            self._existing_proxy_id()
+            self._remove_proxy()
+            self._discard_record()
             egress = self._inspect_network(self.egress_name)
-            if egress is not None and (egress.get("labels") or {}).get(ROLE_LABEL) == EGRESS_ROLE and (
-                    egress.get("labels") or {}).get(PROJECT_LABEL) == self.project_id:
+            if (egress is not None and isinstance(egress.get("labels"), dict)
+                    and egress["labels"].get(ROLE_LABEL) == EGRESS_ROLE
+                    and egress["labels"].get(PROJECT_LABEL) == self.project_id):
                 removed = self._podman(["network", "rm", self.egress_name])
                 if removed.returncode != 0 and not _has(removed.stderr, _NOT_FOUND):
                     return NetworkRelease("", self.egress_name, "in_use", "the egress network was kept: "

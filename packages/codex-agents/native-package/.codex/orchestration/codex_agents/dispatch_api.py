@@ -73,6 +73,8 @@ CAUSE_DETAILS = (HISTORY_REASON_CODES | CONTROL_REASON_CODES | TRANSPORT_REASON_
     'run_cleanup_unconfirmed', 'run_client_changed', 'run_closed', 'run_conflict', 'run_dispatch_failed', 'run_failed',
     'run_full', 'run_invalid_request', 'run_lost', 'run_lost_held', 'run_not_found', 'run_settling', 'run_unavailable',
     'usage_exhausted', 'waiting_for_usage', 'resource_low', 'cocolo_login_unavailable', 'cocolo_login_busy',
+    'cocolo_login_identity_mismatch',
+    'cocolo_login_identity_lock_busy',
     # the worker: its packet's error codes and its own refusals
     'worker_input_invalid', 'worker_failed', 'worker_interrupted', 'worker_unavailable', 'worker_result_discarded',
     'worker_busy', 'worker_invalid_handle',

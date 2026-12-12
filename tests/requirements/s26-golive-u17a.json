@@ -1,0 +1,13 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-CON-11",
+   "statement": "Workload plans and launches contain no login mounts or credential environment; trusted external proxy seam binds connection/account/writer and restricts method, host, path, headers, TLS and refresh, refusing without fallback. Real provider compatibility, TLS/process/network isolation and login-read-refused-from-child-tool remain U19/U21 behind login_confidentiality."
+  },
+  {
+   "id": "GL-ID-2",
+   "statement": "S20-6 writer markers remain in protected state outside every workload mount; launch preflight refuses state ancestors, symlinks and hardlinked marker aliases before create. Live marker-write-refused remains U19/U21."
+  }
+ ]
+}

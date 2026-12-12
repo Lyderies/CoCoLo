@@ -93,7 +93,7 @@ from .codex_preparation import (
 )
 from .collector_client import COLLECTOR_RUNTIME_DIGEST
 from . import codex_preparation, container_launch, health_resources, user_settings
-from .container_recovery import ContainerRecovery
+from .container_recovery import ContainerRecovery, IdentityReconciliationPending, identity_reconciliation_pending
 from .recovery_report import EXPIRY_SECONDS, RECOVERY_REASONS
 from .control_api import ControlScope
 from .dispatch_api import (DISPATCH_CAUSES, DISPATCH_SETTLED_SUFFIX, DISPATCH_STOPPED_MESSAGE, cause_detail,
@@ -379,6 +379,9 @@ REASON_CODES = frozenset({
     # D-CAP-1: its dispatch ended without a result (or was never sent); this service settles it, and its view's
     # message names the fixed cause.
     'run_dispatch_failed',
+    # S26 go-live U2 (GL-ID-1): the run's before observation is not the account its CoCoLo login is bound to.
+    'cocolo_login_identity_mismatch',
+    'cocolo_login_identity_lock_busy',
 }) | PREPARATION_STAGE_REASONS
 _REGISTER_FIELDS = {'purpose', 'orchestration_handle', 'run_id', 'host_client', 'assignment', 'task', 'route',
                     'parent_grant'}
@@ -390,7 +393,7 @@ _CLOSING = frozenset({'closing', 'settling', 'withdrawing', 'fencing'})
 # O10 RC-1: the store's capacity refusals, as the run's failure reasons.
 _CAPACITY_REASONS = {'history_result_capacity': 'result_capacity_full',
                      'history_result_capacity_busy': 'result_capacity_busy'}
-_AFTER = frozenset({'ready', 'reporting', 'terminal', 'acknowledging', 'cleanup', 'releasing', 'retiring', 'released',
+_AFTER = frozenset({'ready', 'observing_after', 'reporting', 'terminal', 'acknowledging', 'cleanup', 'releasing', 'retiring', 'released',
                     'cleanup_unconfirmed'})
 # D-CAP-1: the result lane's states of a bound run before its result was handed over for publication; only the
 # dispatch job hands it over, so a run in one of these whose job ended can never publish.
@@ -467,6 +470,9 @@ class _Run:
     intent_token: str | None = None  # B4s r1 HIGH 3: its process intent's token (process mode only).
     # C3: a failed admitted run's own settlement once its container is gone: the account call under
     # way, whether it is done, and the refused ones (with when it is asked again).
+    after_identity_checked: bool = False
+    after_identity_outcome: str | None = None
+    after_identity_future: object = None
     own_settle: object = None
     own_settled: bool = False
     own_settle_failures: int = 0
@@ -561,6 +567,7 @@ _OPERATIONS = frozenset({'run.check', 'run.register', 'run.prepare', 'run.record
 
 
 class RunDriver:
+    _identity_waiting = ()  # rebound per instance; never mutated as a class default
     _memory = None
     # PREPCLEAN-4: read-only until __init__ gives each driver its own table of inherited folder removals.
     _removals = types.MappingProxyType({})
@@ -640,6 +647,7 @@ class RunDriver:
         # RS-B-4 final fix: run.register requests that arrived while that start-up recovery is still queued,
         # answered once it is done (or failed): (connection, enrolled, request, context, answer-by time).
         self._register_waiting = []
+        self._identity_waiting = []  # pre-registration read-only account snapshots; no run/capacity yet
         runtime.pool._registry.launch_journal = self._journal
         # C2: None while containers are switched off (`container_launch.SETTINGS`, as shipped).
         self._containers = container_launch.launcher_for(scope.project_id, self._journal)
@@ -769,7 +777,7 @@ class RunDriver:
             return
         self._answer(connection, enrolled, request, context)
 
-    def _answer(self, connection, enrolled, request, context):
+    def _answer(self, connection, enrolled, request, context, *, account_identity=None):
         key = (request['run_handle'], request['attempt'])
         if request['operation'] == 'run.wait':
             try:
@@ -858,7 +866,18 @@ class RunDriver:
         try:
             if request['operation'] == 'run.register':
                 self._resource_preflight(key)
-                self._register(key, request['inputs_digest'], context, enrolled.host_client)
+                if self._containers is not None and key not in self._runs and account_identity is None:
+                    if len(self._identity_waiting) >= MAX_INTAKE:
+                        raise HistoryError('history_service_unavailable')
+                    future = self._executor.submit(self._container_account_identity, enrolled.host_client)
+                    self._identity_waiting.append((connection, enrolled, request, context,
+                                                   self._clock() + WAIT_SECONDS, future))
+                    return
+                if self._containers is None:
+                    self._register(key, request['inputs_digest'], context, enrolled.host_client)
+                else:
+                    self._register(key, request['inputs_digest'], context, enrolled.host_client,
+                                   account_identity=account_identity)
             elif request['operation'] == 'run.prepare':
                 self._prepare(key, request['inputs_digest'], context, enrolled.host_client)
             else:
@@ -948,19 +967,58 @@ class RunDriver:
         if stop is not None:
             raise HistoryError('resource_low', message=stop.text)
 
-    def _admit_container(self, handle, provider):
+    def _container_account_identity(self, host_client):
+        """Read the account owner's stored provider identities on a helper, before any registration slot.
+
+        This uses the existing read API (no provider observation, claim, reservation or new protocol).
+        A missing/stale identity remains a refusal; task/route JSON never supplies this fingerprint.
+        """
+        self._call.role, self._call.host_client, self._call.context = 'account', host_client, None
+        try:
+            snapshot = AccountClient(self._account, self._scope.project_id, COLLECTOR_RUNTIME_DIGEST,
+                                     timeout=ACCOUNT_TIMEOUT_SECONDS).provider_state_snapshot()
+            if snapshot.project_id != self._scope.project_id:
+                raise AccountError('account_not_authorized')
+            return snapshot.providers
+        finally:
+            self._call.role = self._call.host_client = self._call.context = None
+
+    def _release_identity_registers(self):
+        waiting, self._identity_waiting = self._identity_waiting, []
+        for index, item in enumerate(waiting):
+            try:
+                connection, enrolled, request, context, until, future = item
+                if self._clock() >= until:
+                    future.cancel()
+                    self._reply(connection, {'state': 'refused', 'reason_code': 'history_service_unavailable'})
+                elif not future.done():
+                    self._identity_waiting.append(item)
+                else:
+                    try:
+                        identities = future.result()
+                    except Exception:
+                        self._reply(connection, {'state': 'refused', 'reason_code': 'history_service_unavailable'})
+                    else:
+                        self._answer(connection, enrolled, request, context, account_identity=identities)
+            except Exception:
+                self._identity_waiting.extend(waiting[index:])
+                raise
+
+    def _admit_container(self, handle, provider, fingerprint):
         if self._containers is None:
             return
         try:
-            self._containers.admit_dispatch(handle, provider)
+            self._containers.admit_dispatch(handle, provider, fingerprint)
         except container_launch.ContainerLaunchRefused as error:
-            reason = (error.reason if error.reason in {'cocolo_login_unavailable', 'cocolo_login_busy'}
+            reason = (error.reason if error.reason in {'cocolo_login_unavailable', 'cocolo_login_busy',
+                                                       container_launch.IDENTITY_LOCK_BUSY,
+                                                       container_launch.IDENTITY_MISMATCH}
                       else 'history_service_unavailable')
             failure = HistoryError(reason, message=str(error))
             failure.container_refusal = True
             raise failure from None
 
-    def _register(self, key, inputs_digest, value, host_client):
+    def _register(self, key, inputs_digest, value, host_client, *, account_identity=None):
         # The host class is the enrolled one; the context may only repeat it.
         if (value.keys() != _REGISTER_FIELDS or value['purpose'] != 'register' or host_client not in HOST_CLIENTS
                 or value['host_client'] != host_client):
@@ -993,7 +1051,10 @@ class RunDriver:
         # S20-6 / S26: OS writer reservation precedes even this host's registration slot (container mode only;
         # S26-OFF: process mode registers exactly as before).
         if self._containers is not None:
-            self._admit_container(key[0], prospective.route['provider'])
+            provider = prospective.route['provider']
+            identity = (account_identity or {}).get(provider, {})
+            fingerprint = identity.get('account_fingerprint') if identity.get('identity_available') is True else None
+            self._admit_container(key[0], provider, fingerprint)
         run = self._runs[key] = _Run(key, self._scope, host_client, prospective, value['run_id'], inputs_digest)
         run.opened_at = self._clock()
         self._submit_registration(run)
@@ -1194,7 +1255,8 @@ class RunDriver:
         the run keeps its first reason and everything not proven free; its
         preparation is given back only when no claim of it can ever be admitted.
         """
-        if self._containers is not None and not run.claim_sent:
+        if self._containers is not None and (not run.claim_sent or run.denied):
+            # GL-ID-5: a denied claim can never dispatch either: its login reservation goes now, not at close.
             self._containers.release_admission(run.key[0])
         if run.state in _CLOSING:
             run.state = 'failed'
@@ -2053,6 +2115,7 @@ class RunDriver:
             self._step_usage()
         except Exception:
             pass  # A4D-4: usage recovery never stops this step's sweep, settlement and fences
+        self._release_identity_registers()
         if self._memory is not None:
             self._release_registers()
             if self._memory_start.state == 'failed':
@@ -2355,6 +2418,16 @@ class RunDriver:
                     != tuple(run.prepared_inputs.client_identity)):
                 self._fail(run, 'run_client_changed')
                 return
+            if self._containers is not None:
+                # S26 go-live U2 (GL-ID-1): the account this observation admits the run against (at its claim) must be
+                # the one the reserved CoCoLo login is bound to; otherwise the run fails here, before its lease or
+                # claim, and its login reservation is given back.
+                try:
+                    self._containers.bind_observation(run.key[0], identity[0].get('account_fingerprint'))
+                except container_launch.ContainerLaunchRefused as error:
+                    self._fail(run, error.reason if error.reason == container_launch.IDENTITY_LOCK_BUSY
+                               else container_launch.IDENTITY_MISMATCH)
+                    return
             run.identity_digest = content_digest(identity[0])
             run.claim_request_id = 'claim-' + self._id(run)
             claim = AccountRequest(ACCOUNT_PROTOCOL_VERSION, 'account.claim_launch', run.claim_request_id,
@@ -2451,6 +2524,8 @@ class RunDriver:
                 # The account refused it for good: it fences the run against any later
                 # claim and returns the closure that lets the history expire the lease.
                 run.reason, run.denied = reason, True
+                if self._containers is not None:
+                    self._containers.release_admission(run.key[0])  # GL-ID-5: it can never dispatch now
                 self._account_call(run, 'project', 'close_denied_attempt',
                     CloseDeniedInput(run.key[0], run.identity_digest, run.claim_request_id, receipt['receipt_digest'],
                                      lane.lease(run.persistence).lease_digest),
@@ -2482,6 +2557,8 @@ class RunDriver:
                 self._bind_claim(run, reply['receipt'])
                 return
             run.denied = True
+            if self._containers is not None:
+                self._containers.release_admission(run.key[0])  # GL-ID-5: fenced as denied, it can never dispatch
             lane.settle_denial(run.persistence, canonical_json(reply['closure']))
             run.state = 'settling'
         elif run.state == 'withdrawing':
@@ -2558,8 +2635,33 @@ class RunDriver:
                                                        self._clock())
                         self._fail(run, 'run_dispatch_failed')
                 return
+            if self._containers is not None and run.launch_token is not None:
+                # Publication can precede native cleanup. Do not observe identity
+                # until both the container custody and its tracked worker ended.
+                try:
+                    if not self._journal.custody_closed(run.launch_token):
+                        return
+                    supervisor = self._runtime.pool.supervisor(run.prepared_inputs.worker)
+                    view = None if supervisor is None else supervisor.snapshot()
+                    if view is None or view['state'] != 'cleaned' or view['worker_returned'] is not True:
+                        return
+                except Exception:
+                    return  # Missing proof remains retryable, with identity unresolved.
+                run.after_identity_future = self._executor.submit(self._observe_contained_after, run)
+                run.state = 'observing_after'
+                return
             run.state = 'reporting'
             self._advance(run)
+        elif run.state == 'observing_after':
+            if not run.after_identity_future.done():
+                return
+            outcome = run.after_identity_future.result()
+            run.after_identity_future = None
+            if outcome == 'admitted':
+                run.state = 'reporting'
+            else:
+                self._fail(run, container_launch.IDENTITY_MISMATCH if outcome == 'identity_mismatch'
+                           else 'run_account_call_failed')
         elif run.state == 'reporting':
             # A rate-limit event the account never acknowledged is delivered now,
             # retried while the account is unreachable, before the terminal; a
@@ -2921,6 +3023,73 @@ class RunDriver:
         if self._clock() >= self._next_sweep:
             self._sweep = self._sweeper.submit(self._settle_lost, False)
 
+    def _observe_contained_after(self, run):
+        """Observe a tracked run only after the container and its helpers are proven gone."""
+        if self._containers is None or run.launch_token is None:
+            return None
+        if run.after_identity_checked:
+            return run.after_identity_outcome
+        entry = self._journal.entry(run.launch_token)
+        if (entry is None or entry.get('container_id') is None
+                or not self._journal.custody_closed(run.launch_token)):
+            return None
+        run.after_identity_checked = True
+        run.after_identity_outcome = self._observe_contained_entry_after(
+            entry, run.prospective.route['provider'], 'after-' + self._id(run))
+        return run.after_identity_outcome
+
+    def _observe_recovered_after(self, entry):
+        """The service holding death proof observes using the original durable before binding."""
+        try:
+            provider = self._containers.restore_observation(entry['token'])
+        except Exception:
+            return  # Binding could not be restored: settlement stays held; capacity can still be freed.
+        if provider is not None:
+            self._observe_contained_entry_after(entry, provider, 'after-recovery-' + hashlib.sha256(
+                (self._journal.instance + entry['token']).encode()).hexdigest()[:32])
+
+    def _observe_contained_entry_after(self, entry, provider, request_id):
+        """Shared account observer and identity decision for live completion and restart recovery."""
+        token, call = entry['token'], self._call
+        try:
+            entry = self._journal.entry(token)
+            if (entry is None or entry.get('container_id') is None
+                    or not self._journal.custody_closed(token)):
+                return None
+            if entry.get('identity_outcome') is not None:
+                return 'admitted' if entry['identity_outcome'] == 'admitted' else 'identity_mismatch'
+            if entry.get('identity_pending') not in {None, 'unresolved'}:
+                return None
+            call.role, call.host_client, call.context = 'account', entry['host_client'], None
+            client = AccountClient(self._account, self._scope.project_id, COLLECTOR_RUNTIME_DIGEST,
+                                   timeout=ACCOUNT_TIMEOUT_SECONDS)
+            reply = client.observe_provider(provider, request_id=request_id,
+                                            run_handle=entry['run_handle'], phase='after')
+            identities = [record for record in reply['records'] if record.get('record_type') == 'provider_identity']
+            if len(identities) != 1:
+                raise ValueError('after observation did not supply one identity')
+            started = container_launch.StartedContainer(token, entry['container_name'],
+                entry['container_id'], entry['cgroup_path'] or '', machine=entry.get('machine'))
+            return self._containers.observe_after(started, identities[0].get('account_fingerprint')).outcome
+        except Exception:
+            try:
+                entry = self._journal.entry(token)
+                if entry is not None and entry.get('identity_outcome') is None and entry.get(
+                        'identity_pending') in {None, 'unresolved'}:
+                    self._journal.identity_pending(token, 'uncertain')
+            except Exception:
+                pass  # The admission's durable unresolved guard still refuses settlement.
+        finally:
+            call.role = call.host_client = call.context = None
+        return None
+
+    def _settle_own_contained(self, run, entry):
+        self._observe_contained_after(run)
+        entry = self._journal.entry(entry['token'])
+        if identity_reconciliation_pending(entry, self._containers.runtime.state_root):
+            self._settle_entry(entry, capacity_only=True)
+        return self._settle_entry(entry)
+
     def _settle_own_ended(self):
         """Owner step (C3, RS-C-7): settle this service's own failed runs whose container is gone.
 
@@ -2989,7 +3158,7 @@ class RunDriver:
             run.own_workspace = entry['workspace']
             if notes is not None:
                 notes.own_gone(run.key[0])
-            run.own_settle = self._sweeper.submit(self._settle_entry, entry)
+            run.own_settle = self._sweeper.submit(self._settle_own_contained, run, entry)
 
     def _dispatch_stopped(self, run):
         """D-CAP-1: why a `ready` run's dispatch can no longer publish its result, or None while it still may.
@@ -3173,6 +3342,7 @@ class RunDriver:
                 try:
                     if entry['state'] is None:
                         complete = False
+                        recovering.append(entry)
                         continue
                     handle, host_client = entry['run_handle'], entry['host_client']
                     if entry.get('version') == 3:
@@ -3250,6 +3420,9 @@ class RunDriver:
                     elif tree_state(entry) != 'gone':
                         process_pending.add(handle)
                         continue
+                    if entry.get('version') == 1 and entry['state'] != 'claimed' and recovery is not None:
+                        recovering.append(entry)  # proven-gone legacy custody still needs container preflight
+                        continue
                     if entry['bridge_run_id'] in self._unverified_known:
                         continue  # UH-3: the update left this hold unverified; it stays unchanged, never retried here
                     try:
@@ -3282,7 +3455,7 @@ class RunDriver:
                     complete = False
                     recovered = {}  # Asked again on the next sweep.
                 for entry in recovering:
-                    if entry['token'] in recovered:
+                    if entry.get('token') in recovered:
                         lost[entry['run_handle']] = (entry['host_client'], 'released')
                         pending.discard(entry['run_handle'])
                         process_pending.discard(entry['run_handle'])
@@ -3411,7 +3584,8 @@ class RunDriver:
                     'lost-' + hashlib.sha256(entry['bridge_run_id'].encode()).hexdigest()[:32],
                     SettleLostInput(entry['run_handle'], entry['identity_digest'], entry['claim_request_id'],
                                     entry['bridge_run_id'], parse_bounded_json(bytes.fromhex(
-                                        entry['storage_evidence']))['lease']['lease_digest']).payload(),
+                                        entry['storage_evidence']))['lease']['lease_digest'],
+                                    outcome=(None if entry.get('identity_outcome') == 'admitted' else entry.get('identity_outcome'))).payload(),
                     runtime_digest=COLLECTOR_RUNTIME_DIGEST)['state']
             except HistoryError as error:
                 if error.reason_code != 'history_result_not_reserved':
@@ -3434,7 +3608,8 @@ class RunDriver:
         if self._recovery is None:
             self._recovery = ContainerRecovery(
                 self._containers, self._journal, fence=lambda entry: self._fence_entry(entry),
-                settle=lambda entry: self._settle_recovered(entry),
+                observe_after=self._observe_recovered_after,
+                settle=self._settle_recovered, release_capacity=lambda entry: self._settle_entry(entry, capacity_only=True),
                 remove_workspace=lambda workspace: self._remove_workspace(workspace), clock=self._clock)
         return self._recovery
 
@@ -3492,7 +3667,7 @@ class RunDriver:
             raise HistoryError(request.reason or 'history_service_unavailable')
         return request.result
 
-    def _settle_entry(self, entry):
+    def _settle_entry(self, entry, *, capacity_only=False):
         """Helper thread: the account's settlement of this run, sent with the run's own custody.
 
         B4s (RS-B-B4-2..4): D4's arbitration first; then the outbox (the run's register row `releasing` with the
@@ -3500,24 +3675,41 @@ class RunDriver:
         its closure (`lost_run_closure`), and the project writer records the closure. Only then does it return, so
         each caller removes the workspace and writes the journal `settled` after the settlement is committed. Any
         failure raises before the journal is written: the next sweep sends the identical requests again."""
+        if (entry.get('version') == 2 and self._containers is not None
+                and identity_reconciliation_pending(entry, self._containers.runtime.state_root)):
+            if not capacity_only:
+                raise IdentityReconciliationPending('run identity reconciliation is pending')
         lease = ResultLeaseBinding(**entry['lease'])
         if lease.project_id != self._scope.project_id or entry['host_client'] not in HOST_CLIENTS:
             raise HistoryError('history_conflict')
         if entry.get('version') == 1 and entry['state'] == 'watched':
             self._journal.process_gone(entry['bridge_run_id'])
-        self._arbitrate_publication(lease, entry)
-        evidence = bytes.fromhex(entry['storage_evidence'])
-        settle = SettleLostInput(entry['run_handle'], entry['identity_digest'], entry['claim_request_id'],
-                                 entry['bridge_run_id'], parse_bounded_json(evidence)['lease']['lease_digest'])
-        request_id = 'lost-' + hashlib.sha256(entry['bridge_run_id'].encode()).hexdigest()[:32]
-        try:
-            opened = self._settlement_step('open_account_settlement', lease.run_handle, lease.attempt, request_id,
-                                           settle.payload(), runtime_digest=COLLECTOR_RUNTIME_DIGEST)
-        except HistoryError as error:
-            if error.reason_code != 'history_result_not_reserved':
-                raise
-            opened = {'state': None}  # Nothing of this attempt is left to settle in the store: the account alone.
-        outbox = opened['state']
+        if capacity_only:
+            from .container_recovery import readable_custody
+            if not readable_custody(entry) or entry['state'] != 'gone' or (
+                    'helpers' in entry and not self._journal.custody_closed(entry['token'])):
+                raise IdentityReconciliationPending('complete death proof is required for capacity release')
+            evidence = bytes.fromhex(entry['storage_evidence'])
+            settle = SettleLostInput(entry['run_handle'], entry['identity_digest'], entry['claim_request_id'],
+                                    entry['bridge_run_id'], parse_bounded_json(evidence)['lease']['lease_digest'],
+                                    capacity_only=True)
+            request_id = 'death-' + hashlib.sha256(entry['bridge_run_id'].encode()).hexdigest()[:32]
+            outbox = None
+        else:
+            self._arbitrate_publication(lease, entry)
+            evidence = bytes.fromhex(entry['storage_evidence'])
+            settle = SettleLostInput(entry['run_handle'], entry['identity_digest'], entry['claim_request_id'],
+                                     entry['bridge_run_id'], parse_bounded_json(evidence)['lease']['lease_digest'],
+                                     outcome=(None if entry.get('identity_outcome') == 'admitted' else entry.get('identity_outcome')))
+            request_id = 'lost-' + hashlib.sha256(entry['bridge_run_id'].encode()).hexdigest()[:32]
+            try:
+                opened = self._settlement_step('open_account_settlement', lease.run_handle, lease.attempt, request_id,
+                                               settle.payload(), runtime_digest=COLLECTOR_RUNTIME_DIGEST)
+            except HistoryError as error:
+                if error.reason_code != 'history_result_not_reserved':
+                    raise
+                opened = {'state': None}  # Nothing of this attempt is left to settle in the store: the account alone.
+            outbox = opened['state']
         custody = canonical_json({'purpose': 'run', 'lease': entry['lease'], 'storage_evidence': entry['storage_evidence'],
                                   'terminal_evidence': None, 'cleanup_evidence': None})
         call = self._call
@@ -3528,13 +3720,15 @@ class RunDriver:
             try:
                 reply = client.settle_lost_run(settle, request_id=request_id)
             except Exception:
-                if outbox != 'settled':
+                if capacity_only or outbox != 'settled':
                     raise
                 # B4s r1 (HIGH 1): the store holds this attempt's verified settlement (the account only closes a run
                 # it settled or released), so its local receipt finishes the journal even when the account cannot
                 # answer any more (its open purged, the run settled before its tombstone kept the replay evidence).
                 return {'state': 'released' if opened['release_kind'] == 'released_unacknowledged' else 'settled',
                         'known': True}
+            if capacity_only:
+                return reply  # Death proof frees capacity; no closure or project settlement is recorded.
             closure = None if outbox != 'releasing' else client.lost_run_closure(settle, request_id=request_id)
         except AccountError as error:
             failed = getattr(call, 'recovery_unreachable', None)
@@ -3550,6 +3744,9 @@ class RunDriver:
     def _fence_entry(self, entry):
         """Helper thread (C4): the account's fence for a recovered intent's own claim request, with the run's
         custody: it closes the request for good, or returns the receipt of the claim it admitted after all."""
+        from .container_recovery import readable_custody
+        if entry.get('version') == 2 and not readable_custody(entry):
+            raise IdentityReconciliationPending('readable custody is required to recover a claim receipt')
         lease = ResultLeaseBinding(**entry['lease'])
         if lease.project_id != self._scope.project_id or entry['host_client'] not in HOST_CLIENTS:
             raise HistoryError('history_conflict')
@@ -3611,13 +3808,28 @@ class RunDriver:
         An in-flight sweep and account call are waited for first, so nothing of
         this host writes its journal or reaches the account after its lock is gone.
         Without `settle` (O10 D13: its result writer faulted) it settles nothing and
-        only frees its journal lock, so the next host settles its runs.
+        stops its containers and frees its journal lock, so the next host settles its runs.
         """
         self._stop_usage_executors(wait=True)
         self._sweeper.shutdown(wait=True)
         self._executor.shutdown(wait=True)
         if self._removal_pool is not None:
             self._removal_pool.shutdown(wait=True)
+        # Host threads ending does not prove their containers ended. Stop and
+        # prove each run gone before observing, even when settlement is disabled.
+        if self._containers is not None:
+            install_enrollment(self._preamble, owner=self._owner_name)
+            try:
+                for run in self._runs.values():
+                    try:
+                        entry = None if run.launch_token is None else self._journal.entry(run.launch_token)
+                        if (entry is not None and entry['instance'] == self._journal.instance
+                                and self._own_container_gone(entry)):
+                            self._observe_contained_after(run)
+                    except Exception:
+                        continue  # An unreadable or unproven run keeps its unresolved guard.
+            finally:
+                install_enrollment(None, owner=self._owner_name)
         if not settle:
             if self._containers is not None:
                 self._containers.close()
@@ -3753,9 +3965,11 @@ class RunDriver:
         self._closed = True
         self._stop_usage_executors(wait=False)
         install_enrollment(None, owner=self._owner_name)
-        for connection, *_ in self._intake + self._register_waiting:
+        for *_, future in self._identity_waiting:
+            future.cancel()
+        for connection, *_ in self._intake + self._register_waiting + list(self._identity_waiting):
             connection.close()
-        self._intake, self._register_waiting = [], []
+        self._intake, self._register_waiting, self._identity_waiting = [], [], []
         for run in self._runs.values():
             for connection, _ in run.waiters:
                 connection.close()

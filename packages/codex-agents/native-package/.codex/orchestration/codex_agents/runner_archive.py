@@ -10,10 +10,10 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
-import stat
 import tempfile
 
 from .runner_records import atomic_write
+from .immutable_import import snapshot, parse_json
 
 MAX_FILES = 2048
 MAX_FILE_BYTES = 32 * 1024 * 1024
@@ -45,12 +45,12 @@ def _files(directory):
             continue
         if not path.is_file():
             raise ValueError('runner archive requires regular files')
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW', 0))
-        with os.fdopen(fd, 'rb') as handle:
-            info = os.fstat(handle.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_FILE_BYTES:
-                raise ValueError('runner archive exceeds its bound or has a special file')
-            data = handle.read(MAX_FILE_BYTES + 1)
+        if path.stat().st_size > MAX_FILE_BYTES:
+            raise ValueError('runner archive exceeds its bound')
+        try:
+            data = snapshot(path, MAX_FILE_BYTES)
+        except OSError as exc:
+            raise ValueError('runner archive input is unsafe or exceeds its bound') from exc
         total += len(data)
         if len(data) > MAX_FILE_BYTES or total > MAX_ARCHIVE_BYTES or len(result) >= MAX_FILES:
             raise ValueError('runner archive exceeds its bound')
@@ -79,7 +79,7 @@ def _upgrade_runner_state(directory):
     path = directory / 'state.json'
     if not path.exists():
         return
-    state = json.loads(path.read_text())
+    state = parse_json(snapshot(path, MAX_FILE_BYTES))
     version = state.get('runner_schema_version', 0)
     if type(version) is not int or version not in (0, 1):
         raise ValueError('unsupported runner record version')
@@ -107,7 +107,7 @@ def upgrade(directory):
     with stopped(directory):
         path = directory / 'state.json'
         if path.exists():
-            version = json.loads(path.read_text()).get('runner_schema_version', 0)
+            version = parse_json(snapshot(path, MAX_FILE_BYTES)).get('runner_schema_version', 0)
             if type(version) is not int or version not in (0, 1):
                 raise ValueError('unsupported runner record version')
             if version == 0:
@@ -123,7 +123,7 @@ def restore(source, destination):
         raise FileExistsError(destination)
     if source.stat().st_size > MAX_ENVELOPE_BYTES:
         raise ValueError('runner archive exceeds its bound')
-    data = json.loads(source.read_text())
+    data = parse_json(snapshot(source, MAX_ENVELOPE_BYTES))
     if (not isinstance(data, dict) or set(data) != {'format', 'version', 'files', 'sha256'}
             or data['format'] != 'cocolo-runner' or type(data['version']) is not int or data['version'] != 1
             or not isinstance(data['files'], dict) or len(data['files']) > MAX_FILES):
@@ -148,7 +148,7 @@ def restore(source, destination):
         _upgrade(temp)
         state_path, inbox = temp / 'state.json', temp / 'inbox.jsonl'
         if state_path.exists() and inbox.exists():
-            state = json.loads(state_path.read_text())
+            state = parse_json(snapshot(state_path, MAX_FILE_BYTES))
             if 'inbox_stream' in state:
                 info = inbox.stat()
                 state['inbox_stream'] = {'dev': info.st_dev, 'ino': info.st_ino}

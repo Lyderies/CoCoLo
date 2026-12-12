@@ -389,6 +389,8 @@ class MergeGitCallTests(unittest.TestCase):
     """The read-only plumbing the merge adds to the hardened allow-list, in fixed shapes only."""
 
     def test_the_merge_reads_are_allowed_in_fixed_shapes_only(self) -> None:
+        project = Path(self.enterContext(tempfile.TemporaryDirectory(dir=TEMP_ROOT))).resolve()
+        fixture_git(project, 'init', '-q')
         oid = "0" * 40
         allowed = (
             ("diff-tree", "-r", "-z", "--raw", "--no-renames", "--full-index", oid, oid),
@@ -408,13 +410,13 @@ class MergeGitCallTests(unittest.TestCase):
             seen.append(argv)
             return subprocess.CompletedProcess(argv, 0, "")
 
-        with mock.patch.object(hg, "_bounded_git_output", fake_output):
+        with mock.patch.object(git_plumbing, "_bounded_git_output", fake_output):
             for arguments in allowed:
                 with self.subTest(allowed=arguments):
-                    hg.run_hardened_git("/usr/bin/true", Path("/"), *arguments)
+                    hg.run_hardened_git(git_plumbing.git_executable(), project, *arguments)
             for arguments in refused:
                 with self.subTest(refused=arguments), self.assertRaises(hg.GitCallRefused):
-                    hg.run_hardened_git("/usr/bin/true", Path("/"), *arguments)
+                    hg.run_hardened_git(git_plumbing.git_executable(), project, *arguments)
         self.assertEqual(len(allowed), len(seen))
 
 

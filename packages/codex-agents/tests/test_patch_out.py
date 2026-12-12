@@ -85,8 +85,16 @@ class PatchOutTests(unittest.TestCase):
 
         def observed(argv, **kwargs):
             env = kwargs['env']
-            cwd = Path(argv[argv.index('-C') + 1]) if '-C' in argv else Path('/')
-            calls.append((cwd, env.get('GIT_DIR')))
+            cwd = Path(kwargs['cwd'])
+            calls.append((cwd, argv[1]))
+            if argv[-1] == 'version':
+                self.assertFalse(any(arg.startswith(('--git-dir=', '--work-tree=')) for arg in argv))
+                self.assertNotIn('GIT_DIR', env)
+                self.assertNotIn('GIT_WORK_TREE', env)
+            else:
+                self.assertTrue(argv[1].startswith('--git-dir=/'))
+                selected = Path(argv[1].split('=', 1)[1])
+                self.assertFalse(selected == child_git or child_git in selected.parents)
             self.assertFalse(cwd == self.repo or self.repo in cwd.parents)
             if env.get('GIT_DIR'):
                 self.assertFalse(Path(env['GIT_DIR']) == child_git or child_git in Path(env['GIT_DIR']).parents)
@@ -101,8 +109,7 @@ class PatchOutTests(unittest.TestCase):
                                  ('hash-object', 'write-tree', 'apply', 'fetch', 'checkout', 'diff')))
             return original(argv, **kwargs)
 
-        with mock.patch.object(hg, '_bounded_git_output', side_effect=observed), \
-                mock.patch.object(git_plumbing, '_bounded_git_output', side_effect=observed), \
+        with mock.patch.object(git_plumbing, '_bounded_git_output', side_effect=observed), \
                 mock.patch.dict(os.environ, {'GIT_DIR': str(child_git), 'GIT_WORK_TREE': str(self.repo),
                     'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.fsmonitor',
                     'GIT_CONFIG_VALUE_0': str(script), 'GIT_OBJECT_DIRECTORY': str(child_git / 'objects')}):

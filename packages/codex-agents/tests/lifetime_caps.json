@@ -3623,11 +3623,6 @@
    "ends": "Unanswered questions release when their delivered turns complete.",
    "test": "test_pending_owner_limit_releases_after_answer_turn"
   },
-  "runner.py::main": {
-   "checks": 1,
-   "kind": "validation",
-   "ends": "CLI input size validation retains no lifetime count."
-  },
   "runner_archive.py::_files": {
    "checks": 2,
    "kind": "bytes",
@@ -4290,6 +4285,420 @@
    "checks": 1,
    "kind": "precondition",
    "ends": "UPD-0888-8: a version comparison (predecessor version >= FIRST_IDLE_ONLY_STOP_VERSION selects the idle-only stop), not a count; nothing is counted or kept."
+  },
+  "project_driver.py::_answer": {
+   "checks": 1,
+   "ends": "Pre-registration account identity reads are removed on reply, failure or WAIT_SECONDS expiry; close cancels them and closes their connections. No run or writer reservation is held while waiting.",
+   "kind": "count",
+   "test": "test_identity_read_queue_admits_again_after_passing_its_limit"
+   },
+  "runner_store.py::_path": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A runner record name over 1024 UTF-8 bytes is refused per call (name_outside_store); nothing is counted or kept."
+  },
+  "runner_store.py::_mount_sources": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "An engine mount table longer than MAX_MOUNTS (64) is one inspection that cannot be checked completely: refused per call as mount_inspection_incomplete; nothing is counted or kept."
+  },
+  "runner_store.py::_machine_shares": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A machine mount list longer than MAX_MOUNTS (64) is refused per call as an incomplete VM inspection; nothing is counted or kept."
+  },
+  "runner_store.py::_scan_bound": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Per-inspection descriptor walk: MAX_PROTECTED_ENTRIES bounds the whole owner state; MAX_MOUNT_ENTRIES bounds the total mounted descendants across the mount table. Nothing persists across calls. Excess refuses incomplete; removing entries allows the next check. Protected and mounted past-bound recovery are covered in test_golive_store.",
+   "test": "test_mounted_walk_bound_and_uninspectable_descendants_fail_closed"
+  },
+  "client_runtime.py::_login_attention": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Per status call: at most MAX_RECONCILE_ALERTS (16) skipped-login reconciliation lines are shown, then one line says how many more; nothing is counted or kept across calls, and each line goes away when the owner reconciles that login.",
+   "test": "test_every_outstanding_marker_is_shown_and_bounded_alerts_say_how_many_more"
+  },
+  "login_store.py::_read_note": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "A reconciliation note over MAX_RECONCILE_NOTE_BYTES (1024) is not read (refused as unreadable) per call; nothing is counted or kept, and the note goes away when the owner reconciles the login.",
+   "test": "test_notes_are_owner_only_and_bounded"
+  },
+  "login_store.py::_write_note": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "A reconciliation note body over MAX_RECONCILE_NOTE_BYTES (1024) is refused per write; one owner-only note per skipped login, removed when the owner reconciles it.",
+   "test": "test_notes_are_owner_only_and_bounded"
+   },
+  "login_store.py::_mask": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Mask count belongs to one workspace plan and ends on return or refusal; a later call starts at zero.",
+   "test": "test_mask_cap_stops_during_traversal"
+  },
+  "login_store.py::_readonly": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Read-only git bind count belongs to one workspace plan; refusal creates no container and the next plan starts at zero.",
+   "test": "test_read_only_mount_cap_stops_during_walk"
+  },
+  "login_store.py::_read_link": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "A link read ends at EOF or 4097 bytes and the fd closes on return/refusal; the shared byte budget ends with the plan.",
+   "test": "test_unsafe_repository_links_refuse_plainly"
+  },
+  "container_runtime.py::deadline_problem": {
+   "checks": 2,
+   "kind": "validation",
+   "ends": "Per check: an engine timeout outside 1..MAX_TIMEOUT_SECONDS, or a VM clock offset outside the skew allowance, makes the deadline unverifiable (a hold/refusal for that check); nothing is counted or kept."
+  },
+  "run_network.py::_read_record": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "A proxy ownership record over PROXY_RECORD_MAX_BYTES is treated as unreadable per call (the proxy is refused and preserved, never reused); nothing is counted or kept.",
+   "test": "test_every_record_tamper_refuses_and_preserves_container"
+   },
+  "runner_policy.py::_read": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "Policy input is bounded to 64 KiB per read; an oversized file refuses and a valid replacement recovers.",
+   "test": "test_policy_size_bound_refuses_and_recovers"
+  },
+  "runner_policy.py::_validated": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "Validates one policy object against the fixed 64 KiB format bound; rejects without changing stored bytes."
+   },
+  "runner_store.py::_run_layout": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Per-read journal buffer is released when planning returns; oversized entries refuse before reading and a corrected bounded entry can be planned on the next call. No lifetime accumulation.",
+   "test": "test_journal_past_byte_limit_refuses_before_read_and_recovers"
+  },
+  "adapters/contained_transport.py::offer": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "Wire bytes released on get; reader cancelled on closure; count also bounded to 4096 and total queued bytes to 1 MiB. Claude result frames alone admit 1 MiB for duplicated JSON; other events remain 64 KiB. Answer limit and serialized escaping are tested separately.",
+   "test": "test_queue_full_reader_is_cancelled_and_bytes_are_released"
+  },
+  "adapters/contained_transport.py::_poll_locked": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Claude answer is at most 65536 UTF-8 bytes; the single completion receipt is consumed once or revoked on close. Over-limit answers fail and fence this attempt; a fresh adapter can accept a bounded answer.",
+   "test": "test_answer_utf8_limit_under_at_over_and_escaped_duplicate"
+  },
+  "adapters/contained_transport.py::consume_usage_result": {
+   "checks": 0,
+   "kind": "count",
+   "ends": "GL-STORE-7: one current host result receipt per contained adapter. Arrival generations share the existing bounded event queue; one selected Claude session and one current dispatch token. First consumption, closure or adapter replacement revokes authority; next dispatch waits for accounting and recording; Claude also retains one current wire-echoed nonce; host terminal failures retain only this same one-use slot; no accumulating replay IDs. Repeated turns pass beyond this one-slot bound.",
+   "test": "test_replayed_or_cross_session_turn_has_no_effect"
+  },
+  "adapters/contained_transport.py::_read": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Decoded lines expanded beyond the wire byte limit produce a bounded marker; poll ends the transport, cancels dispatch and requests container stop before returning the turn failure.",
+   "test": "test_result_frame_limit_refuses_and_reader_uses_provider_bound"
+  },
+  "adapters/contained_transport.py::send": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Pending input leaves on dispatch or unsent; full queue refuses without keeping extra input.",
+   "test": "test_event_count_and_line_and_pending_byte_bounds"
+  },
+  "adapters/contained_transport.py::_rpc": {
+   "checks": 0,
+   "kind": "time",
+   "ends": "Handshake ends at WRITE_SECONDS, cancellation or response.",
+   "test": "test_protocol_handshake_timeout_closes_custody"
+  },
+  "adapters/contained_transport.py::_check_end": {
+   "checks": 0,
+   "kind": "time",
+   "ends": "This container is handed off before its immutable engine deadline; no fresh lifetime on restart.",
+   "test": "test_session_crossing_the_container_deadline_is_rotated_not_counted_as_a_crash"
+  },
+  "adapters/contained_transport.py::_write": {
+   "checks": 0,
+   "kind": "time",
+   "ends": "One write ends at WRITE_SECONDS, cancellation or completion.",
+   "test": "test_blocked_stdin_is_cancelled"
+  },
+  "adapters/contained_transport.py::poll": {
+   "checks": 0,
+   "kind": "count",
+   "ends": "One early completion slot per in-flight turn; consumed on acknowledgement, cleared on oversized-event failure, or attempt terminated on a second pending event. No rotation count cap: the admission deadline bounds rotations.",
+   "test": "test_second_early_completion_is_controlled_loss"
+  },
+  "adapters/runner_transport.py::put": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Explicit bounded EventQueue only: 4096 events and 1 MiB serialized bytes, with 64 KiB enforced by bounded_json before put. get() releases count and bytes. close() permanently refuses new puts and wakes blocked producers; draining never reopens it. Ordinary Adapter retains its count-only queue; U10 uses EventBuffer.",
+   "test": "test_queue_bounds_and_stop_release_blocked_producer"
+  },
+  "runner_exchange.py::accept": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "128 pending requests and 1 MiB of UTF-8 envelopes per host exchange. take() releases both quotas; sequence high-water retains replay refusal without an accumulating ID set. Closing or rotating the session invalidates its nonce.",
+   "test": "test_floods_and_oversized_inputs_are_bounded_and_owner_stop_still_works"
+  },
+  "runner_handoff.py::read_handoff": {
+   "checks": 0,
+   "kind": "bytes",
+   "test": "test_floods_and_oversized_inputs_are_bounded_and_owner_stop_still_works",
+   "ends": "One handoff read ends on return; hard ceiling 10000 bytes even if policy asks for more."
+  },
+  "runner.py::gather_children": {
+   "checks": 0,
+   "kind": "time",
+   "test": "test_helper_timeout_with_small_output_cleans_up",
+   "ends": "Installed helper ends at 15 seconds or 64 KiB, with distinct refusal messages and custody cleanup. Independent past-limit tests: test_helper_timeout_with_small_output_cleans_up and test_helper_fast_output_overflow_cleans_up."
+  },
+  "adapters/codex_runner.py::_emit_assistant": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "Explicit bounded EventQueue only: generated event fits 64 KiB with explicit truncation. Ordinary Codex retains its existing TEXTS_MAX aggregate, without this truncation; U10 bounds its own wire frames. Consuming releases event data.",
+   "test": "test_serialization_stops_at_bounded_prefix"
+  },
+  "runner_exchange.py::__init__": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "Host binding identifiers are at most 160 UTF-8 bytes each; rejected before allocation, released with the exchange.",
+   "test": "test_forged_owner_fields_and_stale_requests_are_refused"
+  },
+  "adapters/runner_transport.py::emit": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Per snapshot: retain at most 64 KiB and encode strings in 1024-character chunks; first excess byte refuses without a whole-object encoding.",
+   "test": "test_serialization_stops_at_bounded_prefix"
+  },
+  "child_launch.py::_diagnostic_label": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Printable labels are capped at 120 characters per message; no stored state is limited.",
+   "test": "test_g2_all_blockers_project_and_bounded_printable_diagnosis"
+  },
+  "child_launch.py::_session_diagnosis": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Only 4096 bytes are read for a diagnostic; oversized records still block billing.",
+   "test": "test_g2_all_blockers_project_and_bounded_printable_diagnosis"
+  },
+  "child_launch.py::runner_session_active": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "First ten blockers plus remaining count per message; every entry still blocks and memory is released on return.",
+   "test": "test_g2_all_blockers_project_and_bounded_printable_diagnosis"
+  },
+  "runner.py::_owner_command": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "CLI input size validation retains no lifetime count."
+  },
+  "runner_migration.py::_read": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "Per-attempt legacy snapshot only; over-limit migration holds without switching; a smaller input can retry.",
+   "test": "test_archive_bounds_hold_then_smaller_input_recovers"
+  },
+  "runner_migration.py::visit": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "Per-attempt legacy snapshot only; over-limit migration holds without switching; a smaller input can retry.",
+   "test": "test_archive_bounds_hold_then_smaller_input_recovers"
+  },
+  "result_scrubbing.py::_inspect": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "One inspection is bounded to 1 MiB and depth 64; pending carry templates share this bound and end at stream close or refusal.",
+   "test": "test_bounds_refuse_depth_secret_size_and_pending_output"
+  },
+  "result_scrubbing.py::_remember": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "Per-run union of at most 128 credentials, each at most 4096 bytes, ends with the run; overflow permanently refuses output. Short credentials are retained and matched at whole-token boundaries.",
+   "test": "test_h4_union_bound_refuses_output"
+  },
+  "result_scrubbing.py::_refresh": {
+   "checks": 3,
+   "kind": "validation",
+   "ends": "Short credentials use exact whole-token matching; longer credentials include encoded forms. Protected fields and keys refuse only remembered values of at least eight characters.",
+   "test": "test_f4_short_proxy_password"
+  },
+  "result_scrubbing.py::_resolve": {
+   "checks": 3,
+   "kind": "count",
+   "ends": "Unfinished prefixes of 8 or more characters are redacted at item/stream termination. Auth tails before and after a complete match retain fewer than 16 ambiguous trailing dots; at 16 they refuse plainly without deleting punctuation. Continuation and carry end at item/stream close or refusal.",
+   "test": "test_e4_dot_carry_is_bounded_and_never_leaks_continuation"
+  },
+  "result_scrubbing.py::feed": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "The existing 1-MiB aggregate bound covers pending output, actual left-context UTF-8 bytes, retained left-context keys and retained continuation keys (recursive object sizes plus 1024 bytes of bookkeeping per key). Charges are incremental and released on delimiter/item/stream close or refusal; live continuations are never evicted. Forty distinct 32-KiB paths and many short paths cross the shared bound. Stage G test_g2_left_context_keys_share_aggregate_budget also crosses it with retained context keys alone.",
+   "test": "test_f1_large_continuation_paths_share_aggregate_budget"
+  },
+  "runner_git.py::_read": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "At most 64 KiB per reference or packed-refs file; the bounded snapshot is discarded after each display read, over-limit files refuse.",
+   "test": "test_redirects_links_special_files_and_oversized_refs_are_refused"
+  },
+  "git_admission.py::_snapshot": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Owner admission is bounded and never evicted or widened by launch. Overflow refuses without changing prior state; existing workspaces remain usable after a past-limit refusal. Explicit idle owner re-trust replaces an existing entry. Workspace history is retained for the lifetime of this owner state.",
+   "test": "test_Y3_Z9_first_record_only_shrinks_and_bounds_refuse_without_eviction"
+  },
+  "git_admission.py::_validate": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "Owner admission is bounded and never evicted or widened by launch. Overflow refuses without changing prior state; existing workspaces remain usable after a past-limit refusal. Explicit idle owner re-trust replaces an existing entry. Workspace history is retained for the lifetime of this owner state.",
+   "test": "test_Y3_Z9_first_record_only_shrinks_and_bounds_refuse_without_eviction"
+  },
+  "git_admission.py::_load_file": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Owner admission is bounded and never evicted or widened by launch. Overflow refuses without changing prior state; existing workspaces remain usable after a past-limit refusal. Explicit idle owner re-trust replaces an existing entry. Workspace history is retained for the lifetime of this owner state.",
+   "test": "test_Y3_Z9_first_record_only_shrinks_and_bounds_refuse_without_eviction"
+  },
+  "git_admission.py::_save_file": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Owner admission is bounded and never evicted or widened by launch. Overflow refuses without changing prior state; existing workspaces remain usable after a past-limit refusal. Explicit idle owner re-trust replaces an existing entry. Workspace history is retained for the lifetime of this owner state.",
+   "test": "test_Y3_Z9_first_record_only_shrinks_and_bounds_refuse_without_eviction"
+  },
+  "git_admission.py::_check_owner_redirects": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Owner config/include graph bytes are bounded by the existing MAX_ADMISSION_BYTES per route call; the budget and visited paths are discarded at return. Overflow refuses before spawn and a fresh call works.",
+   "test": "test_B2_owner_redirects_into_child_metadata_refuse_before_spawn"
+  },
+  "git_admission.py::checked_repository": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Alias expansions are counted only within one checked_repository walk and discarded on return or refusal. More than 40 expansions refuse before spawning; a fresh under-cap route still returns owner output.",
+   "test": "test_J1_fanout_alias_expansions_are_bounded_per_walk"
+  },
+  "login_proxy.py::_head": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "One HTTP header/body/response; discarded on refusal or connection close. No lifetime accumulation; next request remains usable.",
+   "test": "test_oversized_request_does_not_prevent_next_request"
+  },
+  "login_proxy.py::read_request": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "One HTTP header/body/response; discarded on refusal or connection close. No lifetime accumulation; next request remains usable.",
+   "test": "test_oversized_request_does_not_prevent_next_request"
+  },
+  "login_proxy.py::send": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "One HTTP header/body/response; discarded on refusal or connection close. No lifetime accumulation; next request remains usable.",
+   "test": "test_oversized_request_does_not_prevent_next_request"
+  },
+  "login_proxy.py::remaining": {
+   "checks": 0,
+   "kind": "time",
+   "ends": "One monotonic 10-second deadline covers the entire forward, including TLS connect, send and full response. Expiry cancels the socket and refuses; an unfinished worker retains custody and blocks reuse until done. No lifetime accumulation.",
+   "test": "test_total_deadline_covers_connect_send_and_read_then_next_request_works"
+  },
+  "login_proxy.py::stop": {
+   "checks": 0,
+   "kind": "time",
+   "ends": "One 12-second join budget for the upstream worker and acceptor combined. Incomplete cancellation returns False and retains cleanup custody for retry.",
+   "test": "test_unfinished_connect_retains_custody_and_cannot_inject_after_retirement"
+  },
+  "login_proxy.py::_remaining": {
+   "checks": 0,
+   "kind": "time",
+   "ends": "The remaining portion of the same total forward deadline bounds numeric TCP connect, TLS handshake and send/read. No DNS work is started; cancellation closes published sockets.",
+   "test": "test_total_deadline_covers_connect_send_and_read_then_next_request_works"
+  },
+  "login_proxy.py::close": {
+   "checks": 0,
+   "kind": "time",
+   "ends": "All concurrent closers share physical-close completion; each waits only to its caller deadline. Incomplete close retains custody and blocks reuse until cleanup completes.",
+   "test": "test_close_past_worker_budget_keeps_custody_and_blocks_reuse"
+  },
+  "container_recovery.py::readable_custody": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "Existing storage-evidence byte ceiling also bounds recovery hex decoding; per-entry proof buffers end on return. Oversize proof is refused before stop or orphan cleanup.",
+   "test": "test_oversized_proof_is_refused_before_any_cleanup"
+  },
+  "immutable_import.py::parse_json": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "JSON nesting is local to one captured input; discarded on refusal or return. The old decision-tail bound is enforced by snapshot with the same caller byte cap.",
+   "test": "test_malformed_or_deep_json_is_refused"
+  },
+  "immutable_import.py::snapshot": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Per-import byte budget, memory and descriptors are released on return or refusal. Reuses existing caller caps; installed helper inspection is bounded to 64 MiB. U14 round 3: Exact bounded region read and identity validation now live in _capture; overflow precheck lives in regions.",
+   "test": "test_snapshot_bounds_release_after_refusal"
+  },
+  "immutable_import.py::regions": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "One whole-file import refuses overflow before reading; bounded tail retains existing incomplete semantics. No retained state.",
+   "test": "test_snapshot_bounds_release_after_refusal"
+  },
+  "core_api.py::_scan_max_id": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "Per-call snapshot uses caller byte limits; command windows bound head plus current offset region and preserve replay without retaining whole history. IDs refuse overflow, attachments refuse overflow.",
+   "test": "test_whole_history_refuses_over_bound_and_recovers"
+  },
+  "runner.py::_message_file": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "Per-call snapshot uses caller byte limits; command windows bound head plus current offset region and preserve replay without retaining whole history. IDs refuse overflow, attachments refuse overflow.",
+   "test": "test_message_file_refuses_hardlinks_and_overflow"
+  },
+  "immutable_import.py::command_snapshot": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "Per-call snapshot uses caller byte limits; command windows bound head plus current offset region and preserve replay without retaining whole history. IDs refuse overflow, attachments refuse overflow.",
+   "test": "test_command_windows_replay_and_mutation_are_safe"
+  },
+  "installed_catalogue.py::installed_policy": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "GL-STORE-11: one routing policy snapshot is bounded to 1 MiB before parse; unsafe captures are not cached and a later safe file can load.",
+   "test": "test_installed_policy_is_bounded_and_refuses_hardlinks"
+  },
+  "adapters/claude_runner.py::_read": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "GL-STORE-11 / D5: ordinary Claude lines retain runner_proc.LINE_MAX (8 MiB), enforced before parse; contained transport retains its separate 64 KiB cap. Excess ends the feed with EOF; a fresh feed can read again.",
+   "test": "test_ordinary_claude_line_limit_refuses_excess_and_recovers"
+  },
+  "review_runner.py::call": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "One protected CLI reply: runner_proc.run enforces 15 seconds and 1 MiB, cleans up on excess; immutable parse rejects deep and nonfinite JSON.",
+   "test": "test_review_reply_bounds_refuse_and_recover"
+  },
+  "learning_engine.py::_snapshot_file": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Per-copy bytes and shared aggregate/time budgets are discarded with temporary snapshots; overflow refuses during copying and later valid snapshots succeed. Aggregate and deadline tests are in test_u20_helper_corrections.",
+   "test": "test_growing_snapshot_stops_at_limit_and_recovers"
+  },
+  "runner_check_authority.py::_read": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "At most 65537 bytes per private authority lookup, closed on every result; an oversized record refuses, then a valid record resolves.",
+   "test": "test_E3_unsafe_records_and_wrong_bindings_fail_closed"
+  },
+  "runner_check_authority.py::register_protected_runner": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "One bounded serialized authority; oversize refuses before publication, a subsequent valid admission publishes and retires normally.",
+   "test": "test_E3_publication_size_limit_recovers_without_persistent_quota"
   }
  }
 }

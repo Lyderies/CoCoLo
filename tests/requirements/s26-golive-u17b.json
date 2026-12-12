@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/s26/U17b-BRIEF.md",
+ "requirements": [
+  {
+   "id": "U17B-CREATE",
+   "source": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md#GL-CON-1",
+   "statement": "GL-CON-1 U17b unit proof: effective create arguments bind exactly U6c's planned workspace and current input leaf read-only. State and secret descendants, scratch siblings (raw answers, other runs, signed claims), runner store, ancestors, aliases and extra binds refuse. No activation; native/VM effective identity proof and the live state-scratch-store-reads-refused probe remain required (U19/U21)."
+  }
+ ]
+}

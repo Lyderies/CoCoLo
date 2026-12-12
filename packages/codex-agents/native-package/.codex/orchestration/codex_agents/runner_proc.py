@@ -27,11 +27,11 @@ The residual (what polling cannot see) is written in docs/requirements/a4t-custo
 import ctypes
 import ctypes.util
 import os
-from pathlib import Path
 import select
 import signal
 import subprocess
 import sys
+from functools import wraps
 import threading
 import time
 
@@ -51,9 +51,14 @@ _unfinished = {}            # pid -> ProcGroup whose end() could not empty it: s
 _unfinished_lock = threading.Lock()
 _owned = {}                 # id(group) -> every group whose custody is not yet proven empty (journalled)
 _journal = None             # A4T-2: callable(snapshot dict) that records custody durably, or None
-_journal_lock = threading.Lock()
+_journal_lock = threading.RLock()
+_pending_changes = {}       # group (None for pre-fork) -> [started operations, completed operations]
 _journal_error = None       # A4-T fix round 1: why the last custody write failed (None after a good one); blocks
 _tracker = None
+
+
+class ForkNotStarted(OSError):
+    """Popen failed and cleaned up its child; no helper escaped this fork attempt."""
 
 
 class Custody:
@@ -178,17 +183,23 @@ def clear_journal(writer):
             _journal = None
 
 
-def snapshot():
+def snapshot(*, committing=False):
     """The custody record of every owned group not yet proven empty (what set_journal's writer receives). A4T-5: it
     keeps at most CUSTODY_GROUPS_MAX groups; past that it says so (`truncated`: the limit and how many groups are
     owned), outstanding() counts custody as unknown, and restore() and release_check() never trust such a record."""
-    with _unfinished_lock:
-        groups = list(_owned.values())
-    records = [r for r in (g.record() for g in groups) if r is not None]
-    data = {"version": CUSTODY_VERSION, "boot": boot_id(), "groups": records[:CUSTODY_GROUPS_MAX]}
-    if len(records) > CUSTODY_GROUPS_MAX:
-        data["truncated"] = {"limit": CUSTODY_GROUPS_MAX, "groups": len(records)}
-    return data
+    with _journal_lock:
+        with _unfinished_lock:
+            groups = list(_owned.values())
+        groups.extend(g for g in _pending_changes if g is not None and g not in groups)
+        records = [r for r in (_publication_record(g, committing) for g in groups
+                              if getattr(g, "_custody_writer", None) is None) if r is not None]
+        data = {"version": CUSTODY_VERSION, "boot": boot_id(), "groups": records[:CUSTODY_GROUPS_MAX]}
+        if any(_change_pending(group, committing) for group in _pending_changes
+                   if getattr(group, "_custody_writer", None) is None):
+            data["pending"] = True
+        if len(records) > CUSTODY_GROUPS_MAX:
+            data["truncated"] = {"limit": CUSTODY_GROUPS_MAX, "groups": len(records)}
+        return data
 
 
 def _listed_descendants(desc):
@@ -224,21 +235,128 @@ def _cut_reason(data):
             "leaves out may still be running and cannot be checked" % limit)
 
 
+def _change_pending(group, committing=False):
+    started, completed = _pending_changes.get(group, (0, 0))
+    return started > (completed if committing else 0)
+
+
+def _publication_record(group, committing=False):
+    record = group.record()
+    with _journal_lock:
+        if _change_pending(group, committing):
+            return {**(record or {'pid': group.pid}), 'publication_pending': True}
+    return record
+
+
+def _commit_changes(group):
+    state = _pending_changes.get(group)
+    if state is not None:
+        state[0] -= state[1]
+        state[1] = 0
+        if not state[0]:
+            del _pending_changes[group]
+
+
+def _prepare_change(group=None):
+    """Register uncertainty under the publication lock before a fork or scan.
+
+    A failed prepare forbids a new fork. An existing group must still scan and retain
+    verified descendants, so the retry can publish everything learned during failure.
+    """
+    global _journal_error
+    with _journal_lock:
+        target = getattr(group, '_custody_writer', None)
+        if target is None and _journal is None:
+            return True
+        _pending_changes.setdefault(group, [0, 0])[0] += 1
+        try:
+            if target is not None:
+                target(_publication_record(group))
+            else:
+                _journal(snapshot())
+        except (OSError, ValueError, TypeError, RuntimeError) as error:
+            _journal_error = str(error)
+            return False
+        except BaseException:
+            # Nothing was forked or scanned: roll this operation back so it cannot stay pending forever. A pending
+            # flag that may already be durable is cleared by the next committing publication.
+            state = _pending_changes.get(group)
+            if state is not None:
+                state[0] -= 1
+                if not state[0] and not state[1]:
+                    del _pending_changes[group]
+            raise
+        return True
+
+
+def _complete_change(group, *, strict=False):
+    with _journal_lock:
+        if group in _pending_changes:
+            _pending_changes[group][1] += 1
+        _publish(strict=strict)
+
+
+_SCAN_UNREAD = "custody scan was interrupted; retry a complete scan before release"
+
+
+def _custody_scan(scan):
+    @wraps(scan)
+    def adopt(group, table):
+        with _journal_lock:
+            if getattr(group, '_disowned', False) or group.released:
+                return False
+            _prepare_change(group)
+            try:
+                changed = scan(group, table)
+                with group._track_lock:
+                    if group.uncertain.get(group.pid) == _SCAN_UNREAD:
+                        del group.uncertain[group.pid]
+                return changed
+            except BaseException:
+                # Retain partial verified adoption, but never let an incomplete scan
+                # count as proof. A later complete scan can reconcile this hold.
+                with group._track_lock:
+                    # Never replace an earlier, different reason; it is cleared only by whoever proved it.
+                    group.uncertain.setdefault(group.pid, _SCAN_UNREAD)
+                raise
+            finally:
+                _complete_change(group)
+    return adopt
+
+
 def _publish(strict=False):
     """Write the snapshot through the journal. strict=True re-raises a failed write (launch must not go on)."""
     global _journal_error
     with _journal_lock:
         writer = _journal
+        helper_error = None
+        with _unfinished_lock:
+            groups = list(_owned.values())
+        groups.extend(g for g in _pending_changes if g is not None and g not in groups)
+        for group in groups:
+            target = getattr(group, '_custody_writer', None)
+            if target is not None:
+                try:
+                    target(_publication_record(group, committing=True))
+                    _commit_changes(group)
+                except (OSError, ValueError, TypeError, RuntimeError) as error:
+                    helper_error = _journal_error = str(error)
+                    if strict:
+                        raise OSError('helper custody could not be recorded') from error
         if writer is None:
+            _journal_error = helper_error
             return
         try:
-            writer(snapshot())
+            writer(snapshot(committing=True))
         except (OSError, ValueError, TypeError) as error:
             _journal_error = str(error)[:200] or type(error).__name__     # outstanding() reports it: fail closed
             if strict:
                 raise
         else:
-            _journal_error = None
+            for group in list(_pending_changes):
+                if getattr(group, "_custody_writer", None) is None:
+                    _commit_changes(group)
+            _journal_error = helper_error
 
 
 def _own(group):
@@ -248,11 +366,14 @@ def _own(group):
 
 
 def _disown(group):
-    with _unfinished_lock:
-        _owned.pop(id(group), None)
-        if _unfinished.get(group.pid) is group:
-            del _unfinished[group.pid]
-    _publish()
+    with _journal_lock:
+        group._disowned = True
+        _pending_changes.pop(group, None)
+        with _unfinished_lock:
+            _owned.pop(id(group), None)
+            if _unfinished.get(group.pid) is group:
+                del _unfinished[group.pid]
+        _publish()
 
 
 def _start_tracker():
@@ -279,14 +400,11 @@ def _track():
         table = process_tree.process_table()
         if table is None:
             continue
-        changed = False
         for g in groups:
             try:
-                changed = g._adopt(table) or changed
+                g._adopt(table)
             except Exception:       # noqa: BLE001 - the tracker never dies; the group's own checks still run
                 pass
-        if changed:
-            _publish()
 
 
 def _record(pid):
@@ -316,6 +434,8 @@ def _signal_verified(pid, birth, sig, group=False):
     try:
         if group and rec[1] == pid and pid != os.getpgrp():
             os.killpg(pid, sig)
+        if _same(pid, birth) is None:
+            return False
         os.kill(pid, sig)
     except (ProcessLookupError, PermissionError):
         return False
@@ -346,11 +466,16 @@ def _session_members(sid, table, exclude=()):
     return found
 
 
+class MemberScan(dict):
+    """Verified members survive partial inspection; completeness remains explicit."""
+    complete = True
+
+
 def _members_of(ids, table, exclude=(), groups=True):
     """A4-T fix round 1: this user's live processes from `table` whose session (or, with groups=True, process group)
     is one of `ids`: {pid: start time}; None when one cannot be inspected (incomplete)."""
     ids = set(ids)
-    found = {}
+    found = MemberScan()
     if not ids:
         return found
     for pid in table:
@@ -361,14 +486,16 @@ def _members_of(ids, table, exclude=(), groups=True):
         except ProcessLookupError:
             continue
         except OSError:
-            return None
+            found.complete = False
+            continue
         if not inside:
             continue
         rec = _record(pid)
         if rec is None:
             if _gone(pid):
                 continue
-            return None
+            found.complete = False
+            continue
         if not rec[3]:
             found[pid] = rec[2]
     return found
@@ -386,7 +513,7 @@ def _id_absent(pid, table):
     if table is None:
         return "the process list could not be read"
     left = _members_of({pid}, table, groups=False)
-    if left is None:
+    if left is None or not getattr(left, "complete", True):
         return "a process in its session (pid %d) could not be inspected" % pid
     if left:
         return "its session (pid %d) still has processes (pid %s)" % (pid, ", ".join(map(str, sorted(left)[:10])))
@@ -470,11 +597,13 @@ class _Lines:
     or when the leader has exited and nothing has arrived for `linger` seconds. Closes the pipe when it ends.
     A4R-5: a line longer than LINE_MAX is dropped whole (the buffer never grows past LINE_MAX plus one read)."""
 
-    def __init__(self, group, linger):
-        self.g, self.linger = group, linger
+    def __init__(self, group, linger, line_limit=None, overflow_line=None):
+        self.g, self.linger, self.max_line_bytes = group, linger, line_limit
+        self.overflow_line = overflow_line
 
     def __iter__(self):
         g = self.g
+        max_line_bytes = LINE_MAX if self.max_line_bytes is None else self.max_line_bytes
         f = g._p.stdout
         g._reader = True
         buf = bytearray()
@@ -506,13 +635,17 @@ class _Lines:
                     nl = buf.find(b"\n", start)
                     if nl < 0:
                         break
-                    if nl + 1 - start <= LINE_MAX:
+                    if nl + 1 - start <= max_line_bytes:
                         yield bytes(buf[start:nl + 1]).decode("utf-8", "replace")
+                    elif self.overflow_line is not None:
+                        yield self.overflow_line
                     start = nl + 1
                 del buf[:start]
-                if len(buf) > LINE_MAX:
+                if len(buf) > max_line_bytes:
                     buf.clear()
                     skipping = True
+                    if self.overflow_line is not None:
+                        yield self.overflow_line
             if buf and not skipping and not g._abandon.is_set():
                 yield bytes(buf).decode("utf-8", "replace")
         finally:
@@ -526,10 +659,25 @@ class _Lines:
 class ProcGroup:
     """One child process and its process group, owned from start to reap."""
 
-    def __init__(self, argv, cwd=None, env=None, stdin=True, stderr=False, linger=10.0):
-        self._p = subprocess.Popen(argv, cwd=cwd, env=env, bufsize=0, start_new_session=True,
-                                   stdin=subprocess.PIPE if stdin else subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE if stderr else subprocess.DEVNULL)
+    def __init__(self, argv, cwd=None, env=None, stdin=True, stderr=False, linger=10.0, line_limit=None,
+                 custody_writer=None, overflow_line=None):
+        self._custody_writer = custody_writer
+        if custody_writer is None and not _prepare_change():
+            # No fork was attempted. Complete this operation once; a failed
+            # publication retains it for retry without leaving an in-flight fork.
+            _complete_change(None)
+            raise OSError('custody intent could not be recorded; no helper started')
+        try:
+            self._p = subprocess.Popen(argv, cwd=cwd, env=env, bufsize=0, start_new_session=True,
+                                       stdin=subprocess.PIPE if stdin else subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE if stderr else subprocess.DEVNULL)
+        except (OSError, ValueError, TypeError) as error:
+            # Popen cleans up a child on launch failure. A crash (BaseException)
+            # still leaves the pre-fork hold, as does any other unfinished fork.
+            if custody_writer is None:
+                _complete_change(None)
+                raise
+            raise ForkNotStarted(str(error)) from error
         self.pid = self._p.pid          # also the process group id (a new session); the only id ever signalled
         self.returncode = None
         self.released = False           # leader reaped by us once empty was proven: the id is never signalled again
@@ -541,7 +689,7 @@ class ProcGroup:
         self._reader = False
         self._wlock = threading.Lock()
         self.feed_error = None          # A4-R fix round 1: why a feed() write failed (the prompt is not whole)
-        self.stdout = _Lines(self, linger)
+        self.stdout = _Lines(self, linger, line_limit, overflow_line)
         # A4T-2: identity at launch. The leader is this process's unreaped child (a zombie too), so the pid cannot pass
         # to another process yet and its record, checked by its parent, is its own: start time, group, session.
         rec = _record(self.pid)
@@ -558,7 +706,10 @@ class ProcGroup:
         #                                 until it is adopted or proven gone with its group and session empty)
         _own(self)
         try:
-            _publish(strict=True)       # the launch record is written before the caller can use the child
+            if custody_writer is None:
+                _complete_change(None, strict=True)
+            else:
+                _publish(strict=True)   # the launch record precedes use of the child
         except (OSError, ValueError, TypeError):
             self.end(((signal.SIGKILL, 1),))
             raise OSError("the new session's processes could not be recorded, so it was stopped")
@@ -620,6 +771,7 @@ class ProcGroup:
                 return None
         return [p for p in pids if p != self.pid]
 
+    @_custody_scan
     def _adopt(self, table):
         """A4T-2: adopt the descendants listed under tracked processes (each verified by its own kernel record and
         its parent's), and session members while the leader is unreaped. A4-T fix round 1: also the members of the
@@ -672,14 +824,14 @@ class ProcGroup:
                 if (rec is not None and rec[2] == birth) or (rec is None and _gone(pid)):
                     led.append(pid)
             members = _members_of(led, table, exclude=live)
-            if members is None:
+            if members is None or not getattr(members, "complete", True):
                 for pid in led:         # A4-T fix round 2: every scanned id stays uncertain until a scan succeeds
                     self.uncertain[pid] = _LED_UNREAD
             else:
                 _scan_settled(self.uncertain, set(led), _LED_UNREAD)
-                for pid, birth in members.items():
-                    live[pid] = birth
-                    new = True
+            for pid, birth in (members or {}).items():
+                live[pid] = birth
+                new = True
             verified = set(live)
             for pid, birth in list(self.tracked.items()):     # keep what is not proven gone
                 if pid not in live:
@@ -692,7 +844,8 @@ class ProcGroup:
                 if (per_pid and pid != self.pid and pid in verified) or _id_absent(pid, table) is None:
                     del self.uncertain[pid]
             # A4-T fix round 2: any change to what is owned or uncertain is journalled (the caller publishes)
-            return new or self.uncertain != before or self.tracked != tracked_before
+            return (new or self.uncertain != before or self.tracked != tracked_before
+                    or _journal is not None or getattr(self, "_custody_writer", None) is not None)
 
     def custody(self, fresh=True):
         """A4T-3: Custody('live' | 'empty' | 'unknown', plain reason, pids). fresh=True lists the processes again and
@@ -709,8 +862,7 @@ class ProcGroup:
             table = process_tree.process_table()
             if table is None:
                 return Custody(UNKNOWN, "the process list could not be read", self._descendants())
-            if self._adopt(table):
-                _publish()
+            self._adopt(table)
         if not leader_done:
             return Custody(LIVE, "its first process (pid %d) is running" % self.pid, (self.pid,))
         members = self.members()
@@ -938,6 +1090,8 @@ class RecordedGroup:
                     self.descendants[d["pid"]] = d["birth"]
                 else:
                     bad = True
+        if entry.get("publication_pending"):
+            self.why = "helper publication was interrupted; reconcile then use release-custody"
         if entry.get("malformed") is True:     # A4-T fix round 2: a malformed record stays malformed when re-recorded
             bad = True
         self.uncertain = {}
@@ -1000,7 +1154,7 @@ class RecordedGroup:
         with self._track_lock:
             out = dict(self.descendants)
         if self.birth is not None:
-            out[self.pid] = self.birth
+            out.setdefault(self.pid, self.birth)
         return out
 
     def _prior_boot(self):
@@ -1010,6 +1164,7 @@ class RecordedGroup:
             return False
         return all(_same(pid, birth) is None for pid, birth in self._identities().items())
 
+    @_custody_scan
     def _adopt(self, table):
         """A4-T fix round 1: adopt (and journal) the descendants of verified live recorded processes through the
         parent chain, and the members of groups and sessions a recorded descendant led while its pid is that process
@@ -1040,7 +1195,7 @@ class RecordedGroup:
                     if parent is None or parent[2] != live[rec[0]]:
                         continue
                     live[pid] = rec[2]
-                    if pid != self.pid and self.descendants.get(pid) != rec[2]:
+                    if (pid != self.pid or rec[2] != self.birth) and self.descendants.get(pid) != rec[2]:
                         self.descendants[pid] = rec[2]      # A4-T fix round 2: a reused pid takes its new identity
                         new = True
                     grew = True
@@ -1049,22 +1204,22 @@ class RecordedGroup:
                 rec = _record(pid)
                 if (rec is not None and rec[2] == birth) or (rec is None and _gone(pid)):
                     led.append(pid)
-            members = _members_of(led, table, exclude=set(live) | set(self.descendants))
-            if members is None:
+            members = _members_of(led, table, exclude=set(live))
+            if members is None or not getattr(members, "complete", True):
                 for pid in led:         # A4-T fix round 2: every scanned id stays uncertain until a scan succeeds
                     self.uncertain[pid] = _LED_UNREAD
             else:
                 _scan_settled(self.uncertain, set(led), _LED_UNREAD)
-                for pid, birth in members.items():
-                    self.descendants[pid] = birth
-                    live[pid] = birth
-                    new = True
+            for pid, birth in (members or {}).items():
+                self.descendants[pid] = birth
+                live[pid] = birth
+                new = True
             for pid, reason in list(self.uncertain.items()):   # resolved by verification or proof only
                 per_pid = reason not in (_SESSION_UNREAD, _LED_UNREAD)
                 if (per_pid and pid in live) or _id_absent(pid, table) is None:
                     del self.uncertain[pid]
         # A4-T fix round 2: any change to what is owned or uncertain is journalled (custody publishes it)
-        return new or self.uncertain != before or self.descendants != desc_before
+        return new or self.uncertain != before or self.descendants != desc_before or _journal is not None
 
     def custody(self, fresh=True):
         if self.released:
@@ -1072,12 +1227,13 @@ class RecordedGroup:
         if self._prior_boot():
             return Custody(EMPTY, "the computer has restarted since, which ended them")
         table = process_tree.process_table() if fresh else None
-        if fresh and table is not None and self._adopt(table):
-            _publish()                  # journalled before anything is signalled
+        if fresh and table is not None:
+            self._adopt(table)           # completes publication before anything is signalled
         running, unknown = [], []
         if self.birth is None:
             if self.pid <= 1:
-                unknown.append((self.pid, self.why or "it was recorded without its identity"))
+                unknown.append((self.pid, (self.why or "it was recorded without its identity")
+                                + "; owner: reconcile evidence, then run orch release-custody"))
             else:
                 why = _id_absent(self.pid, table) if fresh else "its session was not checked"
                 if why is not None:
@@ -1214,6 +1370,8 @@ def restore(data, legacy_pids=()):
             groups.append(RecordedGroup({"pid": 0}, why="the record of earlier sessions' processes (custody.json) "
                                         "could not be read"))
         else:
+            if data.get("pending"):
+                groups.append(RecordedGroup({"pid": 0}, why="custody publication was interrupted; use release-custody"))
             if "truncated" in data:     # A4T-5: a cut record is unknown for good (kept first, so a re-cut keeps it)
                 groups.append(RecordedGroup({"pid": 0}, why=_cut_reason(data)))
             boot = data.get("boot") if isinstance(data.get("boot"), str) else None
@@ -1312,6 +1470,8 @@ def release_check(data, legacy_pids=()):
             blockers.append((0, "the record of earlier sessions' processes (custody.json) could not be read, so "
                              "nothing in it can be checked"))
             return released, blockers
+        if data.get("pending"):
+            blockers.append((0, "custody publication was interrupted; reconcile then use release-custody"))
         if "truncated" in data:         # A4T-5: what a cut record leaves out can never be proven gone
             blockers.append((0, _cut_reason(data)))
             return released, blockers
@@ -1337,6 +1497,8 @@ def release_check(data, legacy_pids=()):
                 blockers.append((at, "pid %d: %s" % (at, _cut_group_reason(entry))))
             if "uncertain_truncated" in entry and not prior:
                 blockers.append((at, "pid %d: %s" % (at, _cut_uncertain_reason(entry))))
+            if entry.get("publication_pending") and not prior:
+                blockers.append((at, "helper publication was interrupted; use release-custody"))
             if entry.get("malformed") is True and not prior:
                 blockers.append((at, "pid %d: its record of the processes it started could not be read" % at))
             # A4-T fix round 1: every recorded descendant is checked whatever the leader's record says; a malformed
@@ -1431,32 +1593,15 @@ def run(argv, cwd=None, env=None, timeout=10.0, limit=1 << 20, stderr=False):
     return Result(rc, bytes(out[:limit]), bytes(err), timed_out, cut)
 
 
-# Decision 669 (S32-GIT-HARDENED): the runner's git calls run the trusted git with git_plumbing's GIT_OPTIONS and
-# GIT_ENVIRONMENT (no fsmonitor, pager, hooks or credential helper; no system or global configuration; nothing
-# inherited from the caller's environment, GIT_CONFIG_* included).
-# Decision 680: the change view is off, so the runner's only git reads are `rev-parse` (runner._git_dir and
-# runner_records.snapshot_git), which reads no attributes and runs no filter, driver or textconv; any other
-# subcommand is refused here.
-RUNNER_GIT_SUBCOMMANDS = frozenset({"rev-parse"})
-
-
-def _environment():
-    from .git_plumbing import GIT_ENVIRONMENT
-    environment = dict(GIT_ENVIRONMENT)
-    for key in list(environment):
-        if key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS") or key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
-            del environment[key]
-    return environment
-
-
+# GL-STORE-9: keep the legacy result interface, but never start host git.
 def git(cwd, subcommand, *args, timeout=10.0, limit=1 << 20, stderr=False):
-    """`run` for one hardened git read in `cwd`; raises OSError when no trusted git exists, ValueError for a
-    subcommand the runner may not run (decision 680: rev-parse only)."""
-    from .git_plumbing import GIT_OPTIONS, git_executable
-    if subcommand not in RUNNER_GIT_SUBCOMMANDS:
-        raise ValueError("the runner runs git rev-parse only")
-    executable = git_executable((Path(cwd),))
-    if executable is None:
-        raise OSError("no trusted git")
-    return run([executable, *GIT_OPTIONS, "-C", str(cwd), subcommand, *args],
-               cwd=cwd, env=_environment(), timeout=timeout, limit=limit, stderr=stderr)
+    """Two fixed display queries through the config-proof reader; no process fallback."""
+    if subcommand != "rev-parse" or args not in (("--abbrev-ref", "HEAD"), ("--short", "HEAD")):
+        raise ValueError("the runner reads only branch and HEAD display labels")
+    try:
+        from .runner_git import snapshot
+        branch, head = snapshot(cwd)
+    except (ImportError, OSError, ValueError):
+        return Result(1, b"", b"git display unavailable", False, False)
+    output = ((branch if args[0] == "--abbrev-ref" else head) + "\n").encode()
+    return Result(0, output[:limit], b"", False, len(output) > limit)

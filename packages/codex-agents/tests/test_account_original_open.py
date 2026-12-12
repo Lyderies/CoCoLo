@@ -177,6 +177,8 @@ class OriginalAccountOpenPendingTests(unittest.TestCase):
 @unittest.skipUnless((sys.platform.startswith('linux') or (sys.platform == 'darwin' and Path('/usr/bin/sandbox-exec').is_file())), 'fixed macOS signature worker guard')
 class OriginalAccountOpenJobTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.reference = OriginalAccountOpenPendingTests(methodName='runTest')
         self.reference.setUp()
         self.addCleanup(self.reference.doCleanups)

@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from types import SimpleNamespace
 import time
@@ -16,8 +17,10 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from test_framework import requirements
-from tests.test_container_launch_journal import deadline_ms, fake_launcher, write_intent
+from tests.login_identity_support import PLACEHOLDER, observed_sign_in
+from tests.test_container_launch_journal import deadline_ms, fake_launcher
 from tests.test_run_network import FakeNetPodman
+from tests.test_golive_activation import launch_module_definitions, launch_namespace_imports
 from codex_agents import bridge, container_launch, health_containers, run_network
 from codex_agents import container_runtime as cr
 from codex_agents.adapters.codex import CodexAdapter
@@ -25,6 +28,246 @@ from codex_agents.adapters.claude import ClaudeAdapter
 from codex_agents.login_store import LoginStore
 from codex_agents.launch_journal import LaunchJournal
 from codex_agents.owned_execution import OwnedExecutionKey, OwnedExecutionRegistry
+
+
+SEAM_NAMES = ('launcher_for', 'ContainerLauncher')
+
+
+def launcher_seam_references(path, *roots):
+    """GL-ACT-2: every way a module could reach `launcher_for` or `ContainerLauncher`, as (relative path, form, ...).
+    A plain call is ('call', positional count, keyword names) so its arguments can be checked; anything else is
+    reported by form: an imported name or alias, a reference that is not the callee of a call, or a string naming
+    the seam (getattr, setattr, vars)."""
+    import ast
+    relative = next(str(path.relative_to(root)) for root in roots if path.is_relative_to(root))
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    hits, callees = [], set()
+
+    def named(node):
+        return getattr(node, 'attr', getattr(node, 'id', None))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and named(node.func) in SEAM_NAMES:
+            callees.add(id(node.func))
+            hits.append((relative, 'call' if named(node.func) == 'launcher_for' else 'construct', len(node.args),
+                         [keyword.arg for keyword in node.keywords]))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Name, ast.Attribute)) and named(node) in SEAM_NAMES and id(node) not in callees:
+            hits.append((relative, 'reference', named(node)))
+        elif isinstance(node, ast.alias) and node.name.rsplit('.', 1)[-1] in SEAM_NAMES:
+            hits.append((relative, 'import', node.name, node.asname))
+        elif isinstance(node, ast.Constant) and node.value in SEAM_NAMES:
+            hits.append((relative, 'string', node.value))
+    return hits
+
+
+PROBE = 'probe_s26_container.py'
+SEAM_MODULE = 'container_launch'
+OWN_PACKAGES = ('codex_agents',)
+NAME_LOOKUPS = ('getattr', 'setattr', 'delattr', 'hasattr')
+NAMESPACES = ('globals', 'locals', 'vars', 'dir')
+MODULE_LOADERS = ('import_module', '__import__', 'clone_module', 'reload', 'find_spec', 'spec_from_file_location',
+                  'run_path', 'run_module')
+REFLECTIVE_ATTRIBUTES = ('__dict__', '__globals__', '__subclasses__', '__closure__')
+# The reviewed computed loads/lookups that exist today (U1 fix round 1). None names or reaches the launch module; a
+# new one fails the pin until it is reviewed and added here.
+REVIEWED_COMPUTED_ACCESS = [
+    ('codex_agents/adapters/runner_transport.py', 'computed-import', 'sys.modules.get(_SEAM_MODULE)'),
+    ('codex_agents/collector_exit.py', 'computed-import', 'sys.modules.get(module_name)'),
+    ('codex_agents/process_tree.py', 'computed-import', 'sys.modules.get(spec.name)'),
+    ('codex_agents/result_persistence.py', 'computed-lookup', 'getattr(memory_holds, operation)'),
+    ('attest.py', 'computed-import', "importlib.import_module(f'codex_agents.{name}')"),
+    ('cocolo_conformance.py', 'computed-import', 'importlib.import_module(module)'),
+    ('cocolo_standard.py', 'computed-import', "importlib.import_module(package + '.' + name)"),
+    ('linux_limits_check.py', 'computed-import',
+     "importlib.util.spec_from_file_location(name, target / '__init__.py')"),
+    ('linux_limits_check.py', 'computed-import', "importlib.import_module(name + '.container_runtime')"),
+    ('setup_wizard/effects.py', 'computed-import',
+     'importlib.util.spec_from_file_location(name, path, loader=SourceOnly(name, str(path)))'),
+    ('setup_wizard/inproc.py', 'computed-import', 'importlib.machinery.PathFinder.find_spec(name, path)'),
+    ('setup_wizard/inproc.py', 'computed-import', 'importlib.import_module(name)'),
+]
+
+
+def seam_dynamic_access(path, *roots):
+    """GL-ACT-2, U1 fix round 1 (M1): the computed ways to reach the seam without writing its name, as
+    (relative path, form, source). To call `launcher_for` or `ContainerLauncher` by a computed name a module needs the
+    launch module object, which it can get only:
+    - by its literal name (an import, `pkg.container_launch`, a 'container_launch' string): then that object may only
+      be read as `<module>.<literal public name>` ('module-use' otherwise: getattr/vars/__dict__ on it, an alias, an
+      argument, a write such as `container_launch.SETTINGS = ...`, a private name; 'names-module' for any other
+      string naming it; 'star-import');
+    - or by a computed name: a module loader or `sys.modules` with a non-literal name ('computed-import'), a
+      non-literal getattr/setattr/delattr/hasattr on one of this repository's own modules ('computed-lookup'),
+      globals()/locals()/vars()/dir() in a module that holds the launch module, or __dict__/__globals__-style
+      reflection on an own module ('namespace').
+    Every such form is reported; the test pins the reviewed existing ones exactly, so any new one fails. A static scan,
+    not a proof of Python reachability: it covers the named forms above."""
+    import ast
+    relative = next(str(path.relative_to(root)) for root in roots if path.is_relative_to(root))
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    parent = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    imported, own, module_names, reached, hits = set(), set(), set(), [], []
+
+    def names_module(value):
+        return isinstance(value, str) and (value == SEAM_MODULE or value.endswith('.' + SEAM_MODULE))
+
+    def root(node):
+        while isinstance(node, (ast.Attribute, ast.Subscript)):
+            node = node.value
+        return node.id if isinstance(node, ast.Name) else None
+
+    def literal(node):
+        return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+    def sys_modules(node):
+        return isinstance(node, ast.Attribute) and node.attr == 'modules' and root(node) == 'sys'
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split('.')[0]
+                imported.add(bound)
+                if alias.name.split('.')[0] in OWN_PACKAGES:
+                    own.add(bound)
+                if alias.asname and names_module(alias.name):
+                    module_names.add(bound)
+        elif isinstance(node, ast.ImportFrom):
+            source = node.module or ''
+            ours = bool(node.level) or source.split('.')[0] in OWN_PACKAGES
+            for alias in node.names:
+                if alias.name == '*':
+                    if ours or names_module(source):
+                        hits.append((relative, 'star-import', '.' * node.level + source))
+                    continue
+                bound = alias.asname or alias.name
+                imported.add(bound)
+                if ours:
+                    own.add(bound)
+                if alias.name == SEAM_MODULE:
+                    module_names.add(bound)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in module_names:
+            reached.append(node)
+        elif isinstance(node, ast.Attribute) and node.attr == SEAM_MODULE and root(node.value) in imported:
+            reached.append(node)
+        elif isinstance(node, ast.Constant) and names_module(node.value):
+            carrier = parent.get(id(node))
+            if isinstance(carrier, ast.Call) and node in carrier.args or isinstance(carrier, ast.Subscript):
+                reached.append(carrier)
+            else:
+                hits.append((relative, 'names-module', ast.unparse(carrier if carrier is not None else node)))
+    for node in reached:
+        up = parent.get(id(node))
+        # U1 acceptance correction K1: only a name the launch module defines itself (not a module or other name it
+        # imports, such as `container_launch.sys`, nor a dunder or private name) may be read off it.
+        if not (isinstance(up, ast.Attribute) and up.value is node and isinstance(up.ctx, ast.Load)
+                and not up.attr.startswith('_') and up.attr in launch_module_definitions()):
+            hits.append((relative, 'module-use', ast.unparse(up if up is not None else node)))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = getattr(node.func, 'attr', getattr(node.func, 'id', None))
+            if func in NAME_LOOKUPS and len(node.args) >= 2 and not literal(node.args[1]) \
+                    and root(node.args[0]) in own:
+                hits.append((relative, 'computed-lookup', ast.unparse(node)))
+            elif func in NAMESPACES and (module_names or reached) and (not node.args or root(node.args[0]) in own):
+                hits.append((relative, 'namespace', ast.unparse(node)))
+            elif func in MODULE_LOADERS and not (node.args and literal(node.args[0])):
+                hits.append((relative, 'computed-import', ast.unparse(node)))
+            elif func == 'get' and sys_modules(node.func.value) and not (node.args and literal(node.args[0])):
+                hits.append((relative, 'computed-import', ast.unparse(node)))
+        elif isinstance(node, ast.Attribute) and node.attr in REFLECTIVE_ATTRIBUTES and root(node.value) in own:
+            hits.append((relative, 'namespace', ast.unparse(node)))
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and sys_modules(node.value) \
+                and not literal(node.slice) and not (isinstance(node.slice, ast.Name) and node.slice.id == '__name__'):
+            hits.append((relative, 'computed-import', ast.unparse(node)))
+    # U1 acceptance correction K1: a dunder, private or namespace object imported from the launch module, or a star
+    # import of it (`from codex_agents.container_launch import __dict__ as ns`).
+    return hits + launch_namespace_imports(tree, relative)
+
+
+def seam_pin_sources(orchestration, scripts, launch_source):
+    """GL-ACT-2: the files the seam pin scans: the whole installed orchestration tree except the launch module
+    itself, and the whole repository scripts root except the primary probe at its exact path (U1 fix round 1, L1).
+    A missing root, or an exemption naming a file that is not there, fails instead of scanning nothing."""
+    for directory in (orchestration, scripts):
+        if not directory.is_dir():
+            raise AssertionError(f'GL-ACT-2 seam pin root is missing: {directory}')
+    probe = (scripts / PROBE).resolve()
+    if not probe.is_file():
+        raise AssertionError(f'GL-ACT-2 exempt probe is not at its exact path: {probe}')
+    sources = [path for path in sorted(orchestration.rglob('*.py')) if path.resolve() != launch_source.resolve()]
+    sources += [path for path in sorted(scripts.rglob('*.py')) if path.resolve() != probe]
+    return sources
+
+
+def seam_pin_hits(path, *roots):
+    """Every GL-ACT-2 seam hit of one file: named seam references and computed access."""
+    return launcher_seam_references(path, *roots) + seam_dynamic_access(path, *roots)
+
+
+# U1 fix round 2 (M2): the only reviewed seam sites inside container_launch.py itself: the two definitions and the one
+# gated construction inside `launcher_for`.
+REVIEWED_LAUNCH_MODULE_SITES = [
+    ('define', 'launcher_for'),
+    ('define', 'ContainerLauncher'),
+    ('construct', 'launcher_for', 3, ['resolve', 'runtime_options']),
+]
+
+
+def launch_module_seam_sites(path):
+    """GL-ACT-2, U1 fix round 2 (M2): every seam site inside the launch module itself, as (form, enclosing scope, ...).
+    The cross-module pin skips container_launch.py because it defines the seam, so a re-export or a gate-free wrapper
+    there (`open_launcher = launcher_for`, a def calling launcher_for(settings=...) or building ContainerLauncher, a
+    subclass, a partial, `__all__`, a second definition) would be handed out under a name no scan checks.
+    Reported: each definition of a seam name ('define'); each call or construction ('call'/'construct', with argument
+    shape); any other reference, import or string naming it; `__all__`; indirect construction (`cls(...)`,
+    `type(x)(...)`, `__class__`, `__new__`); and computed reach (namespace calls, exec/eval/compile, module loaders,
+    `sys.modules`, reflective attributes, non-literal getattr-family names). The test pins the reviewed sites exactly.
+    A static scan of the named forms, not a proof of Python reachability."""
+    import ast
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    hits, scope_of = [], {}
+
+    def walk(node, scope):
+        for child in ast.iter_child_nodes(node):
+            scope_of[id(child)] = scope
+            inner = scope
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = child.name if scope == '<module>' else scope + '.' + child.name
+            walk(child, inner)
+    walk(tree, '<module>')
+
+    def named(node):
+        return getattr(node, 'attr', getattr(node, 'id', None))
+    callees = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call) and named(node.func) in SEAM_NAMES}
+    for node in ast.walk(tree):
+        scope = scope_of.get(id(node), '<module>')
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name in SEAM_NAMES:
+            hits.append(('define', node.name if scope == '<module>' else scope + '.' + node.name))
+        elif isinstance(node, ast.Call) and named(node.func) in SEAM_NAMES:
+            hits.append(('call' if named(node.func) == 'launcher_for' else 'construct', scope, len(node.args),
+                         [keyword.arg for keyword in node.keywords]))
+        elif isinstance(node, (ast.Name, ast.Attribute)) and named(node) in SEAM_NAMES and id(node) not in callees:
+            hits.append(('reference', scope, named(node)))
+        elif isinstance(node, ast.alias) and node.name.rsplit('.', 1)[-1] in SEAM_NAMES:
+            hits.append(('import', scope, node.name, node.asname))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in SEAM_NAMES:
+            hits.append(('string', scope, node.value))
+        elif isinstance(node, ast.Name) and node.id == '__all__':
+            hits.append(('export', scope, ast.unparse(node)))
+        elif isinstance(node, ast.Call):
+            func = named(node.func)
+            if func in ('cls', '__new__') or isinstance(node.func, ast.Call) and named(node.func.func) == 'type':
+                hits.append(('construct-indirect', scope, ast.unparse(node)))
+            elif func in NAMESPACES + ('exec', 'eval', 'compile') + MODULE_LOADERS:
+                hits.append(('namespace', scope, ast.unparse(node)))
+            elif func in NAME_LOOKUPS and not (len(node.args) >= 2 and isinstance(node.args[1], ast.Constant)
+                                               and isinstance(node.args[1].value, str)):
+                hits.append(('computed-lookup', scope, ast.unparse(node)))
+        elif isinstance(node, ast.Attribute) and (node.attr in REFLECTIVE_ATTRIBUTES + ('__class__',) or
+                                                  node.attr == 'modules' and named(node.value) == 'sys'):
+            hits.append(('namespace', scope, ast.unparse(node)))
+    return hits
 
 
 class DispatchTests(unittest.TestCase):
@@ -49,6 +292,9 @@ class DispatchTests(unittest.TestCase):
             'runner': self.podman, 'host_files': self.host, 'monotonic': self.clock.monotonic,
             'sleep': self.clock.sleep})
         self.addCleanup(self.launcher.close)
+        # S26 go-live U2 (GL-ID-1): the owner's sign-in stand-in binds the logins and, as no run driver observes here,
+        # the before observation at admission (fixture only, no assertion change; tests/login_identity_support.py).
+        observed_sign_in(self.launcher, observe_on_admit=PLACEHOLDER)
         self.netpod = FakeNetPodman()
         records = Path(self.workspace).parent / 'records'
         records.mkdir(mode=0o700)
@@ -60,13 +306,17 @@ class DispatchTests(unittest.TestCase):
         original = type(self.podman).__call__
 
         def call(runner, args, timeout):
-            if list(args[:2]) == ['network', 'inspect']:
+            if list(args[:2]) in (['network', 'inspect'], ['network', 'ls']):
                 return self.netpod(args, timeout)
+            if list(args[:2]) == ['volume', 'ls']:
+                # This injected engine creates no volumes; the probe now requires the inventory.
+                return cr.PodmanResult(0, '[]', '')
             return original(runner, args, timeout)
         self.enterContext(mock.patch.object(type(self.podman), '__call__', call))
 
     def admit(self):
-        self.token = write_intent(self.launcher)
+        from tests.test_container_recovery import complete_recovery_intent
+        self.token = complete_recovery_intent(self.launcher, identity_decided=False)
         self.bridge_id = 'brg_' + self.token[4:]
         self.journal.admitted(self.token, self.bridge_id, deadline_ms())
 
@@ -171,7 +421,7 @@ class DispatchTests(unittest.TestCase):
         def admit(launcher, handle):
             barrier.wait(timeout=2)
             try:
-                launcher.admit_dispatch(handle, 'codex')
+                launcher.admit_dispatch(handle, 'codex', PLACEHOLDER)
                 outcomes.append('admitted')
                 release.wait(timeout=2)
             except container_launch.ContainerLaunchRefused as error:
@@ -196,7 +446,7 @@ class DispatchTests(unittest.TestCase):
         with mock.patch.object(self.launcher, 'admit_dispatch', side_effect=container_launch.ContainerLaunchRefused(
                 'cocolo_login_busy', 'CoCoLo login already has a writer; retry when it finishes.')):
             with self.assertRaises(HistoryError) as caught:
-                driver._admit_container('hrn_' + '3' * 48, 'codex')
+                driver._admit_container('hrn_' + '3' * 48, 'codex', PLACEHOLDER)
         self.assertIn('login already has a writer', str(caught.exception))
         self.assertEqual('cocolo_login_busy', caught.exception.reason_code)
         self.assertEqual([], self.podman.commands('create'))
@@ -259,10 +509,12 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual('cocolo_login_busy', caught.exception.reason_code)
 
     @requirements('S26-GONE')
+    @requirements('U18-I3')
     def test_med2_restart_active_login_unlocks_only_after_recorded_container_gone(self):
         from codex_agents.container_recovery import ContainerRecovery
         (self.launcher.runtime.state_root / 'projects' / self.launcher.runtime.project_id / 'egress').mkdir(mode=0o700)
-        started = self.start(CodexAdapter())
+        started = self.launcher.start_dispatch(self.bridge_id, CodexAdapter(), {'prompt': 'fixture'},
+            workspace=self.workspace, run_tag='a' * 32, deadline_ns=time.monotonic_ns() + 60_000_000_000)
         lease = next(iter(self.launcher._runtimes.values()))._login_leases[started.name]
         # Model OS fd closure on process death, retaining the durable active marker.
         os.close(lease._fd)
@@ -276,11 +528,16 @@ class DispatchTests(unittest.TestCase):
         launcher = container_launch.ContainerLauncher(runtime, journal, self.launcher.config,
                                                        clock=self.clock.monotonic)
         launcher.networks_for = lambda runtime: self.networks
+        from codex_agents.project_driver import RunDriver
+        from tests.login_identity_support import install_after_observer
+        observer = object.__new__(RunDriver)
+        observations = install_after_observer(self, observer, launcher, journal)
         recovery = ContainerRecovery(launcher, journal, fence=lambda entry: None,
             settle=lambda entry: {'state': 'settled'}, remove_workspace=lambda path: True,
-            clock=self.clock.monotonic)
+            observe_after=observer._observe_recovered_after, clock=self.clock.monotonic)
         self.podman.stop_does_nothing = self.podman.rm_fails = True
         self.assertEqual({}, recovery.recover(journal.entries(), orphans=False))
+        self.assertEqual([], observations)
         with self.assertRaisesRegex(RuntimeError, 'unsettled writer'):
             self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)
         self.podman.stop_does_nothing = self.podman.rm_fails = False
@@ -289,6 +546,7 @@ class DispatchTests(unittest.TestCase):
         next_lease = self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)
         next_lease.finish(gone=True)
         self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+        self.assertEqual(1, len(observations))
 
     @requirements('S26-GONE')
     def test_low2_no_effect_custody_transition_holds_registry_lock(self):
@@ -522,6 +780,9 @@ class DispatchTests(unittest.TestCase):
         ticket = registry.issue(OwnedExecutionKey('prj_' + 'a' * 32, 'b' * 64,
             'run:' + 'c' * 64, self.bridge_id), deadline_ns=time.monotonic_ns() + 60_000_000_000)
         ticket.prepare_container(CodexAdapter(), {'prompt': 'stdin only'}, self.workspace)
+        # Production admits the run's login before dispatch (project_driver._admit_container); D1259: the scrubber now
+        # requires that admission, so the fixture admits as production does instead of relying on the removed fallback.
+        self.launcher.admit_dispatch(self.journal.container_entry(self.bridge_id)['run_handle'], 'codex')
         self.netpod.missing = True
         with mock.patch.object(bridge, 'tracking_available', return_value=True), \
                 mock.patch.object(registry, '_create') as create:
@@ -592,13 +853,20 @@ class DispatchTests(unittest.TestCase):
     def test_adapter_maps_bridge_control_files_and_stdin_to_read_only_mount(self):
         root = Path(self.workspace)
         for adapter in (CodexAdapter(), ClaudeAdapter()):
-            request = {'prompt': 'S26_TASK_ONLY_ON_STDIN', 'bridge_argv': ('/host/client', '--settings',
-                str(root / 'control/settings.json'), '-o', str(root / 'control/last-message.json')),
+            options = (('--output-schema', str(root / 'control/settings.json'), '-o',
+                        str(root / 'control/last-message.json')) if adapter.provider_id == 'codex' else
+                       ('--settings', str(root / 'control/settings.json')))
+            request = {'prompt': 'S26_TASK_ONLY_ON_STDIN', 'bridge_argv': ('/host/client', *options),
                 'bridge_stdin': b'read ' + str(root / 'export/context.json').encode(), 'workspace': str(root)}
             command = adapter.container_command(request)
             self.assertIn('/usr/local/bin/' + adapter.provider_id, command)
             self.assertIn('/workspace/control/settings.json', command)
-            self.assertIn('/tmp/cocolo-last-message.json', command)
+            if adapter.provider_id == 'codex':
+                self.assertIn('/tmp/cocolo-last-message.json', command)
+            else:
+                with self.assertRaisesRegex(ValueError, 'contained bridge'):
+                    adapter.container_command({**request, 'bridge_argv': (*request['bridge_argv'], '-o',
+                                              str(root / 'control/last-message.json'))})
             self.assertNotIn(str(root), ' '.join(command))
             self.assertEqual(b'read /workspace/export/context.json', adapter.container_stdin(request))
 
@@ -705,6 +973,82 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual({}, self.netpod.containers)
         self.assertEqual(['podman'], list(self.netpod.networks))
 
+    @requirements('GL-CUS-8')
+    def test_probe_finishes_lease_after_hm1_orphan_removal(self):
+        """BLK-12: HM-1 removes the probe's Claude orphan with a runtime of its own, so the login lease the launcher's
+        runtime holds is finished by the probe, and only once the OS has proven the container gone."""
+        probe = self.probe()
+        started = self.start(ClaudeAdapter())
+        runtime = self.launcher.runtime_of(started)
+        lease = runtime._login_leases[started.name]
+        # custody until death proof: while the container runs, the lease is never finished
+        self.assertFalse(runtime.finish_login_lease(started.name, cgroup_path=started.cgroup_path))
+        self.assertTrue(lease.active)
+        self.assertIn(started.name, runtime._login_leases)
+        with mock.patch.object(container_launch, 'networks_for_runtime', return_value=self.networks), \
+                contextlib.redirect_stdout(io.StringIO()):
+            probe.hm1_removes_orphan(self.launcher, self.journal, runtime.state_root, started, None,
+                                     self.launcher.config)
+        self.assertNotIn(started.name, self.podman.containers)
+        self.assertFalse(lease.active)
+        self.assertNotIn(started.name, runtime._login_leases)
+        # the login is free again: a new writer can be reserved
+        self.store.reserve('claude', 'reader').writer.finish(gone=True)
+        # a second finish finds nothing left to finish
+        self.assertFalse(runtime.finish_login_lease(started.name, cgroup_path=started.cgroup_path))
+
+    @requirements('GL-CUS-8')
+    def test_a_lease_whose_finish_fails_stays_owned_and_a_retry_with_fresh_proof_finishes_it(self):
+        """U4 fix round 1 M2: the runtime keeps its ownership handle until the lease is finished. A finalizer that
+        raises once leaves the lease active AND still held by the runtime; a retry asks the OS again and finishes it.
+        The runtime's own stop keeps it the same way (its gone answer never fails, the lease stays retryable)."""
+        started = self.start(ClaudeAdapter())
+        runtime = self.launcher.runtime_of(started)
+        lease = runtime._login_leases[started.name]
+        finish = type(lease).finish
+        failures = []
+
+        def flaky(this, *, gone):
+            if not failures:
+                failures.append(gone)
+                raise OSError('the lease file could not be synced')
+            return finish(this, gone=gone)
+        proof = cr.GoneState('gone', 'the OS proved it gone')
+        with mock.patch.object(runtime, 'gone', return_value=proof) as gone, \
+                mock.patch.object(type(lease), 'finish', flaky):
+            with self.assertRaises(OSError):
+                runtime.finish_login_lease(started.name, cgroup_path=started.cgroup_path)
+            self.assertTrue(lease.active)
+            self.assertIs(lease, runtime._login_leases.get(started.name))
+        # the runtime's own stop: a failing finish is noted, the stop stays "gone", and the lease stays held
+        failures.clear()
+        with mock.patch.object(type(lease), 'finish', flaky):
+            result = runtime.stop(started.name, grace_seconds=0, cgroup_path=started.cgroup_path)
+        self.assertEqual('gone', result.outcome)
+        self.assertIn('login lease could not be finished', result.detail)
+        self.assertTrue(lease.active)
+        self.assertIs(lease, runtime._login_leases.get(started.name))
+        # Spy on the real gone method: the retry must request a new OS proof before it finishes the lease.
+        with mock.patch.object(runtime, 'gone', wraps=runtime.gone) as retry_gone:
+            self.assertTrue(runtime.finish_login_lease(started.name, cgroup_path=started.cgroup_path))
+        retry_gone.assert_called_once_with(started.name, cgroup_path=started.cgroup_path)
+        self.assertFalse(lease.active)
+        self.assertNotIn(started.name, runtime._login_leases)
+        self.assertEqual(1, gone.call_count)  # the first try used the injected proof; the retry used the real method
+
+    @requirements('GL-CUS-8')
+    def test_probe_refuses_when_hm1_leaves_the_lease_unfinished(self):
+        """The probe fails (never reports success) when the lease cannot be finished after HM-1."""
+        probe = self.probe()
+        started = self.start(ClaudeAdapter())
+        runtime = self.launcher.runtime_of(started)
+        with mock.patch.object(container_launch, 'networks_for_runtime', return_value=self.networks), \
+                mock.patch.object(type(runtime), 'finish_login_lease', return_value=False, create=True), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, 'login lease was not finished'):
+                probe.hm1_removes_orphan(self.launcher, self.journal, runtime.state_root, started, None,
+                                         self.launcher.config)
+
     # -- S26 fix round 1 (review 040-s26-review-run-20261205-093608: worker and verifier MEDIUMs, native-adjacent LOWs)
     @contextlib.contextmanager
     def held_policy(self):
@@ -797,10 +1141,12 @@ class DispatchTests(unittest.TestCase):
         lease.finish(gone=True)
 
     @requirements('S26-GONE')
+    @requirements('U18-I3')
     def test_r1_login_marker_recovery_failure_never_blocks_c4_settlement(self):
         from codex_agents.container_recovery import ContainerRecovery
         (self.launcher.runtime.state_root / 'projects' / self.launcher.runtime.project_id / 'egress').mkdir(mode=0o700)
-        self.start(CodexAdapter())
+        self.launcher.start_dispatch(self.bridge_id, CodexAdapter(), {'prompt': 'fixture'},
+            workspace=self.workspace, run_tag='a' * 32, deadline_ns=time.monotonic_ns() + 60_000_000_000)
         self.journal.release()
         journal = LaunchJournal(self.journal.directory)
         self.addCleanup(journal.release)
@@ -811,13 +1157,19 @@ class DispatchTests(unittest.TestCase):
                                                        clock=self.clock.monotonic)
         launcher.networks_for = lambda runtime: self.networks
         settled = []
+        from codex_agents.project_driver import RunDriver
+        from tests.login_identity_support import install_after_observer
+        observer = object.__new__(RunDriver)
+        observations = install_after_observer(self, observer, launcher, journal)
         recovery = ContainerRecovery(launcher, journal, fence=lambda entry: None,
             settle=lambda entry: settled.append(entry['token']) or {'state': 'settled'},
-            remove_workspace=lambda path: True, clock=self.clock.monotonic)
+            remove_workspace=lambda path: True, observe_after=observer._observe_recovered_after,
+            clock=self.clock.monotonic)
         with mock.patch.object(cr.ContainerRuntime, 'recover_login', side_effect=OSError('racing lock file')):
             self.assertEqual({self.token: 'settled'}, recovery.recover(journal.entries(), orphans=False))
         self.assertEqual([self.token], settled)
         self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+        self.assertEqual(1, len(observations))
 
     @requirements('S26-OFF', 'S26-ORPHAN')
     def test_r1_hm1_switched_off_orphan_stop_never_touches_login_locks(self):
@@ -910,11 +1262,13 @@ class DefaultTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             container_launch.read_only_config(config)
 
-    @requirements('S26-OFF', 'S26-REFUSAL')
+    @requirements('S26-OFF', 'S26-REFUSAL', 'GL-ACT-1')
     def test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access(self):
         config = container_launch.ContainerLaunchConfig('image', 'profile')
+        # GL-ACT-1 (S26 go-live U1): the five runner gates join the eight S26 review gates.
         self.assertEqual({'vm_share_layout', 'identity_login_binding', 's20_low_d', 's20_low_b', 's20_low_c',
-                          'choice6_seccomp_review', 'reviewed_image', 's29a'},
+                          'choice6_seccomp_review', 'reviewed_image', 's29a', 'runner_write_profile', 'runner_store',
+                          'independent_deadline', 'runner_transport', 'login_confidentiality'},
                          {key for key, _ in container_launch.ACTIVATION_BLOCKERS})
         for blocker, reason in (
                 ('vm_share_layout', 'VM share layout'),
@@ -927,6 +1281,19 @@ class DefaultTests(unittest.TestCase):
                     mock.patch.object(container_launch, 'runtime_for') as runtime:
                 with self.assertRaisesRegex(container_launch.ContainerLaunchRefused, reason):
                     container_launch.launcher_for('project', None)
+                machine.assert_not_called()
+                runtime.assert_not_called()
+        # GL-ACT-1: EVERY shipped gate, alone, refuses before machine, state (the journal's state root) or engine.
+        for blocker, reason in container_launch.ACTIVATION_BLOCKERS:
+            with self.subTest(shipped=blocker), \
+                    mock.patch.object(container_launch, 'SETTINGS', config), \
+                    mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ((blocker, reason),)), \
+                    mock.patch.object(container_launch, 'journal_state_root') as state, \
+                    mock.patch.object(container_launch, 'machine_for') as machine, \
+                    mock.patch.object(container_launch, 'runtime_for') as runtime:
+                with self.assertRaisesRegex(container_launch.ContainerLaunchRefused, re.escape(reason)):
+                    container_launch.launcher_for('project', object())
+                state.assert_not_called()
                 machine.assert_not_called()
                 runtime.assert_not_called()
 
@@ -950,7 +1317,7 @@ class DefaultTests(unittest.TestCase):
         machine.assert_not_called()
         runtime.assert_not_called()
 
-    @requirements('S26-OFF')
+    @requirements('S26-OFF', 'GL-ACT-2')
     def test_r1_production_launcher_call_never_passes_explicit_settings(self):
         """Review r1 (verifier LOW): explicit `settings` skips the activation gates (tests and the primary probe
         only). Every product call of launcher_for passes no settings, so the gates always apply in production."""
@@ -962,3 +1329,180 @@ class DefaultTests(unittest.TestCase):
                 if isinstance(node, ast.Call) and getattr(node.func, 'attr', getattr(node.func, 'id', None)) == 'launcher_for':
                     calls.append((path.name, len(node.args), [keyword.arg for keyword in node.keywords]))
         self.assertEqual([('project_driver.py', 2, [])], calls)
+        # GL-ACT-2 (S26 go-live U1), extended to the runner modules and every product route: the whole installed
+        # orchestration tree and the repository scripts. Any form that could reach the gate-skipping seam counts:
+        # an aliased import, a reference that is not a plain call (partial, a stored callable), getattr by name,
+        # extra positional or ** arguments, and direct ContainerLauncher construction (no gates at all). Only the
+        # primary probe may use the seam; container_launch.py itself defines it.
+        orchestration = package.parent
+        scripts = Path(__file__).resolve().parents[3] / 'scripts'
+        runner_modules = sorted(str(path.relative_to(orchestration)) for path in package.rglob('*.py')
+                                if 'runner' in path.name and 'review_runner' not in path.name)
+        for name in ('codex_agents/runner.py', 'codex_agents/adapters/runner_transport.py',
+                     'codex_agents/adapters/codex_runner.py', 'codex_agents/adapters/claude_runner.py'):
+            self.assertIn(name, runner_modules)
+        sources = seam_pin_sources(orchestration, scripts, Path(container_launch.__file__))
+        self.assertTrue(set(orchestration / name for name in runner_modules) <= set(sources))
+        self.assertEqual([('codex_agents/project_driver.py', 'call', 2, [])],
+                         [hit for path in sources for hit in launcher_seam_references(path, orchestration, scripts)])
+        # U1 fix round 1 (L1): the scripts root is really scanned, nested scripts included, the probe only at its
+        # exact path. (M1): computed access fails closed; these are the reviewed existing computed loads, none of
+        # which names or reaches the launch module (test seams, exception typing, bytecode loading, owner tools).
+        self.assertIn(scripts / 'setup_wizard' / 'effects.py', sources)
+        self.assertNotIn(scripts / PROBE, sources)
+        self.assertEqual(REVIEWED_COMPUTED_ACCESS,
+                         [hit for path in sources for hit in seam_dynamic_access(path, orchestration, scripts)])
+
+    @requirements('GL-ACT-2')
+    def test_u1r1_seam_pin_reports_computed_access_to_the_launch_module(self):
+        """U1 fix round 1, M1 (review 040-s26-u1-review): a computed name (getattr(container_launch, 'launcher_' +
+        'for'), vars(...)[...], __dict__, globals(), a module loaded by a computed name) reaches the gate-skipping
+        seam without naming it, so the pin must report every such form. Planted files only; nothing is imported."""
+        import tempfile
+        planted = {
+            'computed_getattr': "from codex_agents import container_launch\n"
+                                "getattr(container_launch, 'launcher_' + 'for')(p, j, settings=c)\n",
+            'computed_construct': "from . import container_launch\n"
+                                  "getattr(container_launch, 'Container' + 'Launcher')(r, j, c)\n",
+            'vars_lookup': "from . import container_launch\nvars(container_launch)['launcher_' + 'for'](p, j, settings=c)\n",
+            'dict_lookup': "from . import container_launch\ncontainer_launch.__dict__[name](p, j, settings=c)\n",
+            'module_alias': "from . import container_launch as cl\nseam = cl\n",
+            'module_passed': "from . import container_launch\nopen_seam(container_launch)\n",
+            'dotted_import': "import codex_agents.container_launch as cl\ngetattr(cl, name)(p, j, settings=c)\n",
+            'package_attribute': "import codex_agents\ngetattr(codex_agents.container_launch, name)(p, j, settings=c)\n",
+            'globals_lookup': "from . import container_launch\nglobals()['container_' + 'launch'].SETTINGS\n",
+            'computed_import': "import importlib\nimportlib.import_module('codex_agents.' + name)\n",
+            'computed_sys_modules': "import sys\nsys.modules['codex_agents.container_' + 'launch']\n",
+            'computed_sys_modules_get': "import sys\nsys.modules.get(name)\n",
+            'repository_module_lookup': "from . import project_driver\ngetattr(project_driver, 'container_' + 'launch')\n",
+            'star_import': "from .container_launch import *\n",
+            'module_by_name_unused': "import importlib\nseam = importlib.import_module('codex_agents.container_launch')\n",
+            'switch_write': "from . import container_launch\ncontainer_launch.SETTINGS = config\n",
+            'private_access': "from . import container_launch\ncontainer_launch._launcher(p, j, c)\n",
+        }
+        allowed = ("from . import container_launch\nimport signal\n"
+                   "off = container_launch.SETTINGS is None or bool(container_launch.ACTIVATION_BLOCKERS)\n"
+                   "clone_module('container_launch').SETTINGS\ngetattr(signal, name)\ngetattr(self, name)\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'allowed.py').write_text(allowed, encoding='utf-8')
+            self.assertEqual([], seam_pin_hits(root / 'allowed.py', root))
+            for name, text in planted.items():
+                with self.subTest(form=name):
+                    path = root / (name + '.py')
+                    path.write_text(text, encoding='utf-8')
+                    self.assertTrue(seam_pin_hits(path, root), name)
+
+    @requirements('GL-ACT-2')
+    def test_u1k1_seam_pin_reports_namespace_and_star_imports_from_the_launch_module(self):
+        """U1 acceptance correction K1 (confirm review 040-s26-u1-confirm, MEDIUM): `from codex_agents.container_launch
+        import __dict__ as ns` then ns['launcher_' + 'for'](p, j, settings=c) reaches the gate-skipping seam with no
+        form the pin knew. Importing any dunder, private name or namespace object (anything the launch module does
+        not define itself, e.g. a module it imports) from it, reading such a name off the module, and any star import
+        of it, is reported. Planted files only; nothing is imported."""
+        import tempfile
+        planted = {
+            'dict_import_call': "from codex_agents.container_launch import __dict__ as ns\n"
+                                "ns['launcher_' + 'for'](p, j, settings=c)\n",
+            'deferred_dict_import': "def later(name):\n    from .container_launch import __dict__ as ns\n"
+                                    "    return ns[name](p, j, settings=c)\n",
+            'getattribute_import': "from codex_agents.container_launch import __getattribute__ as read\n"
+                                   "read('launcher_' + 'for')(p, j, settings=c)\n",
+            'builtins_import': "from .container_launch import __builtins__ as b\n",
+            'loader_import': "from codex_agents.container_launch import __loader__, __spec__\n",
+            'private_import': "from .container_launch import _private\n",
+            'module_object_import': "from codex_agents.container_launch import sys as s\n"
+                                    "getattr(s.modules['codex_agents.container_' + n], name)(p, j, settings=c)\n",
+            'imported_module_import': "from .container_launch import user_settings\n",
+            'module_object_read': "from codex_agents import container_launch\n"
+                                  "container_launch.sys.modules['codex_agents.container_' + n]\n",
+            'mixed_import': "from codex_agents.container_launch import ContainerLaunchConfig, __dict__\n",
+            'star_import': "from codex_agents.container_launch import *\n",
+        }
+        allowed = ("from codex_agents.container_launch import ContainerLaunchConfig, ContainerLaunchRefused\n"
+                   "from .container_launch import StartedContainer, stop_retry_delay\n"
+                   "from . import container_launch\n"
+                   "off = container_launch.SETTINGS is None or bool(container_launch.ACTIVATION_BLOCKERS)\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'allowed.py').write_text(allowed, encoding='utf-8')
+            self.assertEqual([], seam_pin_hits(root / 'allowed.py', root))
+            for name, text in planted.items():
+                with self.subTest(form=name):
+                    path = root / (name + '.py')
+                    path.write_text(text, encoding='utf-8')
+                    self.assertIn(('namespace-import' if 'import' in name else 'module-use'),
+                                  [hit[1] for hit in seam_pin_hits(path, root)], name)
+
+    @requirements('GL-ACT-2')
+    def test_u1r1_seam_pin_exempts_only_the_exact_probe_and_needs_the_scripts_root(self):
+        """U1 fix round 1, L1: only `scripts/probe_s26_container.py` itself is exempt (a same-named file elsewhere is
+        scanned), and a missing scripts or orchestration root fails instead of scanning nothing."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            orchestration, scripts = root / 'orchestration', root / 'scripts'
+            (orchestration / 'codex_agents').mkdir(parents=True)
+            (scripts / 'production').mkdir(parents=True)
+            launch = orchestration / 'codex_agents' / 'container_launch.py'
+            launch.write_text('', encoding='utf-8')
+            (orchestration / 'codex_agents' / 'product.py').write_text('x = 1\n', encoding='utf-8')
+            call = 'from codex_agents.container_launch import launcher_for\nlauncher_for(p, j, settings=c)\n'
+            (scripts / PROBE).write_text(call, encoding='utf-8')
+            (scripts / 'production' / PROBE).write_text(call, encoding='utf-8')
+            sources = seam_pin_sources(orchestration, scripts, launch)
+            self.assertNotIn(scripts / PROBE, sources)
+            self.assertNotIn(launch, sources)
+            self.assertIn(scripts / 'production' / PROBE, sources)
+            self.assertIn(('production/probe_s26_container.py', 'call', 2, ['settings']),
+                          [hit for path in sources for hit in seam_pin_hits(path, orchestration, scripts)])
+            for missing in ((orchestration, root / 'no-scripts'), (root / 'no-orchestration', scripts)):
+                with self.subTest(missing=missing), self.assertRaises(AssertionError):
+                    seam_pin_sources(*missing, launch)
+            (scripts / PROBE).unlink()
+            with self.assertRaises(AssertionError):     # the exemption names a file that is not there any more
+                seam_pin_sources(orchestration, scripts, launch)
+
+    @requirements('GL-ACT-2')
+    def test_u1r2_launch_module_has_only_the_reviewed_seam_sites(self):
+        """U1 fix round 2, M2 (verifier, review 040-s26-u1-review): container_launch.py itself is scanned too. Inside
+        it the seam may appear only at its reviewed sites: `def launcher_for`, `class ContainerLauncher` and the one
+        gated construction inside launcher_for. A re-export, alias, wrapper, subclass or computed reach fails."""
+        launch = Path(container_launch.__file__)
+        self.assertEqual('container_launch.py', launch.name)
+        self.assertEqual(REVIEWED_LAUNCH_MODULE_SITES, launch_module_seam_sites(launch))
+
+    @requirements('GL-ACT-2')
+    def test_u1r2_launch_module_scan_reports_reexports_and_wrappers(self):
+        """U1 fix round 2, M2: planted forms in a copy of the launch module (never imported) each change the sites,
+        so the pin above fails on them; the shipped source alone matches the reviewed sites."""
+        import tempfile
+        shipped = Path(container_launch.__file__).read_text(encoding='utf-8')
+        planted = {
+            'alias': 'open_launcher = launcher_for\n',
+            'wrapper_call': 'def open_launcher(p, j, c):\n    return launcher_for(p, j, settings=c)\n',
+            'wrapper_positional': 'def open_launcher(p, j, c):\n    return launcher_for(p, j, c)\n',
+            'wrapper_construct': 'def open_launcher(r, j, c):\n    return ContainerLauncher(r, j, c)\n',
+            'subclass': 'class FreeLauncher(ContainerLauncher):\n    pass\n',
+            'partial': 'import functools\nopen_launcher = functools.partial(launcher_for, settings=None)\n',
+            'export_list': "__all__ = ['launcher_for']\n",
+            'export_string': "EXPORTED = 'ContainerLauncher'\n",
+            'redefinition': 'def launcher_for(project_id, journal, settings=None):\n    return None\n',
+            'class_builder': 'class Builder:\n    @classmethod\n    def make(cls, r, j, c):\n        return cls(r, j, c)\n',
+            'type_copy': 'def again(launcher, r, j, c):\n    return type(launcher)(r, j, c)\n',
+            'class_attribute': 'def again(launcher, r, j, c):\n    return launcher.__class__(r, j, c)\n',
+            'new': 'def blank(kind):\n    return kind.__new__(kind)\n',
+            'globals_lookup': "def find(name):\n    return globals()['launcher_' + name]\n",
+            'own_module': 'def find(name):\n    return getattr(sys.modules[__name__], name)\n',
+            'computed_getattr': 'def find(module, name):\n    return getattr(module, name)\n',
+            'exec': "exec('open_launcher = launcher_' + 'for')\n",
+            'module_loader': "import importlib\nme = importlib.import_module(__name__)\n",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'container_launch.py'
+            path.write_text(shipped, encoding='utf-8')
+            self.assertEqual(REVIEWED_LAUNCH_MODULE_SITES, launch_module_seam_sites(path))
+            for name, text in planted.items():
+                with self.subTest(form=name):
+                    path.write_text(shipped + '\n\n' + text, encoding='utf-8')
+                    self.assertNotEqual(REVIEWED_LAUNCH_MODULE_SITES, launch_module_seam_sites(path), name)

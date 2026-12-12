@@ -106,6 +106,10 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Package 0.8.94 (D126):
+  - Record the exact runtime digest after S26 integration; preserve every prior release digest. Containers remain off.
+    This bookkeeping update makes no live or install claim.
+
 - Package 0.8.93 (S47C-3):
   - Codex CLI admission uses `>=0.164.0,<0.178.0`. The darwin-arm64 0.177.1
     executable (SHA-256 `fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989`)

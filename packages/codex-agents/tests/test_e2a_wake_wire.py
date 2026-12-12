@@ -54,6 +54,7 @@ def wake_payload(epoch=None, seq=1, state='exact', due=None):
 class StoreBase(unittest.TestCase):
     def setUp(self):
         self.fixture = store_tests.LearningStoreTests(methodName='runTest')
+        self.addCleanup(self.fixture.doCleanups)
         with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
             self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
@@ -282,6 +283,8 @@ class WakePublisherTests(unittest.TestCase):
 @unittest.skipUnless(SANDBOXED, 'account signature workers need the reviewed macOS sandbox')
 class WireBase(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
         temporary = tempfile.TemporaryDirectory(dir=SHORT_TMP)
         self.addCleanup(temporary.cleanup)
         self.base = Path(temporary.name)

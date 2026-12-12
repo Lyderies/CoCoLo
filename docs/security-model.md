@@ -373,3 +373,13 @@ These are accepted limits of this release. A report that shows one is worse than
   Homebrew and python.org install that way. The per-user cache folder and the records folder were
   verified unwritable only in Codex 0.164's macOS sandbox; `$XDG_RUNTIME_DIR` on Linux was not tested
   live.
+
+## S26 owner runner policy (still switched off)
+
+COCOLO_CHILD_SESSION is not an isolation boundary: a native child sharing the owner's credentials can unset
+an environment marker. The marker is a refusal guard for cooperating child processes. The real protection is
+U6a's protected directory and mount checks plus the closed containment gates (U9). No native same-user process
+is claimed to be isolated by this policy loader. All activation gates remain closed and SETTINGS remains None.
+The policy reader checks private owner-state parent directories and file identity before/after opening; it never
+imports workspace, scratch, container-mount or project-local policy files. A missing runner folder is created
+privately through the registry store and uses installed defaults when no owner policy exists.

@@ -1,0 +1,75 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-STORE-4",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4",
+   "statement": "Migration fences both authorities, requires independent custody evidence and explicit reconciliation, archives every legacy byte outside the project, and atomically switches a versioned registry. Legacy answers and lifetime requests are never promoted/replayed; STOP/PAUSE survive startup; coordination locks stay in the project."
+  },
+  {
+   "id": "GL-STORE-4-F1",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-F1",
+   "statement": "Cleanup resumes after tombstone creation with a pre-existing README; different post-switch legacy edits still hold."
+  },
+  {
+   "id": "GL-STORE-4-F2",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-F2",
+   "statement": "Only the owner may abort a v1 legacy-authority migration before the switch; abort removes its fence without changing legacy files; no abort after switch."
+  },
+  {
+   "id": "GL-STORE-4-F3",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-F3",
+   "statement": "Reconciliation exceptions and invalid registries, including during hold reporting, produce plain held results without escaping exceptions."
+  },
+  {
+   "id": "GL-STORE-4-F4",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-F4",
+   "statement": "Owner STOP during migration is accepted without promotion or refuses plainly with the shared-lock reason and retry instruction."
+  },
+  {
+   "id": "GL-STORE-4-F5",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-F5",
+   "statement": "Migration inventory coverage scopes archive components to the archive namespace and cannot cover unrelated generic archives or files names."
+  },
+  {
+   "id": "GL-STORE-4-R2-F1",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-R2-F1",
+   "statement": "Cleanup durably syncs every manifest parent on recovery, including absent files and nested parents, and publishes a synced tombstone before saving completion."
+  },
+  {
+   "id": "GL-STORE-4-R2-F2",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-R2-F2",
+   "statement": "Registry validation refuses missing or malformed status-dependent manifests with MigrationHeld before cleanup."
+  },
+  {
+   "id": "GL-STORE-4-R2-F3",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-R2-F3",
+   "statement": "Tombstone ValueError refusals after the switch return a plain held result with protected authority preserved."
+  },
+  {
+   "id": "GL-STORE-4-R2-F4",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-R2-F4",
+   "statement": "Owner abort refuses a busy legacy runner lock with retry advice and durably removes the fence marker before the registry, including interrupted-abort recovery."
+  },
+  {
+   "id": "GL-STORE-4-R2-F5",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-R2-F5",
+   "statement": "Every mutating owner command, including PAUSE and policy changes, refuses shared store lock contention with a plain command-specific busy/retry message."
+  },
+  {
+   "id": "GL-STORE-4-R2-F6",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-R2-F6",
+   "statement": "Both round-1 archive inventory regressions fail against the pre-fix helper bodies and pass after restoration; top-level archives exclusion is recorded separately in the assertion inventory."
+  },
+  {
+   "id": "GL-STORE-4-A1",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-A1",
+   "statement": "Tombstone recovery republishes after interruption inside publication and requires file fsync before publication and containing-directory fsync after publication before completion is saved."
+  },
+  {
+   "id": "GL-STORE-4-A2",
+   "source": "tests/requirements/s26-golive-u8.json#GL-STORE-4-A2",
+   "statement": "Migration registry writes use durable atomic publication with file and containing-directory fsync, propagate sync failures, and use the store exclusive cross-process flock; implementation evidence is recorded in STATUS-u8.md."
+  }
+ ]
+}

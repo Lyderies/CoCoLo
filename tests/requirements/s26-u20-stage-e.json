@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/s26/U20-HELPERS.md Stage E / D1349; approved design reviews/040-s26-u20-d4-design-run-20261208-213817",
+ "requirements": [
+  {
+   "id": "U20-E1",
+   "statement": "Children checks receive exactly HOME, USER, LOGNAME, PATH, LANG; A4R-2 remains unchanged."
+  },
+  {
+   "id": "U20-E2",
+   "statement": "Helpers reread the admitted session with explicit dependency and TMPDIR context, preserving all refusals."
+  },
+  {
+   "id": "U20-E3",
+   "statement": "Only an admitted protected runner holding its lock publishes private process-bound authority; bounded no-follow reads and receipt retirement resist stale or replaced records."
+  },
+  {
+   "id": "U20-E4",
+   "statement": "The protected helper authenticates its direct parent and exact project/runtime/state binding; caller-selected sessions and child/container callers refuse."
+  },
+  {
+   "id": "U20-E5",
+   "statement": "A refused report never becomes a clean children answer."
+  }
+ ]
+}

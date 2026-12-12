@@ -540,6 +540,8 @@ class SealRootTests(SpiralCase):
         return runner
 
     def record_project(self, state_root, used, checked_ms):
+        # Registry lookup requires an existing project; the seal remains uninitialized.
+        self.records.parent.parent.mkdir(exist_ok=True)
         from codex_agents.runner import main
         snapshot = dict(v=1, steps=[], reviews=[], runs=[], last_merge_ms=None,
                         usage={PROV: dict(used_pct=used, checked_ms=checked_ms, handoff_planned=False)})

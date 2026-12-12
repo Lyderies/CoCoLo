@@ -5,7 +5,7 @@ raw email, organisation and account identifiers never leave this module.
 """
 
 from __future__ import annotations
-from .child_launch import child_launch
+from .child_launch import NATIVE_REFUSAL_REASON, child_launch, refuse_native
 
 from .adapters.app_server import ReadOnlyAppServerSession
 from .provider_registry import ConfigurationError
@@ -106,6 +106,19 @@ class ObservationError(ContractError):
     def __init__(self, message: str, reason_code: str = "observation_failed") -> None:
         super().__init__(message)
         self.reason_code = reason_code
+
+
+class NativeLaunchRefused(ObservationError):
+    """S26 go-live U9 (GL-SCOPE-1, GL-LAUNCH-2): a provider child was not started on this computer because a CoCoLo
+    runner session exists. Terminal, with its own plain message (`child_launch.native_refusal`), and never a failed
+    start: every observation consumer records it as the existing `client_unavailable` reading (no new stored code),
+    and `refusal` names it for callers that tell it apart."""
+
+    counts_as_failed_start = False
+
+    def __init__(self, message: str, *, provider: str, path: str) -> None:
+        super().__init__(message, "client_unavailable")
+        self.refusal, self.provider, self.path = NATIVE_REFUSAL_REASON, provider, path
 
 
 def observation_failure_reason(error: BaseException) -> str:
@@ -355,8 +368,10 @@ def read_client_version(
     """Run the resolved client's `--version`; None when it fails or is unrecognised.
 
     A missing version is recorded as such, so admission denies it by reason.
+    While a runner session exists it is refused (NativeLaunchRefused), never read as a missing version (GL-SCOPE-1).
     """
 
+    refuse_native(provider, 'observation')
     try:
         launch = child_launch(provider, [executable, "--version"], client_environment(environ, tmpdir), purpose='diagnostic')
         output = _bounded_output(

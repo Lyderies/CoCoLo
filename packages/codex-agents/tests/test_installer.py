@@ -371,10 +371,12 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue(installer.verify(target)["ready"])
 
     def test_installed_runtime_creates_registered_project_partition_backup(self) -> None:
+        from tests.helper_pins import pin_installed_runtime_processes
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             target = self.target(directory)
             inputs = self.project_inputs(directory)
             installer.install(target, apply=True, **inputs)
+            pin_installed_runtime_processes(self, target)
             subprocess.run(["git", "-C", str(target), "add", "."], check=True)
             subprocess.run(
                 ["git", "-C", str(target), "commit", "-qm", "install package"],

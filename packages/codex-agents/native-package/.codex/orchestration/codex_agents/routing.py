@@ -263,7 +263,21 @@ def validate_project_agent_mapping(
         raise PolicyError("project agent mapping values must be non-empty strings")
 
     discovery_policy = load_discovery_policy(discovery_policy_path)
-    catalog = discover(root, discovery_policy)
+    from .immutable_import import UnsafeImport
+    try:
+        catalog = discover(root, discovery_policy)
+    except UnsafeImport as exc:
+        raise PolicyError(f"project agent catalog is not ready: {exc}") from exc
+    # Snapshot refusal can make the catalog unready before validate_agent runs.
+    # Preserve the mapped definition's specific no-symlink diagnosis.
+    for candidate in catalog["candidates"]:
+        if (candidate["source"] == "project" and candidate["kind"] == "agent"
+                and candidate["name"] in (*roles.values(), *verifiers.values())):
+            current = root
+            for part in Path(candidate["path"]).parts:
+                current /= part
+                if current.is_symlink():
+                    raise PolicyError(f"mapped project agent must not be a symlink: {candidate['name']}")
     if not catalog["ready"]:
         raise PolicyError("project agent catalog is not ready")
     selected: dict[str, tuple[dict[str, Any], Path]] = {}

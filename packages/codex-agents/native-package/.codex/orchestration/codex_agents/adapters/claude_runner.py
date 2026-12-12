@@ -1,11 +1,13 @@
 """RT-18 Claude session transport, ported from a92d479."""
-from ..child_launch import child_launch, claude_init_reports_memory
+from ..child_launch import child_launch, claude_init_reports_memory, refuse_native
 import json
 import queue
 import signal
 import threading
 from .. import runner_proc as orch_proc
+from ..runner_proc import LINE_MAX
 from .runner_transport import Adapter, offer
+from ..immutable_import import parse_json
 
 
 # S47D-K2: each step's wait when a session that reports memory is stopped (SIGTERM, then SIGKILL).
@@ -27,6 +29,7 @@ class ClaudeTransport(Adapter):
         self._inflight = 0      # written to the process, result not yet polled
         self._write_failed = False
         self._eof_sent = False
+        self._reader_closed = threading.Event()
 
     def argv_for(self, model, effort):
         pol = self.policy
@@ -48,24 +51,31 @@ class ClaudeTransport(Adapter):
         refusal = bridge.provider_adapter('claude').managed_configuration_refusal(bridge)
         if refusal is not None:
             raise ValueError(refusal)
+        refuse_native('claude', 'runner')  # GL-SCOPE-1: the runner's model child is contained, never native
         launch = child_launch('claude', self.argv_for(model, effort), self.env(extra_env), path='runner')
         self.proc = orch_proc.ProcGroup(launch.argv, cwd=str(cwd), env=launch.environment,
                                         linger=self.policy.get("exit_linger_s", 10))
-        threading.Thread(target=self._read, args=(self.proc, self.events), daemon=True).start()
+        threading.Thread(target=self._read, args=(self.proc, self.events, self._reader_closed), daemon=True).start()
 
     @staticmethod
-    def _read(proc, q):
+    def _read(proc, q, closed=None):
         """Parsed events onto the bounded queue (A4R-5: the reader waits while it is full; once the group is ended
-        nothing more is queued)."""
+        nothing more is queued, except the reader's own refusal reason while the consumer is still active)."""
         abandoned = getattr(proc, "_abandon", None)
+        end_cancel = abandoned
         end = {"type": "_eof"}
         try:
             for line in proc.stdout:
+                # ProcGroup._Lines bounds pipe reads and yields immutable text.
+                # Preserve the ordinary provider's pipe limit, including for
+                # iterable fixtures. Contained transport owns its smaller cap.
+                if len(line.encode('utf-8')) > LINE_MAX:
+                    return
                 line = line.strip()
                 if not line:
                     continue
                 try:
-                    ev = json.loads(line)
+                    ev = parse_json(line)
                 except (ValueError, RecursionError):
                     continue
                 if (isinstance(ev, dict) and ev.get("type") == "system" and ev.get("subtype") == "init"
@@ -76,6 +86,9 @@ class ClaudeTransport(Adapter):
                     # afterwards finds the group released). A group that cannot be proven empty stays owned and
                     # retried (runner_proc.unfinished), as for any other close.
                     end = {"type": "_eof", "reason": "init_memory_present"}
+                    # Ending the group abandons provider output, but the active runner still needs this reason.
+                    # Keep bounded backpressure; only an actual transport close cancels this notification.
+                    end_cancel = closed
                     stop = getattr(proc, "end", None)
                     if stop is not None:
                         stop(((signal.SIGTERM, MEMORY_STOP_WAIT_S), (signal.SIGKILL, MEMORY_STOP_WAIT_S)))
@@ -85,7 +98,12 @@ class ClaudeTransport(Adapter):
         except (OSError, ValueError):   # includes UnicodeDecodeError; the stream ends either way
             pass
         finally:
-            offer(q, end, abandoned)
+            offer(q, end, end_cancel)
+
+    def close(self, wait_s=30, sigint_wait_s=5, term_wait_s=5, kill_wait_s=5):
+        # Before any process waits: release a refusal notification blocked on a full queue.
+        self._reader_closed.set()
+        return super().close(wait_s, sigint_wait_s, term_wait_s, kill_wait_s)
 
     def _write(self, text):
         """A4R-4: a bounded, STOP-cancellable write. Any failure (a child that stopped reading, a partial write)

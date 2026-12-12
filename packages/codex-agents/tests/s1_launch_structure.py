@@ -21,12 +21,37 @@ BUILDERS = {
     'billing_probe_worker.py': ('_prepare',),
 }
 
-# Reviewed functions that only READ launch text (they decide whether a command would start an agent) and build no argv.
+# Reviewed functions that only READ launch text (they decide whether a command would start an agent) and synthesize no
+# launch command (a validator may return the checked copy of the argv it was given, never a new one).
 # The launch-literal heuristic names them because they hold 'codex'/'exec'/'-p'; each is listed with its reason, is
 # pinned under 'detectors' in the inventory, and stops being exempt the moment it contains any process sink.
 DETECTORS = {
     'enforce_guard.py:_Analysis.command': 'S53g guard: parses one shell command (words, wrappers, git flags) to find an '
                                          'agent launch it must refuse; it never starts a process or returns an argv.',
+    'contained_arguments.py:contained_arguments': 'S26 U17e grammar (D1215): validates a contained provider argv token '
+                                                  'by token and refuses owner channels; it never starts a process and '
+                                                  'returns only the checked copy of the argv it was given.',
+}
+
+# Reviewed container-only provider builders (S26, D1215). Host child_launch refuses container launches, so these
+# argv are checked by container_runtime's spec checks (the U17e provider grammar) when ContainerLauncher starts them.
+# Each stays exempt from the child_launch rule only while it starts no process itself.
+CONTAINED_BUILDERS = {
+    'adapters/contained_transport.py:ContainedTransport.argv_for': 'S26 U10: the contained orchestrator argv; started '
+        'only by ContainerLauncher.start_runner after container_runtime validates it (provider grammar, runner launch).',
+}
+
+# Container-engine attach sinks (D1215/D1216): the process they start must be the engine's attach command, never a
+# provider argv. Their first argument must come only from launcher.interactive_attach_arguments(...).
+ATTACH_SINKS = {
+    'adapters/contained_transport.py:ContainedTransport.start',
+}
+# Reviewed U16 inventory reconciliation: merge-library direct sinks were removed;
+# both bounded and unbounded Git execution now belong to the single pinned route.
+REVIEWED_SINK_REASONS = {
+    'git_plumbing.py:run_git.execute:run': 'U16: exact-event permit and checked metadata at the sole Git route.',
+    'adapters/contained_transport.py:ContainedTransport.start:ProcGroup':
+        'U10: attaches only to the already admitted container, never a host provider argv.',
 }
 
 PROFILE_SINKS = {
@@ -95,7 +120,22 @@ def _file_inventory(path, source):
                 or isinstance(node.func, ast.Attribute) and name(node.func.value) in {'subprocess', 'orch_proc'}
                 and node.func.attr in {'run', 'call', 'check_call', 'check_output', 'create_subprocess_exec'})
 
-    def visit(node, scope=()):
+    def attach_argv(argument, function):
+        def attach_call(value):
+            return isinstance(value, ast.Call) and name(value.func) == 'interactive_attach_arguments'
+        if attach_call(argument):
+            return True
+        if not isinstance(argument, ast.Name) or function is None:
+            return False
+        sources = [n.value for n in ast.walk(function) if isinstance(n, ast.Assign)
+                   and any(isinstance(t, ast.Name) and t.id == argument.id for t in n.targets)]
+        sources += [n.value for n in ast.walk(function) if isinstance(n, (ast.AnnAssign, ast.AugAssign))
+                    and isinstance(n.target, ast.Name) and n.target.id == argument.id]
+        return bool(sources) and all(attach_call(value) for value in sources)
+
+    def visit(node, scope=(), function=None):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function = node
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             scope = (*scope, node.name)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -108,13 +148,21 @@ def _file_inventory(path, source):
                                and not any(is_sink(n) for n in ast.walk(node)))
             if listed_detector:
                 detectors.append(path + ':' + qualified)
-            elif qualified in BUILDERS.get(path, ()) or literal_launch:
+            elif (qualified in BUILDERS.get(path, ()) or literal_launch
+                  or path + ':' + qualified in CONTAINED_BUILDERS):
                 builders.append(path + ':' + qualified)
-                if not any(isinstance(n, ast.Call) and name(n.func) == 'child_launch' for n in ast.walk(node)):
+                contained = path + ':' + qualified in CONTAINED_BUILDERS
+                if contained:
+                    if any(is_sink(n) for n in ast.walk(node)):
+                        missing.append(path + ':' + qualified)
+                elif not any(isinstance(n, ast.Call) and name(n.func) == 'child_launch'
+                             for n in ast.walk(node)):
                     missing.append(path + ':' + qualified)
         if is_sink(node):
             sinks.append(path + ':' + '.'.join(scope) + ':' + (name(node.func) or 'popen'))
             owner = path + ':' + '.'.join(scope)
+            if owner in ATTACH_SINKS and not attach_argv(node.args[0] if node.args else None, function):
+                missing.append(owner + ':unattached-process-argv')
             if owner in PROFILE_SINKS:
                 argument = node.args[0] if node.args else None
                 profiled = isinstance(argument, ast.Attribute) and argument.attr == 'argv'
@@ -123,6 +171,6 @@ def _file_inventory(path, source):
                 if not (profiled or via_builder):
                     missing.append(owner + ':unprofiled-process-argv')
         for child in ast.iter_child_nodes(node):
-            visit(child, scope)
+            visit(child, scope, function)
     visit(tree)
     return tuple(sinks), tuple(builders), tuple(detectors), tuple(missing)

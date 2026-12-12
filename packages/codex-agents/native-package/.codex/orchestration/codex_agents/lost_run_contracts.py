@@ -23,8 +23,14 @@ class SettleLostInput:
     claim_request_id: str
     bridge_run_id: str
     lease_digest: str
+    outcome: str | None = None
+    capacity_only: bool = False
 
     def __post_init__(self):
+        if type(self.capacity_only) is not bool or (self.capacity_only and self.outcome is not None):
+            raise ClaimError('claim_cleanup_invalid')
+        if self.outcome not in (None, 'cocolo_login_identity_mismatch'):
+            raise ClaimError('claim_cleanup_invalid')
         try:
             LaunchClaimInput(self.run_handle, self.identity_digest)
         except ClaimError:
@@ -35,7 +41,12 @@ class SettleLostInput:
 
     def payload(self):
         self.__post_init__()
-        return asdict(self)
+        data = asdict(self)
+        if self.outcome is None:
+            data.pop('outcome')
+        if not self.capacity_only:
+            data.pop('capacity_only')
+        return data
 
 
 def decode_settle_lost(payload):

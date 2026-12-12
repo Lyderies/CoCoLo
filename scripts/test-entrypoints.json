@@ -93,5 +93,14 @@
       "root:test_s53g_enforce.FailClosedTests.test_a_missing_interpreter_or_guard_file_or_a_broken_guard_refuses",
       "root:test_s53g_enforce.BlockingGuardTests.test_launches_from_either_provider_are_refused_by_the_real_hook_process"
     ]
+  },
+  "packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_recovery.py": {
+    "checks": [
+      "root:test_entrypoint_inventory.EntryPointTests.test_argparse_entrypoints_start_in_real_stdlib_only_processes",
+      "codex:tests.test_golive_recovery.RealLedgerRecoveryTests.test_C3_owner_records_trusted_admitted_outcome",
+      "codex:tests.test_golive_recovery.RealLedgerRecoveryTests.test_C3_owner_records_trusted_mismatch_outcome"
+    ],
+    "module": "codex_agents.container_recovery",
+    "probe": "help"
   }
 }

@@ -33,8 +33,16 @@ from .signature_inputs import SignatureInputSnapshot
 from .signature_payloads import decode_signature_payloads, signature_payload_response_limit
 from .signature_process import SIGNATURE_PROCESS_READY, SIGNATURE_PROCESS_READY_BYTES
 
-_HELPER_ROOT = Path(__file__).resolve().parent.parent
 _BOOTSTRAP = '''import sys
+allowed={"codex_agents","codex_agents.contracts","codex_agents.learning_contracts","codex_agents.owner_record_payload",
+         "codex_agents.owner_key_contracts","codex_agents.signature_inputs","codex_agents.signature_input_wire",
+         "codex_agents.signature_payloads","codex_agents.signature_process","codex_agents.signature_sandbox"}
+class FixedImports:
+    def find_spec(self,name,path=None,target=None):
+        if (name.partition(".")[0] in {"sqlite3","_sqlite3"}
+                or (name.partition(".")[0] == "codex_agents" and name not in allowed)):
+            raise RuntimeError("signature helper dependency refused")
+sys.meta_path.insert(0,FixedImports())
 from pathlib import Path
 _bc_root=Path(sys.argv[1])
 _bc_file=_bc_root/'bytecode_runtime.py'
@@ -42,15 +50,6 @@ _bc_namespace={'__name__':'_cocolo_bytecode','__file__':str(_bc_file)}
 exec(compile(_bc_file.read_bytes(),str(_bc_file),'exec'),_bc_namespace)
 _bc_namespace['activate'](_bc_root)
 sys.path.insert(0,sys.argv[1])
-allowed={"codex_agents.contracts","codex_agents.learning_contracts","codex_agents.owner_record_payload",
-         "codex_agents.owner_key_contracts","codex_agents.signature_inputs","codex_agents.signature_input_wire",
-         "codex_agents.signature_payloads","codex_agents.signature_process","codex_agents.signature_sandbox"}
-class FixedImports:
-    def find_spec(self,name,path=None,target=None):
-        if (name.partition(".")[0] in {"sqlite3","_sqlite3"}
-                or (name.startswith("codex_agents.") and name not in allowed)):
-            raise RuntimeError("signature helper dependency refused")
-sys.meta_path.insert(0,FixedImports())
 from codex_agents.signature_process import main
 raise SystemExit(main(sys.argv[2:]))
 '''
@@ -98,6 +97,7 @@ class _Context:
         self.roots_reaped = 0
         self.wire = None
         self.batch = None
+        self.runtime_pin = None
 
     def sample(self, *, stopping=True):
         now = time.monotonic_ns()
@@ -144,6 +144,7 @@ def _cleanup_process_checked(context, timeout_s=None):
         return False
     process = context.process
     if process is None:
+        _release_runtime_pin(context)
         return True
     _close_streams(process)
     if not context.reaped:
@@ -170,6 +171,7 @@ def _cleanup_process_checked(context, timeout_s=None):
     context.tree = None
     context.guarded = False
     context.reaped = False
+    _release_runtime_pin(context)
     return True
 
 
@@ -235,6 +237,7 @@ def unproven_children(context):
             context.scratch = None
     except BaseException:  # noqa: BLE001 - a folder left behind holds no child
         pass
+    _release_runtime_pin(context)
     return []
 
 
@@ -243,10 +246,28 @@ def children_ended(context):
     return unproven_children(context) == []
 
 
+def _release_runtime_pin(context):
+    pin = getattr(context, 'runtime_pin', None)
+    if pin is not None:
+        context.runtime_pin = None
+        pin.__exit__(None, None, None)
+
+
 def _exchange(context, mode, data=None):
     context.sample()
+    from .installed_helpers import protected_helper
+    if getattr(context, 'runtime_pin', None) is None:
+        pin = protected_helper('codex_agents/signature_process.py')
+        try:
+            helper = pin.__enter__()
+        except (ValueError, OSError):
+            # Selection refused before create_child: cleanup can prove no start.
+            # Keep the existing fixed failure reason; never mark custody unknown.
+            raise _Stop('signature_execution_worker_failed') from None
+        context.runtime_pin = pin
+        context.helper_root = helper.parent.parent
     arguments = ['prepare', str(context.limits.max_rows), str(context.limits.max_field_bytes)] if mode == b'P' else ['verify']
-    command = [str(Path(sys.executable).resolve()), *PYTHON_ISOLATION_FLAGS, '-c', _BOOTSTRAP, str(_HELPER_ROOT), *arguments]
+    command = [str(Path(sys.executable).resolve()), *PYTHON_ISOLATION_FLAGS, '-c', _BOOTSTRAP, str(context.helper_root), *arguments]
     if sys.platform == 'darwin':
         command = ['/usr/bin/sandbox-exec', '-p', _profile(context.scratch), *command]
     context.no_fork_from_exec = sys.platform == 'darwin'

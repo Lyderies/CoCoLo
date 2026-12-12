@@ -110,28 +110,18 @@ class RunnerGitHardeningTests(unittest.TestCase):
 
     @requirements('S32-GIT-HARDENED')
     def test_every_runner_git_call_uses_the_plumbing_executable_options_and_environment(self):
-        calls = []
-        from codex_agents import runner_proc
-        original = runner_proc.run
-
-        def recording(argv, **options):
-            calls.append((argv, options.get('env')))
-            return original(argv, **options)
-
+        # GL-STORE-9 supersedes the old argv/env assertions: no process at all.
         from unittest import mock
-        with mock.patch.object(runner_proc, 'run', side_effect=recording):
+        from codex_agents import runner_proc
+        with mock.patch.object(runner_proc, 'run') as launched:
             CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1).sync_changes(self.project)
-            Records(Path(self.tmp.name) / 'records').snapshot_git(self.project)
+            records = Records(Path(self.tmp.name) / 'records')
+            records.snapshot_git(self.project)
+            self.assertEqual('main', records.state()['branch'])
             runner = object.__new__(Runner)
             runner.project, runner.policy = self.project, {}
-            runner._git_dir()
-        self.assertTrue(calls)
-        for argv, env in calls:
-            self.assertEqual(self.git, argv[0])
-            self.assertEqual(list(git_plumbing.GIT_OPTIONS), argv[1:1 + len(git_plumbing.GIT_OPTIONS)])
-            self.assertLessEqual(git_plumbing.GIT_ENVIRONMENT.items(), env.items())
-        self.assertEqual({'rev-parse'},  # decision 680 (was 678's plumbing set; the change view is off)
-                         {argv[argv.index('-C') + 2] for argv, _ in calls})
+            self.assertEqual((True, self.project / '.git'), runner._git_dir())
+        launched.assert_not_called()
 
 
     def hostile(self, name):
@@ -238,23 +228,23 @@ class RunnerGitHardeningTests(unittest.TestCase):
         # Decision 676: a check followed by a porcelain read is a race (an include written in between defines
         # filter.late.clean and info/attributes activates it); the change view reads helper-free plumbing only.
         from unittest import mock
-        from codex_agents import runner_proc
+        from codex_agents import runner_git
         (self.project / '.git' / 'info').mkdir(exist_ok=True)
         (self.project / '.git' / 'info' / 'attributes').write_text('*.txt filter=late diff=late\n')
         late = self.base / 'late.cfg'
         late.write_text('')
         self.plain('config', 'include.path', str(late))
-        original = runner_proc.run
+        original = runner_git._read
         injected = []
 
         def check_then_change(*args, **options):
-            # A4R-9: injected at runner_proc.run (it exists): after every check, right before each git call runs.
+            # A4R-9 / GL-STORE-9: change the include immediately before each reference read.
             late.write_text('[filter "late"]\n\tclean = %s\n\tprocess = %s\n[diff "late"]\n\ttextconv = %s\n'
                             % (self.hostile('late-clean'), self.hostile('late-process'), self.hostile('late-textconv')))
             injected.append(True)
             return original(*args, **options)
 
-        with mock.patch.object(runner_proc, 'run', side_effect=check_then_change):
+        with mock.patch.object(runner_git, '_read', side_effect=check_then_change):
             self.read_everything()
         self.assertTrue(injected, 'the race was never injected')
         self.assertEqual([], self.ran())

@@ -275,7 +275,14 @@ def serve_project(state_root, project_root, *, stopped=None, idle_stop_ns=IDLE_S
                   liveness=LIVENESS):
     """Run the host until a signal, idleness, withdrawal or a writer fault; return a closed report."""
 
+    from .git_admission import admission_authority
     state = CollectorPaths(state_root)
+    with admission_authority(state.root):
+        return _serve_project(state, project_root, stopped=stopped, idle_stop_ns=idle_stop_ns,
+                              bundle_root=bundle_root, liveness=liveness)
+
+
+def _serve_project(state, project_root, *, stopped, idle_stop_ns, bundle_root, liveness):
     root = _canonical_project_root(Path(project_root))
     try:
         project_id = CollectorClient(state.socket, timeout=2).project(root)

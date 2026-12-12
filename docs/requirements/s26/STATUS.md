@@ -1,3 +1,7 @@
+# Container activation status
+
+The package includes the runner controls, login writer, probe and proxy code. Execution stays disabled. See [the pre-activation checklist](U21-CHECKLIST.md) for the separate native, live and owner checks. The activation tests cover direct runner starts, deferred imports and control subcommands.
+
 # Raw S26 test logs removed from the tree (2026-12-05, decision 1017, publish gate PG-4/PG-19)
 
 The 50 raw unittest logs that the S26 builds wrote here (`test_*.txt`, `r1-*.txt`, `final-*.txt`; first committed

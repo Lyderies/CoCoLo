@@ -143,7 +143,7 @@ class ImageTests(RuntimeCase):
         lease = store.start(CodexAdapter(), "primary", request={"prompt": "x"}, run=run)
         self.assertTrue(lease.handle.ok, lease.handle)
         args = self.podman.commands("create")[-1]
-        self.assertIn(f"--volume={selected.path}:/var/cocolo-home/.codex:rw", args)
+        self.assertFalse(any(str(selected.path) in arg for arg in args))  # GL-CON-11
         self.assertNotIn(str(owner), str(args))
         with self.assertRaises(LoginBusy):
             store.start(CodexAdapter(), "primary", login=True, run=lambda p: None)

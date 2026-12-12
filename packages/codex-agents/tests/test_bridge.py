@@ -21,6 +21,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 from unittest import mock
+from tests.helper_pins import helper_bootstrap
 
 # Subprocess fixtures import this module outside the parallel runner.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
@@ -164,6 +165,8 @@ class BridgeTestCase(unittest.TestCase):
     """A git project, an installed bundle with a Claude agent, and fake clients."""
 
     def setUp(self) -> None:
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         base = Path(self.temporary.name)
         self.project = base / "project"
@@ -1508,7 +1511,7 @@ class ChildTerminationTests(unittest.TestCase):
     def start(self, directory: Path, deadline: float, wall_offset: float = 0) -> tuple[subprocess.Popen, int]:
         marker = directory / "child-group"
         driver = subprocess.Popen(
-            [sys.executable, "-c", DRIVER, str(ORCHESTRATION_ROOT), str(marker),
+            [sys.executable, "-c", helper_bootstrap() + DRIVER, str(ORCHESTRATION_ROOT), str(marker),
              str(deadline), str(wall_offset)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
@@ -1663,6 +1666,8 @@ class DescendantTerminationTests(unittest.TestCase):
     """Descendants outside the child's group or session die with it; nothing else does."""
 
     def setUp(self) -> None:
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
@@ -1715,7 +1720,7 @@ class DescendantTerminationTests(unittest.TestCase):
 
     def driver(self, deadline: float) -> subprocess.Popen:
         return subprocess.Popen(
-            [sys.executable, "-c", TREE_DRIVER, str(ORCHESTRATION_ROOT),
+            [sys.executable, "-c", helper_bootstrap() + TREE_DRIVER, str(ORCHESTRATION_ROOT),
              str(self.directory), str(deadline), TREE_CHILD],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
@@ -1800,10 +1805,41 @@ class DescendantTerminationTests(unittest.TestCase):
     def test_a_watchdog_that_does_not_acknowledge_aborts_the_run(self) -> None:
         silent = self.directory / "silent_watchdog.py"
         silent.write_text("import sys\n")
-        with mock.patch.object(bridge, "WATCHDOG_SCRIPT", silent):
+        import hashlib
+        helper = self.directory / 'codex_agents' / 'process_tree.py'
+        helper.parent.mkdir(exist_ok=True)
+        helper.write_bytes(silent.read_bytes())
+        readiness = mock.Mock(wraps=bridge.await_ready)
+        def observe(*args):
+            readiness.spy_return = readiness(*args)
+            return readiness.spy_return
+        with mock.patch.object(bridge, 'await_ready', side_effect=observe), \
+                contextlib.ExitStack() as pins:
+            from codex_agents import installed_helpers
+            digest = hashlib.sha256(helper.read_bytes()).hexdigest()
+
+            @contextlib.contextmanager
+            def silent_body(name, project=None):
+                self.assertEqual('codex_agents/process_tree.py', name)
+                installed_helpers.checked_digest(helper, digest)
+                yield helper
+
+            pins.enter_context(mock.patch.object(installed_helpers, 'protected_helper', silent_body))
+            owner = bridge._WatchdogOwner()
+            try:
+                with self.assertRaises(bridge._Abort) as refused:
+                    owner.start(123, 'birth', time.monotonic() + 5)
+                self.assertEqual('watchdog_unavailable', str(refused.exception))
+                self.assertIsNone(refused.exception.__cause__, 'silent helper must not fail selection')
+                self.assertTrue(readiness.called)
+                self.assertFalse(readiness.spy_return)
+            finally:
+                owner.reap()
             outcome, frames = self.run_tree(linger=120, deadline=60)
         self.assertEqual({"returncode": None, "abort": "watchdog_unavailable"}, outcome)
         self.assertEqual([], frames)
+        self.assertTrue(readiness.called, 'silent helper must reach acknowledgement, not selection refusal')
+        self.assertFalse(readiness.spy_return, 'silent helper must not acknowledge')
 
 
 def sequence(*values):
@@ -1827,6 +1863,7 @@ class ProcessTreeTests(unittest.TestCase):
     """Adoption and signalling decisions on recorded kernel records."""
 
     def setUp(self) -> None:
+        self.enterContext(mock.patch.object(process_tree, 'process_gone', return_value=False))
         # pid -> (parent, group, birth, exited). 100 is the child; 101 its child; 102
         # its grandchild, leading a group of its own; 103 an orphan left in 102's
         # group; 200 and 201 are unrelated.
@@ -1864,7 +1901,10 @@ class ProcessTreeTests(unittest.TestCase):
     def recorded(self, *tables):
         with mock.patch.object(process_tree, "process_table", sequence(*tables)), \
                 mock.patch.object(process_tree.time, "sleep"), \
-                mock.patch.object(process_tree.os, "kill", self.kill), \
+                mock.patch.object(process_tree.os, "pidfd_open", side_effect=lambda pid: pid, create=True), \
+                mock.patch.object(process_tree.os, "close"), \
+                mock.patch.object(process_tree.signal, "pidfd_send_signal", self.kill, create=True), \
+                mock.patch.object(process_tree.os, "kill", side_effect=AssertionError("unbound signal")), \
                 mock.patch.object(process_tree.os, "killpg",
                                   lambda group, signum: self.signals.append(
                                       ("group", group, signum))):
@@ -1924,7 +1964,6 @@ class ProcessTreeTests(unittest.TestCase):
             tree.terminate()
         kill = signal.SIGKILL
         self.assertEqual([
-            ("group", 100, kill), ("group", 102, kill),
             ("pid", 100, kill), ("pid", 101, kill), ("pid", 102, kill),
         ], self.signals)
 
@@ -1941,10 +1980,10 @@ class ProcessTreeTests(unittest.TestCase):
         with self.recorded(listing):
             tree.terminate()
         kill = signal.SIGKILL
-        self.assertEqual([("group", 100, kill), ("pid", 100, kill), ("pid", 101, kill)],
+        self.assertEqual([("pid", 100, kill), ("pid", 101, kill)],
                          self.signals)
-        # Adoption, the round's two checks, then the leader and the pid signal checks.
-        self.assertGreaterEqual(len(reads), 5)
+        # A changed identity is never released as confirmed cleanup.
+        self.assertTrue(tree._cleanup_incomplete, "identity loss must retain cleanup custody")
 
     def test_without_a_snapshot_only_verified_records_are_signalled_once(self) -> None:
         tree = self.tree()
@@ -1952,7 +1991,6 @@ class ProcessTreeTests(unittest.TestCase):
             tree.terminate()
         kill = signal.SIGKILL
         self.assertEqual([
-            ("group", 100, kill), ("group", 102, kill),
             ("pid", 100, kill), ("pid", 101, kill), ("pid", 102, kill),
         ], self.signals)
 
@@ -1981,7 +2019,6 @@ class ProcessTreeTests(unittest.TestCase):
         announced.assert_called_once_with()
         kill = signal.SIGKILL
         self.assertEqual([
-            ("group", 100, kill), ("group", 102, kill),
             ("pid", 100, kill), ("pid", 101, kill), ("pid", 102, kill),
         ], self.signals)
 
@@ -4012,6 +4049,8 @@ CODEX_HOST = {"CODEX_THREAD_ID": "tests-thread", "CODEX_SESSION_ID": "tests-sess
 class HostOwnershipTests(CliTestCase):
     def setUp(self) -> None:
         super().setUp()
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
         self.ledger.close()
 
     def admit(self, provider: str) -> str:

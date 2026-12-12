@@ -10,6 +10,7 @@ from tests.support import ORCHESTRATION_ROOT
 from test_framework import requirements
 from tests.test_s17c_provider_adapters import configuration
 from codex_agents.adapters import installed_adapters
+from codex_agents import child_launch
 from codex_agents.installed_catalogue import installed_context, load_context
 from codex_agents.model_catalogue import catalogue_schema, load_catalogue
 from codex_agents.provider_registry import ConfigurationError, load_registry
@@ -329,7 +330,9 @@ def launch_transcript(module, provider):
             mock.patch.object(module.time, 'monotonic', return_value=1.0), \
             mock.patch.object(providers, '_home', return_value='/trusted/account'), \
             mock.patch.object(providers, 'trusted_search_path', return_value='/trusted/bin'), \
-            mock.patch.object(providers.pwd, 'getpwuid', return_value=SimpleNamespace(pw_name='fixture')):
+            mock.patch.object(providers.pwd, 'getpwuid', return_value=SimpleNamespace(pw_name='fixture')), \
+            mock.patch.object(child_launch, 'runner_session_active', return_value=None):
+        # D1334: no runner session (the U16 launch-time session check reads the owner's home, which this fixture fakes).
         result, report = getattr(module, 'run_' + provider)(**options)
         return {'argv': run.call_args.args[0], 'stdin': run.call_args.kwargs['stdin_data'].decode(), 'environment': run.call_args.kwargs['environment'],
                 'cwd': str(run.call_args.kwargs['cwd']), 'deadline_seconds': run.call_args.kwargs['deadline_seconds'],

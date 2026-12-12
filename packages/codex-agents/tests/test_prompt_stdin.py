@@ -1,5 +1,6 @@
 """Owner 927: exercise adapter launches through the real stdin pump, with fake providers."""
 import json
+import inspect
 import os
 from pathlib import Path
 import subprocess
@@ -36,7 +37,9 @@ class PromptStdinTests(unittest.TestCase):
             return process
 
         tree = SimpleNamespace(identify=lambda _: True, root_birth='fake',
-            root_exited=lambda: processes[0].poll() is not None, terminate=lambda: None)
+            root_exited=lambda: processes[0].poll() is not None, terminate=lambda *, owned_process=None: None)
+        self.assertIn('owned_process', inspect.signature(tree.terminate).parameters,
+                      'the custody fake must accept the production terminate keyword')
         run_child = bridge.run_child
         outcomes = []
 

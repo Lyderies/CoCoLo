@@ -1,0 +1,425 @@
+"""U17f R1: hostile output at the real contained delivery boundaries."""
+import base64
+import json
+import os
+import shutil
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+from urllib.parse import quote
+
+import tests.support  # noqa: F401
+from test_framework import requirements
+from codex_agents import result_scrubbing as rs
+from codex_agents import runner_records
+from tests import test_bridge as bridge_fixture
+from tests import test_golive_results as results
+from tests import test_golive_transport as transport
+
+TOKEN = 'isolated-token-17f+/with=padding'
+
+
+def forms(secret):
+    raw = secret.encode()
+    out = [secret, quote(secret, safe=''), ''.join('%%%02X' % b for b in raw),
+           ''.join('\\u%04x' % ord(c) for c in secret)]
+    for offset in range(3):
+        for encode in (base64.b64encode, base64.urlsafe_b64encode):
+            encoded = encode(b'x' * offset + raw).decode()
+            out.extend((encoded, encoded.rstrip('=')))
+    out.extend((''.join('%%%02x' % b if i % 2 else '%%%02X' % b for i, b in enumerate(raw)),
+                ''.join('\\u%04X' % ord(c) if i % 2 else '\\u%04x' % ord(c) for i, c in enumerate(secret))))
+    return out
+
+
+@requirements('GL-CON-5', why_not_scenario='Real credential files and scrubber; hostile structures and rotation are injected locally.')
+class ScrubberFixTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.path = self.root / 'auth.json'
+        self.write(TOKEN)
+
+    def write(self, token):
+        self.path.write_text(json.dumps({'tokens': {'access_token': token}}))
+
+    def test_h1_encoded_values_and_uninspectable_values(self):
+        scrub = rs.ResultScrubber([self.root], {})
+        for value in forms(TOKEN):
+            with self.subTest(encoding=value):
+                self.assertNotEqual(value, scrub(value), 'encoded credential escaped scrubbing')
+        for value in (b'\xff', object(), {'text': 'x' * (1024 * 1024 + 1)}):
+            with self.subTest(kind=type(value).__name__):
+                with self.assertRaises(ValueError):
+                    scrub(value)
+
+    def test_h1_non_object_frames_refuse_plainly(self):
+        for value in ([], None, 'not a frame'):
+            scrub = rs.ResultScrubber([self.root], {})
+            try:
+                scrub.feed(value)
+            except ValueError:
+                pass
+            except Exception as error:
+                self.fail('malformed frame escaped plain refusal: ' + type(error).__name__)
+            else:
+                self.fail('malformed frame was accepted')
+
+    def test_h2_every_split_and_three_frames(self):
+        for secret in forms(TOKEN):
+            for split in range(1, len(secret)):
+                scrub = rs.ResultScrubber([self.root], {})
+                self.assertTrue(callable(getattr(scrub, 'feed', None)), 'stream carry window is missing')
+                frames = []
+                for piece in (secret[:split], secret[split:]):
+                    frames.extend(scrub.feed({'method': 'item/agentMessage/delta', 'params': {'delta': piece}}))
+                frames.extend(scrub.finish())
+                text = ''.join(f['params']['delta'] for f in frames)
+                self.assertNotIn(secret, text)
+                self.assertIn('[removed]', text)
+        scrub = rs.ResultScrubber([self.root], {})
+        frames = []
+        for piece in (TOKEN[:7], TOKEN[7:15], TOKEN[15:]):
+            frames.extend(scrub.feed({'text': piece}))
+        frames.extend(scrub.finish())
+        self.assertNotIn(TOKEN, ''.join(f['text'] for f in frames))
+
+    def test_h3_malformed_json_refuses_setup_and_refresh(self):
+        scrub = rs.ResultScrubber([self.root], {})
+        self.path.write_text('{"access_token": "' + TOKEN + '",')
+        for action in (lambda: rs.ResultScrubber([self.root], {}), lambda: scrub(TOKEN)):
+            with self.subTest(action=action):
+                with self.assertRaisesRegex(ValueError, 'could not be'):
+                    action()
+
+    def test_h4_rotation_union_and_identity_cache(self):
+        scrub = rs.ResultScrubber([self.root], {})
+        second = 'rotation-B-' + 'b' * 20
+        third = 'rotation-C-' + 'c' * 20
+        self.write(second)
+        scrub('frame')
+        self.write(third)
+        scrub('frame')
+        for token in (TOKEN, second, third):
+            self.assertNotIn(token, scrub(token), 'an intermediate rotation escaped')
+        with mock.patch.object(rs, 'read_bounded', wraps=rs.read_bounded) as read:
+            for _ in range(5):
+                scrub('ordinary frame')
+            self.assertEqual(0, read.call_count, 'unchanged credentials must not be reread per frame')
+
+    def test_h4_union_bound_refuses_output(self):
+        self.assertTrue(hasattr(rs, 'MAX_CREDENTIAL_VALUES'), 'credential union has no bound')
+        with mock.patch.object(rs, 'MAX_CREDENTIAL_VALUES', 2):
+            scrub = rs.ResultScrubber([self.root], {})
+            self.write('rotation-B-' + 'b' * 20)
+            scrub('second')
+            self.write('rotation-C-' + 'c' * 20)
+            with self.assertRaises(ValueError):
+                scrub('third')
+
+    def test_m1_metadata_short_values_usage_and_prose_unchanged(self):
+        metadata = {'type': 'oauth', 'expires_at': 999999999, 'scopes': ['read-account-scope'],
+                    'account_label': 'ordinary-account-label', 'access_token': TOKEN, 'id_token': 'abc'}
+        self.path.write_text(json.dumps(metadata))
+        scrub = rs.ResultScrubber([self.root], {})
+        frame = {'type': 'oauth', 'usage': {'input_tokens': 123, 'output_tokens': 456},
+                 'text': 'abc ordinary-account-label read-account-scope the basic approach; bearer of news'}
+        expected = {**frame, 'text': frame['text'].replace('abc ', '[removed] ')}
+        self.assertEqual(expected, scrub(frame))
+        for frame in ({TOKEN: 'value'}, {'type': TOKEN}, {'usage': {'label': TOKEN}}):
+            with self.subTest(frame=frame):
+                with self.assertRaises(ValueError):
+                    scrub(frame)
+
+    def test_m1_stream_end_preserves_ordinary_prose(self):
+        scrub = rs.ResultScrubber([self.root], {})
+        text = 'the basic approach explained by Kai'
+        frames = scrub.feed({'text': text}) + scrub.finish()
+        self.assertEqual(text, ''.join(frame['text'] for frame in frames))
+
+    def test_m2_schemeless_proxy_credentials(self):
+        value = 'proxy-user:proxy-password-u17f'
+        scrub = rs.ResultScrubber([], {'HTTPS_PROXY': value + '@localhost:3128'})
+        self.assertNotIn(value, scrub(value))
+
+    def test_bounds_refuse_depth_secret_size_and_pending_output(self):
+        value = 'leaf'
+        for _ in range(200):
+            value = [value]
+        scrub = rs.ResultScrubber([self.root], {})
+        with self.assertRaises(ValueError):
+            scrub(value)
+        # Independent of the depth failure: every frame is valid on its own.
+        scrub = rs.ResultScrubber([self.root], {})
+        held = {'type': 'assistant', 'message': {'id': 'm', 'text': TOKEN[:12]}}
+        large = {'type': 'ping', 'text': 'z' * 550000}
+        for frame in (held, large):
+            self.assertLess(len(json.dumps(frame).encode()), rs.MAX_INSPECTION_BYTES)
+        self.assertGreater(len(json.dumps([held, large, large]).encode()), rs.MAX_INSPECTION_BYTES)
+        self.assertEqual([], scrub.feed(held))
+        self.assertEqual([], scrub.feed(large))
+        with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+            scrub.feed(large)
+        self.write('x' * (64 * 1024 + 1))
+        with self.assertRaises(ValueError):
+            rs.ResultScrubber([self.root], {})
+
+
+@requirements('GL-CON-5', why_not_scenario='Real bridge and adapters with fake engine attachment and temporary credential files.')
+class BridgeFixTests(unittest.TestCase):
+    setUp = results.ContainedResultsTests.setUp
+    admit = results.ContainedResultsTests.admit
+    ticket = results.ContainedResultsTests.ticket
+    run_result = results.ContainedResultsTests.run_result
+
+    def test_h1_encodings_on_both_contained_bridges(self):
+        for provider in ('claude', 'codex'):
+            with self.subTest(provider=provider):
+                if provider == 'codex':
+                    self.admit()
+                login = self.store.login(provider, 'reader')
+                (login.path / ('auth.json' if provider == 'codex' else '.credentials.json')).write_text(
+                    json.dumps({'access_token': TOKEN}))
+                output = self.run_result(provider, 'safe ' + ' | '.join(forms(TOKEN)))
+                recorded = json.dumps(output, default=str)
+                for value in forms(TOKEN):
+                    self.assertNotIn(value, recorded)
+
+    def test_h2_split_frames_reach_neither_bridge_callback_nor_records(self):
+        for provider in ('claude', 'codex'):
+            login = self.store.login(provider, 'reader')
+            (login.path / 'auth.json').write_text(json.dumps({'access_token': TOKEN}))
+            splits = [(TOKEN[:cut], TOKEN[cut:]) for cut in range(1, len(TOKEN))]
+            splits.append((TOKEN[:5], TOKEN[5:12], TOKEN[12:]))
+            for pieces in splits:
+                with self.subTest(provider=provider, pieces=len(pieces), cut=len(pieces[0])):
+                    self.admit()
+                    shutil.rmtree(self.root / 'control')
+                    (self.root / 'control').mkdir(mode=0o700)
+                    frames = ([{'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': p}]}}
+                               for p in pieces] if provider == 'claude' else
+                              [{'type': 'item.updated', 'item': {'id': 'split', 'type': 'agent_message', 'text': p}} for p in pieces])
+                    observed = []
+                    self.run_result(provider, 'safe final', extra_frames=frames, observed=observed)
+                    text = ''.join(f['message']['content'][0]['text'] if provider == 'claude'
+                                   else f['item']['text'] for f in observed
+                                   if (provider == 'claude' and f.get('type') == 'assistant')
+                                   or (provider == 'codex' and f.get('item', {}).get('id') == 'split'))
+                    self.assertNotIn(TOKEN, text)
+                    self.assertIn('[removed]', text)
+
+    def test_h4_only_selected_login_is_read(self):
+        # A broken other-provider login must not block this run or supply secrets.
+        other = self.store.login('codex', 'reader').path / 'auth.json'
+        other.write_text('{"access_token": "half-written')
+        with mock.patch.object(rs, 'read_bounded', wraps=rs.read_bounded) as read:
+            self.run_result('claude', 'safe final')
+        self.assertNotIn(other, [call.args[0] for call in read.call_args_list])
+
+    def test_l1_bridge_setup_failures_are_clean_and_release_custody(self):
+        from codex_agents import bridge
+        from codex_agents.runner_records import UnsafeRecord
+        for error in (RecursionError('private'), UnsafeRecord('private'), ValueError('private')):
+            self.admit()
+            registry, ticket = self.ticket()
+            from codex_agents.adapters.claude import ClaudeAdapter
+            ticket.prepare_container(ClaudeAdapter(), {}, Path(self.workspace))
+            with mock.patch.object(self.launcher, 'result_scrubber', side_effect=error), \
+                    mock.patch.object(bridge, 'tracking_available', return_value=True), \
+                    mock.patch.object(registry, 'abort_handoff', wraps=registry.abort_handoff) as cleanup:
+                try:
+                    outcome = bridge.run_child(['fake'], environment={}, cwd=Path(self.workspace),
+                        deadline_seconds=1, on_frame=lambda frame: None, _execution=ticket)
+                except Exception as caught:
+                    self.fail('setup escaped clean refusal: ' + type(caught).__name__)
+                self.assertEqual('launch_failed', outcome['abort'])
+                self.assertNotIn('private', str(outcome))
+                cleanup.assert_called_once()
+
+
+@requirements('GL-CON-5', why_not_scenario='Real transport queue with fake engine attachment, including login-derived secrets.')
+class TransportFixTests(unittest.TestCase):
+    setUp = transport.TransportTests.setUp
+    start = transport.TransportTests.start
+
+    def claude_terminal_answers(self, case, adapter, answers):
+        from tests import test_golive_accounting as accounting
+        runner_case = accounting.AccountingTests()
+        accounting.AccountingTests.setUp(runner_case)
+        case.addCleanup(runner_case.doCleanups)
+        runner = runner_case.r
+        runner.session.adapter = adapter
+        self.assertIsInstance(adapter._scrub_result, rs.ResultScrubber)
+        display = case.enterContext(mock.patch.object(runner.display, 'on_text', wraps=runner.display.on_text))
+        completion = case.enterContext(mock.patch.object(runner, 'sync_records', wraps=runner.sync_records))
+        # Suppress only Attachment's automatic 'done' response. The real reader,
+        # scrubber, queue, receipt and Runner recording/display paths remain active.
+        with mock.patch.object(adapter.proc, 'write'):
+            for answer in answers:
+                with self.subTest(answer=answer):
+                    adapter.send('host request')
+                    output = {'cocolo_request_id': adapter._claude_request_id, 'answer': answer}
+                    adapter.proc.lines.put(json.dumps({'type': 'result', 'subtype': 'success',
+                        'is_error': False, 'session_id': adapter.claude_session_id,
+                        'structured_output': output, 'result': json.dumps(output)}))
+                    event = adapter.poll(1)
+                    self.assertIsNotNone(event)
+                    self.assertEqual(output['cocolo_request_id'], event['structured_output']['cocolo_request_id'])
+                    self.assertIn('[removed]', event['structured_output']['answer'])
+                    for value in forms(TOKEN):
+                        self.assertNotIn(value, json.dumps(event))
+                    display.reset_mock()
+                    completion.reset_mock()
+                    before = len(runner.core._rows('messages.jsonl'))
+                    runner.feed(event)
+                    kept = runner.core._rows('messages.jsonl')
+                    self.assertEqual(before + 1, len(kept))
+                    text = event['structured_output']['answer']
+                    self.assertEqual(text, kept[-1]['text'])
+                    display.assert_called_once_with(text)
+                    completion.assert_called_once_with(answered=True, failed=False)
+                    for observed in (kept[-1]['text'], display.call_args.args[0], runner.session.last_text):
+                        self.assertIn('[removed]', observed)
+                        for value in forms(TOKEN):
+                            self.assertNotIn(value, observed)
+
+    @requirements('GL-CON-5', 'GL-U15-B1')
+    def test_structured_answer_login_scrubbed_through_real_scrubber_and_runner(self):
+        from codex_agents.login_store import LoginStore
+        login = LoginStore(self.launcher.runtime.state_root).login('claude', 'reader')
+        (login.path / 'auth.json').write_text(json.dumps({'access_token': TOKEN}))
+        self.claude_terminal_answers(self, self.start('claude'), ['safe ' + TOKEN + ' end'])
+
+    @requirements('GL-CON-5', 'GL-U15-B1', 'GL-U15-C3')
+    def test_m3_login_values_encodings_and_h2_splits_on_both_transports(self):
+        # One isolated fixture per provider, no mocked scrubber or event queue.
+        from codex_agents.login_store import LoginStore
+        from dataclasses import replace
+        for provider in ('claude', 'codex'):
+            with self.subTest(provider=provider):
+                case = unittest.TestCase()
+                try:
+                    transport.TransportTests.setUp(case)
+                    store = LoginStore(case.launcher.runtime.state_root)
+                    login = store.login(provider, 'reader')
+                    (login.path / 'auth.json').write_text(json.dumps({'access_token': TOKEN}))
+                    case.launcher.config = replace(case.launcher.config, login_names=((provider, 'reader'),))
+                    a = transport.TransportTests.start(case, provider)
+                    if provider == 'claude':
+                        # Stage A delivers a whole correlated terminal answer. Test
+                        # each encoding once; joining token slices adds no split coverage.
+                        answers = list(dict.fromkeys('safe ' + value + ' end' for value in forms(TOKEN)))
+                        self.assertEqual(len(answers), len(set(answers)), 'Claude terminal cases must be distinct')
+                        self.claude_terminal_answers(case, a, answers)
+                        continue
+                    def frame(text):
+                        return ({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': text}]}}
+                                if provider == 'claude' else {'method': 'item/agentMessage/delta',
+                                    'params': {'threadId': a.thread_id, 'delta': text}})
+                    for value in forms(TOKEN):
+                        a.proc.lines.put(json.dumps(frame('safe ' + value + ' end')))
+                        event = a.poll(1)
+                        self.assertIsNotNone(event)
+                        self.assertNotIn(value, json.dumps(event))
+                    for cut in range(1, len(TOKEN)):
+                        output = []
+                        for piece in (TOKEN[:cut], TOKEN[cut:] + ' end'):
+                            a.proc.lines.put(json.dumps(frame(piece)))
+                        output.extend((a.poll(1), a.poll(1)))
+                        texts = ''.join(event['message']['content'][0]['text'] for event in output)
+                        self.assertNotIn(TOKEN, texts)
+                        self.assertIn('[removed]', texts)
+                    records = runner_records.Records(Path(case.workspace) / 'recorded', anchor=Path(case.workspace))
+                    records.write_handoff(json.dumps(output), {})
+                    self.assertNotIn(TOKEN, records.handoffs()[-1]['text'])
+                finally:
+                    case.doCleanups()
+
+    def test_l1_transport_constructor_failure_is_plain(self):
+        from codex_agents.runner_records import UnsafeRecord
+        for error in (RecursionError('private'), UnsafeRecord('private'), ValueError('private')):
+            with mock.patch.object(self.launcher, 'result_scrubber', side_effect=error):
+                try:
+                    self.start()
+                except OSError as caught:
+                    self.assertNotIn('private', str(caught))
+                    self.assertIn('Login material', str(caught))
+                except Exception as caught:
+                    self.fail('setup escaped clean refusal: ' + type(caught).__name__)
+                else:
+                    self.fail('unsafe setup was accepted')
+            self.assertEqual([], self.podman.commands('create'))
+
+
+@requirements('GL-TEST-1', 'GL-CON-5', why_not_scenario='Production dispatch, registered adapter and real ledger; only engine and process custody are synthetic.')
+class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
+    def tearDown(self):
+        # This fixture uses an in-process ledger only; no service/CLI is started.
+        self.ledger.close()
+        self.temporary.cleanup()
+
+    def test_h5_production_dispatch_records_claude_result(self):
+        from types import SimpleNamespace
+        from codex_agents import bridge
+        from tests.test_container_launch_journal import write_intent, deadline_ms
+        route, assigned, handle = self.claude_run()
+        case = results.ContainedResultsTests()
+        self.addCleanup(case.doCleanups)
+        results.ContainedResultsTests.setUp(case)
+        self.dispatch_parent = Path(case.workspace).parent / 'dispatch'
+        self.dispatch_parent.mkdir(mode=0o700)
+        self.enterContext(mock.patch.object(bridge, 'WORKSPACE_PARENT', str(self.dispatch_parent)))
+        registry = self.ledger._capacity_executions
+        registry.container_launch = case.launcher
+        original = self.ledger._new_owned_execution
+        tickets = []
+        def issue(*args):
+            token = write_intent(case.launcher)
+            case.journal.admitted(token, args[2], deadline_ms())
+            entry = case.journal.container_entry(args[2])
+            case.launcher.admit_dispatch(entry['run_handle'], 'claude')
+            ticket = original(*args)
+            tickets.append(ticket)
+            return ticket
+        def create(entry, argv, options):
+            read, write = os.pipe()
+            frames = [bridge_fixture.init_frame(), bridge_fixture.result_frame()]
+            os.write(write, ''.join(json.dumps(f) + '\n' for f in frames).encode())
+            os.close(write)
+            return SimpleNamespace(pid=99999999, stdout=os.fdopen(read, 'rb'), stdin=None, returncode=0)
+        tree = mock.Mock(identified=True, root_birth=1)
+        tree.identify.return_value = True
+        tree.root_exited.return_value = True
+        def get_tree(ticket, process):
+            tree.run_tag = registry._entry(ticket).tree.run_tag
+            return tree
+        with mock.patch.object(self.ledger, '_new_owned_execution', side_effect=issue), \
+                mock.patch.object(registry, '_create', side_effect=create), \
+                mock.patch.object(registry, 'tree', side_effect=get_tree), \
+                mock.patch.object(registry, 'watchdog_container', return_value=None), \
+                mock.patch.object(registry, 'watchdog_marker', return_value=None), \
+                mock.patch.object(registry, 'bind'), mock.patch.object(registry, 'watched'), \
+                mock.patch.object(registry, 'finish'), \
+                mock.patch.object(bridge, 'tracking_available', return_value=True), \
+                mock.patch.object(bridge, 'process_table', return_value={}), \
+                mock.patch.object(bridge, '_stop_child'), \
+                mock.patch.object(bridge, '_WatchdogOwner') as watchdog:
+            watchdog.return_value.reap.return_value = True
+            try:
+                output = self.dispatch(route, assigned, handle)
+            except Exception as error:
+                self.fail('production dispatch/recording failed: ' + str(error))
+        self.assertEqual(bridge_fixture.result(), output['result'], output)
+        self.assertTrue(case.podman.commands('create'))
+        with self.ledger.repository(self.project_id) as repository:
+            records = repository.records('dispatch_result')
+        self.assertEqual(1, len(records), 'production dispatch did not persist its result')
+        self.assertEqual(output['bridge_report']['bridge_run_id'], records[0]['bridge_run_id'])
+        kept = output['bridge_report']['raw_answer']
+        self.assertTrue(kept['kept'])
+        files = list((self.state.artifacts / self.project_id).glob('child_answer_*.json'))
+        self.assertEqual(1, len(files))
+        path = files[0]
+        self.assertEqual(output['result'], json.loads(path.read_text()))

@@ -52,6 +52,12 @@ def emit(**value):
 
 
 def main():
+    import atexit
+    import unittest
+    from tests.helper_pins import pin_helper_processes
+    fixture_authority = unittest.TestCase()
+    pin_helper_processes(fixture_authority)
+    atexit.register(fixture_authority.doCleanups)
     data = receive()
     managed_open = data.get('managed_original_open', False)
     lease_scope = None if managed_open else ResultLeaseBinding(**data["scope"])

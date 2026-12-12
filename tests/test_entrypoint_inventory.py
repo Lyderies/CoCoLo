@@ -34,7 +34,8 @@ class EntryPointTests(unittest.TestCase):
         orchestration = ROOT / 'packages/codex-agents/native-package/.codex/orchestration'
         expected = {
             'packages/codex-agents/native-package/.codex/orchestration/' + name for name in
-            ('cli.py', 'learning_hook.py', 'codex_agents/core_api.py', 'codex_agents/egress_proxy.py')}
+            ('cli.py', 'learning_hook.py', 'codex_agents/core_api.py', 'codex_agents/egress_proxy.py',
+             'codex_agents/container_recovery.py')}
         expected.update(('packages/codex-agents/scripts/install.py', 'scripts/install.py', 'scripts/setup-wizard.py'))
         self.assertEqual(expected, {name for name, record in manifest.items() if record.get('probe') == 'help'})
         exercised = set()

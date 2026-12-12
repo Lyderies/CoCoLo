@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+from tests.helper_pins import pin_engine
 
 import tests.support  # noqa: F401
 from tests.support import SHORT_TMP
@@ -168,6 +169,8 @@ class MachineFake(FakePodman):
             target, script = (args[2], args[3]) if len(args) == 4 else (self.default_name, args[2])
             if target not in self.machines or self.machines[target]['State'] != 'running':
                 return cr.PodmanResult(125, '', f'Error: vm "{target}" is not running')
+            if script == 'date +%s.%N':
+                return cr.PodmanResult(0, f'{self.host.time_ms() / 1000:.9f}\n', '')
             if script.startswith('df '):
                 if self.disk_unreadable:
                     return cr.PodmanResult(255, '', 'ssh: connect to host failed')
@@ -439,12 +442,13 @@ class MachineBindingTests(RuntimeCase):
 
     @requirements('S19-3a')
     def test_the_attach_and_watchdog_client_carries_the_machines_connection(self):
-        runtime = self.bound(runner=cr.SubprocessPodman('/opt/podman/bin/podman', global_args=('--log-level=error',)),
+        engine = pin_engine(self)
+        runtime = self.bound(runner=cr.SubprocessPodman(engine, global_args=('--log-level=error',)),
                              host_files=self.host)
         self.assertIsInstance(runtime.runner, cr.SubprocessPodman)
         self.assertEqual(('--log-level=error', '--connection', 'cocolo'), runtime.runner.global_args)
         argv = runtime.attach_arguments('cocolo-run-x')
-        self.assertEqual(['/opt/podman/bin/podman', 'cocolo-run-x', '--log-level=error', '--connection', 'cocolo'],
+        self.assertEqual([engine, 'cocolo-run-x', '--log-level=error', '--connection', 'cocolo'],
                          argv[4:])
 
 
@@ -766,6 +770,7 @@ class WatchdogBindingTests(unittest.TestCase):
         self.podman_path = os.path.join(self.tmp, 'podman')
         Path(self.podman_path).write_text('#!/bin/sh\nexit 99\n')  # never run: the guarded runner is replaced
         os.chmod(self.podman_path, 0o755)
+        pin_engine(self, self.podman_path)
         self.host = FakeHostFiles()
         self.fake = MachineFake(self.host)
         self.fake.add_machine()
@@ -857,8 +862,9 @@ class WatchdogBindingTests(unittest.TestCase):
         check = health_containers.ContainerCheck(state, runner=self.fake, host_files=self.host, machine='cocolo')
         self.assertEqual([], check._sweep(None))
         listing = [call for call in self.fake.raw_calls if 'ps' in call]
-        self.assertEqual([('--connection', 'cocolo', 'ps', '--all', f'--filter=label={cr.KIND_LABEL}=run',
-                           '--format=json')], listing)
+        # S26 go-live U4 (GL-CUS-3): HM-1 lists the run kind, then the runner kind, both on the machine
+        self.assertEqual([('--connection', 'cocolo', 'ps', '--all', f'--filter=label={cr.KIND_LABEL}={kind}',
+                           '--format=json') for kind in ('run', 'runner')], listing)
         networks = run_network.RunNetworks('cocolo-test-project', self.tmp, 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', runner=self.fake,
                                            machine='cocolo')
         networks.runner(['network', 'ls'], 5)

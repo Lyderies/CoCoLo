@@ -30,6 +30,8 @@ from tests.learning_support import backup_body
                      'original fixed macOS signature worker guard')
 class AccountBillingAdmissionTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.fixture = fixtures.AdmissionTests(methodName='runTest')
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)

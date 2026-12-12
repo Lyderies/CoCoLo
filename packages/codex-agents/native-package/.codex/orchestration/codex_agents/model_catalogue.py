@@ -184,6 +184,5 @@ def catalogue_schema(schema, *, registry, catalogue):
 
 
 def load_catalogue_schema(path, *, registry, catalogue):
-    import json
-    from pathlib import Path
-    return catalogue_schema(json.loads(Path(path).read_text()), registry=registry, catalogue=catalogue)
+    from .immutable_import import snapshot, parse_json
+    return catalogue_schema(parse_json(snapshot(path, 1 << 20)), registry=registry, catalogue=catalogue)

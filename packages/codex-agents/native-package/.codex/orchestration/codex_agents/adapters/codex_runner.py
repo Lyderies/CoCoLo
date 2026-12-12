@@ -1,5 +1,5 @@
 """RT-18/19 Codex session transport, ported from a92d479."""
-from ..child_launch import child_launch
+from ..child_launch import child_launch, refuse_native
 import glob
 import re
 import os
@@ -8,7 +8,7 @@ import signal
 import threading
 import time
 from .. import runner_proc as orch_proc
-from .runner_transport import Adapter, offer
+from .runner_transport import Adapter, offer, EVENT_LINE_MAX
 from . import runner_usage as orch_codex_usage
 
 def valid_thread_id(value):
@@ -120,7 +120,9 @@ class CodexTransport(Adapter):
                     raise
 
     def _launch(self, text):
-        """Start one turn (the lock is held). A start failure raises OSError to the caller."""
+        """Start one turn (the lock is held). A start failure raises OSError to the caller; during a runner session
+        the turn is refused (providers.NativeLaunchRefused, never an OSError start failure; GL-SCOPE-1)."""
+        refuse_native('codex', 'runner')
         meter = orch_codex_usage.TurnMeter(self._find_rollout, orch_codex_usage.tail_size(self._find_rollout()),
                                            self._now, self._stop_pct)       # this turn's lines start here
         proc = orch_proc.ProcGroup(self.argv_for(self._model, self._effort, self.thread_id), cwd=self._cwd,
@@ -336,13 +338,46 @@ class CodexTransport(Adapter):
         return kept + size
 
     def _emit_assistant(self, texts, out_tokens, usage):
+        from .runner_transport import bounded_json, EventQueue
+        bounded = isinstance(self.events, EventQueue)
+        prefix, remaining, truncated = [], EVENT_LINE_MAX, False
+        for text in texts if bounded else ():
+            prefix.append(text[:remaining])
+            remaining -= len(prefix[-1]) + 30
+            if remaining <= 0:
+                truncated = True
+                break
+        texts = prefix if bounded else texts
         ctx = self._turn_context(usage)
         self._turns += 1
-        self._emit({"type": "assistant", "parent_tool_use_id": None, "session_id": self.thread_id,
+        event = {"type": "assistant", "parent_tool_use_id": None, "session_id": self.thread_id,
                          "message": {"id": "codex-%s-%d" % (self.thread_id, self._turns), "role": "assistant",
                                      "content": [{"type": "text", "text": x} for x in texts],
                                      "usage": {"input_tokens": ctx, "output_tokens": (
-                                         out_tokens if isinstance(out_tokens, int) else 0)}}})
+                                         out_tokens if isinstance(out_tokens, int) else 0)}}}
+        if bounded:
+            try:
+                bounded_json(event)
+            except ValueError:
+                truncated = True
+        if truncated:
+            # Provider lines are bounded separately. Combining many lines into one
+            # assistant event must not silently lose the entire answer at the queue.
+            text = "\n".join(texts)
+            block = {"type": "text", "text": ""}
+            event['message']['content'] = [block]
+            lo, hi = 0, min(len(text), EVENT_LINE_MAX)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                block['text'] = text[:mid] + "\n[truncated]"
+                try:
+                    bounded_json(event)
+                except ValueError:
+                    hi = mid - 1
+                else:
+                    lo = mid
+            block['text'] = text[:lo] + "\n[truncated]"
+        self._emit(event)
 
     def _read_turn(self, proc, timer=None, meter=None, done=None):
         texts, finished, error, info, kept = [], False, None, None, 0

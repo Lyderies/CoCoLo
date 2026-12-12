@@ -689,6 +689,7 @@ class RoutingTests(unittest.TestCase):
                     ORCHESTRATION_ROOT / "config/discovery-policy.json",
                 )
 
+    @__import__('test_framework').requirements('GL-STORE-11', why_not_scenario='Existing production-entry acceptance with disposable filesystem and hook fixture.')
     def test_mapped_project_agent_symlink_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             root = Path(directory)
@@ -721,6 +722,7 @@ class RoutingTests(unittest.TestCase):
                     ORCHESTRATION_ROOT / "config/discovery-policy.json",
                 )
 
+    @__import__('test_framework').requirements('GL-STORE-11', why_not_scenario='Existing production-entry acceptance with disposable filesystem and hook fixture.')
     def test_mapped_project_skill_symlink_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             root = Path(directory)

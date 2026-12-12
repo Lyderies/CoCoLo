@@ -442,6 +442,20 @@ def _start_collector_locked(
     """Start the collector while the caller owns the runtime maintenance lock."""
 
     require_authorized_collector_runtime(state)
+    from .installed_helpers import protected_helper
+    try:
+        with protected_helper('cli.py', project_root) as helper:
+            return _start_verified_collector(state, helper, project_root=project_root, timeout=timeout)
+    except ValueError as exc:
+        client_health_increment(state, project_root, 'collector_start_failed')
+        raise CollectorError('no trusted protected collector runtime') from exc
+    except OSError:
+        client_health_increment(state, project_root, 'collector_start_failed')
+        raise
+
+
+def _start_verified_collector(state, cli_path, *, project_root, timeout):
+    require_authorized_collector_runtime(state)
     client = CollectorClient(state.socket)
     try:
         return client.health()

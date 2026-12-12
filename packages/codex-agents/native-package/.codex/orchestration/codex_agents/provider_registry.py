@@ -3,8 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-import json
-from pathlib import Path
+from .immutable_import import snapshot, parse_json
 from types import MappingProxyType
 from typing import Any, Protocol
 
@@ -86,12 +85,14 @@ def read_configuration(path, fields):
         return answer
 
     try:
-        raw = Path(path).read_bytes()
+        raw = snapshot(path, 1_048_576)
         if len(raw) > 1_048_576:
             fail('field_unknown', 'configuration size', len(raw))
-        data = json.loads(raw, object_pairs_hook=pairs,
+        data = parse_json(raw, object_pairs_hook=pairs,
                           parse_constant=lambda value: fail('field_unknown', 'JSON number', value))
-    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+    except ConfigurationError:
+        raise
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
         raise ConfigurationError('field_unknown', f'configuration {path}: {exc}') from exc
     closed(data, fields, 'configuration')
     if type(data['schema_version']) is not int or data['schema_version'] != 1:

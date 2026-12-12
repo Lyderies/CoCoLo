@@ -15,6 +15,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
+from tests.helper_pins import pin_engine
 
 import tests.support  # noqa: F401
 from tests.support import SHORT_TMP
@@ -201,7 +202,7 @@ class LauncherTests(StateCase):
         self.podman = self.tmp / 'podman'
         self.podman.write_text('#!/bin/sh\nexit 99\n')  # never run
         self.podman.chmod(0o755)
-        self.enterContext(mock.patch.object(cr, 'PODMAN_PATHS', (str(self.podman),)))
+        pin_engine(self, self.podman)
         self.seccomp = self.tmp / 'seccomp.json'
         self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
 
@@ -283,7 +284,7 @@ class CollectorWiringTests(StateCase):
         checks = {check.name: check for check in server.health_monitor._checks}
         return store, server, checks
 
-    @requirements('S19b-2b')
+    @requirements('S19b-2b', 'GL-CUS-3')
     def test_the_sweep_resolves_the_machine_at_each_pass(self):
         projects = self.state / 'projects' / PROJECT / 'launches'
         projects.mkdir(parents=True, mode=0o700)
@@ -296,7 +297,10 @@ class CollectorWiringTests(StateCase):
         self.assertEqual([], fake.raw_calls)
         self.write({'machine': self.machine()})  # stored while the collector runs: used from the next pass
         self.assertEqual([], check._sweep(None))
-        self.assertEqual([('--connection', 'cocolo', 'ps')], [call[:3] for call in fake.raw_calls])
+        # S26 go-live U4 (GL-CUS-3): one listing per container kind (run, then runner), each on the machine; U4 fix
+        # round 1 L2: the kind filter is pinned too, so a duplicated run listing fails here
+        self.assertEqual([('--connection', 'cocolo', 'ps', '--all', f'--filter=label=cocolo.kind={kind}')
+                          for kind in ('run', 'runner')], [call[:5] for call in fake.raw_calls])
 
     @requirements('S19b-2b', 'S19b-3', 'S19b-3a')
     def test_the_collector_wires_its_checks_to_the_stored_machine(self):
@@ -556,6 +560,7 @@ class TransitionTests(MachineLaunchCase):
         podman = self.tmp / 'podman'
         podman.write_text('#!/bin/sh\nexit 99\n')
         podman.chmod(0o755)
+        pin_engine(self, podman)
         self.write({'machine': self.machine()})
         self.options['runner'] = cr.SubprocessPodman(str(podman))
         launcher = self.launcher()
@@ -579,6 +584,13 @@ class TransitionTests(MachineLaunchCase):
 
 class RecoveryCase(MachineLaunchCase):
     """A ContainerRecovery over the launcher's journal; the account's answers are stand-ins."""
+
+    def prepared(self, launcher, bridge=None):
+        from tests.test_container_recovery import complete_recovery_intent
+        from tests.test_container_launch_journal import deadline_ms
+        token = complete_recovery_intent(launcher)
+        self.launch_journal.admitted(token, bridge or self.bridge, deadline_ms())
+        return token
 
     def recovery(self, launcher):
         from codex_agents.container_recovery import ContainerRecovery
