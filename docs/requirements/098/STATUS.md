@@ -31,3 +31,5 @@ The evaluation and takeover tests register fixture cleanup before setup. Their o
 The 690-method account selection after the evaluation changes hit one error while setting up the indexed routing case. Nested helper preparation reached a runtime-copy trust refusal before its test body. Require release of each sequential lifecycle example and the manually created store used for moved routing, directly and through its S39c caller. No change to runtime checks or the shared fixture.
 
 Initial focused selection in 8.121 seconds. All three new owner assertions failed, while the 21 guards passed. In isolation the S39c method reached its cleanup check, as distinct from the earlier setup refusal in the wider run.
+
+The lifecycle and routing tests register cleanup before setup. Keep normal teardown and release each temporary rollback fixture before the next example. The exact 24-method selection passed in 8.160 seconds. Source comparison retained every original assertion and loop iterator. A clean combined replay is still required.

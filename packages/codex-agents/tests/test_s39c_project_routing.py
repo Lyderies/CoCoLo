@@ -207,8 +207,8 @@ class ProjectRoutingTests(unittest.TestCase):
         from tests import helper_pins
         self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.p2 = p2.MovedRoutingTests()
+        self.addCleanup(lambda: self.assertTrue(self.p2.doCleanups()))
         self.p2.setUp()
-        self.addCleanup(self.p2.doCleanups)
         self.store = self.p2.move()
 
     def cli_route(self, command='learning-route', **extra):

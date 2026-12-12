@@ -1,4 +1,5 @@
 """S39b: disposable project-owner replay; fixtures do not assert runner custody."""
+from contextlib import ExitStack
 import json
 import time
 import unittest
@@ -190,11 +191,12 @@ class ProjectLifecycleTests(unittest.TestCase):
         self.promote()
         for kind in ('canary_report', 'owner_grant', 'promotion'):
             for imported in (False, True):
-                with self.subTest(kind=kind, imported=imported):
+                with self.subTest(kind=kind, imported=imported), ExitStack() as cleanup:
                     from tests.test_learning_store import LearningStoreTests
                     from tests import helper_pins
                     enclosing = helper_pins._fixture_users.copy()
                     source = LearningStoreTests()
+                    cleanup.callback(lambda case=source: self.assertTrue(case.doCleanups()))
                     source.setUp()
                     try:
                         if imported:
@@ -596,6 +598,7 @@ class MovedRoutingTests(unittest.TestCase):
         from tests import helper_pins
         self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.fixture = LearningStoreTests()
+        self.addCleanup(lambda: self.assertTrue(self.fixture.doCleanups()))
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
         self.ledger = self.fixture.ledger

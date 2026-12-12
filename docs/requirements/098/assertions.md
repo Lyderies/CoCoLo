@@ -21,3 +21,5 @@ The three cleanup callbacks also check the success result of doCleanups. No prod
 ## S39B-5 and S39B-7
 
 Add fixture owner restoration assertions at sequential lifecycle, moved routing and caller boundaries. Keep every existing assertion and scenario.
+
+The three cleanup callbacks also check the success result of doCleanups. No product or helper implementation changes.
