@@ -217,10 +217,6 @@ class GoalLedgerDelivery:
         raise ValueError("the goal ledger writer gave no usable answer")
 
 
-class _RefusalLookupFailed(Exception):
-    """The owner accounting marker could not be checked at startup."""
-
-
 class Runner:
     _refusal_lookup_failed = False
 
@@ -528,7 +524,7 @@ class Runner:
             # Nothing may replace the marker or the prior accounting on this runner.
             self._refusal_lookup_failed = self._state_refused = True
             self._daily_cost_invalid = self._daily_wtokens_invalid = True
-            raise _RefusalLookupFailed from None
+            raise
         # Any object here is evidence, including a damaged or linked marker.
         return True
 
@@ -2575,6 +2571,7 @@ class Runner:
     def run(self, first_message=None, handoff_file=None, model=None, effort=None, console_input=False):
         pol = self.policy
         from . import runner_migration, runner_store
+        from .collector_paths import StateError
         try:
             registered = runner_store.open_owner_store(self.project, self._settings_root)
             migration = runner_migration.registry(registered) if registered is not None else None
@@ -2709,7 +2706,9 @@ class Runner:
             if not self.begin_session(provider, model, effort, first):
                 self.failed_start(provider, model, effort, first)
             self.loop()
-        except _RefusalLookupFailed:
+        except (OSError, ValueError, StateError):
+            if not self._refusal_lookup_failed:
+                raise
             self.display.on_alert('Cannot check the accounting hold. Check the owner state folder and retry.')
             return 2
         finally:

@@ -757,7 +757,7 @@
   "module_ast_sha256": "d02340dca2672ee741d791c0a3de87ab3cb714367e67289c888de46dbb5d1d29"
  },
  "codex_agents/runner.py": {
-  "module_ast_sha256": "b6953c2f8b00ae68565b29e6d10e06b7ccbd8a2d4d38ad2a45f62066c3f0724a"
+  "module_ast_sha256": "6e541bb3013c33afca8344252c924fdd91c9ba2690c9fdbf9243ab99b7e0a34a"
  },
  "codex_agents/runner_archive.py": {
   "module_ast_sha256": "20c2e10dedc45a37afbf280ed72caaf281adf86d6b06cceeb874e19ed4c3888e"
