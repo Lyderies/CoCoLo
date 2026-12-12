@@ -310,3 +310,15 @@ stage. No inference of ownership from a record alone.
 The new cold refusal test failed first because the project stage remained.
 Keep publication interruption, interrupted isolation and adoption as
 separate proof obligations. No release acceptance from these tests.
+
+## Interrupted publication and separate package writers
+
+An installer started after project publication and wizard process loss
+returned success and changed 1,200 protected entries. A lock alone lasts
+only for the process. Record entry into publication under both locks before
+the first directory change. Record completion only after both trees and
+the side records pass verification. The native installer checks the account
+project's publication records after taking its target lock before package
+changes. The separate final bytecode proof is unchanged. An incomplete
+publication stops for investigation. No automatic continuation, adoption
+or disposal. Marker consistency does not establish ownership.

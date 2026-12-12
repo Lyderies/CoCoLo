@@ -96,6 +96,51 @@ class _WriterUnavailable(InstallError):
     """No permission to mutate this target, including proof failure cleanup."""
 
 
+def _publication_receipt(folder, name):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 256):
+            raise ValueError("unsafe handover record")
+        return stream.read(257)
+
+
+def _check_wizard_publication(root):
+    """Under the project write lock, refuse a partial handover even after process exit."""
+    flags = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+    project = hashlib.sha256(str(root).encode()).hexdigest()
+    try:
+        # Use the same account home as the wizard, even with a changed HOME.
+        folder = os.open(bytecode_runtime._account_home(), flags)
+        try:
+            for part in (".codex", "cocolo-setup", project):
+                try:
+                    child = os.open(part, flags, dir_fd=folder)
+                except FileNotFoundError:
+                    return
+                os.close(folder)
+                folder = child
+                info = os.fstat(folder)
+                if info.st_uid != os.geteuid() or info.st_mode & (0o022 if part == ".codex" else 0o077):
+                    raise ValueError("unsafe wizard folder")
+            names = os.listdir(folder)
+            runs = {n.split(".")[0] for n in names if n.endswith((".promoting", ".published"))}
+            for run in runs:
+                if not re.fullmatch("[a-f0-9]{32}", run):
+                    raise ValueError("invalid handover run")
+                start = _publication_receipt(folder, run + ".promoting")
+                complete = _publication_receipt(folder, run + ".published")
+                if (not re.fullmatch((project + ":" + run + ":[a-f0-9]{64}").encode(), start)
+                        or complete != hashlib.sha256(start).hexdigest().encode()):
+                    raise ValueError("incomplete handover")
+        finally:
+            os.close(folder)
+    except (OSError, ValueError):
+        raise _WriterUnavailable("An earlier handover could not be confirmed. Keep the installation files "
+                                 "unchanged and check the earlier setup before retrying.") from None
+
+
 class TargetRoot:
     """One validated target directory pinned by an open no-follow descriptor."""
 
@@ -115,6 +160,10 @@ class TargetRoot:
             raise _WriterUnavailable("An installation is in progress for this project. Retry when it finishes.") from None
         except OSError as exc:
             raise _WriterUnavailable("Cannot lock the project for installation. Retry setup.") from exc
+
+    def claim_package_write(self) -> None:
+        self.claim_write()
+        _check_wizard_publication(self.path)
 
     def close(self) -> None:
         os.close(self.descriptor)
@@ -1235,7 +1284,7 @@ def install(
     target = _target_root(target_path)
     try:
         if apply:
-            target.claim_write()
+            target.claim_package_write()
         project_configuration, configuration_actions = _project_configuration_plan(
             target,
             project_agent_routing=project_agent_routing,
@@ -1405,7 +1454,7 @@ def remove(target_path: Path, apply: bool) -> dict:
     target = _target_root(target_path)
     try:
         if apply:
-            target.claim_write()
+            target.claim_package_write()
         manifest = _load_manifest(target)
         if manifest is None:
             raise InstallError("package is not installed")
@@ -1507,7 +1556,7 @@ def main(*, stage=None) -> int:
                 raise InstallError('bytecode preparation needs --apply')
             target = _target_root(args.target)
             try:
-                target.claim_write()
+                target.claim_package_write()
                 files, manifest = _plan_install(target, update=_load_manifest(target) is not None)
                 extras = orchestration_extras(target, manifest, files)
                 if extras:

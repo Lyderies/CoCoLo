@@ -243,13 +243,14 @@ class Pair:
 
         self.isolate = isolate
 
-        def publish():
+        def publish(ticket):
             with host._project_locked(container):
                 check_parents()
                 compare()
                 if self.snapshot() != after:
                     raise ValueError("changed before publication")
                 check_stages()
+                ticket.publication(complete=False)
                 outer = (native.MANIFEST_PATH.parent / bc.FOLDER).as_posix()
                 os.close(native._cache_directory(target, outer))
                 destination = _keep(self.stack, native._cache_directory(target, outer + "/" + runtime))
@@ -268,11 +269,12 @@ class Pair:
                 native._verify_bytecode_fd(local, sources, runtime, bound)
                 if host.runtime_copy_problem(copy, self.root, _candidate=(version, content)) is not None:
                     raise ValueError("published bytecode could not be verified")
+                ticket.publication(complete=True)
             self.stack.close()
 
-        def finish():
+        def finish(ticket):
             try:
-                publish()
+                publish(ticket)
             except (host.HostCommandError, host.HostPathError, native.InstallError, KeyError, TypeError, EOFError) as exc:
                 raise ValueError("bytecode publication failed") from exc
         self.publish = finish

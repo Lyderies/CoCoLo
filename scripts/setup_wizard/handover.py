@@ -222,6 +222,23 @@ def _previous(folder, project):
     return record
 
 
+def _publication_start(record):
+    if record["phase"] != "entered":
+        raise ValueError("handover was not entered")
+    return (record["project"] + ":" + record["run"] + ":" + hashlib.sha256(_bytes(record)).hexdigest()).encode()
+
+
+def _publication_complete(folder, record):
+    run = record["run"]
+    if not set(os.listdir(folder)).intersection({run + ".promoting", run + ".published"}):
+        return False
+    start = _publication_start(record)
+    if (_read_file(folder, run + ".promoting", 256) != start
+            or _read_file(folder, run + ".published", 256) != hashlib.sha256(start).hexdigest().encode()):
+        raise ValueError("incomplete handover publication")
+    return True
+
+
 def _isolation_intent(record):
     """Separate the immutable refusal decision from the reversible move journal."""
     run = record["run"]
@@ -301,6 +318,8 @@ def preparation(home, root, runtime, interpreter, *, private=False):
             moved = (prior["phase"] == "entered" and all(current[k][-1] is None
                      for k in ("project_stage", "protected_stage")) and all(current[k][-1] is not None
                      for k in ("project", "protected", "record", "lifetime")))
+            if moved != _publication_complete(folder, prior):
+                raise ValueError("handover publication did not match the installed locations")
             if moved:
                 stage = None  # ordinary native verification is still required
             elif (not private or prior.get("after") != current or prior.get("runtime") != runtime
@@ -344,6 +363,21 @@ class Ticket(NamedTuple):
     root: Path
     snapshot: Callable[[], dict]
     pair: staging.Pair | None = None
+
+    def publication(self, *, complete):
+        if self.phase() != "entered":
+            raise ValueError("missing handover entry")
+        record = dict(self.prepared, phase="entered")
+        start = _publication_start(record)
+        run = record["run"]
+        if complete:
+            if _read_file(self.folder, run + ".promoting", 256) != start:
+                raise ValueError("handover publication changed")
+            _publish(self.folder, run + ".published", hashlib.sha256(start).hexdigest().encode(), first=True)
+        else:
+            if run + ".published" in os.listdir(self.folder):
+                raise ValueError("unexpected publication marker")
+            _publish(self.folder, run + ".promoting", start, first=True)
 
     def begin_isolation(self):
         if self.phase() != "fenced":
@@ -416,4 +450,4 @@ def publish():
         if ticket.phase() != "entered":
             raise ValueError("handover has no receiver")
         if ticket.pair:
-            ticket.pair.publish()
+            ticket.pair.publish(ticket)
