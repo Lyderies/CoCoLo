@@ -187,6 +187,10 @@ class ImageTests(RuntimeCase):
                 run_tag="s20",
                 deadline_ns=time.monotonic_ns() + 60_000_000_000,
             )
+            if adapter.provider_id == "codex":
+                from codex_agents.child_launch import CodexPersonalInstructionsRefused
+                with self.assertRaises(CodexPersonalInstructionsRefused):
+                    adapter.container_command({"prompt": "hello"})
             expected = adapter.container_command({"prompt": "hello"})
             self.assertEqual(expected, tuple(self.podman.commands("create")[-1][-len(expected) :]))
             self.assertEqual("started", self.journal.entry(token)["state"])

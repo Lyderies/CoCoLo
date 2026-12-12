@@ -1520,6 +1520,14 @@ class AcceptanceStageDTests(unittest.TestCase):
             rows = {row['step']: row for row in map(json.loads,
                 (line for line in stream.getvalue().splitlines() if line.startswith('{')))}
             self.assertEqual(['stop', 'hm1', 'hm1', 'final'], phases)
+            # Each bridge must recover its own admitted handle through the real launch journal.
+            admissions = launcher.admit_dispatch.call_args_list
+            self.assertEqual(['codex', 'claude'], [call.args[1] for call in admissions if len(call.args) == 3])
+            self.assertEqual(2, len({call.args[0] for call in admissions}))
+            for provider in ('codex', 'claude'):
+                initial, reused = [call.args for call in admissions if call.args[1] == provider]
+                self.assertEqual(initial[:2], reused)
+                launcher.bind_observation.assert_any_call(initial[0], initial[2])
             self.assertEqual(set(self.resources), set(reads))
             self.assertEqual({'codex', 'claude', 'runner'}, engines[0].workloads)
             self.assertEqual({'claude-hm1', 'runner-hm1'}, engines[0].hm1_checks)
