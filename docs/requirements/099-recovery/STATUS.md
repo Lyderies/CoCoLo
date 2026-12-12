@@ -295,3 +295,18 @@ the original managed-files checks and the final verification.
 The activation guard rejected a change to a reviewed dynamic assignment.
 Preserve that assignment and identify the receiving handler by its wrapped
 function identity at call time. No guard or reviewed allowance changed.
+
+## Same-attempt refusal
+
+After durable non-entry, move only an exclusively created project stage
+under the private wizard folder, on the same filesystem, using an exclusive
+rename. Keep the original stage and parent descriptors, project write lock
+and private decision lock until disposition. Recheck under the protected
+project lock. Retain both trees. Separate write-once intent and completion
+records permit verification on a subsequent attempt. An incomplete move
+must stop for inspection. A retry has no authority to move an inherited
+stage. No inference of ownership from a record alone.
+
+The new cold refusal test failed first because the project stage remained.
+Keep publication interruption, interrupted isolation and adoption as
+separate proof obligations. No release acceptance from these tests.

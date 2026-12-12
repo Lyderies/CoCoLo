@@ -171,7 +171,7 @@ def _fingerprint(parent, name, info):
 
 def _identity(base, parts):
     """Keep parent identities and the selected object's inventory digest."""
-    fd = os.open(base, _DIRECTORY)
+    fd = os.dup(base) if isinstance(base, int) else os.open(base, _DIRECTORY)
     try:
         trail = []
         for i, name in enumerate(parts):
@@ -222,6 +222,44 @@ def _previous(folder, project):
     return record
 
 
+def _isolation_intent(record):
+    """Separate the immutable refusal decision from the reversible move journal."""
+    run = record["run"]
+    if (record["phase"] != "fenced" or record.get("stage") != ".cocolo-stage-" + run
+            or record["before"]["project_stage"][-1] is not None
+            or record["before"]["protected_stage"][-1] is not None):
+        raise ValueError("cannot isolate a different attempt")
+    return dict(run=run, source=record["stage"], destination="isolated-" + run,
+                decision=hashlib.sha256(_bytes(record)).hexdigest(),
+                project_parent=record["before"]["project_stage"][0],
+                store_parent=record["before"]["protected_stage"][-2],
+                source_id=record["after"]["project_stage"][-1][:2])
+
+
+def _isolated_pair(folder, root, record):
+    intent = _isolation_intent(record)
+    project = _identity(root, (intent["source"],))
+    local = _identity(folder, (intent["destination"],))
+    remote = _identity(folder, (intent["source"],))
+    if (project != [intent["project_parent"], None] or local[0] != intent["store_parent"]
+            or local[-1] is None or local[-1][:2] != intent["source_id"]
+            or remote != record["after"]["protected_stage"][-2:]):
+        raise ValueError("isolated pair changed")
+    return dict(intent=intent, local=local, remote=remote)
+
+
+def _isolation_complete(folder, root, record):
+    """Incomplete or ambiguous moves require inspection, never automatic ownership."""
+    run = record["run"]
+    entries = set(os.listdir(folder))
+    if not entries.intersection({run + ".isolating", run + ".isolated"}):
+        return False
+    if (_read_file(folder, run + ".isolating", 16384) != _bytes(_isolation_intent(record))
+            or _read_file(folder, run + ".isolated", 16384) != _bytes(_isolated_pair(folder, root, record))):
+        raise ValueError("unconfirmed isolation")
+    return True
+
+
 def _exclude_late_entry(folder, previous, runtime, interpreter, snapshot):
     if previous is None or previous["phase"] != "prepared":
         # Only a verified prepared request can still enter. An intent alone
@@ -256,6 +294,8 @@ def preparation(home, root, runtime, interpreter, *, private=False):
         if stage is not None and (not isinstance(stage, str) or not re.fullmatch(r"\.cocolo-stage-[a-f0-9]{32}", stage)):
             raise ValueError("invalid staging name")
         _exclude_late_entry(folder, prior, runtime, interpreter, snapshot)
+        if stage and _isolation_complete(folder, root, prior):
+            stage = None
         if stage:
             current = snapshot()
             moved = (prior["phase"] == "entered" and all(current[k][-1] is None
@@ -305,6 +345,32 @@ class Ticket(NamedTuple):
     snapshot: Callable[[], dict]
     pair: staging.Pair | None = None
 
+    def begin_isolation(self):
+        if self.phase() != "fenced":
+            raise ValueError("missing refusal decision")
+        record = dict(self.prepared, phase="fenced")
+        intent = _isolation_intent(record)
+        names = set(os.listdir(self.folder))
+        run = record["run"]
+        if names.intersection({intent["destination"], run + ".isolating", run + ".isolated"}):
+            raise ValueError("private destination already exists")
+        for name in names:
+            if name.endswith(".json") and name != _name(record):
+                other = json.loads(_read_file(self.folder, name, 16384))
+                if not isinstance(other, dict) or other.get("stage") == record["stage"]:
+                    raise ValueError("unexpected or shared stage")
+        _publish(self.folder, run + ".isolating", _bytes(intent), first=True)
+        return intent["destination"]
+
+    def finish_isolation(self):
+        if self.phase() != "fenced":
+            raise ValueError("refusal changed during isolation")
+        record = dict(self.prepared, phase="fenced")
+        proof = _isolated_pair(self.folder, self.root, record)
+        if _read_file(self.folder, record["run"] + ".isolating", 16384) != _bytes(proof["intent"]):
+            raise ValueError("isolation intent changed")
+        _publish(self.folder, record["run"] + ".isolated", _bytes(proof), first=True)
+
     def phase(self):
         return observe(self.folder, self.prepared)
 
@@ -322,6 +388,8 @@ def dispatch(ticket, args):
         _dispatch.reset(token)
         if ticket.phase() == "prepared":
             decide(ticket.folder, ticket.prepared, "fenced")
+            if ticket.pair:
+                ticket.pair.isolate(ticket)
 
 
 def receive(args):

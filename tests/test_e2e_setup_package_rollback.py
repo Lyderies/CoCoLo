@@ -443,6 +443,7 @@ class PackageRecoveryTests(unittest.TestCase):
             return 2
 '''
             safety.write_patches(world, [
+                observe_refusal_boundary(),
                 {"module": "setup_wizard.flow", "old": prepare, "new": prepare + watch},
                 {"module": "setup_wizard.flow", "old": entry, "new": entry + refused},
             ])
@@ -462,8 +463,15 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertEqual(proof["bound"], decision["bound"])
             self.assertGreater(decision["persisted"], 0)
             self.assertEqual(proof["checked"], {item["path"]: item["after"] for item in proof["writes"]})
+            fence = json.loads((marker / "fence.json").read_bytes())
+            self.assertEqual("fenced", fence["phase"])
+            store = world.home / ".codex/cocolo-setup" / decision["project"]
+            isolated = store / ("isolated-" + decision["run"])
+            self.assertFalse(os.path.lexists(world.project / decision["stage"]))
             for name, value in proof["checked"].items():
-                self.assertEqual(value, digest((world.project / name).read_bytes()))
+                self.assertEqual(value, fence["project"][name][1])
+                relative = Path(name).relative_to(decision["stage"])
+                self.assertEqual(value, digest((isolated / relative).read_bytes()))
             self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
             self.assertTrue(safety.observe(world, ready=True).ready)
             self.assertEqual([], proof["visible"])
@@ -728,6 +736,7 @@ class PackageRecoveryTests(unittest.TestCase):
                 store = world.home / ".codex/cocolo-setup" / project
                 copies = world.home / ".codex/agent-orchestration"
                 marker = world.home / ".e2e-bin"
+                baseline = inventory(world.project)
                 receiver = marker / "at-receiver.json"
                 transient = f"{project[:12]}/.pins/bytecode-unproven.json"
                 self.assertNotIn(transient, inventory(copies))
@@ -770,6 +779,7 @@ class PackageRecoveryTests(unittest.TestCase):
                 safety.write_patches(world, [
                     {"module": "setup_wizard.flow", "old": entry, "new": entry + observe},
                     {"module": "setup_wizard.inproc", "old": call, "new": lost + call},
+                    observe_refusal_boundary(),
                 ])
                 failed = update_run(world, refuses=True)
                 self.assertFalse(failed.timed_out)
@@ -781,8 +791,16 @@ class PackageRecoveryTests(unittest.TestCase):
                 self.assertRegex(state["bound"], "^[a-f0-9]{64}$")
                 self.assertGreater(state["persisted"], 0)
                 self.assertEqual(entered, receiver.is_file(), e2e_support.diagnostic_tail(failed.text))
-                for label, root in (("project", world.project), ("protected", copies)):
-                    self.assertEqual(state[label], {k: list(v) for k, v in inventory(root).items()})
+                if entered:
+                    self.assertEqual(state["project"], {k: list(v) for k, v in inventory(world.project).items()})
+                else:
+                    fence = json.loads((marker / "fence.json").read_bytes())
+                    self.assertEqual("fenced", fence["phase"])
+                    self.assertEqual(state["project"], fence["project"])
+                    self.assertEqual(baseline, inventory(world.project))
+                    isolated = store / ("isolated-" + state["decisions"][0]["run"])
+                    self.assertEqual(fence["local"], {k: list(v) for k, v in inventory(isolated).items()})
+                self.assertEqual(state["protected"], {k: list(v) for k, v in inventory(copies).items()})
                 self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
                 self.assertTrue(safety.observe(world, ready=True).ready)
                 self.assertEqual(1, len(state["decisions"]))

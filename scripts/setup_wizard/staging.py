@@ -1,6 +1,7 @@
 """Prepare a private pair for a wizard handover. No standalone installer state."""
 
 import contextlib
+import fcntl
 import hashlib
 import os
 from pathlib import Path
@@ -77,6 +78,29 @@ def _tree(folder, contents, cache_path, cache, verify, *, create):
         raise ValueError("unexpected protected staging inventory")
 
 
+def _move_once(source, name, store, destination):
+    """Rename the stage without ever replacing even an empty destination."""
+    import ctypes
+    import sys
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        move, exclusive = getattr(libc, "renameatx_np", None), 4  # RENAME_EXCL
+    elif sys.platform.startswith("linux"):
+        move, exclusive = getattr(libc, "renameat2", None), 1  # RENAME_NOREPLACE
+    else:
+        move = None
+    if move is None:
+        raise ValueError("exclusive isolation is unavailable")
+    if move(source, os.fsencode(name), store, os.fsencode(destination), exclusive):
+        raise OSError(ctypes.get_errno(), "could not isolate the prepared bytecode")
+
+
+def _same_volume(project, store):
+    if os.fstat(project).st_dev != os.fstat(store).st_dev:
+        raise ValueError("cannot retain the project stage on this filesystem")
+
+
 class Pair:
     """Own the descriptors only during this attempt. A retry must verify all bytes again."""
 
@@ -89,6 +113,7 @@ class Pair:
         self.snapshot = snapshot
         self.name = intent["stage"]
         self.publish = None
+        self.isolate = None
 
     def prepare(self, native, target, files, prepared):
         from codex_agents import host_commands as host
@@ -110,6 +135,7 @@ class Pair:
         # Preserve the native installer's lock even after its target handle closes.
         project = _keep(self.stack, os.dup(target.descriptor))
         target = native.TargetRoot(self.root, project)
+        _same_volume(project, self.store)
         container = host.open_private_directories(self.home / ".codex", (host.RUNTIME_CONTAINER, copy.parent.name),
                                                   create=False)
         if container is None:
@@ -174,6 +200,48 @@ class Pair:
                 if not (create and name in ("project_stage", "protected_stage")) and before != after[name]:
                     raise ValueError("changed during staging")
             self.after = after
+
+        def unclaimed():
+            check_stages()
+            _same_volume(project, self.store)
+            if self.snapshot() != after:
+                raise ValueError("private preparation changed")
+            pins = host._pins_directory(container, create=False)
+            if pins is not None:
+                try:
+                    if any(name.startswith(runtime + ".") for name in os.listdir(pins)):
+                        raise ValueError("protected candidate has a user or record")
+                finally:
+                    os.close(pins)
+            for fd in (local, remote):
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        def isolate(ticket):
+            # Never infer authority to move a previous attempt's folder from a
+            # later refusal. Only these original open descriptors hold it.
+            if not create:
+                return
+            try:
+                with host._project_locked(container):
+                    unclaimed()
+                    compare()
+                    destination = ticket.begin_isolation()
+                    unclaimed()
+                    if ticket.phase() != "fenced":
+                        raise ValueError("cannot establish non-entry")
+                    _move_once(project, self.name, self.store, destination)
+                    os.fsync(project)
+                    os.fsync(self.store)
+                    info = os.stat(destination, dir_fd=self.store, follow_symlinks=False)
+                    if not os.path.samestat(info, os.fstat(local)):
+                        raise ValueError("isolated stage changed")
+                    compare()
+                    check_parents()
+                    ticket.finish_isolation()
+            except (host.HostCommandError, host.HostPathError, native.InstallError, KeyError, TypeError, EOFError) as exc:
+                raise ValueError("could not confirm private isolation") from exc
+
+        self.isolate = isolate
 
         def publish():
             with host._project_locked(container):

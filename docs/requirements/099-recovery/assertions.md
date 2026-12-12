@@ -89,3 +89,24 @@ stage snapshots from dispatch until durable non-entry. After recovery compare
 the project with its initial baseline and compare both retained trees by inode,
 full contents, names and modes. Reverse the move only inside the fixture to
 prove equivalence. No existing assertions changed in this first test.
+
+## Two interim observations after cold refusal
+
+The intermediate implementation retained new project files after refusal.
+That observation cannot coexist with the original requirement for exact
+pre-setup state. Preserve the evidence at the last point before isolation
+and verify the result of isolation separately.
+
+* test_cold_preparation_stays_private_before_handover previously compared
+  each digest with its project path after exit. Compare each with the same
+  project path at the durable refusal and with the retained private file
+  after exit. Require the original stage path to be absent.
+* test_takeover_entry_distinguishes_refusal_from_a_lost_reply previously
+  required both exit inventories to equal dispatch. For refusal only, check
+  the unchanged dispatch project at the durable refusal, the original
+  project at exit and the retained stage against its refusal inventory.
+  The protected inventory at exit still equals dispatch. For entry with
+  lost reply both exit comparisons still equal dispatch.
+
+No change to test_refusal_before_takeover_preserves_the_earlier_install,
+the two restart branches, standalone preparation or positive write evidence.
