@@ -68,3 +68,8 @@ snapshot. The separate original comparison remains against pre-install
 state, including the full protected tree.
 
 Added a separate directory replacement and pre-write intent test. All prior assertions remain.
+
+Added a real wizard restart, missing or changed evidence and interrupted
+decision publication controls. No existing assertion changed. The wizard
+restart comparison starts after interruption. The original pre-install
+comparison is still required.

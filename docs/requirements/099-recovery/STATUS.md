@@ -229,3 +229,20 @@ fixtures stop before new preparation for missing, partial or changed
 evidence, replaced selected objects or a concurrent decision writer.
 Keep the exact pre-install refusal and all prior diagnostic tests.
 No file restoration is authorized.
+
+On the red revision, one request stayed eligible for entry and all
+five uncertain-state fixtures reached a new preparation. The busy
+writer already refused. The new wizard persists an active request
+identifier and content digest before publishing each corresponding
+per-attempt record under the same private lock. It reopens the
+specific record at the next planned handover. Only a still-prepared
+request for the same runtime, interpreter and selected identities is
+fenced before retry. Entered requests retain their decision. Neither
+an earlier entry nor a preparation intent proves service effects.
+
+All 128 focused checks passed in 68.962 seconds. All 96 native checks
+passed in 30.270 seconds. Add an abrupt exit on each decision between
+the active reference and the per-run record. Refuse both delayed
+decisions and automatic retry when the two disagree. Keep the
+evidence intact. A digest check is for consistency, not authority to
+restore or remove any files.

@@ -52,12 +52,11 @@ def _bytes(record):
     return (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
-def _save(folder, record, *, first=False):
-    name = _name(record)
+def _publish(folder, name, content, *, first=False):
     temporary = name if first else "." + secrets.token_hex(16)
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
     with os.fdopen(fd, "wb") as stream:
-        stream.write(_bytes(record))
+        stream.write(content)
         stream.flush()
         os.fsync(stream.fileno())
     if not first:
@@ -65,14 +64,44 @@ def _save(folder, record, *, first=False):
     os.fsync(folder)
 
 
-def _read(folder, expected):
-    fd = os.open(_name(expected), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+def _save(folder, record, *, first=False):
+    # Bind the active run before publication. A crash between the two
+    # writes leaves a mismatch, never permission to use the older decision.
+    name = _name(record)
+    content = _bytes(record)
+    active = record["run"] + ":" + hashlib.sha256(content).hexdigest()
+    _publish(folder, "active", active.encode("ascii"))
+    _publish(folder, name, content, first=first)
+
+
+def _read_file(folder, name, limit):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(fd)
-        if (stat.S_IFMT(info.st_mode) != stat.S_IFREG or info.st_uid != os.geteuid()
-                or info.st_mode & 0o077 or info.st_nlink != 1):
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > limit):
             raise ValueError("unsafe handover record")
-        return stream.read(len(_bytes(expected)) + 16)
+        content = stream.read(limit + 1)
+        if len(content) != info.st_size:
+            raise ValueError("incomplete handover record")
+        return content
+
+
+def _active(folder):
+    active = _read_file(folder, "active", 97)
+    if not re.fullmatch(rb"[0-9a-f]{32}:[0-9a-f]{64}", active):
+        raise ValueError("invalid active handover")
+    return active.decode("ascii").split(":")
+
+
+def _read(folder, expected):
+    run, digest = _active(folder)
+    if run != expected["run"]:
+        raise ValueError("handover superseded")
+    content = _read_file(folder, _name(expected), 16384)
+    if hashlib.sha256(content).hexdigest() != digest:
+        raise ValueError("handover evidence changed")
+    return content
 
 
 def begin(folder, intent):
@@ -139,6 +168,38 @@ def _snapshot(home, root, project, runtime, interpreter):
     }
 
 
+def _previous(folder, project):
+    """Read only the bound run. Never choose a receipt by time or filename order."""
+    try:
+        run, _ = _active(folder)
+    except FileNotFoundError:
+        if os.listdir(folder):
+            raise ValueError("missing active handover") from None
+        return None
+    raw = _read(folder, {"run": run})
+    try:
+        record = json.loads(raw)
+        if (not isinstance(record, dict) or record.get("format") != 1 or record.get("run") != run
+                or record.get("project") != project or _bytes(record) != raw
+                or record.get("phase") not in ("preparing", "prepared", "entered", "fenced")):
+            raise ValueError("unrelated handover record")
+    except RecursionError:
+        raise ValueError("invalid handover record") from None
+    return record
+
+
+def _exclude_late_entry(folder, project, runtime, interpreter, snapshot):
+    previous = _previous(folder, project)
+    if previous is None or previous["phase"] != "prepared":
+        # Only a verified prepared request can still enter. An intent alone
+        # never dispatched. Entered requests stay with the owner journal.
+        return
+    if (previous.get("runtime") != runtime or previous.get("interpreter") != interpreter
+            or previous.get("after") != snapshot()):
+        raise ValueError("earlier preparation changed")
+    decide(folder, previous, "fenced")
+
+
 @contextlib.contextmanager
 def preparation(home, root, runtime, interpreter):
     """Persist evidence before preparation. Preserve incomplete attempts for diagnosis."""
@@ -151,6 +212,7 @@ def preparation(home, root, runtime, interpreter):
         return _snapshot(home, root, project, runtime, interpreter)
 
     with locked(home, project) as folder:
+        _exclude_late_entry(folder, project, runtime, interpreter, snapshot)
         intent = dict(format=1, run=secrets.token_hex(16), project=project, phase="preparing",
                       runtime=runtime, interpreter=interpreter,
                       before=snapshot())

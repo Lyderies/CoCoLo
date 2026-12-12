@@ -53,6 +53,59 @@ sys.exit(module.main())
 
 
 class HandoverDecisionTests(unittest.TestCase):
+    @requirements("L11.2", why_not_scenario="Crash between the two durable writes of the wizard decision.")
+    def test_interrupted_decision_publication_never_reopens_the_older_request(self):
+        from setup_wizard import handover
+        import sys
+        import tempfile
+
+        child = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from setup_wizard import handover
+home = Path(sys.argv[2])
+root = home / "project"
+with handover.preparation(home, root, "a" * 64, "b" * 64) as verified:
+    ticket = verified({"ready": True, "bytecode_digest": "c" * 64, "writes": []})
+    publish = handover._publish
+    def interrupted(folder, name, content, **kwargs):
+        publish(folder, name, content, **kwargs)
+        if name == "active":
+            os._exit(42)
+    handover._publish = interrupted
+    args = ["learning-update-takeover", "--project-root", str(root), "--action", "run"]
+    with handover.dispatch(ticket, args):
+        if sys.argv[3] == "entered":
+            handover.receive(args)
+"""
+        for phase in ("entered", "fenced"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory).resolve()
+                root = home / "project"
+                root.mkdir()
+                result = subprocess.run([sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
+                                         "-c", child, str(Path(handover.__file__).resolve().parents[1]), str(home),
+                                         phase], capture_output=True, timeout=15)
+                self.assertEqual(42, result.returncode, result.stderr)
+                key = hashlib.sha256(str(root).encode()).hexdigest()
+                store = home / ".codex/cocolo-setup" / key
+                path, = store.glob("*.json")
+                record = json.loads(path.read_bytes())
+                self.assertEqual("prepared", record["phase"])
+                updated = json.dumps(dict(record, phase=phase), sort_keys=True, separators=(",", ":")) + "\n"
+                self.assertEqual(record["run"] + ":" + hashlib.sha256(updated.encode()).hexdigest(),
+                                 (store / "active").read_text())
+                before = {p.name: p.read_bytes() for p in store.iterdir()}
+                with handover.locked(home, key) as folder:
+                    for late in ("entered", "fenced"):
+                        with self.assertRaises(ValueError):
+                            handover.decide(folder, record, late)
+                with self.assertRaises(ValueError), handover.preparation(home, root, "a" * 64, "b" * 64):
+                    self.fail("overwrote a torn decision")
+                self.assertEqual(before, {p.name: p.read_bytes() for p in store.iterdir()})
+                self.assertEqual([], list(root.iterdir()))
+
     @requirements("L11.2", why_not_scenario="Reopen private handover records with incomplete or changed evidence.")
     def test_restart_refuses_missing_partial_changed_or_busy_decisions(self):
         from setup_wizard import handover
