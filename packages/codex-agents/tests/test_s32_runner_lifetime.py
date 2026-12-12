@@ -227,6 +227,7 @@ time.sleep(30)
         life = self.lifetime()
         life.start()
         project = self.directory.parent / 'project'
+        (project.parent / 'codex-home').mkdir(mode=0o700)
         log = project / 'codex-fake.jsonl'
         policy = load_policy()
         policy.update(default_model='gpt-6.1-sol', default_provider='codex', default_effort='high',

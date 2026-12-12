@@ -151,6 +151,7 @@ class ChildEnvironment(Base):
 
     @requirements('A4R-1')
     def test_canaries_never_reach_a_real_codex_child(self):
+        (self.project / 'codex-home').mkdir(mode=0o700)
         from codex_agents.adapters.codex_runner import CodexTransport
         dump = self.project / 'codex-env.json'
         with self.env_patch(FAKE_LOG=str(dump)):
@@ -210,8 +211,10 @@ class ChildEnvironment(Base):
 
     @requirements('A4R-1')
     def test_runner_launch_path_drops_agent_teams_and_sets_the_restricted_switches(self):
+        (self.project / 'codex-home').mkdir(mode=0o700)
         from codex_agents.child_launch import child_launch
-        base = {'HOME': '/fixture', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS': '1', 'CODEX_EFFORT': 'high',
+        base = {'HOME': str(self.project), 'CODEX_HOME': str(self.project / 'codex-home'),
+                'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS': '1', 'CODEX_EFFORT': 'high',
                 'CLAUDE_CODE_EFFORT_LEVEL': 'high'}
         claude = child_launch('claude', ['claude', '-p'], base, path='runner').environment
         codex = child_launch('codex', ['codex', 'exec', '-'], base, path='runner').environment
@@ -527,6 +530,7 @@ class RealChildren(Base):
 
     @requirements('A4R-9')
     def test_codex_turn_descendants_end_before_the_result_and_a_dead_turn_ends_the_session(self):
+        (self.project / 'codex-home').mkdir(mode=0o700)
         from codex_agents.adapters.codex_runner import CodexTransport
         for mode in ('FAKE_CHILD', 'FAKE_DIE'):
             log = self.project / ('%s.jsonl' % mode)
@@ -1113,6 +1117,7 @@ class FixRound1(Base):
 
     @requirements('A4R-4', 'A4R-9')
     def test_a_codex_feed_that_fails_ends_the_session(self):
+        (self.project / 'codex-home').mkdir(mode=0o700)
         for timeout, stop_after in ((0.5, None), (60, 0.3)):
             with self.subTest(timeout=timeout, stop_after=stop_after), \
                     mock.patch.dict(os.environ, FAKE_NOREAD='1', CODEX_HOME=str(self.project / 'codex-home')):
