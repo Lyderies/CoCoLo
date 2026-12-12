@@ -10,3 +10,5 @@ and its event, recovery and retry checks stayed identical.
 
 Added completed task, history, outcome and released capacity assertions to
 the current-service control. All prior assertions remain in order.
+
+Added a pre-takeover refusal journey. No prior assertion changed.

@@ -53,3 +53,13 @@ its wait condition met before dispatch. The same test body passed. All
 separately. Lint passed. The separate diagnostic control recorded a Codex
 route, 40 project history rows and a nondecreasing clock. These are
 stand-in clients. No historical migration, handover or live approval.
+
+## Refusal before takeover
+
+L11.2 and S13H-U2. After successful verified preparation and a refusal at
+the takeover call, preserve both earlier services, original managed and
+protected inventories, Git, journal absence, history and account records.
+Use the genuine 0.8.66 installer in a disposable home and the wizard entry.
+A test-only refusal is confined to the stand-in interpreter. Observe the
+candidate digest and independently read its persisted bytecode. Retain
+pre-existing and interrupted caches. Keep all later takeover obligations.

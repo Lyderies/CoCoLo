@@ -223,3 +223,84 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertTrue(safety.history_kept(history, recovered, exact=False))
             self.assertEqual("completed", safety.recovery.persisted_outcome(world, seed.run, seed.project_id))
             self.assertEqual("released", safety.recovery.capacity_read(world, seed.run).get("state"))
+
+    @requirements("L11.2", why_not_scenario="Earlier release and real wizard in an isolated home. Refuse just before takeover.")
+    def test_refusal_before_takeover_preserves_the_earlier_install(self):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            prior = safety.Ctl(world, "prior")
+            self.assertEqual(0, prior.host("learning-close-orchestration", "--orchestration-handle",
+                                           prior.handle, "--status", "completed")[0])
+            safety.quiet(world)
+            root = safety.shared.state_dir(world)
+            journal = root / "update-takeover.json"
+            self.assertFalse(journal.exists())
+            copies = world.home / ".codex/agent-orchestration"
+
+            def git_state():
+                head = world.git("rev-parse", "HEAD")
+                dirty = world.git("status", "--porcelain", "--untracked-files=all")
+                head.check_returncode()
+                dirty.check_returncode()
+                return head.stdout, dirty.stdout
+
+            def services():
+                status = safety.observe(world, ready=True)
+                self.assertTrue(status.ready)
+                self.assertEqual("0.8.66", status.version)
+                self.assertEqual(1, len(status.pids))
+                self.assertEqual(1, len(status.service_pids))
+                self.assertTrue(world._service_answers(root))
+                return status.pids, status.service_pids
+
+            running = services()
+            git = git_state()
+            self.assertEqual("", git[1])
+            baseline, protected = inventory(world.project), inventory(copies)
+            history = safety.history_dump(world, prior.project_id)
+            self.assertEqual("ok", history["integrity"])
+            self.assertTrue(history["rows"])
+            records = counts_by_kind(world)
+
+            # Only the disposable interpreter sees this refusal. The installer
+            # must have actually compiled and verified persisted files first.
+            entry = "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n"
+            refused = '''        if args[:1] == ("learning-update-takeover",) and "run" in args:
+            import hashlib, json
+            from pathlib import Path
+            result = self.last_reply
+            writes = result.get("writes", [])
+            checked = [item for item in writes if item["path"].endswith(".pyc")
+                       and hashlib.sha256((Path(self.project) / item["path"]).read_bytes()).hexdigest() == item["after"]]
+            proof = dict(ready=result.get("ready"), bound=result.get("bytecode_digest"), persisted=len(checked))
+            (Path.home() / ".e2e-bin" / "refused.json").write_text(json.dumps(proof))
+            self.last_reply = {"ready": False, "error": "test refusal before takeover"}
+            return 2
+'''
+            safety.write_patches(world, [{"module": "setup_wizard.flow", "old": entry, "new": entry + refused}])
+            failed = update_run(world, refuses=True)
+            self.assertFalse(failed.timed_out)
+            self.assertNotEqual(0, failed.code)
+            self.assertEqual("FAIL", summary_states(failed.text)[4][0])
+            marker = world.home / ".e2e-bin/refused.json"
+            self.assertTrue(marker.is_file(), e2e_support.diagnostic_tail(failed.text))
+            proof = json.loads(marker.read_bytes())
+            self.assertIs(proof["ready"], True)
+            self.assertRegex(proof["bound"], r"^[0-9a-f]{64}$")
+            self.assertGreater(proof["persisted"], 0)
+            with self.subTest(check="availability"):
+                self.assertEqual(running, services())
+            with self.subTest(check="journal"):
+                self.assertFalse(journal.exists())
+            with self.subTest(check="history"):
+                self.assertTrue(safety.history_kept(history, safety.history_dump(world, prior.project_id), exact=True))
+            with self.subTest(check="account"):
+                self.assertEqual(records, counts_by_kind(world))
+            with self.subTest(check="git"):
+                self.assertEqual(git, git_state())
+            for label, path, original in (("project", world.project, baseline), ("protected", copies, protected)):
+                with self.subTest(check=label):
+                    after = inventory(path)
+                    changed = sorted(k for k in original.keys() | after.keys() if original.get(k) != after.get(k))
+                    self.assertEqual(0, len(changed), f"{label} inventory differs on {len(changed)} entries")
