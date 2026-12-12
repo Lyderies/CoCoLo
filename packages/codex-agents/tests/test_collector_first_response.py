@@ -95,6 +95,7 @@ class CollectorFirstResponseTests(unittest.TestCase):
                       prior_authorization=self.state.collector_authorization.read_bytes())
         original = journal.phase(journal.create(intent, []), 'authorized')
         processes = []
+        diagnostic = self.enterContext(tempfile.TemporaryFile(dir=self.base))
         spawn = subprocess.Popen
 
         def observe(command, **kwargs):
@@ -104,6 +105,7 @@ class CollectorFirstResponseTests(unittest.TestCase):
             self.assertEqual(str(kwargs['pass_fds'][0]), command[command.index('--startup-lock-fd') + 1])
             self.assertNotEqual(ORCHESTRATION_ROOT / 'cli.py', Path(command[6]))
             self.assertEqual(str(self.state.root), command[command.index('--state-root') + 1])
+            kwargs["stderr"] = diagnostic
             process = spawn(command, **kwargs)
             processes.append(process)
             self.addCleanup(self.stop_owned_collector, process)
@@ -117,7 +119,12 @@ class CollectorFirstResponseTests(unittest.TestCase):
 
         with mock.patch.object(subprocess, 'Popen', observe):
             with mock.patch.object(TakeoverJournal, 'phase', side_effect=Cut), self.assertRaises(Cut):
-                installed()
+                try:
+                    installed()
+                except TakeoverError as failure:
+                    diagnostic.seek(0)
+                    self.fail((len(processes), type(failure.__context__).__name__, str(failure.__context__),
+                               diagnostic.read(1024)))
             self.assertEqual(original, journal.read())
             self.assertEqual(1, len(processes))
             self.assertIsNone(processes[0].poll())
