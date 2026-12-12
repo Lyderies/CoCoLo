@@ -1,0 +1,152 @@
+"""Fail-closed controls for the release-only service replay."""
+import ast
+import copy
+import hashlib
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from tests import test_reply_shape_live as live
+
+
+def original_contract():
+    tree = ast.parse(Path(live.__file__).read_text())
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == 'LiveReplyShapeTests':
+            node.body = [item for item in node.body if getattr(item, 'name', None) != 'observed']
+    return hashlib.sha256(ast.dump(tree).encode()).hexdigest()
+
+
+@live.requirements('RS-B-B4m-2', why_not_scenario='Inject failures into the service replay coordinator.')
+class ReplayBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        from tests import reply_lanes
+        self.lanes = reply_lanes
+
+    def test_original_recorder_groups_exclusions_and_all_five_checks_are_intact(self):
+        self.assertEqual(original_contract(), 'e41221c0f47138c42f80d2c18f9f7a60f44fa7487a59c4cf5e6dd1648f8bff8d')
+        a, b, c = live.DRIVERS
+        self.assertEqual(self.lanes.plan(live.DRIVERS), (
+            a, (b[0], b[1][:7] + b[1][8:]), (b[0], (b[1][7],)), c))
+        self.assertEqual(b[1][7], 'test_project_driver')
+        self.assertEqual([23, 13, 6], [len(names) for group, names in live.DRIVERS])
+
+    def test_every_expected_test_and_its_terminal_outcome_are_required(self):
+        record = dict(ids=['tests.a.T.test_x', 'tests.a.T.test_y'],
+                      events=[['tests.a.T.test_x', 'ok'], ['tests.a.T.test_y', 'ok']],
+                      count=2, sources={'a': 'a' * 64}, token='unique', pid=123,
+                      seen={'account.test': [['x']]}, bad={}, diagnostics='', complete=True)
+        def verify(candidate):
+            return self.lanes.validate(candidate, record['sources'], 'unique', 123)
+        self.assertEqual(verify(record), [])
+        for key, value in (('ids', []), ('events', record['events'][:1]),
+                           ('events', list(reversed(record['events']))),
+                           ('events', [record['events'][0]] * 2), ('count', 1), ('complete', False),
+                           ('pid', 124), ('token', 'stale'), ('sources', {'a': 'b' * 64}),
+                           ('seen', {'account.test': [['x', 'x']]}), ('bad', []), ('extra', 1)):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                verify({**record, key: value})
+        for outcome in ('skipped', 'unexpectedSuccess', 'failure', 'error'):
+            changed = copy.deepcopy(record)
+            changed['events'][0][1] = outcome
+            self.assertIn('tests.a.T.test_x', str(verify(changed)))
+        for malformed in (b'', b'{}{}', b'{"key":1,"key":2}', b'{"unfinished":'):
+            with self.subTest(data=malformed), self.assertRaises(ValueError):
+                self.lanes.decode(malformed)
+
+    def test_missing_duplicate_and_failed_results_cannot_prove_shared_coverage(self):
+        bundle = [('group', {'seen': {'op': [['x']]}, 'bad': {}}, []),
+                  ('group', {'seen': {'op': [['x', 'y']]}, 'bad': {'op': [['z']]}}, ['test failure'])]
+        result = self.lanes.combine(live.Recorder(), bundle)
+        self.assertEqual(result.seen['op'], {('x',), ('x', 'y')})
+        self.assertEqual(result.bad['op'], {('z',)})
+        self.assertEqual(result.driver_failures[0][0], 'group')
+        for indices in ([0, 1, 2], [0, 1, 1, 3], [0, 1, 2, 3, 4]):
+            with self.subTest(indices=indices), self.assertRaises(ValueError):
+                self.lanes.require_all(indices, 4)
+
+    def test_missing_association_or_digest_reuse_with_a_different_operation_is_visible(self):
+        table = self.lanes.Associations()
+        table['digest'] = 'account.first'
+        table['digest'] = 'account.first'
+        table['digest'] = 'history.second'
+        self.assertEqual(table.get('digest'), 'history.second')
+        self.assertIsNone(table.get('unknown'))
+        self.assertEqual(table.conflicts, [('account.first', 'history.second')])
+        recorder = live.Recorder()
+        with self.lanes.track(recorder) as trace, mock.patch.object(
+                live.account_service.AccountService, '_billing_reply',
+                lambda this: this._reply({}, result={'value': True})), mock.patch.object(
+                live.account_service.AccountService, '_reply', staticmethod(lambda *a, **k: None)):
+            import contextlib
+            with contextlib.ExitStack() as stack:
+                for patch in recorder.patches():
+                    stack.enter_context(patch)
+                account = live.account_service.AccountService
+                account._billing_reply(account.__new__(account))
+                account._reply({}, result={'value': True})
+                recorder.note('account.project', {'CANARY-private': True})
+        self.assertEqual(trace.missing, 1)
+        self.assertEqual(trace.attributed, {'account.billing_probe': 1})
+        self.assertNotIn('account.project', recorder.seen)
+        self.assertNotIn('account.project', recorder.bad)
+
+    def test_wrong_origin_and_changed_source_are_refused(self):
+        pins = self.lanes.sources(('test_project_driver',))
+        self.assertIn('test_project_driver', pins)
+        with self.assertRaises(ValueError):
+            self.lanes.check_origin(live, Path(__file__), pins['test_project_driver'])
+        with self.assertRaises(ValueError):
+            self.lanes.check_origin(live, Path(live.__file__), '0' * 64)
+
+    def test_nonzero_crash_truncation_and_oversized_output_fail_closed(self):
+        for program in ('raise SystemExit(7)', 'print("partial")', 'print("x" * 2000000)'):
+            with self.subTest(program=program), self.assertRaises(self.lanes.LaneError):
+                self.lanes.exchange([sys.executable, '-I', '-B', '-c', program],
+                                    time.monotonic() + 5, limit=4096)
+
+    def test_timeout_and_coordinator_exit_reap_owned_children_and_grandchildren(self):
+        for terminate in (False, True):
+            with self.subTest(terminate=terminate), tempfile.TemporaryDirectory() as directory:
+                marker = Path(directory) / 'started'
+                tree = ('import os, pathlib, subprocess, sys, time\n'
+                        'child = subprocess.Popen([sys.executable, "-I", "-c", "import time;time.sleep(30)"], '
+                        'close_fds=False)\n'
+                        'pathlib.Path(sys.argv[1]).write_text(str(os.getpid()) + " " + str(child.pid))\n'
+                        'time.sleep(30)')
+                cmd = [sys.executable, '-I', '-B', '-c', tree, str(marker)]
+                if terminate:
+                    program = ('import sys,time;sys.path.insert(0,sys.argv[1]);'
+                               'from tests.reply_lanes import exchange;exchange(sys.argv[2:],time.monotonic()+20)')
+                    parent = subprocess.Popen([sys.executable, '-I', '-B', '-c', program,
+                                               str(live.REPOSITORY_ROOT), *cmd])
+                    try:
+                        for _ in range(100):
+                            if marker.exists() and marker.stat().st_size:
+                                break
+                            time.sleep(0.04)
+                    finally:
+                        parent.kill()
+                        parent.wait(timeout=3)
+                    self.assertEqual(parent.returncode, -signal.SIGKILL)
+                else:
+                    with self.assertRaises(self.lanes.LaneError):
+                        self.lanes.exchange(cmd, time.monotonic() + 1)
+                pids = list(map(int, marker.read_text().split()))
+                self.assertEqual(len(pids), 2)
+                for pid in pids:
+                    for _ in range(100):
+                        try:
+                            os.kill(pid, 0)
+                        except ProcessLookupError:
+                            break
+                        time.sleep(0.04)
+                    else:
+                        self.fail('owned lane descendant survived cleanup')
+

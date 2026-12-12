@@ -2914,6 +2914,7 @@
  "codex:tests.test_refusal_steps": 0.92,
  "codex:tests.test_release_batch_queries": 0.92,
  "codex:tests.test_reply_shape_compatibility": 0.28,
+ "codex:tests.test_reply_shape_lanes": 5.0,
  "codex:tests.test_required_host_open": 17.86,
  "codex:tests.test_required_host_open.ClaimOriginalWindowTests.test_actual_claim_wall_and_monotonic_deadlines_use_original_remaining_window": 0.66,
  "codex:tests.test_required_host_open.ClaimOriginalWindowTests.test_expired_original_window_denies_without_claim_or_capacity": 0.66,
