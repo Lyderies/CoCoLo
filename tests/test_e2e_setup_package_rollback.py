@@ -1,0 +1,173 @@
+"""L11.2 control with one runtime, two package changes and actual wizard processes.
+
+The historical handover journey remains separate. Clients are stand-ins.
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+CLAUDE = ROOT / "packages/claude-agents"
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(1, str(CLAUDE / "src"))
+from claude_agents import packaging  # noqa: E402
+from e2e_checks_run import trusted_interpreter_checks  # noqa: E402
+from e2e_checks_setup import summary_states  # noqa: E402
+from e2e_checks_shared import write_patches  # noqa: E402
+from e2e_checks_update_history import counts_by_kind  # noqa: E402
+from e2e_checks_update_safety import FORCED_FAILURE, update_run  # noqa: E402
+import e2e_support  # noqa: E402
+from test_framework import requirements  # noqa: E402
+
+GUIDE = ".agents/skills/orchestrate-agents/references/contracts.md"
+MANIFEST = ".codex/orchestration/install-manifest.json"
+FIRST_AGENT = ".claude/agents/claude_agents_implementation_worker.md"
+PLANNER = ".claude/agents/claude_agents_planner.md"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def previous_content(world):
+    """Leave executable runtime files alone. Install prior documentation and the pinned Claude bundle."""
+    project = world.project
+    guide = project / GUIDE
+    previous = guide.read_bytes() + b"\nEarlier project documentation.\n"
+    manifest = json.loads((project / MANIFEST).read_bytes())
+    assert manifest["files"][GUIDE] == digest(guide.read_bytes())
+    guide.write_bytes(previous)
+    manifest["files"][GUIDE] = digest(previous)
+    (project / MANIFEST).write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+    bundle = packaging.released_bundles(CLAUDE)[0]
+    for path, data in bundle.files:
+        (project / path).write_bytes(data)
+    (project / packaging.MANIFEST).write_bytes(bundle.manifest)
+    # The ordinary disposable repository helper commits the fixture and QA checks.
+    trusted_interpreter_checks(world)
+
+
+def inventory(root):
+    """Include local bytecode, permission bits, empty directories and link destinations."""
+    result = {}
+    for folder, dirs, files in os.walk(root):
+        if Path(folder) == root and ".git" in dirs:
+            dirs.remove(".git")
+        for name in dirs + files:
+            path = Path(folder) / name
+            mode = path.lstat().st_mode
+            data = os.readlink(path) if stat.S_ISLNK(mode) else digest(path.read_bytes()) if stat.S_ISREG(mode) else None
+            result[str(path.relative_to(root))] = mode, data
+    return result
+
+
+# Observe only calls to the second installer in the disposable Python stand-in.
+# Nothing replaces the package loader, installer operations or their return values.
+OBSERVE = r"""
+if "--update" in sys.argv and any(s.endswith("setup-wizard.py") for s in sys.argv):
+    from pathlib import Path as _Path
+    import hashlib as _hash
+    _root = _Path(HOME).parent / "project"
+    def _note(label):
+        with open(_Path(HOME) / ".e2e-bin" / "updates.txt", "a") as output:
+            print(label, file=output)
+    def _observed(path):
+        return _hash.sha256((_root / path).read_bytes()).hexdigest()
+    def _package_events(frame, event, data):
+        if frame.f_globals.get("__name__") != "claude_agents.packaging":
+            return None
+        name = frame.f_code.co_name
+        if name == "package_operation" and frame.f_locals["operation"] == "update" and frame.f_locals["apply"]:
+            if event == "call":
+                _note("apply " + _observed(_guide))
+            if event == "exception" and type(data[1]).__name__ == "PackageError":
+                _note("error " + str(data[1]))
+        if name == "_set_file" and event == "exception" and isinstance(data[1], PermissionError):
+            if frame.f_locals["relative"] == _first_agent and (_root / _pending).is_file():
+                _note("denied " + _observed(_planner))
+        return _package_events if name in ("package_operation", "_set_file") else None
+    sys.settrace(_package_events)
+"""
+
+
+@contextlib.contextmanager
+def observe_update(world):
+    boot = world.home / ".e2e-bin/boot.py"
+    original = boot.read_text()
+    args = "args = sys.argv[1:]"
+    assert original.count(args) == 1
+    names = f"_guide, _first_agent, _planner, _pending = {(GUIDE, FIRST_AGENT, PLANNER, packaging.PENDING)!r}\n"
+    boot.write_text(original.replace(args, names + OBSERVE + args))
+    try:
+        yield boot.with_name("updates.txt")
+    finally:
+        boot.write_text(original)
+
+
+@contextlib.contextmanager
+def failed_write(world):
+    write_patches(world, FORCED_FAILURE)
+    try:
+        yield
+    finally:
+        write_patches(world, [])
+
+
+@unittest.skipUnless(sys.platform == "darwin" and os.geteuid() != 0, "needs the non-root macOS wizard fixture")
+class PackageRecoveryTests(unittest.TestCase):
+    @requirements("L11.2", why_not_scenario="Real terminal setup and updates on a disposable project with fake clients.")
+    def test_failed_second_package_restores_first_and_retries(self):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            installed = world.setup(world.answers())
+            self.assertEqual(0, installed.code, e2e_support.diagnostic_tail(installed.text))
+            project = world.project
+            expected = {name: digest((project / name).read_bytes()) for name in (GUIDE, PLANNER, FIRST_AGENT, MANIFEST, packaging.MANIFEST)}
+            previous_content(world)
+            for name, wanted in expected.items():
+                self.assertNotEqual(wanted, digest((project / name).read_bytes()), name)
+
+            def git(*args):
+                response = world.git(*args)
+                response.check_returncode()
+                return response.stdout
+
+            head = git("rev-parse", "HEAD")
+            self.assertEqual("", git("status", "--porcelain", "--untracked-files=all"))
+            baseline = inventory(project)
+            copies = world.home / ".codex/agent-orchestration"
+            protected = inventory(copies)
+            self.assertTrue(protected)
+            records = counts_by_kind(world)
+            self.assertTrue(records["record_keys"])
+            old_planner = digest((project / PLANNER).read_bytes())
+            with observe_update(world) as events, failed_write(world):
+                failed = update_run(world, refuses=True)
+            self.assertFalse(failed.timed_out)
+            self.assertTrue(events.is_file(), e2e_support.diagnostic_tail(failed.text))
+            self.assertEqual(["apply " + expected[GUIDE], "denied " + old_planner, "error operation_failed"],
+                             events.read_text().splitlines())
+            self.assertNotEqual(0, failed.code)
+            self.assertEqual("FAIL", summary_states(failed.text)[4][0])
+            self.assertEqual(baseline, inventory(project))
+            self.assertEqual(protected, inventory(copies))
+            self.assertEqual(head, git("rev-parse", "HEAD"))
+            self.assertEqual("", git("status", "--porcelain", "--untracked-files=all"))
+            self.assertEqual(records, counts_by_kind(world))
+            retry = world.update()
+            self.assertFalse(retry.timed_out)
+            self.assertEqual(0, retry.code, e2e_support.diagnostic_tail(retry.text))
+            for name, wanted in expected.items():
+                self.assertEqual(wanted, digest((project / name).read_bytes()), name)
+            self.assertFalse((project / packaging.PENDING).exists())
+            self.assertFalse((project / packaging.LOCK).exists())
+            self.assertNotEqual(head, git("rev-parse", "HEAD"))
+            self.assertEqual("", git("status", "--porcelain", "--untracked-files=all"))
+
