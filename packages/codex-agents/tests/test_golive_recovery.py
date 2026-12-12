@@ -28,7 +28,7 @@ from codex_agents.login_store import LoginStore, IdentityLockBusy
 
 @requirements('GL-CUS-6', 'GL-ID-1', why_not_scenario='Real account/project stores and composite journal with synthetic engines; no services or sockets.')
 class RealLedgerRecoveryTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, launcher_factory=fake_launcher):
         self.fixture = claims.AccountClaimStorageTests(methodName='runTest')
         # Account metadata needs no git history; never run git init/add/commit.
         with mock.patch.object(test_bridge, 'git', return_value=''):
@@ -38,7 +38,7 @@ class RealLedgerRecoveryTests(unittest.TestCase):
         self.ledger = f.ledger
         self.assertIsInstance(self.ledger, LearningLedger)
         self.lease = f.arm()
-        self.launcher = fake_launcher(self)
+        self.launcher = launcher_factory(self)
         self.addCleanup(self.launcher.close)
         old_workspace = Path(self.workspace)
         self.workspace = str(old_workspace.with_name(bridge.SCRATCH_CONTAINER) / "prepare-recovery")
@@ -63,7 +63,7 @@ class RealLedgerRecoveryTests(unittest.TestCase):
         self.launcher.admit_dispatch(f.scope.run_handle, 'codex', self.admitted)
         self.launcher.bind_observation(f.scope.run_handle, self.admitted)
         self.netpod = FakeNetPodman()
-        records = self.launcher.runtime.state_root / 'network-records'
+        records = getattr(self, 'network_records', self.launcher.runtime.state_root / 'network-records')
         records.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.networks = run_network.RunNetworks(f.project, str(records), self.launcher.config.image,
             runner=self.netpod, state_root=str(self.launcher.runtime.state_root))
@@ -1259,3 +1259,259 @@ class RealLedgerRecoveryTests(unittest.TestCase):
             fence.assert_not_called()
             cleanup.assert_not_called()
         self.assertEqual([], self.capacity_requests)
+
+@requirements('GL-CUS-3', 'GL-CUS-6', why_not_scenario='Real ledger and journal, simulated container and network engines.')
+class OverlappingRecoveryTests(unittest.TestCase):
+    """H-N25: the monitor can stop a run, but only the project driver settles it."""
+
+    def setUp(self):
+        self.case = RealLedgerRecoveryTests('runTest')
+        self.addCleanup(self.case.doCleanups)
+        self.case.setUp(launcher_factory=self.monitored_launcher)
+
+    @staticmethod
+    def monitored_launcher(case):
+        from tests.test_container_launch_journal import private_folder
+
+        case.root = Path(private_folder(case))
+        project = case.root / 'state' / 'projects' / case.fixture.project
+        for folder in (project.parent.parent, project.parent, project):
+            folder.mkdir(mode=0o700)
+        case.network_records = project / 'egress'
+        journal = launch_journal.LaunchJournal(project / 'launches')
+        case.addCleanup(journal.release)
+        return fake_launcher(case, journal=journal)
+
+    def assert_retained(self):
+        c = self.case
+        self.assertTrue(c.dispatch_login.writer.active)
+        self.assertIn(c.networks.network_name(c.token), c.netpod.networks)
+        self.assertEqual(('held', None), c.slot())
+        self.assertEqual(('pending', None), c.binding())
+        self.assertEqual([], c.replies)
+        self.assertEqual(0, c.fixture.store._connection.execute(
+            'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+    def competing_recovery(self):
+        c = self.case
+        owner = c.journal.instance
+        peer = launch_journal.LaunchJournal(c.journal.directory)
+        self.addCleanup(peer.release)
+        other = container_launch.ContainerLauncher(c.launcher.runtime, peer, c.launcher.config, clock=c.clock.monotonic)
+        self.addCleanup(other.close)
+        other.networks_for = lambda runtime: c.networks
+        with mock.patch.object(c, 'journal', peer), mock.patch.object(c, 'launcher', other):
+            c.live_driver()
+            c.sweep()
+            self.assertEqual([], c.steps)
+        self.assertEqual(owner, c.journal.entry(c.token)['instance'])
+        self.assertEqual([], c.capacity_requests)
+        self.assert_retained()
+        peer.release()
+
+    def overlap(self, state, *, monitor_wins=False, owner_exit=False):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from tests.test_health_containers import context
+        from codex_agents import health_containers
+
+        c = self.case
+        # Track each removal request, even if an engine would simply keep a busy network.
+        releases = []
+        release = c.networks.release_run
+
+        def record_release(token):
+            entry = c.journal.entry(token)
+            releases.append((token, entry is None or c.journal.custody_closed(token)))
+            return release(token)
+
+        self.enterContext(mock.patch.object(c.networks, 'release_run', side_effect=record_release))
+        runtime = c.launcher.runtime
+        self.assertEqual(runtime.state_root / 'projects' / c.fixture.project / 'launches', c.journal.directory)
+        c.launcher.observe_after(c.started, c.admitted)
+        c.podman.stop_does_nothing = c.podman.rm_fails = True
+        if state == 'expired':
+            # Simulate a deadline that passed while the service was still alive.
+            entry = c.journal.entry(c.token)
+            c.journal._write(c.token, {**entry, 'deadline_at_ms': int(time.time() * 1000) - 1000})
+        elif state == 'stop_failed':
+            self.assertFalse(c.launcher.stop(c.started))
+        else:
+            c.journal.stopping(c.token)
+        if state != 'expired':
+            self.assertEqual(state, c.journal.entry(c.token)['state'])
+        self.assert_retained()
+
+        monitor = health_containers.ContainerCheck(runtime.state_root, settings=lambda: c.launcher.config,
+            runner=c.podman, host_files=c.host, monotonic=c.clock.monotonic, sleep=c.clock.sleep)
+        entered, resume = Event(), Event()
+        original = container_runtime.ContainerRuntime.stop
+        def pause_monitor(engine, ref, **kwargs):
+            if engine is not runtime and kwargs.get('labels', {}).get('cocolo.run') == c.token:
+                entered.set()
+                if not resume.wait(20):
+                    raise TimeoutError('monitor did not resume')
+            return original(engine, ref, **kwargs)
+
+        with mock.patch.object(container_runtime.ContainerRuntime, 'stop', pause_monitor), \
+                mock.patch.object(container_launch, 'networks_for_runtime', return_value=c.networks), \
+                ThreadPoolExecutor(max_workers=1) as pool:
+            check = pool.submit(monitor.run, context(30))
+            try:
+                self.assertTrue(entered.wait(5), check.result() if check.done() else 'monitor did not reach stop')
+                self.assertFalse(c.launcher.stop(c.started, now=True))
+                self.assertEqual('stop_failed', c.journal.entry(c.token)['state'])
+                self.assert_retained()
+                self.competing_recovery()
+                if monitor_wins:
+                    # The engine recovers only after the owner and competing service have both yielded.
+                    c.podman.stop_does_nothing = c.podman.rm_fails = False
+            finally:
+                resume.set()
+            findings = check.result(timeout=25)
+        if monitor_wins:
+            self.assertIn('orphan_removed', [item.reason_code for item in findings])
+            self.assertNotIn(c.started.name, c.podman.containers)
+            self.assertFalse(c.journal.custody_closed(c.token))
+        else:
+            self.assertIn('orphan_stop_failed', [item.reason_code for item in findings])
+        self.assert_retained()
+        c.podman.stop_does_nothing = c.podman.rm_fails = False
+        if owner_exit:
+            return self.recover_after_exit(monitor, context, releases)
+        # A live launcher still owns the writer. Container death alone does not end helper custody.
+        self.assertFalse(c.launcher.stop(c.started, now=True))
+        self.assertTrue(c.journal.entry(c.token)['container_gone'])
+        self.assertFalse(c.journal.custody_closed(c.token))
+        self.assert_retained()
+        c.finish_helpers()
+        self.assertTrue(c.launcher.stop(c.started, now=True))
+        self.assertTrue(c.journal.custody_closed(c.token))
+        self.assertFalse(c.dispatch_login.writer.active)
+        self.assertNotIn(c.networks.network_name(c.token), c.netpod.networks)
+        self.assertEqual([], c.replies)
+        c.restart()
+        c.sweep()
+        c.assert_settled()
+        self.assertFalse(c.dispatch_login.writer.active)
+        self.assertNotIn(c.networks.network_name(c.token), c.netpod.networks)
+        c.restart()
+        c.sweep()
+        self.assertEqual(1, len(c.replies))
+        self.assertEqual(1, c.fixture.store._connection.execute(
+            'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+    def test_stop_pending_during_monitor_sweep(self):
+        self.overlap('stopping')
+
+    def test_stop_retry_during_monitor_sweep(self):
+        self.overlap('stop_failed')
+
+    def test_expired_container_during_monitor_sweep(self):
+        self.overlap('expired')
+
+    def test_monitor_removes_while_owner_stop_pending(self):
+        self.overlap('stopping', monitor_wins=True)
+
+    def test_monitor_removes_during_failed_stop_retry(self):
+        self.overlap('stop_failed', monitor_wins=True)
+
+    def test_monitor_removes_after_expiry(self):
+        self.overlap('expired', monitor_wins=True)
+
+    def recover_after_exit(self, monitor, context, releases):
+        from codex_agents.login_store import LoginBusy
+
+        c = self.case
+        owner = c.journal.instance
+        old = c.launcher.runtime
+        # Only the disposable two lock descriptors survive in this helper. No launcher
+        # cleanup, explicit unlock or clearing of the durable writer marker on exit.
+        import os
+        import subprocess
+        import sys
+
+        writer = c.dispatch_login.writer
+        locks = (c.journal._lock_fd, writer._fd)
+        child = ('import os, sys, select\n'
+                 'for fd in sys.argv[1:]: os.fstat(int(fd))\n'
+                 'ready = select.select([0], [], [], 20)[0]\n'
+                 'os._exit(73 if ready and os.read(0, 1) == b"x" else 74)\n')
+        with subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', child, *map(str, locks)],
+                              pass_fds=locks, stdin=subprocess.PIPE) as holder:
+            try:
+                os.close(writer._fd)
+                writer._fd = None
+                c.restart()
+                self.assertFalse(c.journal.instance_stopped(owner))
+                self.assertIsNone(holder.poll())
+                with self.assertRaisesRegex(LoginBusy, 'already has a writer'):
+                    c.store.reserve('codex', 'reader')
+                c.sweep()
+                self.assertEqual(owner, c.journal.entry(c.token)['instance'])
+                self.assertEqual([], c.steps)
+                self.assertEqual([], c.replies)
+                self.assertIn(c.networks.network_name(c.token), c.netpod.networks)
+            finally:
+                holder.communicate(b'x', timeout=25)
+            self.assertEqual(73, holder.returncode)
+        self.assertTrue(c.journal.instance_stopped(owner))
+        c.launcher.runtime = container_runtime.ContainerRuntime(c.fixture.project, runner=c.podman,
+            host_files=c.host, workspace_base=Path(c.workspace).parent, state_root=old.state_root,
+            monotonic=c.clock.monotonic, sleep=c.clock.sleep)
+        c.live_driver()
+
+        def held():
+            with self.assertRaisesRegex(LoginBusy, 'unsettled writer'):
+                selected = c.store.reserve('codex', 'reader')
+                selected.writer.finish(gone=True)
+            self.assertIn(c.networks.network_name(c.token), c.netpod.networks)
+            self.assertEqual(('held', None), c.slot())
+            self.assertEqual(('pending', None), c.binding())
+            self.assertEqual([], c.capacity_requests)
+            self.assertEqual([], c.replies)
+            self.assertEqual(0, c.fixture.store._connection.execute(
+                'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+        held()
+        c.sweep()
+        self.assertEqual(c.journal.instance, c.journal.entry(c.token)['instance'])
+        self.assertTrue(c.journal.entry(c.token)['container_gone'])
+        self.assertFalse(c.journal.custody_closed(c.token))
+        held()
+        self.assertEqual([], releases)
+        c.finish_helpers()
+        c.sweep()
+        c.assert_settled()
+        self.assertTrue(c.journal.custody_closed(c.token))
+        selected = c.store.reserve('codex', 'reader')
+        selected.writer.finish(gone=True)
+        # A settled journal entry can outlive its network. Only the journal has a retention deadline.
+        # Exercise actual project inspection and pruning with only the prune clock advanced.
+        from functools import partial
+        expiry = c.journal.entry(c.token)['settled_at_ms'] + launch_journal.TOMBSTONE_MS
+        c.restart()
+        with mock.patch.object(container_launch, 'networks_for_runtime', return_value=c.networks):
+            for offset in (0, 1):
+                with mock.patch.object(c.journal, 'prune', partial(c.journal.prune, now_ms=expiry + offset)):
+                    c.sweep()
+                self.assertEqual(offset == 1, c.journal.entry(c.token) is None)
+                findings = monitor.run(context(30))
+                self.assertNotIn('container_check_failed', [item.reason_code for item in findings])
+                if offset == 0:
+                    self.assertTrue(c.journal.custody_closed(c.token))
+                    self.assertIn(c.token, launch_journal.container_tokens(c.journal.directory))
+        self.assertTrue(releases)
+        self.assertTrue(all(item == (c.token, True) for item in releases), releases)
+        self.assertNotIn(c.networks.network_name(c.token), c.netpod.networks)
+        c.restart()
+        c.sweep()
+        self.assertEqual(1, len(c.replies))
+        self.assertEqual(1, c.fixture.store._connection.execute(
+            'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+    def test_exit_after_both_stops_fail(self):
+        self.overlap('stop_failed', owner_exit=True)
+
+    def test_exit_after_monitor_removal(self):
+        self.overlap('expired', monitor_wins=True, owner_exit=True)
