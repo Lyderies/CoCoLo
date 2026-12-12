@@ -46,3 +46,14 @@ reply. The engines are synthetic. Actual platform cleanup and service exit remai
 With the normal monitor clock the new check saw live instead of ended. The 21 guard cases passed in that 22-method control (8.740 seconds). An earlier draft checked inside the monitor and recorded only a generic check failure, so the new observation is made in the test thread. This red control checks test sensitivity, not a runtime failure.
 
 The monitor now supplies the unchanged admission deadline as the observation time for its own journal read. At the paused stop, the real-time journal read still graded the same run live. With this single input change, all 22 focused checks passed in 8.712 seconds. The requirement catalogue was regenerated twice and matched. No activation or runtime changes.
+
+## Historical upgrade regression, DUPD1-U3, VJ-1 and E2ELEAK-2
+
+Three upgrade journeys on the disabled branch stopped during the managed project
+check. Before changing any product behavior, require parent process tracking to
+preserve the complete explicit environment of a Git command. The parent must
+record the live process and its start identity, then retire the record on reap.
+Retain tracking and confined helper checks. Keep the original busy refusal,
+idle handoff, direct jump, history, ownership and project assertions in force.
+
+The new E2ELEAK-2 control failed in 0.026 seconds. Git was registered while alive and its record was pruned after exit. The caller mapping stayed unchanged but the environment passed to the child had an extra COCOLO_E2E_SPAWN key. The three upgrade failures remain separate observations until the unmodified journeys run again.

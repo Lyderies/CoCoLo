@@ -395,6 +395,42 @@ class WorldCleanupTests(unittest.TestCase):
         return watching()
 
     @requirements('E2ELEAK-2')
+    def test_tracked_git_keeps_the_explicit_environment_and_parent_record(self):
+        from unittest import mock
+        import e2e_processes as owned
+
+        # The update uses a Git invocation with an exact environment. Observe the
+        # actual arguments at the Popen boundary, then let the real child run.
+        seen = []
+        class ObservedPopen(subprocess.Popen):
+            def __init__(self, *args, **kwargs):
+                seen.append(dict(kwargs['env']))
+                super().__init__(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(subprocess, 'Popen', ObservedPopen):
+            base = Path(folder).resolve()
+            marker = owned.initialize(base, registry=base / 'registry')
+            owned.install_tracking(base)
+            environment = {'HOME': str(base), 'PATH': '/usr/bin:/bin', 'GIT_CONFIG_NOSYSTEM': '1'}
+            expected = environment.copy()
+            # No repository needed. Standard input keeps the process alive until
+            # we have checked that the parent registered it before returning.
+            with subprocess.Popen(['/usr/bin/git', 'hash-object', '--stdin'], env=environment,
+                                  cwd=base, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+                path = base / owned.PROCESSES / f'{child.pid}.json'
+                record = owned.read_json(path)
+                self.assertEqual(marker, record['marker'])
+                self.assertEqual(child.pid, record['pid'])
+                self.assertEqual(owned.identity(child.pid), record['start'])
+                child.communicate(b'fixture', timeout=10)
+                self.assertEqual(0, child.returncode)
+            self.assertFalse(path.exists())
+            self.assertFalse(list((base / owned.PROCESSES).glob('*.spawn')))
+            self.assertEqual(expected, environment)
+            self.assertEqual([sorted(expected)], [sorted(item) for item in seen])
+            self.assertEqual([expected], seen)
+
+    @requirements('E2ELEAK-2')
     def test_concurrent_world_spawns_and_boot_registration_do_not_serialize(self):
         from concurrent.futures import ThreadPoolExecutor
         from unittest import mock
