@@ -17,3 +17,12 @@ then passes the real run and snapshot to the unchanged lifecycle judge.
 Red control on the original setup code reproduced the launch refusal before
 state creation. Invalid answers correctly left the private folder absent.
 The 97 setup guard and admission tests passed separately.
+
+After validated answers request installation, use the existing fresh-state
+classifier and preparation helper before entering the wizard. The state check
+now passed, as did installation. Registration then failed at step five. The
+manifest and ledger existed, no protected collector copy was present and
+registration reported no trusted protected collector runtime. Keep the full
+journey red until the protected launch requirement is met. Prepare the copy
+for a new installation only after package application, runtime matching and
+registration choice. Preserve all ordinary selection and authorization.

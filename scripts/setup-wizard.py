@@ -365,8 +365,15 @@ def _wizard_main(argv: list[str]) -> int:
     signal.signal(signal.SIGWINCH, on_resize)
     code = 0
     try:
-        # Ordinary fresh consent/preparation belongs to run_main, after trusted
-        # source preload. Hidden helpers, engine and reviewed dispatch never opt in.
+        # A validated --answers file explicitly requests installation. Prepare
+        # only a confirmed fresh home before the first guarded machine check.
+        # Interactive choice and legacy approval stay in the wizard.
+        if scripted:
+            try:
+                if effects.fresh_default_owner_state():
+                    inproc.prepare_fresh_owner_state()
+            except effects.EffectRefused as exc:
+                raise terminal.Stop(1, str(exc), stderr=True) from exc
         wizard.main()
     except terminal.Stop as stop:
         code = stop.code
