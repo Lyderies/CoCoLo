@@ -3319,9 +3319,9 @@
    "kind": "validation"
   },
   "update_takeover.py::installed": {
-   "checks": 1,
+   "checks": 0,
    "test": "test_B4t_10_crash_at_each_phase_then_resume",
-   "ends": "Phase ordering only; the installed phase cannot precede account completion.",
+   "ends": "Only account_done or installed can acknowledge installation. Explicit phase membership replaces the index comparison. No counter is maintained.",
    "kind": "validation"
   },
   "update_takeover.py::run": {

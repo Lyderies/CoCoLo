@@ -24,3 +24,9 @@ current digest equality now selects 0.8.100. In test_b4t_native_p69 the
 expected floor and check_floor argument advance from 0.8.99 to 0.8.100.
 In test_b4t_takeover_store the current floor advances likewise, extending
 earlier-version coverage to 0.8.99. No prior version is dropped.
+
+The validation inventory for update_takeover.py::installed changes from
+one scanned index comparison to zero. The new explicit phase membership
+permits account_done and installed only, so complete can no longer regress.
+Keep the registry entry, crash test and scanner intact. No count-based
+admission policy or threshold changed.
