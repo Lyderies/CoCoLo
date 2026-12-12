@@ -374,3 +374,11 @@ commands must respect it. A surviving subprocess must retain exclusion until
 it exits, even if its caller dies. Preview stays available. Require real
 contention and release checks. Service ownership and journal revalidation
 remain separate prerequisites for historical takeover.
+
+The original implementation let a direct Claude install write to the locked
+project. The project was also unlocked while the second child was paused
+after parent exit and during both package undos. The three new tests in
+test_install and test_install_claude_upgrade now pass with a shared project
+descriptor. Check both children reject an unrelated directory and a new
+open of the same contended directory with empty write reports. No existing
+test expectations changed. Independent review and integration remain open.

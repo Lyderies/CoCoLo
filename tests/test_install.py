@@ -808,6 +808,41 @@ class FreshHomeInstallerTests(unittest.TestCase):
             os.close(lock)
         self.assert_ok(*self.run_install(apply=True))
 
+    @__import__('test_framework').requirements('L11.2', why_not_scenario='Check descriptor identity and contention independently.')
+    def test_child_rechecks_the_inherited_project_and_lock(self):
+        import fcntl
+        self.prepare_private_state()
+        before = self.tree_snapshot(self.target)
+        held = os.open(self.target, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for project in (self.base, self.target):
+                # Neither another folder nor a fresh open of the locked folder
+                # can substitute for the caller's open file description.
+                other = os.open(project, os.O_DIRECTORY | os.O_RDONLY)
+                try:
+                    for script, options in ((installer.CODEX_INSTALLER, self.codex_options),
+                                            (installer.CLAUDE_INSTALLER, [])):
+                        with self.subTest(package=script.parents[1].name, same=project == self.target):
+                            result = subprocess.run(
+                                [HOOK_PYTHON, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(script),
+                                 "install", "--apply", "--target", str(self.target), *options,
+                                 "--project-lock-fd", str(other)],
+                                pass_fds=(other,), cwd=self.base, env=self.environment, stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=60)
+                            self.assertEqual(2, result.returncode, result.stderr)
+                            report = json.loads(result.stdout)
+                            self.assertEqual([], report["writes"])
+                            self.assertEqual([], report["folders_created"])
+                            pattern = ("in progress|installation_busy" if project == self.target
+                                       else "another project|invalid_root")
+                            self.assertRegex(report["error"], pattern)
+                            self.assertEqual(before, self.tree_snapshot(self.target))
+                finally:
+                    os.close(other)
+        finally:
+            os.close(held)
+
     @__import__('test_framework').requirements('L11.2', why_not_scenario='A real writer outlives its parent across an exec boundary.')
     def test_package_child_retains_exclusion_after_parent_exit(self):
         import fcntl
