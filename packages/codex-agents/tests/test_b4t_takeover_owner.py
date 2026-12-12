@@ -21,6 +21,69 @@ class OwnerIntegrationTests(unittest.TestCase):
     __why_not_scenario__ = 'Read-only owner command boundaries on disposable state and mocked transport.'
 
     @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_live_writer_must_answer_for_this_build_and_account_before_advancement(self):
+        """An interrupted setup can leave a writer alive before account_done is durable."""
+        import fcntl
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from codex_agents import collector_client as client, collector_runtime as runtime
+        from codex_agents.takeover_journal import TakeoverJournal
+        from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
+        from codex_agents.update_takeover import TakeoverError
+
+        for phase in ('authorized', 'account_done', 'installed'):
+            for status in ('unreachable', 'wrong_build', 'unavailable', 'missing', 'starting', 'running'):
+                with self.subTest(phase=phase, status=status), ExitStack() as stack:
+                    root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir='/tmp'))).resolve()
+                    state = SimpleNamespace(root=root, runtime_lock=root / 'collector-runtime.lock',
+                                            lock=root / 'collector.lock', socket=root / 'collector.sock')
+                    writer = stack.enter_context(state.lock.open('xb'))
+                    fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    port = Operations(root)
+                    intent = port.preflight()
+                    intent['successor'] = dict(version=client.PACKAGE_VERSION, digest=client.COLLECTOR_RUNTIME_DIGEST)
+                    journal = TakeoverJournal(root)
+                    original = journal.phase(journal.create(intent, port.runs), phase)
+                    before = journal.path.read_bytes()
+                    owner = OwnerOperations(state, root / 'cli.py', root, journal.read)
+                    calls = []
+
+                    def answer(request, **kwargs):
+                        calls.append(request['op'])
+                        if status == 'unreachable':
+                            raise client.CollectorTransportError('temporary outage')
+                        reply = dict(schema_version=client.LEDGER_SCHEMA_VERSION, runtime_version=client.PACKAGE_VERSION,
+                                     runtime_digest=A if status == 'wrong_build' else client.COLLECTOR_RUNTIME_DIGEST)
+                        if status != 'missing':
+                            reply['account_services'] = 'unavailable' if status == 'unavailable' else 'running'
+                            if status == 'starting' and len(calls) == 1:
+                                reply['account_services'] = 'starting'
+                        return reply
+
+                    stack.enter_context(mock.patch.object(runtime, 'require_authorized_collector_runtime'))
+                    stack.enter_context(mock.patch.object(runtime, 'client_health_increment'))
+                    stack.enter_context(mock.patch('codex_agents.installed_helpers.protected_helper',
+                                                   side_effect=lambda *args: nullcontext(Path(__file__))))
+                    stack.enter_context(mock.patch.object(client.CollectorClient, '_request', side_effect=answer))
+                    launch = stack.enter_context(mock.patch.object(subprocess, 'Popen',
+                                                 side_effect=AssertionError('duplicate collector launch')))
+                    try:
+                        result = run_owner_takeover(owner, action='installed')
+                    except TakeoverError:
+                        result = None
+                    launch.assert_not_called()
+                    self.assertIn('health', calls)
+                    if status == 'starting':
+                        self.assertGreaterEqual(calls.count('health'), 2)
+                    if status in ('starting', 'running'):
+                        self.assertIsNotNone(result)
+                        self.assertEqual(('installed', original['takeover_id']),
+                                         (result['phase'], result['takeover_id']))
+                    else:
+                        self.assertIsNone(result)
+                        self.assertEqual(before, journal.path.read_bytes())
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
     def test_wizard_checkpoints_require_the_original_invocation_and_current_attempt(self):
         """Separate owner calls must not grant a fresh caller another wizard's checkpoint."""
         import cli

@@ -3321,7 +3321,7 @@
   "update_takeover.py::installed": {
    "checks": 0,
    "test": "test_B4t_10_crash_at_each_phase_then_resume",
-   "ends": "Only account_done or installed can acknowledge installation. Explicit phase membership replaces the index comparison. No counter is maintained.",
+   "ends": "From authorized, account readiness must precede account_done. Only account_done can advance to installed. An installed retry cannot rewind completion. Explicit phase membership replaces the index comparison. No counter is maintained.",
    "kind": "validation"
   },
   "update_takeover.py::run": {
