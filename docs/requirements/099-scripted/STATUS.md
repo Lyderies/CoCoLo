@@ -48,3 +48,13 @@ is proven. The upgrade recovery unit must prove that its disposable fault
 actually fires after the first installer applies, then show exact restoration
 and successful retry. Native end-to-end proof before upgrade acceptance.
 Keep the production source-only preload and the existing rollback assertions.
+
+## Installer test isolation
+
+In the fresh failure fixture, only the first body passed. The next seven
+failed during fixture Git initialization. Reversing the same eight methods
+moved the passing result to the new first method. The fixture now builds its
+repository in a separate initialized home before switching back to an empty
+home for each install. The 26-method installer selection, all eight in reverse
+order and a separate 47 guard checks passed. This does not close the
+end-to-end forced failure hand-off.
