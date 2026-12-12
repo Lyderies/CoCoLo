@@ -61,3 +61,8 @@ unchanged and require this build to use a distinct version.
   must be refused. No predecessor fixture changed.
 - Added independent first-preparation accounting and detached record
   checks. No existing recovery or preservation assertions changed.
+
+Added a separate paired wizard diagnostic and process-exit test. No
+existing assertions changed. The diagnostic compares to the dispatch
+snapshot. The separate original comparison remains against pre-install
+state, including the full protected tree.

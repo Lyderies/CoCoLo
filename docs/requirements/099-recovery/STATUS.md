@@ -180,3 +180,23 @@ compensation here. Compare both inventories to the immediate dispatch
 snapshot, apart from the usual transient unproven marker that must be
 gone after final verification. The original pre-install comparison stays
 in force separately.
+
+Both wizard injections reached verified persisted project files before
+dispatch. On the earlier build each failed because there was no record.
+The independent process-exit test then failed on the missing module.
+
+The wizard records intent and selected project, launch-copy, pin and
+installation record identities in a private directory for this project
+before preparation. Readiness adds the native report fingerprint, bound
+digest and reported pyc count. Only the in-process receiver records
+entry before calling the owner CLI. A separate locked transition fences
+a still-prepared request. Failure, ambiguity and loss of the reply do
+not authorize compensating writes. Each attempt retains its own record.
+
+The 118 focused tests passed in 55.609 seconds and the 96 native tests
+in 30.251 seconds. The paired injection stops at the first command
+handler instruction with no service effects. The abrupt process exits
+cover reopening known prepared, entered and fenced decisions, using
+a supplied expected record. The tests do not establish recovery without
+that expectation, full creation provenance, adoption, service progress
+or automatic resumption. Keep the earlier failure and approval gates.

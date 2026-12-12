@@ -1,6 +1,7 @@
 """The wizard's steps (S5): setup.sh's step functions and main loop, ported one for one. Decisions
 come from `steps`, file and Git work from `effects`, the screen and keys from `terminal`."""
 
+import contextlib
 import json
 import os
 import platform
@@ -11,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import effects, inproc, login_start, steps
+from . import effects, handover, inproc, login_start, steps
 from .terminal import Stop
 
 CLONE = effects.CLONE
@@ -747,12 +748,28 @@ class Wizard:
                 return False
             self.ledger_upgrade_approved = True
             self.begin_step(4)
-        # A first install has no running predecessor or installed source to protect; the installer's own
-        # --apply compiles before it writes. Only an existing install is prepared ahead (S13H-U2).
-        if self.install_exists and not self.prepare_bytecode_update():
+        # Only an existing installation with a planned handover needs a
+        # receiver decision. Keep ordinary standalone preparation unchanged.
+        pending = plan.get('takeover') in {'planned', 'resume'}
+        try:
+            evidence = contextlib.nullcontext()
+            if pending and self.install_exists is True:
+                records = bytecode_records()
+                evidence = handover.preparation(records.record_home(), self.project,
+                                                inproc.load_cli().COLLECTOR_RUNTIME_DIGEST, records.interpreter_key())
+            with evidence as prepared:
+                if self.install_exists and not self.prepare_bytecode_update():
+                    return False
+                if not pending:
+                    return True
+                ticket = prepared(self.last_reply) if prepared else None
+                return self._dispatch_takeover(plan, ticket)
+        except (OSError, ValueError) as error:
+            self.t.list_add('fail', 'Setup could not confirm the hand-over record (' + type(error).__name__
+                            + '). Keep the existing files and check the earlier setup before retrying.')
             return False
-        if plan.get('takeover') not in {'planned', 'resume'}:
-            return True
+
+    def _dispatch_takeover(self, plan, ticket):
         count, version = plan.get('children', 0), plan.get('service_version')
         options = ['--upgrade-ledger'] if self.ledger_upgrade_approved else []
         if type(count) is int and count > 0 and isinstance(version, str):
@@ -763,8 +780,10 @@ class Wizard:
             # UPD-0888-11: the number of runs this warning showed is the hand-over's consent (a number, not particular
             # runs); when more are counted, none is ended (the hand-over stops child_run_started and is undone).
             options += ['--lose-children', str(count)]
-        if self.run_owner_cli('Handing over the earlier runtime', 'learning-update-takeover', '--project-root',
-                              self.project, '--action', 'run', *options, draw=self.t.render) != 0:
+        args = ('learning-update-takeover', '--project-root', self.project, '--action', 'run', *options)
+        with handover.dispatch(ticket, args):
+            status = self.run_owner_cli('Handing over the earlier runtime', *args, draw=self.t.render)
+        if status != 0 or (ticket and handover.observe(*ticket) != "entered"):
             self.forget_refused()
             self.t.list_add('fail', steps.get(self.last_reply, 'error') or
                             f'The hand-over did not finish. Run {steps.update_command(self.project)} to finish.')

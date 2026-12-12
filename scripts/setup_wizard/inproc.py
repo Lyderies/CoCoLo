@@ -19,7 +19,7 @@ import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import effects
+from . import effects, handover
 from .terminal import Stop
 
 CLONE = effects.CLONE
@@ -359,6 +359,7 @@ def _cli_main(args):
     check_origins(record=True)
     sys.argv = [str(CLONE_CLI), *args]
     try:
+        handover.receive(args)
         return _CLI[0].main()
     finally:
         check_origins(record=True)
