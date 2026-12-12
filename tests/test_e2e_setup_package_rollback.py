@@ -21,7 +21,7 @@ sys.path.insert(1, str(CLAUDE / "src"))
 from claude_agents import packaging  # noqa: E402
 from e2e_checks_run import trusted_interpreter_checks  # noqa: E402
 from e2e_checks_setup import summary_states  # noqa: E402
-from e2e_checks_update_history import counts_by_kind  # noqa: E402
+from e2e_checks_update_history import counts_by_kind, python_tool  # noqa: E402
 from e2e_checks_update_safety import update_run  # noqa: E402
 import e2e_checks_update_safety as safety  # noqa: E402
 import e2e_support  # noqa: E402
@@ -160,6 +160,25 @@ def recorded_task(world):
     return seed
 
 
+def refuse_handover(world):
+    # Only the disposable interpreter sees this refusal. The installer
+    # must have actually compiled and verified persisted files first.
+    entry = "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n"
+    refused = '''        if args[:1] == ("learning-update-takeover",) and "run" in args:
+            import hashlib, json
+            from pathlib import Path
+            result = self.last_reply
+            writes = result.get("writes", [])
+            checked = [item for item in writes if item["after"] is not None and item["path"].endswith(".pyc")
+                       and hashlib.sha256((Path(self.project) / item["path"]).read_bytes()).hexdigest() == item["after"]]
+            proof = dict(ready=result.get("ready"), bound=result.get("bytecode_digest"), persisted=len(checked))
+            (Path.home() / ".e2e-bin" / "refused.json").write_text(json.dumps(proof))
+            self.last_reply = {"ready": False, "error": "test refusal before takeover"}
+            return 2
+'''
+    safety.write_patches(world, [{"module": "setup_wizard.flow", "old": entry, "new": entry + refused}])
+
+
 @unittest.skipUnless(sys.platform == "darwin" and os.geteuid() != 0, "needs the non-root macOS wizard fixture")
 class PackageRecoveryTests(unittest.TestCase):
     @requirements("L11.2", why_not_scenario="Real terminal setup and updates on a disposable project with fake clients.")
@@ -263,22 +282,7 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertTrue(history["rows"])
             records = counts_by_kind(world)
 
-            # Only the disposable interpreter sees this refusal. The installer
-            # must have actually compiled and verified persisted files first.
-            entry = "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n"
-            refused = '''        if args[:1] == ("learning-update-takeover",) and "run" in args:
-            import hashlib, json
-            from pathlib import Path
-            result = self.last_reply
-            writes = result.get("writes", [])
-            checked = [item for item in writes if item["path"].endswith(".pyc")
-                       and hashlib.sha256((Path(self.project) / item["path"]).read_bytes()).hexdigest() == item["after"]]
-            proof = dict(ready=result.get("ready"), bound=result.get("bytecode_digest"), persisted=len(checked))
-            (Path.home() / ".e2e-bin" / "refused.json").write_text(json.dumps(proof))
-            self.last_reply = {"ready": False, "error": "test refusal before takeover"}
-            return 2
-'''
-            safety.write_patches(world, [{"module": "setup_wizard.flow", "old": entry, "new": entry + refused}])
+            refuse_handover(world)
             failed = update_run(world, refuses=True)
             self.assertFalse(failed.timed_out)
             self.assertNotEqual(0, failed.code)
@@ -304,3 +308,49 @@ class PackageRecoveryTests(unittest.TestCase):
                     after = inventory(path)
                     changed = sorted(k for k in original.keys() | after.keys() if original.get(k) != after.get(k))
                     self.assertEqual(0, len(changed), f"{label} inventory differs on {len(changed)} entries")
+
+    @requirements("L11.2", why_not_scenario="Real candidate reuse and interrupted cache in a disposable older install.")
+    def test_refusal_retains_existing_candidate_and_interrupted_preparation(self):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            prepared = python_tool(world, ROOT / "packages/codex-agents", "install.py",
+                                   "prepare-bytecode", "--target", str(world.project), "--apply")
+            self.assertEqual(0, prepared.returncode, e2e_support.diagnostic_tail(prepared.stderr))
+            receipt = json.loads(prepared.stdout)
+            self.assertTrue(receipt["ready"])
+            path = next(world.project / w["path"] for w in receipt["writes"] if w["path"].endswith(".pyc"))
+            published = path.parent
+            identity = published.stat().st_ino, path.stat().st_ino
+            interrupted = published.parent / ".building-1234567890abcdef"
+            interrupted.mkdir(mode=0o700)
+            fragment = interrupted / path.name
+            fragment.write_bytes(path.read_bytes())
+            fragment.chmod(0o400)
+            copies = world.home / ".codex/agent-orchestration"
+            baseline, protected = inventory(world.project), inventory(copies)
+            self.assertTrue(protected)
+            status = world.git("status", "--porcelain", "--untracked-files=all")
+            status.check_returncode()
+            refuse_handover(world)
+            failed = update_run(world, refuses=True)
+            self.assertFalse(failed.timed_out)
+            self.assertNotEqual(0, failed.code)
+            self.assertIn(4, summary_states(failed.text), e2e_support.diagnostic_tail(failed.text, 1500))
+            self.assertEqual("FAIL", summary_states(failed.text)[4][0])
+            marker = world.home / ".e2e-bin/refused.json"
+            self.assertTrue(marker.is_file(), e2e_support.diagnostic_tail(failed.text))
+            proof = json.loads(marker.read_bytes())
+            self.assertIs(proof["ready"], True)
+            self.assertEqual(receipt["bytecode_digest"], proof["bound"])
+            self.assertEqual(0, proof["persisted"])
+            self.assertEqual(identity, (published.stat().st_ino, path.stat().st_ino))
+            self.assertEqual(protected, inventory(copies))
+            with self.subTest(check="interrupted"):
+                self.assertTrue(fragment.is_file())
+            with self.subTest(check="project"):
+                self.assertEqual(baseline, inventory(world.project))
+            with self.subTest(check="git"):
+                after = world.git("status", "--porcelain", "--untracked-files=all")
+                after.check_returncode()
+                self.assertEqual(status.stdout, after.stdout)

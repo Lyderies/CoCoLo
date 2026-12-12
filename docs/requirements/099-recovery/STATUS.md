@@ -63,3 +63,18 @@ Use the genuine 0.8.66 installer in a disposable home and the wizard entry.
 A test-only refusal is confined to the stand-in interpreter. Observe the
 candidate digest and independently read its persisted bytecode. Retain
 pre-existing and interrupted caches. Keep all later takeover obligations.
+
+The first refusal reached persisted candidate verification and the injected
+failure. Earlier service identities, readiness, journal absence, project
+history and account row checks passed at the endpoints. Git was dirty,
+project inventory differed on 290 entries and protected inventory on 1,200.
+Do not infer uninterrupted availability or exact account contents.
+
+A second test prepares the earlier project, keeps the verified candidate
+and adds an interrupted staging fragment. The initial observer tried to
+read a removed file. It now reads only reported writes with non-null final
+digests. Both red tests reach the refusal. The reused candidate and its
+sampled file retained identity and the protected inventory matched. The
+interrupted fragment disappeared, changing the project and Git. Six failed
+comparisons across the two tests. Eight separate catalogue checks passed.
+The 21 mandatory guards passed on the original pre-handover test revision.

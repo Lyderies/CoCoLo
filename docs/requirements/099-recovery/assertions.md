@@ -12,3 +12,8 @@ Added completed task, history, outcome and released capacity assertions to
 the current-service control. All prior assertions remain in order.
 
 Added a pre-takeover refusal journey. No prior assertion changed.
+
+Added a separate earlier staging and published candidate retention test.
+Shared the refusal fixture between tests. Deletion records cannot witness
+persisted bytes, so the observer reads only non-null resulting digests.
+The original positive persisted-byte assertion stays unchanged.
