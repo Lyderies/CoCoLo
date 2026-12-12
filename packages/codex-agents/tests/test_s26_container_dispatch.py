@@ -658,8 +658,10 @@ class DispatchTests(unittest.TestCase):
         observed = []
 
         def dispatch(launcher, bridge_id, adapter, request, **kwargs):
-            command = adapter.container_command(request)
-            actual = CodexAdapter().container_command(request)
+            selected = LoginStore(launcher.current_runtime().state_root).login(
+                adapter.provider_id, dict(launcher.config.login_names)[adapter.provider_id])
+            command = adapter.container_command(request, container_home=selected.path)
+            actual = CodexAdapter().container_command(request, container_home=selected.path)
             self.assertEqual(actual[:4], command[:4])
             self.assertEqual(actual[4:], command[-len(actual[4:]):])
             command = actual
