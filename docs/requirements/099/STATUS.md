@@ -94,3 +94,9 @@ The obsolete-file recovery fixture passed only a finish callback. All
 three interrupted paths stopped before acknowledging installation because
 the port lacked preflight. Use the real read_plan against the same private
 state and project on each continuation. Keep every recovery assertion.
+
+The runtime lock must still exclude competitors after startup returns or
+raises and until the owner closes it after recording the outcome. Use a
+second open of the real disposable lock before return, immediately after
+return and after owner close. Substitute only the collector start call.
+No claim of live readiness or ownership across separate commands.

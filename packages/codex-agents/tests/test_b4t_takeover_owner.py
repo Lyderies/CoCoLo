@@ -20,6 +20,56 @@ from tests.test_b4t_takeover import PHASES, A, C, run_entry, Operations
 class OwnerIntegrationTests(unittest.TestCase):
     __why_not_scenario__ = 'Read-only owner command boundaries on disposable state and mocked transport.'
 
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_owner_retains_exclusion_until_start_outcome_is_recorded(self):
+        """Exercise the real maintenance lock, substituting only the service start."""
+        import fcntl
+        from types import SimpleNamespace
+        from codex_agents import collector_runtime, learning_store
+        from codex_agents.takeover_owner import OwnerOperations
+
+        for failure in (False, True):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory(dir='/tmp') as directory:
+                root = Path(directory).resolve()
+                state = SimpleNamespace(root=root, runtime_lock=root / 'runtime.lock')
+                lock = os.open(state.runtime_lock, os.O_RDWR | os.O_CREAT, 0o600)
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                owner = OwnerOperations(state, root / 'cli.py', root, Operations(root).preflight, descriptor=lock)
+                contender = os.open(state.runtime_lock, os.O_RDWR)
+                observed = []
+
+                def attempt():
+                    try:
+                        fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        observed.append('busy')
+                    else:
+                        observed.append('available')
+                        fcntl.flock(contender, fcntl.LOCK_UN)
+
+                def service(*args, **kwargs):
+                    attempt()
+                    if failure:
+                        raise OSError('startup interrupted')
+                    return {'ready': True}
+
+                try:
+                    with (mock.patch.object(learning_store, '_start_collector_locked', service),
+                          mock.patch.object(collector_runtime, '_start_collector_locked', service)):
+                        if failure:
+                            with self.assertRaises(OSError):
+                                owner.start_collector({'phase': 'authorized'})
+                        else:
+                            owner.start_collector({'phase': 'authorized'})
+                    # The coordinator still needs to record the result now.
+                    attempt()
+                    owner.close()
+                    attempt()
+                    self.assertEqual(['busy', 'busy', 'available'], observed)
+                finally:
+                    owner.close()
+                    os.close(contender)
+
     @requirements('RS-B-B4t-10')
     def test_caller_waiting_for_the_runtime_lock_cannot_adopt_a_later_attempt(self):
         """Replace the journal just after the last unlocked observation."""
