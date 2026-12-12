@@ -201,3 +201,13 @@ commit steps, registration and ready status. Check the exact reviewed
 registration, verify the archive and published signer, and forbid another
 move or upgrade flag on registration. The later test reply no longer claims
 a simulated move. The fixture signer is private to the disposable home.
+
+## Existing state with both history files
+
+The provisional preview test expected refusal even on a file plan. The
+installer checks admission on apply. With one malformed history and its
+counterpart present, preview must return a successful plan for both packages
+without applying it. Apply must refuse explicitly with status 2. Exercise
+both directions and compare both history files and both complete trees even
+if an outcome assertion fails. Separate orphan-witness, admission and
+session refusals remain required. No production change.

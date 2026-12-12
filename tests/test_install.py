@@ -690,6 +690,26 @@ class OwnerStateCreationTests(unittest.TestCase):
         self.assertEqual(set(after) - set(before), {str((legacy / "installer").relative_to(self.base))})
 
 
+def assert_history_file_plan(case: unittest.TestCase, completed: subprocess.CompletedProcess) -> None:
+    case.assertEqual(completed.returncode, 0)
+    report = json.loads(completed.stdout)
+    case.assertIsInstance(report, dict)
+    case.assertEqual(report.get("operation"), "install")
+    case.assertIs(report.get("ok"), True)
+    case.assertIs(report.get("applied"), False)
+    case.assertNotIn("refused", report)
+    for name in ("codex", "claude", "claude_settings", "enforcement"):
+        part = report.get(name)
+        case.assertIsInstance(part, dict)
+        case.assertTrue(part)
+        case.assertNotIn("error", part)
+        if name in ("codex", "claude"):
+            case.assertEqual(part.get("exit_code"), 0)
+    case.assertTrue(report["codex"]["files"])
+    case.assertIs(report["codex"]["apply"], False)
+    case.assertTrue(report["claude"]["changed_paths"])
+
+
 @unittest.skipIf(HOOK_PYTHON is None, "no Python here may be named in the learning hooks")
 class FreshHomeInstallerTests(unittest.TestCase):
     """Exercise the real entry point without the in-process owner-state fixture."""
@@ -865,7 +885,14 @@ class FreshHomeInstallerTests(unittest.TestCase):
 
     def test_R6_corrupt_history_preview_preserves_primary_and_witness(self) -> None:
         self.prepare_corrupt_history()
-        self.assert_refused_unchanged(apply=False)
+        before = [self.tree_snapshot(root) for root in (self.home, self.target)]
+        try:
+            completed, _ = self.run_install(apply=False)
+            assert_history_file_plan(self, completed)
+        finally:
+            for root, snapshot in zip((self.home, self.target), before):
+                with self.subTest(tree=root.name):
+                    self.assertTrue(self.tree_snapshot(root) == snapshot)
 
     def prepare_witness_without_state(self, *, corrupt: bool = False) -> None:
         self.prepare_private_state(create_root=False)
@@ -925,11 +952,7 @@ class FreshHomeInstallerTests(unittest.TestCase):
 
 @unittest.skipIf(HOOK_PYTHON is None, "no Python here may be named in the learning hooks")
 class ReadOnlyPreviewTests(unittest.TestCase):
-    """Independent CLI preservation evidence; preview status is diagnostic only.
-
-    Keep FreshHomeInstallerTests' stricter outcome requirements unchanged. A
-    refusal or traceback must not prevent checking either complete fixture tree.
-    """
+    """Check complete trees independently of results, including paired history cases."""
 
     def setUp(self) -> None:
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
@@ -1117,8 +1140,20 @@ class ReadOnlyPreviewTests(unittest.TestCase):
         except ValueError:
             self.fail("apply refusal was not JSON: " + diagnostic)
         self.assertTrue(isinstance(report, dict), diagnostic)
-        self.assertTrue(bool(report.get("refused")) or report.get("ok") is False, diagnostic)
-        self.assertTrue(report.get("applied") is not True, diagnostic)
+        self.assertIsInstance(report.get("refused"), str, diagnostic)
+        self.assertTrue(report["refused"].strip(), diagnostic)
+        for key in ("ok", "applied"):
+            self.assertIs(report.get(key, False), False, diagnostic)
+
+    def check_paired_history(self, expected: tuple[bytes, bytes], *, apply: bool) -> None:
+        try:
+            completed = self.unchanged_child(self.install_arguments(apply=apply))
+            if apply:
+                self.assert_apply_refused(completed)
+            else:
+                assert_history_file_plan(self, completed)
+        finally:
+            self.assert_history_bytes(expected)
 
     def test_missing_root_preview_preserves_complete_home_and_project(self) -> None:
         self.assertFalse(os.path.lexists(self.home / ".local"))
@@ -1127,25 +1162,19 @@ class ReadOnlyPreviewTests(unittest.TestCase):
 
     def test_corrupt_primary_preview_preserves_complete_trees_and_bytes(self) -> None:
         expected = self.prepare_history(corrupt_witness=False)
-        self.unchanged_child(self.install_arguments())
-        self.assert_history_bytes(expected)
+        self.check_paired_history(expected, apply=False)
 
     def test_corrupt_witness_preview_preserves_valid_primary_and_complete_trees(self) -> None:
         expected = self.prepare_history(corrupt_witness=True)
-        self.unchanged_child(self.install_arguments())
-        self.assert_history_bytes(expected)
+        self.check_paired_history(expected, apply=False)
 
     def test_corrupt_primary_apply_refuses_and_preserves_both_histories(self) -> None:
         expected = self.prepare_history(corrupt_witness=False)
-        completed = self.unchanged_child(self.install_arguments(apply=True))
-        self.assert_history_bytes(expected)
-        self.assert_apply_refused(completed)
+        self.check_paired_history(expected, apply=True)
 
     def test_corrupt_witness_apply_refuses_and_preserves_valid_primary(self) -> None:
         expected = self.prepare_history(corrupt_witness=True)
-        completed = self.unchanged_child(self.install_arguments(apply=True))
-        self.assert_history_bytes(expected)
-        self.assert_apply_refused(completed)
+        self.check_paired_history(expected, apply=True)
 
     def prepare_legacy(self) -> Path:
         legacy = self.home / "Library" / "Application Support" / "codex-agents"
