@@ -127,3 +127,5 @@ record interruption cases. Preserve all prior restart checks. Verify the
 start marker, missing completion, explicit publication message and service
 socket. After normal publication a repeat native prepare must succeed with
 no project writes. No prior assertion was changed or dropped.
+
+Added an actual process exit after both destinations are verified and before the completion record. Require blocked install, update and preparation with exact state preservation. Exercise a missing start record, a torn completion and wizard retry. No existing assertion changes.

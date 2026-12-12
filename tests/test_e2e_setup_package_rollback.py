@@ -908,6 +908,95 @@ class PackageRecoveryTests(unittest.TestCase):
     def test_interrupted_record_publication_is_not_a_cold_refusal(self):
         self.interrupted_publication("record", contend=True)
 
+    @requirements("L11.2", why_not_scenario="All final files exist, but the receiver stopped before recording completion.")
+    def test_last_publication_write_needs_its_completion_proof(self):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            safety.quiet(world)
+            prior = safety.observe(world, ready=True)
+            marker = world.home / ".e2e-bin"
+            project = digest(str(world.project.resolve()).encode())
+            store = world.home / ".codex/cocolo-setup" / project
+            copies = world.home / ".codex/agent-orchestration"
+            bucket = copies / project[:12]
+            journal = safety.shared.state_dir(world) / "update-takeover.json"
+            boundary = "                ticket.publication(complete=True)\n"
+            crash = '''                (Path.home() / ".e2e-bin/verified-pair").touch()
+                os._exit(46)
+'''
+            safety.write_patches(world, [{"module": "setup_wizard.staging", "old": boundary,
+                                          "new": crash + boundary}])
+            failed = update_run(world, refuses=True)
+            self.assertFalse(failed.timed_out)
+            self.assertNotEqual(0, failed.code)
+            self.assertTrue((marker / "verified-pair").exists(), e2e_support.diagnostic_tail(failed.text))
+            path, = store.glob("*.json")
+            record = json.loads(path.read_bytes())
+            self.assertEqual("entered", record["phase"])
+            runtime, key = record["runtime"], record["interpreter"]
+            local = world.project / ".codex/orchestration/.cocolo-bytecode" / runtime / key
+            for label, folder in (("project_stage", local), ("protected_stage", bucket / runtime)):
+                info = folder.lstat()
+                self.assertEqual(record["after"][label][-1][:2], [info.st_dev, info.st_ino])
+            pins = bucket / ".pins"
+            self.assertTrue((pins / (runtime + ".lifetime")).is_file())
+            self.assertTrue((pins / f"{runtime}.{key}.install.json").is_file())
+            self.assertFalse((pins / (runtime + ".registered")).exists())
+            self.assertFalse(journal.exists())
+            start = store / (record["run"] + ".promoting")
+            done = store / (record["run"] + ".published")
+            self.assertFalse(done.exists())
+            self.assertEqual(project + ":" + record["run"] + ":" + digest(path.read_bytes()), start.read_text())
+            baseline, protected = inventory(world.project), inventory(copies)
+
+            def blocked(command):
+                private = inventory(store)
+                other = python_tool(world, ROOT / "packages/codex-agents", "install.py",
+                                    command, "--target", str(world.project), "--apply")
+                reply = json.loads(other.stdout)
+                self.assertEqual(2, other.returncode)
+                self.assertIs(reply["ready"], False)
+                self.assertIn("handover", reply["error"].lower())
+                for field in ("writes", "folders_created", "folders_removed"):
+                    self.assertEqual([], reply[field])
+                self.assertEqual(baseline, inventory(world.project))
+                self.assertEqual(protected, inventory(copies))
+                self.assertEqual(private, inventory(store))
+
+            for command in ("prepare-bytecode", "install", "update"):
+                with self.subTest(command=command, fault="no completion"):
+                    blocked(command)
+            # Loss of both receipts must not let another package writer adopt
+            # the entered run. Retain the actual start file to restore it.
+            saved = marker / "earlier-start"
+            start.rename(saved)
+            try:
+                with self.subTest(fault="missing start"):
+                    blocked("prepare-bytecode")
+            finally:
+                saved.rename(start)
+            done.write_bytes(b"incomplete")
+            done.chmod(0o600)
+            for command in ("prepare-bytecode", "install", "update"):
+                with self.subTest(command=command, fault="torn completion"):
+                    blocked(command)
+            private = inventory(store)
+            self.assertIsNotNone(protected.pop(f"{project[:12]}/.pins/bytecode-unproven.json"))
+            safety.write_patches(world, [])
+            retry = update_run(world, refuses=True)
+            self.assertFalse(retry.timed_out)
+            self.assertNotEqual(0, retry.code)
+            self.assertIn("publication", " ".join(retry.text.lower().split()))
+            self.assertEqual(baseline, inventory(world.project))
+            self.assertEqual(protected, inventory(copies))
+            self.assertEqual(private, inventory(store))
+            self.assertFalse(journal.exists())
+            current = safety.observe(world, ready=True)
+            self.assertTrue(current.ready)
+            self.assertTrue(world._service_answers(safety.shared.state_dir(world)))
+            self.assertEqual((prior.pids, prior.service_pids), (current.pids, current.service_pids))
+
     @requirements("L11.2", why_not_scenario="Competing native writer at dispatch and verified publication at owner entry.")
     def test_wizard_excludes_native_writer_until_both_copies_are_published(self):
         with e2e_support.World() as world:
