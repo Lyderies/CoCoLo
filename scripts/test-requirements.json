@@ -5715,11 +5715,15 @@
  "L11.2": {
   "checks": [
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_another_process_cannot_adopt_the_private_wizard_pair",
+   "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_changed_private_contents_prevent_isolation",
+   "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_changed_private_membership_prevents_isolation",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_cold_preparation_stays_private_before_handover",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_cold_refusal_isolates_only_the_proven_project_stage",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_failed_second_package_restores_first_and_retries",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_fenced_cold_refusal_accounts_for_the_entire_project_delta",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_first_preparation_accounts_for_project_and_protected_changes",
+   "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_interrupted_isolation_preserves_both_sides_on_restart",
+   "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_isolation_never_replaces_a_destination_or_moves_a_claimed_stage",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_refusal_before_takeover_preserves_the_earlier_install",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_refusal_retains_existing_candidate_and_interrupted_preparation",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_refusal_reuses_a_completed_candidate_without_replacing_it",

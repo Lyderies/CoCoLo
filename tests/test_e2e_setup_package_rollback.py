@@ -666,6 +666,110 @@ class PackageRecoveryTests(unittest.TestCase):
             isolated.rename(source)
             self.assertEqual(before["project"], {k: list(v) for k, v in inventory(world.project).items()})
 
+    def rejected_isolation(self, fault):
+        """Faults run only in the disposable wizard after its durable refusal."""
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            safety.quiet(world)
+            project = digest(str(world.project.resolve()).encode())
+            store = world.home / ".codex/cocolo-setup" / project
+            marker = world.home / ".e2e-bin"
+            refuse_handover(world)
+            patches = json.loads((marker / "patches.json").read_bytes())
+            move = "                    _move_once(project, self.name, self.store, destination)\n"
+            if fault in ("before", "after", "collision"):
+                event = '                    (Path.home() / ".e2e-bin/reached-move").touch()\n'
+                stop = event + '                    os._exit(43)\n'
+                replacement = stop + move if fault == "before" else move + stop
+                if fault == "collision":
+                    replacement = event + "                    os.mkdir(destination, 0o700, dir_fd=self.store)\n" + move
+                patches.append({"module": "setup_wizard.staging", "old": move, "new": replacement})
+            else:
+                fence = '            decide(ticket.folder, ticket.prepared, "fenced")\n'
+                action = '''            record = ticket.prepared
+            store = Path.home() / ".codex/cocolo-setup" / record["project"]
+            source = ticket.root / record["stage"]
+            remote = store / record["stage"]
+            mode = ''' + repr(fault) + '''
+            if mode == "foreign":
+                (source / "unknown").write_bytes(b"preserve")
+            elif mode == "adopted":
+                pins = Path.home() / ".codex/agent-orchestration" / record["project"][:12] / ".pins"
+                (pins / (record["runtime"] + ".lock")).touch()
+            elif mode == "replaced":
+                source.rename(source.with_name("earlier"))
+                source.mkdir(mode=0o700)
+            else:
+                item = next(source.glob("*.pyc")) if mode == "local" else next(remote.rglob("*.py"))
+                info = item.stat()
+                data = item.read_bytes()
+                item.chmod(0o600)
+                item.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                item.chmod(info.st_mode & 0o777)
+                os.utime(item, ns=(info.st_atime_ns, info.st_mtime_ns))
+            (Path.home() / ".e2e-bin/fault").touch()
+'''
+                patches.append({"module": "setup_wizard.handover", "old": fence, "new": fence + action})
+            safety.write_patches(world, patches)
+            failed = update_run(world, refuses=True)
+            self.assertFalse(failed.timed_out)
+            self.assertNotEqual(0, failed.code)
+            marker_name = "reached-move" if fault in ("before", "after", "collision") else "fault"
+            self.assertTrue((marker / marker_name).is_file(), e2e_support.diagnostic_tail(failed.text))
+            receipt, = store.glob("*.json")
+            record = json.loads(receipt.read_bytes())
+            self.assertEqual("fenced", record["phase"])
+            source = world.project / record["stage"]
+            target = store / ("isolated-" + record["run"])
+            self.assertEqual(fault != "after", source.is_dir())
+            self.assertEqual(fault in ("after", "collision"), target.is_dir())
+            self.assertTrue((store / record["stage"]).is_dir())
+            self.assertFalse((store / (record["run"] + ".isolated")).exists())
+            if fault == "collision":
+                self.assertEqual([], list(target.iterdir()))
+            if fault == "foreign":
+                self.assertEqual(b"preserve", (source / "unknown").read_bytes())
+            if fault == "replaced":
+                self.assertTrue(any((world.project / "earlier").glob("*.pyc")))
+            if fault in ("before", "after"):
+                self.assertTrue((store / (record["run"] + ".isolating")).is_file())
+                before = inventory(world.project), inventory(store)
+                safety.write_patches(world, [])
+                again = update_run(world, refuses=True)
+                self.assertFalse(again.timed_out)
+                self.assertNotEqual(0, again.code)
+                self.assertIn("could not confirm the hand-over record", " ".join(again.text.split()))
+                self.assertEqual(before, (inventory(world.project), inventory(store)))
+            else:
+                self.assertIn("could not confirm the hand-over record", " ".join(failed.text.split()))
+            self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
+            self.assertTrue(safety.observe(world, ready=True).ready)
+
+    @requirements("L11.2", why_not_scenario="Abrupt process exit on either side of an exclusive directory rename.")
+    def test_interrupted_isolation_preserves_both_sides_on_restart(self):
+        for fault in ("before", "after"):
+            with self.subTest(fault=fault):
+                self.rejected_isolation(fault)
+
+    @requirements("L11.2", why_not_scenario="A competing empty destination or an unexpected external pin.")
+    def test_isolation_never_replaces_a_destination_or_moves_a_claimed_stage(self):
+        for fault in ("collision", "adopted"):
+            with self.subTest(fault=fault):
+                self.rejected_isolation(fault)
+
+    @requirements("L11.2", why_not_scenario="Changed project and protected bytes with the original size and mtime.")
+    def test_changed_private_contents_prevent_isolation(self):
+        for fault in ("local", "remote"):
+            with self.subTest(fault=fault):
+                self.rejected_isolation(fault)
+
+    @requirements("L11.2", why_not_scenario="Intervening membership or identity change after non-entry.")
+    def test_changed_private_membership_prevents_isolation(self):
+        for fault in ("foreign", "replaced"):
+            with self.subTest(fault=fault):
+                self.rejected_isolation(fault)
+
     @requirements("L11.2", why_not_scenario="Competing native writer at dispatch and verified publication at owner entry.")
     def test_wizard_excludes_native_writer_until_both_copies_are_published(self):
         with e2e_support.World() as world:
