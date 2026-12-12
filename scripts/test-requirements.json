@@ -5658,7 +5658,10 @@
   "statement": "The module never touches the ledger, history or preparation state: no SQLite or ledger import, its pending reader is injected (owner thread, E1b-1)."
  },
  "L1.1": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstInstallTests.test_invalid_file_leaves_private_state_absent",
+   "root:test_e2e_scripted_first_install.FirstInstallTests.test_valid_file_prepares_private_state_and_completes_every_setup_check"
+  ],
   "lifecycle_checks": [
    "lifecycle:l1_fresh_install_scripted_setup"
   ],
