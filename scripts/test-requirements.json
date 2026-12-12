@@ -8418,6 +8418,7 @@
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_checkpoints_require_the_original_invocation_and_current_attempt",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply",
    "codex:tests.test_collector_first_response.CollectorFirstResponseTests.test_current_collector_confirms_writer_identity_and_releases_startup_lock",
+   "codex:tests.test_collector_first_response.CollectorFirstResponseTests.test_protected_launch_survives_interrupted_acknowledgement_without_replacement",
    "root:test_e2e_dupd1_upgrade_journey_rollback.RollbackJourneyTests.test_partial_install_restores_project_and_retry_finishes"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-1",
@@ -8480,6 +8481,7 @@
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_A1_overflow_count_survives_the_journal",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_the_successor_completes_its_adopted_record_after_recovery_and_reports_only_metadata",
    "codex:tests.test_collector_first_response.CollectorFirstResponseTests.test_current_collector_confirms_writer_identity_and_releases_startup_lock",
+   "codex:tests.test_collector_first_response.CollectorFirstResponseTests.test_protected_launch_survives_interrupted_acknowledgement_without_replacement",
    "root:test_e2e_dupd1_upgrade_journey_rollback.RollbackJourneyTests.test_partial_install_restores_project_and_retry_finishes",
    "root:test_install_journal.InstallJournalTests.test_changed_trusted_python_refusal_names_the_exact_original_python",
    "root:test_install_journal.InstallJournalTests.test_corrupt_or_different_bundle_marker_fails_closed_without_writes",

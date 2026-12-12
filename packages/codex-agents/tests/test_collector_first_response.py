@@ -74,6 +74,81 @@ class CollectorFirstResponseTests(unittest.TestCase):
         with self.state.lock.open('rb') as writer, self.assertRaises(BlockingIOError):
             fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_protected_launch_survives_interrupted_acknowledgement_without_replacement(self):
+        """Real current build, private account, seeded authorized record. No old service."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from codex_agents.collector_client import PACKAGE_VERSION
+        from codex_agents.learning_contracts import keyed_digest
+        from codex_agents.takeover_journal import TakeoverJournal
+        from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
+        from codex_agents.update_takeover import TakeoverError
+        from tests.helper_pins import pin_helpers
+        from tests.test_b4t_takeover import Cut
+
+        pin_helpers(self)
+        journal = TakeoverJournal(self.state.root)
+        intent = dict(project_id=self.project_id, root_digest=keyed_digest(self.state.digest_key(), str(self.root)),
+                      successor=dict(version=PACKAGE_VERSION, digest=COLLECTOR_RUNTIME_DIGEST),
+                      predecessor_collector=None, predecessor_service=None,
+                      prior_authorization=self.state.collector_authorization.read_bytes())
+        original = journal.phase(journal.create(intent, []), 'authorized')
+        processes = []
+        spawn = subprocess.Popen
+
+        def observe(command, **kwargs):
+            if 'learning-serve' not in command:
+                return spawn(command, **kwargs)
+            self.assertEqual(1, len(kwargs['pass_fds']))
+            self.assertEqual(str(kwargs['pass_fds'][0]), command[command.index('--startup-lock-fd') + 1])
+            self.assertNotEqual(ORCHESTRATION_ROOT / 'cli.py', Path(command[6]))
+            self.assertEqual(str(self.state.root), command[command.index('--state-root') + 1])
+            process = spawn(command, **kwargs)
+            processes.append(process)
+            self.addCleanup(self.stop_owned_collector, process)
+            # Preserve our ability to reap the exact child after the production
+            # launcher gives up its detached handle.
+            return SimpleNamespace(poll=process.poll)
+
+        def installed():
+            owner = OwnerOperations(self.state, ORCHESTRATION_ROOT / 'cli.py', self.root, journal.read)
+            return run_owner_takeover(owner, action='installed')
+
+        with mock.patch.object(subprocess, 'Popen', observe):
+            with mock.patch.object(TakeoverJournal, 'phase', side_effect=Cut), self.assertRaises(Cut):
+                installed()
+            self.assertEqual(original, journal.read())
+            self.assertEqual(1, len(processes))
+            self.assertIsNone(processes[0].poll())
+            health = CollectorClient(self.paths.socket).health()
+            self.assertEqual('running', health['account_services'])
+            self.assertEqual('installed', installed()['phase'])
+            committed = journal.path.read_bytes()
+            entry = self.root / '.codex/orchestration/cli.py'
+            content = entry.read_bytes()
+            try:
+                entry.write_bytes(content + b'\n')
+                with self.assertRaises(TakeoverError):
+                    installed()
+                self.assertEqual(committed, journal.path.read_bytes())
+            finally:
+                entry.write_bytes(content)
+            self.assertEqual('installed', installed()['phase'])
+            self.assertEqual(1, len(processes))
+            self.assertIsNone(processes[0].poll())
+            self.assertEqual(health['writer_digest'], CollectorClient(self.paths.socket).health()['writer_digest'])
+
+    @staticmethod
+    def stop_owned_collector(process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(30)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(10)
+
     def start_collector(self):
         """The product's own start: `learning-serve` through the checked CLI, detached, with a fixed environment."""
         process = subprocess.Popen(
