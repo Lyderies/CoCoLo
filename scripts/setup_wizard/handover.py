@@ -134,25 +134,56 @@ def decide(folder, prepared, phase):
     _save(folder, dict(prepared, phase=phase))
 
 
+def _metadata(info):
+    return [info.st_dev, info.st_ino, info.st_uid, info.st_mode, info.st_gid, info.st_nlink,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def _fingerprint(parent, name, info):
+    """Compare the same selected tree before handover. Never load or run its contents."""
+    directory = stat.S_ISDIR(info.st_mode)
+    if info.st_uid != os.geteuid() or not (directory or stat.S_ISREG(info.st_mode)):
+        raise ValueError("unexpected preparation entry")
+    flags = _DIRECTORY if directory else os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(name, flags, dir_fd=parent)
+    try:
+        metadata = _metadata(info)
+        if metadata != _metadata(os.fstat(fd)):
+            raise ValueError("preparation entry replaced while opening")
+        result = hashlib.sha256(_bytes(metadata))
+        if directory:
+            for child in sorted(os.listdir(fd)):
+                item = os.stat(child, dir_fd=fd, follow_symlinks=False)
+                result.update(_bytes([child, _fingerprint(fd, child, item)]))
+        else:
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                result.update(hashlib.file_digest(stream, "sha256").digest())
+        if (metadata != _metadata(os.fstat(fd))
+                or metadata != _metadata(os.stat(name, dir_fd=parent, follow_symlinks=False))):
+            raise ValueError("preparation entry changed while recording")
+        return result.hexdigest()
+    finally:
+        os.close(fd)
+
+
 def _identity(base, parts):
-    """Observe selected parent and object identities, without opening executable files."""
+    """Keep parent identities and the selected object's inventory digest."""
     fd = os.open(base, _DIRECTORY)
     try:
         trail = []
-        info = os.fstat(fd)
-        for name in parts:
+        for i, name in enumerate(parts):
+            info = os.fstat(fd)
             trail.append([info.st_dev, info.st_ino, info.st_uid, info.st_mode])
             try:
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
             except FileNotFoundError:
                 return trail + [None]
-            if stat.S_ISDIR(info.st_mode):
-                parent, fd = fd, os.open(name, _DIRECTORY, dir_fd=fd)
-                os.close(parent)
-                info = os.fstat(fd)
-            elif name != parts[-1] or not stat.S_ISREG(info.st_mode):
-                raise ValueError("unexpected setup object")
-        return trail + [[info.st_dev, info.st_ino, info.st_uid, info.st_mode, info.st_size, info.st_mtime_ns]]
+            if i == len(parts) - 1:
+                return trail + [[*_metadata(info), _fingerprint(fd, name, info)]]
+            parent, fd = fd, os.open(name, _DIRECTORY, dir_fd=fd)
+            os.close(parent)
+    except RecursionError:
+        raise ValueError("preparation tree is too deep") from None
     finally:
         os.close(fd)
 
@@ -162,7 +193,7 @@ def _snapshot(home, root, project, runtime, interpreter):
     cache = (".codex", "orchestration", ".cocolo-bytecode", runtime, interpreter)
     return {
         "project": _identity(root, cache),
-        "protected": _identity(home, (*bucket, runtime, *cache)),
+        "protected": _identity(home, (*bucket, runtime)),
         "record": _identity(home, (*bucket, ".pins", runtime + "." + interpreter + ".install.json")),
         "lifetime": _identity(home, (*bucket, ".pins", runtime + ".lifetime")),
     }

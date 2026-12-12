@@ -73,3 +73,5 @@ Added a real wizard restart, missing or changed evidence and interrupted
 decision publication controls. No existing assertion changed. The wizard
 restart comparison starts after interruption. The original pre-install
 comparison is still required.
+
+Added in-place change checks for both receiver entry and restart. No previous assertion changed.

@@ -254,3 +254,14 @@ on unchanged directory identities when the selected prepared bytes
 changed. Exercise both paths against the project candidate, nested
 protected source, interpreter record and lifetime file. Leave all
 observed changes intact. No restoration or service action.
+
+On the red revision, all four same-length changes reached receiver
+entry and restart refused none of them. Each retained the file inode
+and restored the original modification time. Recheck the prepared
+project interpreter tree, whole candidate protected copy, external
+record and lifetime marker. Record a digest of sorted entries, owner,
+mode, identity and contents from open descriptors. Stop on a change
+during observation. These checks only establish continuity at sampled
+points. They do not replace fresh compilation, establish who created a
+file or exclude later adoption. All 130 focused methods passed in
+70.186 seconds. No new restoration path or runtime change.
