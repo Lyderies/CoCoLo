@@ -21,6 +21,8 @@ from codex_agents.history_contracts import HistoryError
 
 class ProjectEvaluationTests(unittest.TestCase):
     def setUp(self):
+        from tests import helper_pins
+        self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.fixture = legacy.LearningStoreTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
@@ -334,6 +336,8 @@ class ProjectEvaluationTests(unittest.TestCase):
         for activated in (False, True):
             for kind in ('evaluation_assignment', 'evaluation_trial', 'evidence_review', 'comparison', 'promotion'):
                 with self.subTest(activated=activated, kind=kind):
+                    from tests import helper_pins
+                    enclosing = helper_pins._fixture_users.copy()
                     source = legacy.LearningStoreTests()
                     source.setUp()
                     try:
@@ -356,6 +360,7 @@ class ProjectEvaluationTests(unittest.TestCase):
                             target.close()
                     finally:
                         source.tearDown()
+                self.assertEqual(enclosing, helper_pins._fixture_users)
 
     @requirements('S39A-1', 'S39A-2', 'S39A-3', why_not_scenario='Past the real outcome cap, observing the actual request SQL plans.')
     def test_p1_calls_and_binding_ignore_outcomes_past_lifetime_cap(self):

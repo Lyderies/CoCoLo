@@ -683,6 +683,8 @@ class AccountTakeoverReadTests(unittest.TestCase):
         from codex_agents.account_service import AccountService, AccountOwnerViews, AccountAuthorization
         from codex_agents.account_api import account_request_digest
         from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
+        from tests import helper_pins
+        self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.fixture = LearningStoreTests(methodName='runTest')
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)

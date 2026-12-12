@@ -17,3 +17,9 @@ The added assertions run immediately following each example. A retained owner fa
 Red on the uncorrected fixture with both new assertions. Both methods retained slot zero after the first example. The 21 guards passed, 23 total in 8.814 seconds.
 
 Each example now owns an independent unittest cleanup stack. It releases the real fixture in a finally block before the following example. Both original methods and 21 guards passed in 32.567 seconds. Both loops retain every original iterator and assertion. No shared helper or runtime change. Wider native evidence and independent review follow separately.
+
+## S39A-1, S39A-3 and RS-B-B4t-8 nested test owners
+
+Two 18-module selections on the disabled rehearsal timed out in the account/history group. During named module isolation the routing lane accumulated at least 13 disposable installation directories. This is a symptom, not a proven cause. The evaluation and takeover fixtures construct LearningStoreTests manually. The active helper fixture owner set must return to the enclosing set after each of these fixtures and each rollback example. Retain all original service reply producers, methods, assertions, deadlines and runtime selection rules.
+
+Red with the new owner checks. The evaluation and takeover setups each retained slot zero. Rollback retained slot one after the first example, then zero and one at final cleanup. Four failure reports across three distinct methods. All 21 guards passed in the 24-method selection, 8.318 seconds.

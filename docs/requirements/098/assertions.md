@@ -11,3 +11,7 @@ The U14 batch checks reproduce loss of the busy retry message and replacement of
 No existing assertion changed or removed. Each matrix adds a comparison between the enclosing set of fixture owners and the active set at each completed subcase boundary.
 
 The test fixture also asserts that the individual cleanup stack succeeded, including on exceptional exits. All original lease assertions remain.
+
+## S39A-1, S39A-3 and RS-B-B4t-8
+
+No original assertions changed or removed. Add owner set equality after the evaluation and takeover fixtures and at each rollback example boundary.
