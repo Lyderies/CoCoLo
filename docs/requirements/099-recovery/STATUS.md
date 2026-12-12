@@ -382,3 +382,12 @@ test_install and test_install_claude_upgrade now pass with a shared project
 descriptor. Check both children reject an unrelated directory and a new
 open of the same contended directory with empty write reports. No existing
 test expectations changed. Independent review and integration remain open.
+
+## Installed fixture isolation
+
+L11.2 rollback and installed-owner checks must run after the in-process
+wizard installs its permanent launch guard. In that order all three wizard
+checks passed but two owner checks and the rollback lock check failed
+during fixture Git initialization. Use the same private state preparation
+as the existing removal fixture before building either installed project.
+Keep the guard, missing-state tests and all assertions unchanged.

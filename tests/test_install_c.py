@@ -39,7 +39,7 @@ class OwnerCommandsFromThisCheckoutTests(unittest.TestCase):
         if outside is None:
             self.skipTest("no folder outside the temporary roots is available")
         self.base, _ = installed_base(self, "installed-packages-owner", self.build_installed,
-                                      prefix="agent-orch-test-", directory=outside)
+                                      prefix="agent-orch-test-", directory=outside, initialized=True)
         self.home = self.base / "home"
         self.target = self.base / "target"
         self.installed_cli = self.target / ".codex" / "orchestration" / "cli.py"

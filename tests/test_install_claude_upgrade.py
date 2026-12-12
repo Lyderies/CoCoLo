@@ -70,7 +70,8 @@ class ClaudeUpgradeTestsBase(unittest.TestCase):
     def setUp(self) -> None:
         # The install and the previous release's files are built once per process and restored by copy.
         fast_installers(self)
-        self.base, self.codex_options = installed_base(self, "claude-upgrade", self.build_previous_release)
+        self.base, self.codex_options = installed_base(self, "claude-upgrade", self.build_previous_release,
+                                                        initialized=True)
         self.target = self.base / "target"
 
     def build_previous_release(self, base: Path) -> list[str]:
