@@ -1101,6 +1101,10 @@ def install_runtime_copy(
                 raise HostCommandError("the runtime copy is in use by a starting service; run setup again shortly")
             os.rename(copy.name, aside, src_dir_fd=container, dst_dir_fd=container)
             outcome = "replaced"
+        elif candidate is not None:
+            # A previous preparation may have left an external binding behind.
+            # Check under the same project lock as publication and pruning.
+            _check_detached_record(container, copy)
         os.mkdir(staging, 0o700, dir_fd=container)
         staged = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=container)
         try:
@@ -1152,6 +1156,23 @@ def install_runtime_copy(
         raise HostCommandError(f"the runtime copy could not be verified: {problem}")
     _validate_runtime(copy / CLI_RELATIVE)
     return copy, outcome
+
+
+def _check_detached_record(container: int, copy: Path) -> None:
+    import bytecode_runtime
+    name = bytecode_runtime.install_record_path(copy / '.codex/orchestration').name
+    pins = _pins_directory(container, create=False)
+    if pins is None:
+        return
+    try:
+        try:
+            os.stat(name, dir_fd=pins, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        raise HostCommandError("an installation record exists without its protected copy. "
+                               "Leave the record in place and check the earlier setup before retrying.")
+    finally:
+        os.close(pins)
 
 
 def _record_bytecode_install(container, copy, bound):

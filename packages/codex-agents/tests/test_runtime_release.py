@@ -29,8 +29,12 @@ class RuntimeReleaseTests(unittest.TestCase):
     def test_current_runtime_is_recorded_for_the_current_version(self) -> None:
         releases = json.loads(RELEASES.read_text(encoding="utf-8"))
         version = (BUNDLE_ROOT / "VERSION").read_text(encoding="ascii").strip()
-        self.assertEqual("0.8.98", version)
-        self.assertEqual(["0.8.93", "0.8.94", "0.8.95", "0.8.96", "0.8.97", "0.8.98"], list(releases)[-6:])
+        self.assertEqual("0.8.99", version)
+        self.assertEqual(["0.8.93", "0.8.94", "0.8.95", "0.8.96", "0.8.97", "0.8.98", "0.8.99"], list(releases)[-7:])
+        self.assertEqual(
+            "c0d15547fe20e3cf96aca84b27aaf8f7bf1b1536f4f3da6a1e1c4775456ecefc", releases["0.8.98"],
+        )
+        self.assertNotEqual(releases["0.8.98"], COLLECTOR_RUNTIME_DIGEST)
         self.assertEqual(
             "512759a9d0c4bdb971c9ab5ac37098d7fd6920ec82f086fc901ee7a8d2169057", releases["0.8.97"],
         )

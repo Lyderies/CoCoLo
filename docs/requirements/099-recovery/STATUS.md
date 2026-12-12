@@ -145,3 +145,26 @@ interpreter's protected installation record already exists, the run
 cannot assign that record to a fresh publication. Require explicit
 refusal before either publication, with the prior record and both trees
 unchanged. Preserve valid reuse and genuine interrupted preparation.
+
+## Local 0.8.99 results
+
+The first-preparation inventory control and catalogue passed all nine
+checks on 0.8.98 in 18.702 seconds. The isolated detached-record case
+then returned success, changed the record inode and published the copy.
+Three comparisons failed in one of 22 tests in 7.603 seconds.
+
+Before creating a new protected candidate the writer checks the existing
+installation record for that interpreter under the protected project's
+publication lock. A detached record stops this operation. Existing copies
+retain the same verification requirements. No new removal path.
+
+All 140 native methods passed in 49.537 seconds, including the new test,
+version history, predecessor floor checks and both container guards.
+The root selection passed 113 of 114 methods in 75.782 seconds. The
+unchanged first-time refusal still failed three comparisons. Git status
+changed, 290 project entries and 1,200 protected entries differed.
+The separate native preparation inventory check, completed candidate
+reuse, ambiguous staging refusal, interrupted setup resume, current
+version rollback and catalogue checks passed. No continuous availability,
+complete historical upgrade, crash ownership or installation claim.
+Keep disabled pending affected tests and independent review.

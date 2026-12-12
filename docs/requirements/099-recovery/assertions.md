@@ -43,3 +43,21 @@ whole-tree proof. The newly introduced synthetic test changes as follows.
 
 The cold positive write witness, verified reuse, recorded task and genuine
 interrupted installation tests retain all their assertions.
+
+## Local 0.8.99 version checks
+
+The protected copy writer is runtime code. Keep the previous digest
+unchanged and require this build to use a distinct version.
+
+- test_runtime_release, test_upd0888_older_install_bytecode and
+  test_s47d_claude now require 0.8.99 in place of 0.8.98 as current.
+  Expand the last six versions starting at 0.8.93 to seven, adding
+  0.8.99. Pin the exact 0.8.98 digest and require a different current
+  digest. In test_s47d_claude move the current digest comparison to
+  0.8.99. All prior historical digest checks remain.
+- test_b4t_native_p69 now requires the new 0.8.99 floor in place of
+  0.8.98 and exercises that specific version. test_b4t_takeover_store
+  likewise expects 0.8.99 and adds 0.8.98 to the older versions that
+  must be refused. No predecessor fixture changed.
+- Added independent first-preparation accounting and detached record
+  checks. No existing recovery or preservation assertions changed.
