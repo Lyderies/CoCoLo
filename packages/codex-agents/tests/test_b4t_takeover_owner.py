@@ -686,6 +686,7 @@ class AccountTakeoverReadTests(unittest.TestCase):
         from tests import helper_pins
         self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.fixture = LearningStoreTests(methodName='runTest')
+        self.addCleanup(lambda: self.assertTrue(self.fixture.doCleanups()))
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
         self.ledger = self.fixture.ledger

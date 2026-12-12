@@ -1,4 +1,5 @@
 """P1 owner workflows on disposable project stores; no provider executions."""
+from contextlib import ExitStack
 import unittest
 import time
 from unittest import mock
@@ -24,6 +25,7 @@ class ProjectEvaluationTests(unittest.TestCase):
         from tests import helper_pins
         self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.fixture = legacy.LearningStoreTests()
+        self.addCleanup(lambda: self.assertTrue(self.fixture.doCleanups()))
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
         self.project = self.fixture.project_a_id
@@ -335,10 +337,11 @@ class ProjectEvaluationTests(unittest.TestCase):
         self.test_evaluate_candidate_records_decision_in_project()
         for activated in (False, True):
             for kind in ('evaluation_assignment', 'evaluation_trial', 'evidence_review', 'comparison', 'promotion'):
-                with self.subTest(activated=activated, kind=kind):
+                with self.subTest(activated=activated, kind=kind), ExitStack() as cleanup:
                     from tests import helper_pins
                     enclosing = helper_pins._fixture_users.copy()
                     source = legacy.LearningStoreTests()
+                    cleanup.callback(lambda case=source: self.assertTrue(case.doCleanups()))
                     source.setUp()
                     try:
                         if activated:

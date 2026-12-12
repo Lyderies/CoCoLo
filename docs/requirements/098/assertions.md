@@ -15,3 +15,5 @@ The test fixture also asserts that the individual cleanup stack succeeded, inclu
 ## S39A-1, S39A-3 and RS-B-B4t-8
 
 No original assertions changed or removed. Add owner set equality after the evaluation and takeover fixtures and at each rollback example boundary.
+
+The three cleanup callbacks also check the success result of doCleanups. No product or helper implementation changes.
