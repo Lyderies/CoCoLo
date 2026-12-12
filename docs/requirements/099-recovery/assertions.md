@@ -112,3 +112,5 @@ No change to test_refusal_before_takeover_preserves_the_earlier_install,
 the two restart branches, standalone preparation or positive write evidence.
 
 Added eight negative cases for changed bytes and directory contents, competing claims, collision and interrupted same-device isolation. Incomplete moves refuse on restart with both inventories retained. No existing assertion changes.
+
+Added two successive cold refusals in a single disposable project. Require exact project and protected state and preservation of the full earlier private inventory through a new attempt. No existing assertion changes.

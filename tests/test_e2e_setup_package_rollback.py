@@ -770,6 +770,43 @@ class PackageRecoveryTests(unittest.TestCase):
             with self.subTest(fault=fault):
                 self.rejected_isolation(fault)
 
+    @requirements("L11.2", why_not_scenario="A repeat wizard keeps the completed isolation and starts a new attempt.")
+    def test_repeat_cold_refusal_preserves_the_earlier_isolated_pair(self):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            safety.quiet(world)
+            project = digest(str(world.project.resolve()).encode())
+            store = world.home / ".codex/cocolo-setup" / project
+            baseline = inventory(world.project)
+            copies = world.home / ".codex/agent-orchestration"
+            protected = inventory(copies)
+            refuse_handover(world)
+            previous, records = {}, set()
+            for attempt in range(2):
+                with self.subTest(attempt=attempt):
+                    failed = update_run(world, refuses=True)
+                    self.assertFalse(failed.timed_out)
+                    self.assertNotEqual(0, failed.code)
+                    current = set(store.glob("*.json"))
+                    self.assertEqual(1, len(current - records), e2e_support.diagnostic_tail(failed.text))
+                    path, = current - records
+                    record = json.loads(path.read_bytes())
+                    self.assertEqual("fenced", record["phase"])
+                    self.assertGreater(record["persisted"], 0)
+                    self.assertEqual(".cocolo-stage-" + record["run"], record["stage"])
+                    self.assertEqual(baseline, inventory(world.project))
+                    self.assertEqual(protected, inventory(copies))
+                    self.assertTrue((store / record["stage"]).is_dir())
+                    self.assertTrue((store / ("isolated-" + record["run"])).is_dir())
+                    self.assertTrue((store / (record["run"] + ".isolated")).is_file())
+                    state = inventory(store)
+                    state.pop("active")
+                    self.assertTrue(previous.items() <= state.items())
+                    previous, records = state, current
+            self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
+            self.assertTrue(safety.observe(world, ready=True).ready)
+
     @requirements("L11.2", why_not_scenario="Competing native writer at dispatch and verified publication at owner entry.")
     def test_wizard_excludes_native_writer_until_both_copies_are_published(self):
         with e2e_support.World() as world:
