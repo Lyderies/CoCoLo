@@ -23,3 +23,7 @@ The three cleanup callbacks also check the success result of doCleanups. No prod
 Add fixture owner restoration assertions at sequential lifecycle, moved routing and caller boundaries. Keep every existing assertion and scenario.
 
 The three cleanup callbacks also check the success result of doCleanups. No product or helper implementation changes.
+
+## GL-CUS-3 and GL-CUS-6 monitor boundary
+
+No existing assertion removed or changed. One new started-run path checks the monitor classification, unchanged launcher ownership and deadline, retained resources, no early network release requests, then the existing single-reply and single-row checks over repeated recovery.

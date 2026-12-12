@@ -44,3 +44,5 @@ competing recovery and repeated restarts must produce one durable settlement and
 reply. The engines are synthetic. Actual platform cleanup and service exit remain open.
 
 With the normal monitor clock the new check saw live instead of ended. The 21 guard cases passed in that 22-method control (8.740 seconds). An earlier draft checked inside the monitor and recorded only a generic check failure, so the new observation is made in the test thread. This red control checks test sensitivity, not a runtime failure.
+
+The monitor now supplies the unchanged admission deadline as the observation time for its own journal read. At the paused stop, the real-time journal read still graded the same run live. With this single input change, all 22 focused checks passed in 8.712 seconds. The requirement catalogue was regenerated twice and matched. No activation or runtime changes.

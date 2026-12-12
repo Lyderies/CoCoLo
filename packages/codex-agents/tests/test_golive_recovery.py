@@ -1337,7 +1337,7 @@ class OverlappingRecoveryTests(unittest.TestCase):
             classified, observations = Event(), []
 
             def at_boundary(directory, **kwargs):
-                intents = launch_journal.container_intents(directory, **kwargs)
+                intents = launch_journal.container_intents(directory, now_ms=deadline, **kwargs)
                 observations.append((directory, intents[c.token][0]))
                 classified.set()
                 return intents
