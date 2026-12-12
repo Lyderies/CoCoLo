@@ -1184,7 +1184,7 @@ class VersionRecordTests(unittest.TestCase):
         version = (package / 'native-package' / 'VERSION').read_text().strip()
         releases = json.loads((package / 'runtime-releases.json').read_text())
         # Retain direct state read compatibility after local 0.8.97.
-        self.assertEqual('0.8.99', version)
+        self.assertEqual('0.8.100', version)
         self.assertEqual(PUBLISHED_0888, releases['0.8.88'])
         self.assertEqual(PUBLISHED_0889, releases['0.8.89'])
         self.assertEqual(PUBLISHED_0890, releases['0.8.90'])
@@ -1199,14 +1199,16 @@ class VersionRecordTests(unittest.TestCase):
         self.assertNotEqual(RECORDED_0896, COLLECTOR_RUNTIME_DIGEST)
         self.assertEqual(RECORDED_0897, releases['0.8.97'])
         self.assertNotEqual(RECORDED_0897, COLLECTOR_RUNTIME_DIGEST)
-        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.99'])
+        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.100'])
         self.assertNotEqual(PUBLISHED_0888, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0889, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0890, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0891, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0892, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0893, COLLECTOR_RUNTIME_DIGEST)
-        self.assertEqual(['0.8.93', '0.8.94', '0.8.95', '0.8.96', '0.8.97', '0.8.98', '0.8.99'], list(releases)[-7:])
+        self.assertEqual(['0.8.93', '0.8.94', '0.8.95', '0.8.96', '0.8.97', '0.8.98', '0.8.99', '0.8.100'], list(releases)[-8:])
+        self.assertEqual('1a742e1103d2c6bdc8cc6c255b590eb1b4b26e28d195767a7bafc24b01e54191', releases['0.8.99'])
+        self.assertNotEqual(releases['0.8.99'], COLLECTOR_RUNTIME_DIGEST)
         self.assertEqual(
             'c0d15547fe20e3cf96aca84b27aaf8f7bf1b1536f4f3da6a1e1c4775456ecefc', releases['0.8.98'],
         )

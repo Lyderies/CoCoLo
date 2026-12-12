@@ -8428,6 +8428,7 @@
    "codex:tests.test_b4t_takeover.JournalTests.test_installed_and_complete_phase_cuts_resume_without_reinstalling_or_repeating_a_stop",
    "codex:tests.test_b4t_takeover.JournalTests.test_journal_past_the_run_and_byte_limits_changes_nothing",
    "codex:tests.test_b4t_takeover.JournalTests.test_journal_rejects_symlink_oversize_duplicate_keys_and_wrong_project",
+   "codex:tests.test_b4t_takeover.JournalTests.test_late_installed_checkpoint_cannot_rewind_completion",
    "codex:tests.test_b4t_takeover.JournalTests.test_native_owner_failure_keeps_the_phase_and_never_exposes_raw_error_text",
    "codex:tests.test_b4t_takeover.JournalTests.test_preinstall_authorization_does_not_start_the_successor_on_an_older_project",
    "codex:tests.test_b4t_takeover.JournalTests.test_published_phase_names_follow_exit_authorization_and_the_completed_run_reads",

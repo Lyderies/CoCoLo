@@ -65,3 +65,10 @@ root, version, digest and phase still match. Check run, installed and
 complete separately with real locking, private journals and recorded service
 calls. A stale request must leave the replacement untouched and close the
 owner descriptor.
+
+## Local 0.8.100
+
+The recovery candidate must retain every previous runtime digest. A stale
+installed checkpoint must never move complete back to installed. Test both
+the durable coordinator and the owner command before enabling any change
+to service startup order. Keep activation off.

@@ -192,6 +192,20 @@ class JournalTests(unittest.TestCase):
                                      (outcome, journal.path.exists() and journal.path.read_bytes() == before,
                                       self.ops.events))
 
+    @requirements('RS-B-B4t-10')
+    def test_late_installed_checkpoint_cannot_rewind_completion(self):
+        from codex_agents.update_takeover import TakeoverError
+        journal = self.journal()
+        original = journal.create(self.ops.preflight(), self.ops.runs)
+        journal.phase(original, 'complete')
+        before = journal.path.read_bytes()
+        try:
+            self.takeover().installed()
+        except TakeoverError as exc:
+            self.assertEqual('takeover_unfinished', exc.code)
+        self.assertEqual(before, journal.path.read_bytes())
+        self.assertEqual([], self.ops.events)
+
     @requirements('RS-B-B4t-0', 'RS-B-B4t-1')
     def test_B4t_0_update_with_a_running_child_goes_ahead(self):
         with mock.patch('os.kill', side_effect=AssertionError('collector signal')), \

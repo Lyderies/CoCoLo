@@ -12,3 +12,15 @@ Earlier running-successor assertions still apply after successful publication.
 After a successful real installer update, require the unchanged collector
 version with changed installed bytes to be refused. Restore the original
 bytes and require selection to succeed again. No existing check changed.
+
+## Local 0.8.100
+
+The runtime must have its own version and digest. Before changing it, advance
+the release pins in test_runtime_release, test_s47d_claude and
+test_upd0888_older_install_bytecode from 0.8.99 to 0.8.100. The recorded
+suffix grows from seven to eight versions starting at 0.8.93. Pin the old
+0.8.99 digest explicitly and require a different new digest. The S47d
+current digest equality now selects 0.8.100. In test_b4t_native_p69 the
+expected floor and check_floor argument advance from 0.8.99 to 0.8.100.
+In test_b4t_takeover_store the current floor advances likewise, extending
+earlier-version coverage to 0.8.99. No prior version is dropped.
