@@ -87,7 +87,20 @@ class CollectorFirstResponseTests(unittest.TestCase):
         from tests.helper_pins import pin_helpers
         from tests.test_b4t_takeover import Cut
 
-        pin_helpers(self)
+        from tests.test_host_commands import install_package
+        from codex_agents import host_paths, installed_helpers
+        from codex_agents.collector_paths import default_state_root
+
+        # SHORT_TMP is outside the driver's lazy fixture root. Use the
+        # explicit disposable installation instead of trusting an empty project.
+        home = self.base / 'home'
+        home.mkdir()
+        install_package(self.root)
+        with mock.patch.object(host_paths, 'account_home', lambda: home):
+            LearningState(default_state_root())
+        pin_helpers(self, authority={'home': home, 'project': self.root})
+        with installed_helpers.protected_helper('cli.py', self.root) as entry_path:
+            self.assertTrue(Path(entry_path).is_file())
         journal = TakeoverJournal(self.state.root)
         intent = dict(project_id=self.project_id, root_digest=keyed_digest(self.state.digest_key(), str(self.root)),
                       successor=dict(version=PACKAGE_VERSION, digest=COLLECTOR_RUNTIME_DIGEST),
