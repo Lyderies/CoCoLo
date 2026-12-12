@@ -119,6 +119,7 @@
     {
       "id": "gpt-6.3-astra",
       "provider": "codex",
+      "minimum_client_version": "0.177.0",
       "client_aliases": {
         "codex-host-v1": "gpt-6.3-astra"
       },
@@ -274,7 +275,9 @@
     "claude_agents_security_reviewer": "claude-opus-5-5",
     "claude_agents_verification_worker": "claude-opus-5-5"
   },
-  "fallbacks": {},
+  "fallbacks": {
+    "gpt-6.3-astra": ["gpt-6-astra"]
+  },
   "provider_policy": {
     "codex": {
       "label": "Codex",

@@ -9,6 +9,8 @@ from .provider_registry import (MODES, closed, fail, freeze, read_configuration,
 
 
 def version_tuple(value):
+    if value is None:
+        return None
     if not isinstance(value, str) or re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', value) is None:
         fail('version_unsupported', 'client_version', value)
     return tuple(map(int, value.split('.')))
@@ -27,6 +29,8 @@ def version_constraints(value):
 
 def version_reviewed(value, constraints):
     actual = version_tuple(value)
+    if actual is None:
+        return False
     return all({'==': actual == bound, '>=': actual >= bound, '<=': actual <= bound,
                 '>': actual > bound, '<': actual < bound}[op] for op, bound in version_constraints(constraints))
 
@@ -50,6 +54,20 @@ class Catalogue:
             fail('model_unknown', 'role', role)
         return self.provider_for_model(self.roles[role])
 
+    def client_model_refusal(self, model, client_version):
+        entry = self.models[model]
+        minimum = entry.get('minimum_client_version')
+        if minimum is None:
+            return None
+        try:
+            actual = version_tuple(client_version)
+        except ValueError:
+            actual = None
+        if actual is not None and actual >= version_tuple(minimum):
+            return None
+        resolved = 'unknown' if actual is None else client_version
+        return f"{entry['provider']} model {model} requires client >= {minimum}; resolved version is {resolved}"
+
 
 def load_catalogue(path, *, registry):
     data = read_configuration(path, {'schema_version', 'revision', 'models', 'routes', 'roles',
@@ -58,7 +76,11 @@ def load_catalogue(path, *, registry):
     if not isinstance(data['models'], list):
         fail('field_unknown', 'models', data['models'])
     for entry in data['models']:
-        closed(entry, {'id', 'provider', 'client_aliases', 'efforts', 'modes', 'helper_models', 'probe_models'}, 'model')
+        optional = {'minimum_client_version'} & entry.keys() if isinstance(entry, dict) else set()
+        closed(entry, {'id', 'provider', 'client_aliases', 'efforts', 'modes', 'helper_models', 'probe_models'}
+               | optional, 'model')
+        if optional and version_tuple(entry['minimum_client_version']) is None:
+            fail('version_unsupported', 'client_version', None)
         identifier = string(entry['id'], 'model.id')
         if identifier in models:
             fail('duplicate_id', 'model.id', identifier)

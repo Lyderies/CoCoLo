@@ -41,8 +41,9 @@ class RuntimeReleaseTests(unittest.TestCase):
     @requirements("AS-5")
     def test_AS_5_astra_63_release_retains_previous_digest(self) -> None:
         releases = json.loads(RELEASES.read_text(encoding="utf-8"))
-        self.assertEqual("0.8.91", (BUNDLE_ROOT / "VERSION").read_text(encoding="ascii").strip())
-        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases["0.8.91"])
+        self.assertIn("0.8.91", releases)
+        self.assertEqual("9ae116eeee2fbbea9918e46dfc35035ab725eb87d20da9468da4367dd4a7e5b8",
+                         releases["0.8.91"])
         self.assertEqual("0b8582d3654a74a80899497c144cf9ce110451c22b2ad7ebfdf57717e6669933",
                          releases["0.8.90"])
 

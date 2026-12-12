@@ -1727,6 +1727,11 @@ def dispatch(
         executable, digest = resolve_client(provider, untrusted=[project_root])
         if (executable, digest) != (identity["client_path"], identity["client_sha256"]):
             raise BridgeRefused("provider client changed during the launch re-check")
+        from .installed_catalogue import installed_context
+        registry, catalogue = installed_context()
+        model_refusal = catalogue.client_model_refusal(route["model"], identity["client_version"])
+        if model_refusal is not None:
+            raise BridgeRefused(model_refusal)
         adapter.validate_launch_client(sys.modules[__name__], identity, executable, environ, workspace)
         # Billing, headroom and plan are re-read too, account-wide and including
         # the fresh reading above; the run cap is not counted again.
@@ -1744,9 +1749,7 @@ def dispatch(
         )
         execution = ledger._new_owned_execution(project_id, run_handle, intent["bridge_run_id"])
         raw_answer: dict[str, Any] = {}
-        from .installed_catalogue import installed_context
         from .providers import launch_registered
-        registry, catalogue = installed_context()
         requested = {'provider': provider, 'model': route['model'], 'effort': route['effort'],
                      'mode': _registered_launch_mode(route['sandbox_mode']),
                      'client_version': identity['client_version']}

@@ -228,6 +228,51 @@ class ProjectRoutingTests(unittest.TestCase):
             status = cli.main()
         return status, output.call_args.args[0], start
 
+    @requirements('CC-1', why_not_scenario=WHY)
+    def test_incompatible_learning_candidate_keeps_the_baseline_or_refuses_the_canary(self):
+        from tests.test_bridge import cli
+        from codex_agents.contracts import routing_task_slice
+        from codex_agents.learning_engine import generate_candidate, runtime_fixture_digest
+
+        task = self.p2.task
+        task_slice = routing_task_slice(task)
+        key = self.p2.fixture.state.digest_key()
+        baseline = self.p2.baseline
+        champion = baseline['execution_configuration']
+        before = {key: champion[key] for key in ('model', 'effort')}
+        after = {'model': 'gpt-6.3-astra', 'effort': before['effort']}
+        candidate = generate_candidate(
+            digest_key=key, scope='general', task_slice=task_slice, target='model_effort', effect='optimize',
+            base_digest=content_digest(champion), champion_configuration=champion, evidence_digests=['c'*64],
+            change_manifest=[dict(path_code='routing.model_effort', before_digest=content_digest(before),
+                                  after_digest=content_digest(after), before_value=before, after_value=after)],
+        )
+        case = dict(record_id=task['id'], task_slice=task_slice, fixture_digest=runtime_fixture_digest(key, task))
+        for version in ('0.169.0', None):
+            with self.subTest(version=version), \
+                    mock.patch.object(cli, '_available_route', side_effect=lambda *args, **kwargs: {
+                        **baseline, 'reason': 'hard_end_to_end_evidence',
+                        'availability': {'providers': {'codex': {'client_version': version}}},
+                    }), \
+                    mock.patch.object(self.p2.ledger, 'routing_candidates', return_value=[candidate]), \
+                    mock.patch.object(self.p2.ledger, 'canary_routing_candidate', return_value=(case, candidate)):
+                status, report, _ = self.cli_route()
+                self.assertEqual(0, status, report)
+                self.assertTrue(report['ready'])
+                self.assertEqual(champion, report['execution_configuration'])
+                self.assertEqual(baseline['selection'], report['selection'])
+                self.assertEqual([], report['learning_candidate_digests'])
+                reason = f"codex model gpt-6.3-astra requires client >= 0.177.0; resolved version is {version or 'unknown'}"
+                self.assertEqual(
+                    f"Skipped learning candidate {candidate['candidate_digest']} because {reason}.",
+                    report['learning_routing_note'],
+                )
+                self.assertEqual(report, self.p2.route())
+
+                status, report, _ = self.cli_route('learning-route-canary')
+                self.assertEqual(2, status, report)
+                self.assertEqual({'ready': False, 'error': 'learning candidate refused', 'reason': reason}, report)
+
     @requirements('S39C-3', 'S39C-4', why_not_scenario=WHY)
     def test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding(self):
         from tests.test_bridge import cli

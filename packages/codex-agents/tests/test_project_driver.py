@@ -1812,7 +1812,7 @@ class ClaudeChildHarness(DriverHarness):
         context, route_path, orchestration, run_handle = self.open_run()
         route = json.loads(Path(route_path).read_text())
         self.assertEqual(('claude', 'bridge'), (route['provider'], route['dispatch']))
-        return context, route_path, orchestration, run_handle
+        return context, route_path, orchestration, run_handle, route['model']
 
     def dispatch_claude(self, context, route_path, run_handle):
         with mock.patch.object(self, 'assertEqual', side_effect=lambda *a: unittest.TestCase.assertEqual(
@@ -1822,9 +1822,9 @@ class ClaudeChildHarness(DriverHarness):
 
 class ClaudeChildDriverTests(ClaudeChildHarness):
     def test_the_host_runs_a_claude_child_and_its_rate_limit_reaches_the_account(self):
-        context, route_path, orchestration, run_handle = self.open_claude_run()
-        self.frames('claude', [init_frame(), {'type': 'assistant', 'message': {
-            'id': 'msg_1', 'model': 'claude-opus-5-5', 'content': [{'type': 'text', 'text': 'Reading.'}]}},
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
+        self.frames('claude', [init_frame(model=model), {'type': 'assistant', 'message': {
+            'id': 'msg_1', 'model': model, 'content': [{'type': 'text', 'text': 'Reading.'}]}},
             RATE_LIMIT, result_frame()])
         recorders, original = [], project_driver._RateLimitRecorder.__init__
 
@@ -1856,10 +1856,10 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
 
     def test_l6_1_a_tool_the_client_denied_is_reported_in_the_dispatch_reply(self):
         # L6.1: the denial the client reports reaches the reply as fixed fields (count and tool names), no inputs.
-        context, route_path, orchestration, run_handle = self.open_claude_run()
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
         frame = result_frame()
         frame['permission_denials'] = [{'tool_name': 'Write', 'tool_input': {'file_path': '/PRIVATE-CANARY'}}]
-        self.frames('claude', [init_frame(), frame])
+        self.frames('claude', [init_frame(model=model), frame])
         dispatched = self.dispatch_claude(context, route_path, run_handle)
         report = dispatched['bridge_report']
         self.assertEqual(('claude_tool_not_allowed', 'failed'), (report['outcome'], report['terminal_state']))
@@ -1948,10 +1948,10 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
         self.assertNotEqual('read_path_not_committed', passed.get('reason_code'), passed)
 
     def test_a_running_claude_child_reports_live_status_and_stops_on_cancellation(self):
-        context, route_path, orchestration, run_handle = self.open_claude_run()
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
         # The child starts and does some work, then goes quiet well inside every bound.
-        self.frames('claude', [init_frame(), {'type': 'assistant', 'message': {
-            'id': 'msg_1', 'model': 'claude-opus-5-5', 'content': [{'type': 'text', 'text': 'Reading.'}]}},
+        self.frames('claude', [init_frame(model=model), {'type': 'assistant', 'message': {
+            'id': 'msg_1', 'model': model, 'content': [{'type': 'text', 'text': 'Reading.'}]}},
             {'sleep': 30}, result_frame()])
         process = self.separate_dispatch(context, route_path, run_handle)
         target = ('--orchestration-handle', orchestration, '--run-handle', run_handle)
@@ -1972,10 +1972,10 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
         self.assertEqual((2, False, 'run control refused'), (code, released['ready'], released['error']))
 
     def test_a_prohibited_tool_stops_the_claude_child_at_once(self):
-        context, route_path, orchestration, run_handle = self.open_claude_run()
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
         # The child asks for a tool outside its read-only set and would then keep going.
-        self.frames('claude', [init_frame(), {'type': 'assistant', 'message': {
-            'id': 'msg_1', 'model': 'claude-opus-5-5', 'content': [
+        self.frames('claude', [init_frame(model=model), {'type': 'assistant', 'message': {
+            'id': 'msg_1', 'model': model, 'content': [
                 {'type': 'tool_use', 'id': 'toolu_1', 'name': 'Bash', 'input': {'command': 'CANARY-COMMAND'}}]}},
             {'sleep': 30}, result_frame()])
         started = time.monotonic()
@@ -1987,9 +1987,9 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
         self.assertNotIn('CANARY', json.dumps(dispatched))
 
     def test_reasoning_and_tool_content_never_reach_status_or_the_project_store(self):
-        context, route_path, orchestration, run_handle = self.open_claude_run()
-        self.frames('claude', [init_frame(), {'type': 'assistant', 'message': {
-            'id': 'msg_1', 'model': 'claude-opus-5-5', 'content': [
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
+        self.frames('claude', [init_frame(model=model), {'type': 'assistant', 'message': {
+            'id': 'msg_1', 'model': model, 'content': [
                 {'type': 'thinking', 'thinking': 'CANARY-PRIVATE-REASONING'},
                 {'type': 'text', 'text': 'CANARY-PRIVATE-TEXT'},
                 {'type': 'tool_use', 'id': 'toolu_1', 'name': 'Read', 'input': {'file_path': 'CANARY-PRIVATE-PATH'}}]}},
@@ -2022,13 +2022,13 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
         self.assertEqual([], kept)
 
     def test_a_paid_usage_event_stops_the_claude_child_at_once(self):
-        context, route_path, orchestration, run_handle = self.open_claude_run()
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
         paid = {**RATE_LIMIT, 'rate_limit_info': {**RATE_LIMIT['rate_limit_info'], 'isUsingOverage': True,
                                                   'overageStatus': 'allowed'}}
         # Mid-message, with partial streaming on: the stop is still immediate.
-        self.frames('claude', [init_frame(),
+        self.frames('claude', [init_frame(model=model),
                                {'type': 'stream_event', 'event': {'type': 'message_start', 'message': {
-                                   'id': 'msg_1', 'model': 'claude-opus-5-5'}}},
+                                   'id': 'msg_1', 'model': model}}},
                                {'type': 'stream_event', 'event': {'type': 'content_block_delta', 'index': 0, 'delta': {
                                    'type': 'text_delta', 'text': 'Working'}}},
                                paid, {'sleep': 30}, result_frame()])
@@ -2117,10 +2117,10 @@ class ClaudeOnlyVerificationTests(ClaudeChildHarness):
 
 class ClaudeRestrictionDeliveryTests(ClaudeChildHarness):
     def test_an_undelivered_paid_event_reaches_the_account_before_the_run_finishes(self):
-        context, route_path, orchestration, run_handle = self.open_claude_run()
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
         paid = {**RATE_LIMIT, 'rate_limit_info': {**RATE_LIMIT['rate_limit_info'], 'isUsingOverage': True,
                                                   'overageStatus': 'allowed', 'padding': 'x' * 10_000}}
-        self.frames('claude', [init_frame(), paid, {'sleep': 30}, result_frame()])
+        self.frames('claude', [init_frame(model=model), paid, {'sleep': 30}, result_frame()])
         original, calls = AccountClient.record_rate_limit_event, []
 
         def unreachable_once(client, *args, **options):
@@ -2145,10 +2145,10 @@ class ClaudeRestrictionDeliveryTests(ClaudeChildHarness):
 
     def held_paid_event(self, limits, *, unreachable_first):
         """A paid event that is not accepted live still reaches the account before the terminal."""
-        context, route_path, orchestration, run_handle = self.open_claude_run()
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
         paid = {**RATE_LIMIT, 'rate_limit_info': {**RATE_LIMIT['rate_limit_info'], 'isUsingOverage': True,
                                                   'overageStatus': 'allowed'}}
-        self.frames('claude', [init_frame(), paid, {'sleep': 30}, result_frame()])
+        self.frames('claude', [init_frame(model=model), paid, {'sleep': 30}, result_frame()])
         original, calls = AccountClient.record_rate_limit_event, []
 
         def record(client, *args, **options):
@@ -2181,8 +2181,8 @@ class ClaudeRestrictionDeliveryTests(ClaudeChildHarness):
         self.assertTrue(calls[1].endswith('-merged'))
 
     def test_a_client_changed_after_the_account_observed_it_is_never_launched(self):
-        context, route_path, orchestration, run_handle = self.open_claude_run()
-        self.frames('claude', [init_frame(), result_frame()])
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
+        self.frames('claude', [init_frame(model=model), result_frame()])
         with mock.patch.object(codex_worker, '_client_digest', return_value='0' * 64):
             refused = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle, expected=2)
         self.assertEqual('dispatch_unavailable', refused['reason_code'])
@@ -2193,9 +2193,9 @@ class ClaudeSilenceCutoffTests(ClaudeChildHarness):
     liveness = LivenessLimits(5 * SECOND, SECOND, 2 * SECOND, 3 * SECOND)
 
     def test_the_host_stops_a_claude_child_that_goes_silent_after_init(self):
-        context, route_path, orchestration, run_handle = self.open_claude_run()
-        self.frames('claude', [init_frame(), {'type': 'assistant', 'message': {
-            'id': 'msg_1', 'model': 'claude-opus-5-5', 'content': [{'type': 'text', 'text': 'Starting.'}]}},
+        context, route_path, orchestration, run_handle, model = self.open_claude_run()
+        self.frames('claude', [init_frame(model=model), {'type': 'assistant', 'message': {
+            'id': 'msg_1', 'model': model, 'content': [{'type': 'text', 'text': 'Starting.'}]}},
             {'sleep': 30}, result_frame()])
         started = time.monotonic()
         dispatched = self.dispatch_claude(context, route_path, run_handle)

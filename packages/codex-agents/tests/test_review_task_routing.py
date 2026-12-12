@@ -13,14 +13,18 @@ import json
 import tempfile
 import unittest
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
-import tests.support  # noqa: F401
+from tests.support import resolved_codex
 from test_framework import requirements
 from tests.test_review_runner import FakeCli
 from tests.test_routing_risk import POLICY_PATH, enable_providers
 
 from codex_agents import refusal_steps, review_runner, routing
+from codex_agents.admission_metadata import ProviderStateSnapshot
+from codex_agents.contracts import ContractError
 from codex_agents.learning_contracts import content_digest
 from codex_agents.routing import load_policy, route_task
 
@@ -197,6 +201,126 @@ class ReviewTaskRoutingTests(unittest.TestCase):
     def worker_task(self, job, risk):
         return review_runner.review_task('t-' + job, valid_block(job, risk), 'review it', ['reviews/x'])
 
+    def route_with_client(self, task, version, policy=None):
+        return route_task(task, policy or self.policy, primary_provider='claude', **resolved_codex(version))
+
+    @requirements('CC-1')
+    def test_security_worker_uses_runnable_astra_for_resolved_client(self):
+        task = self.worker_task('security_review', 'high')
+        for version, model in ((None, 'gpt-6-astra'), ('0.169.0', 'gpt-6-astra'),
+                               ('0.177.0', 'gpt-6.3-astra'), ('0.177.1', 'gpt-6.3-astra')):
+            with self.subTest(version=version):
+                route = self.route_with_client(task, version)
+                self.assertEqual(('codex', model, 'medium'),
+                                 (route['provider'], route['model'], route['effort']))
+                fallbacks = [row['client_model_fallback'] for row in route['availability']['candidates']
+                             if 'client_model_fallback' in row]
+                self.assertEqual(model == 'gpt-6-astra', bool(fallbacks))
+                if fallbacks:
+                    self.assertEqual({'from': 'gpt-6.3-astra', 'to': model, 'effort': 'medium',
+                                      'client_version': version, 'minimum_client_version': '0.177.0'},
+                                     fallbacks[0])
+
+    @requirements('CC-1')
+    def test_eligible_alternatives_use_each_models_resolved_client(self):
+        policy = deepcopy(self.policy)
+        codex = {'model': 'gpt-6.3-astra', 'effort': 'high'}
+        claude = {'model': 'claude-sonnet-5-5', 'effort': 'high'}
+        policy['routes']['families']['security']['default']['alternatives'] = [codex, claude]
+        task = self.worker_task('security_review', 'high')
+        registry, catalogue = routing.installed_context()
+        gated_claude = replace(catalogue, models={
+            **catalogue.models,
+            claude['model']: {**catalogue.models[claude['model']], 'minimum_client_version': '2.1.100'},
+        })
+
+        for test_catalogue, claude_version, expected in (
+            (catalogue, None, [claude]),
+            (gated_claude, '2.1.150', [claude]),
+            (gated_claude, '2.1.50', []),
+        ):
+            with self.subTest(claude_version=claude_version):
+                snapshot = ProviderStateSnapshot('fixture-project', 1, {
+                    'codex': {'state': 'ample', 'client_version': '0.169.0'},
+                    'claude': {'state': 'ample', 'client_version': claude_version},
+                })
+                with patch.object(routing, 'installed_context', return_value=(registry, test_catalogue)):
+                    route = route_task(task, policy, primary_provider='claude',
+                                       provider_snapshot=snapshot, project_id='fixture-project')
+                self.assertEqual('codex', route['provider'])
+                self.assertEqual([{'model': 'gpt-6-astra', 'effort': 'medium'}, *expected],
+                                 route['selection']['eligible'])
+
+    @requirements('CC-1')
+    def test_advertised_and_dispatched_verifiers_use_resolved_client(self):
+        policy = deepcopy(self.policy)
+        policy['verification']['by_risk']['high'] = {'model': 'gpt-6.3-astra', 'effort': 'high'}
+        block = valid_block('design_review', 'high')
+        task = review_task_for(block)
+        for snapshot, version, model in ((False, None, 'gpt-6-astra'), (True, None, 'gpt-6-astra'),
+                                         (True, '0.169.0', 'gpt-6-astra'), (True, '0.177.1', 'gpt-6.3-astra')):
+            with self.subTest(snapshot=snapshot, version=version):
+                options = resolved_codex(version) if snapshot else {}
+                worker = route_task(task, policy, primary_provider='claude', **options)
+                self.assertEqual('claude', worker['provider'])
+                child_task = review_runner.verifier_task('t-v', block, 'check it', ['reviews/x'],
+                                                         worker['provider'], 'd' * 64)
+                child = route_task(child_task, policy, primary_provider='claude', **options)
+                for route, selection in ((worker, worker['verifier']), (child, child)):
+                    self.assertEqual(('codex', model, 'high'),
+                                     (selection['provider'], selection['model'], selection['effort']))
+                    audit = [row for row in route['availability']['candidates'] if 'client_model_fallback' in row]
+                    expected = [] if model == 'gpt-6.3-astra' else [{
+                        'phase': 'verifier', 'provider': 'codex', 'client_model_fallback': {
+                            'from': 'gpt-6.3-astra', 'to': model, 'effort': 'high',
+                            'client_version': version, 'minimum_client_version': '0.177.0',
+                        },
+                    }]
+                    self.assertEqual(expected, audit)
+
+    @requirements('CC-1')
+    def test_verifier_substitution_preserves_the_floor_and_independence(self):
+        block = valid_block('design_review', 'high')
+        worker = review_task_for(block)
+        child = review_runner.verifier_task('t-v', block, 'check it', ['reviews/x'], 'claude', 'd' * 64)
+        registry, catalogue = routing.installed_context()
+        too_weak = 'gpt-6.1-sol'
+        restricted = deepcopy(self.policy)
+        restricted['provider_routing']['providers']['codex']['models'] = [too_weak]
+        restricted['provider_config_digest'] = content_digest(restricted['provider_routing'])
+        for fallbacks, policy, expected in (
+            ((too_weak, 'gpt-6-astra'), self.policy, 'gpt-6-astra'),
+            ((too_weak,), self.policy, None),
+            ((too_weak,), restricted, None),
+        ):
+            custom = replace(catalogue, fallbacks={**catalogue.fallbacks, 'gpt-6.3-astra': fallbacks})
+            with patch.object(routing, 'installed_context', return_value=(registry, custom)):
+                for task in (worker, child):
+                    with self.subTest(fallbacks=fallbacks, restricted=policy is restricted, family=task['family']):
+                        if expected is None:
+                            with self.assertRaisesRegex(ContractError, 'same-provider fallback.*verifier floor'):
+                                self.route_with_client(task, '0.169.0', policy)
+                            continue
+                        route = self.route_with_client(task, '0.169.0', policy)
+                        verifier = route['verifier'] if task is worker else route
+                        if task is worker:
+                            self.assertEqual(('claude', 'claude-opus-5-5', 'medium'),
+                                             (route['provider'], route['model'], route['effort']))
+                        self.assertEqual(('codex', expected, 'low'),
+                                         (verifier['provider'], verifier['model'], verifier['effort']))
+                        self.assertTrue(verifier.get('independent', True))
+
+    @requirements('CC-1')
+    def test_client_capability_refuses_when_same_provider_fallback_is_excluded(self):
+        policy = deepcopy(self.policy)
+        policy['provider_routing']['providers']['codex']['models'] = ['gpt-6.3-astra']
+        policy['provider_config_digest'] = content_digest(policy['provider_routing'])
+        with self.assertRaisesRegex(ContractError, r'gpt-6\.3-astra.*0\.177\.0.*0\.169\.0'):
+            self.route_with_client(self.worker_task('security_review', 'high'), '0.169.0', policy)
+        policy['verification']['by_risk']['high'] = {'model': 'gpt-6.3-astra', 'effort': 'high'}
+        with self.assertRaisesRegex(ContractError, r'gpt-6\.3-astra.*0\.177\.0.*0\.169\.0'):
+            self.route_with_client(self.worker_task('design_review', 'high'), '0.169.0', policy)
+
     @requirements('AS-6')
     def test_per_provider_cell_first_choices_for_every_review_type_and_risk(self):
         """Reorder each cell to exercise both provider choices, not production priority."""
@@ -226,7 +350,7 @@ class ReviewTaskRoutingTests(unittest.TestCase):
                         if entries is None:
                             entries = only['provider_candidates'][family][shape]
                         entries.sort(key=lambda entry: entry['provider'] != provider)
-                        route = route_task(task, only, primary_provider=provider)
+                        route = route_task(task, only, primary_provider=provider, **resolved_codex('0.177.1'))
                         self.assertEqual((expected[job][index], expected[job][index + 1]),
                                          (route['model'], route['effort']))
 
@@ -257,7 +381,7 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         for job in ('confirmation', 'code_review', 'design_review', 'security_review'):
             for risk in (('high',) if job == 'security_review' else ('low', 'medium', 'high')):
                 with self.subTest(job=job, risk=risk):
-                    worker = route_task(self.worker_task(job, risk), self.policy, primary_provider='claude')
+                    worker = self.route_with_client(self.worker_task(job, risk), '0.177.1')
                     verifier = worker['verifier']
                     other = 'codex' if worker['provider'] == 'claude' else 'claude'
                     self.assertEqual(other, verifier['provider'])
@@ -267,7 +391,7 @@ class ReviewTaskRoutingTests(unittest.TestCase):
                         self.assertEqual(risk, verifier['risk_band'])
                     child = route_task(review_runner.verifier_task('t-v', valid_block(job, risk), 'check it',
                                                                     ['reviews/x'], worker['provider'], 'd' * 64),
-                                       self.policy, primary_provider='claude')
+                                       self.policy, primary_provider='claude', **resolved_codex('0.177.1'))
                     self.assertEqual((verifier['provider'], verifier['model'], verifier['effort']),
                                      (child['provider'], child['model'], child['effort']))
 
@@ -301,7 +425,7 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         for job in TYPES:
             for risk in ('low', 'medium', 'high'):
                 with self.subTest(job=job, risk=risk):
-                    route = route_task(self.worker_task(job, risk), self.policy, primary_provider='claude')
+                    route = self.route_with_client(self.worker_task(job, risk), '0.177.1')
                     self.assertEqual(CELLS[job][0], route['routed_family'])
                     # Review round 1, gap c: the exact policy cell (family and shape), not only the first candidate.
                     # _candidate returns the policy's own route object for the chosen cell.
@@ -314,7 +438,7 @@ class ReviewTaskRoutingTests(unittest.TestCase):
     @requirements('RT2-REVIEW-4')
     def test_a_confirmation_and_a_security_review_route_differently_and_security_stays_strong(self):
         confirm = route_task(self.worker_task('confirmation', 'low'), self.policy, primary_provider='claude')
-        security = route_task(self.worker_task('security_review', 'high'), self.policy, primary_provider='claude')
+        security = self.route_with_client(self.worker_task('security_review', 'high'), '0.177.1')
         self.assertNotEqual((confirm['model'], confirm['effort']), (security['model'], security['effort']))
         self.assertEqual(('codex', 'gpt-6.3-astra', 'medium'), (security['provider'], security['model'], security['effort']))
         self.assertEqual(('claude-opus-5-5', 'high'), (security['verifier']['model'], security['verifier']['effort']))
@@ -325,9 +449,9 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         # The verifier child is routed from its own task (verifier_task), not from the worker route's advertised
         # verifier; at low or medium risk it would fall to claude-sonnet-5-5 medium, hence the high-risk floor.
         block = valid_block('security_review')
-        worker = route_task(review_task_for(block), self.policy, primary_provider='claude')
+        worker = self.route_with_client(review_task_for(block), '0.177.1')
         verifier = route_task(review_runner.verifier_task('t-v', block, 'check it', ['reviews/x'], worker['provider'],
-                                                          'd' * 64), self.policy, primary_provider='claude')
+                                                          'd' * 64), self.policy, primary_provider='claude', **resolved_codex('0.177.1'))
         self.assertEqual(('codex', 'gpt-6.3-astra', 'medium'), (worker['provider'], worker['model'], worker['effort']))
         self.assertEqual(('claude', 'claude-opus-5-5', 'high'),
                          (verifier['provider'], verifier['model'], verifier['effort']))

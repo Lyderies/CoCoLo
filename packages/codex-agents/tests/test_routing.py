@@ -10,7 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.support import BUNDLE_ROOT, ORCHESTRATION_ROOT, TEMP_ROOT
+from tests.support import BUNDLE_ROOT, ORCHESTRATION_ROOT, TEMP_ROOT, resolved_codex
 from test_framework import requirements
 
 from codex_agents import routing
@@ -63,9 +63,33 @@ class RoutingTests(unittest.TestCase):
         self.assertIn("gpt-6-astra", models)
         self.assertEqual(
             {**models["gpt-6-astra"], "id": "gpt-6.3-astra",
-             "client_aliases": {"codex-host-v1": "gpt-6.3-astra"}},
+             "client_aliases": {"codex-host-v1": "gpt-6.3-astra"},
+             "minimum_client_version": "0.177.0"},
             models["gpt-6.3-astra"],
         )
+
+    @requirements("CC-1", why_not_scenario="Catalogue capability checks use supplied version values.")
+    def test_registered_routes_gate_exact_models_and_audit_named_fallback(self):
+        from codex_agents.installed_catalogue import installed_context
+        from codex_agents.model_catalogue import version_tuple
+
+        registry, catalogue = installed_context()
+        self.assertIsNone(version_tuple(None))
+        for version, expected in ((None, "gpt-6-astra"), ("0.169.0", "gpt-6-astra"), ("0.177.1", "gpt-6.3-astra")):
+            with self.subTest(version=version):
+                setting = {"effort": "high", "mode": "read-only", "client_version": version}
+                named = routing.route_registered({**setting, "route_name": "hard_end_to_end"},
+                                                 registry=registry, catalogue=catalogue)
+                self.assertEqual(("codex", expected, "high"), (named["provider"], named["model"], named["effort"]))
+                self.assertEqual(expected == "gpt-6-astra", "client_model_fallback" in named)
+                exact = routing.route_registered({**setting, "provider": "codex", "model": "gpt-6.3-astra"},
+                                                 registry=registry, catalogue=catalogue)
+                self.assertEqual(expected == "gpt-6-astra", exact.get("reason_code") == "version_unsupported")
+        sol = routing.route_registered({
+            "effort": "medium", "mode": "read-only", "client_version": "0.169.0",
+            "provider": "codex", "model": "gpt-6.2-sol",
+        }, registry=registry, catalogue=catalogue)
+        self.assertEqual("gpt-6.2-sol", sol["model"])
 
     @requirements("AS-2", why_not_scenario="Policy names are checked locally.")
     def test_AS_2_policy_references_astra_63_only(self) -> None:
@@ -101,7 +125,7 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(("gpt-6.3-astra", "medium"),
                          (candidate["model"], candidate["effort"]))
         self.assertEqual(("execution", "security"), (stage, family))
-        route = route_task(self.task(family="security"), self.policy)
+        route = route_task(self.task(family="security"), self.policy, **resolved_codex("0.177.1"))
         self.assertEqual(("gpt-6.3-astra", "medium"),
                          (route["model"], route["effort"]))
 
@@ -166,7 +190,7 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(("high", "bounded_planning"), (route["effort"], route["reason"]))
 
     def test_security_route_uses_explicit_astra_high_candidate(self) -> None:
-        route = route_task(self.task(family="security"), self.policy)
+        route = route_task(self.task(family="security"), self.policy, **resolved_codex("0.177.1"))
         self.assertEqual(("gpt-6.3-astra", "medium"), (route["model"], route["effort"]))
         self.assertEqual(("codex", "bridge"), (route["provider"], route["dispatch"]))
         self.assertEqual("security_judgment", route["reason"])
@@ -184,6 +208,7 @@ class RoutingTests(unittest.TestCase):
             ),
             self.policy,
             trusted_routing_evidence_refs=frozenset({evidence}),
+            **resolved_codex("0.177.1"),
         )
         self.assertEqual(("gpt-6.3-astra", "high"), (route["model"], route["effort"]))
         self.assertEqual("hard_end_to_end_evidence", route["reason"])

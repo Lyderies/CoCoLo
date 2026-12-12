@@ -1042,6 +1042,7 @@ class ManagedInstructionTests(BridgeTestCase):
 PUBLISHED_0888 = '7a31611fd7ead7dcbe2c1e2c3aec79949d956aa417b581cc8ba69dd3105f9273'
 PUBLISHED_0889 = '1d745d6d57d6653651eea2e57456925b97ed4e4f194a234441d6ec312ceec315'  # S47d as shipped and installed
 PUBLISHED_0890 = '0b8582d3654a74a80899497c144cf9ce110451c22b2ad7ebfdf57717e6669933'
+PUBLISHED_0891 = '9ae116eeee2fbbea9918e46dfc35035ab725eb87d20da9468da4367dd4a7e5b8'
 
 
 class VersionRecordTests(unittest.TestCase):
@@ -1054,16 +1055,18 @@ class VersionRecordTests(unittest.TestCase):
         package = ORCHESTRATION_ROOT.parent.parent.parent
         version = (package / 'native-package' / 'VERSION').read_text().strip()
         releases = json.loads((package / 'runtime-releases.json').read_text())
-        # Astra 6.3 changed the runtime after 0.8.90 was installed; the older published records stay unchanged.
-        self.assertEqual('0.8.91', version)
+        # Client capability routing changed the runtime after 0.8.91 was published.
+        self.assertEqual('0.8.92', version)
         self.assertEqual(PUBLISHED_0888, releases['0.8.88'])
         self.assertEqual(PUBLISHED_0889, releases['0.8.89'])
         self.assertEqual(PUBLISHED_0890, releases['0.8.90'])
-        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.91'])
+        self.assertEqual(PUBLISHED_0891, releases['0.8.91'])
+        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.92'])
         self.assertNotEqual(PUBLISHED_0888, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0889, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0890, COLLECTOR_RUNTIME_DIGEST)
-        self.assertEqual('0.8.91', list(releases)[-1])
+        self.assertNotEqual(PUBLISHED_0891, COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('0.8.92', list(releases)[-1])
 
 
 if __name__ == '__main__':

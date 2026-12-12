@@ -12,7 +12,9 @@ import os
 import re
 import stat
 import subprocess
+from collections.abc import Callable
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -1332,6 +1334,42 @@ def _provider_admitted(
     return provider_adapter(provider).bridge_allowed(primary_provider, config)
 
 
+def _select_client_model(
+    policy, primary_provider, provider, setting, versions, audit, *,
+    required=True, fallback_meets_floor: Callable[[str], bool] | None = None,
+):
+    """Use the cell's same-provider substitute at the selected effort."""
+    _, catalogue = installed_context()
+    model, effort = setting["model"], setting["effort"]
+    version = versions.get(provider, {}).get("client_version")
+    refusal = catalogue.client_model_refusal(model, version)
+    admitted = _provider_admitted(policy, primary_provider, provider, model)
+    if refusal is None:
+        return admitted
+    below_floor = False
+    for fallback in catalogue.fallbacks.get(model, ()):
+        entry = catalogue.models[fallback]
+        if (entry["provider"] == provider and effort in entry["efforts"] and "read-only" in entry["modes"]
+                and catalogue.client_model_refusal(fallback, version) is None
+                and _provider_admitted(policy, primary_provider, provider, fallback)):
+            if fallback_meets_floor is not None and not fallback_meets_floor(fallback):
+                below_floor = True
+                continue
+            audit["client_model_fallback"] = {
+                "from": model, "to": fallback, "effort": effort, "client_version": version,
+                "minimum_client_version": catalogue.models[model]["minimum_client_version"],
+            }
+            setting["model"] = fallback
+            return True
+    if not admitted and not below_floor:
+        return False
+    audit.update(skip="client_capability", detail=refusal)
+    if required:
+        constraint = " that meets the verifier floor" if below_floor else ""
+        raise ContractError(f"{refusal}; no runnable same-provider fallback at {effort} effort{constraint}")
+    return False
+
+
 def _dispatch(primary_provider: str, provider: str) -> str:
     """How the primary runs a child of `provider`: always through the bridge.
 
@@ -1475,6 +1513,36 @@ def _bridged_writable(agent: dict[str, Any]) -> str:
     )
 
 
+def _meets_verifier_floor(model, *, effort, floor, provider, ladder, allow_unranked=False):
+    selected = (model, effort)
+    minimum = (floor["model"], floor["effort"])
+    positions = {(rung["provider"], rung["model"], rung["effort"]): index
+                 for index, rung in enumerate(ladder)}
+    selected_rank = positions.get((provider, *selected))
+    floor_rank = positions.get((provider, *minimum))
+    effort_rank = {"low": 0, "medium": 1, "high": 2, "xhigh": 3, "max": 4, "ultra": 5}
+
+    def model_tier(model: str) -> int | None:
+        for tier, name in enumerate(("luna", "sol", "astra")):
+            if model.endswith("-" + name):
+                return tier
+        for tier, name in enumerate(("haiku", "sonnet", "opus")):
+            if "-" + name + "-" in model:
+                return tier
+        return None
+
+    selected_tier = model_tier(model)
+    floor_tier = model_tier(minimum[0])
+    return (
+        selected == minimum
+        or (selected_rank is not None and floor_rank is not None and selected_rank >= floor_rank)
+        or (selected_tier is not None and floor_tier is not None
+            and 10 * selected_tier + effort_rank.get(effort, -1)
+            >= 10 * floor_tier + effort_rank.get(minimum[1], -1))
+        or (selected_tier is None and allow_unranked)
+    )
+
+
 def _select_verifier(
     policy: dict[str, Any],
     routed_family: str,
@@ -1483,9 +1551,9 @@ def _select_verifier(
     primary_provider: str,
     use_legacy_fallback: bool,
     risk: str,
+    availability: dict[str, Any],
     cell: str | None = None,
     independent: bool = False,
-    availability: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Prefer the other vendor, then the worker's own; judgment cells mark that fallback not independent.
 
@@ -1495,59 +1563,41 @@ def _select_verifier(
     order = tuple(provider for provider in PROVIDERS if provider != worker_provider) + (worker_provider,)
     skipped: str | None = None
     for provider in order:
-        if availability is not None and availability["providers"][provider]["state"] == "exhausted":
+        if availability["providers"][provider]["state"] == "exhausted":
             availability["candidates"].append({"phase": "verifier", "provider": provider, "skip": "usage"})
             continue
         dispatch = _dispatch(primary_provider, provider)
         verifier = provider_adapter(provider).verifier_route(
             policy, routed_family, use_legacy_fallback=use_legacy_fallback, risk=risk)
         if verifier is None:
-            if availability is not None:
-                availability['candidates'].append({'phase': 'verifier', 'provider': provider, 'skip': 'configuration'})
+            availability['candidates'].append({'phase': 'verifier', 'provider': provider, 'skip': 'configuration'})
             continue
+        fallback_meets_floor = None
         floor = policy["verification"].get("by_cell", {}).get(cell or "", {}).get(provider)
         if floor is not None and not use_legacy_fallback:
-            selected = (verifier["model"], verifier["effort"])
-            minimum = (floor["model"], floor["effort"])
             ladder = policy.get("escalation", {}).get("ladders", {}).get(routed_family, [])
-            positions = {(rung["provider"], rung["model"], rung["effort"]): index
-                         for index, rung in enumerate(ladder)}
-            selected_rank = positions.get((provider, *selected))
-            floor_rank = positions.get((provider, *minimum))
-            effort_rank = {"low": 0, "medium": 1, "high": 2, "xhigh": 3, "max": 4, "ultra": 5}
-            def model_tier(model: str) -> int | None:
-                for tier, name in enumerate(("luna", "sol", "astra")):
-                    if model.endswith("-" + name):
-                        return tier
-                for tier, name in enumerate(("haiku", "sonnet", "opus")):
-                    if "-" + name + "-" in model:
-                        return tier
-                return None
-
-            selected_tier = model_tier(selected[0])
-            floor_tier = model_tier(minimum[0])
-            stronger = (
-                selected == minimum
-                or (selected_rank is not None and floor_rank is not None and selected_rank >= floor_rank)
-                or (selected_tier is not None and floor_tier is not None
-                    and 10 * selected_tier + effort_rank.get(selected[1], -1)
-                    >= 10 * floor_tier + effort_rank.get(minimum[1], -1))
-                or (selected_tier is None and "risk_band" in verifier)
-            )
-            if not stronger:
+            if not _meets_verifier_floor(
+                verifier["model"], effort=verifier["effort"], floor=floor, provider=provider, ladder=ladder,
+                allow_unranked="risk_band" in verifier,
+            ):
                 verifier.update(floor)
+            fallback_meets_floor = partial(
+                _meets_verifier_floor, effort=verifier["effort"], floor=floor, provider=provider, ladder=ladder,
+            )
+
         if dispatch == 'bridge' and verifier.get('sandbox_mode', 'read-only') != 'read-only':
             skipped = _bridged_writable(verifier)
-            if availability is not None:
-                availability['candidates'].append({'phase': 'verifier', 'provider': provider,
-                                                   'skip': 'containment', 'detail': skipped})
+            availability['candidates'].append({'phase': 'verifier', 'provider': provider,
+                                               'skip': 'containment', 'detail': skipped})
             continue
-        if not _provider_admitted(
-            policy, primary_provider, provider, verifier["model"]
-        ):
-            if availability is not None:
-                availability["candidates"].append({"phase": "verifier", "provider": provider,
-                                                   "skip": "configuration"})
+        considered = {"phase": "verifier", "provider": provider}
+        eligible = _select_client_model(policy, primary_provider, provider, verifier, availability["providers"],
+                                        considered, fallback_meets_floor=fallback_meets_floor)
+        if not eligible:
+            considered["skip"] = "configuration"
+        if not eligible or "client_model_fallback" in considered:
+            availability["candidates"].append(considered)
+        if not eligible:
             continue
         verifier["provider"] = provider
         verifier["dispatch"] = dispatch
@@ -1555,7 +1605,7 @@ def _select_verifier(
             # Same-provider fallback is kept (owner decision 17); the record says so.
             verifier["independent"] = False
         return verifier
-    if availability is not None and any(v["state"] == "exhausted" for v in availability["providers"].values()):
+    if any(v["state"] == "exhausted" for v in availability["providers"].values()):
         raise _AvailabilityRefusal("verifier", availability)
     message = "no verifier candidate is eligible for this route"
     raise ContractError(f"{message}: {skipped}" if skipped else message)
@@ -1569,6 +1619,7 @@ def _escalate(
     first_eligible: Any,
     *,
     judgment_cell: bool = False,
+    requested_model: str | None = None,
 ) -> tuple[tuple[str, dict[str, Any], dict[str, Any] | None], dict[str, Any] | None]:
     """Move a retry up its family's ladder after a failed check, once, then to the strongest.
 
@@ -1610,20 +1661,21 @@ def _escalate(
         record["step"] = "held_judgment"
         record["to"] = deepcopy(record["from"])
         return picked, record
-    if current not in ladder:
+    position = (provider, requested_model or current[1], current[2])
+    if position not in ladder:
         record["step"] = "off_ladder"
         record["to"] = deepcopy(record["from"])
         return picked, record
     above = [
         {"provider": p, "model": m, "effort": e}
-        for p, m, e in ladder[ladder.index(current) + 1:]
+        for p, m, e in ladder[ladder.index(position) + 1:]
     ]
     # The next rung up is the nearest admitted one; the strongest is the highest.
     for rung in (above if failed == 1 else list(reversed(above))):
-        found, _ = first_eligible([rung])
-        if found is not None:
+        found, _ = first_eligible([rung], required=False)
+        if found is not None and (found[0], found[1]) != (provider, model_effort):
             record["step"] = "next" if failed == 1 else "strongest"
-            record["to"] = deepcopy(rung)
+            record["to"] = {"provider": found[0], **found[1]}
             return found, record
     record["step"] = "none_higher"
     record["to"] = deepcopy(record["from"])
@@ -1723,7 +1775,7 @@ def _route_task(
     judgment_cell = judgment_scope and risk_band is not None
 
     def first_eligible(
-        entries: list[dict[str, Any]],
+        entries: list[dict[str, Any]], *, required: bool = True,
     ) -> tuple[tuple[str, dict[str, Any], dict[str, Any] | None] | None, str | None]:
         skipped: str | None = None
         for entry in entries:
@@ -1736,11 +1788,6 @@ def _route_task(
                 continue
             source = candidate if entry == CODEX_POLICY_CANDIDATE else entry
             model_effort = {"model": source["model"], "effort": source["effort"]}
-            if not _provider_admitted(
-                policy, primary_provider, provider, model_effort["model"]
-            ):
-                considered["skip"] = "configuration"
-                continue
             agent = provider_adapter(provider).agent_route(policy, routed_family, task=task)
             if agent is None:
                 considered['skip'] = 'agent_unavailable'
@@ -1749,6 +1796,10 @@ def _route_task(
                     and agent.get('sandbox_mode', 'read-only') != 'read-only'):
                 skipped = _bridged_writable(agent)
                 considered['skip'] = 'containment'
+                continue
+            if not _select_client_model(policy, primary_provider, provider, model_effort,
+                                        availability["providers"], considered, required=required):
+                considered.setdefault("skip", "configuration")
                 continue
             considered["selected"] = True
             return (provider, model_effort, agent), skipped
@@ -1765,9 +1816,10 @@ def _route_task(
         raise ContractError(f"{message}: {skipped}" if skipped else message)
     escalation: dict[str, Any] | None = None
     if verification_for_provider is None:
+        initial_fallback = availability["candidates"][-1].get("client_model_fallback", {})
         picked, escalation = _escalate(
             policy, task, routed_family, picked, first_eligible,
-            judgment_cell=judgment_cell,
+            judgment_cell=judgment_cell, requested_model=initial_fallback.get("from"),
         )
     provider, primary, claude_agent = picked
     selected = primary
@@ -1847,6 +1899,14 @@ def _route_task(
                 item for item in deepcopy(candidate.get("alternatives", []))
                 if item != primary
             )
+    _, catalogue = installed_context()
+    versions = availability["providers"]
+    selection["eligible"] = [
+        item for item in selection["eligible"]
+        if catalogue.client_model_refusal(
+            item["model"], versions[catalogue.provider_for_model(item["model"])].get("client_version")
+        ) is None
+    ]
     selection["selected"] = deepcopy(selected)
     if use_legacy_fallback:
         selection["fallback_from"] = deepcopy(primary)
@@ -1923,7 +1983,8 @@ def _route_task(
     # where an adapter would be dispatched (bridge launch maps the sandbox mode itself, PP-8.12); a native
     # write route is not an adapter dispatch, so its mode is not refused here.
     _registered_mode(result['sandbox_mode'])  # a sandbox mode the closed vocabulary does not know is still refused
-    checked = route_registered({'provider': provider, 'model': model, 'effort': effort, 'mode': 'read-only'},
+    checked = route_registered({'provider': provider, 'model': model, 'effort': effort, 'mode': 'read-only',
+                                'client_version': availability['providers'][provider].get('client_version')},
                                registry=registry, catalogue=catalogue)
     if checked.get('decision') == 'deny':
         raise ContractError(checked['message'])
@@ -2101,9 +2162,14 @@ def route_registered(request, *, registry, catalogue):
         return deny('provider_mismatch', f'model {identifier!r} belongs to another provider')
     candidates = [identifier, *catalogue.fallbacks.get(identifier, ())] if named else [identifier]
     failure = None
+    capability_denial = None
+    capability_fallback = None
+    capability_provider = None
     for identifier in candidates:
         entry = catalogue.models[identifier]
         provider = entry['provider']
+        if capability_provider is not None and provider != capability_provider:
+            continue
         if request.get('independent_of') == provider:
             failure = deny('reviewer_unavailable', 'independent reviewer is unavailable')
             continue
@@ -2116,18 +2182,31 @@ def route_registered(request, *, registry, catalogue):
         if (not isinstance(effort, str) or effort not in entry['efforts']
                 or effort not in adapter.efforts or not isinstance(mode, str)
                 or mode not in entry['modes'] or mode not in adapter.modes):
+            if capability_denial is not None:
+                continue
             return deny('capability_unsupported', f'unsupported effort/mode: {effort!r}/{mode!r}')
         if mode == 'contained-write' and (not isinstance(request.get('run_id'), str)
                 or not isinstance(request.get('attempt_id'), str)
                 or not write_gate_ready(adapter, run_id=request['run_id'], attempt_id=request['attempt_id'])):
             return deny('capability_unsupported', 'pre-effect write gate unavailable')
+        refusal = catalogue.client_model_refusal(identifier, request.get('client_version'))
+        if refusal is not None:
+            if capability_denial is None:
+                capability_provider = provider
+                capability_denial = deny('version_unsupported', refusal)
+                capability_fallback = {'from': identifier, 'effort': effort,
+                                       'client_version': request.get('client_version'),
+                                       'minimum_client_version': entry['minimum_client_version']}
+            continue
         host, client_model = next(iter(entry['client_aliases'].items()))
         return {'provider': provider, 'model': identifier, 'effort': effort, 'mode': mode,
                 'host_client': host, 'client_model': client_model, 'adapter_version': adapter.version,
                 'registry_revision': registry.revision, 'catalogue_revision': catalogue.revision,
                 'provider_policy': thaw(catalogue.provider_policy[provider]),
+                **({'client_model_fallback': {**capability_fallback, 'to': identifier}}
+                   if capability_fallback is not None else {}),
                 **({key: request[key] for key in ('run_id', 'attempt_id')} if mode == 'contained-write' else {})}
-    return failure
+    return capability_denial or failure
 
 
 def escalate_goal_route(route, reason):

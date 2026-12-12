@@ -1239,6 +1239,23 @@
   "source": "tests/requirements/cand2.json#CAND2-3",
   "statement": "The project store refuses two linked QA evidence records even when one is attested, and accepts exactly one linked QA record with its attestation, matching ledger parity."
  },
+ "CC-1": {
+  "checks": [
+   "codex:tests.test_bridge_contract_boundary.BridgeContractBoundaryTests.test_dispatch_checks_resolved_client_before_claiming_or_launching",
+   "codex:tests.test_learning_engine.InstalledEvidenceTests.test_learning_candidate_refuses_a_model_the_resolved_client_cannot_run",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_advertised_and_dispatched_verifiers_use_resolved_client",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_client_capability_refuses_when_same_provider_fallback_is_excluded",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_eligible_alternatives_use_each_models_resolved_client",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_security_worker_uses_runnable_astra_for_resolved_client",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_verifier_substitution_preserves_the_floor_and_independence",
+   "codex:tests.test_route_exhausted_open.RouteExhaustedOpenTests.test_security_route_uses_the_version_from_cached_provider_observation",
+   "codex:tests.test_routing.RoutingTests.test_registered_routes_gate_exact_models_and_audit_named_fallback",
+   "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_retry_preserves_astra_effort_ladder_on_an_older_client",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_incompatible_learning_candidate_keeps_the_baseline_or_refuses_the_canary"
+  ],
+  "source": "tests/requirements/client-capability.json#CC-1",
+  "statement": "Worker and verifier routing enforce client model minimums with an audited same-provider fallback or a clear refusal."
+ },
  "CH-1": {
   "checks": [
    "codex:tests.test_ch_touched_files.ClaudeTests.test_error_replayed_and_other_unit_results_do_not_list",
@@ -6100,7 +6117,7 @@
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_0887_0888_and_0889",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_earlier_releases_from_0868",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_archived_0866_and_0832_cannot_reopen_either_published_store",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_an_old_binary_cannot_reopen_either_store",
@@ -6247,7 +6264,7 @@
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_0885_0886_0887_0888_and_0889",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_earlier_releases_from_0868",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_revoked_enrollment_refuses_recording",

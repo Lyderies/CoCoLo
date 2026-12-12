@@ -7791,7 +7791,8 @@ class LearningLedger:
                     refs = [{"project_id": str(row[0]), "digest": str(row[1])} for row in rows]
                 states[provider] = {**state, "account_fingerprint": fingerprint,
                     "identity_evidence": identity[1] if identity is not None else None,
-                    "identity_available": identity is not None, "evidence_refs": refs}
+                    "identity_available": identity is not None, "evidence_refs": refs,
+                    "client_version": identity[0]["client_version"] if identity is not None else None}
         return ProviderStateSnapshot(project_id, timestamp, states)
 
     def _evaluate_admission_locked(

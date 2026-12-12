@@ -43,6 +43,20 @@ class RouteExhaustedOpenTests(unittest.TestCase):
         return routing.open_routed_task(task, self.policy, project_id=self.project,
             snapshot=self.snapshot, open_route=opener, primary_provider='codex')
 
+    @requirements('CC-1')
+    def test_security_route_uses_the_version_from_cached_provider_observation(self):
+        task = base_task(family='security', operation='review', risk='high')
+        for version, model in (('0.169.0', 'gpt-6-astra'), ('0.177.1', 'gpt-6.3-astra')):
+            with self.subTest(version=version):
+                self.base.version('codex', f'codex-cli {version}\n')
+                self.base.observe()
+                with mock.patch('codex_agents.providers.read_client_version',
+                                side_effect=AssertionError('routing probed the provider')):
+                    result = self.recover(task, lambda route: route)
+                self.assertEqual(('codex', model, 'medium'),
+                                 tuple(result['route'][key] for key in ('provider', 'model', 'effort')))
+                self.assertEqual(version, result['route']['availability']['providers']['codex']['client_version'])
+
     @requirements('RT-RX-1', 'RT-RX-6', 'RT-RX-7', 'RT-RX-19')
     def test_service_builds_account_scoped_snapshot_from_foreign_project_evidence(self):
         foreign_root = self.base.project.parent / 'foreign'

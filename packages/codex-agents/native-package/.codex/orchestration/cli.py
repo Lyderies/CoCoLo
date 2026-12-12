@@ -120,6 +120,7 @@ from codex_agents.learning_contracts import (  # noqa: E402
     validate_learning_record,
 )
 from codex_agents.learning_engine import (  # noqa: E402
+    CandidateClientUnavailable,
     CandidateLifecycle,
     OwnerGrantAuthority,
     analyze_outcomes,
@@ -2067,6 +2068,21 @@ def _learned_route_candidates(ledger, project_id, project_root, selection_slice,
         return []
 
 
+def _apply_learned_route_candidates(route, candidates, policy):
+    applied = []
+    for candidate in candidates:
+        digest = candidate["candidate_digest"]
+        try:
+            route = apply_candidate_to_route(route, candidate, route["execution_configuration"], policy)
+        except CandidateClientUnavailable as refusal:
+            note = f"Skipped learning candidate {digest} because {refusal}."
+            prior = route.get("learning_routing_note")
+            route["learning_routing_note"] = f"{prior} {note}" if prior else note
+            continue
+        applied.append(digest)
+    return route, applied
+
+
 def _trusted_host_route(
     ledger: LearningLedger,
     project_id: str,
@@ -2111,17 +2127,10 @@ def _trusted_host_route(
     )
     selection_slice = model_selection_slice(task)
     released = _routing_releases(ledger, project_id)
-    applied = []
-    for candidate in _learned_route_candidates(
+    candidates = _learned_route_candidates(
         ledger, project_id, project_root, selection_slice, released, primary_route
-    ):
-        primary_route = apply_candidate_to_route(
-            primary_route,
-            candidate,
-            primary_route["execution_configuration"],
-            policy,
-        )
-        applied.append(candidate["candidate_digest"])
+    )
+    primary_route, applied = _apply_learned_route_candidates(primary_route, candidates, policy)
     primary_route["learning_candidate_digests"] = applied
     primary_route["ready"] = True
     if fallback_receipt is None:
@@ -2150,6 +2159,8 @@ def _trusted_host_route(
         BUNDLE_ROOT, route, client_capability=capability
     )
     route["learning_candidate_digests"] = []
+    if "learning_routing_note" in primary_route:
+        route["learning_routing_note"] = primary_route["learning_routing_note"]
     route["ready"] = True
     return route, capability
 
@@ -3031,16 +3042,12 @@ def main() -> int:
                     BUNDLE_ROOT, base_route, client_capability=clients[client_version]
                 )
                 released = _routing_releases(ledger, project_id)
-                applied = []
                 report = dict(base_route)
                 report["execution_configuration"] = dict(configuration)
-                for candidate in _learned_route_candidates(
+                candidates = _learned_route_candidates(
                     ledger, project_id, args.project_root, selection_slice, released, report,
-                ):
-                    report = apply_candidate_to_route(
-                        report, candidate, report["execution_configuration"], policy
-                    )
-                    applied.append(candidate["candidate_digest"])
+                )
+                report, applied = _apply_learned_route_candidates(report, candidates, policy)
                 report["learning_candidate_digests"] = applied
                 report["ready"] = True
                 if args.fallback_from_run_handle is not None:
@@ -3060,6 +3067,7 @@ def main() -> int:
                         primary_route=report,
                         client_version=client_version,
                     )
+                    learning_note = report.get("learning_routing_note")
                     report = _route_task_legacy_fallback(
                         task,
                         policy,
@@ -3081,6 +3089,8 @@ def main() -> int:
                         )
                     )
                     report["learning_candidate_digests"] = []
+                    if learning_note:
+                        report["learning_routing_note"] = learning_note
                     report["ready"] = True
             finally:
                 _close_ledger(ledger)
@@ -4149,12 +4159,10 @@ def main() -> int:
                     )
                 else:
                     released = _routing_releases(ledger, project_id)
-                    for candidate in _learned_route_candidates(
+                    candidates = _learned_route_candidates(
                         ledger, project_id, args.project_root, model_selection_slice(task), released, route,
-                    ):
-                        route = apply_candidate_to_route(
-                            route, candidate, route["execution_configuration"], policy
-                        )
+                    )
+                    route, _ = _apply_learned_route_candidates(route, candidates, policy)
                 assignment = validate_assignment(
                     _json_input(args.assignment),
                     task=task,
@@ -4176,6 +4184,8 @@ def main() -> int:
                     "ready": True,
                     **committed,
                 }
+                if "learning_routing_note" in route:
+                    report["learning_routing_note"] = route["learning_routing_note"]
                 report["learning_cycle"] = ledger.run_learning_cycle(
                     project_id, as_of_ms=trusted_now_ms
                 )
@@ -5132,6 +5142,9 @@ def main() -> int:
     except RouteStale:
         _print({"ready": False, "error": "The installed route has changed: route again.",
                 "reason_code": "route_stale"})
+        return 2
+    except CandidateClientUnavailable as refusal:
+        _print({"ready": False, "error": "learning candidate refused", "reason": str(refusal)})
         return 2
     except ContractError as exc:
         # Only the field's name is printed: the message can hold the input's values.

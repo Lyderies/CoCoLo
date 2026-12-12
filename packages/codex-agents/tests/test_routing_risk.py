@@ -19,7 +19,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 
-from tests.support import FIXTURES_ROOT, ORCHESTRATION_ROOT
+from tests.support import FIXTURES_ROOT, ORCHESTRATION_ROOT, resolved_codex
 
 from codex_agents.contracts import ContractError
 from codex_agents.learning_contracts import content_digest
@@ -84,7 +84,7 @@ def outcome(task: dict, policy: dict, primary: str) -> object:
 
     try:
         return legacy_route_availability(route_task(task, policy, primary_provider=primary,
-                                                   replay=policy['version'] < 6), task, policy)
+                                                   replay=policy['version'] < 6, **resolved_codex('0.177.1')), task, policy)
     except ContractError as error:
         return {"refused": str(error)}
 
@@ -271,14 +271,14 @@ class ShippedVerifierBandTests(unittest.TestCase):
         for risk in ("high", "critical"):
             with self.subTest(risk=risk):
                 worker = route_task(base_task(family="security", risk=risk, operation="review"),
-                                    policy, primary_provider="claude")
+                                    policy, primary_provider="claude", **resolved_codex("0.177.1"))
                 self.assertEqual(("codex", "gpt-6.3-astra", "medium"), short(worker))
                 self.assertEqual(("claude", "claude-opus-5-5", "high"), short(worker["verifier"]))
                 review = route_task(base_task(
                     family="verification", operation="review", risk=risk,
                     verification_for_family="security", verification_for_provider="codex",
                     verification_for_outcome="a" * 64,
-                ), policy, primary_provider="claude")
+                ), policy, primary_provider="claude", **resolved_codex("0.177.1"))
                 self.assertEqual(short(worker["verifier"]), short(review))
 
 

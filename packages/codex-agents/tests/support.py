@@ -28,6 +28,18 @@ _SEAMS.RUNNER_CHILD_ENV_PREFIXES = ("FAKE_",)
 sys.modules.setdefault("cocolo_test_seams", _SEAMS)
 
 
+def resolved_codex(version):
+    """Routing kwargs for a cached version without a live provider check."""
+    from codex_agents.admission_metadata import ProviderStateSnapshot
+
+    project = 'fixture-project'
+    snapshot = ProviderStateSnapshot(project, 1, {
+        'codex': {'state': 'ample', 'client_version': version},
+        'claude': {'state': 'ample'},
+    })
+    return {'provider_snapshot': snapshot, 'project_id': project}
+
+
 def assert_dropped(test, client):
     """The service closed the connection. Linux resets it when unread input remains."""
     try:

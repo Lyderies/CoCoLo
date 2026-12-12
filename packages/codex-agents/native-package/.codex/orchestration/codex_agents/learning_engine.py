@@ -3321,6 +3321,10 @@ def validate_runtime_candidate(
     return checked
 
 
+class CandidateClientUnavailable(ContractError):
+    """The resolved client cannot run the candidate's model."""
+
+
 def apply_candidate_to_route(
     route: dict[str, Any],
     candidate: dict[str, Any],
@@ -3363,6 +3367,10 @@ def apply_candidate_to_route(
                 raise ContractError(
                     "Protected model candidates require the hard end-to-end route boundary"
                 )
+            version = result.get("availability", {}).get("providers", {}).get(route_provider, {}).get("client_version")
+            refusal = installed_context()[1].client_model_refusal(after["model"], version)
+            if refusal is not None:
+                raise CandidateClientUnavailable(refusal)
             result["model"] = after["model"]
             result["effort"] = after["effort"]
         else:

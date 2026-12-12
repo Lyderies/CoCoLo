@@ -795,6 +795,13 @@ def _validate_package(root: Path, registry, catalogue) -> dict[str, Any]:
     # The smoke routes check the package policy alone: neither a project's
     # provider configuration nor its agent mapping changes what they expect.
     smoke_policy = policy
+
+    def smoke_model(name):
+        preferred = catalogue.routes[name]
+        if catalogue.client_model_refusal(preferred, None) is None:
+            return preferred
+        return next(iter(catalogue.fallbacks.get(preferred, ())), preferred)
+
     try:
         routes = [
             route_task(smoke_tasks[0], smoke_policy),
@@ -809,11 +816,11 @@ def _validate_package(root: Path, registry, catalogue) -> dict[str, Any]:
         ]
         if (routes[0]["model"], routes[0]["effort"]) != (catalogue.routes["smoke_bounded"], "low"):
             package_errors.append("bounded inventory smoke task did not prefer Sol/low")
-        if (routes[1]["model"], routes[1]["effort"]) != (catalogue.routes["smoke_planning"], "low"):
+        if (routes[1]["model"], routes[1]["effort"]) != (smoke_model("smoke_planning"), "low"):
             package_errors.append("critical risk changed the evidence-based planning route")
         if routes[1]["topology"] != "parallel" or not routes[1]["verification_required"]:
             package_errors.append("critical risk changed topology or bypassed verification")
-        if (routes[2]["model"], routes[2]["effort"]) != (catalogue.routes["hard_end_to_end"], "high"):
+        if (routes[2]["model"], routes[2]["effort"]) != (smoke_model("hard_end_to_end"), "high"):
             package_errors.append("evidenced hard end-to-end task did not route to Astra/high")
         default_provider = catalogue.provider_for_model(catalogue.routes['legacy_fallback'])
         if any(

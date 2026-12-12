@@ -106,6 +106,14 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Package 0.8.92:
+  - CC-1 uses the resolved client version for worker and verifier routing. GPT-6.3-Astra requires Codex CLI 0.177.0
+    or later. For clients below 0.177.0 or with an unknown version, routing picks GPT-6-Astra as the fallback at the
+    same effort and records the substitution in the route.
+    Each alternative uses its own provider's version. Verifier substitutions are recorded even when the version is
+    unknown and must meet the review cell's strength floor on the same provider. If no substitute qualifies, routing
+    refuses with the required and resolved versions.
+
 - Package 0.8.91 (owner decisions 1361, 1372, 1374):
   - Astra 6.3: every policy pick that used GPT-6-Astra now uses GPT-6.3-Astra. Retired Codex models (GPT-5.6-Sol, GPT-6-Sol,
     GPT-6-Astra) stay readable in stored records but are never picked; GPT-6.2-Sol is known and selectable.

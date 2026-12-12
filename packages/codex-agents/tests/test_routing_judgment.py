@@ -9,7 +9,7 @@ from test_golden import compare_json
 import unittest
 from copy import deepcopy
 
-from tests.support import FIXTURES_ROOT, ORCHESTRATION_ROOT
+from tests.support import FIXTURES_ROOT, ORCHESTRATION_ROOT, resolved_codex
 from tests.test_routing_risk import (
     GOLDEN_PATH, POLICY_PATH, SEMANTIC, base_task, enable_providers,
     golden_buckets, load_from_disk, short, with_failures,
@@ -49,10 +49,10 @@ class JudgmentRoutingTests(unittest.TestCase):
     def setUp(self):
         self.policy = enable_providers(deepcopy(self.shipped))
 
-    def route(self, task=None, policy=None):
+    def route(self, task=None, policy=None, *, codex_version="0.177.1"):
         selected = policy or self.policy
         return route_task(task or judgment(), selected, primary_provider="claude",
-                          replay=selected['version'] < 6)
+                          replay=selected['version'] < 6, **resolved_codex(codex_version))
 
     def test_low_medium_judgment_routes_codex_first_per_family(self):
         expected = {
@@ -175,6 +175,19 @@ class JudgmentRoutingTests(unittest.TestCase):
                     self.assertEqual(required, [rung for rung in ladder if rung in required])
                     self.assertEqual(short(initial), short(record["from"]))
                     self.assertEqual(short(retry), short(record["to"]))
+
+    @requirements("CC-1", why_not_scenario="A cached version and verified failure exercise the deterministic ladder.")
+    def test_retry_preserves_astra_effort_ladder_on_an_older_client(self):
+        self.policy["provider_routing"]["providers"]["claude"]["enabled"] = False
+        self.policy["provider_config_digest"] = content_digest(self.policy["provider_routing"])
+        task = judgment(family="planning", risk="low", complexity="extreme")
+        initial = self.route(task, codex_version="0.169.0")
+        self.assertEqual(("codex", "gpt-6-astra", "low"), short(initial))
+        for failures, effort in ((1, "medium"), (2, "high")):
+            with self.subTest(failures=failures):
+                retry = self.route(with_failures(task, failures), codex_version="0.169.0")
+                self.assertEqual(("codex", "gpt-6-astra", effort), short(retry))
+                self.assertEqual(short(retry), short(retry["routing_basis"]["escalation"]["to"]))
 
     def test_code_not_ready_without_event_does_not_escalate(self):
         self.assertNotIn("escalation", self.route().get("routing_basis", {}))

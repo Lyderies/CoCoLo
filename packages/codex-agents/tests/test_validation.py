@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.support import BUNDLE_ROOT, ORCHESTRATION_ROOT
+from tests.support import BUNDLE_ROOT, ORCHESTRATION_ROOT, resolved_codex
 
 from codex_agents.validation import validate_package
 
@@ -71,9 +71,11 @@ assert "codex_agents.learning_store" not in sys.modules
             "independent_parts": 2, "parallel_safe": True,
             "failed_attempts": 0, "failure_events": [],
         }
-        route = route_task(task, policy)
-        self.assertEqual(("gpt-6.3-astra", "low"), (route["model"], route["effort"]))
-        self.assertEqual(route["model"], catalogue.routes["smoke_planning"])
+        preferred = route_task(task, policy, **resolved_codex("0.177.1"))
+        self.assertEqual(("gpt-6.3-astra", "low"), (preferred["model"], preferred["effort"]))
+        self.assertEqual(preferred["model"], catalogue.routes["smoke_planning"])
+        route = route_task(task, policy, **resolved_codex("0.169.0"))
+        self.assertEqual(("gpt-6-astra", "low"), (route["model"], route["effort"]))
         self.assertNotIn("critical risk changed the evidence-based planning route",
                          validate_package(BUNDLE_ROOT)["package_errors"])
 
