@@ -365,3 +365,12 @@ and apply. A competing pair or surviving history still stops the operation.
 Older records require an approved move in guided setup. A fresh preview
 stops before state creation. Only an applied installation can initialize
 private state. Existing verify and removal paths are unchanged.
+
+## Concurrent installation
+
+L11.2 requires one project writer from before the first package plan through
+both package writes, settings and any rollback. Competing direct package
+commands must respect it. A surviving subprocess must retain exclusion until
+it exits, even if its caller dies. Preview stays available. Require real
+contention and release checks. Service ownership and journal revalidation
+remain separate prerequisites for historical takeover.

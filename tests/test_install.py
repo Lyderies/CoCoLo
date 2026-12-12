@@ -783,6 +783,110 @@ class FreshHomeInstallerTests(unittest.TestCase):
         for path in (self.state / "runner-sessions", self.state / "git-admissions.json", self.witness):
             self.assertFalse(os.path.lexists(path), path)
 
+    @__import__('test_framework').requirements('L11.2', why_not_scenario='Independent writers contend on a real project directory.')
+    def test_busy_project_refuses_every_installer_before_writing(self):
+        import fcntl
+        self.prepare_private_state()
+        before = self.tree_snapshot(self.target)
+        lock = os.open(self.target, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assert_ok(*self.run_install())
+            for script, options in ((installer.CODEX_INSTALLER, self.codex_options),
+                                    (installer.CLAUDE_INSTALLER, []), (_SCRIPT, self.codex_options)):
+                with self.subTest(script=script.name, package=script.parents[1].name):
+                    result = subprocess.run(
+                        [HOOK_PYTHON, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(script),
+                         "install", "--apply", "--target", str(self.target), *options],
+                        cwd=self.base, env=self.environment, stdin=subprocess.DEVNULL,
+                        capture_output=True, text=True, timeout=60)
+                    self.assertEqual(2, result.returncode, result.stderr)
+                    message = json.loads(result.stdout)
+                    self.assertRegex(message.get("refused") or message.get("error", ""), "in progress|installation_busy")
+                    self.assertEqual(before, self.tree_snapshot(self.target))
+        finally:
+            os.close(lock)
+        self.assert_ok(*self.run_install(apply=True))
+
+    @__import__('test_framework').requirements('L11.2', why_not_scenario='A real writer outlives its parent across an exec boundary.')
+    def test_package_child_retains_exclusion_after_parent_exit(self):
+        import fcntl
+        import time
+        # Pause the actual second package just inside its interpreter. Leave
+        # descriptor inheritance entirely to the production subprocess call.
+        pause = """
+import pathlib, runpy, sys, time
+base = pathlib.Path.cwd()
+(base / 'ready').touch()
+deadline = time.monotonic() + 30
+while not (base / 'continue').exists():
+    if time.monotonic() > deadline:
+        sys.exit(71)
+    time.sleep(.02)
+sys.argv.pop(0)
+try:
+    runpy.run_path(sys.argv[0], run_name='__main__')
+except SystemExit as exc:
+    (base / 'result').write_text(str(exc.code))
+    raise
+"""
+        parent = """
+import os, subprocess, time
+run = subprocess.run
+def start(command, **opts):
+    path = str(installer.CLAUDE_INSTALLER)
+    if path not in command or '--apply' not in command:
+        return run(command, **opts)
+    at = command.index(path)
+    opts.pop('capture_output')
+    with (base / 'child.log').open('w') as log:
+        process = subprocess.Popen([*command[:at], '-c', pause, *command[at:]], stdout=log, stderr=log, **opts)
+        until = time.monotonic() + 15
+        while not (base / 'ready').exists():
+            if process.poll() is not None or time.monotonic() > until:
+                raise RuntimeError((base / 'child.log').read_text()[-500:])
+            time.sleep(.02)
+        os._exit(0)
+subprocess.run = start
+raise SystemExit(installer.main(['install', '--target', str(target), '--apply', *options]) or 72)
+"""
+        probe = os.open(self.target, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            try:
+                self.run_fixture(f"options = {self.codex_options!r}\npause = {pause!r}\n" + parent)
+                self.assertTrue((self.target / installer.CODEX_MANIFEST).is_file())
+                self.assertFalse((self.target / installer.CLAUDE_MANIFEST).exists())
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                result, report = self.run_install(apply=True)
+                self.assertEqual(2, result.returncode)
+                self.assertIn("in progress", report["refused"])
+            finally:
+                os.close(probe)
+                (self.base / "continue").touch()
+                deadline = time.monotonic() + 20
+                while (self.base / "ready").exists() and not (self.base / "result").exists():
+                    if time.monotonic() >= deadline:
+                        self.fail((self.base / "child.log").read_text()[-500:])
+                    time.sleep(.02)
+            self.assertEqual("0", (self.base / "result").read_text())
+            self.assertTrue((self.target / installer.CLAUDE_MANIFEST).is_file())
+        finally:
+            # Check final release even if the parent did not get to run cleanup.
+            probe = os.open(self.target, os.O_DIRECTORY | os.O_RDONLY)
+            try:
+                until = time.monotonic() + 5
+                while True:
+                    try:
+                        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() > until:
+                            raise
+                        time.sleep(.02)
+            finally:
+                os.close(probe)
+
     def prepare_private_state(self, *, create_root: bool = True) -> None:
         # Negative cases only: make each component explicitly private, without owner tools.
         paths = [self.home / ".local", self.home / ".local" / "state"]
