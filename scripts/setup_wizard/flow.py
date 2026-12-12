@@ -783,7 +783,7 @@ class Wizard:
         args = ('learning-update-takeover', '--project-root', self.project, '--action', 'run', *options)
         with handover.dispatch(ticket, args):
             status = self.run_owner_cli('Handing over the earlier runtime', *args, draw=self.t.render)
-        if status != 0 or (ticket and handover.observe(*ticket) != "entered"):
+        if status != 0 or (ticket and ticket.phase() != "entered"):
             self.forget_refused()
             self.t.list_add('fail', steps.get(self.last_reply, 'error') or
                             f'The hand-over did not finish. Run {steps.update_command(self.project)} to finish.')

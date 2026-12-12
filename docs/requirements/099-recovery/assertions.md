@@ -66,3 +66,5 @@ Added a separate paired wizard diagnostic and process-exit test. No
 existing assertions changed. The diagnostic compares to the dispatch
 snapshot. The separate original comparison remains against pre-install
 state, including the full protected tree.
+
+Added a separate directory replacement and pre-write intent test. All prior assertions remain.

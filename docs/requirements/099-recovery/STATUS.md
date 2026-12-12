@@ -207,3 +207,13 @@ L11.2. A prepared decision cannot be used after the observed directory
 was replaced. Recheck the selected object identities before receiver
 entry. Leave replacements and prior objects intact, refuse entry and
 retain the decision. No restoration authority.
+
+The initial receiver test accepted a different directory under the
+same interpreter name. After checking the resolved invocation and the
+selected state again before entry, the replacement and original
+directory were both preserved. This compares selected path identities
+and metadata, not the full file membership or adoption. There is no
+permission to clean up from this evidence. All 151 selected root checks
+passed in 56.436 seconds, including the two real wizard interruptions,
+the abrupt exit tests, authenticated candidate reuse, interrupted
+preparation resume, wizard source checks and metadata.

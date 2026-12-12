@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+from typing import Callable, NamedTuple
 
 
 _DIRECTORY = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
@@ -145,10 +146,14 @@ def preparation(home, root, runtime, interpreter):
         raise ValueError("cannot identify the handover")
     root = Path(root).resolve(strict=True)
     project = hashlib.sha256(str(root).encode()).hexdigest()
+
+    def snapshot():
+        return _snapshot(home, root, project, runtime, interpreter)
+
     with locked(home, project) as folder:
         intent = dict(format=1, run=secrets.token_hex(16), project=project, phase="preparing",
                       runtime=runtime, interpreter=interpreter,
-                      before=_snapshot(home, root, project, runtime, interpreter))
+                      before=snapshot())
         begin(folder, intent)
 
         def verified(reply):
@@ -158,10 +163,20 @@ def preparation(home, root, runtime, interpreter):
             count = sum(1 for w in reply["writes"] if w["after"] and w["path"].endswith(".pyc"))
             prepared = dict(intent, phase="prepared", bound=bound, persisted=count,
                             report=hashlib.sha256(_bytes(reply)).hexdigest(),
-                            after=_snapshot(home, root, project, runtime, interpreter))
+                            after=snapshot())
             ready(folder, intent, prepared)
-            return folder, prepared
+            return Ticket(folder, prepared, root, snapshot)
         yield verified
+
+
+class Ticket(NamedTuple):
+    folder: int
+    prepared: dict
+    root: Path
+    snapshot: Callable[[], dict]
+
+    def phase(self):
+        return observe(self.folder, self.prepared)
 
 
 @contextlib.contextmanager
@@ -170,20 +185,22 @@ def dispatch(ticket, args):
     if ticket is None:
         yield
         return
-    folder, prepared = ticket
-    token = _dispatch.set((folder, prepared, tuple(args)))
+    token = _dispatch.set((ticket, tuple(args)))
     try:
         yield
     finally:
         _dispatch.reset(token)
-        if observe(folder, prepared) == "prepared":
-            decide(folder, prepared, "fenced")
+        if ticket.phase() == "prepared":
+            decide(ticket.folder, ticket.prepared, "fenced")
 
 
 def receive(args):
     pending = _dispatch.get()
     if pending is not None:
-        folder, prepared, expected = pending
-        if tuple(args) != expected:
+        ticket, expected = pending
+        if (tuple(args) != expected or expected[:2] != ("learning-update-takeover", "--project-root")
+                or expected[3:5] != ("--action", "run") or Path(expected[2]).resolve(strict=True) != ticket.root):
             raise ValueError("different owner command during handover")
-        decide(folder, prepared, "entered")
+        if ticket.snapshot() != ticket.prepared["after"]:
+            raise ValueError("preparation changed before handover")
+        decide(ticket.folder, ticket.prepared, "entered")
