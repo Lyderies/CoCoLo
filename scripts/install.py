@@ -797,12 +797,10 @@ def _write_new(directory: int, name: str, content: bytes, mode: int) -> None:
             os.close(handle)
 
 
-def _prepare_owner_state() -> None:
-    """Prepare never-created default state after the owner chooses installation.
-
-    Shared with the wizard: call only after installation consent, before its first
-    Git call. This creates private directories, never learning or launch records.
-    Existing state remains subject to the normal session and admission checks.
+def _prepare_owner_state(*, preview: bool = False) -> None:
+    """Check the owner location before Git. Only an accepted installation
+    can initialize missing private directories. Guided setup owns migration.
+    Existing state remains subject to all session and admission checks.
     """
 
     def present(path: Path) -> bool:
@@ -817,13 +815,14 @@ def _prepare_owner_state() -> None:
         base = attest.default_state_root()
         default = attest.host_paths.default_state_root()
         legacy = attest.host_paths.legacy_state_root()
-        if (legacy is not None and present(legacy)
-                and present(default)):
+        older = legacy is not None and present(legacy)
+        if older and present(default):
             raise InstallRefused("both legacy and default learning state folders exist; "
                                  "resolve the competing roots before installation")
-        # Legacy-only state is selected by the existing owner rule. Its approved
-        # move is a separate operation; never create a default beside it.
-        if base != default or present(base):
+        if older or base != default:
+            raise InstallRefused("Older records need your approval to move. Run ./setup.sh for guided setup "
+                                 "and review the signer before you approve the move.")
+        if present(base):
             return
         admission = attest.clone_module("git_admission")
         roots = (default,) if legacy is None else (default, legacy)
@@ -838,6 +837,9 @@ def _prepare_owner_state() -> None:
             parent = parent.parent
         descriptor, _canonical = attest._open_verified_directory(parent)
         os.close(descriptor)
+        if preview:
+            raise InstallRefused("Run ./setup.sh first to create your private folder. "
+                                 "The installer needs it to preview changes safely.")
         attest.host_paths.prepare_default_state_root()
         descriptor, _canonical = attest._open_verified_directory(base.parent)
         try:
@@ -2206,8 +2208,7 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         except attest.host_paths.HostPathError as exc:
             summary.update(claude_settings={"error": str(exc)}, ok=False)
             return summary
-    if operation == "install" and apply:
-        _prepare_owner_state()
+        _prepare_owner_state(preview=not apply)
     check_target(target, mutating=apply and operation != "verify")
     codex_options = codex_options or []
     if operation == "verify":

@@ -359,3 +359,9 @@ anything. Direct install and preview must refuse before inspecting the
 project. Preview on a new Mac must explain how to initialize setup without
 creating state. Keep checks for invalid locations, competing roots, surviving
 admission history, active sessions, working prepared previews and installation.
+
+The direct installer checks the selected state before Git on both preview
+and apply. A competing pair or surviving history still stops the operation.
+Older records require an approved move in guided setup. A fresh preview
+stops before state creation. Only an applied installation can initialize
+private state. Existing verify and removal paths are unchanged.
