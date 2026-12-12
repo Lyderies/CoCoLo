@@ -191,7 +191,10 @@ class ImageTests(RuntimeCase):
                 from codex_agents.child_launch import CodexPersonalInstructionsRefused
                 with self.assertRaises(CodexPersonalInstructionsRefused):
                     adapter.container_command({"prompt": "hello"})
-            expected = adapter.container_command({"prompt": "hello"})
+                home = store.login("codex", "primary").path
+                expected = adapter.container_command({"prompt": "hello"}, container_home=home)
+            else:
+                expected = adapter.container_command({"prompt": "hello"})
             self.assertEqual(expected, tuple(self.podman.commands("create")[-1][-len(expected) :]))
             self.assertEqual("started", self.journal.entry(token)["state"])
             self.assertTrue(lease.active)

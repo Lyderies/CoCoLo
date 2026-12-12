@@ -23,6 +23,23 @@ SPEC.loader.exec_module(probe)
 CASES = {step: (probe.STEP_REQUIREMENTS[step], facts) for step, facts in probe.STEP_FACTS.items()}
 
 
+def journalled_launcher(stack, launcher, registry):
+    """Keep the injected engine, but give probe.intent a real per-provider journal record."""
+    def create(runtime, journal, config):
+        def record(**fields):
+            token = 'lnc_' + probe.secrets.token_hex(16)
+            project = journal.directory.parent.name
+            identity = probe.cr.ContainerIdentity(config.name_prefix + token[4:], token, project)
+            journal.intent(token, project_id=project, container_name=identity.name, labels=identity.labels, **fields)
+            registry._entry.return_value.container.token = token
+            return token
+
+        launcher.intent.side_effect = record
+        return launcher
+
+    stack.enter_context(mock.patch.object(probe.container_launch, 'ContainerLauncher', side_effect=create))
+
+
 class FakeEngine:
     def __init__(self):
         self.evidence = {step: {fact: True for fact in facts} for step, (_, facts) in CASES.items()}
@@ -756,8 +773,7 @@ class FixRound2Tests(unittest.TestCase):
                     stack.enter_context(mock.patch.object(probe, 'OwnedExecutionRegistry', return_value=registry))
                     stack.enter_context(mock.patch.object(probe, 'LoginStore'))
                     stack.enter_context(mock.patch.object(probe.cr, 'ContainerRuntime', return_value=runtime))
-                    stack.enter_context(mock.patch.object(probe.container_launch, 'ContainerLauncher', return_value=launcher))
-                    stack.enter_context(mock.patch.object(probe, 'intent', return_value=('lnc_' + '1' * 32, 'brg_' + '1' * 32)))
+                    journalled_launcher(stack, launcher, registry)
                     stack.enter_context(mock.patch.object(probe, 'bridge_request', return_value={'bridge_argv': (), 'bridge_stdin': b'fixture'}))
                     def adapter(base, *args):
                         return mock.Mock(provider_id=base.provider_id, container_stdin=mock.Mock(return_value=b'fixture'))
@@ -1060,11 +1076,10 @@ class AcceptanceStageBTests(unittest.TestCase):
                 registry = mock.Mock()
                 registry._entry.return_value.container = SimpleNamespace(name='owned')
                 for target, name, value in ((probe, 'OwnedExecutionRegistry', registry),
-                        (probe.cr, 'ContainerRuntime', runtime),
-                        (probe.container_launch, 'ContainerLauncher', launcher)):
+                        (probe.cr, 'ContainerRuntime', runtime)):
                     stack.enter_context(mock.patch.object(target, name, return_value=value))
                 stack.enter_context(mock.patch.object(probe, 'LoginStore'))
-                stack.enter_context(mock.patch.object(probe, 'intent', return_value=('lnc_' + '1' * 32, 'brg_' + '1' * 32)))
+                journalled_launcher(stack, launcher, registry)
                 stack.enter_context(mock.patch.object(probe, 'bridge_request', return_value={'bridge_argv': (), 'bridge_stdin': b'fixture'}))
                 stack.enter_context(mock.patch.object(probe, 'probe_adapter', side_effect=lambda base, *args:
                     mock.Mock(provider_id=base.provider_id, container_stdin=mock.Mock(return_value=b'fixture'))))
@@ -1488,13 +1503,13 @@ class AcceptanceStageDTests(unittest.TestCase):
             launcher.stop.side_effect = stop
             manager.ensure_proxy.side_effect = ensure_proxy
             manager.stop_proxy.return_value.outcome = 'removed'
-            registry._entry.return_value.container = SimpleNamespace(name='owned', token='lnc_' + '1' * 32, cgroup_path='fixture')
+            registry._entry.return_value.container = SimpleNamespace(name='owned', cgroup_path='fixture')
             registry.issue.return_value.spawn.side_effect = start
             for target, name, value in ((probe, 'OwnedExecutionRegistry', registry),
-                    (probe.cr, 'ContainerRuntime', runtime), (probe.container_launch, 'ContainerLauncher', launcher)):
+                    (probe.cr, 'ContainerRuntime', runtime)):
                 stack.enter_context(mock.patch.object(target, name, return_value=value))
             stack.enter_context(mock.patch.object(probe, 'LoginStore'))
-            stack.enter_context(mock.patch.object(probe, 'intent', return_value=('lnc_' + '1' * 32, 'brg_' + '1' * 32)))
+            journalled_launcher(stack, launcher, registry)
             stack.enter_context(mock.patch.object(probe, 'bridge_request', return_value={'bridge_argv': (), 'bridge_stdin': b'fixture'}))
             stack.enter_context(mock.patch.object(probe, 'probe_adapter', side_effect=lambda base, *args:
                 mock.Mock(provider_id=base.provider_id, container_stdin=mock.Mock(return_value=b'fixture'))))

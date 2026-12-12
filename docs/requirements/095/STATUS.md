@@ -26,3 +26,5 @@ The separate inventory selection found two stale comparisons in 25 tests. The me
 | `codex_agents/runner.py` | `ec4b823a9888c4c6fb9c23d9deb72045539cd46f560b0d5c0fea0b7feca165be` | `b6bdc08877a86390e0a58f6eb8f1fff128efe6a5286b2c0e156f16710c24e9e9` |
 
 After regeneration, all 234 selected tests passed across 17 modules, including the launch inventory, routing, activation, lifetime, identity, login, takeover and release checks. All eight catalogue checks passed. Two catalogue generations matched and lint passed. The installer and client suites, affected run, source review and independent package decision remain open.
+
+The subsequent six-module simulated probe selection exposed incomplete test fixtures. The corrected selection passed all 179 cases and eight metadata checks. See [the integration evidence](probe-integration.md). No change to the runtime or the activation gates.
