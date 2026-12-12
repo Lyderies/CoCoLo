@@ -52,6 +52,60 @@ sys.exit(module.main())
 """
 
 
+class HandoverDecisionTests(unittest.TestCase):
+    @requirements("L11.2", why_not_scenario="Real process exit while holding a disposable setup decision lock.")
+    def test_receiver_and_refusal_exclude_each_other_after_process_exit(self):
+        from setup_wizard import handover
+        import sys
+        import tempfile
+
+        child = """
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from setup_wizard import handover
+prepared = json.loads(sys.argv[3])
+with handover.locked(Path(sys.argv[2]), prepared["project"]) as folder:
+    if sys.argv[4] != "prepared":
+        handover.decide(folder, prepared, sys.argv[4])
+    os._exit(42)
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            project = hashlib.sha256(b"project").hexdigest()
+            for phase in ("prepared", "entered", "fenced"):
+                with self.subTest(phase=phase):
+                    intent = dict(run=os.urandom(16).hex(), project=project, phase="preparing", before={})
+                    prepared = dict(intent, phase="prepared", after={}, bound="a" * 64, persisted=1)
+                    with handover.locked(home, project) as folder:
+                        handover.begin(folder, intent)
+                        handover.ready(folder, intent, prepared)
+                        with self.assertRaises(BlockingIOError), handover.locked(home, project):
+                            self.fail("a second writer entered")
+                    result = subprocess.run([sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
+                                             "-c", child, str(Path(handover.__file__).resolve().parents[1]),
+                                             str(home), json.dumps(prepared), phase], capture_output=True, timeout=15)
+                    self.assertEqual(42, result.returncode, result.stderr)
+                    with handover.locked(home, project) as folder:
+                        path = home / ".codex/cocolo-setup" / project / (intent["run"] + ".json")
+                        prior = path.stat().st_ino, path.read_bytes()
+                        self.assertEqual(phase, handover.observe(folder, prepared))
+                        self.assertEqual(prior, (path.stat().st_ino, path.read_bytes()))
+                        if phase == "prepared":
+                            handover.decide(folder, prepared, "fenced")
+                        expected = "entered" if phase == "entered" else "fenced"
+                        for late in ("entered", "fenced"):
+                            with self.assertRaises(ValueError):
+                                handover.decide(folder, prepared, late)
+                        self.assertEqual(expected, handover.observe(folder, prepared))
+                        path.write_bytes(b"incomplete")
+                        with self.assertRaises(ValueError):
+                            handover.observe(folder, prepared)
+                        with self.assertRaises(ValueError):
+                            handover.decide(folder, prepared, "fenced")
+                        self.assertEqual(b"incomplete", path.read_bytes())
+
+
 @requirements('RS-B-B4t-0', 'RS-B-B4t-10', why_not_scenario=(
     'Real disposable installs and wizard step 2 exercise file publication and recovery; '
     'takeover service decisions are injected, with no live provider or account service.'))
