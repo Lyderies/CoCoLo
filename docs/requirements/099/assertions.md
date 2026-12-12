@@ -65,3 +65,7 @@ simulating startup. Keep the exact poll count, wait and launch assertions.
 The collector exit fixture uses real disposable state and authorization
 instead of an incomplete state object and mocked permission. Retain every
 original exit and cleanup assertion. Neither change alters production.
+
+The restart fixture created its simulated endpoint before the server
+started, which now represents a conflicting endpoint. Publish it from
+the simulated server start. All six restart assertions remain unchanged.

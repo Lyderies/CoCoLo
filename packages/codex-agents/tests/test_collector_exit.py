@@ -350,7 +350,6 @@ class CollectorMainTests(unittest.TestCase):
         until then the decision is `wait`, naming the lane, and the check runs again."""
         from codex_agents import account_restart
         test, asked = self, []
-        (self.root / 'collector.sock').touch()
 
         class Account:
             def __init__(self, _ledger, _paths):
@@ -383,6 +382,10 @@ class CollectorMainTests(unittest.TestCase):
                 super().__init__(ledger)
                 test.server = self
                 self.account_restart = None
+
+            def start(self):
+                # Publish the stand-in endpoint only after startup has been admitted.
+                (test.root / 'collector.sock').touch()
 
             def wait(self, _timeout):
                 return False  # serving: only the self-restart ends this loop
