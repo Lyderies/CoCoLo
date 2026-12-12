@@ -224,3 +224,17 @@ uncommitted-path cases fail before reaching their checks on the joined
 candidate. Acceptance requires all three, the Git admission and release
 guards, and a complete project driver run with no omitted errors. Full
 reply replay is a separate gate.
+
+## RS-B-B4m-2 service replay prototype
+
+The existing three driver groups still exercise the same 42 modules. The
+outcomes group has two independent parts so the long project driver can run
+alongside its peers. At most three interpreters run driver suites at once.
+Each has separate temporary state and fake tools. The original recorder
+still classifies each observed reply, including the billing override and
+the synthetic exclusion. The coordinator retains every observed field set
+and every failed group. An incomplete replay invalidates every selector.
+
+The release requires a complete capped run, comparison of attribution and
+test identities against bounded controls, and independent confirmation of
+process cleanup. A successful coordinator test alone cannot establish these.

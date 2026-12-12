@@ -200,6 +200,12 @@ def run_one(group, modules, deadline):
         check_modules(modules, record['ids'])
         if manifest(files) != pins:
             raise LaneError('replay source changed during run')
+        def fingerprint(data):
+            return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        print(f"{group} {modules[0]}: exited 0, pid {pid}, {len(modules)} modules, "
+              f"{record['count']} cases, {len(issues)} issues, "
+              f"sources {fingerprint(pins)}, events {fingerprint(record['events'])}, "
+              f"variants {fingerprint([record['seen'], record['bad']])}", file=sys.stderr, flush=True)
         return group, record, issues
 
 
@@ -213,8 +219,6 @@ def identities(test):
 
 
 def capture(modules, token):
-    import io
-    import tempfile
     import unittest
     from tests import test_reply_shape_live as live
 
@@ -243,20 +247,13 @@ def capture(modules, token):
     files = paths(modules)
     pins = manifest(files)
     recorder = live.Recorder()
-    with contextlib.ExitStack() as stack:
-        tools = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='reply-shape-clients-'))) / 'tools'
-        live.fake_provider_tools(tools)
-        stack.enter_context(live.trusted_tools(tools))
-        trace = stack.enter_context(track(recorder))
-        for patch in recorder.patches():
-            stack.enter_context(patch)
+    with track(recorder) as trace, live.driver_context(recorder) as stream:
         suite = unittest.defaultTestLoader.loadTestsFromNames([f'tests.{name}' for name in modules])
         ids = list(identities(suite))
         check_modules(modules, ids)
         for key, path in files.items():
             if key not in ('tests.reply_lanes', 'tests.reply_lane_watch'):
                 check_origin(sys.modules[key], path, pins[key])
-        stream = io.StringIO()
         result = unittest.TextTestRunner(stream=stream, verbosity=0, resultclass=Outcomes).run(suite)
     notes = []
     if not result.wasSuccessful() or result.skipped or result.expectedFailures:
@@ -267,6 +264,44 @@ def capture(modules, token):
                 seen={k: sorted(v) for k, v in recorder.seen.items()},
                 bad={k: sorted(v) for k, v in recorder.bad.items()},
                 diagnostics='\n'.join(notes), complete=True)
+
+
+def replay(live):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import resource
+    started = time.monotonic()
+    deadline = started + 840
+    lanes = plan(live.DRIVERS)
+    received = {}
+    problems = []
+
+    def measure(index):
+        start = time.monotonic()
+        try:
+            if start >= deadline:
+                raise LaneError('deadline expired before launch')
+            return run_one(*lanes[index], deadline)
+        finally:
+            print(f'replay lane {index}: start {start - started:.3f}s, '
+                  f'end {time.monotonic() - started:.3f}s', file=sys.stderr, flush=True)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {pool.submit(measure, i): i for i in range(len(lanes))}
+        for future in as_completed(futures):
+            index = futures[future]
+            try:
+                received[index] = future.result()
+            except Exception as exc:
+                problems.append(f'{lanes[index][0]}: {type(exc).__name__} {exc}')
+    if problems:
+        raise LaneError('incomplete replay: ' + ' / '.join(problems))
+    require_all(received, len(lanes))
+    result = combine(live.Recorder(), [received[i] for i in range(len(lanes))])
+    if time.monotonic() >= deadline:
+        raise LaneError('replay deadline exceeded')
+    print(f'replay total {time.monotonic() - started:.3f}s, '
+          f'children maxrss {resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss}', file=sys.stderr)
+    return result
 
 
 if __name__ == '__main__':

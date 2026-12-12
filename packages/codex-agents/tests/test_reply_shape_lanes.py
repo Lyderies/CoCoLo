@@ -17,6 +17,10 @@ from tests import test_reply_shape_live as live
 
 def original_contract():
     tree = ast.parse(Path(live.__file__).read_text())
+    # The standalone fixture context was extracted from observed(). Keep the
+    # original hash for every other declaration, including all imports.
+    tree.body = [node for node in tree.body if not (
+        isinstance(node, ast.FunctionDef) and node.name == 'driver_context')]
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name == 'LiveReplyShapeTests':
             node.body = [item for item in node.body if getattr(item, 'name', None) != 'observed']
