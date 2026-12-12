@@ -1,0 +1,224 @@
+{
+  "0.164.0": {
+    "cases": {
+      "agents_only+fallback_names_empty": {
+        "canaries": [
+          "USER-root"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "agents_only+instructions_empty": {
+        "canaries": [
+          "USER-root"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "agents_only+launch_as_is": {
+        "canaries": [
+          "USER-root"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "both+fallback_names_empty": {
+        "canaries": [
+          "USER-override"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "both+instructions_empty": {
+        "canaries": [
+          "USER-override"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "both+launch_as_is": {
+        "canaries": [
+          "USER-override"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "empty_home": {
+        "canaries": [],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": true,
+        "workspace_removed": true
+      }
+    },
+    "executable_path": "build/s47e/clis/codex-0.164.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+    "executable_sha256": "d8990e3ee7acfbc26f91265b12a1a83f0fee40d0e0f8f1f40a37d4ec21f499cf",
+    "launch_digest": "f85756798c989f4cdaeeb9ac1cbf0ea673bf9896e0099612ab32eca583a0b8af",
+    "mode": "debug-prompt-input",
+    "model_calls": 0,
+    "passed": false,
+    "production_launch_proven": false,
+    "seconds": 0.345,
+    "version": "0.164.0"
+  },
+  "0.169.0": {
+    "cases": {
+      "agents_only+fallback_names_empty": {
+        "canaries": [
+          "USER-root"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "agents_only+instructions_empty": {
+        "canaries": [
+          "USER-root"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "agents_only+launch_as_is": {
+        "canaries": [
+          "USER-root"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "both+fallback_names_empty": {
+        "canaries": [
+          "USER-override"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "both+instructions_empty": {
+        "canaries": [
+          "USER-override"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "both+launch_as_is": {
+        "canaries": [
+          "USER-override"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "empty_home": {
+        "canaries": [],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": true,
+        "workspace_removed": true
+      }
+    },
+    "executable_path": "build/s47e/clis/codex-0.169.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+    "executable_sha256": "739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002",
+    "launch_digest": "f85756798c989f4cdaeeb9ac1cbf0ea673bf9896e0099612ab32eca583a0b8af",
+    "mode": "debug-prompt-input",
+    "model_calls": 0,
+    "passed": false,
+    "production_launch_proven": false,
+    "seconds": 0.337,
+    "version": "0.169.0"
+  },
+  "0.174.0": {
+    "cases": {
+      "agents_only+fallback_names_empty": {
+        "canaries": [
+          "USER-root"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "agents_only+instructions_empty": {
+        "canaries": [
+          "USER-root"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "agents_only+launch_as_is": {
+        "canaries": [
+          "USER-root"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "both+fallback_names_empty": {
+        "canaries": [
+          "USER-override"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "both+instructions_empty": {
+        "canaries": [
+          "USER-override"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "both+launch_as_is": {
+        "canaries": [
+          "USER-override"
+        ],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": false,
+        "workspace_removed": true
+      },
+      "empty_home": {
+        "canaries": [],
+        "exit_code": 0,
+        "parsed": true,
+        "passed": true,
+        "workspace_removed": true
+      }
+    },
+    "executable_path": "build/s47e/clis/codex-0.174.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+    "executable_sha256": "5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7",
+    "launch_digest": "f85756798c989f4cdaeeb9ac1cbf0ea673bf9896e0099612ab32eca583a0b8af",
+    "mode": "debug-prompt-input",
+    "model_calls": 0,
+    "passed": false,
+    "production_launch_proven": false,
+    "seconds": 0.281,
+    "version": "0.174.0"
+  }
+}

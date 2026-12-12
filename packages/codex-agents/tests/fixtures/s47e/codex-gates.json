@@ -1,0 +1,57 @@
+{
+ "authority": "G1 rule of docs/requirements/s47c/REQUIREMENTS.md, rerun for the S47e launch (docs/requirements/s47e/EVIDENCE.md)",
+ "recorded": "2026-12-06",
+ "executable_path": "resolved executable each check ran, relative to the worktree, inside the private test prefix build/s47e/clis/",
+ "baseline": {
+  "version": "0.169.0",
+  "executable_sha256": "739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002",
+  "executable_path": "build/s47e/clis/codex-0.169.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"
+ },
+ "previous_range": ">=0.164.0,<0.170.0",
+ "widened_range": ">=0.164.0,<0.175.0",
+ "fallback_range": ">=0.164.0,<0.164.1",
+ "comparison": {
+  "check": "S47C-1",
+  "result": "passed",
+  "version": "0.174.0",
+  "executable_sha256": "5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7",
+  "executable_path": "build/s47e/clis/codex-0.174.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+  "launch_digest": "f85756798c989f4cdaeeb9ac1cbf0ea673bf9896e0099612ab32eca583a0b8af"
+ },
+ "live": {
+  "check": "S47C-2",
+  "result": "passed",
+  "version": "0.174.0",
+  "executable_sha256": "5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7",
+  "executable_path": "build/s47e/clis/codex-0.174.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+  "launch_digest": "f85756798c989f4cdaeeb9ac1cbf0ea673bf9896e0099612ab32eca583a0b8af",
+  "probes": {
+   "a": "passed",
+   "b": "passed",
+   "c": "passed",
+   "d": "passed",
+   "e": "passed"
+  }
+ },
+ "baseline_live": {
+  "check": "S47C-2",
+  "result": "passed",
+  "version": "0.169.0",
+  "executable_sha256": "739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002",
+  "executable_path": "build/s47e/clis/codex-0.169.0/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+  "launch_digest": "f85756798c989f4cdaeeb9ac1cbf0ea673bf9896e0099612ab32eca583a0b8af",
+  "probes": {
+   "a": "passed",
+   "b": "passed",
+   "c": "passed",
+   "d": "passed",
+   "e": "passed"
+  },
+  "purpose": "publication condition of the earlier range (the 0.169.0 live check passes, else both pins <0.164.1)"
+ },
+ "superseded": {
+  "record": "tests/fixtures/s47c/client-gates.json codex",
+  "launch_digest": "d9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72",
+  "reason": "S47E-4 launch change (project_doc_max_bytes=0)"
+ }
+}
