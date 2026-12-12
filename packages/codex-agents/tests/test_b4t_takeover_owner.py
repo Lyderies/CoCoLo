@@ -21,6 +21,75 @@ class OwnerIntegrationTests(unittest.TestCase):
     __why_not_scenario__ = 'Read-only owner command boundaries on disposable state and mocked transport.'
 
     @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_wizard_checkpoints_require_the_original_invocation_and_current_attempt(self):
+        """Separate owner calls must not grant a fresh caller another wizard's checkpoint."""
+        import cli
+        from types import SimpleNamespace
+        from codex_agents.takeover_journal import TakeoverJournal
+
+        for action in ('run', 'installed', 'complete'):
+            for change in ('none', 'replacement', 'missing', 'other_caller'):
+                with self.subTest(action=action, change=change), tempfile.TemporaryDirectory(dir='/tmp') as directory:
+                    root = Path(directory).resolve()
+                    (root / 'learning.sqlite3').touch()
+                    state = SimpleNamespace(root=root, runtime_lock=root / 'maintenance.lock')
+                    port = Operations(root)
+                    journal = TakeoverJournal(root)
+                    intent = port.preflight()
+                    journal.phase(journal.create(intent, port.runs), 'authorized')
+                    calls = []
+
+                    def read(*args, **kwargs):
+                        document = journal.read()
+                        return dict(needed=document is not None, intent=document, report=dict(
+                            records_upgrade=False, takeover='resume' if document else 'none'))
+
+                    def execute(operations, *, action):
+                        calls.append(action)
+                        current = journal.read()
+                        if action == 'installed':
+                            return journal.phase(current, 'installed')
+                        if action == 'complete':
+                            journal.remove()
+                            return None
+                        return current
+
+                    args = SimpleNamespace(state_root=root, project_root=root, upgrade_ledger=False,
+                                           _wizard_update={}, action='run')
+                    with (mock.patch.object(cli, 'LearningState', return_value=state),
+                          mock.patch.object(cli, 'validate_collector_runtime'),
+                          mock.patch.object(cli, '_update_check_report', return_value={'refused': False}),
+                          mock.patch('codex_agents.takeover_preflight.read_plan', side_effect=read),
+                          mock.patch('codex_agents.takeover_owner.run_owner_takeover', side_effect=execute),
+                          mock.patch('codex_agents.client_runtime.account_takeover_report_client', return_value=None)):
+                        self.assertFalse(cli._takeover_check_report(args)['refused'])
+                        if action != 'run':
+                            self.assertTrue(cli._run_update_takeover(args)['ready'])
+                        if action == 'complete':
+                            args.action = 'installed'
+                            self.assertTrue(cli._run_update_takeover(args)['ready'])
+                        args.action = action
+                        if change == 'replacement':
+                            previous = journal.read()
+                            journal.remove()
+                            new = journal.phase(journal.create(intent, port.runs), previous['phase'])
+                            self.assertNotEqual(new['takeover_id'], previous['takeover_id'])
+                        elif change == 'missing':
+                            journal.remove()
+                        elif change == 'other_caller':
+                            args._wizard_update = {}
+                        before, count = journal.read(), len(calls)
+                        result = cli._run_update_takeover(args)
+                        if change == 'none':
+                            self.assertTrue(result['ready'])
+                            self.assertEqual([action], calls[count:])
+                        else:
+                            self.assertFalse(result['ready'])
+                            self.assertEqual('takeover_unfinished', result['reason_code'])
+                            self.assertEqual(before, journal.read())
+                            self.assertEqual([], calls[count:])
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
     def test_owner_retains_exclusion_until_start_outcome_is_recorded(self):
         """Exercise the real maintenance lock, substituting only the service start."""
         import fcntl

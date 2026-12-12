@@ -100,3 +100,12 @@ raises and until the owner closes it after recording the outcome. Use a
 second open of the real disposable lock before return, immediately after
 return and after owner close. Substitute only the collector start call.
 No claim of live readiness or ownership across separate commands.
+
+## Wizard continuation identity
+
+RS-B-B4t-1 and RS-B-B4t-10. The final check must bind the wizard to its
+observed durable attempt. Only that invocation can advance its in-memory
+continuation after successful owner operations. At run, installed and
+complete, test the original caller against missing, replaced and borrowed
+state. Use a real private journal and simulated owner effects. A genuine
+resume begins with its own final check while holding the project lock.
