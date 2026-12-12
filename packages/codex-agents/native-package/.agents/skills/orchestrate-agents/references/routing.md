@@ -110,7 +110,7 @@ project and whatever it returned, refuses with `probe_cooldown`. Each event is p
 its own, and the merge of every valid event is stored. When the probe aborts, times out,
 overflows or reports an invalid event, only the merge's restrictive parts are stored
 (billing not shown off, or a non-ample window), so an incomplete probe never refreshes
-clean evidence; the probe still reports failure. Claude windows use the Codex thresholds: 90 percent is exhausted and 75 percent
+clean evidence; the probe still reports failure. Claude windows use the Codex thresholds: 100 percent is exhausted and 75 percent
 constrained. The markers only catch accidental
 misuse; they are not proof of identity. Admission, the bridge flag and the read-only sandbox are the
 authority gates. The Claude primary's skill is `.claude/skills/agent-orchestration`,
@@ -234,7 +234,7 @@ first failure denies with a stable `reason_code`:
    attestation form stays valid. `codex_spend_control_reached`: any Codex reading in the
    last day reports `spendControlReached: true`; this denies whatever the attestation says.
 8. `provider_exhausted`: the most restrictive headroom that has not reset yet is
-   exhausted. That is Codex at 90 percent or more on any window, or ordinary usage not
+   exhausted. That is Codex at 100 percent or more on any window, or ordinary usage not
    allowed, and Claude with a rejected or full window. A later favourable observation
    never clears a restriction that still applies.
 9. `window_run_cap_reached`: the account already has `max_admissions_per_window`
@@ -295,8 +295,15 @@ provider API key, and a run handle that was already dispatched.
   which is why exports live outside home. Enterprise managed settings, and on macOS the
   Claude Code managed-preference plists under `/Library/Managed Preferences` (global or
   for the account), refuse a Claude launch with `managed_settings_present`, because they
-  apply despite `--setting-sources project` and the init frame cannot show them; the
-  plists also refuse Claude-host opens and probes.
+  apply whatever the setting sources are and the init frame cannot show them; the
+  plists also refuse Claude-host opens and probes. A managed `CLAUDE.md` or managed
+  `.claude/rules` folder (`/Library/Application Support/ClaudeCode/` on macOS,
+  `/etc/claude-code/` on Linux) is read as instructions whatever the setting sources are,
+  so its presence refuses a Claude launch and probe with `managed_instructions_present`.
+  A Claude child loads no user, project
+  or local setting source (`--setting-sources ""`), so a `CLAUDE.md`, `AGENTS.md`,
+  `.claude/` or `.mcp.json` in its working folder is not read even if one got there; its
+  controls (permission mode, tools, plugins off, no MCP) are passed as flags.
 - The account is observed again immediately before launch and must match the admitted
   fingerprint and the admitted client version, which must still be in the reviewed
   range; the child is launched from the client that re-check read. Billing, headroom
@@ -342,14 +349,15 @@ provider API key, and a run handle that was already dispatched.
 - Every bridged child's prompt carries the objective, each required criterion's id and
   description, the literal result template and its rules, after `--`. Codex children
   also get the routed role's developer instructions as `-c developer_instructions=...`
-  (codex-cli 0.164.0 and 0.169.0 render that as a developer message), read from the role's agent
+  (codex-cli 0.164.0, 0.169.0, 0.174.0 and 0.177.1 render that as a developer message), read from the role's agent
   file and refused unless the file and the instructions hash to what the run's execution
   configuration recorded.
 - Codex children run `codex exec` read-only and ephemeral, between non-spending
   observations taken before and after. They load no user configuration and no
   execpolicy rules (`--ignore-user-config --ignore-rules`), so the owner's command rule
   never lets a child run a command outside its sandbox; a client whose `codex exec
-  --help` lacks either option is refused before launch (`codex_exec_options_unavailable`).
+  --help` lacks either option, or `--ephemeral`, is refused before launch
+  (`codex_exec_options_unavailable`).
   `approval_policy="never"` is pinned, so no escalation can be granted. Codex system or
   managed configuration (a TOML file in `/etc/codex`, `~/.codex/managed_config.toml`, or
   a `com.openai.codex` managed-preferences plist on macOS) refuses a Codex dispatch
@@ -359,13 +367,12 @@ provider API key, and a run handle that was already dispatched.
   (`--disable <feature>`, never `code_mode_host`) and web search
   (`web_search="disabled"`). The feature disables plus `--ephemeral` are the pre-dispatch denial (on
   codex-cli 0.164.0, `spawn_agent` fails before any sub-agent run because no rollout
-  exists). The admitted Codex range runs from 0.164.0 up to, but not including, 0.170.0.
-  Only 0.164.0 was checked live. On 0.169.0 the options, features, event names and
-  developer-message rendering this launch relies on were compared without a model call
-  and are unchanged; the builds in between were neither compared nor checked. The live
-  containment check on 0.169.0 belongs to the release's real-install trial and must pass
-  before the release is published with this range. Widening it further needs the same
-  comparison and a live containment check first. The event
+  exists). The admitted Codex range is `>=0.164.0,<0.178.0`.
+  0.164.0, 0.169.0, 0.174.0 and 0.177.1 were checked live. The 0.174.0 and 0.177.1
+  comparisons with 0.169.0 used a loopback mock on the same build and launch as their
+  respective live checks. The range admits other builds with no recorded live check,
+  including 0.175.x, 0.176.x and other 0.177.x builds. Widening the range further
+  requires both checks on one identity. The event
   stream is allowlisted only to
   detect emitted, typed events: only the events `thread.started`, `turn.started`,
   `turn.completed`, `turn.failed`, `error` and `item.started/updated/completed`, and

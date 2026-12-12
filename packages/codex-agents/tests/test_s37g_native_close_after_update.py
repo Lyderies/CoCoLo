@@ -15,7 +15,8 @@ import unittest
 import tests.support  # noqa: F401
 from tests import test_b4t_native_p69 as p69
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
-from tests.test_project_start import StarterBase
+from tests.test_project_start import StarterBase, wait_for
+from tests.test_host_commands import install_package
 from test_framework import requirements
 
 
@@ -24,8 +25,41 @@ from test_framework import requirements
 class NativeCloseAfterUpdateTests(StarterBase):
     # The real 0.8.69 launch-copy world of tests.test_b4t_native_p69, reused without collecting its tests here.
     setUp = p69.RealP69LaunchCopyTests.setUp
-    relaunch = p69.RealP69LaunchCopyTests.relaunch
+
+    def relaunch(self):
+        """This build's collector, started by the takeover (p69's relaunch, one constant shorter). The 0.8.69 service it
+        replaces ran for seconds, inside START_PROBATION_SECONDS, so its stop counts as a failed start and the starter
+        waits START_BACKOFF_FIRST_SECONDS (30 s) before serving the updated project; on a real install the old service
+        ran far longer. The first back-off is cut to the test's recheck so the test does not wait on its own timing."""
+        if self.collector is not None:
+            self.held.append(self.collector)
+        self.launch(constants={'START_BACKOFF_FIRST_SECONDS': 0.5})
+
     run_update = p69.RealP69LaunchCopyTests.run_update
+
+    def finish_update(self):
+        """The rest of the update, as setup does it after the takeover: this build's files are installed into the project,
+        its protected runtime copy is written and the collector's launch record names it; the collector's starter then
+        serves the project from that copy. Since D-UPD-1 U1 (decision 1026) a service starts only from the project's
+        protected or installed runtime, never from a clone, so a project still holding 0.8.69's files gets no service
+        from this tree; the takeover alone (run_update) no longer stands for a finished update. On a real install the CLI
+        would also start the service from the copy in ~/.codex; here the copy lies under a temporary folder, which a CLI
+        refuses as a launch target, so the collector's starter (run with the test's home and temp roots) serves it."""
+        from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST, CollectorClient
+        from codex_agents.project_host_client import _hinted_host
+        from codex_agents import host_commands
+        install_package(self.project)
+        with self.located():  # setup's install-codex-rule step: the copy is bound to the clone that ran setup
+            copy, _ = host_commands.install_runtime_copy(self.project, {'HOME': str(self.home)},
+                                                         host_commands.installer_root(ORCHESTRATION_ROOT))
+        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, copy.name)
+        # Setup's launch record, through the running collector of this runtime (cli._launch_recorder).
+        CollectorClient(self.state.socket, timeout=30).record_launch(self.project, str(copy), copy.name)
+        wait_for(self, lambda: (lambda found: found if found is not None and found[2] is True
+                                and found[0].runtime_digest == COLLECTOR_RUNTIME_DIGEST else None)(
+            _hinted_host(self.paths, self.project, any_runtime=True)), 45,
+            lambda: 'this build\'s starter never served the updated project: '
+                    + (self.base / 'collector.err').read_text()[-2000:])
 
     def cli(self, orchestration, command, *args, expected=0):
         env = {k: v for k, v in os.environ.items()
@@ -56,6 +90,7 @@ class NativeCloseAfterUpdateTests(StarterBase):
         handle = opened['orchestration_handle']
 
         self.assertEqual('account_done', self.run_update(read_plan(self.state, self.project))['phase'])
+        self.finish_update()
         target = ('--orchestration-handle', handle)
         # This build's CLI starts this build's service; the orchestration's own scope is the earlier runtime's.
         status = self.cli(ORCHESTRATION_ROOT, 'learning-orchestration-status', *target, expected=2)

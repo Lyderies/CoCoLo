@@ -1,7 +1,0 @@
-test_a_held_lock_times_out_instead_of_waiting_forever (tests.test_core_api_round3.LimitsRound3.test_a_held_lock_times_out_instead_of_waiting_forever) ... ok
-test_a_lock_wait_is_bounded_by_the_remaining_method_time (tests.test_core_api_round4.DeadlineRound4.test_a_lock_wait_is_bounded_by_the_remaining_method_time) ... ok
-
-----------------------------------------------------------------------
-Ran 2 tests in 0.544s
-
-OK

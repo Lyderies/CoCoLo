@@ -26,6 +26,15 @@ SHORT_TMP = "/private/tmp" if sys.platform == "darwin" else "/tmp"
 HOSTNAME = "cocolo-test-host"
 
 
+
+def process_free_worker():
+    """The layer of this isolated test worker when it refuses every process start (TF: unit, component), else None.
+
+    scripts/test_worker.py sets the layer per module; a real-podman probe made at import there (`podman info`) is a
+    refused process start, and such a worker runs no real-podman class, so the probing modules skip the probe."""
+    layer = "unit" if os.environ.get("COCOLO_TEST_STAGE") == "unit" else os.environ.get("COCOLO_TEST_LAYER", "scenario")
+    return layer if layer in ("unit", "component") else None
+
 def runner(path, **kwargs):
     """A SubprocessPodman whose every container create names the fixed hostname."""
     from codex_agents.container_runtime import SubprocessPodman

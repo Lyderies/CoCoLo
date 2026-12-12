@@ -41,7 +41,8 @@ class InstalledCatalogueTests(unittest.TestCase):
                 self.assertIs(registry.resolve_host_client(host), registry.resolve_provider(provider))
         for role, identifier in catalogue.roles.items():
             self.assertEqual(catalogue.provider_for_role(role), catalogue.models[identifier]['provider'])
-        self.assertEqual(len(catalogue.models), 11)
+        # 0.8.91 (D1361): the exact installed model set, pinned; a model added or dropped must change this line.
+        self.assertEqual(set(catalogue.models), {'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5.6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-6-astra', 'gpt-6-luna', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'})
         # These historical model identities were accepted before this refactor.
         for identifier in ('gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-6.1-terra'):
             self.assertIn(identifier, catalogue.models)
@@ -367,10 +368,15 @@ class RealObservationTests(unittest.TestCase):
             self.assertIsNone(normalized['limit'])
             self.assertIsNone(normalized['reset_at_ms'])
             self.assertEqual(admit_registered(route, raw, registry=registry, catalogue=catalogue), {'decision': 'pass'})
+            for used in (90, 92, 99.99):
+                remaining = dict(raw, headroom={**raw['headroom'], 'windows': [
+                    {**raw['headroom']['windows'][0], 'used_percent': used}]})
+                self.assertEqual(admit_registered(route, remaining, registry=registry, catalogue=catalogue),
+                                 {'decision': 'pass'})
             variants = [dict(raw, identity=None), dict(raw, capacity_available=0),
                         dict(raw, billing={**raw['billing'], 'paid_usage_usable': True}),
                         dict(raw, headroom={**raw['headroom'], 'windows': [
-                            {**raw['headroom']['windows'][0], 'used_percent': 95}]})]
+                            {**raw['headroom']['windows'][0], 'used_percent': 100}]})]
             if provider == 'codex':
                 variants.append(dict(raw, billing={**raw['billing'], 'spend_control_reached': True}))
             for blocked in variants:
@@ -550,7 +556,7 @@ class SecurityCorrectionTests(unittest.TestCase):
         policy = json.loads((ORCHESTRATION_ROOT / 'config/routing-policy.json').read_text())
         policy['providers']['codex']['client_versions'] = {'minimum': '99.0.0', 'maximum_exclusive': '100.0.0'}
         self.assertEqual(admission_settings(policy, 'codex')['client_versions'],
-                         {'minimum': '0.164.0', 'maximum_exclusive': '0.170.0'})
+                         {'minimum': '0.164.0', 'maximum_exclusive': '0.178.0'})  # S47C-3: widened
 
     @requirements('PP-7.2')
     def test_low5_disabled_markers_still_make_mixed_host_unknown(self):

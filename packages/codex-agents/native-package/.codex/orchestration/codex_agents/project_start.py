@@ -294,7 +294,8 @@ class ProjectStarter:
         """HIGH 3: a dead collector's surviving child holds its slot until it serves, ends or reaches twice the start
         timeout; then its own process group is stopped (audit A2-P1: only once its identity is proven, SIGTERM first
         and SIGKILL after STOP_GRACE_SECONDS) and the slot is freed (failed) once that group is gone. A child whose
-        identity cannot be proven is left alone and its claim ends as `child_unverified`."""
+        identity cannot be proven is left alone (never signalled), keeps its slot while its group lives, and its claim ends
+        as `child_unverified` once that group is gone (B0886R1-GROUP)."""
         with self._condition:
             reserved = list(self._reserved.values())
         limit_ms = int(2 * start_timeout() * 1000)
@@ -400,9 +401,13 @@ class ProjectStarter:
         be proven leaves the process alone ('child_unverified')."""
         proof = self._proven(row)
         if proof == 'gone':
-            return 'start_timeout'
+            return 'child_unverified' if row.get('unverified') else 'start_timeout'
         if proof == 'unproven':
-            return 'child_unverified'
+            # B0886R1-GROUP: never a signal by a number whose leader is not proven, and custody and the slot are
+            # kept until the group is gone (decision 243 HIGH 3); then the claim ends as `child_unverified`.
+            if row.get('term_at_ms') is None:
+                row['unverified'] = True
+            return None
         if row.get('term_at_ms') is None:
             if _signal_group(row['child_pid'], signal.SIGTERM):
                 return 'start_timeout'
@@ -423,10 +428,14 @@ class ProjectStarter:
         if type(pid) is not int or pid <= 1 or not isinstance(birth, str) or not birth:
             return 'unproven' if pid is not None and _group_alive(pid) else 'gone'
         record = process_tree.process_record(pid)
-        if record is None:
+        if record is None or (record[2] == birth and record[3]):
+            # B0886R1-GROUP: the leader exited (reaped, or not yet): members of its group may still run, so the
+            # group is gone only when no member answers; it is never proven by an absent leader.
             return 'unproven' if _group_alive(pid) else 'gone'
-        if record[2] != birth or record[3]:
-            return 'gone'  # the pid is now another process's (or the child exited): the child is gone
+        if record[2] != birth:
+            # The pid is now another process's. A number is never given to a new process while a process group of
+            # that number exists, so the child's whole group is gone.
+            return 'gone'
         if record[1] != pid:
             return 'unproven'  # no longer the leader of its own group: the group is not proven its own
         try:
@@ -648,14 +657,10 @@ def _child_alive(row):
     if not isinstance(birth, str) or not birth:
         return _group_alive(pid)
     record = process_tree.process_record(int(pid))
-    if record is None:  # gone, unless this platform's records cannot be read at all
-        return not _record_readable() and _group_alive(pid)
-    return record[2] == birth and not record[3]
-
-
-def _record_readable():
-    """Whether this platform's kernel records can be read at all (this process's own)."""
-    return process_tree.process_record(os.getpid()) is not None
+    if record is None or (record[2] == birth and record[3]):
+        # B0886R1-GROUP: the leader exited (or its record cannot be read): a member of its group may still run.
+        return _group_alive(pid)
+    return record[2] == birth  # a reused pid: no group of that number survived its reuse, so the child is gone
 
 
 def _find_child(state_root, canonical_root):

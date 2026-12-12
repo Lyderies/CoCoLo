@@ -1,5 +1,0 @@
-packages/codex-agents/tests/test_s33g_check_client.py: all existing assertion expressions identical
-tests/test_s33g_setup.py: all existing assertion expressions identical
-tests/test_setup_sh.py: all existing assertion expressions identical
-tests/wizard_direct_driver.py: all existing assertion expressions identical
-Go diff: existing test changes only the client fixture assignment Lines -> Clients; no assertion change.

@@ -1,0 +1,15 @@
+{
+  "authority": "docs/requirements/astra63/REQUIREMENTS.md",
+  "requirements": [
+    {"id": "AS-1", "statement": "The catalogue advertises gpt-6.3-astra with the codex host alias and existing Astra capabilities."},
+    {"id": "AS-2", "statement": "All policy choices previously using gpt-6-astra use gpt-6.3-astra at the same effort."},
+    {"id": "AS-3", "statement": "The old Astra model remains valid and the three learning schemas also accept gpt-6.3-astra."},
+    {"id": "AS-4", "statement": "The router selects gpt-6.3-astra for Astra security and hard evidence routes."},
+    {"id": "AS-5", "statement": "Release 0.8.91 records the current runtime digest and retains release 0.8.90."},
+    {"id": "AS-6", "statement": "All review job types route to the research first choices for both providers."},
+    {"id": "AS-7", "statement": "Retired Codex models remain known but are never policy picks; gpt-6.2-sol is known."},
+    {"id": "AS-8", "statement": "Opus and Astra start only design and security review or hard end-to-end coding."},
+    {"id": "AS-9", "statement": "Verified failure escalations follow the research table's next tiers."},
+    {"id": "AS-10", "statement": "Learning candidate hard end-to-end protection is policy/catalogue driven."}
+  ]
+}

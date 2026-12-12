@@ -52,7 +52,7 @@ class LiveSnapshotRouteTests(ClaudePrimaryCase):
         fingerprint = self.admit('codex')
         stamp = self.ledger._clock_ms()
         reading = headroom_record(provider='codex', account_fingerprint=fingerprint,
-            windows=[{'scope': None, 'window_minutes': 300, 'used_percent': 95, 'resets_at': None}],
+            windows=[{'scope': None, 'window_minutes': 300, 'used_percent': 100, 'resets_at': None}],
             status=None, run_id=None, phase=None, observed_at_ms=stamp)
         self.ledger._store_provider_observations(self.project_id, [reading], timestamp=stamp)
         route = self.cli('learning-route', '--task', self.write('task.json', self.task()),

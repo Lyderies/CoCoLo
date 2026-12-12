@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -18,6 +19,25 @@ TEMP_ROOT = os.path.realpath(tempfile.gettempdir())
 # 103 bytes and its per-user temp directory is long). Linux has no /private.
 SHORT_TMP = "/private/tmp" if sys.platform == "darwin" else "/tmp"
 sys.path.insert(0, str(ORCHESTRATION_ROOT))
+
+# A4R-1 test seam: runner provider children get an allowlisted environment; the scripted fake providers
+# (fixtures/s32) read FAKE_* variables, which reach them only while this marker module is registered. Only a test
+# process registers it; the product never imports it and accepts no prefix but FAKE_ from it.
+_SEAMS = types.ModuleType("cocolo_test_seams")
+_SEAMS.RUNNER_CHILD_ENV_PREFIXES = ("FAKE_",)
+sys.modules.setdefault("cocolo_test_seams", _SEAMS)
+
+
+def resolved_codex(version):
+    """Routing kwargs for a cached version without a live provider check."""
+    from codex_agents.admission_metadata import ProviderStateSnapshot
+
+    project = 'fixture-project'
+    snapshot = ProviderStateSnapshot(project, 1, {
+        'codex': {'state': 'ample', 'client_version': version},
+        'claude': {'state': 'ample'},
+    })
+    return {'provider_snapshot': snapshot, 'project_id': project}
 
 
 def assert_dropped(test, client):

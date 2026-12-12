@@ -142,7 +142,7 @@ class ClientCheckTests(unittest.TestCase):
                     self.assertEqual(argv[argv.index('--tools')+1], 'Read,Glob,Grep')
                     on_frame({'type': 'system', 'subtype': 'init', 'model': model, 'apiKeySource': 'none',
                         'plugins': [], 'mcp_servers': [], 'tools': ['Read', 'Glob', 'Grep', 'StructuredOutput'],
-                        'claude_code_version': '2.1.311'})
+                        'claude_code_version': '2.1.311', 'permissionMode': 'dontAsk'})
                     on_frame({'type': 'result', 'subtype': 'success', 'is_error': False, 'structured_output': result})
                 else:
                     self.assertIn('--ignore-user-config', argv)

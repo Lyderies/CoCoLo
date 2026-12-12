@@ -7,6 +7,7 @@ import unittest
 
 import tests.support  # noqa: F401
 from tests.support import BUNDLE_ROOT, REPOSITORY_ROOT
+from test_framework import requirements
 
 from codex_agents.learning_store import COLLECTOR_RUNTIME_DIGEST
 from codex_agents.runtime_files import (
@@ -28,6 +29,11 @@ class RuntimeReleaseTests(unittest.TestCase):
     def test_current_runtime_is_recorded_for_the_current_version(self) -> None:
         releases = json.loads(RELEASES.read_text(encoding="utf-8"))
         version = (BUNDLE_ROOT / "VERSION").read_text(encoding="ascii").strip()
+        self.assertEqual("0.8.93", version)
+        self.assertEqual(["0.8.92", "0.8.93"], list(releases)[-2:])
+        self.assertEqual(
+            "4726d9cfbbe1a0f219e84406a86714ca864e864fc48909aa37b009e12aa53de8", releases["0.8.92"],
+        )
         self.assertIn(
             version, releases,
             f"VERSION {version} has no entry in runtime-releases.json",
@@ -36,6 +42,15 @@ class RuntimeReleaseTests(unittest.TestCase):
             releases[version], COLLECTOR_RUNTIME_DIGEST,
             "the collector runtime changed: bump VERSION and record the new digest",
         )
+
+    @requirements("AS-5")
+    def test_AS_5_astra_63_release_retains_previous_digest(self) -> None:
+        releases = json.loads(RELEASES.read_text(encoding="utf-8"))
+        self.assertIn("0.8.91", releases)
+        self.assertEqual("9ae116eeee2fbbea9918e46dfc35035ab725eb87d20da9468da4367dd4a7e5b8",
+                         releases["0.8.91"])
+        self.assertEqual("0b8582d3654a74a80899497c144cf9ce110451c22b2ad7ebfdf57717e6669933",
+                         releases["0.8.90"])
 
     def test_the_runtime_file_set_is_exactly_the_package_orchestration_files(self) -> None:
         # The protected copy and the runtime digest use this constant, never a

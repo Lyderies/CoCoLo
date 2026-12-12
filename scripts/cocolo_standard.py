@@ -510,6 +510,7 @@ CONSUMER_NOT_IN_01 = {
     'dispatch-preflight': 'a dry check of dispatch inputs; not a lifecycle step',
     'learning-bind-host-agent': 'native (non-bridged) children only; every child of a Codex primary is bridged',
     'learning-observe-host-run': 'native (non-bridged) children only; every child of a Codex primary is bridged',
+    'learning-restart-service': 'recovery of a frozen project service (UNFREEZE); not a lifecycle step',
 }
 CONSUMER_INPUT_SCHEMAS = {'task': 'schemas/task.schema.json', 'assignment': 'schemas/assignment.schema.json',
                           'parent_grant': 'schemas/parent-grant.schema.json', 'result': 'schemas/result.schema.json',

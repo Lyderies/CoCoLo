@@ -745,12 +745,15 @@ class Wizard:
         if plan.get('takeover') not in {'planned', 'resume'}:
             return True
         count, version = plan.get('children', 0), plan.get('service_version')
-        if type(count) is int and count > 0 and isinstance(version, str):
-            self.t.list_add('warn', f"This project's service (CoCoLo {version}) is running {count} child "
-                            + ('run. The update stops it now: that run ends as lost. ' if count == 1 else
-                               'runs. The update stops it now: those runs end as lost. ')
-                            + 'Finished results are kept and can still be recorded.')
         options = ['--upgrade-ledger'] if self.ledger_upgrade_approved else []
+        if type(count) is int and count > 0 and isinstance(version, str):
+            runs = 'child run' if count == 1 else 'child runs'
+            self.t.list_add('warn', f"This project's service (CoCoLo {version}) is running {count} {runs}. The update "
+                            f"may end up to {count} {runs} as lost, including runs that replace those currently "
+                            'running. Finished results are kept and can still be recorded.')
+            # UPD-0888-11: the number of runs this warning showed is the hand-over's consent (a number, not particular
+            # runs); when more are counted, none is ended (the hand-over stops child_run_started and is undone).
+            options += ['--lose-children', str(count)]
         if self.run_owner_cli('Handing over the earlier runtime', 'learning-update-takeover', '--project-root',
                               self.project, '--action', 'run', *options, draw=self.t.render) != 0:
             self.forget_refused()
@@ -1200,6 +1203,11 @@ class Wizard:
         t.screen_reset()
         self.begin_step(4)
         t.list_add("ok", "Packages installed")
+        notice = steps.enforcement_lines(applied)  # D1067: S53g is not offered; an earlier test install is reported
+        if notice:
+            t.list_add("warn", notice[0])
+            for line in notice[1:]:
+                t.list_sub(line)
         before = self.last_rc
         self.hooks_trusted = self.runtime_matches()
         self.last_rc = before

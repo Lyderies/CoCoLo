@@ -1,0 +1,13 @@
+{
+  "metadata_errors": [],
+  "new_checks": [
+    "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_both_fence_routes_require_a_recorded_launch_observation",
+    "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_container_fence_rejects_a_mismatched_launch_observation",
+    "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_matching_fence_routes_replay_the_same_stored_settlement",
+    "codex:tests.test_account_claim_storage.AccountClaimStorageTests.test_C3_process_fence_rejects_a_mismatched_launch_observation"
+  ],
+  "module_layer": "scenario",
+  "module_stage": "integration",
+  "catalogue_twice_byte_identical": true,
+  "catalogue_sha256": "3a74771ae11e0a6ff96a8798663f9655283f95564903f36bbb6786acee09288c"
+}

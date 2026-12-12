@@ -29,7 +29,7 @@ class StoreTests(unittest.TestCase):
         cls.archive = cls.root / 'old'
         cls.archive.mkdir()
         here = Path(__file__).parent
-        packed = subprocess.run(['git', '-C', str(here.parents[2]), 'archive', 'afb6f610',
+        packed = subprocess.run(['git', '-C', str(here.parents[2]), 'archive', '07ed7d14',
                                  'packages/codex-agents', 'scripts'], capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.archive)], input=packed.stdout, check=True)
         cls.source = cls.root / 'source'
@@ -1166,7 +1166,7 @@ class MemoryTakeoverTests(unittest.TestCase):
         cls.root = Path(cls.temp.name).resolve()
         cls.archive = cls.root / 'old'
         cls.archive.mkdir()
-        packed = subprocess.run(['git', '-C', str(Path(__file__).parents[3]), 'archive', 'ce81bd96',
+        packed = subprocess.run(['git', '-C', str(Path(__file__).parents[3]), 'archive', '6521c40e',
                                  'packages/codex-agents', 'scripts'],
                                  capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.archive)], input=packed.stdout, check=True)
@@ -1334,7 +1334,7 @@ class AccountLineageTests(unittest.TestCase):
         cls.archive = cls.root / 'old'
         cls.archive.mkdir()
         here = Path(__file__).parent
-        packed = subprocess.run(['git', '-C', str(here.parents[2]), 'archive', 'afb6f610',
+        packed = subprocess.run(['git', '-C', str(here.parents[2]), 'archive', '07ed7d14',
                                  'packages/codex-agents', 'scripts'], capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.archive)], input=packed.stdout, check=True)
         cls.source = cls.root / 'source'
@@ -1549,25 +1549,33 @@ class FloorTests(unittest.TestCase):
             self.assertEqual(before, {path: path.read_bytes() for path in before})
 
     @requirements('RS-B-B4t-3', 'RS-B-B4t-9')
-    def test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_and_0885(self):
-        # IP-G (decision 370, floor moved by the 0.8.86 bump): the takeover floor this build writes is its own PACKAGE_VERSION (0.8.86), so the
-        # released 0.8.68, 0.8.69, 0.8.70, 0.8.71, 0.8.72, 0.8.73, 0.8.74, 0.8.75, 0.8.76, 0.8.77, 0.8.78, 0.8.79, 0.8.80, 0.8.81, 0.8.82, 0.8.83, 0.8.84 and 0.8.85 builds refuse a store that already carries the unverified marker.
+    def test_a_store_written_by_this_build_refuses_earlier_releases_from_0868(self):
+        # IP-G (decision 370): this build writes its version as the takeover floor.
+        # Releases from 0.8.68 onward enforce the floor and refuse a store above their version.
         from codex_agents import collector_client, project_history
         from codex_agents.history_contracts import HistoryError
+        releases = json.loads((Path(__file__).resolve().parents[1] / 'runtime-releases.json').read_text())
+        floor = '0.8.93'
+        floor_parts = tuple(map(int, floor.split('.')))
+        older_releases = [
+            version for version in releases
+            if (0, 8, 68) <= tuple(map(int, version.split('.'))) < floor_parts
+        ]
         with tempfile.TemporaryDirectory(dir='/tmp') as folder:
             directory = Path(folder).resolve() / 'history'
             directory.mkdir(mode=0o700)
             project = 'prj_' + '8' * 32
             project_history.ProjectHistory(directory, project).close()
-            history = project_history.ProjectHistory(directory, project)
-            self.assertEqual([(1, '0.8.86')], [tuple(r) for r in history._connection.execute('SELECT * FROM runtime_floor')])
-            history.close()
-            before = (directory / 'history.sqlite3').read_bytes()
-            for older in ('0.8.68', '0.8.69', '0.8.70', '0.8.71', '0.8.72', '0.8.73', '0.8.74', '0.8.75', '0.8.76', '0.8.77', '0.8.78', '0.8.79', '0.8.80', '0.8.81', '0.8.82', '0.8.83', '0.8.84', '0.8.85'):
-                with mock.patch.object(collector_client, 'PACKAGE_VERSION', older):
+            with closing(project_history.ProjectHistory(directory, project)) as history:
+                rows = history._connection.execute('SELECT * FROM runtime_floor')
+                self.assertEqual([(1, floor)], [tuple(row) for row in rows])
+            database = directory / 'history.sqlite3'
+            before = database.read_bytes()
+            for older in older_releases:
+                with self.subTest(version=older), mock.patch.object(collector_client, 'PACKAGE_VERSION', older):
                     with self.assertRaises(HistoryError):
                         project_history.ProjectHistory(directory, project)
-            self.assertEqual(before, (directory / 'history.sqlite3').read_bytes())
+                    self.assertEqual(before, database.read_bytes())
 
     @requirements('RS-B-B4t-3')
     def test_archived_0866_and_0832_cannot_reopen_either_published_store(self):
@@ -1582,7 +1590,7 @@ class FloorTests(unittest.TestCase):
             learning_store.LearningLedger(state).close()
             top = Path(__file__).parents[3]
             env = {k: v for k, v in os.environ.items() if not k.startswith(('CODEX_', 'PYTHON', 'CLAUDE'))}
-            for revision in ('afb6f610', 'v0.3.4'):
+            for revision in ('07ed7d14', 'v0.3.4'):
                 archive = root / revision
                 archive.mkdir()
                 packed = subprocess.run(['git', '-C', str(top), 'archive', revision,

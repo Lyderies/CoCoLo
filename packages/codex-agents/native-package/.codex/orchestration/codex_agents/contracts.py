@@ -301,6 +301,7 @@ def validate_task(data: Any, *, allow_unadjudicated_failures: bool = False) -> d
         "required_capabilities",
         "prohibited_actions",
         "verification_for_family",
+        "verification_for_shape",
         "verification_for_provider",
         "verification_for_outcome",
         "review_phase",
@@ -325,6 +326,14 @@ def validate_task(data: Any, *, allow_unadjudicated_failures: bool = False) -> d
     if "expanded_scope" in data and not isinstance(data["expanded_scope"], bool):
         raise ContractError("expanded_scope must be boolean", field="task.expanded_scope")
     verification_for_family = data.get("verification_for_family")
+    verification_for_shape = data.get("verification_for_shape")
+    if verification_for_shape is not None and (
+        data["family"] != "verification"
+        or verification_for_family is None
+        or not isinstance(verification_for_shape, str)
+        or verification_for_shape not in {"exploratory", "judgment", "synthesis", "default"}
+    ):
+        raise ContractError("verification_for_shape is unsupported", field="task.verification_for_shape")
     if verification_for_family is not None:
         if data["family"] != "verification":
             raise ContractError(

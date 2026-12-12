@@ -111,13 +111,13 @@ class UsageRecheckReviewLiveTests(ClaudePrimaryCase):
         return log.read_text().splitlines().count('account/rateLimits/read') if log.exists() else 0
 
     def exhaust_codex(self):
-        """Codex observed 61 minutes ago at 95% of its weekly window (reset three days away); its sign-in is fresh."""
+        """Codex observed 61 minutes ago at 100% of its weekly window (reset three days away); its sign-in is fresh."""
         from tests.learning_support import attest_provider
         from codex_agents.providers import _record
         self.admit('claude')
         stamp = self.ledger._clock_ms()
         old = stamp - 61 * MINUTE
-        self.codex_answers(used=95, reset=stamp + 3 * DAY)
+        self.codex_answers(used=100, reset=stamp + 3 * DAY)
         with mock.patch.object(self.collector_ledger, '_clock_ms', return_value=old):
             identity = self.ledger.observe_provider(self.project_id, 'codex', project_root=self.tools,
                                                     environ={})[0]

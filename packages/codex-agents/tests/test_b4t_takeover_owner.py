@@ -121,7 +121,12 @@ class OwnerIntegrationTests(unittest.TestCase):
                    project_endpoint='/old-service/project.sock', pid=123, birth=1)
         ops = OwnerOperations(SimpleNamespace(root=Path('/state')), Path('/cli'), Path('/project'), mock.Mock())
         ops._service_locks = mock.Mock(return_value=[])
-        with mock.patch('codex_agents.client_runtime.enroll_clients'), \
+        # UPD-0888-10 fixture: no state root on disk, so its client paths are supplied (enrollment is mocked).
+        # UPD-0888-11 (K4) fixture: the journal names its project and root digest (a census that cannot be read fails
+        # closed); the stop-time census counts no child here.
+        with mock.patch('codex_agents.takeover_preflight.client_paths', side_effect=lambda state: state), \
+                mock.patch('codex_agents.takeover_preflight._registry', return_value=(None, 17, {})), \
+                mock.patch('codex_agents.client_runtime.enroll_clients'), \
                 mock.patch('codex_agents.history_api.HistoryClient') as client, \
                 mock.patch('codex_agents.takeover_owner.require_free_locks',
                            side_effect=TakeoverError('predecessor_lock_inherited')), \
@@ -131,7 +136,7 @@ class OwnerIntegrationTests(unittest.TestCase):
                 mock.patch('codex_agents.takeover_owner.time.sleep') as sleep, \
                 mock.patch('os.kill', side_effect=AssertionError('new service signalled')):
             with self.assertRaises(TakeoverError) as caught:
-                ops.stop_service(dict(predecessor_service=old))
+                ops.stop_service(dict(project_id='prj_' + '1' * 32, root_digest='d' * 64, predecessor_service=old))
         self.assertEqual('service_stop_failed', caught.exception.code)
         sleep.assert_not_called()
         client.return_value._call.assert_called_once()
@@ -311,18 +316,22 @@ class OwnerIntegrationTests(unittest.TestCase):
         from codex_agents.takeover_owner import OwnerOperations
         from codex_agents.update_takeover import TakeoverError
         from types import SimpleNamespace
-        old = dict(version='0.8.66', digest=A, directory='/old-host', entry='/old/project_host.py', pid=42, birth=17)
+        # UPD-0888-11/-12 (K4) fixture: the signal path ends a counted child only under the owner's consent, read from
+        # a census the journal names (busy, setup showed 1 child run, 1 counted).
+        old = dict(version='0.8.66', digest=A, directory='/old-host', entry='/old/project_host.py', pid=42, birth=17,
+                   busy=True, lost_consent=1)
         ops = OwnerOperations(SimpleNamespace(root=Path('/state')), Path('/cli.py'), Path('/project'), mock.Mock())
         pin = mock.Mock(identity=dict(birth=17))
         pin.stop.return_value = False
         with mock.patch('codex_agents.process_tree.process_gone', return_value=False), \
+                mock.patch('codex_agents.takeover_preflight._registry', return_value=(None, 17, {'prj_' + '1' * 32: 1})), \
                 mock.patch('codex_agents.takeover_owner.pin_predecessor', return_value=pin), \
                 mock.patch.object(ops, '_service_locks', return_value=[]), \
                 mock.patch('codex_agents.takeover_owner.require_free_locks',
                            side_effect=TakeoverError('predecessor_lock_inherited', phase='service_stopped')) as locks, \
                 mock.patch('codex_agents.takeover_owner.time.sleep', side_effect=AssertionError('extra stop wait')):
             with self.assertRaises(TakeoverError) as caught:
-                ops.stop_service(dict(project_id='prj_' + '1' * 32, predecessor_service=old))
+                ops.stop_service(dict(project_id='prj_' + '1' * 32, root_digest='d' * 64, predecessor_service=old))
         self.assertEqual('predecessor_lock_inherited', caught.exception.code)
         locks.assert_called_once()
 
@@ -433,7 +442,10 @@ class OwnerIntegrationTests(unittest.TestCase):
             document = journal.create(intent, [run_entry(2)])
             state = SimpleNamespace(root=root)
             ops = OwnerOperations(state, root / 'cli.py', root / 'project', lambda: intent)
-            with mock.patch('codex_agents.launch_journal._read_entry', side_effect=lambda path: entries[path]):
+            # UPD-0888-11 fixture: this state root has no ledger; the final child census (read by reconcile_runs before
+            # the hint is withdrawn) counts none here.
+            with mock.patch('codex_agents.launch_journal._read_entry', side_effect=lambda path: entries[path]), \
+                    mock.patch('codex_agents.takeover_preflight._registry', return_value=(None, 17, {})):
                 document = ops.reconcile_runs(document, late=False)
                 journal.write(document)
                 add(3, 'settled')  # the final admission reply arrived after J4a, then the service closed
@@ -626,7 +638,7 @@ class NativeExecA1Tests(unittest.TestCase):
         # signature_process is imported by the service but its main is a new
         # process entry, launched by signature_execution's bootstrap.
         top=Path(__file__).parents[3]
-        for revision in ('afb6f610','v0.3.4'):
+        for revision in ('07ed7d14','v0.3.4'):
             with self.subTest(revision=revision),tempfile.TemporaryDirectory(dir='/tmp') as folder:
                 root=Path(folder)
                 archive=subprocess.run(['git','-C',str(top),'archive',revision,
@@ -660,7 +672,7 @@ class NativeExecA1Tests(unittest.TestCase):
                 execution=(runtime/'codex_agents/signature_execution.py').read_text()
                 self.assertIn('from codex_agents.signature_process import main',execution)
                 self.assertIn('_BOOTSTRAP',execution)
-                self.assertIn('create_child(' if revision=='afb6f610' else 'subprocess.Popen(',execution)
+                self.assertIn('create_child(' if revision=='07ed7d14' else 'subprocess.Popen(',execution)
 
 
 class AccountTakeoverReadTests(unittest.TestCase):
@@ -1076,7 +1088,9 @@ class AmendmentA1Tests(unittest.TestCase):
             document = journal.create(intent, [])
             entries = [('brg_' + format(i, '032x') + '.json', dict(run_entry(i), state='settled' if i < 1000 else 'running')) for i in range(1070)]
             ops = OwnerOperations(SimpleNamespace(root=root), Path('/cli'), Path('/project'), lambda:intent)
-            with mock.patch.object(ops, '_launch_snapshot', return_value=entries):
+            # UPD-0888-11 fixture: no ledger under this state root; the final child census counts none here.
+            with mock.patch.object(ops, '_launch_snapshot', return_value=entries), \
+                    mock.patch('codex_agents.takeover_preflight._registry', return_value=(None, 17, {})):
                 for late in (False, False, True, True):
                     document = ops.reconcile_runs(document, late=late)
                     self.assertEqual(64, len(document['runs']))
@@ -1196,7 +1210,7 @@ class AmendmentA1Tests(unittest.TestCase):
             old.mkdir()
             project=root/'project'
             project.mkdir()
-            packed=subprocess.run(['git','-C',str(Path(__file__).parents[3]),'archive','227b0c5e',
+            packed=subprocess.run(['git','-C',str(Path(__file__).parents[3]),'archive','4e18a350',
                                    'packages/codex-agents/native-package'],capture_output=True)
             if packed.returncode:
                 self.skipTest('Released 0.8.59 object unavailable for this offline fixture; primary must run E2a_1 with its released artifact')

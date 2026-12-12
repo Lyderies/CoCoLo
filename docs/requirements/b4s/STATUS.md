@@ -82,3 +82,7 @@ test_claim_denial_recovery test_result_leases test_project_cleanup test_result_l
 test_open_withdrawal_successor test_publication_replay_driver test_publication_replay_proofs test_refusal_steps
 test_trial_run_driver_bugs test_project_host_result test_project_results test_active_run_capacity
 test_capacity_status_api test_project_driver
+
+## Raw evidence removed (decision 1017)
+
+1 raw evidence file(s) were kept in this folder (2026-11-25): red.md. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

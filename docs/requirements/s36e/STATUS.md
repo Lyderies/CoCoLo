@@ -96,3 +96,7 @@ Runs (all green, COCOLO_SKIP_REAL_PODMAN=1): test_orch_16_goal 35 s, test_s36d_g
 test_s32_runner_socket (sockets worked, 2.4 s), test_lifetime_cap_guard, test_core_api_goal, test_goal_ledger,
 root test_generate_test_metadata. Last run: 29.5 s wall, metadata_errors [], budget_failures [], over_budget [], preflight 9.4 s
 (validation.log, socket.log, related.log). ruff 0.16.3 clean; git diff --check clean.
+
+## Raw evidence removed (decision 1017)
+
+10 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): red-observations.json, red-round2.txt, red-round3.txt, red-round4.txt, related.log, socket.log, validation-round2.log, validation-round3.log, validation-round4.log, validation.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

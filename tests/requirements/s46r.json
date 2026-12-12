@@ -1,0 +1,11 @@
+{
+ "authority": "docs/requirements/s46r/REQUIREMENTS.md",
+ "requirements": [
+  {"id": "RT2-REVIEW-1", "statement": "A learning-review spec carries a required task object with exactly type, risk, reason and prior_findings; type is one of the nine review job types, risk low/medium/high, reason non-empty for security_review, design_review or high risk, prior_findings non-empty strings and non-empty for a confirmation, and a security_review is always high risk (below it its verifier child would fall to a weaker model); anything else is refused as review_invalid_spec before any step."},
+  {"id": "RT2-REVIEW-2", "statement": "The worker task's family, operation, complexity, ambiguity, context breadth and acceptance fields come from the job type's fixed row and its risk from the spec; no review is fixed to security or high risk."},
+  {"id": "RT2-REVIEW-3", "statement": "The verifier task names the worker's family as verification_for_family and carries the spec's risk; the verify step takes the job type and risk only as recorded at the worker step: if the spec's task would build a different worker task than the saved one, the step is refused (review_task_changed) before any verifier is routed."},
+  {"id": "RT2-REVIEW-4", "statement": "Through the shipped policy and the real router each review job type reaches its intended policy cell; a confirmation and a security review route to different models; a security review keeps the strong security route."},
+  {"id": "RT2-REVIEW-5", "statement": "Shipped policy: verification bounded at low and medium risk starts gpt-6-luna high then claude-haiku-5-5 high; research exploratory low starts gpt-6.1-sol low then claude-haiku-5-5 medium; research exploratory medium and research judgment low/medium start gpt-6.1-sol medium then claude-sonnet-5-5 medium; security, high and critical routes unchanged."},
+  {"id": "RT2-REVIEW-6", "statement": "The review_invalid_spec next step names the task object and its allowed job types."}
+ ]
+}

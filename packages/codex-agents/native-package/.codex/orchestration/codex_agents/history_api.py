@@ -38,6 +38,8 @@ _RECORD_OPERATIONS = {
 }
 HISTORY_OPERATIONS = frozenset({
     'service.stop_for_update',
+    # UNFREEZE (UNF-2b): learning-restart-service's stop; the service stops only if its journal is still as proven.
+    'service.stop_for_restart',
     'history.takeover_report',
     *_RECORD_OPERATIONS, "history.pending_terminals", "history.acknowledge_terminal", "history.read_record",
     "history.admit_host_result", "history.record_host_open", "history.worker_reference", "history.qa_scope",
@@ -88,6 +90,22 @@ def _warm_up_shape(value):
             and value['failed_phase'] in {None, 'listing', 'sweep'}
             and (value['last_failure_code'] is None
                  or (type(value['last_failure_code']) is str and re.fullmatch(r'[a-z0-9_]{1,64}', value['last_failure_code']) is not None)))
+
+
+def _dispatch_failure_shape(value):
+    """D-CAP-1: the last dispatch the project service ended without a result (`run_dispatch_failed`), or its client
+    reported refused (`dispatch_unavailable`, round 2): approved codes and an age, nothing else."""
+    from .dispatch_api import cause_detail
+    return (type(value) is dict and set(value) == {'reason_code', 'cause', 'detail', 'age_ms'}
+            and value['reason_code'] in {'run_dispatch_failed', 'dispatch_unavailable'}
+            and valid_integer(value['age_ms'], maximum=1 << 40) and cause_detail(value['cause']) is not None
+            and (value['detail'] is None or cause_detail(value['detail']) is not None))
+
+
+def _result_holders_shape(value):
+    """D-CAP-1 round 2 (DCAP1-10): the store's result reservations by holder, counts only."""
+    return (type(value) is dict and set(value) == {'live', 'committed_unclosed', 'retiring'}
+            and all(valid_integer(count, maximum=1 << 32) for count in value.values()))
 
 
 def _closed(value: object, fields: set[str]) -> bool:
@@ -145,7 +163,14 @@ def _validate_request(request: HistoryRequest) -> None:
                 or request.request_id != payload['host_outcome_digest']):
             raise HistoryError('history_invalid_request')
     elif operation == 'service.stop_for_update':
-        if not _closed(payload, set()) or request.request_id != 'update-stop':
+        # UPD-0888-8: bare (stop only when no work is held) or the busy plan's documented loss (lose_running).
+        if (not (_closed(payload, set()) or (_closed(payload, {'lose_running'}) and payload['lose_running'] is True))
+                or request.request_id != 'update-stop'):
+            raise HistoryError('history_invalid_request')
+    elif operation == 'service.stop_for_restart':
+        # FIX-R2 P2: `decide_by_ms`, the command's deadline for the service's decision (wall-clock ms).
+        if (not _closed(payload, {'proof_digest', 'decide_by_ms'}) or not matches(payload['proof_digest'], _DIGEST)
+                or not valid_integer(payload['decide_by_ms'], minimum=1) or request.request_id != 'restart-stop'):
             raise HistoryError('history_invalid_request')
     elif operation == 'history.takeover_report':
         if (not (_closed(payload, set()) or (_closed(payload, {'run_handle'})
@@ -387,6 +412,9 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
     elif operation == 'service.stop_for_update':
         if result != {'stopping': True}:
             raise HistoryError('history_invalid_response')
+    elif operation == 'service.stop_for_restart':
+        if result not in ({'stopping': True}, {'stopping': False}) or type(result['stopping']) is not bool:
+            raise HistoryError('history_invalid_response')
     elif operation == 'history.takeover_report':
         if (type(result['records']) is not list or any(not valid_integer(result[name]) for name in
                 ('lost', 'lost_held', 'finished_kept', 'refused_unverifiable'))
@@ -415,12 +443,16 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
                        or not valid_integer(value['live'], maximum=1 << 32)
                        or (value['limit'] is not None and not valid_integer(value['limit'], minimum=1, maximum=1 << 32))
                        for name, value in result.items() if name != 'run_slots')
-                or ('run_slots' in result and (type(slots) is not dict or set(slots) - {'warm_up', 'cleanup_pending', 'cleanup_unlocated'} != {'stuck', 'limit'}
+                or ('run_slots' in result and (type(slots) is not dict or set(slots) - {'warm_up', 'cleanup_pending', 'cleanup_unlocated', 'last_dispatch_failure', 'result_holders'} != {'stuck', 'limit'}
                                                or not valid_integer(slots['stuck'], maximum=64)
                                                or not valid_integer(slots['limit'], minimum=1, maximum=64)
                                                or ('cleanup_pending' in slots and not valid_integer(slots['cleanup_pending'], maximum=64))
                                                or ('cleanup_unlocated' in slots and not valid_integer(slots['cleanup_unlocated'], maximum=64))
-                                               or ('warm_up' in slots and not _warm_up_shape(slots['warm_up']))))):
+                                               or ('warm_up' in slots and not _warm_up_shape(slots['warm_up']))
+                                               or ('last_dispatch_failure' in slots
+                                                   and not _dispatch_failure_shape(slots['last_dispatch_failure']))
+                                               or ('result_holders' in slots
+                                                   and not _result_holders_shape(slots['result_holders']))))):
             raise HistoryError('history_invalid_response')
     elif operation == 'history.orchestration_report':
         if (type(result) is not dict or result.get('orchestration_id') != request.payload['orchestration_id']

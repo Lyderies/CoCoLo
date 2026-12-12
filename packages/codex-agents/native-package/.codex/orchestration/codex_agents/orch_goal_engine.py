@@ -9,8 +9,8 @@ import json
 import re
 
 from .installed_catalogue import installed_context
-from .orch_goal import (BLOCKS_MAX, CHECKS_MAX, FIELD_MAX, STEP_CHECKS_MAX, STEPS_MAX, GoalRefused, QUESTIONS_MAX,
-                        WINDOW_SECONDS)
+from .orch_goal import (BLOCKS_MAX, CHECKS_MAX, FIELD_MAX, LEDGER_ID, STEP_CHECKS_MAX, STEPS_MAX, GoalRefused,
+                        QUESTIONS_MAX, WINDOW_SECONDS)
 from .routing import escalate_goal_route
 
 ACTIVE = ('running', 'opening')
@@ -756,8 +756,12 @@ class GoalEngine:
             return
         cid = step['checks'][0]
         eid = self.store._id(data, 'E')
+        # S45E-LINK-1: the CoCoLo outcome of the review run, when the launcher returns it, is the evidence source, so the
+        # ledger copy links to that outcome (S36F-LINEAGE); otherwise the unit id, as before.
+        outcome = result.get('outcome_record_id')
+        source = outcome if isinstance(outcome, str) and LEDGER_ID.fullmatch(outcome) else unit['id']
         data['evidence'].append({'id': eid, 'check': cid, 'kind': 'review', 'ref': unit['id'],
-                                 'source': unit['id'], 'provider': unit['author_provider'],
+                                 'source': source, 'unit': unit['id'], 'provider': unit['author_provider'],
                                  'commit': result['commit'], 'verdict': result.get('verdict'), 'ts': self.clock()})
         check = next(c for c in data['goal']['checks'] if c['id'] == cid)
         check['evidence'].append(eid)

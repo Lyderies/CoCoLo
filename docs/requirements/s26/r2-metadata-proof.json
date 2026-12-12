@@ -1,0 +1,143 @@
+{
+  "elapsed_seconds": 0.9,
+  "jobs": 1,
+  "stages": [
+    "e2e",
+    "integration",
+    "unit"
+  ],
+  "job_seconds": 0.877,
+  "over_budget": [],
+  "budget_failures": [],
+  "budget_warnings": [
+    {
+      "module": "codex:tests.test_b2_service_outcome_paths",
+      "ceiling": 69.16,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_b2_service_outcome_round2",
+      "ceiling": 70.4,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_bridge",
+      "ceiling": 368.25,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_bytecode_takeover_native",
+      "ceiling": 79.17,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_bytecode_takeover_native_active",
+      "ceiling": 90.5,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_container_stop",
+      "ceiling": 73.36,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_host_commands_own_root_b",
+      "ceiling": 85.4,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_project_driver",
+      "ceiling": 613.02,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_run_holds",
+      "ceiling": 67.1,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_s36b_goal_log_bounds",
+      "ceiling": 33.7,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_s40_conformance_l20",
+      "ceiling": 34.1,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_session_guard",
+      "ceiling": 7.23,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_trial_run_driver_bugs",
+      "ceiling": 115.5,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_write_merge",
+      "ceiling": 113.4,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "codex:tests.test_write_merge_sweeps",
+      "ceiling": 134.31,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "root:test_e2e_version_jump",
+      "ceiling": 139.7,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "root:test_install_journal",
+      "ceiling": 120.0,
+      "seconds": null,
+      "status": "not_measured"
+    },
+    {
+      "module": "root:test_setup_sh",
+      "ceiling": 269.61,
+      "seconds": null,
+      "status": "not_measured"
+    }
+  ],
+  "budgets_enforced": false,
+  "debt_retirement_required": [],
+  "debt_retirable_local": [],
+  "discovery_seconds": 2.72714416612871,
+  "preflight_seconds": 9.907430958934128,
+  "metadata_errors": [],
+  "partial": false,
+  "profile": "ci",
+  "requirement_failures": [],
+  "units": 1,
+  "tests": {
+    "codex": 33
+  },
+  "failed_units": [],
+  "slowest_units": [
+    [
+      "codex:tests.test_s26_container_dispatch",
+      0.9
+    ]
+  ],
+  "logs": "/private/tmp/ptlbylzcgu"
+}

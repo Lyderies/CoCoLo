@@ -463,6 +463,8 @@ def recording_status(history, authority: ServiceRecordAuthority, orchestration_h
         try:
             binding = contexts._lease_binding(history, row)
         except HistoryError:
+            # A3X4-1: counted, never hidden. Its orchestration cannot be read either, so a filtered status counts it.
+            status["unrecordable"]["binding_unreadable"] = status["unrecordable"].get("binding_unreadable", 0) + 1
             continue
         if orchestration_handle is not None and binding.orchestration_handle != orchestration_handle:
             continue
@@ -492,6 +494,7 @@ _PLAIN = {
     "host_class": "it belongs to the other host (Codex or Claude)",
     "context_state": "its stored inputs are not in a state that can be recorded",
     "legacy_no_context": "it was stored by an older version without its inputs",
+    "binding_unreadable": "its stored run binding could not be read (the history may be damaged); run learning-status",
 }
 
 

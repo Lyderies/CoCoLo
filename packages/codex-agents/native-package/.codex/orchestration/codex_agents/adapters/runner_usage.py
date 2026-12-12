@@ -129,6 +129,9 @@ def version_tuple(text):
     return tuple(int(x) for x in m.groups()) if m else None
 
 
+ROLLOUT_READ_MAX = 4 << 20       # A4R-5: rollout bytes read per TurnMeter.read call
+
+
 class TurnMeter:
     """Incremental reader of one turn's rollout lines. `read()` takes the lines written since the last call (whole
     lines only) and keeps: the number of model calls seen, the latest turn_token_usage and its turn id, and the
@@ -140,6 +143,7 @@ class TurnMeter:
         self._now = now
         self._threshold = threshold
         self._lock = threading.Lock()
+        self._skipping = False
         self.calls = 0
         self.turn_id = None
         self.turn_usage = None
@@ -148,17 +152,32 @@ class TurnMeter:
         self.cross_reading = None   # the reading at that call
 
     def read(self):
+        """A4R-5: at most ROLLOUT_READ_MAX bytes per call, from a regular file opened without following a link or
+        blocking on a FIFO; a line longer than one read is skipped whole."""
+        from ..runner_records import open_regular
         with self._lock:
             path = self._path_fn()
             if not path:
                 return
             try:
-                with open(path, "rb") as fh:
+                with os.fdopen(open_regular(path), "rb") as fh:
                     fh.seek(self._pos)
-                    data = fh.read()
+                    data = fh.read(ROLLOUT_READ_MAX)
             except OSError:
                 return
+            if self._skipping:
+                nl = data.find(b"\n")
+                if nl < 0:
+                    self._pos += len(data)
+                    return
+                self._pos += nl + 1
+                data = data[nl + 1:]
+                self._skipping = False
             end = data.rfind(b"\n") + 1
+            if end == 0 and len(data) >= ROLLOUT_READ_MAX:
+                self._pos += len(data)
+                self._skipping = True
+                return
             self._pos += end
             for line in data[:end].decode("utf-8", "replace").splitlines():
                 try:

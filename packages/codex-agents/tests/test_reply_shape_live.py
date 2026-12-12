@@ -44,7 +44,8 @@ DRIVERS = (
         'test_account_billing_execution', 'test_run_holds', 'test_project_orchestration',
         'test_claim_denial_recovery', 'test_project_driver', 'test_account_settlement_driver',
         'test_account_settlement_lifecycle', 'test_account_settlement_recovery',
-        'test_b4t_record_after_handover')),  # RS-B-B4t-2.1: history.stored_route's real producer
+        'test_b4t_record_after_handover',  # RS-B-B4t-2.1: history.stored_route's real producer
+        'test_unfreeze_restart')),  # UNF-2b: service.stop_for_restart's real producer
     ('host open/billing', (
         'test_project_host_open', 'test_host_open_lane', 'test_required_host_open',
         'test_account_billing_admission', 'test_account_billing_jobs', 'test_account_slot_health')),

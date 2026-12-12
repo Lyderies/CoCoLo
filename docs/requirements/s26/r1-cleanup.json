@@ -1,0 +1,22 @@
+{
+  "known_warning_pids": {
+    "14744": "absent",
+    "14748": "absent",
+    "15460": "absent",
+    "15464": "absent",
+    "15467": "absent",
+    "15484": "absent"
+  },
+  "all_started_commands_finished": true,
+  "global_process_inventory": "ps denied by sandbox; primary native orphan audit required",
+  "removed_round_temp_folders": [
+    "signature-execution-3v8src4j",
+    "signature-execution-84afpmkl",
+    "signature-execution-qjq2a4k9",
+    "cocolo-test-record-5s1dmwc6",
+    "cocolo-test-record-bepimxlg",
+    "signature-execution-eg16vdwh",
+    "signature-execution-0u8763n7"
+  ],
+  "older_scratch_data": "untouched"
+}

@@ -904,32 +904,112 @@ def _verify_bytecode_fd(descriptor, sources, digest, bound):
     return bytecode_runtime.verify_bytes(files, sources, digest, bound)
 
 
-def _bytecode_problem(target, manifest):
+def _installed_runtime_digest(contents: dict[str, bytes]) -> str:
+    """UPD-0888-1: the runtime digest the INSTALLED version itself named its bytecode folder by.
+
+    `contents` are the installed files the install manifest owns (paths under `.codex/orchestration/`). The installing
+    version computed the folder name in `_prepare_bytecode` from ITS OWN runtime file list, which ships as the
+    installed `codex_agents/runtime_files.py`; that list is read here without executing it. Judging an older install
+    by this release's list (0.8.87 adds three runtime files 0.8.85 never had) named a folder the old install never
+    used, so setup's proof failed and removed valid bytecode. The digest only names the folder: the bytecode there must
+    still be bound by the install manifest's `bytecode_digest`, record this same digest, list exactly the installed
+    Python sources and equal a fresh compilation of each, so nothing in the installed list can make foreign bytecode
+    pass."""
+    declaration = contents.get('codex_agents/runtime_files.py')
+    names = () if declaration is None else bytecode_runtime.declared_runtime_files(declaration)
+    if names and set(names) <= set(contents):
+        return bytecode_runtime.contents_digest({name: contents[name] for name in names})
+    return bytecode_runtime.contents_digest({name: data for name, data in sorted(contents.items()) if name.endswith('.py')})
+
+
+def _private_folder(name, parent):
+    """Open a bytecode folder below `parent` without following a symlink; it must be this user's and mode 0700."""
+    descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    info = os.fstat(descriptor)
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        os.close(descriptor)
+        raise ValueError('bytecode folder owner or mode is unsafe')
+    return descriptor
+
+
+def _proven_digest_folder(outer, name, sources, digest, bound):
+    """UPD-0888-5: a digest folder below `.cocolo-bytecode` holds exactly this interpreter's bytecode folder, and that
+    folder equals a fresh compilation bound by `bound`. A missing interpreter folder beside other entries, an empty
+    digest folder, another interpreter's folder or staging leftovers cannot be proven by this interpreter, so they are
+    a problem (the proof removes them; launch then uses source)."""
+    version = _private_folder(name, outer)
+    try:
+        key = bytecode_runtime.interpreter_key()
+        if os.listdir(version) != [key]:
+            raise ValueError('a bytecode digest folder holds entries other than this interpreter\'s proven bytecode')
+        folder = _private_folder(key, version)
+        try:
+            _verify_bytecode_fd(folder, sources, digest, bound)
+        finally:
+            os.close(folder)
+    finally:
+        os.close(version)
+
+
+def _proven_bytecode_tree(target, sources, digest, bound):
+    """Setup's proof (verify-bytecode) of the WHOLE installed `.cocolo-bytecode` folder; raises on the first problem.
+
+    UPD-0888-3/-5: absence is only ever the whole folder missing or the bound digest folder missing (a previous proof
+    removed it): an installed project folder never activates, launch uses source. When the bound digest folder exists,
+    everything beneath it is judged (`_proven_digest_folder`).
+    UPD-0888-6: every sibling digest folder is judged too, whether or not the bound one verified: the only sibling an
+    install or prepare-bytecode leaves is this release's prepared candidate (S13H-U2), proven against a fresh compilation
+    of the candidate bundle. Anything else is a problem, so the proof removes it."""
+    parent, name = _open_parent_fd(target, (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix())
+    try:
+        try:
+            outer = _private_folder(name, parent)
+        except FileNotFoundError:  # O_NOFOLLOW: a symlink, even a dangling one, is ELOOP, never absent
+            return  # no installed bytecode at all
+    finally:
+        os.close(parent)
+    try:
+        entries = set(os.listdir(outer))
+        if digest in entries:
+            _proven_digest_folder(outer, digest, sources, digest, bound)
+        others = entries - {digest}
+        if others:
+            candidate_sources, _compiled, candidate, candidate_bound = _prepare_bytecode(target, _bundle_files())
+            if others != {candidate}:
+                raise ValueError('the installed bytecode folder holds folders no install binds')
+            _proven_digest_folder(outer, candidate, candidate_sources, candidate, candidate_bound)
+    finally:
+        os.close(outer)
+
+
+def _bytecode_problem(target, manifest, *, absent_is_proven=False):
+    """Why the installed bytecode folder the manifest binds is not proven, or None.
+
+    Without `absent_is_proven` (installer verify) the bound interpreter folder must exist and verify. With it (setup's
+    proof, verify-bytecode) the whole `.cocolo-bytecode` folder is judged by `_proven_bytecode_tree`: a missing folder
+    or missing bound digest folder is nothing to prove (UPD-0888-3), anything present is judged in full (UPD-0888-5/-6)."""
     try:
         prefix = MANIFEST_PATH.parent.as_posix() + '/'
         contents = {relative[len(prefix):]: _read_managed_bytes(target, relative)
                     for relative in manifest['files'] if relative.startswith(prefix)}
-        from codex_agents.runtime_files import RUNTIME_FILES, runtime_digest
-        digest = (runtime_digest({name: contents[name] for name in RUNTIME_FILES})
-                  if set(RUNTIME_FILES) <= set(contents) else
-                  bytecode_runtime.contents_digest({name: data for name, data in sorted(contents.items()) if name.endswith('.py')}))
+        digest = _installed_runtime_digest(contents)
         sources = {'r:' + name: (target.path / prefix / name, data)
                    for name, data in contents.items() if name.endswith('.py')}
+        if absent_is_proven:
+            _proven_bytecode_tree(target, sources, digest, manifest.get('bytecode_digest'))
+            return None
         parent, first = _open_parent_fd(target, prefix + bytecode_runtime.FOLDER)
         try:
             for part in (first, digest, bytecode_runtime.interpreter_key()):
-                descriptor = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-                info = os.fstat(descriptor)
-                if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
-                    os.close(descriptor)
-                    raise ValueError('bytecode folder owner or mode is unsafe')
+                descriptor = _private_folder(part, parent)
                 os.close(parent)
                 parent = descriptor
             _verify_bytecode_fd(parent, sources, digest, manifest.get('bytecode_digest'))
         finally:
             os.close(parent)
-    except (OSError, ValueError, KeyError, TypeError, EOFError, InstallError) as error:
-        return 'bytecode verification failed: ' + str(error)
+    except (OSError, ValueError, KeyError, TypeError, EOFError, InstallError,
+            SyntaxError, StopIteration, RecursionError) as error:  # an unreadable installed runtime list fails closed
+        return 'bytecode verification failed: ' + (str(error) or type(error).__name__)
     return None
 
 
@@ -952,7 +1032,7 @@ def verify_bytecode(path: Path) -> dict:
             reason = bytecode_runtime.problem(ORCHESTRATION_ROOT)
             found += [('release', reason)] if reason else []
         if manifest is not None:
-            reason = _bytecode_problem(target, manifest)
+            reason = _bytecode_problem(target, manifest, absent_is_proven=True)
             found += [('installed', reason)] if reason else []
         elif os.path.lexists(target.path / MANIFEST_PATH.parent / bytecode_runtime.FOLDER):
             found.append(('installed', 'no install manifest binds this bytecode folder'))

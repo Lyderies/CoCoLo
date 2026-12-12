@@ -96,7 +96,8 @@ from . import codex_preparation, container_launch, health_resources, user_settin
 from .container_recovery import ContainerRecovery
 from .recovery_report import EXPIRY_SECONDS, RECOVERY_REASONS
 from .control_api import ControlScope
-from .dispatch_api import dispatch_request_digest
+from .dispatch_api import (DISPATCH_CAUSES, DISPATCH_SETTLED_SUFFIX, DISPATCH_STOPPED_MESSAGE, cause_detail,
+                           dispatch_request_digest)
 from .execution_grant import ExecutionRegistrationInput, checked_execution_grant
 from .history_contracts import AttemptBinding, HistoryError, _DIGEST, _ID, matches
 from .project_holds_schema import attempt_identity
@@ -170,6 +171,8 @@ class UsageRecovery:
                         'running', 'failed', 'cancelled'})
     INTERRUPTED_MESSAGE = ('The resend did not finish (the send failed or CoCoLo\'s service restarted); '
                            'this run has stopped and was not sent again.')
+    CLEANUP_UNCONFIRMED_MESSAGE = ('CoCoLo\'s service restarted before the cut-off run\'s cleanup was confirmed; '
+                                   'this run has stopped and was not sent again.')
 
     def __init__(self, request_id, task, *, owner):
         self.request_id, self.task, self.owner = request_id, deepcopy(task), owner
@@ -253,6 +256,11 @@ class UsageRecovery:
         self.state = 'failed'
         self.message = self.INTERRUPTED_MESSAGE
 
+    def cleanup_unconfirmed(self):
+        """A4D-2: a cut-off run whose preparation was not confirmed retired before a restart is never resent."""
+        if self.mid_run and self.state in {'waiting_for_usage', 'usage_exhausted'}:
+            self.state, self.message = 'failed', self.CLEANUP_UNCONFIRMED_MESSAGE
+
     def resent(self, reply, *, now_ms):
         if self.state == 'cancelled':
             return reply
@@ -287,6 +295,18 @@ class UsageRecovery:
         for name in fields - {'request_id', 'task', 'owner'}:
             setattr(restored, name, value[name])
         return restored
+
+
+class SweepResult(dict):
+    """A4D-1: a lost-run sweep's answer: handle -> (host class, 'released' or 'held'), and what it could not settle.
+
+    `complete` is True only when the sweep listed every journal entry and read each one, and no entry or recovery
+    step failed; `pending` holds the handles it left unsettled (an outstanding process intent of any instance
+    included). A plain mapping says neither, so it never counts as a clean stop."""
+
+    def __init__(self, lost=(), *, complete=False, pending=frozenset()):
+        super().__init__(lost)
+        self.complete, self.pending = complete is True, frozenset(pending)
 
 
 def _wall_ms():
@@ -356,6 +376,9 @@ REASON_CODES = frozenset({
     'result_capacity_full', 'result_capacity_busy',
     # O0c M1: its child's cleanup could not be confirmed; its slot stays held until its service is replaced.
     'run_cleanup_unconfirmed',
+    # D-CAP-1: its dispatch ended without a result (or was never sent); this service settles it, and its view's
+    # message names the fixed cause.
+    'run_dispatch_failed',
 }) | PREPARATION_STAGE_REASONS
 _REGISTER_FIELDS = {'purpose', 'orchestration_handle', 'run_id', 'host_client', 'assignment', 'task', 'route',
                     'parent_grant'}
@@ -369,6 +392,11 @@ _CAPACITY_REASONS = {'history_result_capacity': 'result_capacity_full',
                      'history_result_capacity_busy': 'result_capacity_busy'}
 _AFTER = frozenset({'ready', 'reporting', 'terminal', 'acknowledging', 'cleanup', 'releasing', 'retiring', 'released',
                     'cleanup_unconfirmed'})
+# D-CAP-1: the result lane's states of a bound run before its result was handed over for publication; only the
+# dispatch job hands it over, so a run in one of these whose job ended can never publish.
+_UNPUBLISHED = frozenset({'reserved', 'execution_consumed', 'execution_issued', 'execution_unknown'})
+SETTLE_RETRY_SECONDS = 1.0
+SETTLE_RETRY_MAX_SECONDS = 10.0
 # O0c M1: a recorded result whose child's cleanup can never be confirmed in this service. It keeps every
 # slot (a child may still be alive) and is no longer under way, so the host can be replaced once idle;
 # the stopping service settles it on the kernel's evidence, or the next one does.
@@ -446,6 +474,11 @@ class _Run:
     own_reply: dict | None = None  # B4s r1: the account's answer, kept until the workspace is confirmed gone
     own_workspace: str | None = None
     usage_cutoff: bool = False
+    # D-CAP-1: when it became `ready`, and why its dispatch can no longer publish (a fixed identifier).
+    ready_at: float | None = None
+    dispatch_cause: str | None = None
+    # D-CAP-1 round 2 (DCAP1-8): (cause, detail) its client last reported for this attempt, approved codes only.
+    client_failure: tuple | None = None
 
 
 class _Call(local):
@@ -522,8 +555,9 @@ class _RateLimitRecorder:
 
 
 # run.check (S10): may a new run open, asked before the account admits it.
+# run.dispatch_cause (D-CAP-1 round 2, DCAP1-8): a client says why its dispatch of the run was refused at its end.
 _OPERATIONS = frozenset({'run.check', 'run.register', 'run.prepare', 'run.recorded', 'run.describe', 'run.abandon',
-                         'run.wait', 'run.usage_cancel'})
+                         'run.wait', 'run.usage_cancel', 'run.dispatch_cause'})
 
 
 class RunDriver:
@@ -760,11 +794,27 @@ class RunDriver:
                         entry['originals']['orchestration_handle'], handle, attempt, host_client=enrolled.host_client)
             self._reply(connection, self._usage_view(request['run_handle']))
             return
+        if request['operation'] == 'run.usage_cancel':
+            # A4D-3: no usage recovery has this handle; it is never taken as another operation (the recorded hint).
+            self._reply(connection, {'state': 'refused', 'reason_code': 'usage_recovery_not_found'})
+            return
         if request['operation'] == 'run.check':
             # S10 review r1: asked by the opening CLI before the account admits anything (no binding, provenance,
             # receipt or run state yet). Its run handle names the orchestration; the account gives the run's later.
             self._reply(connection, self._check_new_run(request['run_handle'], request['attempt'], request['inputs_digest'],
                                                         enrolled.host_client))
+            return
+        if request['operation'] == 'run.dispatch_cause':
+            # D-CAP-1 round 2 (DCAP1-8): kept on this attempt's run (one, the latest) and as the service's last
+            # dispatch failure; approved codes only, anything else is ignored.
+            run = self._runs.get(key)
+            if run is None:
+                self._reply(connection, self._unheld_reply(request['run_handle'], enrolled.host_client))
+            elif run.host_client != enrolled.host_client:
+                self._reply(connection, {'state': 'refused', 'reason_code': 'history_not_authorized'})
+            else:
+                self._client_cause(run, context)
+                self._reply(connection, self._view(run))
             return
         if request['operation'] == 'run.prepare':
             failed = self._late_failure(key, request['inputs_digest'], enrolled.host_client)
@@ -815,7 +865,7 @@ class RunDriver:
                 self._recorded(key, request['inputs_digest'], context, enrolled.host_client)
         except HistoryError as error:
             # S10: the one refusal that carries its plain reason (folder, free, needed, how to change the limit).
-            extra = {'message': str(error)} if error.reason_code == 'resource_low' else {}
+            extra = {'message': str(error)} if error.reason_code == 'resource_low' or getattr(error, 'container_refusal', False) else {}
             self._reply(connection, {'state': 'refused', 'reason_code': error.reason_code, **extra})
             return
         run = self._runs[key]
@@ -898,6 +948,18 @@ class RunDriver:
         if stop is not None:
             raise HistoryError('resource_low', message=stop.text)
 
+    def _admit_container(self, handle, provider):
+        if self._containers is None:
+            return
+        try:
+            self._containers.admit_dispatch(handle, provider)
+        except container_launch.ContainerLaunchRefused as error:
+            reason = (error.reason if error.reason in {'cocolo_login_unavailable', 'cocolo_login_busy'}
+                      else 'history_service_unavailable')
+            failure = HistoryError(reason, message=str(error))
+            failure.container_refusal = True
+            raise failure from None
+
     def _register(self, key, inputs_digest, value, host_client):
         # The host class is the enrolled one; the context may only repeat it.
         if (value.keys() != _REGISTER_FIELDS or value['purpose'] != 'register' or host_client not in HOST_CLIENTS
@@ -928,6 +990,10 @@ class RunDriver:
         prospective = OpenScopeContext(self._scope, value['orchestration_handle'], value['assignment'], value['task'],
                                        value['route'], value['parent_grant'], None)
         prospective.snapshot()
+        # S20-6 / S26: OS writer reservation precedes even this host's registration slot (container mode only;
+        # S26-OFF: process mode registers exactly as before).
+        if self._containers is not None:
+            self._admit_container(key[0], prospective.route['provider'])
         run = self._runs[key] = _Run(key, self._scope, host_client, prospective, value['run_id'], inputs_digest)
         run.opened_at = self._clock()
         self._submit_registration(run)
@@ -1062,8 +1128,17 @@ class RunDriver:
     @staticmethod
     def _view(run):
         run.failed_viewed = run.failed_viewed or run.state == 'failed'
-        return {'state': 'failed' if run.state == 'failed' else ('ready' if run.state in _AFTER else 'preparing'),
+        view = {'state': 'failed' if run.state == 'failed' else ('ready' if run.state in _AFTER else 'preparing'),
                 'reason_code': run.reason}
+        if run.state == 'failed' and run.reason == 'run_dispatch_failed' and run.dispatch_cause is not None:
+            # D-CAP-1: a fixed identifier only, and whether this service has settled it yet.
+            view['message'] = (DISPATCH_STOPPED_MESSAGE + run.dispatch_cause
+                               + (DISPATCH_SETTLED_SUFFIX if run.own_settled else ''))
+        client = getattr(run, 'client_failure', None)
+        if client is not None:
+            # D-CAP-1 round 2 (DCAP1-8): why its client's dispatch was refused, kept for this attempt.
+            view['client_failure'] = {'cause': client[0], 'detail': client[1]}
+        return view
 
     @staticmethod
     def _reply(connection, value):
@@ -1119,6 +1194,8 @@ class RunDriver:
         the run keeps its first reason and everything not proven free; its
         preparation is given back only when no claim of it can ever be admitted.
         """
+        if self._containers is not None and not run.claim_sent:
+            self._containers.release_admission(run.key[0])
         if run.state in _CLOSING:
             run.state = 'failed'
             if not run.claim_sent or run.denied:
@@ -1195,6 +1272,10 @@ class RunDriver:
         now = self._clock()
         if reason in _PUBLISH_REFUSALS or _wall_ms() >= run.receipt['deadline_at_ms']:
             run.publish_at = None
+            # D-CAP-1 round 2 (DCAP1-6): its result can never be published here, so this service settles it with
+            # the same proof-gated steps (`_settle_dispatch_failed`; the writer's arbitration first) instead of
+            # holding it until the next one. It fails `run_failed` as before.
+            run.dispatch_cause = 'publication_failed'
             self._fail(run, 'run_failed')
             return
         if run.publish_at is None:
@@ -1238,6 +1319,8 @@ class RunDriver:
             except JournalError:
                 pass  # Left for the container's recovery, which finds it never admitted.
         self._forget_intent(run)
+        if self._containers is not None:
+            self._containers.release_admission(run.key[0])
         self._give_back(run)
         run.closed = run.prepared is None
 
@@ -1298,6 +1381,9 @@ class RunDriver:
                         self._memory.retired_preparation(handle)
                     self._giving_back.remove(handle)
                     self._cleanup_retry.pop(handle, None)
+                    key = self._prepared_runs().pop(handle, None)
+                    if key is not None:
+                        self._note_retired(key)  # A4D-2: retired, so its workspace is confirmed gone
                 elif state == 'unknown':
                     # Its workspace may still be there: kept, and its removal asked for again later.
                     if self._memory is not None:
@@ -1399,7 +1485,12 @@ class RunDriver:
         if self._usage_cancelled((request.run_handle, request.attempt)):
             return None
         run = self._runs.get((request.run_handle, request.attempt))
-        if run is None or run.context is None or run.state not in _AFTER - {'released'}:
+        # D-CAP-1: a run whose dispatch ended keeps answering status reads of its job (which says `unknown`), never a
+        # submit: nothing of it can be launched again.
+        stopped = (run is not None and run.state == 'failed'
+                   and (run.reason == 'run_dispatch_failed' or getattr(run, 'dispatch_cause', None) is not None))
+        if (run is None or run.context is None or (run.state not in _AFTER - {'released'} and not stopped)
+                or (stopped and request.operation != 'dispatch.status')):
             return None
         digest = dispatch_request_digest(request)
         # The submit's own token is pinned for as long as the driver holds the run;
@@ -1416,7 +1507,8 @@ class RunDriver:
                     run.dispatch_tokens.pop(next(iter(run.dispatch_tokens)))
                 run.dispatch_tokens[token] = digest
         return DispatchAuthorization(self._control_scope(), digest, run.context,
-                                     frozenset({'dispatch.submit', 'dispatch.status'}))
+                                     frozenset({'dispatch.status'}) if stopped
+                                     else frozenset({'dispatch.submit', 'dispatch.status'}))
 
     def _control_scope(self):
         return ControlScope(**self._scope.as_data())
@@ -1473,12 +1565,20 @@ class RunDriver:
     def _restore_usage_fields(entry):
         """The journal's optional per-request fields (decision 691), each checked; None when absent."""
         restored = {}
-        active = entry.get('active')
-        if active is not None:
-            if (type(active) is not list or len(active) != 2 or type(active[0]) is not str
-                    or type(active[1]) is not int):
-                raise ValueError()
-            restored['active'] = (active[0], active[1])
+        # A4D-2 (review F1): `active_retired` is the key of the run whose preparation was confirmed retired, so it
+        # can only ever count for that run, never a later replacement.
+        for name in ('active', 'cut', 'active_retired'):
+            value = entry.get(name)
+            if value is not None:
+                if (type(value) is not list or len(value) != 2 or type(value[0]) is not str
+                        or type(value[1]) is not int):
+                    raise ValueError()
+                restored[name] = (value[0], value[1])
+        for name in ('cut_retired',):  # A4D-2: the cut-off run's confirmed retirement, stored once known
+            if name in entry:
+                if type(entry[name]) is not bool:
+                    raise ValueError()
+                restored[name] = entry[name]
         for name in ('attempted_at',):
             if name in entry:
                 if type(entry[name]) is not int or entry[name] < 0:
@@ -1525,12 +1625,16 @@ class RunDriver:
                 recovery = UsageRecovery.restore(entry['recovery'])
                 if (recovery.request_id != handle or type(entry['originals']) is not dict
                         or entry.keys() - {'recovery', 'originals', 'reply', 'active', 'attempted_at',
-                                           'reset_source', 'cutoff'}):
+                                           'reset_source', 'cutoff', 'cut', 'cut_retired', 'active_retired'}):
                     raise ValueError()
                 restored[handle] = {'originals': entry['originals'], **self._restore_usage_fields(entry),
                                     'recovery': recovery, 'future': None}
                 # S38-6: a resend in flight when the last service stopped is never sent again; it stops plainly.
                 recovery.interrupted()
+                # A4D-2: nothing of the cut-off run is in this service's memory; only a stored confirmation of its
+                # preparation's retirement may still allow its resend. Without one it stops plainly.
+                if restored[handle].get('cut_retired') is not True:
+                    recovery.cleanup_unconfirmed()
             self._usage = restored
         except (ValueError, TypeError, KeyError):
             raise HistoryError('history_service_unavailable') from None
@@ -1538,18 +1642,23 @@ class RunDriver:
             if descriptor != -1:
                 os.close(descriptor)
 
-    def _persist_usage(self):
+    def _persist_usage(self, replace=None):
         # The project host is the sole writer, as for its launch journal. No
         # partial result body is part of this record. An uncertain in-flight
         # resend remains resending after restart and is never sent twice.
+        # A4D-4: `replace` (handle -> entry) is written in place of the live entry: a change is durable before
+        # the live entry shows it.
         if not hasattr(self, '_usage_path'):
             return  # In-memory driver fixtures have no persistence owner.
+        entries = {handle: (replace or {}).get(handle, entry) for handle, entry in self._usage.items()}
         value = {'version': 1, 'project_id': self._scope.project_id, 'requests': {
             handle: {'recovery': entry['recovery'].snapshot(), 'originals': entry['originals'],
                      **{name: entry[name] for name in ('reply', 'attempted_at', 'reset_source', 'cutoff')
                         if entry.get(name) is not None},
-                     **({'active': list(entry['active'])} if entry.get('active') is not None else {})}
-            for handle, entry in self._usage.items()}}
+                     **{name: entry[name] for name in ('cut_retired',) if entry.get(name) is True},
+                     **{name: list(entry[name]) for name in ('active', 'cut', 'active_retired')
+                        if entry.get(name) is not None}}
+            for handle, entry in entries.items()}}
         body = canonical_json(value)
         if len(body) > 5 * 1_048_576:
             raise HistoryError('history_service_unavailable')
@@ -1641,9 +1750,11 @@ class RunDriver:
                 'resets': recovery.resets, 'orchestration_handle': entry['originals']['orchestration_handle'],
                 'replacement_run_handle': reply.get('run_handle') or (active[0] if active else None)}
 
-    def _queue_usage_cutoff(self, run):
-        # Called only after release and preparation retirement. A resend is
-        # collected by its existing future, preserving the one-resend budget.
+    def _queue_usage_cutoff(self, run, *, retired=False):
+        # Called only after release. A resend is collected by its existing future,
+        # preserving the one-resend budget. A4D-2: `retired` only when the run's
+        # preparation was retired (cleaned); its resend waits for that confirmation
+        # (`_note_retired`), which is stored with the recovery.
         if run.key[0] in self._usage or any(entry.get('active') == run.key for entry in self._usage.values()):
             return
         if not self._room_for_usage():
@@ -1657,8 +1768,28 @@ class RunDriver:
             'assignment': deepcopy(prospective.assignment), 'parent_grant': deepcopy(prospective.parent_grant),
             'route': deepcopy(prospective.route)},
             # S38-8: the provider that ran out is held until its measured reset (or the minimum wait).
-            **({'cutoff': {'provider': provider, 'at': self._wall_clock()}} if type(provider) is str else {})}
+            **({'cutoff': {'provider': provider, 'at': self._wall_clock()}} if type(provider) is str else {}),
+            'cut': run.key, 'cut_retired': retired is True}
         self._persist_usage()
+
+    def _note_retired(self, key):
+        """A4D-2: the run `key`'s preparation is retired (its workspace confirmed gone). A recovery cut off on that
+        run (or whose resent run it is) may now be resent; the confirmation is stored before it counts."""
+        changed = False
+        for entry in getattr(self, '_usage', {}).values():
+            if entry.get('cut') == key and entry.get('cut_retired') is not True:
+                entry['cut_retired'] = changed = True
+            if entry.get('active') == key and entry.get('active_retired') != key:
+                entry['active_retired'], changed = key, True  # bound to this run (review F1)
+        if changed:
+            try:
+                self._persist_usage()
+            except Exception:
+                pass  # Kept here and written with the next change; a restart before that stops it plainly.
+
+    def _prepared_runs(self):
+        """A4D-2: given-back preparation handle -> its run's key, for a released run whose cleanup was unknown."""
+        return self.__dict__.setdefault('_prepared_keys', {})
 
     def _usage_enrolled(self, function, *args, **options):
         """Helper thread: the client calls of a usage resend enroll under this host's own thread-bound owner.
@@ -1738,70 +1869,97 @@ class RunDriver:
         only the account's data starts a resend, and two resends are at least USAGE_RETRY_MIN_MS apart.
         """
         reader = self._usage_reader or self._usage_executor
-        for entry in self._usage.values():
-            recovery, future = entry['recovery'], entry['future']
-            if future is not None:
-                if not future.done():
-                    if entry.get('active') is not None and entry.get('active_persisted') != entry['active']:
-                        entry['active_persisted'] = entry['active']
-                        self._persist_usage()  # Decision 691 L6: the replacement run is known at once.
-                    continue
-                try:
-                    reply = future.result()
-                except Exception:
-                    entry['future'] = None
-                    if entry.pop('reading_reset', False):
-                        continue  # A failed reset read sends nothing; it is read again later.
-                    if entry.pop('open_attempted', False):
-                        recovery.interrupted()
-                        self._stop_usage_replacement(entry)
-                    else:
-                        recovery.not_sent()
-                        entry.pop('reset_source', None)
-                    self._persist_usage()
-                    continue
-                if (type(reply) is dict and reply.get('open', {}).get('terminal_state') == 'usage_exhausted'
-                        and entry.get('active') in self._runs):
-                    # Keep the reservation resending until the original driver's
-                    # account release and preparation retirement are confirmed.
-                    # A restart in this interval must never authorize a resend.
-                    continue
+        for handle, entry in list(self._usage.items()):
+            try:
+                self._step_usage_entry(handle, entry, reader)
+            except Exception:
+                pass  # A4D-4: one recovery's failure (a persist, a submit) never stops the others; asked again later
+
+    def _step_usage_entry(self, handle, entry, reader):
+        """One recovery's owner-thread step (see `_step_usage`)."""
+        recovery, future = entry['recovery'], entry['future']
+        if future is not None:
+            if not future.done():
+                if entry.get('active') is not None and entry.get('active_persisted') != entry['active']:
+                    entry['active_persisted'] = entry['active']
+                    self._persist_usage()  # Decision 691 L6: the replacement run is known at once.
+                return
+            try:
+                reply = future.result()
+            except Exception:
                 entry['future'] = None
-                entry.pop('open_attempted', None)
                 if entry.pop('reading_reset', False):
-                    if recovery.state not in {'cancelled', 'failed'}:
-                        recovery.refused(reset_at_ms=reply)
-                        entry['reset_source'] = 'account'
-                        self._persist_usage()
-                    continue
-                recovery.resent(reply, now_ms=self._wall_clock())
-                entry['reply'] = reply
-                entry['reset_source'] = 'account'  # A refused resend's reset is the account route's own.
-                if (recovery.state != 'cancelled' and reply.get('ready') and
-                        reply.get('open', {}).get('terminal_state') == 'usage_exhausted'):
-                    recovery.exhausted(reset_at_ms=None, partial=None, discard=lambda partial: None)
-                    provider = reply.get('route', {}).get('provider')
-                    if type(provider) is str:
-                        entry['cutoff'] = {'provider': provider, 'at': self._wall_clock()}
+                    return  # A failed reset read sends nothing; it is read again later.
+                if entry.pop('open_attempted', False):
+                    recovery.interrupted()
+                    self._stop_usage_replacement(entry)
+                else:
+                    recovery.not_sent()
+                    entry.pop('reset_source', None)
                 self._persist_usage()
-                continue
-            if recovery.state not in {'waiting_for_usage', 'usage_exhausted'}:
-                continue
-            now = self._wall_clock()
-            unconfirmed = recovery.reset_at_ms is None or (
-                entry.get('reset_source') == 'caller' and now >= recovery.reset_at_ms)
-            if unconfirmed:
-                if now >= entry.get('read_reset_at', 0):
-                    entry['reading_reset'] = True
-                    entry['read_reset_at'] = now + 60_000
-                    entry['future'] = reader.submit(self._usage_enrolled, self._usage_reset, entry)
-            elif (now >= entry.get('attempted_at', -USAGE_RETRY_MIN_MS) + USAGE_RETRY_MIN_MS
-                  and recovery.begin_resend(now_ms=now, actor='cocolo',
-                      cleanup_confirmed=entry.get('active') not in self._runs if hasattr(self, '_runs') else True)):
-                entry['attempted_at'] = now
-                entry['open_attempted'] = False
-                self._persist_usage()  # Commit the resend reservation before any I/O.
+                return
+            if (type(reply) is dict and reply.get('open', {}).get('terminal_state') == 'usage_exhausted'
+                    and entry.get('active') in self._runs):
+                # Keep the reservation resending until the original driver's
+                # account release and preparation retirement are confirmed.
+                # A restart in this interval must never authorize a resend.
+                return
+            entry['future'] = None
+            entry.pop('open_attempted', None)
+            if entry.pop('reading_reset', False):
+                if recovery.state not in {'cancelled', 'failed'}:
+                    recovery.refused(reset_at_ms=reply)
+                    entry['reset_source'] = 'account'
+                    self._persist_usage()
+                return
+            recovery.resent(reply, now_ms=self._wall_clock())
+            entry['reply'] = reply
+            entry['reset_source'] = 'account'  # A refused resend's reset is the account route's own.
+            if (recovery.state != 'cancelled' and reply.get('ready') and
+                    reply.get('open', {}).get('terminal_state') == 'usage_exhausted'):
+                recovery.exhausted(reset_at_ms=None, partial=None, discard=lambda partial: None)
+                # A4D-2: the resent run was cut off; its own preparation's retirement gates the next resend. A
+                # confirmation recorded for an earlier active run (one rerouted away from) never counts (review F1).
+                cut = entry['cut'] = entry.get('active')
+                entry['cut_retired'] = cut is not None and entry.get('active_retired') == cut
+                provider = reply.get('route', {}).get('provider')
+                if type(provider) is str:
+                    entry['cutoff'] = {'provider': provider, 'at': self._wall_clock()}
+            self._persist_usage()
+            return
+        if recovery.state not in {'waiting_for_usage', 'usage_exhausted'}:
+            return
+        now = self._wall_clock()
+        unconfirmed = recovery.reset_at_ms is None or (
+            entry.get('reset_source') == 'caller' and now >= recovery.reset_at_ms)
+        if unconfirmed:
+            if now >= entry.get('read_reset_at', 0):
+                entry['reading_reset'] = True
+                entry['read_reset_at'] = now + 60_000
+                entry['future'] = reader.submit(self._usage_enrolled, self._usage_reset, entry)
+        elif now >= entry.get('attempted_at', -USAGE_RETRY_MIN_MS) + USAGE_RETRY_MIN_MS:
+            # A4D-2: a cut-off run's resend waits for its preparation's confirmed retirement, as stored with the
+            # recovery (never inferred from this service's memory of runs, which a restart empties).
+            cleanup = entry.get('cut') is not None and entry.get('cut_retired') is True
+            trial = UsageRecovery.restore(recovery.snapshot())
+            if not trial.begin_resend(now_ms=now, actor='cocolo', cleanup_confirmed=cleanup):
+                return
+            # A4D-4: the resend reservation is durable before it shows here and before any I/O; a failed write
+            # leaves the recovery waiting (asked again), never resending with nothing sent.
+            self._persist_usage(replace={handle: {**entry, 'recovery': trial, 'attempted_at': now}})
+            recovery.begin_resend(now_ms=now, actor='cocolo', cleanup_confirmed=cleanup)
+            entry['attempted_at'] = now
+            entry['open_attempted'] = False
+            try:
                 entry['future'] = self._usage_executor.submit(self._usage_enrolled, self._send_usage, entry)
+            except Exception:
+                # A4D-4 (review F2): the send never started (nothing was opened), so it is not left resending with
+                # no send in flight: like a send that failed before its open, it used one of its two chances and
+                # waits again for a reset the account measures (or stops plainly after the second).
+                for name in ('open_attempted', 'attempted_at', 'reset_source'):
+                    entry.pop(name, None)
+                recovery.not_sent()
+                self._persist_usage()
 
     def _stop_usage_replacement(self, entry):
         """S38-6: a replacement run whose resend failed after its open is asked to stop (it frees its capacity)."""
@@ -1891,7 +2049,10 @@ class RunDriver:
     def step(self):
         if self._closed:
             return
-        self._step_usage()
+        try:
+            self._step_usage()
+        except Exception:
+            pass  # A4D-4: usage recovery never stops this step's sweep, settlement and fences
         if self._memory is not None:
             self._release_registers()
             if self._memory_start.state == 'failed':
@@ -1907,6 +2068,7 @@ class RunDriver:
         self._forget_retired()
         self._sweep_lost()
         self._settle_own_ended()
+        self._settle_dispatch_failed()
         self._fence_earlier()
         self._expire_results()
         self._send_reports()
@@ -2374,7 +2536,7 @@ class RunDriver:
                 self._runtime.pool.attach_recorder(inputs.worker, run.recorder)
             run.context = PreparedDispatchContext(run.binding, run.persistence, inputs.worker,
                                                   lane.prepared_inputs_digest(run.persistence), inputs.export_info)
-            run.state = 'ready'
+            run.state, run.ready_at = 'ready', self._clock()
         elif run.state == 'ready':
             snapshot = lane.snapshot(run.persistence)
             if snapshot['state'] == 'unknown':
@@ -2384,6 +2546,17 @@ class RunDriver:
                 self._retry_publication(run, snapshot['reason_code'])
                 return
             if snapshot['state'] != 'committed':
+                if snapshot['state'] in _UNPUBLISHED:
+                    stopped = self._dispatch_stopped(run)
+                    if stopped is not None:
+                        # D-CAP-1 (DCAP1-2): nothing can publish this run any more; it fails with its cause, and this
+                        # service settles it (`_settle_dispatch_failed`) instead of holding it until a restart.
+                        # Round 2 (DCAP1-8): a cause its client reported first is kept, as the failure's detail.
+                        run.dispatch_cause = stopped
+                        self._last_dispatch_failure = ('run_dispatch_failed', stopped,
+                                                       None if run.client_failure is None else run.client_failure[0],
+                                                       self._clock())
+                        self._fail(run, 'run_dispatch_failed')
                 return
             run.state = 'reporting'
             self._advance(run)
@@ -2486,10 +2659,12 @@ class RunDriver:
                     self._preparation.retire(run.prepared)
                     if self._memory is not None:
                         self._memory.retired_preparation(run.prepared)
+                    self._note_retired(run.key)
                 else:
                     # O0c M4: its workspace removal did not finish. It is given back like any other
                     # preparation: its removal is asked again and its slot retired once clean.
                     self._giving_back.append(run.prepared)
+                    self._prepared_runs()[run.prepared] = run.key  # A4D-2: its retirement is noted then
                 try:
                     # Its tombstone keeps the slot, so the same submit can never launch again.
                     self._dispatch.retire_released(run.context)
@@ -2507,7 +2682,7 @@ class RunDriver:
                                                  run.released_at + PUBLISHED_VIEW_SECONDS)
                 run.state = 'released'
                 if run.usage_cutoff:
-                    self._queue_usage_cutoff(run)
+                    self._queue_usage_cutoff(run, retired=state == 'cleaned')
 
     def _forget_retired(self):
         """Free the monitor slots of retired runs.
@@ -2816,6 +2991,132 @@ class RunDriver:
                 notes.own_gone(run.key[0])
             run.own_settle = self._sweeper.submit(self._settle_entry, entry)
 
+    def _dispatch_stopped(self, run):
+        """D-CAP-1: why a `ready` run's dispatch can no longer publish its result, or None while it still may.
+
+        Its job went `unknown` (the dispatch service keeps the fixed cause), or no dispatch was ever accepted for it
+        within PREPARE_WAIT_SECONDS of it becoming ready (its client gave up before submitting)."""
+        try:
+            cause = self._dispatch.failure(run.key[0], run.key[1])
+            if cause is not None:
+                return cause
+            if (run.ready_at is not None and not self._dispatch.submitted(run.key[0], run.key[1])
+                    and self._clock() - run.ready_at >= PREPARE_WAIT_SECONDS):
+                return 'dispatch_never_submitted'
+        except Exception:
+            pass  # Not known: the run keeps waiting, as before.
+        return None
+
+    def dispatch_failure(self):
+        """D-CAP-1: (reason, cause, detail, ms since) of the last dispatch this service ended without a result
+        (`run_dispatch_failed`) or its client reported refused (`dispatch_unavailable`), or None."""
+        last = self._last_dispatch_failure
+        if last is None:
+            return None
+        return last[0], last[1], last[2], max(0, int((self._clock() - last[3]) * 1000))
+
+    def _client_cause(self, run, context):
+        """D-CAP-1 round 2 (DCAP1-8): keep why the run's client refused its dispatch (one of DISPATCH_CAUSES, its
+        detail from the approved catalogue). A stopped job's cause is the driver's own, never taken from a client."""
+        if type(context) is not dict or context.keys() != {'cause', 'detail'}:
+            return
+        cause, detail = context['cause'], context['detail']
+        if cause not in DISPATCH_CAUSES or cause == 'dispatch_stopped' or (detail is not None
+                                                                          and cause_detail(detail) is None):
+            return
+        run.client_failure = (cause, detail)
+        self._last_dispatch_failure = ('dispatch_unavailable', cause, detail, self._clock())
+
+    _last_dispatch_failure = None
+
+    def _settle_dispatch_failed(self):
+        """Owner step, D-CAP-1 (DCAP1-2, DCAP1-3): settle, in this service, each admitted run whose dispatch ended.
+
+        A run failed `run_dispatch_failed` holds its account slot, result reservation and lease; nothing in this
+        service would free them (its claim was admitted, so `_fail` keeps them), and before D-CAP-1 only a new
+        service did. It is settled with exactly the steps that service takes for a lost run (`_settle_entry`): the
+        launch journal's process proof (a `claimed` entry never spawned; a `watched` one needs `process_gone`, the
+        two-sample kernel proof), the account's settlement, then the store's closure. It is tried only once its
+        dispatch job can never run again (`unknown`, or never accepted and no longer accepted) and its worker is
+        not queued or running; an entry with no proof yet (`spawning`, `launched`, or a tree not proven empty) is
+        asked again later, never released on age. Container runs keep C3's own path (`_settle_own_ended`).
+        """
+        now = self._clock()
+        for run in self._runs.values():
+            if (run.state != 'failed' or getattr(run, 'dispatch_cause', None) is None or run.own_settled
+                    or run.receipt is None or run.launch_token is not None or run.future is not None):
+                continue
+            if run.own_settle is not None:
+                if not run.own_settle.done():
+                    continue
+                future, run.own_settle = run.own_settle, None
+                try:
+                    reply = future.result()
+                except Exception:
+                    reply = None
+                if reply is None:
+                    run.own_settle_failures += 1
+                    run.own_settle_at = now + min(SETTLE_RETRY_MAX_SECONDS,
+                                                  SETTLE_RETRY_SECONDS * 2 ** min(run.own_settle_failures - 1, 16))
+                    continue
+                try:
+                    self._journal.settled(run.receipt['bridge_run_id'], reply['state'])
+                except JournalError:
+                    pass  # The account and the store settled it; a later service asks again and gets the same answer.
+                self._settled_own(run)
+                continue
+            if run.own_settle_at is not None and now < run.own_settle_at:
+                continue
+            try:
+                # Round 3 (DCAP1-13): the dispatch job is read again just before any proof is used: one accepted and
+                # not ended (or a dispatch service that cannot be read) may still launch or publish.
+                ended = (self._dispatch.failure(run.key[0], run.key[1]) is not None
+                         or not self._dispatch.submitted(run.key[0], run.key[1]))
+            except Exception:
+                ended = False
+            if not ended:
+                continue
+            try:
+                worker = self._runtime.pool.snapshot(run.prepared_inputs.worker)['state']
+            except Exception:
+                worker = 'unreadable'
+            if worker == 'unreadable':
+                try:
+                    # Round 3 (DCAP1-12): a worker the pool no longer holds is absent for certain (the journal's proof
+                    # still decides); any other failure is a read error.
+                    gone = self._runtime.pool.holds(run.prepared_inputs.worker) is False
+                except Exception:
+                    gone = False
+                worker = None if gone else worker
+            if worker == 'unreadable':
+                # Round 2 (DCAP1-5): fail closed. A worker that cannot be read may still be queued, so the run is
+                # held and asked again later, never taken as absent.
+                run.own_settle_failures += 1
+                run.own_settle_at = now + min(SETTLE_RETRY_MAX_SECONDS,
+                                              SETTLE_RETRY_SECONDS * 2 ** min(run.own_settle_failures - 1, 16))
+                continue
+            if worker in {'queued', 'active', 'finishing'}:
+                continue  # Its stop was asked; the worker returns first.
+            try:
+                entry = self._journal.entry(run.receipt['bridge_run_id'])
+            except JournalError:
+                continue
+            if entry is None or entry.get('version') != 1:
+                continue
+            if entry['state'] == 'settled':
+                self._settled_own(run)
+                continue
+            if entry['state'] not in {'claimed', 'watched', 'gone'}:
+                continue  # No proof can be read yet (spawning, launched): asked again on the next step.
+            run.own_settle = self._sweeper.submit(self._settle_dispatch_entry, entry)
+
+    def _settle_dispatch_entry(self, entry):
+        """Helper thread, D-CAP-1: one run's settlement (the lost-run steps of `_settle_entry`); None if not now."""
+        try:
+            return self._settle_entry(entry)
+        except Exception:
+            return None  # No proof yet, the account unreachable or the writer busy: asked again later.
+
     def _settled_own(self, run):
         """The account no longer holds the run: its preparation goes back, as a run never admitted's does."""
         run.own_settled, run.own_settle_at = True, None
@@ -2859,7 +3160,9 @@ class RunDriver:
         inspected = set()
         entries = journal.entries()
         pending, process_pending, stops, unreachable = set(), set(), set(), set()
-        complete = True
+        complete = True  # no entry was unreadable and no step failed (the recovery notes are published only then)
+        # A4D-1: a clean stop also needs this listing to hold every entry file (a plain list does not say so).
+        listed = getattr(entries, 'complete', False) is True
         call = getattr(self, '_call', None)
         if call is not None:
             call.recovery_unreachable = unreachable
@@ -2878,6 +3181,11 @@ class RunDriver:
                             inspected.add(launch_journal_key(entry))
                             if entry['outcome'] != 'fenced':
                                 lost[handle] = (host_client, 'released')
+                        elif own and entry['instance'] == journal.instance:
+                            # A4D-1: this instance's own outstanding intent (a failed `_forget_intent`, or a claim
+                            # sent with no answer) is not settled at its own stop: held for the next service.
+                            lost[handle] = (host_client, 'held')
+                            pending.add(handle)
                         elif entry['instance'] != journal.instance and stopped.setdefault(
                                 entry['instance'], journal.instance_stopped(entry['instance'])) is True:
                             try:
@@ -3000,7 +3308,7 @@ class RunDriver:
                               stop_failed=len(stops), account_unreachable=len(unreachable & pending))
                 notes.publish(counts, runs={'needs_settlement': pending, 'needs_process_evidence': process_pending,
                                             'stop_failed': stops, 'account_unreachable': unreachable & pending})
-            return lost
+            return SweepResult(lost, complete=complete and listed, pending=pending)
         finally:
             if call is not None:
                 call.recovery_unreachable = None
@@ -3321,7 +3629,10 @@ class RunDriver:
         try:
             lost = self._settle_lost(True)
             # Decision 179: verified only when every run it knows of is released, not just when the pass ran.
-            settled = all(status == 'released' for _client, status in lost.values())
+            # A4D-1: and only when the sweep reached every entry and left nothing pending (an unreadable entry, an
+            # outstanding intent of this or an older instance): an empty answer alone proves nothing.
+            settled = (isinstance(lost, SweepResult) and lost.complete and not lost.pending
+                       and all(status == 'released' for _client, status in lost.values()))
         except Exception:
             pass
         finally:
@@ -3396,6 +3707,19 @@ class RunDriver:
         has withdrawn, since the removal is recorded for the next service.
         """
         return len(self._giving_back) + len(self._removals)
+
+    def close_for_restart(self, digest, deadline=None):
+        """UNF-2b: learning-restart-service's final no-child decision, made here at stop time: this service's launch
+        journal closes its launch gate only if its entries are exactly those the restart proved (FIX-R2 P2: and
+        only by `deadline`)."""
+        journal = getattr(self, '_journal', None)
+        return journal is not None and journal.close_for_restart(digest, deadline)
+
+    def commit_restart_stop(self):
+        """FIX-R1 H1: the service begins the restart stop it accepted; False once its window ended (withdrawn: its
+        launch gate is open again and it serves on)."""
+        journal = getattr(self, '_journal', None)
+        return journal is not None and journal.commit_restart_stop()
 
     def stuck_slots(self):
         """Stranded runs and abandoned monitor slots; cleanup keeps its live retry duty."""

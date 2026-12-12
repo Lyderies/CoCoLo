@@ -517,7 +517,7 @@ class HeadroomThresholdTests(unittest.TestCase):
 
         for used, expected in (
             (74.9, "ample"), (75, "constrained"), (89.9, "constrained"),
-            (90, "exhausted"), (100, "exhausted"), (None, "ample"),
+            (90, "constrained"), (92, "constrained"), (99.99, "constrained"), (100, "exhausted"), (None, "ample"),
         ):
             with self.subTest(used=used):
                 self.assertEqual(expected, rate(used))
@@ -526,7 +526,7 @@ class HeadroomThresholdTests(unittest.TestCase):
         record = {
             "status": "rejected", "observed_at_ms": NOW,
             "windows": [{"window_minutes": 300, "scope": "five_hour",
-                         "used_percent": 95, "resets_at": NOW - 1}],
+                         "used_percent": 100, "resets_at": NOW - 1}],
         }
         self.assertIsNone(_headroom_state("claude", record, NOW))
 
@@ -1165,7 +1165,7 @@ os.kill(os.getpid(), signal.SIGKILL)
         self.assert_denied("billing_unverified")
         soon = (self.clock + 5_000) // 1000
         self.observe(**{
-            "rateLimits.secondary.usedPercent": 90, "rateLimits.secondary.resetsAt": soon,
+            "rateLimits.secondary.usedPercent": 100, "rateLimits.secondary.resetsAt": soon,
         })
         self.assert_denied("provider_exhausted")
         # A later, favourable read does not clear a window that has not reset.
@@ -2151,9 +2151,14 @@ os.kill(os.getpid(), signal.SIGKILL)
         for text, admitted in (
             ("codex-cli 0.164.0\n", True),   # the lower boundary is inside
             ("codex-cli 0.164.1\n", True),
-            ("codex-cli 0.169.0\n", True),   # the latest build compared with the first
+            ("codex-cli 0.169.0\n", True),   # checked live (S47C-2)
             ("codex-cli 0.169.99\n", True),
-            ("codex-cli 0.170.0\n", False),  # the upper boundary is outside
+            ("codex-cli 0.170.0\n", True),   # S47C-3: inside the widened range
+            ("codex-cli 0.174.0\n", True),   # checked live (S47C-2)
+            ("codex-cli 0.174.99\n", True),
+            ("codex-cli 0.175.0\n", True),   # admitted, unverified
+            ("codex-cli 0.177.1\n", True),   # checked live (S47C-2)
+            ("codex-cli 0.178.0\n", False),  # the upper boundary is outside
             ("codex-cli 0.163.9\n", False),
             ("codex-cli 1.0.0\n", False),
             ("", False),                       # missing
@@ -2351,7 +2356,7 @@ os.kill(os.getpid(), signal.SIGKILL)
             for index in range(200)
         ]
         exhausted = {**headroom, "windows": [
-            {**headroom["windows"][0], "used_percent": 95.0, "resets_at": NOW + 60_000},
+            {**headroom["windows"][0], "used_percent": 100.0, "resets_at": NOW + 60_000},
         ]}
 
         def decide(items):
@@ -2396,7 +2401,7 @@ os.kill(os.getpid(), signal.SIGKILL)
         blocked = {**billing, "ordinary_usage_allowed": False, "observed_at_ms": ahead}
         self.assertEqual("provider_exhausted", decide(more_billing=[(blocked, "c" * 64)]))
         full = {**headroom, "observed_at_ms": ahead, "windows": [
-            {**headroom["windows"][0], "used_percent": 95.0, "resets_at": ahead + 60_000},
+            {**headroom["windows"][0], "used_percent": 100.0, "resets_at": ahead + 60_000},
         ]}
         self.assertEqual("provider_exhausted", decide(more_headroom=[(full, "b" * 64)]))
 
@@ -2851,7 +2856,7 @@ os.kill(os.getpid(), signal.SIGKILL)
                         'status': 'rejected' if provider == 'claude' else None,
                         'run_id': None, 'phase': None,
                         'windows': [{'scope': 'five_hour' if provider == 'claude' else None,
-                                     'window_minutes': 300, 'used_percent': 95 if provider == 'codex' else None,
+                                     'window_minutes': 300, 'used_percent': 100 if provider == 'codex' else None,
                                      'resets_at': None}],
                     })
                 # This project has no admitted run, probe or paid billing record

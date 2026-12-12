@@ -1,0 +1,69 @@
+{
+ "authority": "docs/requirements/upd0888/BRIEF.md",
+ "requirements": [
+  {
+   "id": "UPD-0888-1",
+   "statement": "Updating an install made by an earlier version whose runtime file list differs passes setup's bytecode proof and the update proceeds: the installed bytecode is judged by the digest the installed version itself used (its own shipped runtime_files.py list, read without executing it). No weaker check: tampered, foreign, unbound or symlinked installed bytecode, or an edited or unreadable installed runtime list, is still refused and removed."
+  },
+  {
+   "id": "UPD-0888-2",
+   "statement": "Real-shaped regression: a tree installed by the real 0.8.85 installer (runtime list without child_launch.py, enforce_guard.py and health_enforce.py) passes this build's prepare-bytecode, verify-bytecode proof process and update; on 0.8.87 code the proof failed with ENOENT on a digest the old install never used."
+  },
+  {
+   "id": "UPD-0888-3",
+   "statement": "When the installed bytecode folder is already absent (a previous proof removed it), the proof has nothing to prove and the update proceeds, provided nothing else unproven is left beside it: only this release's prepared candidate may remain, and it is proven against a fresh compilation."
+  },
+  {
+   "id": "UPD-0888-4",
+   "statement": "The fix ships as package 0.8.88 with its runtime digest recorded in runtime-releases.json; the published 0.8.87 record is never refreshed in place; the Claude previous-release catalogue records 0.8.87 (source 10e556ca)."
+  },
+  {
+   "id": "UPD-0888-5",
+   "statement": "Fix round 1 (security review M1, docs/requirements/upd0888/FIX-R1.md): only a missing .cocolo-bytecode folder or a missing bound installed digest folder counts as absent; when the digest folder exists, everything beneath it is inspected, so a missing current-interpreter folder, an empty digest folder, a dangling symlink or another interpreter's planted bytecode is refused and removed."
+  },
+  {
+   "id": "UPD-0888-6",
+   "statement": "Fix round 1 (security review M2, docs/requirements/upd0888/FIX-R1.md): setup's proof inspects every sibling digest folder beside the bound one even when the bound folder verifies: only this release's prepared candidate may be there and it is proven against a fresh compilation; anything else, or an unproven candidate, is refused and removed."
+  },
+  {
+   "id": "UPD-0888-7",
+   "statement": "The update hand-over's stop of a running project service through its own service.stop_for_update (docs/requirements/upd0888/FIX-STOP.md) is enrolled and accepted from the owner command's LearningState: the key is read through the client paths type (client_paths), as the UNFREEZE command does. Before, capability_path refused the LearningState, the stop went unenrolled (service_refused_enrollment) and a service a withdrawn hint does not stop (one holding a stuck run) ended the hand-over with service_stop_failed. Every check of the idle stop is kept (no child counted, owner-only runtime folder, launch line naming this project and state folder) and the stop never signals."
+  },
+  {
+   "id": "UPD-0888-8",
+   "statement": "Fix round 1 of the hand-over stop (review M1, docs/requirements/upd0888/FIX-STOP-R1.md): under an IDLE plan (the planning pass counted no child of this project) the final no-child decision is the service's own: a 0.8.88 or later service refuses the bare service.stop_for_update (history_orchestration_pending) while it holds a run, decided on its own owner thread, and an earlier service is sent no stop while the account still counts a child of the project; the child keeps running and the hand-over stops with service_still_finishing, nothing half-done, and a re-run resumes once the withdrawn service has finished. Only the busy plan, which the journal records at the plan (predecessor_service busy) and whose child the update says ends as lost, stops a service holding work (lose_running to a 0.8.88 or later service, the bare stop to an earlier one), as docs/troubleshooting.md 'Update hand-over' documents."
+  },
+  {
+   "id": "UPD-0888-9",
+   "statement": "Fix round 1 of the hand-over stop (review T1): the stop runs on the journal written by TakeoverJournal.create (entry_b64 and directory_digest), so the endpoint is bound to this project's runtime folder: a journal bound to another runtime folder is refused predecessor_unverified before any request, and a stop naming another project or another runtime digest is refused by the service (history_not_authorized) with nothing stopped."
+  },
+  {
+   "id": "UPD-0888-10",
+   "statement": "Fix round 1 of the hand-over stop (review L1, L2): a state root that gives no client paths fails the stop explicitly before any request (the unenrolled fallback is gone), and a service's refusal of the stop request is named in the hand-over failure (TakeoverError.refusal and its message, kept through the coordinator's phase failure)."
+  },
+  {
+   "id": "UPD-0888-11",
+   "statement": "Fix round 2 of the hand-over stop (review C1, docs/requirements/upd0888/FIX-STOP-R2.md): only the loss the owner accepted ends a running child. Setup passes the child count its warning showed (learning-update-takeover --lose-children N, shown as 'The update may end up to N child runs as lost, including runs that replace those currently running'); the CLI records it with the busy plan's service in the journal (predecessor_service lost_consent). A child the plan or the final census counts beyond that consent (an idle screen, then a child started) is never ended: the final census, read once the collector has stopped and before the hint is withdrawn, stops the hand-over with child_run_started, undone (no stop request, hint kept, journal removed), the child keeps running; a hand-over already past the hint (a retained journal) sends no destructive stop (no lose_running; no bare stop to an earlier service) and ends service_still_finishing. The consented busy plan stops the service and its child ends as lost, as documented. Acceptance correction K4 (docs/requirements/upd0888/CORRECTIONS.md): the consent is a number of runs, not particular runs; a census that cannot be read (no root digest or project) fails closed: the final census refuses (predecessor_unverified) and the stop sends nothing that ends runs and no signal."
+  },
+  {
+   "id": "UPD-0888-12",
+   "statement": "Fix round 2 (review C2): a predecessor service without the stop operation (the signal path) is never signalled while its project counts a child the owner did not accept as lost: the final census stops the hand-over with child_run_started (undone), and at the stop the hand-over waits as for a hint stop and ends service_still_finishing. With consent the signal path stops it as before. K4: a journal that names no stop path (service_stop absent, allowed by the journal's validation) takes the same consent gate before any signal."
+  },
+  {
+   "id": "UPD-0888-13",
+   "statement": "Fix round 2 (review C3): the service's idle-only stop is decided where it is acted on. The grant on the writer thread is a request only; the owner thread's act point (update_stop_due, used by the serve loop) rechecks held work under the stop gate and cancels the grant if any is held; a request admitted for a host while the grant waits cancels it; once committed, nothing more is admitted or attached; a failed pass withdraws the grant. The consented lose_running stop is acted on as before. K3: the real serve loop acts through update_stop_due: a waiting idle-only grant with work held since the grant (seen at the act point) is cancelled and the service keeps serving; acting on the grant itself would stop it."
+  },
+  {
+   "id": "UPD-0888-14",
+   "statement": "Fix round 2 (review T): a hand-over stopped service_still_finishing keeps its journal and resumes: once the old service's run has finished (dispatch result returned, account slot released) the withdrawn service stops by itself, and a re-run of the same journal stops it, reconciles, adopts the project store with the child's outcome recorded (nothing lost) and finishes (installed, complete, journal removed). The busy mark and stop path come from the planning pass (read_plan) in the decision tests and, K4, in every integration test (only which build is which is set by the test)."
+  },
+  {
+   "id": "UPD-0888-15",
+   "statement": "Fix round 2 (review D) and acceptance corrections K2/K4 (docs/requirements/upd0888/CORRECTIONS.md): the hand-over's words match its behaviour exactly. service_still_finishing says the old service takes no new work but still holds work the update may not end and that nothing was stopped, that the update keeps the collector paused until it finishes so that work cannot reach the collector and may wait (each call up to 10 minutes) and then fail, and that the old service stops by itself once its work has ended (no child count from the plan, no claim that it was told to stop, no 'nothing else needs doing'); child_run_started says more child runs are running than setup's warning showed (a run started after setup showed its plan counts too), that nothing was stopped, whether the update was undone, and that those runs go on normally only once the collector runs again (undone: it starts on next use; not undone: it stays paused until the update is run again), that until then each of their calls to it is retried for up to 10 minutes, after which that run fails, and (not undone) that running setup again retries restoring the previous state, never an unconditional 'keeps running' or a guaranteed restore. docs/troubleshooting.md 'Update hand-over' and the CHANGELOG state the consent rule as a number of runs, not particular runs (passed as --lose-children), and promise nothing broader than the code."
+  },
+  {
+   "id": "UPD-0888-16",
+   "statement": "Acceptance correction K1 (docs/requirements/upd0888/CORRECTIONS.md): a hand-over undone by child_run_started is undone for real and recoverable: with nothing of the collector side stubbed, learning-update-takeover (no --lose-children) pauses the collector (quiesced authorization) and stops it, the final census counts the running child the owner did not accept, and the real undo restores the prior authorization byte for byte and removes the journal; the old service keeps its hint and its child. The next command starts the collector again under the restored authorization, the child finishes under its old service (result recorded, account slot released, no service restart), and the update run again (now the idle plan) reaches installed: the old service stops by its own idle-only stop, the store and ledger are adopted, the authorization is written, the collector is started by the hand-over (account_done, nothing lost, nothing signalled) and setup's installed step is accepted (setup's complete step, complete(), is not exercised). The command's reply for an undone hand-over says so (undone: true) and does not claim a hand-over in progress (takeover: false)."
+  }
+ ]
+}

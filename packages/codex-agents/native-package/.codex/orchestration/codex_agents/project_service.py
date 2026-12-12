@@ -322,7 +322,9 @@ def serve_project(state_root, project_root, *, stopped=None, idle_stop_ns=IDLE_S
         stopped = lambda: bool(stopping)  # noqa: E731
 
     def finished():
-        if stopped() or host.stopping_for_update():
+        # UPD-0888-13 + UNF (BATCH-0888 merge): one act point decides a waiting idle-only update stop, then acts on an
+        # accepted restart stop within its window; each keeps its own checks (service_host.service_stop_due).
+        if stopped() or host.service_stop_due():
             return True
         if host.faulted():
             # O10 D13: its result writer faulted, so every later store call is refused for good.

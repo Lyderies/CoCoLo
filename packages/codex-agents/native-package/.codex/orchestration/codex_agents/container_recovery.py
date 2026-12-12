@@ -207,6 +207,12 @@ class ContainerRecovery:
         """The container is gone: the account settles the run (or closes its claim); then the entry."""
         token = entry['token']
         try:
+            # S26 review r1: login marker recovery never blocks settlement; an unrecovered marker keeps its login
+            # refused (fail closed, an unsettled writer) until the owner reconciles it.
+            self._runtime_on(entry.get('machine')).recover_login(entry['container_name'])
+        except Exception:
+            pass
+        try:
             if entry['bridge_run_id'] is None:
                 receipt = self._fence(entry)['receipt']
                 if receipt['state'] == 'claimed':

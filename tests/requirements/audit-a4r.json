@@ -1,0 +1,50 @@
+{
+ "authority": "docs/requirements/audit-a4r/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "A4R-1",
+   "source": "tests/requirements/audit-a4r.json#A4R-1",
+   "statement": "Runner provider children get only an allowlisted environment per provider, named in one place (runner_transport.child_environment); extra_env passes the same rule; the per-transport scrubs are live; the runner launch path drops CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS and sets the restricted path's DISABLE_* switches; synthetic canaries (COCOLO_TOKEN, SSH_AUTH_SOCK, tokens) never reach either provider's child."
+  },
+  {
+   "id": "A4R-2",
+   "source": "tests/requirements/audit-a4r.json#A4R-2",
+   "statement": "children_check runs only the installed CLI's read-only child check with fixed arguments, isolated and with an explicit minimal environment; policy files naming any other argv are refused; its answer becomes a fixed string, and it and the child-written hand-off text reach the next session only as quoted untrusted data."
+  },
+  {
+   "id": "A4R-3",
+   "source": "tests/requirements/audit-a4r.json#A4R-3",
+   "statement": "One close-before-replace step: no session is replaced, retried or restarted (early EOF, start timeout, death after responses, Codex window block, failed start, finished hand-off) until the old adapter's close confirmed its process group empty; the launch record closes only after that confirmation; unconfirmed cleanup stops the runner instead of starting another session."
+  },
+  {
+   "id": "A4R-4",
+   "source": "tests/requirements/audit-a4r.json#A4R-4",
+   "statement": "Writes to a child's stdin are non-blocking, bounded by a deadline and cancelled by STOP; a child that stops reading cannot block the runner, and a failed write ends the session through the close-before-replace step."
+  },
+  {
+   "id": "A4R-5",
+   "source": "tests/requirements/audit-a4r.json#A4R-5",
+   "statement": "Every read of child-controlled data is bounded before allocation: stdout lines, adapter event queues, retained Codex agent text, the rollout tail, lifetime.json and the .orch records (size checked before reading; links, FIFOs and other non-regular files refused, never blocking)."
+  },
+  {
+   "id": "A4R-6",
+   "source": "tests/requirements/audit-a4r.json#A4R-6",
+   "statement": "Every runner write under the project refuses links: appends open O_NOFOLLOW and refuse non-regular, foreign or hard-linked files; markers and records are replaced atomically; lock files are never opened through a link; folders below the project are walked without following links, so nothing outside the project is written or truncated."
+  },
+  {
+   "id": "A4R-7",
+   "source": "tests/requirements/audit-a4r.json#A4R-7",
+   "statement": "The daily cost cap is part of the shared dispatch gate (sends, deliver_safe_point, send_first and adapters' queued work); a provider result is accounted by the runner before any queued work is released."
+  },
+  {
+   "id": "A4R-8",
+   "source": "tests/requirements/audit-a4r.json#A4R-8",
+   "statement": "A failed or is_error provider result, or one whose turn produced no new text, is never reported as an answer: API queries stay replayable and owner questions stay pending (re-sent at most once)."
+  },
+  {
+   "id": "A4R-9",
+   "source": "tests/requirements/audit-a4r.json#A4R-9",
+   "statement": "Runner tests prove the boundaries they claim: compaction reaches the real full condition, a retried hand-off is refused at a real exceeded cap, the git race is injected at a function that exists, and process control is exercised with real disposable fake children (blocked stdin, early EOF, descendants, failed cleanup, no replacement on cleanup failure)."
+  }
+ ]
+}

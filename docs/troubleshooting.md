@@ -196,11 +196,31 @@ version cannot resume its account takeover authority.
 
 ## Update hand-over
 
-An update can proceed while a child runs. The updated project's old child ends
-as `lost`; finished results remain available for recording by the currently
+An update can proceed while a child runs. Setup then warns that the project's
+service is running that many child runs and that the update may end up to that
+many as `lost`, including runs that replace those currently running; finished
+results remain available for recording by the currently
 enrolled host. Other projects keep running, and their slots remain held until
 their own update or the ordinary account recovery rule. Status lists their
 locally verified update commands.
+
+Only as many child runs as setup's warning showed may be ended. Setup passes
+that number to the hand-over (`learning-update-takeover --lose-children N`) and
+the hand-over records it. The consent is a number of runs, not particular runs:
+a run that started after setup showed its plan (for example in place of one
+that finished meanwhile) can be ended within that number. Without it (or when
+more runs are counted than it names) the update never ends a running child: it
+sends no stop that ends runs and no signal. When more child runs are counted
+than setup showed (it showed none, or fewer), the update stops with
+`child_run_started` once the collector has stopped and before the old service
+is touched: nothing was stopped and the update was undone. The collector starts
+again on next use (any CoCoLo command starts it); those runs can then finish
+normally, and until it has started, each of their calls to it is retried for
+up to 10 minutes, after which that run fails. When they have finished, run
+`./setup.sh --update` again. If the update could not be put back, the collector
+stays paused and those runs wait for it (each call up to 10 minutes, then the
+run fails). Run `./setup.sh --update` again now to retry restoring the previous
+state.
 
 An orchestration opened before an update can be closed by the same host class
 with `learning-close-orchestration --orchestration-handle HANDLE --status completed`
@@ -229,6 +249,16 @@ this project and state folder. You never need to stop an idle service by hand.
 Setup and update now start the project service only from its protected runtime
 copy under `~/.codex/agent-orchestration/` or the project's installed copy,
 never from a CoCoLo source clone.
+
+A hand-over that resumes past that point (its journal was kept) checks again
+when it stops the old service: a counted child the owner did not accept as lost
+is not ended. A 0.8.88 or later service is sent only its idle-only stop, which
+it refuses while it holds work; an earlier service is sent no stop and is not
+signalled. The update then stops with `service_still_finishing`. A 0.8.88 or
+later service also keeps any work a client starts while its idle-only stop
+waits: the stop is cancelled, never acted on, and the service stops by itself
+once idle. If the old service refused the update's stop request, the update's
+message names the reason it gave.
 
 `predecessor_unproven` means a busy old service (one with a child run in
 progress) could not be confirmed as this project's own service. Nothing was
@@ -275,10 +305,12 @@ the update resumes. An unresponsive collector is never signalled by the update.
 one identity-checked SIGTERM, with bounded escalation against that same process;
 a newer service uses its authenticated stop operation. If escalation was needed,
 the old child may still run and its slot stays held until it is proven gone.
-`service_still_finishing` means the old service was told to stop by hint
-withdrawal and is finishing its work first. Its child runs to its end, at most
-at its deadline. Then run `./setup.sh --update` to finish; nothing else needs
-doing. This is a resumable failure, so it never says nothing was changed.
+`service_still_finishing` means the old service no longer takes new work (its
+hint was withdrawn) but still holds work the update may not end, so nothing was
+stopped. The update keeps the collector paused until it finishes, so that work
+cannot reach the collector and may wait (each call up to 10 minutes) and then
+fail; the old service stops by itself once its work has ended. Then run
+`./setup.sh --update` to finish. This is a resumable failure, so it never says nothing was changed.
 
 `predecessor_lock_inherited` means this project's old service stopped, but
 another program still holds its records lock. Nothing was taken over yet.
@@ -572,6 +604,55 @@ dispatch again. An orchestration that was already closed as unattended (the serv
 silence) keeps its results readable until their retention ends, and cannot be closed again; only waiting
 frees that space. `learning-status` shows `project_capacity.results_in_flight` against how many fit.
 
+## Every review refused and nothing frees the space: restarting a frozen project service
+
+A run whose child ended without a usable result can keep its result slot held in the project's service; once
+enough are held, every new review is refused (`result_capacity_busy`) and its orchestration will not close
+(`history_orchestration_pending`). From 0.8.87 the service settles such a run itself. If one is still held, the
+primary session (Claude Code or Codex) or you, from your own terminal, can run this in the project folder:
+
+```sh
+python3 -I -B -S -X pycache_prefix=/dev/null .codex/orchestration/cli.py learning-restart-service --project-root .
+```
+
+From your own terminal means a real terminal: a process with no Claude Code or Codex markers and no terminal of its
+own (for example something a review started) is refused `host_client_unknown`, and a review child is refused
+`restart_child_refused`, before anything is read. The stop is sent only with the owner's enrollment, whose key lives
+only in CoCoLo's owner-only state folder: a session that cannot read that folder as its owner (a sandboxed review
+child cannot) is refused `owner_state_unavailable`, also before anything is read. Known limit, by design (the trust
+model decided on 2026-11-13): any process of your own user that is not sandboxed can read that folder, so one that
+carries no markers and opens a terminal of its own is a trusted caller like you; the markers and the terminal check
+are a consistency check, not a proof of who is typing. The service still refuses while any child of its own may be
+starting or running.
+
+It first proves, from the launch journal and the process table, that no child of any run the project holds is
+still alive, and that the running service is your own service for this project. A run in a container counts as
+ended only once its container was recorded gone (`container_unproven` otherwise). Only then does it ask the service
+to stop through the service's own stop (no signal, no install, the collector is untouched). The service makes the
+final decision itself: it refuses (`proof_changed`) if anything was claimed or started since the proof, or if any
+child of its own may still be starting or running, whatever it was told. The next CoCoLo request starts a fresh
+service, which releases what the old one held. If any proof is missing it refuses with a reason (for example
+`child_alive`: a child is still running and keeps running; `child_unproven`, `journal_unreadable`,
+`service_unreadable`, `service_not_this_project`) and changes nothing; "not running" is said only when no service
+holds the project's lock.
+`service_stop_incomplete` means the service accepted the stop but had not stopped in time. A service that had not
+begun stopping within its short window (10 seconds) took the stop back by itself and serves and launches exactly as
+before; one that had begun finishes by itself. `learning-status` shows which; running the command again is safe.
+`service_stop_unanswered` means the stop request got no answer (the same applies): the command gives the service a
+deadline for its decision (15 seconds, shorter than it waits for the answer), and a service that could not decide by
+then refuses, so it never stops after the command has said it serves on. `service_stopped_for_update` means a CoCoLo
+update hand-over's stop was due at the same moment and went first: the service recorded that it stopped for the
+update, not through this command's own stop, and was then seen to leave, so the command did not stop it itself; the
+next request starts the updated service, and running the command again is safe if the project still holds stuck runs.
+`service_update_stop_unconfirmed` means the same, except that the old service was not yet seen to leave when the
+command stopped waiting (its lock was still held, perhaps already by the updated service, or could not be checked);
+`learning-status` shows whether a service runs. `service_stop_cause_unknown` means the service left but CoCoLo could
+not confirm which stop it acted on (the service's record of it was missing or unreadable); the command reports
+`stopped` only when the service recorded that it began this command's own stop. `restart_check_failed` means an unexpected
+error before anything was asked (nothing changed). `learning-status` shows each use under `service_restarts`; uses by
+a session that may not restart the service (a review child, an unknown host) are only counted there
+(`refused_callers`), apart from the last ten uses, and a refused session's reply never says what was recorded.
+
 ## A run's open refused with `open_capacity_full` (or `open_busy` before 0.4.0)
 
 This project already has as many runs being opened, or opened and not yet claimed, as the account allows:
@@ -598,3 +679,112 @@ A run of the orchestration has not finished, or its result was never recorded.
   more while the project's service still runs; it returns the same result, which you then record.
 - From 0.3.4, once the account has released the run, close works even if its result was never
   recorded, and the run is counted abandoned. A run still running blocks close until it ends.
+
+## Every agent call is refused by "CoCoLo guard refused the call" (the guard's Python or file is gone)
+
+Agent-side enforcement (S53g) is not active in 0.8.86: setup installs no guard. This applies only to a project where an
+earlier test build installed the orchestration guard; setup reports that install and prints the rollback command below.
+The guard fails closed: when the Python its hooks name or the guard file is gone or changed (for example after a Python
+upgrade), every call in a guarded Claude session is refused, even reading a file. To recover:
+
+1. Quit the agent session.
+
+2. Roll the guard back without Python, from a plain terminal (not inside Claude or Codex):
+
+   ```sh
+   sh /path/to/CoCoLo/scripts/enforce-rollback.sh /path/to/project
+   ```
+
+   It moves the project's `.claude/settings.local.json` (which holds the guard hooks) aside to
+   `.claude/settings.local.json.cocolo-off-<time>`, deleting nothing (and first keeps that copy out of commits through
+   the repository's `.git/info/exclude`, since it names this machine's paths), and tells you when an installed managed policy
+   names the guard; that one needs admin rights: `sudo mv` it aside as printed. Copy any other local settings back
+   from the moved file if you need them. Setup in 0.8.86 does not put the guard back.
+
+The guard refuses an agent that runs the rollback script or `scripts/enforce.py exception-revoke`: only you, outside any
+agent session, can switch it off.
+
+## Runner says custody unknown / custody.json unreadable
+
+> **0.8.87:** the orchestrator runner is not offered until the S26 container go-live (owner decision 1048).
+> `cli.py orch run` refuses with "Runner sessions need S26 containers (owner decision 1048); not offered in 0.8.87."
+> and starts nothing. This section applies to records an earlier version left behind; `orch release-custody` and
+> `orch status` still work.
+
+**What it means.** The orchestrator runner (`cli.py orch run`) writes down every process its sessions start, with
+each process's start time, in `<project>/.orch/custody.json`. Before it starts a session it checks that every
+process an earlier session left behind has ended. When it cannot prove that, the process counts as *unknown*, and
+unknown is treated as still running. That happens when a recorded process is still alive, when it cannot be
+inspected, when the record was cut short ("was cut at N process groups"), or when `custody.json` itself cannot be
+read.
+
+**Why no new session starts.** Two orchestrator sessions working in the same project at the same time could both edit
+files, commit or start agents. The runner would rather stop than risk that, so it stops with `cleanup_failed` and a
+message such as "Processes of an earlier session may still be running (pid 4321: ...). No new session starts until
+they have ended." The same message, with the list of pids, is kept in `<project>/.orch/events.jsonl` (an entry whose
+`kind` is `cleanup_failed`).
+
+All commands below run from a plain terminal (not inside Claude or Codex), in the project folder.
+
+### The usual case: some processes were listed
+
+1. Check each listed pid: `ps -p <pid> -o pid,lstart,command` shows whether it still runs and what it is;
+   `pgrep -g <pid>` and `pgrep -s <pid>` show anything left in its process group or session.
+2. If a listed process is a leftover of the earlier session (a `claude` or `codex` process, or something it
+   started), stop it: `kill <pid>`, and `kill -9 <pid>` only if it is still there a few seconds later. Leave
+   anything you do not recognise alone and look at it first.
+3. Let CoCoLo prove they are gone and clear its record:
+
+   ```sh
+   python3 -I -B -S -X pycache_prefix=/dev/null .codex/orchestration/cli.py orch release-custody --project "$PWD"
+   ```
+
+   `release-custody` never stops or signals anything. It checks every recorded process and releases the record only
+   when each one is proven gone: its pid no longer exists and nothing is left in its process group or session, or
+   the pid now belongs to a different process (its start time differs), or the computer has restarted since it was
+   recorded. It then prints each pid with the proof and notes the release in `events.jsonl` (`custody_released`).
+   If any process may still be running it changes nothing and lists each one with the reason; stop those and run it
+   again. It also refuses while a runner is running for this project (that runner looks after its own processes):
+   stop it first with `cli.py orch stop`.
+4. Start the runner again.
+
+### When custody.json itself cannot be read (or was cut short)
+
+`release-custody` refuses ("the record of earlier sessions' processes (custody.json) could not be read, so nothing in
+it can be checked"), because CoCoLo cannot know which processes the file named. Do not just delete it: a missing
+file looks like "nothing recorded" to the runner, so a new session would start next to anything still running. The
+file lives in the project folder, where an agent session can write, so it can also be damaged by one.
+
+1. Make sure no runner is running for this project: `cli.py orch status` shows its last `pid`; `ps -p <that pid>`
+   should show nothing.
+2. Find the processes the earlier sessions had. The runner's earlier messages and the `cleanup_failed` entries in
+   `.orch/events.jsonl` list their pids; check each as in step 1 above. Then look for any other leftover runner
+   session: `ps -ax -o pid,pgid,sess,lstart,command | grep -E 'claude|codex'`. A runner session is a `claude -p
+   --input-format stream-json ...` or `codex exec --json ...` process; `lsof -a -d cwd -p <pid>` shows whether it
+   works in this project. Your own open Claude or Codex windows show up too: leave those alone.
+3. Stop each leftover runner process (`kill <pid>`) and check again until none is left.
+4. Only then move the file aside, keeping it, rather than deleting it:
+
+   ```sh
+   mv .orch/custody.json ".orch/custody.json.unreadable-$(date +%Y%m%d-%H%M%S)"
+   ```
+
+   Keep the moved copy: it may show what happened to it.
+5. Start the runner again. It starts with an empty record and writes a new one from its first session on.
+
+## The health monitor reports `spiral_input_invalid` and review rounds stop being recorded
+
+Since 0.8.86 the project's review history (`.orch/records/reviews.jsonl`) is read strictly: one malformed row, or a
+row of an unknown version, refuses the whole history (audit A3). The health check reports `spiral_input_invalid`,
+and new review rounds are not added (the reviews themselves still run). CoCoLo itself never writes such a row: every
+version that keeps this file rewrites it whole, from checked rows only, with an atomic
+replace. So a bad row means the file was edited outside CoCoLo or damaged on disk; look at it before you repair it.
+
+To repair, in a plain terminal (not inside Claude or Codex), move the file aside; nothing is deleted:
+
+```sh
+mv /path/to/project/.orch/records/reviews.jsonl "/path/to/project/.orch/records/reviews.jsonl.bad-$(date +%Y%m%d-%H%M%S)"
+```
+
+The next review round starts a new history. The moved file stays for you to inspect; copy good rows back by hand
+only if you need them counted (one JSON object per line, as the other rows show).

@@ -78,6 +78,7 @@ import re
 import secrets
 import stat
 import subprocess
+import threading
 import time
 
 from .process_tree import (GONE, RUN_TAG, _born_before, process_gone, process_record, scan_until_stable,
@@ -124,6 +125,14 @@ RECHECK_SECONDS = 0.2
 MAX_MARKER_BYTES = 4_096
 PS_PATHS = ('/bin/ps', '/usr/bin/ps')
 PS_TIMEOUT_SECONDS = 5
+# UNFREEZE FIX-R1 H1: how long a launch gate closed for learning-restart-service stays closed before its service
+# begins stopping (`commit_restart_stop`, at its next serve pass); a service that has not begun by then withdraws the
+# stop and launches again. The command waits longer than this (service_restart.STOP_WAIT_SECONDS) before it reports.
+RESTART_COMMIT_SECONDS = 10.0
+# UNFREEZE FIX-R2 P2: the longest the service's own restart decision may take from the request (whatever deadline the
+# command sent): past it the decision is refused and nothing changes. Never longer than the command's request
+# (service_restart.STOP_REQUEST_SECONDS), so a decision is never made after the command gave up on its answer.
+RESTART_DECISION_SECONDS = 15.0
 _BRIDGE = re.compile(r'brg_[0-9a-f]{32}')
 _TOKEN = re.compile(r'lnc_[0-9a-f]{32}')
 _PROCESS_TOKEN = re.compile(r'pit_[0-9a-f]{32}')  # A process intent's file name (version 3).
@@ -268,6 +277,12 @@ def checked_entry(value):
     return value
 
 
+class Listing(list):
+    """One listing of journal entries; `complete` is True only when it holds every entry file (A4D-1)."""
+
+    complete = False
+
+
 class LaunchJournal:
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -279,6 +294,15 @@ class LaunchJournal:
         except OSError as error:
             raise JournalError('launch journal is unavailable') from error
         self._released = False
+        # UNF-2b: every entry write and removal takes this lock, and the launch gate (claim intents, spawns, container
+        # creation) is checked under it, so a restart's final decision (`close_for_restart`) sees no write half-way.
+        # FIX-R1 L-M: each write and removal counts one generation, so that decision reads the entries outside the
+        # lock and only compares the generation under it.
+        self._gate = threading.RLock()
+        self._generation = 0
+        # FIX-R1 H1: closed for a restart until this monotonic time unless the stop is committed by then.
+        self._restart_until = None
+        self._restart_committed = False
         self._lock_pid = os.getpid()
         # Where the next bounded listing starts, per purpose: successive passes reach every file.
         self._cursors = {}
@@ -346,6 +370,60 @@ class LaunchJournal:
         if self._released:
             raise JournalError('launch journal is released')
 
+    def _launch_open(self):
+        """UNF-2b: called under `_gate` before anything that leads to a claim or a child; refused while closed for a
+        restart: for good once the stop is committed, else until the commit window ends (FIX-R1 H1)."""
+        if self._restart_committed or (self._restart_until is not None and time.monotonic() < self._restart_until):
+            raise JournalError('launch journal is closed for a restart')
+
+    def close_for_restart(self, digest, deadline=None):
+        """UNF-2b (learning-restart-service): the service's own final decision. True, and from then on no claim
+        intent, spawn or container creation (until the stop is committed or its window ends), only when
+
+        - FIX-R1 M1: no entry may have a child starting or alive or a container that may exist (`_restart_blocks`),
+          whatever digest was sent: the service checks this itself; and
+        - the entries are exactly those the restart proved (`proof_digest`).
+
+        FIX-R1 L-M: the entries are read and checked outside the lock every entry write takes (bounded: at most
+        MAX_ENTRIES files, each at most MAX_ENTRY_BYTES), so a slow read never holds up a claim or a settlement;
+        under the lock only the write generation is compared, and any write meanwhile refuses. False: nothing
+        changed (the gate stays as it was).
+
+        FIX-R2 P2: decided by `deadline` (a `time.monotonic()` value; at most RESTART_DECISION_SECONDS from now): a
+        decision that would come later (the reads took too long) is refused, so the service never acts on a stop
+        the command has already given up on."""
+        cap = time.monotonic() + RESTART_DECISION_SECONDS
+        deadline = cap if deadline is None else min(deadline, cap)
+        with self._gate:
+            if self._released or digest is None:
+                return False
+            if self._restart_committed:
+                return True  # already stopping
+            if time.monotonic() >= deadline:
+                return False
+            generation = self._generation
+        if _restart_snapshot(self.directory, check=True, deadline=deadline) != digest:
+            return False
+        with self._gate:
+            if self._released or self._generation != generation or time.monotonic() >= deadline:
+                return False
+            if not self._restart_committed:
+                self._restart_until = time.monotonic() + RESTART_COMMIT_SECONDS
+            return True
+
+    def commit_restart_stop(self):
+        """FIX-R1 H1: the service begins its restart stop (its serve loop, before it leaves). True: the gate stays
+        closed for good; False when no closure is pending or its window ended (withdrawn: the gate is open again and
+        the service serves on as before)."""
+        with self._gate:
+            if self._restart_committed:
+                return True
+            if self._restart_until is not None and time.monotonic() < self._restart_until:
+                self._restart_committed = True
+                return True
+            self._restart_until = None
+            return False
+
     def _sync_directory(self):
         descriptor = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -355,7 +433,12 @@ class LaunchJournal:
 
     def _write(self, bridge_run_id, value):
         """Replace the entry atomically and durably: the file, then the folder, reach the disk."""
+        with self._gate:
+            self._write_locked(bridge_run_id, value)
+
+    def _write_locked(self, bridge_run_id, value):
         self._writable()
+        self._generation += 1
         value = {name: item for name, item in value.items() if name != 'marker_path'}
         if checked_entry(value) is None or entry_key(value) != bridge_run_id:
             raise JournalError('launch entry is invalid')
@@ -420,9 +503,11 @@ class LaunchJournal:
             value['machine'] = machine
         if checked_entry(value) is None:
             raise JournalError('launch entry is invalid')
-        if self._path(token).exists():
-            raise JournalError('launch entry already exists')
-        self._write(token, value)
+        with self._gate:
+            self._launch_open()
+            if self._path(token).exists():
+                raise JournalError('launch entry already exists')
+            self._write(token, value)
 
     # -- process intents (version 3, B4s r1 HIGH 3)
     def process_intent(self, token, *, run_handle, attempt, host_client, lease, identity_digest, claim_request_id,
@@ -440,9 +525,11 @@ class LaunchJournal:
                  'workspace': None if workspace is None else str(workspace), 'outcome': None, 'settled_at_ms': None}
         if checked_entry(value) is None:
             raise JournalError('launch entry is invalid')
-        if self._path(token).exists():
-            raise JournalError('launch entry already exists')
-        self._write(token, value)
+        with self._gate:
+            self._launch_open()
+            if self._path(token).exists():
+                raise JournalError('launch entry already exists')
+            self._write(token, value)
 
     def _container(self, token, states):
         value = self.entry(token)
@@ -478,7 +565,9 @@ class LaunchJournal:
 
         Only an admitted intent of this instance, for exactly this container, lets it be created.
         """
-        value = self._container(token, {'intent'})
+        with self._gate:
+            self._launch_open()
+            value = self._container(token, {'intent'})
         if value['bridge_run_id'] is None or value['container_name'] != container_name:
             raise JournalError('launch entry is not the admitted intent of this container')
 
@@ -572,7 +661,9 @@ class LaunchJournal:
 
     def spawning(self, bridge_run_id):
         """Immediately before the child is created; a failure here means it is never created."""
-        self._advance(bridge_run_id, 'claimed', state='spawning')
+        with self._gate:
+            self._launch_open()
+            self._advance(bridge_run_id, 'claimed', state='spawning')
 
     def launched(self, bridge_run_id, pid, birth, run_tag):
         self._advance(bridge_run_id, 'spawning', state='launched', child={'pid': pid, 'birth': birth},
@@ -612,7 +703,12 @@ class LaunchJournal:
 
     def remove(self, bridge_run_id):
         """A run whose capacity its own service released: nothing is left to settle."""
+        with self._gate:
+            self._remove_locked(bridge_run_id)
+
+    def _remove_locked(self, bridge_run_id):
         self._writable()
+        self._generation += 1
         path = self._path(bridge_run_id)
         if _matches(bridge_run_id, _BRIDGE):
             with contextlib.suppress(OSError):
@@ -630,9 +726,14 @@ class LaunchJournal:
         """At most MAX_ENTRIES entries; one that cannot be read is {'bridge_run_id', 'state': None}.
 
         Each call goes on where the last one stopped, so successive calls go round
-        every entry file however many there are (O10 D6).
+        every entry file however many there are (O10 D6). The list's `complete` says
+        whether this one listing holds every entry file (A4D-1): False when the folder
+        could not be listed or held more than MAX_ENTRIES files.
         """
-        return self._window('entries')
+        names = self._names()
+        listing = Listing(self._window('entries', [] if names is None else names))
+        listing.complete = names is not None and len(names) <= MAX_ENTRIES
+        return listing
 
     def _names(self):
         """Every entry file's name, sorted; None when the folder cannot be listed."""
@@ -648,9 +749,9 @@ class LaunchJournal:
             value = None  # An entry that kept changing is unknown here, as an unreadable one always was.
         return value if value is not None else {'bridge_run_id': name[:-5], 'state': None}
 
-    def _window(self, purpose):
+    def _window(self, purpose, names=None):
         """The next MAX_ENTRIES entries after this purpose's cursor, wrapping round to the first."""
-        names = self._names() or []
+        names = (self._names() if names is None else names) or []
         if len(names) > MAX_ENTRIES:
             cursor = self._cursors.get(purpose)
             start = 0 if cursor is None else next((index for index, name in enumerate(names) if name > cursor), 0)
@@ -844,6 +945,67 @@ def unresolved(directory, *, now_ms=None):
     report.update(count=len(found), oldest_age_ms=found[0]['age_ms'] if found else None,
                   entries=found[:MAX_UNRESOLVED_LISTED])
     return report
+
+
+def proof_digest(directory):
+    """UNF-2b: one digest of every entry file in that folder (name and checked content), as a restart proved them
+    and as the service checks them again at its stop; None when the folder or an entry cannot be read, or it holds
+    more than MAX_ENTRIES entry files (FIX-R1 L-M: bounded). A missing folder is an empty journal."""
+    return _restart_snapshot(directory)
+
+
+def _restart_blocks(directory, value):
+    """FIX-R1 M1: whether this entry keeps a restart from closing the launch gate, whatever digest was sent.
+
+    Never blocks: a settled entry; a run still `claimed` (never spawned: the closed gate refuses its spawn) or
+    recorded `gone`; a container entry the OS reported gone, or an intent not yet admitted (a container is created
+    only from an admitted intent read back under the open gate); a process intent (no child exists before its
+    `claimed` entry and a spawn). Blocks: a run spawning or launched; a watched run whose child is not proven gone
+    (`tree_state`); a container intent admitted, started, stopping or not proven stopped."""
+    state, version = value['state'], value['version']
+    if state == 'settled':
+        return False
+    if version == 1:
+        if state in ('claimed', 'gone'):
+            return False
+        if state == 'watched':
+            return tree_state({**value, 'marker_path': str(Path(directory) / (value['bridge_run_id'] + '.done'))}) \
+                != 'gone'
+        return True
+    if version == 2:
+        return not (state == 'gone' or (state == 'intent' and value['bridge_run_id'] is None))
+    return False
+
+
+def _restart_snapshot(directory, *, check=False, deadline=None):
+    """The proof digest of that folder (see `proof_digest`); with `check`, None also when any entry blocks a
+    restart (`_restart_blocks`); with `deadline` (monotonic), None once it has passed (FIX-R2 P2)."""
+    import hashlib
+    directory = Path(directory)
+    try:
+        names = sorted(name for name in os.listdir(directory) if _entry_name(name))
+    except FileNotFoundError:
+        names = []
+    except OSError:
+        return None
+    if len(names) > MAX_ENTRIES:
+        return None
+    rows = []
+    for name in names:
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+        try:
+            value = _read_entry(directory / name)
+        except JournalError:
+            return None
+        if value is None:
+            if not (directory / name).exists():
+                continue  # removed since it was listed
+            return None
+        if check and _restart_blocks(directory, value):
+            return None
+        rows.append([name, value])
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode('ascii')).hexdigest()
 
 
 def container_tokens(directory):

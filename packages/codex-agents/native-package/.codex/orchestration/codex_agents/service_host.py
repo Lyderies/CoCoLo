@@ -373,6 +373,20 @@ class EnrolledFrontend:
         self._listeners = []
 
 
+def _admitting(host):
+    """UPD-0888-13: a host's request (a run's control or driver connection, an orchestration, result or history
+    request) is about to be admitted. A waiting idle-only stop is cancelled (nothing is ended: the service stays and,
+    withdrawn, stops by itself once idle). False once an idle-only stop is committed: nothing more is admitted."""
+    gate = getattr(host, '_stop_gate', None)
+    if gate is None:
+        return True
+    with gate:
+        state = getattr(host, '_update_stop_requested', False)
+        if state == 'if_idle':
+            host._update_stop_requested = state = False
+        return state != 'idle'
+
+
 class ProjectServiceHost:
     def __init__(self, state, project_root, scope, open_history, runtime_limits, limits, *, clock_ns=time.monotonic_ns,
                  bundle_root=None):
@@ -386,6 +400,15 @@ class ProjectServiceHost:
         self._pid, self._thread = os.getpid(), threading.current_thread()
         self._closed = self._published = self._issued = False
         self._runtime = self._frontend = self._lock_fd = self._driver = None
+        # UPD-0888-8: an update's bare stop is granted (on the writer thread, which authorizes requests) only while the
+        # last finished owner pass held no work; the owner thread rechecks after every pass and withdraws a granted
+        # idle-only stop if work was admitted meanwhile. Until a first pass has finished, work counts as held.
+        # UPD-0888-13: the grant ('if_idle') is a request only. It is acted on at `update_stop_due` (the owner thread,
+        # under this gate), which rechecks held work and commits ('idle') or cancels it; every request admitted for a
+        # host while it waits cancels it, and once committed nothing more is admitted. True: the consented
+        # lose_running stop.
+        self._stop_gate = threading.Lock()
+        self._work_seen, self._update_stop_requested = True, False
         try:
             self._project_root = _canonical_project_root(Path(project_root))
             directory = runtime_directory(state, self._project_root)
@@ -473,6 +496,8 @@ class ProjectServiceHost:
         if kind != 'project' and self._frontend.context(token).enrolled.host_client == OWNER_CLIENT:
             # The owner's terminal has learning commands only; it controls and drives no run.
             raise HistoryError('history_not_authorized')
+        if kind != 'project' and not _admitting(self):
+            raise HistoryError('history_service_unavailable')  # UPD-0888-13: committed to an idle-only stop
         if kind == 'control':
             self._runtime.attach_control(connection, token)
         elif kind == 'project':
@@ -493,7 +518,7 @@ class ProjectServiceHost:
         enrolled = self._enrolled_control(token)
         if (enrolled is None or self._driver is None or request.operation not in {'project.status', 'project.cancel'}
                 or hashlib.sha256(encode_control_request(request)).hexdigest() != enrolled.request_digest
-                or not self._driver.owns(request.target, enrolled.host_client)):
+                or not self._driver.owns(request.target, enrolled.host_client) or not _admitting(self)):
             return None
         return ControlAuthorization(ControlScope(**self._scope.as_data()), request.target, service_request_digest(request),
                                     frozenset({'project.status', 'project.cancel'}))
@@ -543,6 +568,8 @@ class ProjectServiceHost:
             scope = request.scope
             from .project_takeover import ADOPTED_ORCHESTRATION_OPERATIONS
             operations = ADOPTED_ORCHESTRATION_OPERATIONS
+        if not _admitting(self):
+            return None
         return OrchestrationAuthorization(scope, orchestration_request_digest(request),
                                           entry.enrolled.host_client, operations)
 
@@ -569,7 +596,8 @@ class ProjectServiceHost:
         if (entry is None or entry.kind != 'project' or entry.enrolled.role != 'host'
                 or entry.enrolled.host_client == OWNER_CLIENT
                 or self._stored(lambda lane: lane.stored_result_context(request.binding,
-                                                                        entry.enrolled.host_client)) is None):
+                                                                        entry.enrolled.host_client)) is None
+                or not _admitting(self)):
             return None
         # RS-B-B4t-2.1: an earlier runtime's attempt only along this store's own takeover chain.
         adopted = (request.binding.runtime_digest != self._scope.runtime_digest
@@ -586,10 +614,60 @@ class ProjectServiceHost:
             if (entry.enrolled.host_client != OWNER_CLIENT
                     or entry.enrolled.request_digest != history_request_digest(request)):
                 return None
-            self._update_stop_requested = True
+            if request.payload.get('lose_running') is True:
+                # The busy plan the owner accepted: setup's warning said this project's running child ends as lost
+                # (docs/troubleshooting.md, 'Update hand-over'), so the stop does not wait for held work.
+                with self._stop_gate:
+                    self._update_stop_requested = True
+            else:
+                # UPD-0888-8: otherwise the final no-child decision is this service's own: it refuses while it holds a
+                # run (a child starting or running, a claim in flight, unfinished work for one), as its withdrawn hint
+                # already waits for. The hand-over then waits for it to stop by itself. UPD-0888-13: a grant is only a
+                # request; `update_stop_due` decides it where it is acted on. A stop already committed is kept.
+                with self._stop_gate:
+                    if getattr(self, '_update_stop_requested', False) in (False, 'if_idle'):
+                        if self._work_seen:
+                            raise HistoryError('history_orchestration_pending')
+                        self._update_stop_requested = 'if_idle'
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
                                         'host', frozenset({request.operation}))
+        if request.operation == 'service.stop_for_restart':
+            # UNF-2b: the final no-child decision is this service's own, at stop time: its journal closes its launch
+            # gate (no claim intent, spawn or container creation after it) only if nothing moved on since the proof.
+            if (entry.enrolled.host_client != OWNER_CLIENT
+                    or entry.enrolled.request_digest != history_request_digest(request)):
+                return None
+            # FIX-R1 M1: the journal refuses while any child may be starting or alive, whatever the digest; H1: the
+            # stop is only requested here and begins at the next serve pass (`service_stop_due` -> `stopping_for_update`)
+            # while its window is open, else it is withdrawn and the gate reopens.
+            # FIX-R2 P2: decided by the command's own deadline (its wall-clock `decide_by_ms`, turned into this
+            # process's monotonic time now), and never later than the journal's own cap: a decision the command has
+            # given up on is refused, so a late decision never stops this service.
+            try:
+                remaining = (request.payload['decide_by_ms'] - time.time_ns() // 1_000_000) / 1000
+                deadline = time.monotonic() + remaining
+                stopping = (remaining > 0 and self._driver is not None
+                            and self._driver.close_for_restart(request.payload['proof_digest'], deadline))
+            except Exception:
+                stopping = False
+            if stopping:
+                # Merge review C3: set under the stop gate, as the act point withdraws it under the gate (the flag
+                # race inherited from UNFREEZE: a new request's flag could be cleared by a pass withdrawing an expired
+                # one); kept with the request it is for, so the command can be told if an update's stop won.
+                # Final review R3 (BATCH-0888-3): the journal closed its gate above, outside this gate, so the owner
+                # thread may already have acted on an update's stop in between, without this request: then the
+                # service is already leaving for the update, and this request is recorded as superseded here.
+                with self._stop_gate:
+                    self._restart_request = (request.payload['proof_digest'], request.payload['decide_by_ms'])
+                    if getattr(self, '_stop_acted', None) == 'update':
+                        self._note_restart_stop('superseded')
+                    else:
+                        self._restart_stop_requested = True
+            return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
+                                        'host', frozenset({request.operation}), restart_stop=stopping is True)
         if entry.enrolled.host_client == OWNER_CLIENT and request.operation not in OWNER_HISTORY_OPERATIONS:
+            return None
+        if entry.enrolled.host_client != OWNER_CLIENT and not _admitting(self):
             return None
         if request.operation == 'history.read_record':
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request), 'host',
@@ -650,7 +728,10 @@ class ProjectServiceHost:
                                         else self._driver.pending_cleanup(),
                                         preparation_cleanup_unlocated=None
                                         if self._driver is None or request.operation != 'history.capacity_report'
-                                        else self._driver.unlocated_cleanup())
+                                        else self._driver.unlocated_cleanup(),
+                                        dispatch_failure=None
+                                        if self._driver is None or request.operation != 'history.capacity_report'
+                                        else self._driver.dispatch_failure())
         if request.operation == 'history.learning_feedback':
             # The authority is the owner's signature over this record, checked by the
             # account owner that holds the owner key; this process never reads that key.
@@ -746,10 +827,23 @@ class ProjectServiceHost:
         self._owner()
         if self._closed:
             raise HistoryError('history_service_unavailable')
-        self._frontend.step()
-        self._runtime.run_once()
-        if self._driver is not None:
-            self._driver.step()
+        try:
+            self._frontend.step()
+            self._runtime.run_once()
+            if self._driver is not None:
+                self._driver.step()
+        except BaseException:
+            with self._stop_gate:
+                self._work_seen = True
+                if self._update_stop_requested == 'if_idle':
+                    self._update_stop_requested = False  # UPD-0888-13: a failed pass withdraws a waiting idle-only stop
+            raise
+        held = self.work_held()
+        with self._stop_gate:
+            self._work_seen = held
+            if held and self._update_stop_requested == 'if_idle':
+                # UPD-0888-8: work admitted after an idle-only stop was granted keeps this service; nothing is ended.
+                self._update_stop_requested = False
 
     def serve(self, stopped, *, idle_seconds=FAST_PASS_SECONDS, pacer=None):
         """Serve until stopped, pausing between passes as `PassPacer` decides (S13d-1)."""
@@ -775,7 +869,82 @@ class ProjectServiceHost:
             return True
 
     def stopping_for_update(self):
-        return getattr(self, '_update_stop_requested', False)
+        """Not a read: it ACTS on learning-restart-service's accepted stop. For an update's stop it only reads whether
+        one was granted (waiting, committed or the consented lose_running stop) and decides nothing. Otherwise, for
+        the restart's accepted stop (FIX-R1 H1), this is where that stop begins: committed only while its launch gate's
+        window is open; once that has ended it is withdrawn (the gate is open again) and this service serves on.
+        BATCH-0888 merge: call it only from `service_stop_due`, under the stop gate after the update's stop was
+        decided (the update wins); any other caller would act on the restart without that decision."""
+        if getattr(self, '_update_stop_requested', False):
+            return True
+        if getattr(self, '_restart_stop_requested', False):
+            try:
+                committed = self._driver is not None and self._driver.commit_restart_stop()
+            except Exception:
+                committed = False
+            if committed:
+                if getattr(self, '_stop_acted', None) is None:
+                    # BATCH-0888-3 (final review R1): recorded once, before this service leaves (its host lock is
+                    # released only then), so the command reports 'stopped' only from this positive record.
+                    self._stop_acted = 'restart'
+                    self._note_restart_stop('committed')
+                return True
+            self._restart_stop_requested = False
+        return False
+
+    def update_stop_due(self):
+        """UPD-0888-13: where an update's stop is acted on (the owner thread, which also starts runs). A waiting
+        idle-only stop is decided here, under the stop gate every admission takes: held work cancels it (nothing is
+        ended), otherwise it is committed and nothing more is admitted. The lose_running stop is acted on as granted."""
+        self._owner()
+        with self._stop_gate:
+            return self._update_stop_due_locked()
+
+    def _update_stop_due_locked(self):
+        if self._update_stop_requested == 'if_idle':
+            self._update_stop_requested = False if self.work_held() else 'idle'
+        return bool(self._update_stop_requested)
+
+    def service_stop_due(self):
+        """BATCH-0888 merge: the serve loop's one act point for both stop kinds, each with its own checks. Under the
+        stop gate (every update grant and every admission takes it), the update's stop is decided first exactly as
+        `update_stop_due` does; only when no update stop is due is the restart's accepted stop acted on, through
+        `stopping_for_update` (its own window and launch gate). Holding the gate across both, no idle-only update grant
+        can arrive between the two and be acted on undecided; a restart request neither cancels nor commits an update
+        grant (it admits no work), and an update grant neither opens nor closes the restart's launch gate.
+
+        Merge review C3: when the update's stop wins, an accepted restart stop is never begun: it is withdrawn here
+        (its gate stays closed until this service has left, then the journal goes with it) and the service records,
+        before its host lock is released, that this request's stop was not its own. Final review R1-R3
+        (BATCH-0888-3): the first stop acted on is kept (`_stop_acted`), and the restart's own stop is recorded too
+        when it begins; learning-restart-service reports `stopped` only from that record, `service_stopped_for_update`
+        only from the superseded record once the lock is released, and an unknown cause when neither could be
+        written or read."""
+        self._owner()
+        with self._stop_gate:
+            if self._update_stop_due_locked():
+                if getattr(self, '_stop_acted', None) is None:
+                    self._stop_acted = 'update'
+                if getattr(self, '_restart_stop_requested', False):
+                    self._restart_stop_requested = False
+                    if self._stop_acted == 'update':
+                        self._note_restart_stop('superseded')
+                return True
+            return self.stopping_for_update()
+
+    def _note_restart_stop(self, kind):
+        """Under the stop gate: record for the restart request (`_restart_request`) which stop this service acted on.
+        Best effort: a record that cannot be written (or no request) is reported by the command as an unknown cause,
+        never as its own stop (final review R1)."""
+        request = getattr(self, '_restart_request', None)
+        if request is None:
+            return
+        try:
+            from . import service_restart
+            note = service_restart.note_restart_committed if kind == 'committed' else service_restart.note_superseded
+            note(self._endpoints['project'].parent, *request)
+        except Exception:
+            pass
 
     def exhausted(self):
         self._owner()

@@ -172,6 +172,20 @@ def client_paths(state):
     return state if type(state) is CollectorPaths else CollectorPaths(state.root)
 
 
+def consented_intent(intent, lose_children):
+    """UPD-0888-11: the plan as the owner accepted it. `lose_children` is the number of this project's running child runs
+    setup's warning showed may end as lost ("The update may end up to N child runs as lost, including runs that replace
+    those currently running"); it is recorded with the predecessor service (`lost_consent`) and is the only authority
+    for the hand-over to end a running child. 0 (no warning shown, or no service to stop) records nothing. A new intent
+    is returned; the plan itself is not changed."""
+    if type(lose_children) is not int or lose_children < 0:
+        raise TakeoverError('predecessor_unverified')
+    service = intent.get('predecessor_service')
+    if not lose_children or service is None:
+        return intent
+    return dict(intent, predecessor_service=dict(service, lost_consent=lose_children))
+
+
 def read_plan(state, project_root, *, runtime_locked=False):
     """Return the trusted intent and a redacted plan. Every refusal precedes J1."""
     from .collector_runtime import _collector_runtime_authorization
@@ -362,6 +376,11 @@ def read_plan(state, project_root, *, runtime_locked=False):
                   service_version=None if service is None else service['version'])
     if not needed:
         return dict(needed=False, intent=None, report=report)
+    if service is not None and report['service'] == 'busy':
+        # UPD-0888-8: the busy plan, recorded at the plan (T0): this pass counted a child of the project. UPD-0888-11:
+        # that alone never authorizes ending it; only the owner's recorded consent (`consented_intent`, the count
+        # setup's warning showed) does, and only for as many children as it names.
+        service['busy'] = True
     intent = dict(project_id=row['project_id'], root_digest=root_digest, predecessor_collector=collector,
                   predecessor_service=service, successor=dict(version=PACKAGE_VERSION, digest=COLLECTOR_RUNTIME_DIGEST),
                   prior_authorization=prior, collector_children=bool(children))

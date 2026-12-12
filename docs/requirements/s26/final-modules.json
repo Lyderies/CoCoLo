@@ -1,0 +1,37 @@
+[
+  {
+    "module": "tests.test_s26_container_dispatch",
+    "seconds": 0.404,
+    "exit_code": 0
+  },
+  {
+    "module": "tests.test_lifetime_cap_guard",
+    "seconds": 0.831,
+    "exit_code": 0
+  },
+  {
+    "module": "tests.test_prompt_stdin",
+    "seconds": 1.213,
+    "exit_code": 0
+  },
+  {
+    "module": "tests.test_s17c_provider_adapters",
+    "seconds": 0.781,
+    "exit_code": 0
+  },
+  {
+    "module": "tests.test_s14g_hold_queries",
+    "seconds": 1.713,
+    "exit_code": 0
+  },
+  {
+    "module": "tests.test_bridge_contract_boundary",
+    "seconds": 0.402,
+    "exit_code": 0
+  },
+  {
+    "module": "tests.test_bridge_deadline_delivery",
+    "seconds": 0.133,
+    "exit_code": 1
+  }
+]

@@ -1,5 +1,9 @@
 # Owner proof — pending, no live run performed by builder
 
+> **Not offered in 0.8.87** (decision D1078, owner decision 1048 A): runner children run only inside S26 containers.
+> `cli.py orch run` refuses with one plain line and starts nothing until S26 go-live, so the live proof below waits
+> for it. Go-live input: docs/requirements/a4t-custody/GO-LIVE-INPUT.md.
+
 Phase 6 run-ahead remains unmerged. Primary first reviews this diff, runs the
 socket and installed lifecycle checks, and handles VERSION/catalogue refresh at
 the approved phase gate. Builder changed neither VERSION nor runtime-releases.

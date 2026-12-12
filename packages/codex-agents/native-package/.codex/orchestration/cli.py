@@ -120,6 +120,7 @@ from codex_agents.learning_contracts import (  # noqa: E402
     validate_learning_record,
 )
 from codex_agents.learning_engine import (  # noqa: E402
+    CandidateClientUnavailable,
     CandidateLifecycle,
     OwnerGrantAuthority,
     analyze_outcomes,
@@ -188,6 +189,7 @@ from codex_agents.learning_store import (  # noqa: E402
     registered_project_roots,
     require_authorized_collector_runtime,
 )
+from codex_agents.child_launch import CHILD_SESSION_MARKER  # noqa: E402
 from codex_agents.hosts import (  # noqa: E402
     CLAUDE_HOST_CLIENT,
     CODEX_HOST_CLIENT,
@@ -737,7 +739,7 @@ def _run_update_takeover(args):
     from codex_agents.collector_client import PACKAGE_VERSION
     from codex_agents.takeover_journal import TakeoverJournal, JournalError
     from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
-    from codex_agents.takeover_preflight import read_plan
+    from codex_agents.takeover_preflight import consented_intent, read_plan
     from codex_agents.update_takeover import TakeoverError
     root = Path(args.state_root).expanduser() if args.state_root is not None else default_state_root()
     try:
@@ -765,7 +767,9 @@ def _run_update_takeover(args):
                 raise TakeoverError('records_upgrade_declined')
             if not fresh['needed']:
                 raise TakeoverError('predecessor_unverified')
-            return fresh['intent']
+            # UPD-0888-11: the loss the owner accepted (the child count setup's warning showed) goes into the intent the
+            # journal is created from; a resumed hand-over keeps the consent its journal recorded.
+            return consented_intent(fresh['intent'], getattr(args, 'lose_children', 0))
         operations = OwnerOperations(state, ORCHESTRATION_ROOT / 'cli.py', args.project_root, checked)
         document = run_owner_takeover(operations, action=args.action)
         predecessor = next((identity for identity in (plan['intent']['predecessor_service'],
@@ -792,6 +796,10 @@ def _run_update_takeover(args):
                 phase = None if pending is None else pending['phase']
             except JournalError:
                 phase = 'unreadable intent'
+        if getattr(error, 'undone', False) is True:
+            # UPD-0888-16: an undone hand-over left no journal; it is not a hand-over in progress.
+            return {'ready': False, 'takeover': False, 'undone': True, 'phase': phase,
+                    'reason_code': error.code, 'error': str(error)}
         return {'ready': False, 'takeover': phase is not None, 'phase': phase,
                 'reason_code': getattr(error, 'code', 'takeover_unfinished'), 'error': str(error)}
     except (CollectorError, StateError, OSError, ValueError):
@@ -854,7 +862,33 @@ def _service_slots(slots):
         if warm_up['state'] == 'failing':
             report['summary'] += (" Project service: still checking runs left by its previous start; the last check "
                                   f"failed ({warm_up['last_failure_code']}). Asking about such a run says to ask again.")
+    failure = slots.get('last_dispatch_failure')
+    if failure is not None:
+        # D-CAP-1 (DCAP1-1): the last dispatch this service ended without a result, and why (fixed codes only).
+        report['last_dispatch_failure'] = failure
+        minutes = failure['age_ms'] // 60_000
+        if failure['reason_code'] == 'run_dispatch_failed':
+            report['summary'] += (f" Last dispatch ended without a result {minutes} min ago ({failure['cause']}); "
+                                  "the service settles such a run itself once its process is proven gone.")
+        else:
+            # D-CAP-1 round 2 (DCAP1-8): a refusal its client reported (prepare, submit, status or transport).
+            detail = f": {failure['detail']}" if failure['detail'] else ''
+            report['summary'] += f" Last dispatch was refused at its client {minutes} min ago ({failure['cause']}{detail})."
+    if slots.get('result_holders') is not None:
+        # D-CAP-1 round 2 (DCAP1-10): who holds the space for results (live, committed but unclosed, retiring).
+        report['result_holders'] = slots['result_holders']
     return report
+
+
+def _service_restarts(args):
+    """UNF-5: learning-status's record of learning-restart-service; a diagnostic that never stops learning-status."""
+    try:
+        from codex_agents.client_runtime import _account_target
+        from codex_agents.service_restart import restart_status
+        project_id, _ = _account_target(CollectorPaths(args.state_root), args.project_root)
+        return restart_status(args.state_root, project_id)
+    except Exception:
+        return None
 
 
 def _unpark_start(args):
@@ -1400,6 +1434,12 @@ def _require_protected_runtime(args: argparse.Namespace) -> None:
         raise HostCommandError(_RUNTIME_BINDING_ERROR)
     if args.command not in PROTECTED_RUNTIME_COMMANDS:
         raise HostCommandError("a protected runtime copy runs only the primary-host commands")
+    # A2M2-1: only the primary session runs the primary-host commands through the owner's rule. Every CoCoLo
+    # Codex child carries the child marker (child_launch), and a command the rule runs cannot drop it.
+    if args.command in PRIMARY_HOST_COMMANDS and CHILD_SESSION_MARKER in os.environ:
+        raise HostCommandError(
+            "a CoCoLo child session cannot run the primary-host commands; only the primary session can"
+        )
     if args.command == "learning-serve":
         return
     # S13H-S9j: hash checks only (source, external install record, exact inventory, pyc digests); never a fresh
@@ -2028,6 +2068,21 @@ def _learned_route_candidates(ledger, project_id, project_root, selection_slice,
         return []
 
 
+def _apply_learned_route_candidates(route, candidates, policy):
+    applied = []
+    for candidate in candidates:
+        digest = candidate["candidate_digest"]
+        try:
+            route = apply_candidate_to_route(route, candidate, route["execution_configuration"], policy)
+        except CandidateClientUnavailable as refusal:
+            note = f"Skipped learning candidate {digest} because {refusal}."
+            prior = route.get("learning_routing_note")
+            route["learning_routing_note"] = f"{prior} {note}" if prior else note
+            continue
+        applied.append(digest)
+    return route, applied
+
+
 def _trusted_host_route(
     ledger: LearningLedger,
     project_id: str,
@@ -2072,17 +2127,10 @@ def _trusted_host_route(
     )
     selection_slice = model_selection_slice(task)
     released = _routing_releases(ledger, project_id)
-    applied = []
-    for candidate in _learned_route_candidates(
+    candidates = _learned_route_candidates(
         ledger, project_id, project_root, selection_slice, released, primary_route
-    ):
-        primary_route = apply_candidate_to_route(
-            primary_route,
-            candidate,
-            primary_route["execution_configuration"],
-            policy,
-        )
-        applied.append(candidate["candidate_digest"])
+    )
+    primary_route, applied = _apply_learned_route_candidates(primary_route, candidates, policy)
     primary_route["learning_candidate_digests"] = applied
     primary_route["ready"] = True
     if fallback_receipt is None:
@@ -2111,8 +2159,18 @@ def _trusted_host_route(
         BUNDLE_ROOT, route, client_capability=capability
     )
     route["learning_candidate_digests"] = []
+    if "learning_routing_note" in primary_route:
+        route["learning_routing_note"] = primary_route["learning_routing_note"]
     route["ready"] = True
     return route, capability
+
+
+
+def _non_negative_int(value: str) -> int:
+    """A count given on the command line: a plain decimal integer, 0 or more (at most 2**63 - 1)."""
+    if not (value.isascii() and value.isdigit()) or len(value) > 19 or int(value) > 2**63 - 1:
+        raise argparse.ArgumentTypeError("expected a whole number, 0 or more")
+    return int(value)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2245,6 +2303,17 @@ def build_parser() -> argparse.ArgumentParser:
     takeover.add_argument("--project-root", required=True, type=Path)
     takeover.add_argument("--upgrade-ledger", action="store_true")
     takeover.add_argument("--action", choices=("run", "installed", "complete"), default="run")
+    # UPD-0888-11: how many of this project's running child runs setup showed would end as lost; only these may be ended.
+    takeover.add_argument("--lose-children", type=_non_negative_int, default=0)
+
+    # UNFREEZE (owner decision 1065): the owner's way out of a frozen project service, without a signal or an install.
+    learning_restart = subparsers.add_parser(
+        "learning-restart-service",
+        help="owner: stop this project's service through its own stop, only once CoCoLo proves no child of any run "
+        "it holds is alive; the next request starts a fresh one, which releases what the old one held",
+    )
+    learning_restart.add_argument("--state-root", type=Path)
+    learning_restart.add_argument("--project-root", required=True, type=Path)
 
     learning_status = subparsers.add_parser(
         "learning-status", help="report persistent collector and redacted client health"
@@ -2819,6 +2888,19 @@ def build_parser() -> argparse.ArgumentParser:
     cleanup_parser.add_argument("--apply", action="store_true", help="not available in this version: refused with a plain message; the listing is still shown")
     cleanup_parser.add_argument("--state-root", type=Path, help=argparse.SUPPRESS)
 
+    # A3X4-2: owner command; the way out once the receipt store keeps as many unsound receipts as it may.
+    kept_receipts = subparsers.add_parser(
+        "kept-receipts",
+        help="owner: list the test receipts kept aside as tampered or unsafe, with why each was kept, and those "
+        "already kept outside the store (kept-receipts beside it); with --move, move the ones in the store out "
+        "after you confirm (nothing is deleted)",
+    )
+    kept_receipts.add_argument("--store", required=True, type=Path, help="the receipt folder")
+    kept_receipts.add_argument("--move", action="store_true", help="move the kept receipts out of the store after you confirm")
+    kept_receipts.add_argument("--to", type=Path, help="the folder to move them to (default: a dated folder under the CoCoLo state, kept-receipts/<date-time>)")
+    kept_receipts.add_argument("--yes", action="store_true", help="confirm the move without being asked")
+    kept_receipts.add_argument("--state-root", type=Path, help=argparse.SUPPRESS)
+
     for subparser in subparsers.choices.values():
         subparser.add_argument(
             "--host-client",
@@ -2871,6 +2953,13 @@ def main() -> int:
         if args.command == 'orch':
             from codex_agents.runner import main as runner_main
             return runner_main(args.runner_args)
+        if args.command == "kept-receipts":   # A3X4-2: plain text for the owner, asks before it moves anything
+            from codex_agents.test_receipt import kept_receipts_command
+            state_root = args.state_root
+            if args.move and args.to is None and state_root is None:
+                state_root = default_state_root()
+            return kept_receipts_command(args.store, move=args.move, to=args.to, yes=args.yes, ask=input,
+                                         state_root=state_root)
         if args.command == "check-client":
             from codex_agents.client_check import owner_check
             report = owner_check(args.records, deadline_ms=args.deadline_ms)
@@ -2953,16 +3042,12 @@ def main() -> int:
                     BUNDLE_ROOT, base_route, client_capability=clients[client_version]
                 )
                 released = _routing_releases(ledger, project_id)
-                applied = []
                 report = dict(base_route)
                 report["execution_configuration"] = dict(configuration)
-                for candidate in _learned_route_candidates(
+                candidates = _learned_route_candidates(
                     ledger, project_id, args.project_root, selection_slice, released, report,
-                ):
-                    report = apply_candidate_to_route(
-                        report, candidate, report["execution_configuration"], policy
-                    )
-                    applied.append(candidate["candidate_digest"])
+                )
+                report, applied = _apply_learned_route_candidates(report, candidates, policy)
                 report["learning_candidate_digests"] = applied
                 report["ready"] = True
                 if args.fallback_from_run_handle is not None:
@@ -2982,6 +3067,7 @@ def main() -> int:
                         primary_route=report,
                         client_version=client_version,
                     )
+                    learning_note = report.get("learning_routing_note")
                     report = _route_task_legacy_fallback(
                         task,
                         policy,
@@ -3003,6 +3089,8 @@ def main() -> int:
                         )
                     )
                     report["learning_candidate_digests"] = []
+                    if learning_note:
+                        report["learning_routing_note"] = learning_note
                     report["ready"] = True
             finally:
                 _close_ledger(ledger)
@@ -3208,6 +3296,12 @@ def main() -> int:
             report = _run_update_takeover(args)
             _print(report)
             return 0 if report['ready'] else 2
+        elif args.command == "learning-restart-service":
+            # UNFREEZE (UNF-1..UNF-5): proof first, then the service's own stop; never a signal, install or collector.
+            from codex_agents.service_restart import restart_service
+            report = restart_service(args.state_root, args.project_root, explicit_host=args.host_client)
+            _print(report)
+            return 0 if report['ready'] else 2
         elif args.command == "learning-status":
             _start_collector_quietly(args)
             report = status_client(args.state_root, args.project_root)
@@ -3264,6 +3358,8 @@ def main() -> int:
             if notices:
                 service = report.setdefault('project_service', {'summary': 'Project service status is unavailable.', 'warnings': []})
                 service['warnings'].extend(notices)
+            # UNFREEZE (UNF-5): each use of learning-restart-service, with one plain line (None when never used).
+            report['service_restarts'] = _service_restarts(args)
             if report.get('reason_code') == 'status_collector_transport_unavailable':
                 _COLLECTOR_UNREACHED = True
                 report = _with_codex_hint(args.command, report)
@@ -3708,7 +3804,7 @@ def main() -> int:
                                      state_root=args.state_root)
             except ReviewError as stopped:
                 _print({'ready': False, 'error': 'review stopped', 'reason_code': stopped.reason_code,
-                        **({'step': stopped.detail} if stopped.detail else {})})
+                        **({'step': stopped.detail} if stopped.detail else {}), **(stopped.cause or {})})
                 return 2
             _print({'ready': True, 'stage': args.stage, **summary})
             return 0
@@ -4063,12 +4159,10 @@ def main() -> int:
                     )
                 else:
                     released = _routing_releases(ledger, project_id)
-                    for candidate in _learned_route_candidates(
+                    candidates = _learned_route_candidates(
                         ledger, project_id, args.project_root, model_selection_slice(task), released, route,
-                    ):
-                        route = apply_candidate_to_route(
-                            route, candidate, route["execution_configuration"], policy
-                        )
+                    )
+                    route, _ = _apply_learned_route_candidates(route, candidates, policy)
                 assignment = validate_assignment(
                     _json_input(args.assignment),
                     task=task,
@@ -4090,6 +4184,8 @@ def main() -> int:
                     "ready": True,
                     **committed,
                 }
+                if "learning_routing_note" in route:
+                    report["learning_routing_note"] = route["learning_routing_note"]
                 report["learning_cycle"] = ledger.run_learning_cycle(
                     project_id, as_of_ms=trusted_now_ms
                 )
@@ -4985,7 +5081,11 @@ def main() -> int:
             error = ("the space for results is used up: running children reserve room, and finished results stay "
                      "until closed; wait for one, or close still-open finished orchestrations "
                      "(learning-close-orchestration); unattended closes wait for retention")
-        _print({"ready": False, "error": error, "reason_code": exc.reason_code})
+        cause = {}
+        if exc.reason_code == "dispatch_unavailable":
+            # D-CAP-1 (DCAP1-1): never without its cause, a fixed code plus a fixed detail identifier.
+            cause = {"cause": getattr(exc, "cause", None) or "unclassified", "detail": getattr(exc, "detail", None)}
+        _print({"ready": False, "error": error, "reason_code": exc.reason_code, **cause})
         return 2
     except RuntimeResourceRefusal as exc:
         # S10 HM-6: no run was opened; the plain reason (folder, free and needed space, how to change the limit) is
@@ -4994,7 +5094,7 @@ def main() -> int:
                 **({'settings_warning': exc.settings_warning} if exc.settings_warning else {})})
         return 2
     except RuntimeOpenError as exc:
-        _print({'ready': False, 'error': 'host open unavailable', 'reason_code': exc.reason_code})
+        _print({'ready': False, 'error': exc.message or 'host open unavailable', 'reason_code': exc.reason_code})
         return 2
     except RuntimeOrchestrationError as exc:
         _print({'ready': False, 'error': 'orchestration operation unavailable', 'reason_code': exc.reason_code,
@@ -5042,6 +5142,9 @@ def main() -> int:
     except RouteStale:
         _print({"ready": False, "error": "The installed route has changed: route again.",
                 "reason_code": "route_stale"})
+        return 2
+    except CandidateClientUnavailable as refusal:
+        _print({"ready": False, "error": "learning candidate refused", "reason": str(refusal)})
         return 2
     except ContractError as exc:
         # Only the field's name is printed: the message can hold the input's values.

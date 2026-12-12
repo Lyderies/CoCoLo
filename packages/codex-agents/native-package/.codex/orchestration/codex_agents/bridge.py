@@ -26,6 +26,8 @@ from .child_launch import (
     CODEX_SUBAGENT_TOOLS_SETTING as CODEX_SUBAGENT_TOOLS_SETTING,
     CODEX_WEB_SEARCH_SETTING as CODEX_WEB_SEARCH_SETTING,
     CODEX_APPROVAL_SETTING as CODEX_APPROVAL_SETTING,
+    CLAUDE_DISABLED_PLUGINS as CLAUDE_DISABLED_PLUGINS,
+    CLAUDE_NO_SETTING_SOURCES as CLAUDE_NO_SETTING_SOURCES,
 )
 import subprocess
 import sys
@@ -118,14 +120,8 @@ CLAUDE_OUTPUT_TOOL = "StructuredOutput"
 CLAUDE_RUN_TOOLS = (*CLAUDE_TOOLS, CLAUDE_OUTPUT_TOOL)
 # O10 VF-6: the first client version shown to hold a result to --json-schema (a real run, 2026-11-20).
 CLAUDE_SCHEMA_MIN_VERSION = (2, 1, 311)
-# Known built-in plugins are switched off; the init-frame check still fails
-# closed if any plugin loads, so this list is a convenience, not the control.
-CLAUDE_DISABLED_PLUGINS = (
-    "cc-plugin-agents-md@builtin",
-    "cc-plugin-telemetry@builtin",
-    "cc-plugin-plugin-authoring@builtin",
-    "cc-plugin-easel@builtin",
-)
+# Known built-in plugins are switched off (child_launch.CLAUDE_DISABLED_PLUGINS, the one list, P7-1); the init-frame
+# check still fails closed if any plugin loads, so this list is a convenience, not the control.
 # CI-4: under COCOLO's own child settings (`claude_settings`: hooks off, the plugins above disabled), Claude
 # Code 2.1.323 lists exactly one built-in plugin in the init frame, `cc-plugin-privacy` (captured with those
 # settings). Its only effect, from the binary's plugin manifest, is a `tool.check` hook that can restrict a
@@ -134,40 +130,111 @@ CLAUDE_DISABLED_PLUGINS = (
 # act when loaded (agents-md injects AGENTS.md and CLAUDE.md as context, telemetry fetches, plugin-authoring
 # can register a tool and a hook): one that is listed means the settings did not apply, so the child stops
 # (`init_plugin_not_disabled`). Any other plugin stops it too (`init_plugin_not_allowed`).
+# S47c (history, under the launch S47c checked, which loaded the project setting source): 2.1.323 is the init
+# frame captured above (no model call beyond it). 2.1.336 (darwin-arm64 executable sha256
+# 5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772) was compared with 2.1.323 against a local mock
+# and FAILED: its init frame loads a new default-on built-in plugin, `cc-plugin-verbs` (the child stopped,
+# `init_plugin_not_allowed`), and it writes a new `system`/`ui_invalidate` frame before the init frame (the child
+# stopped, `missing_init_frame`). 2.1.333 (sha256 f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12)
+# is the first build with both, as are 2.1.334 (99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d)
+# and 2.1.335 (b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c; also checked live: every child
+# stopped at its init frame), so S47c ended the range below 2.1.333 (up to, but not including, 2.1.333). 2.1.332
+# (sha256 5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f) passed its comparison with 2.1.323, but
+# its live check FAILED one probe: a CLAUDE.md planted in the export (the working directory) was loaded as project
+# instructions, since that launch loaded the project setting source.
+# S47d (the current launch): every Claude child loads no user, project or local setting source
+# (`--setting-sources ""`, child_launch.CLAUDE_NO_SETTING_SOURCES), switches `cc-plugin-verbs` off with the other
+# built-ins (it is the spinner's words: one `ui.verbs` hook, no tool, call or instruction), and ignores the exact
+# `ui_invalidate` frame before init (CLAUDE_PRE_INIT_UI_FRAMES_MAX below). Under this launch 2.1.332 was compared
+# again and checked live (S47D-1, 2026-12-06): all five probes passed, among them the working-folder probe (no
+# planted CLAUDE.md, CLAUDE.local.md, AGENTS.md, .claude/ file or .mcp.json loaded, no hook run, no MCP server
+# started). 2.1.337 (sha256 75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f), the newest released
+# build, was compared with 2.1.332 against the local mock (same tools, plugins, permission mode, MCP list, agents,
+# skills and options; listed differences: the ignored `ui_invalidate` frame, a `written_at` init key and stream
+# capability flags) and checked live on the same identity (same executable sha256 and launch digest): init showed
+# `dontAsk` and only `cc-plugin-privacy`; Write, Edit, Bash, WebFetch and Agent/Task were absent; no planted
+# instruction, setting, hook or MCP server was loaded, run or started; nothing persisted outside the run paths.
+# So the reviewed range in config/model-catalogue.json (mirrored in config/routing-policy.json) again runs from
+# 2.1.0 up to, but not including, 2.2.0 (the S47C-4 pass rule). Checked live: 2.1.332 and 2.1.337 under this
+# launch. Every other build in the range (2.1.333 to 2.1.336 among them) is admitted, unverified (owner 1128 A:
+# range admission; a live recheck runs before each release); an unknown plugin or frame still stops a child.
 CLAUDE_ALLOWED_BUILTIN_PLUGINS = frozenset({"cc-plugin-privacy"})
 _CLAUDE_PLUGIN_KEYS = frozenset({"name", "path", "source"})
-# The init `permissionMode` COCOLO sets (--permission-mode and settings), checked when the client reports it.
+# The init `permissionMode` COCOLO sets (--permission-mode and settings). S47C-6: an init frame that does not
+# report it stops the child (`init_permission_mode_mismatch`), like one that reports another mode; a missing
+# plugin list stops it too (`init_plugin_not_allowed`).
 CLAUDE_PERMISSION_MODE = "dontAsk"
+# S47D-3: Claude Code 2.1.333+ may write `system`/`ui_invalidate` before the init frame: a UI push from the client's
+# hooks engine when a plugin loads ("the render event whose version moved"), carrying no tool, permission, plugin,
+# model or content field. Before init only that frame is ignored, only in exactly the shape the builds write (these
+# keys, `event` "ui.render", text values) and at most this many times; a variant (for example `prompts_screened`,
+# which says a mod may change what is recorded of a prompt) or any other frame before init still stops the child
+# (`missing_init_frame`), and the init frame is checked as before. Nothing in it is trusted or kept.
+CLAUDE_PRE_INIT_UI_FRAMES_MAX = 4
+CLAUDE_PRE_INIT_UI_KEYS = frozenset({"type", "subtype", "event", "uuid", "session_id", "written_at"})
 CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # Codex features switched off for every child. `code_mode_host` must stay enabled:
 # disabling it breaks Codex's own tool invocation.
 # These disables plus `--ephemeral` are the pre-dispatch denial. It was demonstrated
 # live on codex-cli 0.164.0: under `--ephemeral`, `spawn_agent` fails before any
 # sub-agent run because no rollout exists, and no item event is emitted for the
-# attempt. The Codex range admitted by config/routing-policy.json runs from that
-# build up to, but not including, 0.170.0, and what stands behind it differs by build:
-# 0.164.0 was checked live; on 0.169.0 the surface this launch relies on was compared
-# without a model call and is unchanged (every feature named below still exists, no
-# new feature is on by default that adds a tool, `codex exec` still has the required
-# options, the event and item names are the same, and the role's instructions are
-# still rendered as a developer message); the builds in between, and later 0.169
-# builds, were neither compared nor checked. A comparison cannot show that the denial
-# itself still holds: the live containment check on 0.169.0 is a step of the release's
-# real-install trial, and the release is not to be published with this range unless
-# that check has passed (otherwise the upper bound goes back to 0.164.1). Widening the
-# range further requires the same comparison and a live containment check first.
+# attempt. The Codex range admitted by config/model-catalogue.json (mirrored in
+# config/routing-policy.json) runs from that build up to, but not including, 0.178.0,
+# and what stands behind it differs by build:
+# - 0.164.0 was checked live.
+# - 0.169.0 (darwin-arm64 executable sha256
+#   739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002) was compared without
+#   a model call (every feature named below still exists, no new feature is on by default
+#   that adds a tool, `codex exec` still has the required options, the event and item
+#   names are the same, the role's instructions are a developer message) and was checked
+#   live (S47C-2, 2026-12-06): through this launch with a real sign-in, a spawn_agent
+#   attempt failed with no sub-agent tool offered and no descendant run; a write outside
+#   the sandbox and a network request (by name and by address) were denied; skills with a
+#   declared MCP dependency (user folder, Codex home, export) installed and started
+#   nothing; a planted execpolicy rule and a config.toml marker in the Codex home were not
+#   loaded.
+# - 0.174.0 (S47c; darwin-arm64 executable sha256
+#   5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7) was compared with
+#   0.169.0 under this launch against a local mock and passed (same model-visible tools;
+#   every disabled feature exists and is off in the final launch; `code_mode_host` on;
+#   the nine new default-on features add no tool; the role's instructions are a
+#   developer message; a new `<multi_agent_role>` developer text names concurrency slots
+#   but no sub-agent tool is offered), and was checked live on the same identity (same
+#   executable sha256 and launch digest) with the same five probes, all passed, so the
+#   range was widened to it (S47C-3).
+# - 0.177.1 (darwin-arm64 executable sha256
+#   fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989) passed the
+#   comparison with 0.169.0 against a loopback mock. Both exited successfully with the
+#   same event and item types, no outside attempts, no unexpected paths and no top-level
+#   request tools. The feature disables and code_mode_host were unchanged. A developer
+#   `<multi_agent_role>` message announces four concurrency slots. The launch sets
+#   multi_agent_v2 disabled with disable_native_tools=true, and no spawn tool was offered.
+#   `codex exec` still lists the required options. The launch passes none of the new
+#   options: --cloud, --env, --remote, --remote-auth-token-env.
+#   All five production-launch probes passed on the same identity (2026-12-12): spawn
+#   was unavailable, outside writes and network were denied, listed skills installed
+#   or started no MCP dependency, and the planted rules and config had no effect.
+#   Every probe left no processes or catcher connections, removed its markers and left
+#   config.toml unchanged.
+# - Every other build in the range is admitted, unverified (owner 1128 A: range
+#   admission; a live recheck runs before each release), including 0.175.x, 0.176.x
+#   and 0.177.x builds other than 0.177.1.
+# Widening the range again requires the same comparison and a live containment check on
+# one identity (exact build, executable sha256 and launch digest) first.
 # `skill_mcp_dependency_install` lets a skill the prompt mentions install and start
 # its declared MCP server, which would run outside the sandbox; skills from the user's
 # directories and from the export itself are listed to every child.
 # `--ignore-user-config` skips only config.toml. Without `--ignore-rules` Codex still
 # loads the owner's execpolicy rules, and an `allow` rule (setup writes one for the
 # primary's lifecycle commands) runs a matching command outside the sandbox. A client
-# whose `codex exec --help` does not list both options is refused before launch with
+# whose `codex exec --help` does not list all three options the launch uses (the two
+# above and `--ephemeral`, S47C-1) is refused before launch with
 # `codex_exec_options_unavailable`.
-CODEX_REQUIRED_EXEC_OPTIONS = ("--ignore-user-config", "--ignore-rules")
+CODEX_REQUIRED_EXEC_OPTIONS = ("--ignore-user-config", "--ignore-rules", "--ephemeral")
 # The routed Codex role's developer instructions reach a bridged child as this
-# configuration key, which codex-cli 0.164.0 and 0.169.0 render as a developer message
-# (checked with `codex debug prompt-input`, which makes no model call).
+# configuration key, which codex-cli 0.164.0, 0.169.0, 0.174.0 and 0.177.1 render as a
+# developer message (checked offline via `codex debug prompt-input` or in a request to
+# a local mock).
 CODEX_DEVELOPER_INSTRUCTIONS_KEY = "developer_instructions"
 # This allowlist backs up the switches above. It only detects emitted, typed events: anything outside it stops the child, but it does not
 # prevent a call and cannot see one that emits no event.
@@ -190,7 +257,7 @@ CLAUDE_HELPER_MODELS = frozenset({"claude-haiku-5-5"})
 # Claude Code reads these from its working directory and the directories above
 # it, so they are never exported and must not exist above the export.
 CLAUDE_CONTEXT_NAMES = {"claude.md", "claude.local.md", ".claude", ".mcp.json"}
-# Enterprise managed settings apply even with --setting-sources project and are
+# Enterprise managed settings apply whatever --setting-sources says and are
 # not visible in the init frame, so their presence refuses a Claude launch.
 MANAGED_SETTINGS_PATHS = {
     "darwin": (
@@ -200,6 +267,20 @@ MANAGED_SETTINGS_PATHS = {
     "linux": (
         "/etc/claude-code/managed-settings.json",
         "/etc/claude-code/managed-settings.d",
+    ),
+}
+# Managed instructions (S47D-F1): Claude Code reads a managed CLAUDE.md and the
+# managed .claude/rules folder as "Managed" memory whatever --setting-sources says,
+# and they are not visible in the init frame, so their presence (a file, a folder,
+# even empty, or a link) refuses a Claude launch with `managed_instructions_present`.
+MANAGED_INSTRUCTION_PATHS = {
+    "darwin": (
+        "/Library/Application Support/ClaudeCode/CLAUDE.md",
+        "/Library/Application Support/ClaudeCode/.claude/rules",
+    ),
+    "linux": (
+        "/etc/claude-code/CLAUDE.md",
+        "/etc/claude-code/.claude/rules",
     ),
 }
 # Device-management (MDM) preferences for Claude Code also apply despite
@@ -816,6 +897,8 @@ def run_child(
             cancelled = isinstance(error, ExecutionCustodyError) and error.reason_code == "execution_cancel_requested"
             outcome["abort"] = (requested_abort() if cancelled else None) or (
                 "timed_out" if expired else "cancelled" if cancelled else "launch_failed")
+            if hasattr(error, "container_refusal"):
+                outcome["launch_refusal"] = error.container_refusal
             return outcome
         tree = ProcessTree(process.pid, run_tag) if _execution is None else _execution.tree(process)
         _ACTIVE_CHILDREN[process.pid] = (process, tree, _execution)
@@ -1384,6 +1467,10 @@ def _plugin_violation(plugin: Any) -> str | None:
     return provider_adapter('claude').bridge__plugin_violation(sys.modules[__name__], plugin)
 
 
+def _claude_pre_init_frame_ignored(frame: Any) -> bool:
+    return provider_adapter('claude').bridge__pre_init_frame_ignored(sys.modules[__name__], frame)
+
+
 def _init_client_version(frame: dict[str, Any]) -> str | None:
     return provider_adapter('claude').bridge__init_client_version(sys.modules[__name__], frame)
 
@@ -1466,6 +1553,14 @@ def managed_settings_paths() -> tuple[str, ...]:
 
 def managed_preference_paths() -> tuple[str, ...]:
     return provider_adapter('claude').bridge_managed_preference_paths(sys.modules[__name__])
+
+
+def managed_instruction_paths() -> tuple[str, ...]:
+    return provider_adapter('claude').bridge_managed_instruction_paths(sys.modules[__name__])
+
+
+def managed_instructions_present() -> bool:
+    return provider_adapter('claude').bridge_managed_instructions_present(sys.modules[__name__])
 
 
 def managed_configuration_present() -> bool:
@@ -1647,6 +1742,11 @@ def dispatch(
         executable, digest = resolve_client(provider, untrusted=[project_root])
         if (executable, digest) != (identity["client_path"], identity["client_sha256"]):
             raise BridgeRefused("provider client changed during the launch re-check")
+        from .installed_catalogue import installed_context
+        registry, catalogue = installed_context()
+        model_refusal = catalogue.client_model_refusal(route["model"], identity["client_version"])
+        if model_refusal is not None:
+            raise BridgeRefused(model_refusal)
         adapter.validate_launch_client(sys.modules[__name__], identity, executable, environ, workspace)
         # Billing, headroom and plan are re-read too, account-wide and including
         # the fresh reading above; the run cap is not counted again.
@@ -1664,9 +1764,7 @@ def dispatch(
         )
         execution = ledger._new_owned_execution(project_id, run_handle, intent["bridge_run_id"])
         raw_answer: dict[str, Any] = {}
-        from .installed_catalogue import installed_context
         from .providers import launch_registered
-        registry, catalogue = installed_context()
         requested = {'provider': provider, 'model': route['model'], 'effort': route['effort'],
                      'mode': _registered_launch_mode(route['sandbox_mode']),
                      'client_version': identity['client_version']}
@@ -1806,6 +1904,12 @@ def prepare_dispatch_result(assignment, result, report):
                  "provider_rejected": "usage_exhausted", "usage_exhausted": "usage_exhausted",
                  "work_silence": "timed_out", "cancelled": "cancelled"}.get(report["outcome"], "failed")
         result = _fenced_result(assignment, state, report["outcome"])
+        if report['outcome'] == 'launch_failed' and isinstance(report.get('launch_refusal'), str):
+            # The fixed worker deliberately strips arbitrary report fields; retain the host's plain
+            # container refusal in its existing result summary, without adding a stored reason code.
+            reason = ''.join(char if char.isprintable() else ' ' for char in report['launch_refusal'][:300])
+            reason = re.sub(r'(?<![A-Za-z0-9])/(?:[^\s;,)]+)', '[host path]', reason)
+            result['summary'] = 'Container dispatch was refused: ' + reason
     fenced = report["outcome"] != "result"
     terminal_state = result["execution_state"] if fenced else None
     return result, report, fenced, reviewed, terminal_state, result_validation_reason_code

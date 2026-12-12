@@ -12,7 +12,7 @@
       "--permission-mode",
       "dontAsk",
       "--setting-sources",
-      "project",
+      "",
       "--settings",
       "/work/control/settings.json",
       "--strict-mcp-config",
@@ -43,7 +43,7 @@
     },
     "files": {
       "/work/control/role-prompt.md": "fixture instructions",
-      "/work/control/settings.json": "{\"disableAllHooks\": true, \"availableModels\": [\"claude-sonnet-5-5\"], \"switchModelsOnFlag\": false, \"permissions\": {\"defaultMode\": \"dontAsk\"}, \"enabledPlugins\": {\"cc-plugin-agents-md@builtin\": false, \"cc-plugin-telemetry@builtin\": false, \"cc-plugin-plugin-authoring@builtin\": false, \"cc-plugin-easel@builtin\": false}}"
+      "/work/control/settings.json": "{\"disableAllHooks\": true, \"availableModels\": [\"claude-sonnet-5-5\"], \"switchModelsOnFlag\": false, \"permissions\": {\"defaultMode\": \"dontAsk\"}, \"enabledPlugins\": {\"cc-plugin-agents-md@builtin\": false, \"cc-plugin-telemetry@builtin\": false, \"cc-plugin-plugin-authoring@builtin\": false, \"cc-plugin-easel@builtin\": false, \"cc-plugin-verbs@builtin\": false}, \"autoMemoryEnabled\": false}"
     },
     "report": {
       "client_diagnostics": {
@@ -131,6 +131,7 @@
     "cwd": "/work/export",
     "deadline_seconds": 11,
     "environment": {
+      "COCOLO_CHILD_SESSION": "1",
       "HOME": "/trusted/account",
       "LANG": "C.UTF-8",
       "LOGNAME": "fixture",

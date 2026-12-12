@@ -1140,8 +1140,8 @@
   },
   "takeover_journal.py::validate": {
    "new": {
-    "checks": 7,
-    "ends": "A1: fixed integer, version, path, authorization and at-most-64 listed-run widths; one journal ends at completion or pre-stop undo.",
+    "checks": 8,
+    "ends": "A1: fixed integer, version, path, authorization and at-most-64 listed-run widths; one journal ends at completion or pre-stop undo. UPD-0888-11 adds the owner's loss consent (`lost_consent`), a fixed-width positive integer (1..MAX_INTEGER) present only with the busy plan, refused past that width (test_reaudited_takeover_validator_bounds_the_owner_loss_consent_to_its_integer_width).",
     "kind": "bytes",
     "test": "test_reaudited_takeover_validator_crosses_authorization_bytes_directly"
    },
@@ -1275,6 +1275,16 @@
    },
    "new": null,
    "moved_to": "project_release_ack.py::_record_account_release"
+  },
+  "launch_journal.py::_write": {
+   "old": {
+    "checks": 1,
+    "ends": "Actual journal JSON passes at its exact reduced file ceiling and reading/writing refuses one byte beyond without replacing it. A real cleanup marker gains one byte and stops proving cleanup. Three actual log records cross a two-record byte ceiling, rotating exactly two records and retaining one in the current log.",
+    "kind": "bytes",
+    "test": "test_launch_journal_file_marker_and_rotation_cross_byte_limits"
+   },
+   "new": null,
+   "moved_to": "launch_journal.py::_write_locked"
   }
  },
  "decision": 383

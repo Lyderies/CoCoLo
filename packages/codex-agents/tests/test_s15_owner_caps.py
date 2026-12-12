@@ -20,9 +20,14 @@ class OwnerCapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         def no_sockets(event, args):
-            if event.startswith('socket.'):
+            if cls._no_sockets_active and event.startswith('socket.'):
                 raise AssertionError('S15 owner boundaries must not open sockets')
+        cls._no_sockets_active = False
         sys.addaudithook(no_sockets)
+
+    def setUp(self):
+        type(self)._no_sockets_active = True
+        self.addCleanup(setattr, type(self), '_no_sockets_active', False)
 
     def fixture(self, module, case):
         value = getattr(module, case)('runTest')
@@ -1180,3 +1185,112 @@ class OwnerCapTests(unittest.TestCase):
             size = len(base64.b64decode(document['prior_authorization']))
             self.byte_cap(journal, 'MAX_AUTHORIZATION_BYTES', size,
                           lambda: journal.validate(document), journal.JournalError)
+
+    def test_reaudited_restart_held_runs_past_the_cap_refuse_and_a_released_run_admits_again(self):
+        """Batch 0.8.88 F1 (UNFREEZE): the restart reads at most MAX_HELD_RUNS held runs (SQL LIMIT MAX+1) and refuses
+        past them with nothing changed; the runs it counts end when released, after which it reads them again."""
+        import time
+        from tests import test_learning_store
+        from codex_agents import service_restart
+        from codex_agents.collector_paths import _canonical_project_root
+        case = self.fixture(test_learning_store, 'LearningStoreTests')
+        self.addCleanup(case.tearDown)
+        ledger, project, root = case.ledger, case.project_a_id, _canonical_project_root(case.project_a)
+        now, mono = time.time_ns() // 1_000_000, time.monotonic_ns()
+        for n in range(3):
+            digest, bridge = f'{n + 1:064x}', 'brg_' + f'{n + 1:032x}'
+            with ledger._account_transaction():
+                ledger._connection.execute("INSERT INTO launch_claims VALUES(?,?,?,'claimed',?,?)",
+                                           (project, digest, 'run-' + str(n), now, bridge))
+                ledger._connection.execute(
+                    'INSERT INTO active_run_capacity(project_id,handle_digest,run_id,bridge_run_id,kind,provider,'
+                    'account_fingerprint,runtime_digest,policy_digest,claimed_at_ms,deadline_at_ms,clock_reference_ns,'
+                    'execution_deadline_ns,clock_owner_digest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    (project, digest, 'run-' + str(n), bridge, 'claimed', 'codex', '7' * 64, 'a' * 64, '8' * 64,
+                     now, now + 3600000, mono, mono + 3600000000000, '9' * 64))
+        before = ledger._connection.total_changes
+        with mock.patch.object(service_restart, 'MAX_HELD_RUNS', 3):
+            found, held = service_restart._held_runs(case.state, root)
+            self.assertEqual((project, 3), (found, len(held)))
+        with mock.patch.object(service_restart, 'MAX_HELD_RUNS', 2):
+            with self.assertRaises(service_restart.RestartRefused) as refused:
+                service_restart._held_runs(case.state, root)
+            self.assertEqual('restart_records_unreadable', refused.exception.code)
+            self.assertEqual(before, ledger._connection.total_changes)  # read only: nothing was released or written
+            with ledger._account_transaction():
+                ledger._connection.execute('UPDATE active_run_capacity SET released_at_ms=?, release_digest=? '
+                                           'WHERE project_id=? AND handle_digest=?', (now, 'e' * 64, project, f'{1:064x}'))
+            found, held = service_restart._held_runs(case.state, root)
+            self.assertEqual((project, ['brg_' + f'{2:032x}', 'brg_' + f'{3:032x}']),
+                             (found, sorted(bridge for bridge, _ in held)))
+
+    def test_reaudited_restart_record_and_superseded_files_cross_their_byte_and_use_limits(self):
+        """Batch 0.8.88 F1 (UNFREEZE, BATCH-0888-2): the restart's use record is read at its exact byte size and refused
+        one byte below, and refused past MAX_RECORDED_USES; a trusted use then starts a new record in its place (never a
+        lifetime refusal). The superseded record is read at its exact size, ignored one byte below and left in place to
+        be replaced by the next one."""
+        import os
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from codex_agents import service_restart
+        with tempfile.TemporaryDirectory() as directory:
+            state = SimpleNamespace(root=Path(os.path.realpath(directory)))
+            project = 'prj_' + '1' * 32
+            (state.root / 'projects' / project).mkdir(parents=True, mode=0o700)
+            os.chmod(state.root / 'projects', 0o700)
+
+            def use(n):
+                return {'at_ms': n, 'outcome': 'refused', 'reason_code': 'process_check_failed', 'held_slots': None,
+                        'released_at_stop': None}
+            for n in range(3):
+                self.assertTrue(service_restart._record(state, project, use(n)))
+            path = service_restart._record_path(state, project)
+            size = path.stat().st_size
+            with mock.patch.object(service_restart, 'MAX_RECORD_BYTES', size):
+                self.assertEqual([use(n) for n in range(3)], service_restart.read_uses(state.root, project))
+            with mock.patch.object(service_restart, 'MAX_RECORD_BYTES', size - 1):
+                self.assertIsNone(service_restart.read_uses(state.root, project))
+            with mock.patch.object(service_restart, 'MAX_RECORDED_USES', 3):
+                self.assertEqual(3, len(service_restart.read_uses(state.root, project)))
+            with mock.patch.object(service_restart, 'MAX_RECORDED_USES', 2):
+                self.assertIsNone(service_restart.read_uses(state.root, project))
+                self.assertTrue(service_restart._record(state, project, use(9)))
+                self.assertEqual([use(9)], service_restart.read_uses(state.root, project))
+                self.assertTrue(service_restart._record(state, project, use(10)))
+                self.assertTrue(service_restart._record(state, project, use(11)))
+                self.assertEqual([use(10), use(11)], service_restart.read_uses(state.root, project))
+
+            runtime = state.root / 'runtime'
+            runtime.mkdir(mode=0o700)
+            request = {'proof_digest': 'f' * 64, 'decide_by_ms': 1}
+            service_restart.note_superseded(runtime, *request.values())
+            size = (runtime / service_restart.RESTART_SUPERSEDED).stat().st_size
+            with mock.patch.object(service_restart, 'MAX_SUPERSEDED_BYTES', size - 1):
+                self.assertFalse(service_restart._superseded(runtime, **request))
+            self.assertTrue((runtime / service_restart.RESTART_SUPERSEDED).exists(), 'an oversized record was consumed')
+            service_restart.note_superseded(runtime, *request.values())
+            with mock.patch.object(service_restart, 'MAX_SUPERSEDED_BYTES', size):
+                self.assertTrue(service_restart._superseded(runtime, **request))
+            self.assertFalse((runtime / service_restart.RESTART_SUPERSEDED).exists(), 'the record was not consumed')
+
+    def test_reaudited_takeover_validator_bounds_the_owner_loss_consent_to_its_integer_width(self):
+        """Batch 0.8.88 F1 (UPD-0888-11): `lost_consent` is a fixed-width positive integer: MAX_INTEGER validates, one
+        past it (and 0) refuses."""
+        import tempfile
+        from pathlib import Path
+        from tests.test_b4t_takeover import Operations
+        from codex_agents import takeover_journal as journal
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            intent = Operations(root).preflight()
+            intent['predecessor_service'].update(busy=True, lost_consent=journal.MAX_INTEGER)
+            document = journal.TakeoverJournal(root).create(intent, [])
+            self.assertEqual(journal.MAX_INTEGER, document['predecessor_service']['lost_consent'])
+            journal.validate(document)
+            for value in (journal.MAX_INTEGER + 1, 0, True):
+                with self.subTest(value=value):
+                    changed = {**document, 'predecessor_service': {**document['predecessor_service'],
+                                                                   'lost_consent': value}}
+                    with self.assertRaises(journal.JournalError):
+                        journal.validate(changed)

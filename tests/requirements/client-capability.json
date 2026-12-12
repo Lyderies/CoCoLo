@@ -1,0 +1,6 @@
+{
+  "authority": "docs/requirements/client-capability/REQUIREMENTS.md",
+  "requirements": [
+    {"id": "CC-1", "statement": "Worker and verifier routing enforce client model minimums with an audited same-provider fallback or a clear refusal."}
+  ]
+}

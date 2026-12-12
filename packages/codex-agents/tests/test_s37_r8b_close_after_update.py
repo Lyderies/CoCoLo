@@ -964,7 +964,7 @@ class ArchivedCloseAfterUpdateTests(unittest.TestCase):
         cls.root = Path(cls.temp.name).resolve()
         top = Path(__file__).parents[3]
         cls.archives = {}
-        for revision in ('v0.3.4', 'afb6f610', 'ce81bd96'):
+        for revision in ('v0.3.4', '07ed7d14', '6521c40e'):
             archive = cls.root / revision
             archive.mkdir()
             packed = subprocess.run(['git', '-C', str(top), 'archive', revision,
@@ -972,12 +972,12 @@ class ArchivedCloseAfterUpdateTests(unittest.TestCase):
             subprocess.run(['tar', '-x', '-C', str(archive)], input=packed.stdout, check=True)
             cls.archives[revision] = archive
         cls.sources = {}
-        for origin in ('v0.3.4', 'afb6f610'):
+        for origin in ('v0.3.4', '07ed7d14'):
             source = cls.root / ('source-' + origin)
             source.mkdir()
             env = {k: v for k, v in os.environ.items() if not k.startswith(('CODEX_', 'CLAUDE', 'PYTHON'))}
             env['PYTHONPATH'] = str(cls.archives[origin] / 'scripts')
-            if origin == 'afb6f610':
+            if origin == '07ed7d14':
                 subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('b4t_fixture.py')),
                     str(cls.archives[origin]), str(source), 'build'], env=env, check=True, capture_output=True, timeout=30)
             code = '''import sys,json
@@ -1008,7 +1008,7 @@ if sys.argv[3]=='upgrade':
 data.update(runtime=COLLECTOR_RUNTIME_DIGEST,version=PACKAGE_VERSION)
 store.close(); path.write_text(json.dumps(data))
 '''
-            for revision, phase in ((origin, 'open'), ('ce81bd96', 'upgrade')):
+            for revision, phase in ((origin, 'open'), ('6521c40e', 'upgrade')):
                 subprocess.run([sys.executable, '-B', '-c', code, str(cls.archives[revision] / 'packages/codex-agents'),
                     str(source), phase], env=env | {'PYTHONPATH': str(cls.archives[revision] / 'scripts')},
                     capture_output=True, check=True, timeout=30)

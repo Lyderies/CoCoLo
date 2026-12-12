@@ -4,6 +4,161 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- Package 0.8.88:
+  - UPD-0888: updating an install made by an earlier version (for example 0.8.85 to this build) no longer fails setup's bytecode proof. The proof judged the installed bytecode by this release's runtime file list, which has three files 0.8.85 never had, so it looked for a folder the old install never used, failed with "No such file or directory" and removed the valid installed bytecode on every run. The installed bytecode is now found by the runtime list the installed version itself shipped (read without running it) and is still compared byte for byte with a fresh compilation: tampered, foreign, unbound or symlinked bytecode is still refused and removed. An installed bytecode folder a previous proof already removed is nothing to prove (launch uses source), as long as nothing else unproven is left beside it; this release's prepared folder is then proven too.
+  - UPD-0888-7..16: the update hand-over's own stop of the old project service is enrolled again (it was refused `service_refused_enrollment`, so a service holding a stuck run made the update stop with `service_stop_failed`). Only as many child runs as setup's warning showed ("The update may end up to N child runs as lost, including runs that replace those currently running") may be ended: setup passes that number (`learning-update-takeover --lose-children N`) and the hand-over records it (a number of runs, not particular runs). When more child runs are counted than setup showed, none is ended, signalled or stopped: once the collector has stopped and before the old service is touched, the update stops with `child_run_started` and is undone; the collector starts again on next use and those runs can then finish (run `./setup.sh --update` again when they have); until it has started, each of their calls to it is retried for up to 10 minutes, after which that run fails. If the update could not be undone, the collector stays paused and those runs wait for it (each call up to 10 minutes, then the run fails); running `./setup.sh --update` again now retries restoring the previous state. A hand-over resumed past that point sends no stop that ends runs and no signal for an unaccepted child, nor when the census cannot be read; a 0.8.88 or later service refuses its idle-only stop while it holds work, cancels it when work arrives before it acts on it, and the update stops with `service_still_finishing`, whose message now says exactly that nothing was stopped and that, while the update keeps the collector paused, the held work may wait (each call up to 10 minutes) and then fail. A refused stop request is named in the update's message.
+  - UNFREEZE (UNF-1..5): `learning-restart-service` lets the owner's terminal or a primary session (never a child) stop a project service that holds stuck runs but no live child, so the next use starts a fresh one. The service makes the final no-child decision itself: its launch journal closes the launch gate only if nothing changed since the command's proof and before the command's deadline, and the stop begins only inside that gate's short window, else it is withdrawn and the service serves on. Each use and refusal is recorded (learning-status `service_restarts`).
+  - Batch 0.8.88 merge (BATCH-0888-1..3): the restart's stop and the update's idle-only stop share the serve loop's one act point and keep their own checks: the update's stop is decided first under the stop gate (held work cancels it); the restart's stop is acted on, inside its own window, only if no update stop is due. A restart request never cancels or commits an update's stop, and an update request never opens or closes the restart's launch gate; but when both stops are due the update's stop wins and the restart's own stop is withdrawn, never begun. `learning-restart-service` then reports only what the service recorded before it left: `stopped` when the service recorded that it began this command's own stop; `service_stopped_for_update` when it recorded that an update's stop took over and the old service was then seen to leave; `service_update_stop_unconfirmed` when the update took over but the old service was not yet seen to leave when the command stopped waiting; `service_stop_cause_unknown` when the service left but no record says which stop it acted on (for example, the record could not be written).
+- S47c, newest Codex and Claude clients (package 0.8.88):
+  - Admitted ranges: Codex CLI from 0.164.0 up to, not including, 0.175.0 (widened from 0.170.0 after the live checks
+    below). Claude Code from 2.1.0 up to, not including, 2.1.333 (narrowed from 2.2.0: 2.1.333 is the first build that
+    loads the new built-in plugin `cc-plugin-verbs`, so it and later builds are refused).
+  - Exact builds checked (macOS arm64 executables, matched to the publishers' checksums):
+    - Checked live (2026-12-06, real sign-in in throwaway test homes, through CoCoLo's own launch and run path, five
+      probes each. Codex: a sub-agent attempt, a write outside the sandbox, a network request, skills declaring an MCP
+      server, a planted command rule and configuration marker. Claude: (a) the permission mode CoCoLo sets, (b) only
+      the accepted plugin, (c) no write, shell, web or sub-agent tool, (d) the planted-configuration probe: settings, a
+      hook, an MCP server and a CLAUDE.md instruction file planted in the child's configuration folder and in the folder
+      it works in must all be ignored, (e) nothing kept outside the run's folders):
+      - Codex 0.174.0, sha256 `5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7`: all five passed, on the
+        same build and launch as its comparison with 0.169.0 (also passed, without a model call). This is what admits
+        0.170.0 to 0.174.x.
+      - Codex 0.169.0, sha256 `739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002`: all five passed (the
+        publication condition of the earlier range, met).
+      - Claude Code 2.1.335, sha256 `b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c`: failed, and its
+        comparison with 2.1.323 failed too. Like 2.1.336 it loads `cc-plugin-verbs` by default, so CoCoLo stops every
+        Claude child at its first frame, before any model call.
+      - Claude Code 2.1.332, sha256 `5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f` (the newest build
+        still admitted): compared with 2.1.323 and passed; its live check FAILED one of five probes. Passed: (a), (b),
+        (c), (e), and in (d) no planted hook ran and no planted MCP server started. Failed: probe (d), the
+        planted-configuration probe: a CLAUDE.md placed in the folder the child works in was read as instructions.
+        The cause is how CoCoLo launches Claude (the launch lets Claude read project instructions from that folder),
+        not this build, so the same gap applies to every admitted Claude build launched this way, including the 2.1.323
+        baseline and the Claude builds the installed 0.8.87 admits. A real export never copies a CLAUDE.md into that
+        folder; the check requires it to be ignored even so. The fix (S47d) is a condition
+        for the 0.4.0 release and for the S44 trial (decision D1139). This package ships without it only because it admits
+        no newly admitted Claude build: it narrows the Claude range of the installed 0.8.87, which launches Claude the same way.
+    - Claude Code 2.1.333 (sha256 `f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12`) and 2.1.334 (sha256
+      `99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d`): compared with 2.1.323 and failed (the same
+      plugin and frame as 2.1.336); 2.1.333 is the first such build, so the range ends below it.
+    - Claude Code 2.1.336, sha256 `5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772`: compared with 2.1.323
+      and failed. It loads a new built-in plugin by default (`cc-plugin-verbs`) and writes a new frame before its init
+      frame, and CoCoLo stops the child in both cases. It is outside the range until a later unit handles both and its
+      live check passes.
+    - Baselines and earlier checks: Claude Code 2.1.323, sha256
+      `5432918d904a9b6afef7bb79d20df24d76052eabc1f41bceb84091d21f8889a7` (its init frame was captured; the baseline for
+      2.1.332 to 2.1.336). Codex 0.164.0 was checked live earlier; that check recorded no executable sha256 (none is in
+      the repository's records), so none is given here rather than one inferred later.
+  - Codex publication condition: met (the live containment check of Codex 0.169.0 passed). Had it failed, both Codex
+    pins would have gone back to below 0.164.1 (`<0.164.1`).
+  - Accepted policy limits (owner decision 1128 A): builds inside the range other than the checked ones are admitted
+    without being checked themselves. The policy calls for a quick live recheck of the builds installed at the time
+    before each release; the checks above are this package's run of it, and it runs again before the release.
+    Phase B (the offline fake-against-real comparison) is report-only, with known gaps (sockets, the privacy check
+    before saving, one socket defect); it could not record either new build (its privacy check refused a help line
+    and a new field), and it never replaces a live check.
+  - Updating your own Codex or Claude CLI is your choice. A build outside the shipped range is refused with the
+    existing message ("Client is outside the reviewed range; a COCOLO patch is required before use.").
+  - Codex children now also require `--ephemeral` in `codex exec --help` (the launch uses it); a build without it is
+    refused before launch (`codex_exec_options_unavailable`).
+  - A Claude child whose init frame does not report the permission mode is stopped
+    (`init_permission_mode_mismatch`), as one without a plugin list already was.
+- S47d, Claude children never load project instructions; Claude Code 2.1.333 and later admitted again (package 0.8.89):
+  - A Claude child loads no user, project or local setting source any more (`--setting-sources ""`, was `project`): a
+    CLAUDE.md, CLAUDE.local.md, AGENTS.md, `.claude/` file or `.mcp.json` in the folder it works in (or above it) is
+    not read as instructions or settings, even if one got there. The permission mode, tool list, plugins switched off
+    and the empty MCP list are still passed as flags and in CoCoLo's own settings file. This fixes the failed S47c
+    check of Claude Code 2.1.332.
+  - A managed `CLAUDE.md` or managed `.claude/rules` folder of Claude Code (`/Library/Application Support/ClaudeCode/`
+    on macOS, `/etc/claude-code/` on Linux; writing there needs admin rights) is read as instructions whatever the
+    setting sources are, so its presence now refuses every Claude child launch and probe with
+    `managed_instructions_present`, as managed settings already did (`managed_settings_present`). The runner session
+    is refused the same way before it starts any process.
+  - A Claude child's auto-memory is off (`autoMemoryEnabled: false` in CoCoLo's settings for every Claude child): a
+    `MEMORY.md` in the client's memory folder for the working folder was otherwise still read into the child's
+    context (seen live). The remote managed settings and policy limits the client fetches for the signed-in account
+    during a run cannot be refused before a launch; they are stated as the one open managed-policy channel
+    (docs/security-model.md). This applies only to organisation-managed accounts: a personal subscription has no
+    administrator and receives no organisation-set managed settings, hooks or instructions (the personal account checked
+    live received `{}` as its remote managed settings, and policy limits holding only restriction flags), and what an organisation sends this way is outside CoCoLo's control. A Claude child whose init frame still reports a memory source (`memory_paths`, the one
+    memory field of the 2.1.332 and 2.1.337 init frames) is stopped (`init_memory_present`) in the bridge run, the
+    billing probe and the runner session, whose process group is now stopped at once. No caller variable that forces
+    auto-memory back on (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=0`) or moves a memory or managed-settings source reaches
+    any Claude child (the gate path passed its caller's environment through). The fixed in-image container command
+    has no init checks; containers stay off until the S26 go-live, which now requires them there first.
+  - The built-in plugin `cc-plugin-verbs` (on by default from Claude Code 2.1.333; it only supplies the words beside
+    the spinner) is switched off like the other built-ins; a child that still lists it is stopped
+    (`init_plugin_not_disabled`), and any unknown plugin still stops a child; these plugin checks run in the bridge run
+    and the billing probe (the runner session checks the memory source and managed sources only).
+  - A `ui_invalidate` frame that 2.1.333 and later may write before the init frame is ignored, only in its exact shape
+    and at most 4 times; the init frame must still come first of everything else and is checked as before.
+  - Admitted range: Claude Code from 2.1.0 up to, not including, 2.2.0 again (widened from 2.1.333).
+  - Exact builds checked (macOS arm64 executables, matched to the publisher's release manifest checksums), through
+    CoCoLo's own launch and run path with a real sign-in in throwaway test homes, on 2026-12-06:
+    - Claude Code 2.1.337, sha256 `75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f` (the newest
+      release): compared with 2.1.332 without a model call and passed; live check passed, all five probes (the
+      permission mode CoCoLo sets and only the accepted plugin; no write, shell, web or sub-agent tool offered; no
+      planted instruction file, setting, hook or MCP server loaded, run or started; nothing kept outside the run's
+      folders), on the same build and launch as its comparison. This is what admits 2.1.333 to 2.1.x.
+    - Claude Code 2.1.332, sha256 `5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f`: compared and
+      checked live again under the new launch; all five probes passed, including the one that failed in S47c.
+  - Accepted policy limits (owner decision 1128 A): builds inside the range other than the two checked ones (2.1.333
+    to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
+    builds installed at the time runs before each release.
+
+- Package 0.8.93 (S47C-3):
+  - Codex CLI admission uses `>=0.164.0,<0.178.0`. The darwin-arm64 0.177.1
+    executable (SHA-256 `fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989`)
+    passed the offline comparison with 0.169.0 and all five live containment
+    probes on the same build and launch. The existing continuous range also
+    admits 0.175.x, 0.176.x and other 0.177.x builds without live evidence.
+    The runner now enforces the installed range.
+
+- Package 0.8.92:
+  - CC-1 uses the resolved client version for worker and verifier routing. GPT-6.3-Astra requires Codex CLI 0.177.0
+    or later. For clients below 0.177.0 or with an unknown version, routing picks GPT-6-Astra as the fallback at the
+    same effort and records the substitution in the route.
+    Each alternative uses its own provider's version. Verifier substitutions are recorded even when the version is
+    unknown and must meet the review cell's strength floor on the same provider. If no substitute qualifies, routing
+    refuses with the required and resolved versions.
+
+- Package 0.8.91 (owner decisions 1361, 1372, 1374):
+  - Astra 6.3: every policy pick that used GPT-6-Astra now uses GPT-6.3-Astra. Retired Codex models (GPT-5.6-Sol, GPT-6-Sol,
+    GPT-6-Astra) stay readable in stored records but are never picked; GPT-6.2-Sol is known and selectable.
+  - Model by job type: each review job type starts on its evidence-favoured first choice for Claude and Codex. Opus and
+    Astra start only design and security reviews (security: Opus high or Astra medium); elsewhere they are step-ups after
+    a verified failure.
+  - The verifier runs on the other provider and is at least as strong as the worker for confirmation, code, design and
+    security reviews at every risk; the strength floor is applied before the allowed-model check, so the final model is
+    always checked.
+  - A policy file older than version 6 is refused for new work (readable only for replaying history).
+
+- Package 0.8.90:
+  - S46r, reviews routed by job type (owner decisions 1357, 1358, 1361): a learning-review spec now names its job
+    (lookup, summary, bounded_research, open_research, confirmation, code_review, design_review, security_review or
+    verification), its risk (low, medium or high; a security review is always high), a reason, and the earlier findings
+    a confirmation checks. The worker and verifier are routed from that job type instead of every review being treated as
+    a high-risk security review. Research at low and medium risk starts on gpt-6.1-sol at low or medium effort (Haiku or
+    Sonnet medium on Claude). Bounded, deterministically checked verification at low and medium risk starts on
+    gpt-6-luna high (Haiku high on Claude). Security, high and critical routes are unchanged.
+  - Remaining allowance (owner decision 1356): a provider counts as exhausted only at 100% of its usage window (was 90%),
+    and an owner may set the stop to 100. The default stop (90) and warning (70), and the run-count and spending gates,
+    are unchanged.
+  - S45e step 1 (RT-16, owner decision 1359): when a goal review unit's result names the CoCoLo outcome record of its
+    review run, the goal's review evidence names that outcome as its source, so the ledger links the review outcome to
+    the goal evidence (acceptance, merge and owner decisions travel the same way). Without it, nothing changes. The live
+    goal launcher returns that id with S36h.
+  - Review round 1 corrections: a review's check step refuses a spec whose job type or risk changed since its worker
+    ran (review_task_changed); the 90% wording of two usage requirements now says 100%; stronger S45e tests.
+
+- Package 0.8.87:
+  - S26 (switch stays off): read-only children can run in labelled containers with a per-run proxy network, the task on stdin and OS custody; the selected CoCoLo login is reserved at admission (one writer per login, plain `cocolo_login_unavailable` / `cocolo_login_busy` refusals) and recovered only after its container is proven gone; process mode is unchanged.
+  - Audit A4-D: a clean stop needs a complete journal sweep with nothing pending; a cut-off resend waits for the stored, confirmed retirement of the cut-off run's preparation; one usage entry's failure never stops the others; the review record is written in `finish`, after both stage bindings verified.
+  - Audit A4-R: runner children get an allowlisted environment (the custody markers pass, credentials never do); installed-only children check; bounded reads (stdout lines, agent text, rollout reads, records, events log) and no-follow writes; a failed provider result never answers a question and an owner question is re-sent at most once (its count ends when it is answered); the hand-off retry respects the real hourly cap.
+  - A4-T custody: the runner records the process groups it starts; the owner can release recorded custody only after every recorded process is proven gone (`release-custody`), never by signalling.
+  - The orchestrator runner is NOT offered in 0.8.87 (decision D1078, owner decision 1048 A): runner children run only inside S26 containers, so `cli.py orch run` refuses with one plain line ("Runner sessions need S26 containers (owner decision 1048); not offered in 0.8.87."), starts nothing and writes no records until S26 go-live. The custody review's last round was refused (decision 1037); its open findings are kept as go-live input (docs/requirements/a4t-custody/GO-LIVE-INPUT.md). `orch status`, `orch handoff-get` and `orch release-custody` keep working.
+  - A2/A3 follow-ups: A CoCoLo child session cannot run a primary-host command (A2M2-1); future-dated usage readings are refused (A3X3-1); corrupt spiral history is refused and reported, an unreadable run binding is counted in the recording status, tampered receipts are kept aside as evidence (A3X4-1); runner refusal text is never copied into receipts (A3X5-1).
+
 - Package 0.8.86:
   - Publish gate, design A (decisions 1017/1034/1036; PG-1..PG-17): every commit, message, identity, tag and pushed ref name in a push range is scanned; CI holds no secret and scans general patterns only, using the trusted default-branch scanner; the private term list is enforced by a protected local pre-push gate installed by the owner (digest-checked copy, fail closed); a new branch or tag scans only commits the remote lacks. The raw-evidence policy refuses new evidence and timing logs on public product branches.
   - S-1 (decision 1020): one child launch profile (`child_launch.py`) for every Codex and Claude child, including the runner and in-image container commands; Codex exec children get `--ignore-user-config` and `--ignore-rules`; structural tests over every launch builder refuse any bypass.
@@ -13,7 +168,11 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
   - Audit A2: restart recovery signals only a proven child (pid and kernel birth recorded with the claim) and never a reused pid; the wire refuses NaN/Infinity, bounds parameter trees and refuses unknown fields on state-changing methods; activity and message text is redacted.
   - Audit A3: receipts keep only redacted summary lines and commands (older receipts are rewritten); launch usage records are sealed outside the project and fail closed; over-size literals are refused before decompression; corrupt review history is refused; receipt crash leftovers are bounded.
   - D-UPD-1 (decision 1026): services start only from the protected or installed copy; an idle service started from a source clone is handed over through its own endpoint, a busy one stays strictly refused.
-  - S53g ENFORCE (decision 1019): setup installs a blocking orchestration guard for Claude and Codex (fail closed) with owner-only exceptions (digest-stored, expiring, single-use) and a health check that alarms on a bypass.
+  - S53g (agent-side enforcement) is not active in 0.8.86 (decision 1067): the independent review refused it (decision 1037), so setup installs no guard, hooks or managed policy, `scripts/enforce.py install` and `exception-add` refuse with one plain line, and the health check only says it is not offered. Nothing in 0.8.86 stops an agent from starting work outside CoCoLo or from skipping the publish gate; the temporary project guard (a blocking hook the owner installs in a project, outside CoCoLo) remains the agent-side measure. An earlier test install is reported by setup with its rollback command and left as it is. Its code stays, unused, for the redesign.
+  - Publish gate, decision-1040 round (PG-18..PG-21): the pre-commit hook runs only the protected, digest-checked scanner copy (the tracked hook just forwards to it); raw evidence and test-run transcript lines are refused on every path, not only docs/; a missing remote tip is fetched before it is left out of a push scan, or the push is refused; the documentation says plainly that the gate defends against accidental publication only.
+  - A2-M1: no child CoCoLo starts, on any provider, receives CoCoLo's own `COCOLO_*` settings, except the three process-custody markers.
+  - Review fixes (round 1 of the 0.8.86 batch review): a commit after updating the checkout no longer loops for ever when an older protected pre-commit hook is installed (it stops with the reinstall command); a stranded project service whose first process ended keeps its start slot, and is never signalled, while any process of its group still runs; the sealed usage record survives an interruption between its writes and cannot be undone by putting back an older, removed or unsealed record; a project snapshot can no longer seal the usage record under another state folder (which stopped every launch); the home folder is also hidden when the account database names it through a link; an older test receipt the upgrade cannot rewrite is moved, unchanged, out of the receipt store into a private dated `kept-receipts` folder in your CoCoLo state (never deleted; the log says where); data written by 0.8.85 is checked to open, verify and be reused.
+  - Review fixes (round 2): an older test receipt is moved aside crash-safely (every folder on its new path is synced before it leaves the receipt store); S53g is switched off as described above.
 
 - Package 0.8.85:
   - CoCoLo review results require an explicit, non-null verdict in the schema sent to Codex and Claude (decisions 1017/1021). A live Codex probe accepted the schema and returned a verdict; result validation remains unchanged.

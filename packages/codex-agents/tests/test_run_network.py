@@ -958,10 +958,14 @@ def real_podman_reason():
 
 
 REAL_PODMAN, REAL_SKIP_REASON = (None, "not probed")
-if os.environ.get("COCOLO_SKIP_REAL_PODMAN") != "1":
-    REAL_PODMAN, REAL_SKIP_REASON = real_podman_reason()
-else:
+if os.environ.get("COCOLO_SKIP_REAL_PODMAN") == "1":
     REAL_SKIP_REASON = "COCOLO_SKIP_REAL_PODMAN=1"
+elif real_probe.process_free_worker():
+    # A unit/component module that imports FakeNetPodman (S26: test_s26_container_dispatch) runs no real-podman class,
+    # and its worker refuses any process start, so the probe is not made there.
+    REAL_SKIP_REASON = f"a {real_probe.process_free_worker()} test worker starts no process"
+else:
+    REAL_PODMAN, REAL_SKIP_REASON = real_podman_reason()
 
 # Run inside a child: each probe's outcome goes to /workspace/<name>.json.
 PROBE = r"""

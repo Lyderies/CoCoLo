@@ -23,6 +23,8 @@ def range_status(version, reviewed_range):
         reviewed = version_reviewed(version, reviewed_range)
         bounds = version_constraints(reviewed_range)
     except ConfigurationError:
+        actual = None
+    if actual is None:
         return {'status': 'unknown', 'message': 'Client version is not a supported version; a COCOLO patch is needed.'}
     if not reviewed:
         return {'status': 'outside', 'message': 'Client is outside the reviewed range; a COCOLO patch is required before use.'}

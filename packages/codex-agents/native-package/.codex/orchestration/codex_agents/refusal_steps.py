@@ -45,6 +45,9 @@ EXACT = {
                     "a new run for the task.",  # OP-2
     'billing_attestation_missing': "Attest billing for this project: run attest.py from the COCOLO folder "
                                    "(setup's billing step does this).",
+    # S47D-R4: a Claude child reported a memory source at start although CoCoLo turns auto-memory off.
+    'init_memory_present': "Claude Code reported a memory source for this child although CoCoLo turns its memory off: "
+                           "check for a managed policy or a Claude update that turns memory on, then dispatch a new run.",
     'claude_backend_not_subscription': "This child must use the Claude subscription: sign Claude Code in with the "
                                        "subscription account (not an API key), then try again.",
     'claude_model_override_present': "Remove the model override from the Claude settings or environment, then try "
@@ -52,9 +55,43 @@ EXACT = {
     'provider_exhausted': "The provider's usage window is used up: wait until its reset time (learning-status "
                           "shows it), then try again.",
     # T7 S2 finding 1: a run not yet finished keeps the orchestration open; restarting the service changes nothing.
-    'history_orchestration_pending': "A run of this orchestration has not finished: check each run with "
-                                     "learning-run-status, wait for running children to end (the next service settles "
-                                     "a lost one), then run learning-close-orchestration again.",
+    # D-CAP-1: a run whose dispatch ended is settled by the same service once its process is proven gone.
+    'history_orchestration_pending': "A run has not finished: check it with learning-run-status. The same service settles "
+                                     "it once its launch journal proves no child is left, so run "
+                                     "learning-close-orchestration again shortly; an older service's run waits for its "
+                                     "next start.",
+    # UNFREEZE (UNF-5): learning-restart-service's refusals; nothing was changed by any of them.
+    'restart_child_refused': "Ask the primary session (or the owner) to run learning-restart-service; a review child "
+                             "cannot.",
+    # FIX-R2 P1: the caller could not read the owner-only state (where the owner enrollment's key is kept).
+    'owner_state_unavailable': "Run learning-restart-service from the primary session or the owner's own terminal, "
+                               "as the user who owns CoCoLo's state; a sandboxed review child cannot.",
+    'restart_project_unknown': "Give the project root CoCoLo was set up in (run learning-status there), then try again.",
+    'restart_records_unreadable': "Run learning-status to check the collector and its records, then try again.",
+    'service_unreadable': "Wait a moment and run learning-restart-service again; learning-status shows the service.",
+    'service_unproven': "Run learning-status to check this project's service; the restart stays refused until it "
+                        "is proven to be your own.",
+    'service_not_this_project': "Check the project root you gave: only that project's own service can be restarted "
+                                "this way.",
+    'process_check_failed': "Wait a moment and try again; if it repeats, run learning-status.",
+    'journal_unreadable': "Run learning-status (its unresolved launches show the entry), then try again.",
+    'child_alive': "Wait for the running child to finish (learning-run-status shows it), then try again.",
+    'child_unproven': "Wait a moment and try again; learning-status shows the runs whose end is not yet confirmed.",
+    'run_unproven': "Run learning-status to see the held run; it is released by the account's own rules in time.",
+    'container_unproven': "Wait for the container run to end (learning-status shows container holds); its service "
+                          "or the next one's container recovery settles it, then try again.",
+    'proof_changed': "A run moved on while it was checked: run learning-restart-service again.",
+    'service_stop_incomplete': "Run learning-status in a moment to see whether the service stopped; if it still "
+                               "serves, run learning-restart-service again.",
+    'service_stop_unanswered': "Run learning-status in a moment, then run learning-restart-service again.",
+    'service_stopped_for_update': "Run learning-status to see the updated service; if the project still holds stuck "
+                                  "runs, run learning-restart-service again.",
+    'service_update_stop_unconfirmed': "Run learning-status in a moment to see whether the updated service runs; if "
+                                       "the project still holds stuck runs, run learning-restart-service again.",
+    'service_stop_cause_unknown': "Run learning-status to see the service; if the project still holds stuck runs, run "
+                                  "learning-restart-service again.",
+    'restart_check_failed': "Try learning-restart-service again in a moment; if it repeats, run learning-status and "
+                            "report it.",
     'history_orchestration_other_scope': "Opened before a CoCoLo update: try learning-close-orchestration with the "
                                          "same handle. Without update hand-over, it ends after 24 idle hours. "
                                          "Open a new one with learning-open-orchestration.",
@@ -65,12 +102,22 @@ EXACT = {
     # S10 HM-6 (decision 355): the disk of the workspace or state folder is low or unreadable.
     'resource_low': "Free space on the disk named in the message, or change disk_free_bytes or disk_free_percent in "
                     "user-settings.json (see the configuration guide), then open the run again.",
+    'cocolo_login_unavailable': "Check the selected CoCoLo login and its private files, then open the run again.",
+    'cocolo_login_busy': "Wait for the selected CoCoLo login writer to finish; if its service stopped, wait for "
+                         "recovery to prove its container gone, then open the run again.",
     'claim_busy': "Every run slot is in use: wait for a running child to finish, then try again.",
     'probe_cooldown': "A fresh billing probe is not allowed within five minutes of the last one that passed: wait "
                       "until then, then run provider-observe again.",
     'probe_busy': "The billing probe is busy: wait a moment, then try again.",
     'review_invalid_spec': "Fix the review spec: it needs exactly id, summary, packet (a folder inside the "
-                           "project), context, objective, verify_objective, expected_output and evidence.",
+                           "project), context, objective, verify_objective, expected_output, evidence and task. "
+                           "task has exactly type (lookup, summary, bounded_research, open_research, confirmation, "
+                           "code_review, design_review, security_review or verification), risk (low, medium or high; "
+                           "high for security_review), "
+                           "reason (required for security_review, design_review or high risk) and prior_findings "
+                           "(the earlier finding ids; required for a confirmation).",
+    'review_task_changed': "The spec's task (job type or risk) differs from the one recorded when the worker ran: "
+                           "restore the task the worker ran with, or start a new review run.",
     'review_no_verdict': "The child gave no verdict: run that review stage again (a recorded result without one "
                          "cannot pass operational QA).",
     'recheck_result_mismatch': "The result you handed is not the one the service stored: read the stored result "

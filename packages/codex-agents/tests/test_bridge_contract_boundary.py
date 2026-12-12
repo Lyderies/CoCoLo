@@ -2,13 +2,79 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 import textwrap
 import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from unittest.mock import Mock, patch
 
-from tests.support import ORCHESTRATION_ROOT
+from test_framework import requirements
+from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT
 
 
 class BridgeContractBoundaryTests(unittest.TestCase):
+    @requirements("CC-1", why_not_scenario="Exercises dispatch with fixed client identity and a simulated launcher.")
+    def test_dispatch_checks_resolved_client_before_claiming_or_launching(self) -> None:
+        from codex_agents import bridge, providers
+        from tests.learning_support import assignment, result
+
+        for model, version, refusal in (
+            ("gpt-6.3-astra", "0.169.0", r'gpt-6\.3-astra.*0\.177\.0.*0\.169\.0'),
+            ("gpt-6.3-astra", None, 'provider client version differs from the admitted client'),
+            ("gpt-6.3-astra", "0.177.1", None),
+            ("gpt-6-astra", "0.169.0", None),
+        ):
+            with self.subTest(model=model, version=version), tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
+                project = Path(directory)
+                workspace = project / "scratch"
+                workspace.mkdir()
+                executable = Path("/fixture/bin/codex")
+                identity = {"account_fingerprint": "fixture-account", "client_version": version,
+                            "client_path": executable, "client_sha256": "a" * 64}
+                ledger = Mock()
+                ledger.host_run_admission.return_value = {**identity, "provider": "codex"}
+                ledger.verification_worker_result.return_value = None
+                ledger.observe_provider.return_value = [identity]
+                ledger.admitted_client.return_value = {"client_version": version}
+                ledger.client_version_reviewed.return_value = True
+                ledger.launch_recheck.return_value = None
+                ledger.record_dispatch_intent.return_value = {"bridge_run_id": "bridge-run"}
+                ledger._finish_owned_execution.return_value = {"state": "released"}
+                assigned = assignment()
+                assigned.update(model=model, effort="medium")
+                route = {"provider": "codex", "dispatch": "bridge", "sandbox_mode": "read-only",
+                         "model": model, "effort": "medium", "bounds": assigned["bounds"]}
+                expected = nullcontext() if refusal is None else self.assertRaisesRegex(bridge.BridgeRefused, refusal)
+                with (
+                    patch.multiple(bridge, validate_assignment=Mock(), _codex_role_prompt=Mock(),
+                                   codex_managed_configuration_present=Mock(return_value=False),
+                                   private_workspace=Mock(return_value=workspace),
+                                   export_committed_snapshot=Mock(return_value={
+                                       "file_count": 0, "commit": "b" * 40, "manifest_digest": "c" * 64,
+                                   }),
+                                   resolve_client=Mock(return_value=(executable, identity["client_sha256"])),
+                                   codex_exec_options=Mock(return_value=set(bridge.CODEX_REQUIRED_EXEC_OPTIONS))),
+                    patch.object(providers, "launch_registered", return_value=(
+                        result(), {"outcome": "result", "observed_model": model},
+                    )) as launch,
+                    expected,
+                ):
+                    output = bridge.dispatch(ledger, "project", project_root=project, bundle_root=project,
+                                             task={}, route=route, assignment=assigned, parent_grant={},
+                                             run_handle="handle", result_schema=b"{}", environ={})
+                if refusal is None:
+                    self.assertEqual(result(), output["result"])
+                    self.assertEqual("result", output["bridge_report"]["outcome"])
+                    launch.assert_called_once()
+                    self.assertEqual(model, launch.call_args.args[0]["model"])
+                    self.assertEqual(version, launch.call_args.args[0]["client_version"])
+                    self.assertEqual(2, ledger.record_dispatch_intent.call_count)
+                else:
+                    launch.assert_not_called()
+                    self.assertEqual(1, ledger.record_dispatch_intent.call_count)
+                    self.assertIs(ledger.record_dispatch_intent.call_args.kwargs["claim"], False)
+
     def test_client_observation_callbacks_work_without_loading_persistence(self) -> None:
         program = textwrap.dedent('''
             import importlib.abc

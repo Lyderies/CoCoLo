@@ -55,9 +55,9 @@ class RecheckDueTests(unittest.TestCase):
         # A near reset is waited for; a resetless restriction (fallback expiry) is re-read like a far one.
         near = claude(NOW - 61 * MINUTE, 'rejected', window('seven_day', 100, NOW + 30 * MINUTE))
         self.assertIsNone(state('claude', near)['recheck_due_at_ms'])
-        resetless = codex(NOW - 61 * MINUTE, window(None, 95, None))
+        resetless = codex(NOW - 61 * MINUTE, window(None, 100, None))
         self.assertEqual(NOW - MINUTE, state('codex', resetless)['recheck_due_at_ms'])
-        for used in (10, 80):
+        for used in (10, 80, 90, 92, 99.99):
             self.assertIsNone(state('codex', codex(NOW - 61 * MINUTE, window(None, used, far)))['recheck_due_at_ms'])
         self.assertIsNone(state('codex')['recheck_due_at_ms'])
 
@@ -70,7 +70,7 @@ class EarlyResetTests(unittest.TestCase):
         fresh = claude(NOW - MINUTE, 'allowed', window('seven_day', 2, NOW + 7 * DAY))
         self.assertEqual('ample', state('claude', rejected, fresh)['state'])
         self.assertEqual('ample', state('claude', fresh, rejected)['state'])  # ledger order never matters
-        exhausted = codex(NOW - 2 * 3_600_000, window(None, 95, far))
+        exhausted = codex(NOW - 2 * 3_600_000, window(None, 100, far))
         self.assertEqual('ample', state('codex', exhausted, codex(NOW - MINUTE, window(None, 10, NOW + 7 * DAY)))['state'])
 
     @requirements('USAGE-RECHECK-3', 'RT-RX-5', why_not_scenario=PURE)
@@ -100,7 +100,7 @@ class RecheckReviewFixTests(unittest.TestCase):
     def test_windows_of_unknown_identity_never_clear_each_other(self):
         far = NOW + 3 * DAY
         for provider, restrictive, later in (
-                ('codex', codex(NOW - 2 * 3_600_000, unnamed(95, far)), codex(NOW - MINUTE, unnamed(10, NOW + 7 * DAY))),
+                ('codex', codex(NOW - 2 * 3_600_000, unnamed(100, far)), codex(NOW - MINUTE, unnamed(10, NOW + 7 * DAY))),
                 ('claude', claude(NOW - 2 * 3_600_000, 'rejected', unnamed(100, far)),
                  claude(NOW - MINUTE, 'allowed', unnamed(2, NOW + 7 * DAY)))):
             with self.subTest(provider=provider):

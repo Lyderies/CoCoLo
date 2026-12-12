@@ -1,0 +1,25 @@
+{
+  "authority": "docs/requirements/b0886r2/REQUIREMENTS.md",
+  "requirements": [
+    {
+      "id": "B0886R2-OFF1",
+      "statement": "In 0.8.86 setup and update never install the S53g guard, its Claude hooks or the managed fragments; scripts/enforce.py install and exception-add refuse with one plain line naming docs/security-model.md; status and verify still work read-only and readiness no longer depends on the guard."
+    },
+    {
+      "id": "B0886R2-OFF2",
+      "statement": "An earlier S53g test install in a project is reported by setup with the plain rollback command (enforce-rollback.sh) and never touched silently; setup never deletes the owner's settings."
+    },
+    {
+      "id": "B0886R2-OFF3",
+      "statement": "The collector's health 'enforcement' check reports that S53g is not offered in this release as information only, never a finding, alarm or degraded health, also on a machine with an earlier S53g test install."
+    },
+    {
+      "id": "B0886R2-OFF4",
+      "statement": "docs/security-model.md, CONTRIBUTING.md, the publish-hygiene CI note and CHANGELOG say plainly that agent-side enforcement (S53g) is not active in 0.8.86, that the publish gate defends against accidental publication only, and that the temporary project guard remains the agent-side measure; nothing claims agents are blocked."
+    },
+    {
+      "id": "B0886R2-N1",
+      "statement": "The receipt move-aside is crash-durable: the kept copy, its dated folder, kept-receipts and the folder holding it are fsynced before the source receipt is unlinked, then the source directory is fsynced; a failed sync before the unlink leaves the source in place and the move is retried."
+    }
+  ]
+}

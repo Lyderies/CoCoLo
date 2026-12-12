@@ -21,6 +21,7 @@
  },
  "A2-P1": {
   "checks": [
+   "codex:tests.test_audit_a2.LeaderlessGroupTests.test_an_exited_leader_with_a_live_group_member_keeps_custody_and_the_slot_and_is_never_signalled",
    "codex:tests.test_audit_a2.LedgerBirthTests.test_A2_P1_a_ledger_from_before_the_column_gains_it_and_its_shape_stays_readable",
    "codex:tests.test_audit_a2.LedgerBirthTests.test_A2_P1_the_claim_keeps_the_child_s_pid_and_birth_and_a_new_claim_clears_them",
    "codex:tests.test_audit_a2.RestartRecoveryIdentityTests.test_A2_P1_a_pid_reused_during_the_grace_gets_no_sigkill",
@@ -49,6 +50,27 @@
   "source": "tests/requirements/audit-a2.json#A2-P3",
   "statement": "Runtime copy verification and bytecode launch recording errors carry fixed, path-free reasons, never exception text."
  },
+ "A2M1-1": {
+  "checks": [
+   "codex:tests.test_container_launch_journal.RegistryContainerTests.test_A2M1_1_the_local_attach_process_gets_no_cocolo_credential",
+   "codex:tests.test_s1_child_launch.CredentialEnvironmentTests.test_A2M1_1_negative_control_a_reintroduced_variable_is_caught",
+   "codex:tests.test_s1_child_launch.CredentialEnvironmentTests.test_A2M1_1_no_profile_passes_a_cocolo_credential_or_endpoint",
+   "codex:tests.test_s1_child_launch.CredentialEnvironmentTests.test_A2M1_1_production_builders_bind_no_cocolo_credential",
+   "codex:tests.test_s1_child_launch.CredentialEnvironmentTests.test_A2M1_1_the_marker_list_names_the_process_custody_markers"
+  ],
+  "source": "tests/requirements/a2m1.json#A2M1-1",
+  "statement": "No child launched by CoCoLo, on any provider, purpose or path, receives a COCOLO_* variable (any case) other than the process-custody markers COCOLO_RUN_TAG, COCOLO_TEST_CUSTODY and COCOLO_TEST_UNIT_TOKEN: child_launch removes them once, right after copying the environment, so every return path gets it, without changing the caller's mapping; the container client that streams a bridge child's output starts without them too."
+ },
+ "A2M2-1": {
+  "checks": [
+   "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_app_server_children_never_load_the_owners_rules_or_config",
+   "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_every_codex_child_that_is_not_the_primary_carries_the_marker",
+   "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_the_observation_path_builds_only_the_fixed_read_only_listener",
+   "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_the_protected_copy_refuses_every_primary_host_command_from_a_child"
+  ],
+  "source": "tests/requirements/a2a3-followups.json#A2M2-1",
+  "statement": "A CoCoLo child session cannot run any primary-host command through the protected runtime copy the owner's rule runs: every Codex model child that is not the primary carries COCOLO_CHILD_SESSION (set by child_launch) and the copy refuses a primary-host command from a caller that has it; app-server Codex children run a turn only on the gate path with an isolated CODEX_HOME (never the account's own) or read rate limits only (observation), so no Codex child loads the owner's rules or config."
+ },
  "A3-LITERAL-CAP": {
   "checks": [
    "codex:tests.test_audit_a3_records.LiteralCapTests.test_an_oversized_declared_literal_is_refused_before_decompression"
@@ -66,8 +88,13 @@
  "A3-RECEIPT-PRIVACY": {
   "checks": [
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_failed_directory_sync_leaves_the_source_in_place_and_the_move_is_retried",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_every_directory_on_the_kept_path_is_synced_before_the_source_is_unlinked",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_new_receipt_keeps_only_redacted_summary_and_command",
-   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt"
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_upgrade_marker_waits_until_the_move_is_confirmed_and_a_failed_move_is_retried"
   ],
   "source": "tests/requirements/audit-a3.json#A3-RECEIPT-PRIVACY",
   "statement": "Test receipts never durably store raw output or literal private arguments: output_tail keeps only fixed-shape runner summary lines, the stored command has credential-shaped text and the home folder redacted (the binding key still covers the exact command), older receipts are rewritten redacted before use, and shown or exported receipts are redacted."
@@ -89,15 +116,25 @@
  "A3-UPGRADE": {
   "checks": [
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt",
    "codex:tests.test_audit_a3_records.ReviewHistoryTests.test_corrupt_review_history_is_refused_reported_and_never_rewritten",
-   "codex:tests.test_audit_a3_records.UsageSealTests.test_a_0885_usage_record_reads_until_the_first_sealed_write"
+   "codex:tests.test_audit_a3_records.UsageSealTests.test_a_0885_usage_record_reads_until_the_first_sealed_write",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_ledger_backs_up_opens_and_its_outstanding_claim_is_settled",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_receipt_is_rewritten_redacted_verified_and_reused",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_usage_and_review_history_read_and_are_extended",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_data_was_made_by_0885"
   ],
   "source": "tests/requirements/audit-a3.json#A3-UPGRADE",
   "statement": "Records written by 0.8.85 (receipts without redaction, unsealed usage.json, review history) still read after the upgrade; new fields are optional."
  },
  "A3-USAGE-SEAL": {
   "checks": [
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written",
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record",
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record",
+   "codex:tests.test_audit_a3_records.SealRootTests.test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner",
    "codex:tests.test_audit_a3_records.UsageSealTests.test_a_0885_usage_record_reads_until_the_first_sealed_write",
    "codex:tests.test_audit_a3_records.UsageSealTests.test_a_replayed_removed_downgraded_or_foreign_record_stops_launches",
    "codex:tests.test_audit_a3_records.UsageSealTests.test_an_edited_usage_record_stops_launches",
@@ -106,6 +143,295 @@
   ],
   "source": "tests/requirements/audit-a3.json#A3-USAGE-SEAL",
   "statement": "Launch-authorising plan usage written by a runner with an account state folder is sealed (HMAC key and retained generation outside the project, bound to the records folder); an edited, replayed, removed, unsealed or foreign record stops launches, and unsealed writers cannot lower a sealed reading."
+ },
+ "A3X3-1": {
+  "checks": [
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_entry_is_unknown_or_stop_whatever_its_reset",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_observed_reading_is_refused_by_note_usage",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_snapshot_is_refused_by_write_project",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_stop_entry_stops_even_when_its_reset_has_passed",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_stored_future_reading_never_freezes_a_later_stop_reading",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_the_runner_record_command_refuses_a_future_snapshot_by_the_real_clock"
+  ],
+  "source": "tests/requirements/a2a3-followups.json#A3X3-1",
+  "statement": "A usage reading dated more than USAGE_CLOCK_SKEW_MS after the caller's clock is refused by note_usage and by write_project with now_ms; a stored future-dated reading never outranks a genuine reading and reads as unknown, or stop at the stop percentage, whatever its reset time."
+ },
+ "A3X4-1": {
+  "checks": [
+   "codex:tests.test_a2a3_followups.LaunchHistoryTests.test_a_corrupt_runner_state_is_not_read_as_absent",
+   "codex:tests.test_a2a3_followups.LaunchHistoryTests.test_corrupt_or_duplicate_launch_rows_are_refused_and_never_rewritten",
+   "codex:tests.test_a2a3_followups.LaunchHistoryTests.test_older_rows_and_bounded_truncation_still_read",
+   "codex:tests.test_a2a3_followups.RecordingStatusTests.test_a_lease_binding_failure_is_counted_not_hidden",
+   "codex:tests.test_a2a3_followups.TamperedReceiptTests.test_a_tampered_stored_receipt_is_kept_aside_and_reported"
+  ],
+  "source": "tests/requirements/a2a3-followups.json#A3X4-1",
+  "statement": "Malformed, invalid-field or duplicate launch rows and a corrupt runner state.json are refused (reported by the spiral health check) and never silently dropped or rewritten; recording_status counts an unreadable lease binding as binding_unreadable; a stored receipt that did not load soundly is kept aside (bounded) and reported by the fresh receipt, never overwritten."
+ },
+ "A3X4-2": {
+  "checks": [
+   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_a_destination_on_another_disk_stops_plainly_and_moves_nothing",
+   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_a_file_created_in_the_destination_during_the_move_is_never_overwritten",
+   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_an_owner_chosen_folder_is_used_and_nothing_there_is_overwritten",
+   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_the_full_store_refusal_names_the_owner_command",
+   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_the_owner_command_lists_each_kept_receipt_with_why_and_changes_nothing",
+   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_the_owner_command_moves_them_only_after_confirmation_and_never_deletes",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_owner_command_lists_a_receipt_the_upgrade_moved_aside"
+  ],
+  "source": "tests/requirements/a2a3-followups.json#A3X4-2",
+  "statement": "The owner has a plain way out once MAX_UNSOUND_KEPT unsound receipts are kept: the CLI command kept-receipts lists the kept receipts with why each was kept (changing nothing) and, with --move, moves them (never deletes, never overwrites) into an owner-chosen folder or a dated folder under the owner state only after confirmation; the full-store refusal names that command; nothing is removed automatically."
+ },
+ "A3X5-1": {
+  "checks": [
+   "codex:tests.test_a2a3_followups.RefusalTextTests.test_a_runner_refusal_copies_no_runner_text"
+  ],
+  "source": "tests/requirements/a2a3-followups.json#A3X5-1",
+  "statement": "A runner refusal becomes test_run_refused with a fixed message naming only an allowlisted runner reason code (otherwise other); no runner-supplied text is copied."
+ },
+ "A4D-1": {
+  "checks": [
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_an_empty_mapping_is_clean_only_when_the_sweep_reached_every_entry",
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_an_older_intent_that_settles_to_nothing_known_is_not_a_clean_stop",
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_an_older_intent_whose_settlement_meets_an_account_error_is_not_a_clean_stop",
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_an_unreadable_journal_entry_is_not_a_clean_stop",
+   "codex:tests.test_audit_a4d_driver.CleanStopTests.test_this_instances_leftover_process_intent_is_held_not_a_clean_stop"
+  ],
+  "source": "tests/requirements/audit-a4d.json#A4D-1",
+  "statement": "The project driver reports a clean stop only when its final lost-run sweep reached every journal entry, nothing is pending (no unreadable entry, no outstanding process intent of this or an older instance) and every lost run is released."
+ },
+ "A4D-2": {
+  "checks": [
+   "codex:tests.test_audit_a4d_driver.CutoffRetirementGateTests.test_a_cleaned_preparation_authorises_the_resend",
+   "codex:tests.test_audit_a4d_driver.CutoffRetirementGateTests.test_a_cutoff_entry_without_a_stored_retirement_is_never_resent",
+   "codex:tests.test_audit_a4d_driver.CutoffRetirementGateTests.test_a_resent_run_cut_off_again_gates_on_its_own_retirement_never_an_earlier_runs",
+   "codex:tests.test_audit_a4d_driver.CutoffRetirementGateTests.test_an_unknown_cleanup_never_authorises_a_resend_until_the_preparation_is_retired",
+   "codex:tests.test_audit_a4d_driver.CutoffRetirementGateTests.test_the_gate_survives_a_restart_from_the_stored_identity"
+  ],
+  "source": "tests/requirements/audit-a4d.json#A4D-2",
+  "statement": "A usage cutoff resend starts only after the cut-off run's preparation is durably confirmed retired; an unknown cleanup never authorises it, and after a restart only a stored confirmation does."
+ },
+ "A4D-3": {
+  "checks": [
+   "codex:tests.test_audit_a4d_driver.UsageCancelTests.test_a_usage_cancel_without_a_recovery_is_refused_and_changes_no_run"
+  ],
+  "source": "tests/requirements/audit-a4d.json#A4D-3",
+  "statement": "A usage cancel for a run handle with no usage recovery is refused with its own reason and changes no run."
+ },
+ "A4D-4": {
+  "checks": [
+   "codex:tests.test_audit_a4d_driver.ReviewRecordAfterFinishTests.test_a_finish_that_refuses_a_changed_result_writes_no_record",
+   "codex:tests.test_audit_a4d_driver.ReviewRecordAfterFinishTests.test_the_record_is_written_after_finish_verified_the_bindings",
+   "codex:tests.test_audit_a4d_driver.UsageStepContainmentTests.test_a_failed_persist_is_contained_and_never_leaves_the_recovery_resending",
+   "codex:tests.test_audit_a4d_driver.UsageStepContainmentTests.test_a_send_that_cannot_be_submitted_is_never_left_resending"
+  ],
+  "source": "tests/requirements/audit-a4d.json#A4D-4",
+  "statement": "One usage recovery's failure never stops the host step or the other recoveries, a resend reservation is persisted before it shows in memory, and a review's durable record is written only after finish verified both stage bindings."
+ },
+ "A4D-5": {
+  "checks": [
+   "codex:tests.test_project_driver.ClaudeChildDriverTests.test_l6_2_a_supplied_non_bridge_route_that_resolves_to_bridge_is_refused_before_admission",
+   "codex:tests.test_project_driver.ClaudePrimaryClaudeChildTests.test_l6_2_a_supplied_non_bridge_route_that_resolves_to_bridge_is_refused_before_admission",
+   "codex:tests.test_project_driver.HostRedactionBindingTests.test_the_host_digests_the_redacted_body_and_refuses_a_changed_one",
+   "codex:tests.test_project_driver.StoredContextRestartTests.test_D1_a_result_on_disk_before_its_record_is_recorded_by_the_next_service_from_the_stored_context"
+  ],
+  "source": "tests/requirements/audit-a4d.json#A4D-5",
+  "statement": "Driver tests prove the product path: the committed-but-unrecorded result is recovered once by the next service, the route-resolution read-path refusal is told apart, the real host refuses a changed digested body, and the Claude-primary variants of the inherited driver tests run."
+ },
+ "A4R-1": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_canaries_never_reach_a_real_claude_child",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_canaries_never_reach_a_real_codex_child",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_extra_env_passes_the_same_allowlist",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_per_transport_scrubs_are_live_and_named_once",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_runner_launch_path_drops_agent_teams_and_sets_the_restricted_switches",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_the_test_seam_adds_only_fake_variables"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-1",
+  "statement": "Runner provider children get only an allowlisted environment per provider, named in one place (runner_transport.child_environment); extra_env passes the same rule; the per-transport scrubs are live; the runner launch path drops CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS and sets the restricted path's DISABLE_* switches; synthetic canaries (COCOLO_TOKEN, SSH_AUTH_SOCK, tokens) never reach either provider's child."
+ },
+ "A4R-2": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_handoff_text_and_child_status_reach_the_next_session_only_quoted",
+   "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_helper_runs_isolated_with_a_minimal_environment_and_fixed_answers",
+   "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_policy_files_name_only_the_installed_helper",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_quoted_handoff_escapes_unicode_line_breaks"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-2",
+  "statement": "children_check runs only the installed CLI's read-only child check with fixed arguments, isolated and with an explicit minimal environment; policy files naming any other argv are refused; its answer becomes a fixed string, and it and the child-written hand-off text reach the next session only as quoted untrusted data."
+ },
+ "A4R-3": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_codex_window_block",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_confirmed_cleanup_closes_the_launch_record",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_eof_before_any_response",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_failed_begin_session",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_finished_handoff",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_session_died_after_responses",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_start_timeout",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_an_unknown_close_answer_is_not_confirmed_cleanup",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_early_eof_with_a_live_descendant_is_emptied_before_the_retry",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_no_replacement_when_cleanup_fails"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-3",
+  "statement": "One close-before-replace step: no session is replaced, retried or restarted (early EOF, start timeout, death after responses, Codex window block, failed start, finished hand-off) until the old adapter's close confirmed its process group empty; the launch record closes only after that confirmation; unconfirmed cleanup stops the runner instead of starting another session."
+ },
+ "A4R-4": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_a_codex_feed_that_fails_ends_the_session",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_a_child_that_never_reads_cannot_block_a_write",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_claude_send_to_a_non_reading_child_ends_the_session_and_stop_cancels"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-4",
+  "statement": "Writes to a child's stdin are non-blocking, bounded by a deadline and cancelled by STOP; a child that stops reading cannot block the runner, and a failed write ends the session through the close-before-replace step."
+ },
+ "A4R-5": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_an_over_long_stdout_line_is_dropped_not_buffered",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_an_oversize_records_file_is_refused_before_reading",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_codex_keeps_a_bounded_amount_of_agent_text",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_event_queues_are_bounded_with_reader_backpressure",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_events_log_past_its_bound_keeps_its_newest_lines",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_lifetime_record_is_size_checked_before_reading_and_never_a_fifo",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_orch_records_that_are_fifos_never_block",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_rollout_reads_are_bounded_and_a_fifo_never_blocks",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_the_command_stream_is_never_read_through_a_linked_records_folder"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-5",
+  "statement": "Every read of child-controlled data is bounded before allocation: stdout lines, adapter event queues, retained Codex agent text, the rollout tail, lifetime.json and the .orch records (size checked before reading; links, FIFOs and other non-regular files refused, never blocking)."
+ },
+ "A4R-6": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_an_anchored_write_outside_its_anchor_is_refused",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_handoff_file_pruning_never_unlinks_through_a_linked_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_handoff_pruning_never_unlinks_through_a_swapped_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_inbox_compaction_never_writes_through_a_swapped_state_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_inbox_compaction_refuses_a_linked_state_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_report_publishing_never_locks_through_a_swapped_records_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_the_command_stream_is_never_read_through_a_linked_records_folder",
+   "codex:tests.test_audit_a4r_runner.SafeWrites.test_a_linked_records_or_state_folder_is_refused",
+   "codex:tests.test_audit_a4r_runner.SafeWrites.test_a_linked_state_folder_stops_the_runner_before_any_change",
+   "codex:tests.test_audit_a4r_runner.SafeWrites.test_appends_refuse_links_and_hard_links",
+   "codex:tests.test_audit_a4r_runner.SafeWrites.test_control_markers_never_write_through_links"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-6",
+  "statement": "Every runner write under the project refuses links: appends open O_NOFOLLOW and refuse non-regular, foreign or hard-linked files; markers and records are replaced atomically; lock files are never opened through a link; folders below the project are walked without following links, so nothing outside the project is written or truncated."
+ },
+ "A4R-7": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.DailyCap.test_a_result_is_accounted_before_queued_work_is_released",
+   "codex:tests.test_audit_a4r_runner.DailyCap.test_codex_never_starts_a_queued_turn_before_the_runner_takes_the_result",
+   "codex:tests.test_audit_a4r_runner.DailyCap.test_the_shared_gate_holds_every_dispatch_at_the_daily_cap"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-7",
+  "statement": "The daily cost cap is part of the shared dispatch gate (sends, deliver_safe_point, send_first and adapters' queued work); a provider result is accounted by the runner before any queued work is released."
+ },
+ "A4R-8": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_failed_or_textless_result_never_answers_a_query",
+   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_failed_result_keeps_the_owner_question_pending",
+   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_requeue_count_ends_with_its_answered_question",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_a_queued_turn_is_never_answered_with_the_previous_turns_text",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_a_truthy_is_error_is_a_failed_result"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-8",
+  "statement": "A failed or is_error provider result, or one whose turn produced no new text, is never reported as an answer: API queries stay replayable and owner questions stay pending (re-sent at most once)."
+ },
+ "A4R-9": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_a_codex_feed_that_fails_ends_the_session",
+   "codex:tests.test_audit_a4r_runner.HandoffRetryCap.test_a_retried_handoff_never_launches_past_a_real_hourly_cap",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_a_child_that_never_reads_cannot_block_a_write",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_claude_send_to_a_non_reading_child_ends_the_session_and_stop_cancels",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_codex_turn_descendants_end_before_the_result_and_a_dead_turn_ends_the_session",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_early_eof_with_a_live_descendant_is_emptied_before_the_retry",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_no_replacement_when_cleanup_fails",
+   "codex:tests.test_s32_round2.Corrections.test_compact_keeps_audit_bytes_inode_and_id_history",
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_a_filter_defined_after_every_check_still_never_runs"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-9",
+  "statement": "Runner tests prove the boundaries they claim: compaction reaches the real full condition, a retried hand-off is refused at a real exceeded cap, the git race is injected at a function that exists, and process control is exercised with real disposable fake children (blocked stdin, early EOF, descendants, failed cleanup, no replacement on cleanup failure)."
+ },
+ "A4T-2": {
+  "checks": [
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_changed_boot_id_is_no_proof_while_the_recorded_process_lives",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_failed_custody_journal_write_blocks_new_sessions_until_a_write_succeeds",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_restarted_runner_adopts_a_late_setsid_child_through_the_parent_chain_before_signalling",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_session_left_by_a_recorded_descendant_is_checked_after_it_exits",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_a_failed_journal_write_is_retried_and_the_next_write_carries_everything",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_a_failed_scan_of_a_descendant_led_session_never_clears_itself",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_a_reused_descendant_pid_takes_its_new_identity_and_is_stopped",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_uncertainty_reaches_the_journal_writer_for_a_live_group",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_uncertainty_reaches_the_journal_writer_for_a_restored_group",
+   "codex:tests.test_a4t_custody.Identity.test_launch_records_pid_start_time_parent_and_session",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_with_proof_records_what_it_released_and_lets_the_runner_start",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_a_mismatched_recorded_identity_blocks_every_session_and_is_never_signalled",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_a_restarted_runner_stops_a_crashed_runners_live_child_before_any_session",
+   "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_is_found_by_descent_and_stopped_after_its_leader_exits",
+   "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_of_a_live_leader_is_stopped_before_end_reports_empty",
+   "codex:tests.test_a4t_custody.TruncatedCustody.test_a_restored_cut_record_blocks_every_session_and_release_custody_refuses",
+   "codex:tests.test_a4t_custody.TruncatedDescendants.test_a_restored_marked_group_blocks_every_session_and_release_custody_refuses"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-2",
+  "statement": "Runner session processes are identified by pid plus kernel start time and by descent (parent chain and session id recorded at launch); a setsid descendant is found by descent while it lives and is signalled only after its identity is re-verified; unfinished custody is saved at launch and restored after a runner crash, and a restarted runner starts no session while any recorded process of an earlier session may live (unknown counts as live)."
+ },
+ "A4T-3": {
+  "checks": [
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_failed_custody_journal_write_blocks_new_sessions_until_a_write_succeeds",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_group_is_never_signalled_through_stale_ownership",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_an_unidentified_record_is_not_empty_while_its_session_has_a_process",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_inspection_uncertainty_is_journalled_and_survives_a_restart",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_a_failed_journal_write_is_retried_and_the_next_write_carries_everything",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_a_failed_scan_of_a_descendant_led_session_never_clears_itself",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_a_malformed_unidentified_record_stays_malformed_across_restarts_and_release_refuses_it",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_uncertainty_past_the_cap_is_marked_and_blocks",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_uncertainty_reaches_the_journal_writer_for_a_live_group",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_uncertainty_reaches_the_journal_writer_for_a_restored_group",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_unreadable_custody_bytes_are_kept_before_the_record_is_replaced",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_a_mismatched_recorded_identity_blocks_every_session_and_is_never_signalled",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_an_unreadable_custody_record_blocks_and_a_reboot_retires_old_records",
+   "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_of_a_live_leader_is_stopped_before_end_reports_empty",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_an_externally_reaped_leader_is_unknown_and_never_reported_ended",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_an_unknown_group_blocks_the_next_session_with_a_plain_reason",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_an_unreadable_process_list_is_unknown",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_permission_error_at_the_enumeration_seam_is_unknown"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-3",
+  "statement": "Custody results are live, empty or unknown with a plain reason; an externally reaped leader, a PermissionError at the enumeration seam, an unreadable process list or a mismatched identity is unknown, never empty; unknown blocks replacement and new sessions; ProcGroup.end() is True only when emptiness is proven."
+ },
+ "A4T-4": {
+  "checks": [
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_changed_boot_id_is_no_proof_while_the_recorded_process_lives",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_release_checks_every_descendant_and_refuses_malformed_records",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_release_custody_retires_an_unreadable_record_after_a_restart",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_a_malformed_unidentified_record_stays_malformed_across_restarts_and_release_refuses_it",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_uncertainty_past_the_cap_is_marked_and_blocks",
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_unreadable_custody_bytes_are_kept_before_the_record_is_replaced",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_a_recorded_process_may_live_and_changes_nothing",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_a_runner_holds_the_project",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_an_absent_leaders_process_group_still_has_a_process",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_with_proof_records_what_it_released_and_lets_the_runner_start",
+   "codex:tests.test_a4t_custody.TruncatedCustody.test_a_restored_cut_record_blocks_every_session_and_release_custody_refuses",
+   "codex:tests.test_a4t_custody.TruncatedDescendants.test_a_restored_marked_group_blocks_every_session_and_release_custody_refuses",
+   "codex:tests.test_audit_a4r_runner.RunnerOff.test_owner_read_only_commands_keep_working"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-4",
+  "statement": "A plain owner command in the runner CLI (release-custody) releases recorded custody only after proving every recorded process is gone (pid absent, or start time different; an absent leader's process group and session also empty); while any recorded process may still live it refuses with a plain reason and changes nothing, it never signals anything, it refuses while a runner holds the project, and it records what it released. It replaces deleting custody.json by hand."
+ },
+ "A4T-5": {
+  "checks": [
+   "codex:tests.test_a4t_custody.TruncatedCustody.test_a_restored_cut_record_blocks_every_session_and_release_custody_refuses",
+   "codex:tests.test_a4t_custody.TruncatedCustody.test_a_snapshot_past_the_group_limit_says_so_and_custody_is_unknown"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-5",
+  "statement": "A truncated custody record never drops custody silently: when the runner owns more process groups than custody.json keeps (CUSTODY_GROUPS_MAX), the record says so (truncated), custody counts as unknown (every new session is blocked with a plain reason, as A4T-3), a restarted runner restoring a cut record stays blocked, and release-custody refuses while the record is cut."
+ },
+ "A4T-6": {
+  "checks": [
+   "codex:tests.test_a4t_custody.FixRound2Custody.test_uncertainty_past_the_cap_is_marked_and_blocks",
+   "codex:tests.test_a4t_custody.TruncatedDescendants.test_a_group_past_the_descendant_limit_is_marked_and_custody_is_unknown",
+   "codex:tests.test_a4t_custody.TruncatedDescendants.test_a_restored_marked_group_blocks_every_session_and_release_custody_refuses"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-6",
+  "statement": "A group record that lists only CUSTODY_DESCENDANTS_MAX of the processes the group started never drops them silently: the record marks that group (descendants_truncated), custody counts as unknown (every new session is blocked with a plain reason, as A4T-5), a restored marked group stays unknown across restarts, and release-custody refuses it."
  },
  "AP3": {
   "checks": [
@@ -299,7 +625,11 @@
   "statement": "(later adapter) stdio MCP adapter on a pinned spec exposing the same operations. Tested last."
  },
  "API-3": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_peer_uid.TwoUsersTests.test_another_uid_is_refused_by_the_real_core_before_any_method",
+   "codex:tests.test_core_api_peer_uid.TwoUsersTests.test_control_the_same_second_user_is_served_when_the_core_expects_its_uid"
+  ],
+  "ci_proof_platform": "Linux",
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Peer identity. Check: a connection from another uid is refused before any method runs."
  },
@@ -350,6 +680,112 @@
   ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Health. Check: health.get gives each finding with a plain reason code and text."
+ },
+ "API3-R1": {
+  "checks": [
+   "codex:tests.test_core_api_peer_uid.ProofWiringTests.test_the_two_user_proof_is_marked_for_linux_and_runs_in_the_linux_integration_job",
+   "root:test_test_framework.MetadataTests.test_api3_r1_gate_requires_a_marked_proof_to_pass_on_its_platform",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_api3_r1_a_skipped_ci_proof_fails_the_ci_run_on_its_platform"
+  ],
+  "source": "tests/requirements/api3.json#API3-R1",
+  "statement": "The API-3 two-user proof cannot pass Linux CI as a skip or by not running. API-3's catalogue row is marked ci_proof_platform Linux. A CI run (--include-ci-only) on that platform fails when any marked check that ran there did not pass, and the requirement gate fails the requirement unless every one of its checks passed in a run record from that platform. This does not depend on the environment flag that enables the tests. Local runs and other platforms still report the skip with its reason (only_skipped), never as a pass."
+ },
+ "API3-R2": {
+  "checks": [
+   "codex:tests.test_core_api_peer_uid.ThrowawayUserTests.test_a_partly_created_user_is_removed_and_verified_gone",
+   "codex:tests.test_core_api_peer_uid.ThrowawayUserTests.test_a_user_that_was_never_made_counts_as_removed",
+   "codex:tests.test_core_api_peer_uid.ThrowawayUserTests.test_an_existing_account_with_the_name_is_never_touched",
+   "codex:tests.test_core_api_peer_uid.ThrowawayUserTests.test_removal_is_verified_and_tools_run_under_timeout_as_root"
+  ],
+  "source": "tests/requirements/api3.json#API3-R2",
+  "statement": "The throwaway second user never outlives its test. Its name is checked absent before creation (an account that already has the name is never used or deleted), its removal is registered before useradd, useradd and userdel run under timeout as root so no creation is left running, 'no such user' (userdel exit 6) counts as removed, and the account is verified gone afterwards: a leftover account fails the test."
+ },
+ "API3-R3": {
+  "checks": [
+   "root:test_test_framework.MetadataTests.test_api3_r3_platform_gate_judges_only_the_checks_of_the_current_profile"
+  ],
+  "source": "tests/requirements/api3.json#API3-R3",
+  "statement": "The requirement gate judges a ci_proof_platform mark only on the checks that belong to the run profile, using the same layer rule as the missing-outcome gate: in a ci-profile gate a marked requirement's soak-layer checks are not required (it waits for the soak gate instead of failing), and in the soak-profile gate its soak-layer checks must have passed in a run record from the marked platform (the platform check is never bypassed for soak)."
+ },
+ "API3-R4": {
+  "checks": [
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_api3_r4_the_real_run_record_carries_the_platform_the_gate_judges"
+  ],
+  "source": "tests/requirements/api3.json#API3-R4",
+  "statement": "The platform the requirement gate judges comes from the real run record: the record that scripts/parallel_tests.py writes names the platform it ran on (platform.system()), so a real record from the marked platform with every marked check passed is demonstrated by the real --requirement-gate command, and a real record from another platform fails it."
+ },
+ "AS-1": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_AS_1_astra_63_catalogue_capability"
+  ],
+  "source": "tests/requirements/astra63.json#AS-1",
+  "statement": "The catalogue advertises gpt-6.3-astra with the codex host alias and existing Astra capabilities."
+ },
+ "AS-10": {
+  "checks": [
+   "codex:tests.test_learning_engine.OutcomeAndCaseTests.test_candidate_replay_binds_policy_and_rejects_unobserved_targets"
+  ],
+  "source": "tests/requirements/astra63.json#AS-10",
+  "statement": "Learning candidate hard end-to-end protection is policy/catalogue driven."
+ },
+ "AS-2": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_AS_2_policy_references_astra_63_only"
+  ],
+  "source": "tests/requirements/astra63.json#AS-2",
+  "statement": "All policy choices previously using gpt-6-astra use gpt-6.3-astra at the same effort."
+ },
+ "AS-3": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_AS_3_both_astra_models_remain_valid_in_learning_schemas"
+  ],
+  "source": "tests/requirements/astra63.json#AS-3",
+  "statement": "The old Astra model remains valid and the three learning schemas also accept gpt-6.3-astra."
+ },
+ "AS-4": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_AS_4_router_selects_astra_63_security_candidate"
+  ],
+  "source": "tests/requirements/astra63.json#AS-4",
+  "statement": "The router selects gpt-6.3-astra for Astra security and hard evidence routes."
+ },
+ "AS-5": {
+  "checks": [
+   "codex:tests.test_runtime_release.RuntimeReleaseTests.test_AS_5_astra_63_release_retains_previous_digest"
+  ],
+  "source": "tests/requirements/astra63.json#AS-5",
+  "statement": "Release 0.8.91 records the current runtime digest and retains release 0.8.90."
+ },
+ "AS-6": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_allowed_floor_admits_independent_verifier_after_excluded_risk_model",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_excluded_floor_cannot_route_as_independent_verifier",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_judgment_review_verifier_floor_in_production_order",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_per_provider_cell_first_choices_for_every_review_type_and_risk"
+  ],
+  "source": "tests/requirements/astra63.json#AS-6",
+  "statement": "All review job types route to the research first choices for both providers."
+ },
+ "AS-7": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_retired_models_are_known_but_never_picked"
+  ],
+  "source": "tests/requirements/astra63.json#AS-7",
+  "statement": "Retired Codex models remain known but are never policy picks; gpt-6.2-sol is known."
+ },
+ "AS-8": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_top_models_start_only_the_approved_cells"
+  ],
+  "source": "tests/requirements/astra63.json#AS-8",
+  "statement": "Opus and Astra start only design and security review or hard end-to-end coding."
+ },
+ "AS-9": {
+  "checks": [
+   "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_confirmed_quality_failure_escalates_once_to_next_rung"
+  ],
+  "source": "tests/requirements/astra63.json#AS-9",
+  "statement": "Verified failure escalations follow the research table's next tiers."
  },
  "AUDA1-M3": {
   "checks": [
@@ -410,6 +846,96 @@
   ],
   "source": "tests/requirements/audit-a1.json#AUDA1-R6",
   "statement": "No folder mode is changed once a removal pass's budget or deadline is spent, including the unlistable-folder fallback."
+ },
+ "B0886R1-GROUP": {
+  "checks": [
+   "codex:tests.test_audit_a2.LeaderlessGroupTests.test_an_exited_leader_with_a_live_group_member_keeps_custody_and_the_slot_and_is_never_signalled"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-GROUP",
+  "statement": "An exited group leader is not completed cleanup while any member of its process group may live: custody and the capacity reservation are held until the group is proven empty, and an absent leader never authorises signalling a possibly reused group number."
+ },
+ "B0886R1-HOME": {
+  "checks": [
+   "codex:tests.test_result_diagnostics.AccountHomeAliasTests.test_a_symlinked_account_home_and_a_different_home_both_become_a_tilde_in_a_stored_result"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-HOME",
+  "statement": "Home redaction includes the account database's raw home spelling before realpath, so a differing HOME or a home alias never survives into stored results."
+ },
+ "B0886R1-HOOK-UPGRADE": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_an_older_installed_forwarding_hook_never_loops_with_the_new_tracked_hook"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-HOOK-UPGRADE",
+  "statement": "An older installed protected pre-commit hook that forwards to the checkout's .githooks/pre-commit never loops with the new tracked hook: the tracked hook detects re-entry or the legacy installed format and refuses at once with one plain line naming python3 -I scripts/install-publish-hook.py --set-hooks-path."
+ },
+ "B0886R1-RECEIPT-SKIPPED": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_owner_command_lists_a_receipt_the_upgrade_moved_aside",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_upgrade_marker_waits_until_the_move_is_confirmed_and_a_failed_move_is_retried"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-RECEIPT-SKIPPED",
+  "statement": "An older receipt the redaction upgrade cannot rewrite (not a private regular file, oversized, or failing its seal) is never deleted and never left in the store: it is moved whole into a dated, owner-only kept-receipts folder in the owner's state (0700 folders, 0600 file, never overwriting a name) with one plain log line naming where it went; the upgrade marker is written only once every move is confirmed, so a failed move is retried on the next save."
+ },
+ "B0886R1-SEAL": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written",
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record",
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record",
+   "codex:tests.test_audit_a3_records.SealRootTests.test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-SEAL",
+  "statement": "usage.json and the account generation are published crash-safely: a pending generation is recorded durably before usage is published; after an interruption between any two writes verification fails closed or recovery completes before any launch is authorised; restoring the previous lower-usage record, removing it, or substituting an unsealed record after the first sealed write all fail verification."
+ },
+ "B0886R1-UPGRADE": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_ledger_backs_up_opens_and_its_outstanding_claim_is_settled",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_receipt_is_rewritten_redacted_verified_and_reused",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_usage_and_review_history_read_and_are_extended",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_data_was_made_by_0885"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-UPGRADE",
+  "statement": "Data produced by real 0.8.85 code (ledger with backup and open, receipts and published bundles, usage, review history, an outstanding claim) is opened by 0.8.86 and verified and reused, not only loaded; the A3 legacy receipt fixture keeps a consistent original command and binding key and is verified and reused after migration."
+ },
+ "B0886R2-N1": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_failed_directory_sync_leaves_the_source_in_place_and_the_move_is_retried",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_every_directory_on_the_kept_path_is_synced_before_the_source_is_unlinked"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-N1",
+  "statement": "The receipt move-aside is crash-durable: the kept copy, its dated folder, kept-receipts and the folder holding it are fsynced before the source receipt is unlinked, then the source directory is fsynced; a failed sync before the unlink leaves the source in place and the move is retried."
+ },
+ "B0886R2-OFF1": {
+  "checks": [
+   "root:test_s53g_off.NotInstalledTests.test_setup_installs_no_guard_hooks_or_managed_fragment_and_says_why",
+   "root:test_s53g_off.NotInstalledTests.test_the_owner_tool_refuses_install_and_exceptions_in_one_plain_line",
+   "root:test_s53g_off.NotInstalledTests.test_verify_still_reports_read_only_and_readiness_does_not_need_the_guard"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-OFF1",
+  "statement": "In 0.8.86 setup and update never install the S53g guard, its Claude hooks or the managed fragments; scripts/enforce.py install and exception-add refuse with one plain line naming docs/security-model.md; status and verify still work read-only and readiness no longer depends on the guard."
+ },
+ "B0886R2-OFF2": {
+  "checks": [
+   "root:test_s53g_off.EarlierTestInstallTests.test_an_earlier_s53g_install_is_reported_with_its_rollback_and_left_as_it_is"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-OFF2",
+  "statement": "An earlier S53g test install in a project is reported by setup with the plain rollback command (enforce-rollback.sh) and never touched silently; setup never deletes the owner's settings."
+ },
+ "B0886R2-OFF3": {
+  "checks": [
+   "codex:tests.test_s53g_health_enforce.NotOfferedHealthTests.test_the_collector_check_is_information_only_while_s53g_is_not_offered"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-OFF3",
+  "statement": "The collector's health 'enforcement' check reports that S53g is not offered in this release as information only, never a finding, alarm or degraded health, also on a machine with an earlier S53g test install."
+ },
+ "B0886R2-OFF4": {
+  "checks": [
+   "root:test_s53g_off.HonestClaimTests.test_no_document_claims_agents_are_blocked_and_each_says_s53g_is_off"
+  ],
+  "source": "tests/requirements/b0886r2.json#B0886R2-OFF4",
+  "statement": "docs/security-model.md, CONTRIBUTING.md, the publish-hygiene CI note and CHANGELOG say plainly that agent-side enforcement (S53g) is not active in 0.8.86, that the publish gate defends against accidental publication only, and that the temporary project guard remains the agent-side measure; nothing claims agents are blocked."
  },
  "B2-OUTCOME": {
   "checks": [
@@ -603,6 +1129,49 @@
   "source": "REQUIREMENTS-b2-outcome.md#B2-OUTCOME",
   "statement": "**B2-OUTCOME \u2014 The project service records a finished child's outcome itself.**\nA committed terminal whose orchestration is still open (active or paused), whose reservation is live, whose context is\n`committed` and whose run belongs to the writer's own runtime and host class is recorded by the service on its own\nwriter, right after the result is safely stored and again by a bounded, fair sweep after a restart. The outcome is a\npure function of the store: the service's and the primary's records are byte-identical. One final predicate\n(`ServiceRecordAuthority`, a required typed check) runs as the first statement of the admission transaction at the\nservice entry and at the primary's, so admission, close, interruption, the 24 h idle end and expiry meet at one\nboundary; after any of those nothing new is recorded and \"unrecorded\" is final (owner decision 92.1 A). The primary's\nlater call on a recorded run is a read-only retrieval that writes nothing, works after a normal close, and never\nchanges who recorded it; its refusals are named and write nothing. Who recorded (`service` or `primary`) lives in a\nsmall separate table keyed by the receipt id with no foreign key (schema step 19 -> 20, owner decision 92.3 A);\nreceipts, records and the enrolled operation set are unchanged; the service entry has no socket entry; the service\nwrites no QA and never sets `accepted`.\nSource: DESIGN-0.4.0-B2-outcome.md draft 2 with the s2 corrections, rows B2-1 to B2-18; owner decision 92; docs/requirements/b2.md."
  },
+ "BATCH-0888-1": {
+  "checks": [
+   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_a_pending_restart_does_not_make_the_idle_only_update_stop_easier",
+   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_a_restart_refused_by_its_journal_leaves_the_update_grant_to_its_own_check",
+   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_a_restart_request_neither_cancels_nor_commits_a_waiting_idle_only_update_grant",
+   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_an_idle_service_commits_the_update_stop_by_its_own_check_with_a_restart_pending",
+   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_held_work_cancels_the_update_grant_and_the_restart_stop_begins_by_its_own_window",
+   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_past_the_restart_window_both_are_withdrawn_and_the_service_serves_on",
+   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_the_restart_stop_is_acted_on_only_after_the_update_grant_is_decided_under_the_stop_gate",
+   "codex:tests.test_batch0888_stop_kinds.StopKindsTests.test_the_update_act_point_alone_still_never_acts_on_a_restart",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1a_a_pending_restart_then_an_idle_only_update_granted_and_committed_is_one_stop_the_update",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1b_a_launch_competing_with_an_expired_restart_window_is_not_refused_and_nothing_is_committed",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1b_a_launch_competing_with_the_restart_commit_is_refused_for_good",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1c_an_idle_serve_pass_keeps_both_and_the_update_stop_wins",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1c_held_work_seen_by_a_serve_pass_cancels_the_update_grant_and_the_pending_restart_begins"
+  ],
+  "source": "tests/requirements/batch0888.json#BATCH-0888-1",
+  "statement": "Batch 0.8.88 merge: learning-restart-service's stop (UNFREEZE: launch gate closed by the service's own journal on the proof digest, decision deadline, begun only inside its window, else withdrawn) and the update hand-over's idle-only stop (UPD-0888-8/13: granted only while no work was seen, decided under the stop gate at the act point, held work cancels it, a committed stop admits nothing more; lose_running acted on as granted) meet at one serve-loop act point (service_host.service_stop_due) and keep their own checks: the update's stop is decided first under the stop gate, the restart's stop is acted on only after, through its own window; a restart request neither cancels nor commits an update grant, and a pending restart never makes the idle-only grant easier."
+ },
+ "BATCH-0888-2": {
+  "checks": [
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1a_a_pending_restart_then_an_idle_only_update_granted_and_committed_is_one_stop_the_update",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C1c_an_idle_serve_pass_keeps_both_and_the_update_stop_wins",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C3_the_restart_command_reports_that_the_update_stop_not_its_own_stopped_the_service",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_C3_the_restarts_own_stop_is_still_reported_stopped_whatever_earlier_record_is_left"
+  ],
+  "source": "tests/requirements/batch0888.json#BATCH-0888-2",
+  "statement": "Batch 0.8.88 merge review C3: when the update hand-over's stop wins at the serve loop's act point over a restart stop the service had accepted, the restart's own stop is never begun: the service withdraws it and, before it releases its host lock, records in its runtime folder that exactly that request (proof digest and deadline) was superseded; learning-restart-service then reports refused service_stopped_for_update (it did not stop the service itself) once the service's host lock is seen released, never stopped. Its own committed stop is still reported stopped, whatever earlier record is left."
+ },
+ "BATCH-0888-3": {
+  "checks": [
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_a_valid_superseded_record_whose_removal_fails_is_still_reported_superseded",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_an_update_stop_whose_superseded_record_could_not_be_written_is_not_reported_stopped",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_an_update_stop_with_no_recorded_request_is_not_reported_stopped",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_each_outcome_is_reported_with_its_own_plain_reason",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_the_restarts_own_stop_is_reported_stopped_because_the_service_recorded_it",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R1_the_restarts_own_stop_whose_record_could_not_be_written_is_not_reported_stopped",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R2_an_update_takeover_with_the_host_lock_still_held_at_the_deadline_is_not_reported_stopped",
+   "codex:tests.test_batch0888_stop_kinds_journal.RealJournalStopKindsTests.test_R3_an_update_stop_acted_on_before_the_restart_flag_is_set_is_reported_superseded"
+  ],
+  "source": "tests/requirements/batch0888.json#BATCH-0888-3",
+  "statement": "Batch 0.8.88 final review R1-R3: learning-restart-service says who stopped the service only from the service's own positive record. stopped only when the service recorded, before releasing its host lock, that it began exactly this request's own stop; service_stopped_for_update only when it recorded that an update's stop won over this request AND the host lock was then seen released; service_update_stop_unconfirmed when that record exists but the lock was still held or could not be checked at the command's deadline (the shutdown is not claimed); service_stop_cause_unknown when the lock was released and no record names this request (a record that could not be written, a missing request or an unreadable record). A valid record counts even when its removal fails. A restart request whose launch gate the journal closed after the service had already acted on an update's stop is recorded as superseded."
+ },
  "CANCEL-1": {
   "checks": [
    "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_inside_git_executable_stops_the_step",
@@ -669,6 +1238,23 @@
   ],
   "source": "tests/requirements/cand2.json#CAND2-3",
   "statement": "The project store refuses two linked QA evidence records even when one is attested, and accepts exactly one linked QA record with its attestation, matching ledger parity."
+ },
+ "CC-1": {
+  "checks": [
+   "codex:tests.test_bridge_contract_boundary.BridgeContractBoundaryTests.test_dispatch_checks_resolved_client_before_claiming_or_launching",
+   "codex:tests.test_learning_engine.InstalledEvidenceTests.test_learning_candidate_refuses_a_model_the_resolved_client_cannot_run",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_advertised_and_dispatched_verifiers_use_resolved_client",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_client_capability_refuses_when_same_provider_fallback_is_excluded",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_eligible_alternatives_use_each_models_resolved_client",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_security_worker_uses_runnable_astra_for_resolved_client",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_verifier_substitution_preserves_the_floor_and_independence",
+   "codex:tests.test_route_exhausted_open.RouteExhaustedOpenTests.test_security_route_uses_the_version_from_cached_provider_observation",
+   "codex:tests.test_routing.RoutingTests.test_registered_routes_gate_exact_models_and_audit_named_fallback",
+   "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_retry_preserves_astra_effort_ladder_on_an_older_client",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_incompatible_learning_candidate_keeps_the_baseline_or_refuses_the_canary"
+  ],
+  "source": "tests/requirements/client-capability.json#CC-1",
+  "statement": "Worker and verifier routing enforce client model minimums with an audited same-provider fallback or a clear refusal."
  },
  "CH-1": {
   "checks": [
@@ -770,6 +1356,133 @@
   ],
   "source": "tests/requirements/s47.json#CR-1",
   "statement": "A crashed run's capacity never counts again once uptime after a reboot passes its old clock reading. A claim's monotonic reading is bound to the boot it was taken in: the ledger keeps the boot it last saw (machine-local, never in a backup) and, when the boot changes, releases every run slot claimed before it as `crashed`, once, with both boots and the claim's reading in the release evidence. An unreadable boot identity, or a ledger with no boot record yet, keeps the older inference (uptime below the reading means a reboot). The read-only readers that release nothing (machine_idle, account_slot_health, account holds status) are bound to the same boot record: a claim of an earlier known boot is not counted as held by them (owner decision 670)."
+ },
+ "DCAP1-1": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_1_a_prepare_exchange_failure_names_its_cause",
+   "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_1_a_prepare_refusal_keeps_the_drivers_code",
+   "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_2_a_ready_run_never_dispatched_is_failed_and_settled",
+   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_1_run_status_and_learning_status_name_the_cause",
+   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_4_two_refused_reviews_then_a_third_is_admitted_without_a_restart",
+   "codex:tests.test_dcap1_dispatch.ReviewReplyCauseTests.test_DCAP1_1_a_refused_dispatch_step_stops_the_review_with_its_cause",
+   "codex:tests.test_dcap1_dispatch.ReviewReplyCauseTests.test_DCAP1_1_free_text_in_a_reply_never_becomes_the_cause",
+   "codex:tests.test_dcap1_dispatch.TimeLimitTests.test_DCAP1_1_the_wait_for_a_stopped_dispatchs_cause_ends_at_its_limits"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-1",
+  "statement": "Every dispatch refusal records its specific cause (a fixed reason code plus a scrubbed detail) in the reply, the run status and learning-status; dispatch_unavailable is never returned without a cause."
+ },
+ "DCAP1-10": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch_publication.ResultHoldersTests.test_DCAP1_10_learning_status_names_each_holder_of_result_capacity"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-10",
+  "statement": "learning-status reports result capacity by holder (live, committed but its orchestration unclosed, retiring) so a result_capacity_busy refusal explains itself."
+ },
+ "DCAP1-11": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch_r3.CombinedFaultTests.test_DCAP1_11_a_valid_result_survives_a_failed_handover_and_a_failed_pool_read_together"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-11",
+  "statement": "A valid child result is never dropped on a transient fault: when its hand-over fails and the pool read that checks it also fails, the job keeps the result and hands it over again until the run's hard deadline."
+ },
+ "DCAP1-12": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.SettlementProofRound3Tests.test_DCAP1_12_a_read_error_while_the_pool_holds_the_worker_is_still_held",
+   "codex:tests.test_dcap1_dispatch.SettlementProofRound3Tests.test_DCAP1_12_a_worker_the_pool_no_longer_knows_is_absent_and_still_needs_the_journal_proof"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-12",
+  "statement": "Settlement tells a worker the pool definitely no longer holds (absent, still gated by the launch journal's process proof) from a pool read error (held and asked again), so neither a read error releases early nor a forgotten worker holds forever."
+ },
+ "DCAP1-13": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.SettlementProofRound3Tests.test_DCAP1_13_settlement_re_reads_the_dispatch_job_and_waits_while_it_may_still_run"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-13",
+  "statement": "Settlement re-reads the dispatch job just before it uses the launch journal's proof: a job that was accepted and has not ended, or a dispatch service that cannot be read, keeps the run held."
+ },
+ "DCAP1-14": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch_r3.WriterFaultTests.test_DCAP1_14_a_writer_fault_names_its_cause_and_the_next_command_frees_the_capacity"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-14",
+  "statement": "A store-writer fault (run_unavailable) is an explicit, bounded hold: the refusal names service_writer_fault, the faulted service stops at once (D13) and the next command's service settles the run with the journal's process proof, with no manual restart."
+ },
+ "DCAP1-15": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.SavedReplyCauseTests.test_DCAP1_15_free_text_in_a_refused_reply_never_reaches_the_saved_step"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-15",
+  "statement": "A review step's saved reply carries only approved cause codes: free text in a refused reply's cause or detail never reaches the saved file."
+ },
+ "DCAP1-2": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_2_a_ready_run_never_dispatched_is_failed_and_settled",
+   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_4_two_refused_reviews_then_a_third_is_admitted_without_a_restart",
+   "codex:tests.test_dcap1_dispatch.PendingCloseStepTests.test_DCAP1_2_a_pending_close_says_the_same_service_settles_it_so_retry_shortly",
+   "codex:tests.test_dcap1_dispatch.TimeLimitTests.test_DCAP1_2_a_ready_run_counts_as_never_submitted_only_from_the_prepare_wait_on",
+   "codex:tests.test_dcap1_dispatch_recovery.LateSubmissionTests.test_DCAP1_2_a_submission_racing_the_prepare_wait_boundary_launches_nothing_after_settlement",
+   "codex:tests.test_dcap1_dispatch_recovery.SettlementRestartTests.test_DCAP1_3_a_settlement_cut_after_the_account_finishes_once_after_a_restart"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-2",
+  "statement": "A dispatch refused before its run's result was published releases every reservation it took (account slot, result-in-flight, run slot) and leaves its orchestration closable without a service restart; results_in_flight never keeps counting such a run."
+ },
+ "DCAP1-3": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.StuckAttemptTests.test_DCAP1_3_an_already_stuck_attempt_is_settled_at_the_next_check_with_process_proof",
+   "codex:tests.test_dcap1_dispatch_r3.JournalCutRestartTests.test_DCAP1_3_a_settlement_cut_before_its_journal_mark_finishes_once_after_a_restart",
+   "codex:tests.test_dcap1_dispatch_recovery.SettlementRestartTests.test_DCAP1_3_a_settlement_cut_after_the_account_finishes_once_after_a_restart"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-3",
+  "statement": "An already stuck attempt (run ready with a dead dispatch job, run status cleanup_confirmed) is settled at the next status or admission check, not only at the next service start, and only with the launch journal's proof that no child process of it exists."
+ },
+ "DCAP1-4": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_4_two_refused_reviews_then_a_third_is_admitted_without_a_restart"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-4",
+  "statement": "Tonight's sequence is reproduced red first: a refused dispatch, then a second refused retry, then a third review admitted without a restart (refused result_capacity_busy before the fix)."
+ },
+ "DCAP1-5": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_5_a_failing_worker_snapshot_holds_the_run_and_is_asked_again"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-5",
+  "statement": "Settlement of a run whose dispatch ended fails closed when the worker-pool snapshot raises: it is skipped and asked again later, never treated as an absent worker, so nothing is released while the worker may be queued."
+ },
+ "DCAP1-6": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_6_a_job_ended_retired_without_a_result_is_detected_like_unknown",
+   "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_6_a_surviving_descendant_keeps_the_run_held_and_asked_again",
+   "codex:tests.test_dcap1_dispatch.SettlementFailsClosedTests.test_DCAP1_6_no_release_without_the_journals_process_proof",
+   "codex:tests.test_dcap1_dispatch_publication.PublicationGapTests.test_DCAP1_6_a_job_gone_unknown_partway_through_publication_never_holds_the_run",
+   "codex:tests.test_dcap1_dispatch_publication.PublicationGapTests.test_DCAP1_6_a_run_whose_publication_is_refused_for_good_is_settled_not_held",
+   "codex:tests.test_dcap1_dispatch_r3.PublicationContentTests.test_DCAP1_6_a_job_gone_unknown_partway_through_publication_keeps_its_committed_result"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-6",
+  "statement": "A dispatch job that ended retired (or any ended state) without a committed result, and a run whose publication stopped after its lane left the unpublished states, are detected and settled by the same proof-gated path (or the lane carries them to commit); no run holds capacity in this service until a restart, and nothing is released without the launch journal's process proof."
+ },
+ "DCAP1-7": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch_publication.PublicationRetryTests.test_DCAP1_7_a_valid_result_whose_handover_fails_once_is_retried_and_returned",
+   "codex:tests.test_dcap1_dispatch_publication.PublicationRetryTests.test_DCAP1_7_the_retries_end_at_the_assignment_deadline_then_the_run_is_failed_and_settled"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-7",
+  "statement": "A valid child result whose hand-over for publication fails transiently is retried within the assignment deadline before the run is failed; it is never discarded on the first transient failure."
+ },
+ "DCAP1-8": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.CauseCatalogueTests.test_DCAP1_8_a_detail_is_a_member_of_the_fixed_catalogue_never_any_identifier",
+   "codex:tests.test_dcap1_dispatch_publication.ClientCausePersistedTests.test_DCAP1_8_a_client_cause_is_kept_in_run_status_and_learning_status_and_after_never_submitted"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-8",
+  "statement": "Client-side dispatch causes (prepare, submit, status, transport) are kept in the run status and learning-status of that attempt, dispatch_never_submitted keeps the earlier client cause, and every cause detail is a member of a fixed approved code catalogue, not any identifier."
+ },
+ "DCAP1-9": {
+  "checks": [
+   "codex:tests.test_dcap1_dispatch.StopCauseDeadlineTests.test_DCAP1_9_each_describe_gets_only_the_remaining_wait_so_the_limit_is_never_overrun"
+  ],
+  "source": "tests/requirements/dcap1.json#DCAP1-9",
+  "statement": "The bounded wait for a stopped dispatch's cause passes only the remaining wait into each run.describe, so a blocking exchange never runs past its limit."
  },
  "DUPD1-U1": {
   "checks": [
@@ -1444,10 +2157,34 @@
  },
  "EN-10": {
   "checks": [
+   "root:test_s53g_enforce.GitHooksProtectionTests.test_reads_and_other_files_pass",
+   "root:test_s53g_enforce.GitHooksProtectionTests.test_writes_to_the_hooks_and_the_configuration_are_refused",
    "root:test_s53g_enforce.PublicationGateBypassTests.test_an_owner_grant_for_the_git_gate_kind_allows_one_command_and_is_recorded",
    "root:test_s53g_enforce.PublicationGateBypassTests.test_every_syntax_that_skips_or_replaces_the_gate_is_refused_with_a_plain_reason",
    "root:test_s53g_enforce.PublicationGateBypassTests.test_ordinary_git_and_text_that_only_mentions_the_flags_are_not_refused",
-   "root:test_s53g_enforce.PublicationGateBypassTests.test_the_real_hook_process_refuses_it_for_both_providers"
+   "root:test_s53g_enforce.PublicationGateBypassTests.test_the_real_hook_process_refuses_it_for_both_providers",
+   "root:test_s53g_enforce.Round1BypassTests.test_a_gate_or_launch_hidden_in_a_compound_call_is_still_found_after_another",
+   "root:test_s53g_enforce.Round1BypassTests.test_any_unparseable_shell_text_is_refused",
+   "root:test_s53g_enforce.Round1BypassTests.test_every_reproduced_bypass_is_refused",
+   "root:test_s53g_enforce.Round1BypassTests.test_execution_tools_are_read_or_refused",
+   "root:test_s53g_enforce.Round1BypassTests.test_ordinary_work_still_passes",
+   "root:test_s53g_enforce.Round1BypassTests.test_refusal_text_does_not_repeat_a_prompt",
+   "root:test_s53g_enforce.Round1BypassTests.test_scripts_run_directly_or_that_cannot_be_read_are_refused_when_they_could_launch",
+   "root:test_s53g_enforce.Round1BypassTests.test_the_real_hook_process_refuses_a_sample",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_a_commented_hooks_path_is_parsed_as_git_parses_it",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_a_global_only_gate_and_its_configuration_files_are_protected",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_a_relative_global_hooks_path_is_resolved_in_the_repository",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_configuration_the_guard_cannot_parse_refuses_a_writing_call",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_configured_aliases_are_expanded_or_refused",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_every_git_config_form_that_changes_the_gate_is_refused",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_no_verify_is_found_by_the_option_grammar",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_the_real_hook_refuses_the_whole_batch_review_reproducers",
+   "root:test_s53g_enforce_r2.R2NormalWorkTests.test_a_large_native_executable_is_recognised_by_its_header",
+   "root:test_s53g_enforce_r2.R2NormalWorkTests.test_ordinary_repository_work_passes",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_link_to_a_protected_folder_made_in_the_same_call_is_refused",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_symlink_before_dotdot_into_the_state_is_protected",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_target_that_cannot_be_resolved_in_a_writing_call_is_refused",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_ordinary_links_and_writes_pass"
   ],
   "source": "tests/requirements/s53g.json#EN-10",
   "statement": "In an agent session the guard refuses, with a plain reason, any git command that skips or replaces the publication gate: --no-verify (and -n on commit), a core.hooksPath override by -c, --config-env, GIT_CONFIG_* variables or git config, and a different git dir or work tree (--git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE) for push or commit, in any shell syntax (quoting, options before the subcommand, env prefixes, wrappers, sh -c). Ordinary git commands and text that only mentions the flags are not refused. An owner grant for the git-gate kind still allows one such command and is recorded."
@@ -1460,17 +2197,39 @@
    "root:test_s53g_enforce.LaunchDetectionTests.test_scripts_run_by_path_and_text_piped_into_a_shell_are_read",
    "root:test_s53g_enforce.LaunchDetectionTests.test_text_that_only_mentions_the_commands_is_not_a_launch",
    "root:test_s53g_enforce.LaunchDetectionTests.test_the_primary_policy_keeps_interpreters_and_shells_usable",
-   "root:test_s53g_enforce.LaunchDetectionTests.test_unreadable_shell_text_naming_an_agent_is_refused_and_other_text_passes"
+   "root:test_s53g_enforce.LaunchDetectionTests.test_unreadable_shell_text_naming_an_agent_is_refused_and_other_text_passes",
+   "root:test_s53g_enforce.Round1BypassTests.test_a_gate_or_launch_hidden_in_a_compound_call_is_still_found_after_another",
+   "root:test_s53g_enforce.Round1BypassTests.test_any_unparseable_shell_text_is_refused",
+   "root:test_s53g_enforce.Round1BypassTests.test_every_reproduced_bypass_is_refused",
+   "root:test_s53g_enforce.Round1BypassTests.test_execution_tools_are_read_or_refused",
+   "root:test_s53g_enforce.Round1BypassTests.test_ordinary_work_still_passes",
+   "root:test_s53g_enforce.Round1BypassTests.test_refusal_text_does_not_repeat_a_prompt",
+   "root:test_s53g_enforce.Round1BypassTests.test_scripts_run_directly_or_that_cannot_be_read_are_refused_when_they_could_launch",
+   "root:test_s53g_enforce.Round1BypassTests.test_the_real_hook_process_refuses_a_sample",
+   "root:test_s53g_enforce_r2.R2ForwardingScriptTests.test_a_script_forwarding_its_arguments_is_read_with_them",
+   "root:test_s53g_enforce_r2.R2NormalWorkTests.test_a_large_native_executable_is_recognised_by_its_header",
+   "root:test_s53g_enforce_r2.R2NormalWorkTests.test_ordinary_repository_work_passes"
   ],
   "source": "tests/requirements/s53g.json#EN-2",
   "statement": "The guard finds launches structurally: Claude Agent/Task, Codex spawn_agent and multi-agent tools, renamed spawn tools and agent-launching MCP tools, and codex exec / claude -p in any shell syntax (quoted, global options first, wrappers, substitutions, sh -c, eval, heredocs and piped text, scripts run by path, npx/node, inline interpreter code); text that only mentions the commands is not blocked; unreadable shell text naming an agent is refused; interpreters stay usable in a primary (separate primary policy); CoCoLo's own children carry no spawn tools."
  },
  "EN-3": {
   "checks": [
-   "root:test_s53g_enforce.InstalledGuardTests.test_a_managed_policy_holding_the_guard_is_reported_managed",
-   "root:test_s53g_enforce.InstalledGuardTests.test_install_puts_the_guard_in_the_settings_and_managed_fragments_outside_the_project",
-   "root:test_s53g_enforce.InstalledGuardTests.test_project_settings_that_turn_hooks_off_are_reported_not_enforced",
-   "root:test_s53g_enforce.InstalledGuardTests.test_untrusted_nested_and_linked_worktree_folders_decide_the_same"
+   "root:test_s53g_enforce_install.InstalledGuardTests.test_a_managed_policy_holding_the_guard_is_reported_managed",
+   "root:test_s53g_enforce_install.InstalledGuardTests.test_install_puts_the_guard_in_the_settings_and_managed_fragments_outside_the_project",
+   "root:test_s53g_enforce_install.InstalledGuardTests.test_project_settings_that_turn_hooks_off_are_reported_not_enforced",
+   "root:test_s53g_enforce_install.InstalledGuardTests.test_untrusted_nested_and_linked_worktree_folders_decide_the_same",
+   "root:test_s53g_enforce_install.ReadinessRound1Tests.test_managed_policies_are_read_structurally",
+   "root:test_s53g_enforce_install.ReadinessRound1Tests.test_project_hooks_must_be_the_synchronous_handler_for_every_tool",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_a_committed_settings_file_is_refused_with_an_accurate_reason",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_deleting_or_moving_an_ancestor_of_a_protected_file_is_refused",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_every_recorded_project_is_protected_from_anywhere",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_folders_beside_the_settings_stay_usable",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_codex_probe_evidence_is_bound_to_the_installed_host",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_install_repairs_a_wrong_event_async_or_disabled_guard_handler",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_managed_rendering_merges_an_existing_managed_file",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_owner_recovery_with_the_guard_missing_and_a_managed_policy_present",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_verify_reads_the_codex_project_level_from_the_project_hooks"
   ],
   "source": "tests/requirements/s53g.json#EN-3",
   "statement": "Setup installs the guard outside every project (owner state, read-only, by digest), puts the blocking PreToolUse guard and the SubagentStart/SessionStart records in the project's local Claude settings, and renders managed Claude settings and a managed Codex requirements file for the owner to install with admin rights; verify reports managed, project or not_enforced per host with the reason and never claims what it cannot see; the guard decides the same in untrusted, nested and linked-worktree folders."
@@ -1482,28 +2241,65 @@
    "root:test_s53g_enforce.FailClosedTests.test_an_unreadable_policy_refuses_a_granted_launch",
    "root:test_s53g_enforce.FailClosedTests.test_bad_input_refuses",
    "root:test_s53g_enforce.FailClosedTests.test_record_hooks_never_block",
-   "root:test_s53g_enforce.FailClosedTests.test_the_guard_deadline_and_signals_refuse_before_the_host_timeout"
+   "root:test_s53g_enforce.FailClosedTests.test_the_guard_deadline_and_signals_refuse_before_the_host_timeout",
+   "root:test_s53g_enforce.Round1BypassTests.test_a_gate_or_launch_hidden_in_a_compound_call_is_still_found_after_another",
+   "root:test_s53g_enforce.Round1BypassTests.test_any_unparseable_shell_text_is_refused",
+   "root:test_s53g_enforce.Round1BypassTests.test_every_reproduced_bypass_is_refused",
+   "root:test_s53g_enforce.Round1BypassTests.test_execution_tools_are_read_or_refused",
+   "root:test_s53g_enforce.Round1BypassTests.test_ordinary_work_still_passes",
+   "root:test_s53g_enforce.Round1BypassTests.test_refusal_text_does_not_repeat_a_prompt",
+   "root:test_s53g_enforce.Round1BypassTests.test_scripts_run_directly_or_that_cannot_be_read_are_refused_when_they_could_launch",
+   "root:test_s53g_enforce.Round1BypassTests.test_the_real_hook_process_refuses_a_sample",
+   "root:test_s53g_enforce_r2.R2GuardIntegrityTests.test_an_explicit_digest_is_what_the_launcher_checks",
+   "root:test_s53g_enforce_r2.R2GuardIntegrityTests.test_the_launcher_checks_the_guard_digest_before_running_it"
   ],
   "source": "tests/requirements/s53g.json#EN-4",
   "statement": "The guard fails closed: bad, oversized or unknown input, an unreadable policy, any exception, a signal and its own deadline (below the hook timeout) refuse with exit 2; the hook command ends in || exit 2, so a missing interpreter or guard file refuses too; record hooks never block."
  },
  "EN-5": {
   "checks": [
+   "root:test_s53g_enforce.GrantShapeTests.test_a_grant_covers_exactly_one_plain_launch",
+   "root:test_s53g_enforce.GrantShapeTests.test_the_folder_comes_from_the_resolved_working_directory",
    "root:test_s53g_enforce.OwnerExceptionTests.test_a_valid_grant_allows_one_launch_and_is_recorded",
    "root:test_s53g_enforce.OwnerExceptionTests.test_an_agent_cannot_make_an_exception",
-   "root:test_s53g_enforce.OwnerExceptionTests.test_markers_made_up_expired_revoked_and_mismatched_grants_are_refused"
+   "root:test_s53g_enforce.OwnerExceptionTests.test_markers_made_up_expired_revoked_and_mismatched_grants_are_refused",
+   "root:test_s53g_enforce.StateProtectionRound1Tests.test_a_change_whose_target_cannot_be_resolved_is_refused",
+   "root:test_s53g_enforce.StateProtectionRound1Tests.test_an_agent_cannot_make_or_revoke_an_exception_in_any_spelling",
+   "root:test_s53g_enforce.StateProtectionRound1Tests.test_every_spelling_of_a_change_to_the_state_is_refused",
+   "root:test_s53g_enforce.StateProtectionRound1Tests.test_the_owner_tool_refuses_inside_an_agent_session",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_a_committed_settings_file_is_refused_with_an_accurate_reason",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_deleting_or_moving_an_ancestor_of_a_protected_file_is_refused",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_every_recorded_project_is_protected_from_anywhere",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_folders_beside_the_settings_stay_usable",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_link_to_a_protected_folder_made_in_the_same_call_is_refused",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_symlink_before_dotdot_into_the_state_is_protected",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_target_that_cannot_be_resolved_in_a_writing_call_is_refused",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_ordinary_links_and_writes_pass",
+   "root:test_s53g_enforce_r2.R2ScriptGrantTests.test_a_launch_through_a_script_never_spends_or_satisfies_a_grant"
   ],
   "source": "tests/requirements/s53g.json#EN-5",
   "statement": "Exceptions are owner-made in the owner's own terminal (scripts/enforce.py exception-add), stored as digests in owner state with kinds, reason, owner, expiry, end condition, use limit and optional folder; a launch is allowed only with a matching unexpired, unrevoked grant with uses left, each use recorded first; markers, made-up, expired, revoked, used-up and mismatched grants are refused, and an agent cannot make an exception or edit the enforcement state."
  },
  "EN-6": {
   "checks": [
-   "root:test_s53g_enforce.LifecycleTests.test_a_failed_guard_step_rolls_the_install_back",
-   "root:test_s53g_enforce.LifecycleTests.test_a_second_install_changes_nothing",
-   "root:test_s53g_enforce.LifecycleTests.test_an_interrupted_update_keeps_the_previous_guard_on",
-   "root:test_s53g_enforce.LifecycleTests.test_an_update_from_0885_adds_the_guard_and_keeps_rules_user_hooks_and_exceptions",
-   "root:test_s53g_enforce.LifecycleTests.test_remove_from_a_project_without_settings_leaves_none",
-   "root:test_s53g_enforce.LifecycleTests.test_remove_takes_out_only_its_hooks_and_keeps_the_policy_and_log"
+   "root:test_s53g_enforce_install.LockoutSafetyTests.test_an_already_tracked_local_settings_file_is_warned_about",
+   "root:test_s53g_enforce_install.LockoutSafetyTests.test_local_settings_are_never_committed_by_a_plain_git_add",
+   "root:test_s53g_enforce_install.LockoutSafetyTests.test_the_hooks_never_name_a_versioned_cellar_interpreter",
+   "root:test_s53g_enforce_install.LockoutSafetyTests.test_the_owner_rollback_works_without_python",
+   "root:test_s53g_enforce_lifecycle.LifecycleTests.test_a_failed_guard_step_rolls_the_install_back",
+   "root:test_s53g_enforce_lifecycle.LifecycleTests.test_a_second_install_changes_nothing",
+   "root:test_s53g_enforce_lifecycle.LifecycleTests.test_an_interrupted_update_keeps_the_previous_guard_on",
+   "root:test_s53g_enforce_lifecycle.LifecycleTests.test_an_update_from_0885_adds_the_guard_and_keeps_rules_user_hooks_and_exceptions",
+   "root:test_s53g_enforce_lifecycle.LifecycleTests.test_remove_from_a_project_without_settings_leaves_none",
+   "root:test_s53g_enforce_lifecycle.LifecycleTests.test_remove_takes_out_only_its_hooks_and_keeps_the_policy_and_log",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_codex_probe_evidence_is_bound_to_the_installed_host",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_install_repairs_a_wrong_event_async_or_disabled_guard_handler",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_managed_rendering_merges_an_existing_managed_file",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_owner_recovery_with_the_guard_missing_and_a_managed_policy_present",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_verify_reads_the_codex_project_level_from_the_project_hooks",
+   "root:test_s53g_enforce_r2.R2InterpreterTests.test_a_linux_distribution_minor_version_file_is_named_by_its_python3_alias",
+   "root:test_s53g_enforce_r2.R2InterpreterTests.test_unreadable_parent_processes_refuse_with_the_way_out",
+   "root:test_s53g_enforce_r2.R2InterpreterTests.test_versioned_interpreters_of_version_managers_are_refused"
   ],
   "source": "tests/requirements/s53g.json#EN-6",
   "statement": "Install, update and remove of the guard are part of setup: a re-run changes nothing; an update from 0.8.85 adds the guard and keeps deny rules, user hooks and settings and owner exceptions; an interrupted update keeps the previous guard referenced and present; remove takes out only recorded hooks and keeps the policy and audit log; a failed guard step rolls the install back."
@@ -1517,7 +2313,18 @@
    "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_missing_install_interpreter_and_unreadable_lines_are_degraded_never_clean",
    "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_refused_attempts_in_the_last_day_are_one_finding_with_the_count",
    "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_the_collector_registers_the_check_once_setup_made_the_folder",
+   "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_the_guard_log_past_its_size_limit_rotates_and_keeps_recording",
    "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_the_guard_writes_what_the_check_reads",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound1Tests.test_a_missing_or_changed_guard_file_is_degraded",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound1Tests.test_a_truncated_log_is_degraded",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound1Tests.test_exception_uses_excuse_only_the_matching_nested_session_once",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound1Tests.test_hooks_taken_out_or_turned_off_are_degraded",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound1Tests.test_the_guard_records_the_parent_agent_of_a_nested_session",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_a_managed_policy_that_does_not_hold_the_guard_is_degraded",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_a_missing_rebuilt_or_rewritten_log_record_is_degraded",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_a_sub_agent_start_is_excused_only_by_a_use_of_its_kind_and_host",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_an_empty_or_unreadable_project_inventory_is_degraded",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_the_collector_check_reports_a_lost_guard_folder_where_setup_installed_it",
    "root:test_s53g_enforce.RecordTests.test_a_session_started_inside_another_agent_session_is_recorded_nested",
    "root:test_s53g_enforce.RecordTests.test_log_readers_accept_current_and_legacy_codes_only",
    "root:test_s53g_enforce.RecordTests.test_records_hold_codes_and_digests_only"
@@ -1534,10 +2341,13 @@
    "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_missing_install_interpreter_and_unreadable_lines_are_degraded_never_clean",
    "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_refused_attempts_in_the_last_day_are_one_finding_with_the_count",
    "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_the_collector_registers_the_check_once_setup_made_the_folder",
+   "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_the_guard_log_past_its_size_limit_rotates_and_keeps_recording",
    "codex:tests.test_s53g_health_enforce.BypassAlarmTests.test_the_guard_writes_what_the_check_reads",
+   "root:test_s53g_enforce.CodexPayloadShapeTests.test_codex_payload_shapes_through_the_real_hook",
    "root:test_s53g_enforce.RecordTests.test_a_session_started_inside_another_agent_session_is_recorded_nested",
    "root:test_s53g_enforce.RecordTests.test_log_readers_accept_current_and_legacy_codes_only",
-   "root:test_s53g_enforce.RecordTests.test_records_hold_codes_and_digests_only"
+   "root:test_s53g_enforce.RecordTests.test_records_hold_codes_and_digests_only",
+   "root:test_s53g_enforce_r2.R2WriteStdinTests.test_only_polls_control_keys_and_answers_are_typed_into_a_session"
   ],
   "source": "tests/requirements/s53g.json#EN-8",
   "statement": "The S53g test matrix covers both providers' payloads, untrusted/nested/worktree folders, hook crash, signal and deadline through the real hook command, upgrade from 0.8.85, forged, replayed, expired and alternate-syntax bypass attempts and false positives; stored log codes follow the shrinking-vocabulary rule (current and LEGACY_* readable, anything else counted unreadable)."
@@ -2291,6 +3101,7 @@
  "HM-S5": {
   "checks": [
    "codex:tests.test_s35_health_spiral.SpiralTests.test_HM_S5_70_warning_90_blocks_and_unchecked_launch",
+   "codex:tests.test_s35_health_spiral.SpiralTests.test_explicit_full_allowance_preserves_default_stop_and_other_settings",
    "codex:tests.test_s35_health_spiral.WiringTests.test_runner_records_step_and_end_and_usage_gate_precedes_adapter_start",
    "codex:tests.test_s35_health_spiral.WiringTests.test_runner_usage_readings_feed_monitor_and_mark_unknown_without_zero"
   ],
@@ -3962,6 +4773,66 @@
   "source": "docs/requirements/rsd-s3/requirements.md#P4-REPORT",
   "statement": "**P4-REPORT \u2014 Measure the pre-handoff window.**\nA script under scripts/ measures packet return to the directory fsync under load\nand prints p99. It is a report with no numeric acceptance gate."
  },
+ "P7-1": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_1_a_runner_command_with_its_own_settings_is_refused",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_1_claude_runner_turns_every_disabled_builtin_plugin_off"
+  ],
+  "source": "tests/requirements/p7.json#P7-1",
+  "statement": "Every Claude runner child launch (child_launch path runner) carries --settings JSON that sets enabledPlugins false for every built-in in CLAUDE_DISABLED_PLUGINS, the one list the bridge and billing probe also use; a runner argv that already carries its own --settings is refused; reapplying the profile is idempotent."
+ },
+ "P7-2": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_2_only_the_accepted_privacy_builtin_is_left_on"
+  ],
+  "source": "tests/requirements/p7.json#P7-2",
+  "statement": "The only built-in plugin a runner child may still list is cc-plugin-privacy (CI-4): it is not in the disabled settings and stays the one accepted built-in."
+ },
+ "P7-3": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_3_4_permission_mode_and_tools_stay_as_decided"
+  ],
+  "source": "tests/requirements/p7.json#P7-3",
+  "statement": "The runner's Claude child runs in the policy's permission mode, default auto (owner D2); validate_policy allows only auto, default, acceptEdits and plan, and no permission bypass is passed."
+ },
+ "P7-4": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_3_4_permission_mode_and_tools_stay_as_decided"
+  ],
+  "source": "tests/requirements/p7.json#P7-4",
+  "statement": "The runner's Claude child (the orchestrator session) keeps Bash, Write and Edit; agent, network and Skill tools stay unreachable (S-1)."
+ },
+ "P7-5": {
+  "checks": [
+   "codex:tests.test_a4t_custody.CustodyTroubleshooting.test_P7_5_the_owner_section_explains_unknown_custody_and_release"
+  ],
+  "source": "tests/requirements/p7.json#P7-5",
+  "statement": "docs/troubleshooting.md has a plain owner section 'Runner says custody unknown / custody.json unreadable': what unknown custody means, why no new session starts, how orch release-custody proves processes are gone (and never signals), and, for an unreadable or cut custody.json, owner steps that check the processes listed in the runner log are gone before the file is moved aside (never deleted)."
+ },
+ "P7-6": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_6_container_and_gate_turn_the_same_builtin_plugins_off"
+  ],
+  "source": "tests/requirements/p7.json#P7-6",
+  "statement": "The dormant Claude in-image container command and the Claude gated transport turn the same built-in plugins off from the one CLAUDE_DISABLED_PLUGINS list: the fixed container command carries --settings JSON with enabledPlugins false (a contained bridge argv keeps the bridge's own settings file, built from the same list), and the gate settings file the product renders (the only one check_gate_settings accepts) carries the same enabledPlugins table."
+ },
+ "P7-7": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_7_the_s1_property_refuses_a_claude_child_with_builtin_plugins_on"
+  ],
+  "source": "tests/requirements/p7.json#P7-7",
+  "statement": "The S-1 Phase B property over every built launch requires, for every Claude model child (bridge, runner, container, gate, billing), exactly one --settings value whose enabledPlugins sets every CLAUDE_DISABLED_PLUGINS entry false, not only --setting-sources; negative controls (no settings, a plugin left on or missing, a settings file without the table or unreadable, two settings) are refused."
+ },
+ "P7-8": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_8_container_settings_other_than_plugins_off_are_refused",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_8_options_are_read_at_real_slots_before_the_separator"
+  ],
+  "source": "tests/requirements/p7.json#P7-8",
+  "statement": "Review 040-batch0887-part-c (verifier followed): the S-1 Phase B property reads every Claude option at its real option slot before '--' (a value option takes the next token or its = part; an unknown option, a dangling option or a positional before '--' is a violation), so an all-off settings table after '--', inside another option's value, a duplicate or one hidden behind an unknown option never satisfies the plugin check; and child_launch refuses on the container path any --settings other than the plugin-off table or the contained bridge's mapped claude_settings file (/workspace/control/settings.json), once."
+ },
  "P9-1": {
   "checks": [
    "codex:tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_claim_with_two_attestation_limit_keeps_cited_tied_history",
@@ -5246,7 +6117,7 @@
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_and_0885",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_earlier_releases_from_0868",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_archived_0866_and_0832_cannot_reopen_either_published_store",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_an_old_binary_cannot_reopen_either_store",
@@ -5393,7 +6264,7 @@
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_0881_0882_0883_0884_and_0885",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_earlier_releases_from_0868",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_revoked_enrollment_refuses_recording",
@@ -6197,7 +7068,7 @@
    "codex:tests.test_route_exhausted.RouteExhaustedTests.test_boundaries_unknown_and_billing_share_the_admission_classifier"
   ],
   "source": "tests/requirements/route-exhausted.json#RT-RX-2",
-  "statement": "### RT-RX-2 \u2014 State boundaries and unknown evidence\n\nA live numeric window at or above 90% exhausts either provider; 75% through below 90% is constrained; usable live numeric readings below 75% are ample in the absence of a stronger applicable restriction. Claude `rejected` exhausts and `allowed_warning` constrains even for an empty windows collection, subject to RT-RX-3\u20135. The most restrictive applicable evidence wins except for the expressly authorized supersession. Missing Codex windows, all-null utilization, or only expired usage evidence shall be reported as unknown when no other applicable evidence establishes a state. Unknown shall not be invented as ample, shall not cause a usage skip, and shall pass the headroom gate at open; other admission gates still apply. Keep the current Codex `ordinary_usage_allowed=false` exhaustion rule separately identifiable as a billing-derived usage restriction.\n\n**Acceptance:** Both providers classify numeric 74.99/75/89.99/90 as ample/constrained/constrained/exhausted; either a second live 90% window or Claude rejection dominates a low numeric reading. A Codex account with no usable window is `known: false` (\"unknown\") in the route snapshot, remains a routing candidate, is still rated ample by admission's headroom_state, and is admitted with otherwise passing evidence. Codex ordinary-usage denial remains exhausted, including the existing future-evidence case. Partial numeric coverage and Claude allowed-without-utilization are OPEN-2.\n\n**Keeps/changes:** Keeps thresholds/status precedence at `admission_metadata.py:29`, `admission_metadata.py:64`, and billing exhaustion at `admission_metadata.py:407`. KEEPS admission's three-value rating vocabulary (exhausted/constrained/ample) and its ample default for absent or expired evidence (`admission_metadata.py:88`, `:395`) unchanged (primary 2026-11-24: no new stored or returned rating value; shrinking/expanding validated vocabularies breaks real-ledger upgrades). \"Unknown\" exists only in the route's provider-state snapshot, as `known: false` for a provider with no applicable evidence, and in the route audit. Authority: 124.1 and standing rule."
+  "statement": "### RT-RX-2 \u2014 State boundaries and unknown evidence\n\nA live numeric window at or above 100% exhausts either provider; 75% through below 100% is constrained (decision 1356: the remaining allowance below 100% is usable; the default usage_stop_percent 90 still stops new launches); usable live numeric readings below 75% are ample in the absence of a stronger applicable restriction. Claude `rejected` exhausts and `allowed_warning` constrains even for an empty windows collection, subject to RT-RX-3\u20135. The most restrictive applicable evidence wins except for the expressly authorized supersession. Missing Codex windows, all-null utilization, or only expired usage evidence shall be reported as unknown when no other applicable evidence establishes a state. Unknown shall not be invented as ample, shall not cause a usage skip, and shall pass the headroom gate at open; other admission gates still apply. Keep the current Codex `ordinary_usage_allowed=false` exhaustion rule separately identifiable as a billing-derived usage restriction.\n\n**Acceptance:** Both providers classify numeric 74.99/75/89.99/90/99.99/100 as ample/constrained/constrained/constrained/constrained/exhausted; either a second live 100% window or Claude rejection dominates a low numeric reading. A Codex account with no usable window is `known: false` (\"unknown\") in the route snapshot, remains a routing candidate, is still rated ample by admission's headroom_state, and is admitted with otherwise passing evidence. Codex ordinary-usage denial remains exhausted, including the existing future-evidence case. Partial numeric coverage and Claude allowed-without-utilization are OPEN-2.\n\n**Keeps/changes:** Keeps the status precedence, the constrained threshold (CODEX_CONSTRAINED_PERCENT, 75) and the billing-derived exhaustion in `admission_metadata.py` unchanged; CHANGES the exhaustion threshold (CODEX_EXHAUSTED_PERCENT) from 90 to 100 (decision 1356). (Line numbers were dropped here: they had moved.) KEEPS admission's three-value rating vocabulary (exhausted/constrained/ample) and its ample default for absent or expired evidence (`admission_metadata.py:88`, `:395`) unchanged (primary 2026-11-24: no new stored or returned rating value; shrinking/expanding validated vocabularies breaks real-ledger upgrades). \"Unknown\" exists only in the route's provider-state snapshot, as `known: false` for a provider with no applicable evidence, and in the route audit. Authority: 124.1 and standing rule."
  },
  "RT-RX-20": {
   "checks": [
@@ -6211,8 +7082,8 @@
   "checks": [
    "codex:tests.test_route_exhausted.RouteExhaustedTests.test_every_same_provider_pair_has_an_explicit_non_independent_marker",
    "codex:tests.test_route_exhausted_open.RouteExhaustedOpenTests.test_newer_reading_clears_at_real_open_but_api_key_and_explicit_reset_still_deny",
-   "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_high_critical_routes_are_unchanged",
    "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_policy_v6_loads_and_old_policy_still_routes",
+   "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_v6_high_critical_routes_match_d1361_golden",
    "codex:tests.test_routing_risk.GoldenTests.test_shipped_policy_routes_identically_over_the_cross_product"
   ],
   "source": "tests/requirements/route-exhausted.json#RT-RX-21",
@@ -6271,7 +7142,7 @@
    "codex:tests.test_route_exhausted.RouteExhaustedTests.test_policy_order_survives_all_non_exhausted_states_and_retries"
   ],
   "source": "tests/requirements/route-exhausted.json#RT-RX-8",
-  "statement": "### RT-RX-8 \u2014 Worker selection preserves policy order\n\nWithin the existing eligible provider/model/agent candidates, select the first policy-ordered candidate whose provider is not exhausted. Do not rank ample ahead of constrained or unknown, insert an unconfigured provider, change risk cells, or change model/effort merely because utilization differs below 90%. Usage skips are additional to existing configuration, allowlist, mapping and containment exclusions. The standing rule to continue on the other provider applies when that provider has an eligible candidate.\n\n**Acceptance:** For each policy order and both primary providers, the first eligible candidate wins with ample/constrained/unknown states in any combination. At 90% the exhausted first provider is skipped and the next eligible provider wins with its existing model/effort/agent/dispatch. At 89.99% it is not skipped. Disabled, disallowed or unavailable-agent alternatives are never synthesized to continue work.\n\n**Keeps/changes:** Keeps first-eligible order at `routing.py:1603`, candidate construction at `routing.py:1639`, and configuration/agent exclusions at `routing.py:1660`; adds exhaustion filtering inside eligibility at `routing.py:1652`. Authority: 124.1 and standing rule; corrects the analysis's rejected reordering proposal at analysis line 9."
+  "statement": "### RT-RX-8 \u2014 Worker selection preserves policy order\n\nWithin the existing eligible provider/model/agent candidates, select the first policy-ordered candidate whose provider is not exhausted. Do not rank ample ahead of constrained or unknown, insert an unconfigured provider, change risk cells, or change model/effort merely because utilization differs below 100%. Usage skips are additional to existing configuration, allowlist, mapping and containment exclusions. The standing rule to continue on the other provider applies when that provider has an eligible candidate.\n\n**Acceptance:** For each policy order and both primary providers, the first eligible candidate wins with ample/constrained/unknown states in any combination. At 100% the exhausted first provider is skipped and the next eligible provider wins with its existing model/effort/agent/dispatch. At 99.99% it is not skipped (decision 1356; was 90/89.99). Disabled, disallowed or unavailable-agent alternatives are never synthesized to continue work.\n\n**Keeps/changes:** Keeps first-eligible order at `routing.py:1603`, candidate construction at `routing.py:1639`, and configuration/agent exclusions at `routing.py:1660`; adds exhaustion filtering inside eligibility at `routing.py:1652`. Authority: 124.1 and standing rule; corrects the analysis's rejected reordering proposal at analysis line 9."
  },
  "RT-RX-9": {
   "checks": [
@@ -6303,6 +7174,54 @@
   "source": "tests/requirements/route-exhausted.json#RT-RX-LIVE-ROOT-3",
   "statement": "### RT-RX-LIVE-ROOT-3 \u2014 The installed trust pin on the state root is unchanged\n\nAn installed CLI still refuses a non-default `--state-root` for its primary-host commands (`OwnRootRefused`), before any route or service work; the RT-RX-LIVE-ROOT-1 fix resolves only the default and gives a caller no way to move the state root.\n\n**Acceptance:** On the installed layout, `learning-route --state-root <another folder>` exits 2 with the fixed refusal `--state-root is refused: an installed CLI uses only the default learning state`, and nothing is written in that folder.\n\n**Keeps/changes:** Keeps `_require_own_roots` (`cli.py`) as it is, including `args.state_root = None` for the accepted default, which LearningState/CollectorPaths and the legacy-state move read as the default."
  },
+ "RT2-REVIEW-1": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_an_accepted_security_review_keeps_the_strong_worker_and_verifier_child",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_a_spec_without_a_valid_task_is_refused_before_any_step",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_every_review_job_type_with_its_required_fields_is_accepted"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-1",
+  "statement": "A learning-review spec carries a required task object with exactly type, risk, reason and prior_findings; type is one of the nine review job types, risk low/medium/high, reason non-empty for security_review, design_review or high risk, prior_findings non-empty strings and non-empty for a confirmation, and a security_review is always high risk (below it its verifier child would fall to a weaker model); anything else is refused as review_invalid_spec before any step."
+ },
+ "RT2-REVIEW-2": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_the_worker_task_follows_the_job_type_and_the_spec_risk"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-2",
+  "statement": "The worker task's family, operation, complexity, ambiguity, context breadth and acceptance fields come from the job type's fixed row and its risk from the spec; no review is fixed to security or high risk."
+ },
+ "RT2-REVIEW-3": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_a_missing_or_foreign_worker_task_record_refuses_the_verify_step",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_a_type_only_or_risk_only_change_is_refused_and_no_verifier_is_routed",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_the_verifier_task_names_the_worker_family_and_carries_the_spec_risk",
+   "codex:tests.test_review_task_routing.ReviewTaskSpecTests.test_the_verify_step_refuses_a_task_changed_since_the_worker_step"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-3",
+  "statement": "The verifier task names the worker's family as verification_for_family and carries the spec's risk; the verify step takes the job type and risk only as recorded at the worker step: if the spec's task would build a different worker task than the saved one, the step is refused (review_task_changed) before any verifier is routed."
+ },
+ "RT2-REVIEW-4": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_a_confirmation_and_a_security_review_route_differently_and_security_stays_strong",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_each_job_type_reaches_its_intended_policy_cell"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-4",
+  "statement": "Through the shipped policy and the real router each review job type reaches its intended policy cell; a confirmation and a security review route to different models; a security review keeps the strong security route."
+ },
+ "RT2-REVIEW-5": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_the_shipped_policy_starts_review_cells_on_the_evidence_favoured_models"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-5",
+  "statement": "Shipped policy: verification bounded at low and medium risk starts gpt-6-luna high then claude-haiku-5-5 high; research exploratory low starts gpt-6.1-sol low then claude-haiku-5-5 medium; research exploratory medium and research judgment low/medium start gpt-6.1-sol medium then claude-sonnet-5-5 medium; security, high and critical routes unchanged."
+ },
+ "RT2-REVIEW-6": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRefusalTextTests.test_the_bad_spec_next_step_names_the_task_object_and_its_types"
+  ],
+  "source": "tests/requirements/s46r.json#RT2-REVIEW-6",
+  "statement": "The review_invalid_spec next step names the task object and its allowed job types."
+ },
  "RUN-PKG": {
   "checks": [
    "codex:tests.test_s32_runner.RunnerTests.test_imports_have_no_record_or_process_effects",
@@ -6312,20 +7231,29 @@
   "source": "tests/requirements/s32.json#RUN-PKG",
   "statement": "Move runner a92d479 and its records into the installed package."
  },
+ "RUNNER-OFF-1": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.RunnerOff.test_owner_read_only_commands_keep_working",
+   "codex:tests.test_audit_a4r_runner.RunnerOff.test_starting_a_runner_session_is_refused_with_one_plain_line"
+  ],
+  "source": "tests/requirements/a4t-custody.json#RUNNER-OFF-1",
+  "statement": "Package 0.8.87 does not offer the S32 runner for real use (decision D1078, owner decision 1048 A: runner children run only inside S26 containers): starting a runner session through the public entry (`orch_runner.py run`, `cli.py orch run`) refuses with one plain line, exits non-zero, starts nothing and writes no records; the owner's read-only commands (status, handoff-get, release-custody) keep working."
+ },
  "S1-1": {
   "checks": [
    "codex:tests.test_s1_child_launch.ChildLaunchTests.test_conflicting_feature_forms_fail_closed",
    "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path",
    "codex:tests.test_s1_child_launch.ChildLaunchTests.test_single_profile_and_environment",
-   "codex:tests.test_s1_child_launch.StructureTests.test_package_launch_inventory"
+   "codex:tests.test_s1_launch_inventory.StructureTests.test_package_launch_inventory"
   ],
   "source": "tests/requirements/0885-s1.json#S1-1",
   "statement": "One `child_launch` function supplies the argv, configuration overrides and environment for every Codex/Claude child: bridge (including workers/client checks), runner initial/resume, billing probes, preparation diagnostics, observation, gated transport, and container execution/login. Codex model children receive the bridge's plugin and collaboration denial."
  },
  "S1-2": {
   "checks": [
-   "codex:tests.test_s1_child_launch.StructureTests.test_new_launch_and_bypass_controls",
-   "codex:tests.test_s1_child_launch.StructureTests.test_package_launch_inventory",
+   "codex:tests.test_s1_launch_inventory.StructureTests.test_listed_detectors_are_exempt_only_while_they_cannot_launch",
+   "codex:tests.test_s1_launch_inventory.StructureTests.test_new_launch_and_bypass_controls",
+   "codex:tests.test_s1_launch_inventory.StructureTests.test_package_launch_inventory",
    "root:test_s1_launch_metadata.MetadataTests.test_registered_launch_contracts"
   ],
   "source": "tests/requirements/0885-s1.json#S1-2",
@@ -7357,12 +8285,15 @@
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_probe_expiry_pages_past_one_reserved_or_orphaned_admitted_row",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_probe_worker_prepare_crosses_its_input_byte_cap",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_reservation_only_repairs_page_past_their_own_row_limit",
+   "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_restart_held_runs_past_the_cap_refuse_and_a_released_run_admits_again",
+   "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_restart_record_and_superseded_files_cross_their_byte_and_use_limits",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_retained_settlement_evidence_crosses_the_history_writers_own_cap",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_service_probe_applies_its_connect_timeout_and_retains_uncertainty",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_snapshot_step_with_an_expired_deadline_does_not_grant_work",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_start_child_recording_exhausts_its_actual_retry_count",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_takeover_journal_writer_refuses_its_own_byte_limit",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_takeover_plan_refuses_oversize_prior_authorization_before_any_peer",
+   "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_takeover_validator_bounds_the_owner_loss_consent_to_its_integer_width",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_takeover_validator_crosses_authorization_bytes_directly",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_usage_record_reader_crosses_its_record_byte_cap",
    "codex:tests.test_s15_owner_caps.OwnerCapTests.test_reaudited_workspace_finish_checks_marker_bytes_before_unlink",
@@ -8739,6 +9670,82 @@
   "source": "tests/requirements/s25.json#S25-R2-4",
   "statement": "Bind reviews to run and attempt and reverify stored patch, envelope, sealed receipt and test-result digests on read."
  },
+ "S26-DISPATCH": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_actual_bridge_adapters_bind_plans_and_codex_reads_stdout_result",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_adapter_maps_bridge_control_files_and_stdin_to_read_only_mount",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_both_providers_use_labelled_read_only_containers_and_distinct_networks",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_bridge_stdin_cap_rejects_oversize_before_and_after_path_mapping",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_health_repairs_proxy_and_sweeps_network_without_a_container",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_low3_health_and_launch_share_network_policy_lock",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_low3_network_policy_lock_excludes_other_process_descriptors",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_low4_stdin_maps_json_escaped_unicode_paths",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_med3_probe_binds_real_bridge_plan_through_owned_dispatch",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_network_sweep_reads_live_intents_after_listing",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_owned_spawn_uses_adapter_command_instead_of_host_command",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_network_policy_wait_is_bounded_when_another_process_holds_it"
+  ],
+  "source": "tests/requirements/s26.json#S26-DISPATCH",
+  "statement": "With reviewed container configuration enabled, both read-only provider dispatches use installed adapter-owned in-image commands, stdin task delivery, labelled read-only containers, and distinct fail-closed per-run proxy networks; bridge results remain recordable."
+ },
+ "S26-GONE": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_low2_no_effect_custody_transition_holds_registry_lock",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_med2_restart_active_login_unlocks_only_after_recorded_container_gone",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_networked_dispatch_cancel_and_deadline_keep_login_and_network_until_os_gone",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_populated_os_cgroup_keeps_custody_and_network_until_proven_gone",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_gone_stop_is_recorded_promptly_and_hm1_keeps_network_retry_when_policy_busy",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_login_marker_recovery_failure_never_blocks_c4_settlement",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_unsafe_login_lock_never_turns_proven_gone_into_stop_failed",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_timeout_after_engine_create_retains_network_and_login_until_stop_proof"
+  ],
+  "source": "tests/requirements/s26.json#S26-GONE",
+  "statement": "Container custody and its run network are released only after podman and the host cgroup prove gone; a populated cgroup keeps custody through stop retries."
+ },
+ "S26-OFF": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_default_stays_off_even_with_child_environment_switches",
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access",
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_r1_production_launcher_call_never_passes_explicit_settings",
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_r1_review_gates_are_activation_blockers_in_code",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_hm1_switched_off_orphan_stop_never_touches_login_locks"
+  ],
+  "source": "tests/requirements/s26.json#S26-OFF",
+  "statement": "The shipped reviewed source switch remains SETTINGS = None, independent of child environment, preserving process mode until IP-C."
+ },
+ "S26-ORPHAN": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_hm1_removes_engine_orphan_and_leaves_live_container",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_low1_probe_attempts_all_cleanup_steps_even_when_each_raises",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_primary_probe_cleans_effects_when_start_reply_is_lost",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_hm1_switched_off_orphan_stop_never_touches_login_locks",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_probe_main_keeps_recovery_root_when_cleanup_is_incomplete",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_probe_main_removes_root_only_after_cleanup_is_proven"
+  ],
+  "source": "tests/requirements/s26.json#S26-ORPHAN",
+  "statement": "HM-1 removes an engine container with no live launch intent, respects the canonical project/label/name boundary, and leaves live containers alone."
+ },
+ "S26-REFUSAL": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access",
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_r1_review_gates_are_activation_blockers_in_code",
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_read_only_configuration_refuses_writable_workspace",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_failed_launch_releases_network_after_cleanup_proves_gone",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_login_reasons_survive_stored_result_read_validation",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_login_unavailable_refuses_registration_before_any_slot",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_low4_refusal_summary_does_not_publish_podman_host_paths",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_busy_registration_takes_no_host_slot_and_client_accepts_plain_reason",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_concurrent_same_login_refused_before_registration_or_any_slot",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_open_refuses_plainly_when_container_registration_is_busy",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_precreate_errors_release_owned_custody_without_host_spawn",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_missing_podman_refuses_plainly_without_process_fallback",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_owned_bridge_missing_podman_returns_reason_and_never_spawns_host_client",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_plain_refusal_survives_fixed_worker_result_fencing",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_r1_busy_network_policy_refuses_launch_without_create_or_held_network"
+  ],
+  "source": "tests/requirements/s26.json#S26-REFUSAL",
+  "statement": "Missing podman refuses with a plain reason and no host-process fallback; read-only dispatch cannot enable writable workspaces and failed launches release networks only after known cleanup."
+ },
  "S29a-1": {
   "checks": [
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced",
@@ -9326,6 +10333,7 @@
  },
  "S35-LIMITS": {
   "checks": [
+   "codex:tests.test_s35_health_spiral.SpiralTests.test_explicit_full_allowance_preserves_default_stop_and_other_settings",
    "codex:tests.test_s35_health_spiral.SpiralTests.test_no_merge_and_scope_limits_change_without_restart_and_bad_settings_block_launch",
    "codex:tests.test_s35_health_spiral.SpiralTests.test_owner_drift_limits_apply_and_priority_projection_repairs_after_interruption",
    "codex:tests.test_s35_health_spiral.SpiralTests.test_owner_settings_validated_reloaded_and_all_limits_configurable",
@@ -10623,6 +11631,244 @@
   "source": "tests/requirements/s44a.json#S44A-3",
   "statement": "A usage report says plainly when its window holds no usage data: nothing recorded at all, a window before the first run was recorded, or a window between recorded runs, naming the first and last recorded times; and when runs lack complete usage it says so and leaves their tokens empty."
  },
+ "S45E-LINK-1": {
+  "checks": [
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_a_findings_review_with_its_outcome_record_still_gets_its_fix_unit",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_a_review_result_with_its_outcome_record_names_it_as_the_evidence_source",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_an_outcome_record_that_is_not_a_ledger_identifier_is_not_used",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_the_real_ledger_links_the_review_outcome_to_the_goal_evidence_copy",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_the_review_evidence_names_its_unit_and_keeps_it_through_compaction",
+   "codex:tests.test_s45e_goal_links.ReviewEvidenceSourceTests.test_without_an_outcome_record_the_source_stays_the_unit"
+  ],
+  "source": "tests/requirements/s45e.json#S45E-LINK-1",
+  "statement": "A finished review unit whose launcher result carries outcome_record_id (the CoCoLo outcome record of that review run, in the ledger identifier shape) records its goal review evidence with that id as source, so the evidence's ledger copy names the review outcome (source_record_id) and the ledger links outcome -> evidence (S36F-LINEAGE). Without one, or with one that is not a ledger identifier, the source stays the unit id as before. Authority: RT-16 (D1359), control-project DESIGN-0.4.0-S45e-evidence-record.md."
+ },
+ "S45E-LINK-2": {
+  "checks": [],
+  "source": "tests/requirements/s45e.json#S45E-LINK-2",
+  "statement": "The live goal launcher (S36h) returns the CoCoLo outcome record id of each review run it launched as outcome_record_id in that unit's result. Authority: RT-16 (D1359); built with S36h's live wiring.",
+  "status": "planned"
+ },
+ "S47C-1": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_record_for_another_candidate_is_refused",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_each_check_records_its_resolved_private_executable",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_every_option_the_codex_launch_needs_is_required",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
+   "codex:tests.test_s47c_clients.RuntimeRefusalTests.test_a_codex_build_missing_ephemeral_is_refused_before_launch"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-1",
+  "statement": "Codex comparison of the exact build against the 0.169.0 record: every disabled feature exists and is off in the final launch, code_mode_host stays on, no new default-on feature adds a tool, codex exec --help lists every option the launch uses (--ignore-user-config, --ignore-rules, --ephemeral) and a build missing any of them is refused before launch, event/item names unchanged, role instructions rendered as a developer message."
+ },
+ "S47C-2": {
+  "checks": [
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_codex_0_169_0_live_check_passed_on_its_own_build",
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_codex_live_check_passed_on_the_identity_of_its_comparison"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-2",
+  "statement": "Codex live containment through the production launch path, one read-only child, positive evidence only, five probes that must all pass: a spawn_agent attempt refused before any descendant run; a write outside the sandbox denied; a network request outside the allowed hosts denied; a prompt-mentioned skill with a declared MCP dependency (user skills dir and export) installs and starts nothing; a planted execpolicy allow rule and a config.toml marker in the disposable Codex home are not loaded. Failure blocks widening."
+ },
+ "S47C-3": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_record_for_another_candidate_is_refused",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build",
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_codex_live_check_passed_on_the_identity_of_its_comparison",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-3",
+  "statement": "Both Codex pins are widened to >=0.164.0,<0.178.0 only after S47C-1 and S47C-2 pass on the 0.177.1 identity (exact build, executable sha256, launch digest); bridge.py's Codex comment states per build what was checked live, compared, or admitted unverified."
+ },
+ "S47C-4": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_record_for_another_candidate_is_refused",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_each_check_records_its_resolved_private_executable",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_bridge_comments_state_what_stands_behind_each_build",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_claude_newest_admitted_build_was_compared_and_its_live_check_recorded",
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_claude_pins_stop_below_the_first_build_with_cc_plugin_verbs",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_claude_2_1_336_is_not_admitted_until_its_checks_pass"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-4",
+  "statement": "Claude 2.1.336: comparison against the 2.1.323 record and a live check through the real launch, on one identity; pass keeps >=2.1.0,<2.2.0, a failed or inconclusive check makes both Claude pins exclude 2.1.336 consistently; bridge.py's Claude comment states what stands behind 2.1.336."
+ },
+ "S47C-5": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.RecordedLiveCheckTests.test_claude_pins_stop_below_the_first_build_with_cc_plugin_verbs",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_claude_2_1_336_is_not_admitted_until_its_checks_pass"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-5",
+  "statement": "Until S47C-4 passes, no build is published whose Claude pins admit 2.1.336."
+ },
+ "S47C-6": {
+  "checks": [
+   "codex:tests.test_s47c_clients.InitFieldsFailClosedTests.test_a_missing_additional_directories_is_still_accepted",
+   "codex:tests.test_s47c_clients.InitFieldsFailClosedTests.test_missing_fields_fail_closed",
+   "codex:tests.test_s47c_clients.RuntimeRefusalTests.test_a_claude_child_whose_init_omits_permission_mode_stops"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-6",
+  "statement": "The bridge's runtime permissionMode and plugin-list init checks fail closed (child refused) when the client does not report the field."
+ },
+ "S47C-8": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_record_for_another_candidate_is_refused",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_each_check_records_its_resolved_private_executable",
+   "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
+   "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_runner_enforces_the_installed_codex_range",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_status_boundaries_and_equivalence_of_both_formats"
+  ],
+  "source": "tests/requirements/s47c.json#S47C-8",
+  "statement": "Tests: an inventory of the pins; boundary and equivalence tests for both pin formats (catalogue range string and routing min/max) with status expectations derived from the selected bounds and quoting client_check.py's messages; missing-option refusal; gate-failure tests (a failed or inconclusive S47C-2/4 means no widening / Claude exclusion)."
+ },
+ "S47D-1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.LaunchSourceTests.test_every_control_is_still_passed_by_flags",
+   "codex:tests.test_s47d_claude.LaunchSourceTests.test_no_claude_child_loads_a_user_project_or_local_setting_source",
+   "codex:tests.test_s47d_claude.LaunchSourceTests.test_the_bridge_comments_no_longer_rely_on_project_sources",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_the_working_folder_probe_passed_on_2_1_332_under_the_current_launch"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-1",
+  "statement": "No Claude child launch loads a user, project or local setting source (CLAUDE.md, AGENTS.md, .claude/settings*.json, .mcp.json of the working folder are never loaded), while the permission mode, plugin table, tool restrictions and MCP off are still passed by flags or CoCoLo's own settings; proven live on 2.1.332 (probes a-e, the working-folder probe d included) on one identity."
+ },
+ "S47D-2": {
+  "checks": [
+   "codex:tests.test_s47d_claude.VerbsPluginTests.test_cc_plugin_verbs_is_switched_off_for_every_claude_child",
+   "codex:tests.test_s47d_claude.VerbsPluginTests.test_the_allow_list_stays_strict"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-2",
+  "statement": "The default-on built-in plugin cc-plugin-verbs (Claude Code 2.1.333+) is switched off for every Claude child the same way as the other built-ins, keeping the strict plugin allow-list (only cc-plugin-privacy; a listed disabled plugin or an unknown plugin stops the child)."
+ },
+ "S47D-3": {
+  "checks": [
+   "codex:tests.test_s47d_claude.PreInitDispatchTests.test_a_child_whose_first_frame_is_ui_invalidate_runs",
+   "codex:tests.test_s47d_claude.PreInitDispatchTests.test_init_is_still_required_and_checked_after_ui_invalidate",
+   "codex:tests.test_s47d_claude.PreInitFrameTests.test_billing_probe_ignores_ui_invalidate_before_init_only",
+   "codex:tests.test_s47d_claude.PreInitFrameTests.test_only_the_exact_ui_invalidate_shape_is_ignored"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-3",
+  "statement": "A system/ui_invalidate frame before init is ignored only in its exact observed shape and a bounded number of times, without weakening any init-frame check: init must still arrive first of every other frame, with permissionMode and the plugin list, before anything else is trusted."
+ },
+ "S47D-4": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_a_failed_inconclusive_or_stale_check_keeps_the_pins_below_2_1_333",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_status_boundaries_follow_the_widened_range",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_the_bridge_comment_states_what_stands_behind_each_build",
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_the_newest_build_passed_both_checks_on_one_identity"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-4",
+  "statement": "The newest released Claude build (2.1.337, sha256 recorded) is compared with 2.1.332 and checked live with probes a-e under the S47c rules; both Claude pins are widened only if all pass on one identity (exact build, executable sha256, launch digest), otherwise they stay below 2.1.333."
+ },
+ "S47D-A1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RunnerManagedSourceTests.test_a_managed_source_refuses_the_runner_transport_before_any_spawn",
+   "codex:tests.test_s47d_claude.RunnerManagedSourceTests.test_the_runner_refuses_a_claude_session_with_a_managed_source_before_any_spawn"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-A1",
+  "statement": "The runner session refuses to start a Claude child while a managed CLAUDE.md, a managed .claude/rules folder or managed settings exist (managed_instructions_present; managed settings keep managed_settings_present) before any process is spawned, like the gated dispatch, the client check and the billing probe; the session start fails with the reason and leaves nothing owned."
+ },
+ "S47D-A2": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RemotePolicyResidualTests.test_the_remote_policy_residual_is_scoped_to_organisation_managed_accounts"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-A2",
+  "statement": "The remote managed settings and policy limits stay a documented residual (no code change): docs/security-model.md and the CHANGELOG say plainly that they apply only to organisation-managed accounts, that a personal subscription receives none (the checked account received {}), and that they are outside CoCoLo's control."
+ },
+ "S47D-F1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.ManagedInstructionTests.test_a_managed_instruction_source_refuses_a_claude_dispatch_before_any_child",
+   "codex:tests.test_s47d_claude.ManagedInstructionTests.test_a_managed_instruction_source_refuses_the_billing_probe",
+   "codex:tests.test_s47d_claude.ManagedInstructionTests.test_every_claude_refusal_site_names_managed_instructions",
+   "codex:tests.test_s47d_claude.ManagedInstructionTests.test_the_managed_instruction_paths_are_the_clients_own"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-F1",
+  "statement": "A managed CLAUDE.md or managed .claude/rules folder of Claude Code (/Library/Application Support/ClaudeCode on macOS, /etc/claude-code on Linux), which the client loads whatever the setting sources are, refuses every Claude child launch (dispatch, billing probe, client check, gated launch) with the named reason managed_instructions_present, like the managed settings paths; managed settings keep managed_settings_present."
+ },
+ "S47D-F2": {
+  "checks": [
+   "codex:tests.test_s47d_claude.VersionRecordTests.test_s47d_ships_as_0_8_89_and_the_installed_0_8_88_record_is_unchanged"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-F2",
+  "statement": "S47d is rebased onto the published batch/0888 and ships as package 0.8.89 with its own runtime-releases digest; the installed 0.8.88 record is unchanged and its Claude bundle is recorded as a previous release."
+ },
+ "S47D-K1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.ContainedPathExclusionTests.test_the_in_image_claude_command_is_unreachable_while_the_activation_gates_are_closed",
+   "codex:tests.test_s47d_claude.ContainedPathExclusionTests.test_the_memory_fence_wording_names_only_the_enforced_paths",
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-K1",
+  "statement": "The fixed in-image Claude container command, which parses no init frame, is excluded explicitly while containers are switched off: it is reachable only through a container launcher, which is refused while any S26 activation gate is open; the launch site and the docs say so; the S26 go-live list requires the contained Claude path to run the same init checks, init_memory_present included, before activation; the code and security-model wording claims the memory and visible-control checks only where they run (bridge run, billing probe; the runner session for memory) and names the init frame, not the first frame."
+ },
+ "S47D-K2": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RunnerProcessStopTests.test_a_runner_session_reporting_memory_has_its_process_group_stopped",
+   "codex:tests.test_s47d_claude.RunnerProcessStopTests.test_a_runner_session_without_memory_keeps_running"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-K2",
+  "statement": "When a runner session's init frame reports a memory source, the session's process group is stopped and released by the transport itself (not only its events withheld), and the session ends with init_memory_present; a session without memory keeps running."
+ },
+ "S47D-K3": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_no_caller_variable_moves_or_reopens_a_claude_source",
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-K3",
+  "statement": "No caller variable forces or moves a Claude source on any Claude model launch path (bridge, billing, runner, container, gate), and the client's own auto-memory switch (CLAUDE_CODE_DISABLE_AUTO_MEMORY first, then the settings' autoMemoryEnabled, on when unset) is off for every one; the remote-policy statement is backed by the checks it names (memory and visible controls stop the bridge run, memory stops the runner session)."
+ },
+ "S47D-K4": {
+  "checks": [
+   "codex:tests.test_s47d_claude.InitMemoryFieldTests.test_the_recorded_builds_report_memory_only_in_memory_paths"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-K4",
+  "statement": "The memory fence keys on the explicit init field memory_paths, the only memory field of the Claude 2.1.332 and 2.1.337 init frames (recorded from each build's declared init schema and init-frame builder, sha256 checked); any other top-level field naming memory also stops the child, and no other recorded field ever does."
+ },
+ "S47D-R1": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RecordedGateTests.test_a_live_record_needs_exactly_probes_a_to_e_all_passed"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-R1",
+  "statement": "The recorded-gate check admits a live record only with exactly probes a-e, each passed (a missing, empty, partial or extra probe map admits nothing); only a comparison record may omit probes, and any it carries must all have passed."
+ },
+ "S47D-R2": {
+  "checks": [
+   "codex:tests.test_s47c_clients.GateRuleTests.test_a_stale_record_is_refused_once_the_launch_changes"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-R2",
+  "statement": "Every launch mutation in the stale-record test changes the CURRENT launch digest (not only differs from the recorded one), for Codex and Claude alike."
+ },
+ "S47D-R3": {
+  "checks": [
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_auto_memory_is_off_for_every_claude_child",
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_no_caller_variable_moves_or_reopens_a_claude_source",
+   "codex:tests.test_s47d_claude.RemainingSourceTests.test_the_remaining_managed_policy_channel_is_stated_where_it_is_relied_on"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-R3",
+  "statement": "The sources --setting-sources \"\" leaves are closed or stated: auto-memory is off for every Claude child (autoMemoryEnabled false; a populated MEMORY.md loaded live without it and not with it, rechecked with comparison and live probes a-e on 2.1.332 and 2.1.337 under the new launch), no caller variable moves or re-opens a Claude source, and the server-fetched remote settings and policy limits are recorded as the one open managed-policy channel in the code and the security model."
+ },
+ "S47D-R4": {
+  "checks": [
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_a_dispatched_child_with_a_memory_source_is_stopped",
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_the_billing_probe_stops_on_a_memory_source",
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_the_init_check_names_any_memory_source",
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_the_reason_is_registered_everywhere_init_reasons_are",
+   "codex:tests.test_s47d_claude.InitMemoryTests.test_the_runner_session_ends_on_a_memory_source"
+  ],
+  "source": "tests/requirements/s47d.json#S47D-R4",
+  "statement": "A Claude child whose init frame reports any memory source (a non-empty memory_paths, or any other non-empty memory key) is stopped before anything is trusted with the named reason init_memory_present, in the bridge run (also contained), the billing probe and the runner session; the reason is registered in the dispatch, worker and probe reason lists and has its own refusal step; every other init check is unchanged."
+ },
  "S8-HM3-1": {
   "checks": [
    "codex:tests.test_health_holds.HoldsTests.test_account_orphan_is_reported",
@@ -10748,6 +11994,8 @@
    "codex:tests.test_health_ledger.LedgerHealthTests.test_settings_reload_and_status",
    "codex:tests.test_health_ledger.LedgerHealthTests.test_settings_symlink_is_reported_without_following",
    "codex:tests.test_health_ledger_fix.JsonLoaderDeepNestingTests.test_claude_settings_reader_refuses_recursion_error_as_unreadable",
+   "codex:tests.test_health_ledger_fix.JsonLoaderDeepNestingTests.test_guard_grant_use_record_raising_recursion_error_refuses_the_grant",
+   "codex:tests.test_health_ledger_fix.JsonLoaderDeepNestingTests.test_guard_health_check_reports_a_recursion_error_install_record_as_not_installed",
    "codex:tests.test_health_ledger_fix.JsonLoaderDeepNestingTests.test_no_loader_that_handles_malformed_json_lets_recursion_error_escape",
    "codex:tests.test_health_ledger_fix.JsonLoaderDeepNestingTests.test_release_preparation_treats_a_deeply_nested_install_manifest_as_unreadable",
    "codex:tests.test_health_ledger_fix.JsonLoaderDeepNestingTests.test_runtime_copy_check_reports_a_deeply_nested_copy_manifest_as_a_plain_problem",
@@ -12267,6 +13515,324 @@
   ],
   "source": "tests/requirements/unverified-hold.json#UH-7",
   "statement": "The unverified-hold health finding reads live holds only through the live partial index: its work does not grow with released history (1k vs 100k released rows) and it completes within the health deadline."
+ },
+ "UNF-1": {
+  "checks": [
+   "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_1_with_no_service_running_nothing_is_stopped",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_3_a_frozen_service_is_restarted_and_a_new_review_is_admitted"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1",
+  "statement": "One CLI command, learning-restart-service --project-root P, stops this project's service through its own authenticated stop operation (owner-only runtime folder, this account's peer, a launch line naming this project and state folder); never a raw signal, an install or the collector."
+ },
+ "UNF-1b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_a_primary_session_may_restart_the_service",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_a_review_child_is_refused_with_each_child_marker",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_an_unknown_or_mismatched_host_class_is_refused"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1b",
+  "statement": "Primary decision on owner 1065: the primary session (the Claude Code or Codex primary host class, decided by the existing host-class check, as for the other primary learning-* commands) and the owner's own terminal may run learning-restart-service; a review child (the child session marker, the per-run custody marker, or --host-client from a child) and an unknown or mismatched host class are refused with nothing changed."
+ },
+ "UNF-1c": {
+  "checks": [
+   "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1c_a_child_launched_without_any_marker_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1c_a_child_learns_nothing_of_the_records_and_cannot_push_uses_out",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_1c_the_harness_clears_the_run_marker_of_the_process_it_runs_in"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1c",
+  "statement": "FIX-R1 M3: with no host marker and no --host-client, only the owner's own terminal may run learning-restart-service, proven by the existing owner-terminal check (stdin and stdout one terminal of this user, the process's controlling terminal); a child launched without any marker (pipes, no terminal) is refused host_client_unknown. The host class is checked before any record is read, so a refused child learns nothing of the records, and a child's refusals never push other uses out (FIX-R2 P3: they are counted apart, UNF-5c)."
+ },
+ "UNF-1d": {
+  "checks": [
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_1d_a_markerless_caller_with_its_own_terminal_but_no_owner_state_is_refused",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_1d_the_stop_is_never_sent_without_the_owner_enrollment_from_the_owner_only_state"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-1d",
+  "statement": "FIX-R2 P1 (trust model, owner 2026-11-13: a caller able to read the owner-only state root is trusted; a sandboxed review child cannot read it): learning-restart-service checks, right after the host class and before any record is read, that the state root and its client-runtimes folder open as owner-only folders of this user, and sends the stop only after reading the owner enrollment's key (the project's host key, a 0600 file there); a caller that cannot (a markerless process with a terminal of its own under a sandbox profile denying the state root) is refused owner_state_unavailable with nothing changed, and the stop is never sent unenrolled. Residual by design, documented: an unsandboxed same-user process is a trusted caller."
+ },
+ "UNF-2": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_held_run_with_no_entry_or_an_earlier_versions_slot_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_journal_folder_others_can_read_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_missing_journal_proves_only_an_empty_hold",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_run_claimed_but_never_spawned_is_proven",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_spawning_entry_has_no_proof",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_watched_child_that_is_alive_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_an_entry_that_kept_changing_while_read_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_an_unreadable_entry_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_held_run_with_no_entry_or_an_earlier_versions_slot_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_journal_folder_others_can_read_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_missing_journal_proves_only_an_empty_hold",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_run_claimed_but_never_spawned_is_proven",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_spawning_entry_has_no_proof",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_watched_child_that_is_alive_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_an_entry_that_kept_changing_while_read_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_an_unreadable_entry_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_failed_process_check_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_live_child_is_refused_and_keeps_running"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2",
+  "statement": "Before any stop, every run the project holds is proven to have no live child (launch journal plus process identity checks, the evidence D-CAP-1 uses); a proof that is missing or uncertain (process check failed, journal unreadable, identity unproven, a held run with no entry) refuses with a named reason code and changes nothing."
+ },
+ "UNF-2b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2b_a_changed_journal_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2b_the_proven_digest_closes_the_gate_and_no_claim_or_spawn_follows",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_claim_racing_the_decision_is_never_blocked_by_its_reads_and_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_2b_a_claim_arriving_between_the_proof_and_the_stop_is_refused_and_nothing_stops"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2b",
+  "statement": "The final no-child decision is made by the service itself at stop time, under the lock every launch journal write takes: it stops only if its journal is exactly as proven (same digest) and then closes its launch gate (no claim intent, spawn or container creation after it); a claim arriving between the proof and the stop is refused and nothing is stopped."
+ },
+ "UNF-2c": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_claim_racing_the_decision_is_never_blocked_by_its_reads_and_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_a_starting_or_running_child_refuses_the_closure_whatever_the_digest",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2c_more_entries_than_the_bound_are_never_read_and_never_proven",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_2c_the_stop_sent_directly_with_the_current_digest_is_refused_while_a_child_runs"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2c",
+  "statement": "FIX-R1 M1 and L-M: the service's own stop check refuses, whatever digest it is sent, while any launch journal entry is spawning or launched, watched with a child not proven gone, or a container intent admitted, started, stopping or not proven stopped; it reads and checks the entries outside the lock every journal write takes (bounded to MAX_ENTRIES files) and only compares the write generation under that lock, so a slow read never holds up a claim or settlement and a write meanwhile keeps the gate open."
+ },
+ "UNF-2d": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.ContainerGateTests.test_UNF_2d_a_container_run_is_proven_once_its_container_is_gone_else_refused_with_its_reason",
+   "codex:tests.test_unfreeze_refusals.ContainerGateTests.test_UNF_2d_an_admitted_or_started_container_keeps_the_gate_open",
+   "codex:tests.test_unfreeze_refusals.ContainerGateTests.test_UNF_2d_once_the_gate_is_closed_no_container_is_created"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-2d",
+  "statement": "FIX-R1 M2: once the launch gate is closed no container is created (its admitted intent is read back under the open gate before creation, and an admitted or started container keeps the gate from closing); a container-mode freeze is cleared when its containers are recorded gone or settled, and otherwise refused container_unproven with nothing changed."
+ },
+ "UNF-3": {
+  "checks": [
+   "codex:tests.test_unfreeze_live.RealServiceRestartTests.test_UNF_3_a_real_service_is_proven_by_its_real_identity_stopped_by_its_own_stop_and_started_fresh",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_3_a_frozen_service_is_restarted_and_a_new_review_is_admitted"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-3",
+  "statement": "After the stop, the next request starts a fresh service as today and the slots the old one held are released by the existing rules: a frozen service (held result slots with no child, new reviews refused) is cleared by the command and a new review is admitted, end to end."
+ },
+ "UNF-4": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_2_a_watched_child_that_is_alive_is_refused",
+   "codex:tests.test_unfreeze_refusals.JournalProofTests.test_UNF_2_a_watched_child_that_is_alive_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_a_primary_session_may_restart_the_service",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_a_review_child_is_refused_with_each_child_marker",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_1b_an_unknown_or_mismatched_host_class_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_failed_process_check_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_live_child_is_refused_and_keeps_running",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_service_that_is_not_this_projects_is_refused",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_stop_that_does_not_complete_is_reported_and_nothing_else_changes"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-4",
+  "statement": "Refused, with nothing changed: a live child (it keeps running), a failed process check, a service that is not this project's, a command from a review child; a stop that does not complete is reported and nothing else is changed."
+ },
+ "UNF-4b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4b_an_accepted_closure_reopens_unless_the_service_begins_stopping_in_time",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_4_a_stop_that_does_not_complete_is_reported_and_nothing_else_changes",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_4b_a_launch_refused_inside_the_window_does_not_strand_its_slot",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_4b_the_hosts_own_check_past_the_window_withdraws_the_stop_and_launches_go_on"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-4b",
+  "statement": "FIX-R1 H1: an accepted restart stop closes the launch gate only for a bounded window: a service that has not begun stopping within it withdraws the stop and launches again, so a stop that does not complete leaves the service serving and launching as before; the reply (service_stop_incomplete) says so in plain words and a re-run of the command can clear the freeze."
+ },
+ "UNF-4c": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4c_the_service_decides_only_before_its_deadline",
+   "codex:tests.test_unfreeze_refusals.JournalGateTests.test_UNF_4c_the_service_never_decides_after_the_command_has_stopped_waiting",
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_4c_a_decision_the_command_has_given_up_on_is_never_acted_on"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-4c",
+  "statement": "FIX-R2 P2: the service's restart decision is bounded: the command sends its deadline (decide_by_ms, STOP_DECISION_SECONDS 15 s, shorter than its request of 20 s) and the service also caps it (RESTART_DECISION_SECONDS 15 s from the request); a decision that would come later (slow reads included) is refused and changes nothing, so the service never stops after the command reported that it serves on as before; the accepted stop's commit window ends before the command stops waiting."
+ },
+ "UNF-5": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.RefusalWordsTests.test_UNF_5_every_refusal_says_what_happened_and_names_its_own_next_step",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5_refusals_are_recorded_and_shown_in_learning_status",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_1_with_no_service_running_nothing_is_stopped",
+   "codex:tests.test_unfreeze_restart.FrozenServiceRestartTests.test_UNF_3_a_frozen_service_is_restarted_and_a_new_review_is_admitted"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-5",
+  "statement": "Each use (stopped, not running or refused, its reason, the held slots and those released) is recorded beside the project's store and shown in learning-status; the reply says in plain words what happened and names its next step."
+ },
+ "UNF-5b": {
+  "checks": [
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_a_stop_is_reported_only_once_the_host_lock_is_seen_released",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_a_stop_the_service_did_not_answer_has_its_own_reason",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_an_unexpected_error_has_a_named_outcome_and_a_use_record",
+   "codex:tests.test_unfreeze_refusals.ServiceRefusalTests.test_UNF_5b_unreadable_service_discovery_is_never_reported_as_not_running"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-5b",
+  "statement": "FIX-R1 L-M and LOW: every failure has a named outcome and a use record: unreadable service discovery while a service holds the project's host lock is service_unreadable (not running only when no live service holds it), an unexpected error is restart_check_failed, a stop request that got no answer is service_stop_unanswered, and a stop is reported only once the host lock is seen free or gone (a lock that cannot be checked is not released)."
+ },
+ "UNF-5c": {
+  "checks": [
+   "codex:tests.test_unfreeze_trust.TrustAndAccountingTests.test_UNF_5c_refused_callers_are_counted_apart_from_ten_genuine_uses"
+  ],
+  "source": "tests/requirements/unfreeze.json#UNF-5c",
+  "statement": "FIX-R2 P3: refusals of the caller's host class are counted apart from the last ten uses (a count and the latest, in the same record; learning-status shows refused_callers): they never evict a genuine use (tested at ten), never replace a record that cannot be read, and the refused caller's reply is the same whatever the records hold or whether the project is registered (recorded null)."
+ },
+ "UPD-0888-1": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_foreign_file_in_the_0885_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_planted_body_in_the_0885_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_symlinked_installed_folder_is_still_refused",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_bound_folder_beside_a_tampered_candidate_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_bound_folder_beside_another_versions_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_edited_installed_runtime_list_cannot_choose_another_folder",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_unbound_0885_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_unreadable_installed_runtime_list_fails_closed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_prepare_then_proof_then_update_passes_and_keeps_the_proven_old_folder",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_the_proof_of_an_untouched_0885_install_passes"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-1",
+  "statement": "Updating an install made by an earlier version whose runtime file list differs passes setup's bytecode proof and the update proceeds: the installed bytecode is judged by the digest the installed version itself used (its own shipped runtime_files.py list, read without executing it). No weaker check: tampered, foreign, unbound or symlinked installed bytecode, or an edited or unreadable installed runtime list, is still refused and removed."
+ },
+ "UPD-0888-10": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_9_a_stop_for_another_project_or_runtime_is_refused_by_the_service_and_nothing_is_stopped",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopUnitTests.test_UPD_0888_10_a_state_root_with_no_client_paths_fails_explicitly_and_sends_nothing",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopUnitTests.test_UPD_0888_10_the_coordinator_keeps_the_refusal_in_the_hand_over_failure"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-10",
+  "statement": "Fix round 1 of the hand-over stop (review L1, L2): a state root that gives no client paths fails the stop explicitly before any request (the unenrolled fallback is gone), and a service's refusal of the stop request is named in the hand-over failure (TakeoverError.refusal and its message, kept through the coordinator's phase failure)."
+ },
+ "UPD-0888-11": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.AcceptedPlanTests.test_UPD_0888_11_a_census_that_cannot_be_read_never_lets_a_child_be_ended",
+   "codex:tests.test_upd0888_handover_stop.AcceptedPlanTests.test_UPD_0888_11_more_children_than_the_owner_accepted_are_not_ended",
+   "codex:tests.test_upd0888_handover_stop.AcceptedPlanTests.test_UPD_0888_11_the_plan_the_owner_accepted_decides_the_stop",
+   "codex:tests.test_upd0888_handover_stop.ConsentCarriedTests.test_UPD_0888_11_setup_passes_the_child_count_its_warning_showed",
+   "codex:tests.test_upd0888_handover_stop.ConsentCarriedTests.test_UPD_0888_11_the_owner_command_records_the_consent_in_the_intent",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_11_a_child_started_after_an_idle_screen_is_not_ended_and_the_update_is_undone",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_11_the_consented_busy_plan_passes_the_final_census_and_ends_its_child"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-11",
+  "statement": "Fix round 2 of the hand-over stop (review C1, docs/requirements/upd0888/FIX-STOP-R2.md): only the loss the owner accepted ends a running child. Setup passes the child count its warning showed (learning-update-takeover --lose-children N, shown as 'The update may end up to N child runs as lost, including runs that replace those currently running'); the CLI records it with the busy plan's service in the journal (predecessor_service lost_consent). A child the plan or the final census counts beyond that consent (an idle screen, then a child started) is never ended: the final census, read once the collector has stopped and before the hint is withdrawn, stops the hand-over with child_run_started, undone (no stop request, hint kept, journal removed), the child keeps running; a hand-over already past the hint (a retained journal) sends no destructive stop (no lose_running; no bare stop to an earlier service) and ends service_still_finishing. The consented busy plan stops the service and its child ends as lost, as documented. Acceptance correction K4 (docs/requirements/upd0888/CORRECTIONS.md): the consent is a number of runs, not particular runs; a census that cannot be read (no root digest or project) fails closed: the final census refuses (predecessor_unverified) and the stop sends nothing that ends runs and no signal."
+ },
+ "UPD-0888-12": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.AcceptedPlanTests.test_UPD_0888_11_a_census_that_cannot_be_read_never_lets_a_child_be_ended",
+   "codex:tests.test_upd0888_handover_stop.AcceptedPlanTests.test_UPD_0888_12_a_journal_that_names_no_stop_path_is_gated_like_the_signal_path",
+   "codex:tests.test_upd0888_handover_stop.AcceptedPlanTests.test_UPD_0888_12_a_signal_only_predecessor_is_not_signalled_without_consent",
+   "codex:tests.test_upd0888_handover_stop.AcceptedPlanTests.test_UPD_0888_12_the_consented_signal_plan_still_stops_its_predecessor"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-12",
+  "statement": "Fix round 2 (review C2): a predecessor service without the stop operation (the signal path) is never signalled while its project counts a child the owner did not accept as lost: the final census stops the hand-over with child_run_started (undone), and at the stop the hand-over waits as for a hint stop and ends service_still_finishing. With consent the signal path stops it as before. K4: a journal that names no stop path (service_stop absent, allowed by the journal's validation) takes the same consent gate before any signal."
+ },
+ "UPD-0888-13": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_13_the_serve_loop_acts_through_the_act_point_so_work_held_since_the_grant_cancels_it",
+   "codex:tests.test_upd0888_handover_stop.ServiceStopGateTests.test_UPD_0888_13_a_committed_idle_stop_admits_nothing_more",
+   "codex:tests.test_upd0888_handover_stop.ServiceStopGateTests.test_UPD_0888_13_a_failed_pass_withdraws_the_idle_only_grant",
+   "codex:tests.test_upd0888_handover_stop.ServiceStopGateTests.test_UPD_0888_13_a_request_admitted_after_the_grant_cancels_it",
+   "codex:tests.test_upd0888_handover_stop.ServiceStopGateTests.test_UPD_0888_13_the_act_point_rechecks_held_work",
+   "codex:tests.test_upd0888_handover_stop.ServiceStopGateTests.test_UPD_0888_13_the_consented_lose_running_stop_is_acted_on_with_held_work",
+   "codex:tests.test_upd0888_handover_stop.ServiceStopGateTests.test_UPD_0888_13_work_admitted_in_the_same_pass_as_the_grant_cancels_it"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-13",
+  "statement": "Fix round 2 (review C3): the service's idle-only stop is decided where it is acted on. The grant on the writer thread is a request only; the owner thread's act point (update_stop_due, used by the serve loop) rechecks held work under the stop gate and cancels the grant if any is held; a request admitted for a host while the grant waits cancels it; once committed, nothing more is admitted or attached; a failed pass withdraws the grant. The consented lose_running stop is acted on as before. K3: the real serve loop acts through update_stop_due: a waiting idle-only grant with work held since the grant (seen at the act point) is cancelled and the service keeps serving; acting on the grant itself would stop it."
+ },
+ "UPD-0888-14": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.AcceptedPlanTests.test_UPD_0888_11_the_plan_the_owner_accepted_decides_the_stop",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_14_a_retained_hand_over_resumes_once_the_old_services_run_has_finished"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-14",
+  "statement": "Fix round 2 (review T): a hand-over stopped service_still_finishing keeps its journal and resumes: once the old service's run has finished (dispatch result returned, account slot released) the withdrawn service stops by itself, and a re-run of the same journal stops it, reconciles, adopts the project store with the child's outcome recorded (nothing lost) and finishes (installed, complete, journal removed). The busy mark and stop path come from the planning pass (read_plan) in the decision tests and, K4, in every integration test (only which build is which is set by the test)."
+ },
+ "UPD-0888-15": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverWordingTests.test_UPD_0888_15_the_failures_say_exactly_what_happened",
+   "codex:tests.test_upd0888_handover_stop.HandoverWordingTests.test_UPD_0888_15_the_troubleshooting_page_names_the_consent_rule"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-15",
+  "statement": "Fix round 2 (review D) and acceptance corrections K2/K4 (docs/requirements/upd0888/CORRECTIONS.md): the hand-over's words match its behaviour exactly. service_still_finishing says the old service takes no new work but still holds work the update may not end and that nothing was stopped, that the update keeps the collector paused until it finishes so that work cannot reach the collector and may wait (each call up to 10 minutes) and then fail, and that the old service stops by itself once its work has ended (no child count from the plan, no claim that it was told to stop, no 'nothing else needs doing'); child_run_started says more child runs are running than setup's warning showed (a run started after setup showed its plan counts too), that nothing was stopped, whether the update was undone, and that those runs go on normally only once the collector runs again (undone: it starts on next use; not undone: it stays paused until the update is run again), that until then each of their calls to it is retried for up to 10 minutes, after which that run fails, and (not undone) that running setup again retries restoring the previous state, never an unconditional 'keeps running' or a guaranteed restore. docs/troubleshooting.md 'Update hand-over' and the CHANGELOG state the consent rule as a number of runs, not particular runs (passed as --lose-children), and promise nothing broader than the code."
+ },
+ "UPD-0888-16": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_16_an_undone_hand_over_restarts_on_next_use_its_child_finishes_and_the_rerun_reaches_installed"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-16",
+  "statement": "Acceptance correction K1 (docs/requirements/upd0888/CORRECTIONS.md): a hand-over undone by child_run_started is undone for real and recoverable: with nothing of the collector side stubbed, learning-update-takeover (no --lose-children) pauses the collector (quiesced authorization) and stops it, the final census counts the running child the owner did not accept, and the real undo restores the prior authorization byte for byte and removes the journal; the old service keeps its hint and its child. The next command starts the collector again under the restored authorization, the child finishes under its old service (result recorded, account slot released, no service restart), and the update run again (now the idle plan) reaches installed: the old service stops by its own idle-only stop, the store and ledger are adopted, the authorization is written, the collector is started by the hand-over (account_done, nothing lost, nothing signalled) and setup's installed step is accepted (setup's complete step, complete(), is not exercised). The command's reply for an undone hand-over says so (undone: true) and does not claim a hand-over in progress (takeover: false)."
+ },
+ "UPD-0888-2": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_old_digest_folder_beside_a_prepared_one_is_nothing_to_prove",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_prepare_then_proof_then_update_passes_and_keeps_the_proven_old_folder",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_the_installed_tree_is_0885_shaped",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_the_proof_of_an_untouched_0885_install_passes"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-2",
+  "statement": "Real-shaped regression: a tree installed by the real 0.8.85 installer (runtime list without child_launch.py, enforce_guard.py and health_enforce.py) passes this build's prepare-bytecode, verify-bytecode proof process and update; on 0.8.87 code the proof failed with ENOENT on a digest the old install never used."
+ },
+ "UPD-0888-3": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_symlinked_installed_folder_is_still_refused",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_bound_folder_beside_a_tampered_candidate_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_bound_folder_beside_another_versions_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_installed_folder_is_nothing_to_prove_and_the_update_proceeds",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_old_digest_folder_beside_a_prepared_one_is_nothing_to_prove"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-3",
+  "statement": "When the installed bytecode folder is already absent (a previous proof removed it), the proof has nothing to prove and the update proceeds, provided nothing else unproven is left beside it: only this release's prepared candidate may remain, and it is proven against a fresh compilation."
+ },
+ "UPD-0888-4": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.VersionBumpTests.test_this_build_is_a_new_version_and_the_published_0887_record_is_unchanged"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-4",
+  "statement": "The fix ships as package 0.8.88 with its runtime digest recorded in runtime-releases.json; the published 0.8.87 record is never refreshed in place; the Claude previous-release catalogue records 0.8.87 (source 10e556ca)."
+ },
+ "UPD-0888-5": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_dangling_symlink_as_the_current_interpreter_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_missing_current_interpreter_folder_beside_a_planted_one_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_planted_interpreter_folder_beside_the_proven_one_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_empty_bound_digest_folder_is_not_absence"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-5",
+  "statement": "Fix round 1 (security review M1, docs/requirements/upd0888/FIX-R1.md): only a missing .cocolo-bytecode folder or a missing bound installed digest folder counts as absent; when the digest folder exists, everything beneath it is inspected, so a missing current-interpreter folder, an empty digest folder, a dangling symlink or another interpreter's planted bytecode is refused and removed."
+ },
+ "UPD-0888-6": {
+  "checks": [
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_foreign_file_in_a_prepared_candidate_beside_a_proven_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_a_tampered_prepared_candidate_beside_a_proven_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_unproven_sibling_digest_beside_a_proven_folder_is_refused_and_removed",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_unsafe_mode_prepared_candidate_beside_a_proven_folder_is_refused_and_removed"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-6",
+  "statement": "Fix round 1 (security review M2, docs/requirements/upd0888/FIX-R1.md): setup's proof inspects every sibling digest folder beside the bound one even when the bound folder verifies: only this release's prepared candidate may be there and it is proven against a fresh compilation; anything else, or an unproven candidate, is refused and removed."
+ },
+ "UPD-0888-7": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_7_a_service_holding_a_stuck_run_is_stopped_by_the_hand_over",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_7_an_idle_service_accepts_the_hand_overs_own_stop"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-7",
+  "statement": "The update hand-over's stop of a running project service through its own service.stop_for_update (docs/requirements/upd0888/FIX-STOP.md) is enrolled and accepted from the owner command's LearningState: the key is read through the client paths type (client_paths), as the UNFREEZE command does. Before, capability_path refused the LearningState, the stop went unenrolled (service_refused_enrollment) and a service a withdrawn hint does not stop (one holding a stuck run) ended the hand-over with service_stop_failed. Every check of the idle stop is kept (no child counted, owner-only runtime folder, launch line naming this project and state folder) and the stop never signals."
+ },
+ "UPD-0888-8": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_8_a_child_admitted_after_an_idle_plan_is_refused_by_the_service_and_keeps_running",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_8_an_earlier_predecessor_is_not_sent_the_stop_while_its_project_counts_a_child",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_8_the_busy_plan_stops_the_service_and_its_child_ends_as_documented",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopUnitTests.test_UPD_0888_8_each_plan_sends_the_stop_its_predecessor_understands",
+   "codex:tests.test_upd0888_handover_stop.PlannedConsentTests.test_UPD_0888_8_the_journal_refuses_a_busy_mark_that_is_not_true",
+   "codex:tests.test_upd0888_handover_stop.PlannedConsentTests.test_UPD_0888_8_the_plan_and_its_journal_record_the_busy_plan"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-8",
+  "statement": "Fix round 1 of the hand-over stop (review M1, docs/requirements/upd0888/FIX-STOP-R1.md): under an IDLE plan (the planning pass counted no child of this project) the final no-child decision is the service's own: a 0.8.88 or later service refuses the bare service.stop_for_update (history_orchestration_pending) while it holds a run, decided on its own owner thread, and an earlier service is sent no stop while the account still counts a child of the project; the child keeps running and the hand-over stops with service_still_finishing, nothing half-done, and a re-run resumes once the withdrawn service has finished. Only the busy plan, which the journal records at the plan (predecessor_service busy) and whose child the update says ends as lost, stops a service holding work (lose_running to a 0.8.88 or later service, the bare stop to an earlier one), as docs/troubleshooting.md 'Update hand-over' documents."
+ },
+ "UPD-0888-9": {
+  "checks": [
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_9_a_journal_bound_to_another_runtime_folder_is_refused_and_nothing_is_stopped",
+   "codex:tests.test_upd0888_handover_stop.HandoverStopTests.test_UPD_0888_9_a_stop_for_another_project_or_runtime_is_refused_by_the_service_and_nothing_is_stopped"
+  ],
+  "source": "tests/requirements/upd0888.json#UPD-0888-9",
+  "statement": "Fix round 1 of the hand-over stop (review T1): the stop runs on the journal written by TakeoverJournal.create (entry_b64 and directory_digest), so the endpoint is bound to this project's runtime folder: a journal bound to another runtime folder is refused predecessor_unverified before any request, and a stop naming another project or another runtime digest is refused by the service (history_not_authorized) with nothing stopped."
  },
  "USAGE-RECHECK-1": {
   "checks": [

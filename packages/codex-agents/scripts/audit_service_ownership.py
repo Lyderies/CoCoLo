@@ -56,7 +56,10 @@ SQL_METHODS = frozenset({
 MAX_MODULES = 512
 MAX_SOURCE_BYTES = 1_048_576
 MAX_TOTAL_BYTES = 8 * MAX_SOURCE_BYTES
-MAX_AST_NODES = 1_000_000
+# 0.4.0 (2026-12-05, D-CAP-1): the runtime passed 1,000,000 AST nodes (1,001,529 with batch 0.8.87 and D-CAP-1; the
+# full report answered audit_source_limit); doubled, still finite, as MAX_MODULES and MAX_CALLS were. The byte,
+# call, import, depth and report ceilings are unchanged and still bound the parse.
+MAX_AST_NODES = 2_000_000
 MAX_AST_DEPTH = 128
 MAX_DIRECTORY_DEPTH = 64
 # Full 0.3.0 runtime inventory exceeds the original 20,000 call sites. Keep a

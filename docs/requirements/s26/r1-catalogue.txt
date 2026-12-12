@@ -1,0 +1,2 @@
+Two final catalogue generations: byte-identical (cmp exit 0)
+SHA-256: 9b7d3314cf6e2dee8281e5e5ee5dcf664963a97c7ec28da037b42aaca3f14c1c

@@ -46,6 +46,7 @@ import ast
 import json
 import math
 import os
+import platform
 from pathlib import Path
 import re
 import shutil
@@ -725,6 +726,10 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
     detail.update(framework.evidence_summary(catalogue, detail['requirements']))
     requirement_failures = [key for key, value in detail['requirements'].items() if value == 'failed' and
                             any(name in outcomes for name in catalogue[key]['checks'])]
+    if include_ci_only:  # a CI run (API3-R1): a marked proof that skipped here fails this run on its platform
+        for key, bad in sorted(framework.ci_proof_failures(catalogue, outcomes, platform.system()).items()):
+            print(f'CI PROOF NOT PASSED (fails this CI run): {key} must pass on {platform.system()}: {bad}', flush=True)
+            requirement_failures.append(key)
     for entry in detail['budget_warnings']:
         print(f'BUDGET DEBT: {entry["module"]} ceiling={entry["ceiling"]:.3f}s '
               f'{entry["status"]} seconds={entry["seconds"]}', flush=True)

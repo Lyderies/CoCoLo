@@ -58,7 +58,7 @@ jobs:
           PUSH_HEAD: ${{ github.event.after }}
           REF_NAME: ${{ github.head_ref || github.ref }}
         run: |
-          echo 'NOTE: general patterns only. The owner'"'"'s private terms are checked locally by the protected pre-push gate (CONTRIBUTING.md), never in CI. This check does not authorize publication. The publish gate protects against ACCIDENTAL publication and can be skipped by a deliberate publisher (--no-verify, other checkouts, GitHub web edits); agents are blocked from skipping it by the CoCoLo guard (S53g).'
+          echo 'NOTE: general patterns only. The owner'"'"'s private terms are checked locally by the protected pre-push gate (CONTRIBUTING.md), never in CI. This check does not authorize publication. The publish gate protects against ACCIDENTAL publication and can be skipped by a deliberate publisher (--no-verify, other checkouts, GitHub web edits); agent-side enforcement (S53g) is not active in 0.8.86, so CoCoLo does not stop an agent from skipping it.'
           case "$EVENT_NAME" in
             pull_request) base="$PR_BASE"; head="$PR_HEAD"
               # Candidate commits arrive as objects only; nothing from them is checked out or run.

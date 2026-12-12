@@ -99,17 +99,27 @@ class Corrections(unittest.TestCase):
         replacement._answer_turn()
         self.assertEqual('answered', c.call('queries.get', {'id': q})['query']['state'])
 
-    @requirements('S32-R2-H2')
+    @requirements('S32-R2-H2', 'A4R-9')
     def test_compact_keeps_audit_bytes_inode_and_id_history(self):
         from codex_agents import runner_intake
         r, core = self.core()
         path = core.records / 'commands.jsonl'
-        path.write_text('{"type":"audit","outcome":"intent","command_id":"C-77"}\n')
+        path.write_text('{"type":"audit","outcome":"intent","command_id":"C-77"}\n'
+                        '{"type":"command","state":"requested","command_id":"cmd-a"}\n'
+                        '{"type":"command","state":"requested","command_id":"cmd-b"}\n')
         before, inode = path.read_bytes(), path.stat().st_ino
         ledger = r.ledger
-        ledger.read(lambda line: None)
-        with mock.patch.object(runner_intake, 'READ_MAX', 1):
-            ledger.compact()
+        # A4R-9 (E1): reach the real full condition through intake (IDS_MAX performed ids, acknowledgements
+        # published), then compaction must actually run.
+        with mock.patch.object(runner_intake, 'IDS_MAX', 2):
+            ledger.read(lambda line: (lambda c: c.get('state') == 'requested' and ledger.performed(
+                c['command_id'], {'command_id': c['command_id']}))(json.loads(line)))
+            self.assertTrue(ledger.full)
+            ledger.pending = []
+            generation = ledger.generation
+            self.assertTrue(ledger.compact())
+        self.assertEqual(generation + 1, ledger.generation)
+        self.assertTrue(ledger.seen('cmd-a') and ledger.seen('cmd-b'), 'replay history survives compaction')
         self.assertEqual(before, path.read_bytes())
         self.assertEqual(inode, path.stat().st_ino)
         self.assertEqual(77, core._scan_max_id('C'))
@@ -187,7 +197,7 @@ class Corrections(unittest.TestCase):
         r = self.runner()
         with mock.patch.object(runner_records, 'locked', wraps=runner_records.locked) as lock:
             r.publish_reports({}, None)
-        lock.assert_called_once_with(r.core.dir)
+        lock.assert_called_once_with(r.core.dir, r.project)     # A4-R fix round 1: the same lock, reached from the project
 
     @requirements('S32-R2-L2')
     def test_bad_thread_cannot_reach_argv_or_glob(self):

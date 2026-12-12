@@ -10,7 +10,8 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.support import BUNDLE_ROOT, ORCHESTRATION_ROOT, TEMP_ROOT
+from tests.support import BUNDLE_ROOT, ORCHESTRATION_ROOT, TEMP_ROOT, resolved_codex
+from test_framework import requirements
 
 from codex_agents import routing
 from codex_agents.contracts import ContractError
@@ -55,16 +56,89 @@ class RoutingTests(unittest.TestCase):
         task.update(overrides)
         return task
 
+    @requirements("AS-1", why_not_scenario="Catalogue contract is a local file check.")
+    def test_AS_1_astra_63_catalogue_capability(self) -> None:
+        catalogue = json.loads((ORCHESTRATION_ROOT / "config/model-catalogue.json").read_text())
+        models = {row["id"]: row for row in catalogue["models"]}
+        self.assertIn("gpt-6-astra", models)
+        self.assertEqual(
+            {**models["gpt-6-astra"], "id": "gpt-6.3-astra",
+             "client_aliases": {"codex-host-v1": "gpt-6.3-astra"},
+             "minimum_client_version": "0.177.0"},
+            models["gpt-6.3-astra"],
+        )
+
+    @requirements("CC-1", why_not_scenario="Catalogue capability checks use supplied version values.")
+    def test_registered_routes_gate_exact_models_and_audit_named_fallback(self):
+        from codex_agents.installed_catalogue import installed_context
+        from codex_agents.model_catalogue import version_tuple
+
+        registry, catalogue = installed_context()
+        self.assertIsNone(version_tuple(None))
+        for version, expected in ((None, "gpt-6-astra"), ("0.169.0", "gpt-6-astra"), ("0.177.1", "gpt-6.3-astra")):
+            with self.subTest(version=version):
+                setting = {"effort": "high", "mode": "read-only", "client_version": version}
+                named = routing.route_registered({**setting, "route_name": "hard_end_to_end"},
+                                                 registry=registry, catalogue=catalogue)
+                self.assertEqual(("codex", expected, "high"), (named["provider"], named["model"], named["effort"]))
+                self.assertEqual(expected == "gpt-6-astra", "client_model_fallback" in named)
+                exact = routing.route_registered({**setting, "provider": "codex", "model": "gpt-6.3-astra"},
+                                                 registry=registry, catalogue=catalogue)
+                self.assertEqual(expected == "gpt-6-astra", exact.get("reason_code") == "version_unsupported")
+        sol = routing.route_registered({
+            "effort": "medium", "mode": "read-only", "client_version": "0.169.0",
+            "provider": "codex", "model": "gpt-6.2-sol",
+        }, registry=registry, catalogue=catalogue)
+        self.assertEqual("gpt-6.2-sol", sol["model"])
+
+    @requirements("AS-2", why_not_scenario="Policy names are checked locally.")
+    def test_AS_2_policy_references_astra_63_only(self) -> None:
+        serialized = json.dumps(self.policy)
+        self.assertEqual(1, serialized.count('"gpt-6-astra"'))
+        self.assertEqual(21, serialized.count('"gpt-6.3-astra"'))
+
+    @requirements("AS-3", why_not_scenario="Schema vocabulary is checked locally.")
+    def test_AS_3_both_astra_models_remain_valid_in_learning_schemas(self) -> None:
+        def model_enums(value: object) -> list[list[str]]:
+            if isinstance(value, dict):
+                found = [value["enum"]] if value.get("x-catalogue-enum") == "models" else []
+                return found + [enum for child in value.values() for enum in model_enums(child)]
+            if isinstance(value, list):
+                return [enum for child in value for enum in model_enums(child)]
+            return []
+
+        for name in ("learning-candidate", "learning-grader-calibration", "learning-outcome"):
+            schema = json.loads((ORCHESTRATION_ROOT / "schemas" / f"{name}.schema.json").read_text())
+            for enum in model_enums(schema):
+                with self.subTest(schema=name):
+                    self.assertIn("gpt-6-astra", enum)
+                    self.assertIn("gpt-6.3-astra", enum)
+
+    @requirements("AS-4", why_not_scenario="Router decisions are deterministic local calls.")
+    def test_AS_4_router_selects_astra_63_security_candidate(self) -> None:
+        evidence = "outcome:" + "a" * 64
+        candidate, stage, family = routing._candidate(
+            self.task(family="security", complexity="extreme", operation="end_to_end",
+                      ambiguity="high", context_breadth="cross_system",
+                      routing_evidence_refs=[evidence]), self.policy, frozenset({evidence})
+        )
+        self.assertEqual(("gpt-6.3-astra", "medium"),
+                         (candidate["model"], candidate["effort"]))
+        self.assertEqual(("execution", "security"), (stage, family))
+        route = route_task(self.task(family="security"), self.policy, **resolved_codex("0.177.1"))
+        self.assertEqual(("gpt-6.3-astra", "medium"),
+                         (route["model"], route["effort"]))
+
     def test_bounded_deterministic_code_prefers_sol_medium(self) -> None:
         route = route_task(
             self.task(complexity="low", risk="low", deterministic_validation=True),
             self.policy,
         )
-        self.assertEqual(("gpt-6-sol", "medium"), (route["model"], route["effort"]))
+        self.assertEqual(("gpt-6.2-sol", "medium"), (route["model"], route["effort"]))
         self.assertEqual("bounded_executable_work", route["reason"])
         self.assertEqual("execution", route["stage"])
         self.assertEqual(
-            {"model": "gpt-6-sol", "effort": "medium"},
+            {"model": "gpt-6.2-sol", "effort": "medium"},
             route["selection"]["selected"],
         )
         self.assertEqual(
@@ -94,7 +168,7 @@ class RoutingTests(unittest.TestCase):
             ),
             self.policy,
         )
-        self.assertEqual(("gpt-6-sol", "medium"), (route["model"], route["effort"]))
+        self.assertEqual(("gpt-6.2-sol", "medium"), (route["model"], route["effort"]))
 
     def test_exploratory_code_routes_to_gpt6_sol(self) -> None:
         route = route_task(
@@ -106,7 +180,7 @@ class RoutingTests(unittest.TestCase):
             ),
             self.policy,
         )
-        self.assertEqual(("gpt-6.1-sol", "high"), (route["model"], route["effort"]))
+        self.assertEqual(("gpt-6.2-sol", "medium"), (route["model"], route["effort"]))
 
     def test_planning_routes_to_sol(self) -> None:
         route = route_task(self.task(family="planning"), self.policy)
@@ -116,8 +190,8 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(("high", "bounded_planning"), (route["effort"], route["reason"]))
 
     def test_security_route_uses_explicit_astra_high_candidate(self) -> None:
-        route = route_task(self.task(family="security"), self.policy)
-        self.assertEqual(("gpt-6-astra", "high"), (route["model"], route["effort"]))
+        route = route_task(self.task(family="security"), self.policy, **resolved_codex("0.177.1"))
+        self.assertEqual(("gpt-6.3-astra", "medium"), (route["model"], route["effort"]))
         self.assertEqual(("codex", "bridge"), (route["provider"], route["dispatch"]))
         self.assertEqual("security_judgment", route["reason"])
 
@@ -134,8 +208,9 @@ class RoutingTests(unittest.TestCase):
             ),
             self.policy,
             trusted_routing_evidence_refs=frozenset({evidence}),
+            **resolved_codex("0.177.1"),
         )
-        self.assertEqual(("gpt-6-astra", "high"), (route["model"], route["effort"]))
+        self.assertEqual(("gpt-6.3-astra", "high"), (route["model"], route["effort"]))
         self.assertEqual("hard_end_to_end_evidence", route["reason"])
 
     def test_unresolved_end_to_end_evidence_does_not_use_astra(self) -> None:
@@ -155,7 +230,7 @@ class RoutingTests(unittest.TestCase):
 
     def test_high_complexity_alone_keeps_bounded_sol_route(self) -> None:
         route = route_task(self.task(complexity="high"), self.policy)
-        self.assertEqual(("gpt-6-sol", "medium"), (route["model"], route["effort"]))
+        self.assertEqual(("gpt-6.2-sol", "medium"), (route["model"], route["effort"]))
 
     def test_missing_route_facts_select_bounded_reconnaissance(self) -> None:
         route = route_task(
@@ -191,7 +266,7 @@ class RoutingTests(unittest.TestCase):
                     ),
                     self.policy,
                 )
-                self.assertEqual("gpt-6.1-sol", route["model"])
+                self.assertEqual("gpt-6.2-sol", route["model"])
 
     def test_result_contract_failure_does_not_escalate(self) -> None:
         route = route_task(
@@ -212,7 +287,7 @@ class RoutingTests(unittest.TestCase):
             ),
             self.policy,
         )
-        self.assertEqual(("gpt-6-sol", "medium"), (route["model"], route["effort"]))
+        self.assertEqual(("gpt-6.2-sol", "medium"), (route["model"], route["effort"]))
 
     def test_one_semantic_failure_does_not_escalate(self) -> None:
         route = route_task(
@@ -228,7 +303,7 @@ class RoutingTests(unittest.TestCase):
             ),
             self.policy,
         )
-        self.assertEqual(("gpt-6-sol", "medium"), (route["model"], route["effort"]))
+        self.assertEqual(("gpt-6.2-sol", "medium"), (route["model"], route["effort"]))
 
     def test_claimed_reasoning_failures_do_not_escalate(self) -> None:
         route = route_task(
@@ -249,7 +324,7 @@ class RoutingTests(unittest.TestCase):
             ),
             self.policy,
         )
-        self.assertEqual(("gpt-6-sol", "medium"), (route["model"], route["effort"]))
+        self.assertEqual(("gpt-6.2-sol", "medium"), (route["model"], route["effort"]))
 
     def test_critical_risk_keeps_original_model_and_authority(self) -> None:
         common = {
@@ -265,7 +340,7 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(("gpt-6.1-sol", "medium"), (route["model"], route["effort"]))
         self.assertEqual("parallel", route["topology"])
         self.assertEqual(3, route["max_parallel"])
-        self.assertEqual(("gpt-6-sol", "medium"),
+        self.assertEqual(("gpt-6.2-sol", "medium"),
                          (low_route["model"], low_route["effort"]))
         self.assertEqual(
             (low_route["effort"], low_route["topology"], low_route["max_parallel"]),
@@ -287,7 +362,7 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(route["verification_required"])
         self.assertIsNone(route["verifier"])
 
-    def test_bounded_deterministic_verification_prefers_sol_high(self) -> None:
+    def test_bounded_deterministic_verification_prefers_luna_high(self) -> None:
         route = route_task(
             self.task(
                 family="verification",
@@ -297,7 +372,9 @@ class RoutingTests(unittest.TestCase):
             ),
             self.policy,
         )
-        self.assertEqual(("gpt-6.1-sol", "high"), (route["model"], route["effort"]))
+        # S46r RT2-REVIEW-5 (D1361): medium-risk bounded verification starts on gpt-6-luna high (was gpt-6.1-sol
+        # high); high and critical keep gpt-6.1-sol high (test_routing_risk golden).
+        self.assertEqual(("gpt-6-luna", "high"), (route["model"], route["effort"]))
         self.assertEqual("bounded_deterministic_verification", route["reason"])
 
     def test_judgment_verification_uses_gpt6_sol(self) -> None:
@@ -313,16 +390,48 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(("gpt-6.1-sol", "high"), (route["model"], route["effort"]))
         self.assertEqual("independent_verification", route["reason"])
 
+    @requirements("AS-7", why_not_scenario="Policy vocabulary and active picks are deterministic data.")
+    def test_retired_models_are_known_but_never_picked(self) -> None:
+        retired = {"gpt-5.6-sol", "gpt-6-sol", "gpt-6-astra"}
+        self.assertLessEqual(retired, set(self.policy["models"]))
+        self.assertIn("gpt-6.2-sol", self.policy["models"])
+        active = {key: value for key, value in self.policy.items() if key != "models"}
+        serialized = json.dumps(active, sort_keys=True)
+        for model in retired:
+            self.assertNotIn('"' + model + '"', serialized)
+
+    @requirements("AS-8", why_not_scenario="The first-choice policy cells are deterministic data.")
+    def test_top_models_start_only_the_approved_cells(self) -> None:
+        top = {"claude-opus-5-5", "gpt-6.3-astra"}
+        starts = set()
+        for family, shapes in self.policy["provider_candidates"].items():
+            if isinstance(shapes, list):
+                if shapes[0].get("model") in top:
+                    starts.add((family, None))
+            else:
+                for shape, entries in shapes.items():
+                    if entries[0].get("model") in top:
+                        starts.add((family, shape))
+        self.assertEqual({("hard_end_to_end", None), ("planning", "synthesis"),
+                          ("security", "default")}, starts)
+        band_starts = {(family, shape, risk)
+                       for family, shapes in self.policy["risk_candidates"].items()
+                       for shape, bands in shapes.items()
+                       for risk, entries in bands.items()
+                       if entries[0].get("model") in top}
+        self.assertEqual({("planning", "synthesis", "low"),
+                          ("planning", "synthesis", "medium")}, band_starts)
+
     def test_active_policy_contains_no_terra_and_only_sol_legacy_fallback(self) -> None:
         serialized = json.dumps(self.policy, sort_keys=True)
         self.assertNotIn("gpt-5.6-terra", serialized)
         self.assertNotIn("gpt-5.6-luna", serialized)
         self.assertEqual(
-            {"gpt-5.6-sol", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6-astra"},
+            {"gpt-5.6-sol", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.3-astra"},
             set(self.policy["models"]),
         )
         self.assertEqual(
-            {"model": "gpt-5.6-sol", "effort": "high"},
+            {"model": "gpt-6.2-sol", "effort": "high"},
             self.policy["legacy_fallback"],
         )
 
@@ -421,7 +530,8 @@ class RoutingTests(unittest.TestCase):
                 route["verifier"]["agent_path"],
             )
             self.assertEqual("read-only", route["verifier"]["sandbox_mode"])
-            self.assertEqual(("gpt-6.1-sol", "high"),
+            # AS-6: this bounded read-only research shape reaches its dedicated cell.
+            self.assertEqual(("gpt-6-luna", "high"),
                              (route["model"], route["effort"]))
             verifier_route = route_task(
                 self.task(
@@ -874,7 +984,7 @@ class ProviderRoutingTests(unittest.TestCase):
                 )
         exploratory = route_task(self.exploratory(), self.policy)
         self.assertEqual(
-            ("gpt-6.1-sol", "high"), (exploratory["model"], exploratory["effort"])
+            ("gpt-6.2-sol", "medium"), (exploratory["model"], exploratory["effort"])
         )
 
     def test_claude_primary_bridges_both_claude_and_codex_children(self) -> None:
@@ -883,27 +993,27 @@ class ProviderRoutingTests(unittest.TestCase):
             self.exploratory(), policy, primary_provider="claude"
         )
         self.assertEqual(
-            ("codex", "bridge", "gpt-6.1-sol", "high"),
+            ("claude", "bridge", "claude-sonnet-5-5", "medium"),
             (
                 exploratory["provider"], exploratory["dispatch"],
                 exploratory["model"], exploratory["effort"],
             ),
         )
-        self.assertEqual("codex_agents_implementation_worker", exploratory["role"])
-        self.assertNotIn("agent_type", exploratory)
-        self.assertNotIn("agent_path", exploratory)
-        self.assertEqual("claude_agents_verification_worker", exploratory["verifier"]["agent_type"])
+        self.assertEqual("claude_agents_implementation_worker", exploratory["role"])
+        self.assertEqual("claude_agents_implementation_worker", exploratory["agent_type"])
+        self.assertEqual(".claude/agents/claude_agents_implementation_worker.md", exploratory["agent_path"])
+        self.assertNotIn("agent_type", exploratory["verifier"])
         self.assertEqual("read-only", exploratory["sandbox_mode"])
         self.assertEqual(
             policy["provider_config_digest"], exploratory["provider_config_digest"]
         )
 
-        self.assertEqual(("claude", "bridge"), (
+        self.assertEqual(("codex", "bridge"), (
             exploratory["verifier"]["provider"], exploratory["verifier"]["dispatch"]))
 
         bounded = route_task(self.task(), policy, primary_provider="claude")
         self.assertEqual(
-            ("codex", "bridge", "gpt-6-sol", "medium"),
+            ("codex", "bridge", "gpt-6.2-sol", "medium"),
             (bounded["provider"], bounded["dispatch"], bounded["model"], bounded["effort"]),
         )
         self.assertEqual("codex_agents_implementation_worker", bounded["role"])
@@ -911,18 +1021,18 @@ class ProviderRoutingTests(unittest.TestCase):
     def test_codex_primary_reaches_claude_only_through_the_bridge_flag(self) -> None:
         closed = route_task(self.exploratory(), self.provider_policy())
         self.assertEqual(
-            ("codex", "bridge", "gpt-6.1-sol"),
+            ("codex", "bridge", "gpt-6.2-sol"),
             (closed["provider"], closed["dispatch"], closed["model"]),
         )
         bridged = route_task(self.exploratory(), self.provider_policy(bridge=True))
         self.assertEqual(
-            ("codex", "bridge", "gpt-6.1-sol", "high"),
+            ("claude", "bridge", "claude-sonnet-5-5", "medium"),
             (
                 bridged["provider"], bridged["dispatch"],
                 bridged["model"], bridged["effort"],
             ),
         )
-        self.assertEqual("claude", bridged["verifier"]["provider"])
+        self.assertEqual("codex", bridged["verifier"]["provider"])
 
     def test_project_model_allowlist_skips_candidates(self) -> None:
         policy = self.provider_policy(
@@ -945,54 +1055,41 @@ class ProviderRoutingTests(unittest.TestCase):
         )
 
     def test_provider_candidates_match_the_approved_routing_table(self) -> None:
-        sol, opus = "gpt-6.1-sol", "claude-opus-5-5"
-        haiku, sonnet = "claude-haiku-5-5", "claude-sonnet-5-5"
-
-        def codex(model: str, effort: str) -> dict:
+        def codex(model, effort):
             return {"provider": "codex", "model": model, "effort": effort}
 
-        def claude(model: str, effort: str) -> dict:
+        def claude(model, effort):
             return {"provider": "claude", "model": model, "effort": effort}
 
+        haiku, sonnet, opus = "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"
+        sol, luna, new_sol = "gpt-6.1-sol", "gpt-6-luna", "gpt-6.2-sol"
         cheap = [claude(haiku, "medium"), codex(sol, "low")]
-        expected: dict[tuple[str, str | None], list[dict]] = {
-            ("coding", "bounded"): [
-                codex(sol, "medium"), claude(sonnet, "medium"), claude(haiku, "high")
-            ],
-            ("research", "bounded"): cheap,
-            ("verification", "bounded"): [codex(sol, "high"), claude(opus, "high")],
+        expected = {
+            ("research", "bounded"): [claude(haiku, "high"), codex(luna, "high")],
+            ("research", "judgment"): [claude(sonnet, "medium"), codex(sol, "medium")],
+            ("verification", "bounded"): [codex(luna, "high"), claude(haiku, "high")],
+            ("coding", "bounded"): [codex(sol, "medium"), claude(sonnet, "medium"), claude(haiku, "high")],
+            ("coding", "exploratory"): [claude(sonnet, "medium"), codex(new_sol, "medium")],
+            ("coding", "judgment"): [claude(sonnet, "high"), codex(sol, "high")],
+            ("coding", "synthesis"): [claude(sonnet, "high"), codex(sol, "high")],
+            ("coding", "default"): [claude(sonnet, "medium"), codex(new_sol, "medium")],
+            ("inventory", "exploratory"): [claude(haiku, "medium"), codex(luna, "high")],
+            ("planning", "synthesis"): [claude(opus, "medium"), codex("gpt-6.3-astra", "low")],
+            ("security", "default"): [codex("gpt-6.3-astra", "medium"), claude(opus, "high")],
+            ("hard_end_to_end", None): [claude(opus, "high"), codex("gpt-6.3-astra", "high")],
             ("reconnaissance", None): cheap,
-            ("hard_end_to_end", None): [
-                claude(opus, "high"), codex("gpt-6-astra", "high")
-            ],
+            ("verification", "default"): [{"provider": "codex", "route": "codex_policy"}, claude(opus, "high")],
+            ("planning", "default"): [{"provider": "codex", "route": "codex_policy"}, claude(opus, "medium")],
         }
-        for key in ("default", "exploratory", "judgment", "synthesis"):
-            expected[("coding", key)] = [claude(opus, "medium"), codex(sol, "high")]
-            expected[("research", key)] = [claude(opus, "high"), codex(sol, "high")]
-        for key in ("bounded", "default", "exploratory", "judgment", "synthesis"):
+        for key in ("bounded", "judgment", "synthesis", "default"):
             expected[("inventory", key)] = cheap
+        for key in ("exploratory", "synthesis", "default"):
+            expected[("research", key)] = [claude(sonnet, "medium"), codex(sol, "medium")]
         table = self.policy["provider_candidates"]
         for (name, key), candidates in expected.items():
             with self.subTest(route=name, key=key):
                 actual = table[name] if key is None else table[name][key]
                 self.assertEqual(candidates, actual)
-        # Rows the table already matched stay as they were.
-        self.assertEqual(
-            [{"provider": "codex", "model": "gpt-6-astra", "effort": "high"}, claude(opus, "high")],
-            table["security"]["default"],
-        )
-        self.assertEqual(
-            [{"provider": "codex", "route": "codex_policy"}, claude(opus, "high")],
-            table["verification"]["default"],
-        )
-        self.assertEqual(
-            [claude(opus, "medium"), {"provider": "codex", "route": "codex_policy"}],
-            table["planning"]["synthesis"],
-        )
-        self.assertEqual(
-            [{"provider": "codex", "route": "codex_policy"}, claude(opus, "medium")],
-            table["planning"]["default"],
-        )
 
     def test_a_workspace_write_codex_mapping_explains_the_denial(self) -> None:
         # Every Codex child is bridged read-only, so a mapped workspace-write Codex
@@ -1051,14 +1148,14 @@ class ProviderRoutingTests(unittest.TestCase):
         policy = self.provider_policy()
         claude_work = route_task(self.exploratory(), policy, primary_provider="claude")
         self.assertEqual(
-            ("claude", "bridge", "claude-sonnet-5-5", "medium"),
+            ("codex", "bridge", "gpt-6.1-sol", "medium"),
             tuple(
                 claude_work["verifier"][field]
                 for field in ("provider", "dispatch", "model", "effort")
             ),
         )
         self.assertEqual(
-            "claude_agents_verification_worker", claude_work["verifier"]["role"]
+            "codex_agents_verification_worker", claude_work["verifier"]["role"]
         )
         codex_work = route_task(self.task(), policy, primary_provider="claude")
         self.assertEqual(
@@ -1094,16 +1191,31 @@ class ProviderRoutingTests(unittest.TestCase):
                 primary_provider="claude",
             )
         selected = _route_task_legacy_fallback(
-            self.exploratory(), policy, primary_provider="claude")
-        self.assertEqual(("codex", "gpt-5.6-sol"), (selected["provider"], selected["model"]))
+            self.task(), policy, primary_provider="claude")
+        self.assertEqual(("codex", "gpt-6.2-sol"), (selected["provider"], selected["model"]))
         self.assertEqual("claude", selected["verifier"]["provider"])
         restricted = self.provider_policy(
             codex={"enabled": True, "models": ["gpt-6.1-sol"]}
         )
+        with self.assertRaisesRegex(ContractError, "no provider candidate"):
+            _route_task_legacy_fallback(self.task(), restricted)
+        # The selected candidate is eligible, but the fallback is outside the allowlist.
+        eligible_candidate = self.provider_policy(
+            codex={"enabled": True, "models": ["gpt-6.1-sol"]},
+            claude={"enabled": False},
+        )
         with self.assertRaisesRegex(ContractError, "legacy fallback is not allowed"):
-            _route_task_legacy_fallback(self.exploratory(), restricted)
-        fallback = _route_task_legacy_fallback(self.exploratory(), self.policy)
-        self.assertEqual(("codex", "gpt-5.6-sol"), (fallback["provider"], fallback["model"]))
+            _route_task_legacy_fallback(self.task(complexity="extreme", operation="review",
+                                                   acceptance_strength="independent_judgment",
+                                                   deterministic_validation=False), eligible_candidate)
+        fallback = _route_task_legacy_fallback(self.task(), self.policy)
+        self.assertEqual(("codex", "gpt-6.2-sol"), (fallback["provider"], fallback["model"]))
+
+    def test_legacy_fallback_rejects_pre_v6_policy(self) -> None:
+        historical = deepcopy(self.policy)
+        historical['version'] = 5
+        with self.assertRaisesRegex(PolicyError, 'replay-only'):
+            _route_task_legacy_fallback(self.task(), historical)
 
     def test_routing_is_deterministic(self) -> None:
         policy = self.provider_policy(bridge=True)
@@ -1139,7 +1251,7 @@ class ProviderRoutingTests(unittest.TestCase):
             "unknown keys": lambda policy: policy.update({"surprise": True}),
             "must be unique": lambda policy: policy["provider_candidates"]["security"][
                 "default"
-            ].append({"provider": "codex", "model": "gpt-6-astra", "effort": "high"}),
+            ].append({"provider": "codex", "model": "gpt-6.3-astra", "effort": "medium"}),
         }
         for message, mutate in cases.items():
             policy = deepcopy(self.policy)
@@ -1159,7 +1271,8 @@ class ProviderRoutingTests(unittest.TestCase):
             "must contain exactly minimum": lambda policy: policy["providers"]["claude"][
                 "client_versions"
             ].pop("maximum_exclusive"),
-            "ascending semantic version range": versions(minimum="0.170.0"),
+            # S47C-3 (range widened): the minimum equal to the shipped upper bound is still not ascending.
+            "ascending semantic version range": versions(minimum="0.178.0"),
             "ascending semantic version range ": versions(maximum_exclusive="0.164"),
             " ascending semantic version range": versions(minimum="v0.164.0"),
             "ascending semantic version range  ": versions(minimum="0.164.0-alpha.1"),
@@ -1194,13 +1307,16 @@ class ProviderRoutingTests(unittest.TestCase):
             loaded = load_policy(self.write_policy(directory, uncapped))
         self.assertEqual(
             {
-                "client_versions": {"minimum": "0.164.0", "maximum_exclusive": "0.170.0"},
+                # S47C-3: Codex 0.177.1 passed its comparison and live check on one identity.
+                "client_versions": {"minimum": "0.164.0", "maximum_exclusive": "0.178.0"},
                 "max_admissions_per_window": None,
             },
             admission_settings(loaded, "codex"),
         )
         self.assertEqual(
             {
+                # S47D-4 (docs/requirements/s47d/assertions.md A7): 2.1.337 passed its comparison and live check on
+                # one identity under the S47d launch; range widened again (was 2.1.333 under S47C-4/5).
                 "client_versions": {"minimum": "2.1.0", "maximum_exclusive": "2.2.0"},
                 "max_admissions_per_window": 40,
             },
@@ -1281,7 +1397,7 @@ class ProviderRoutingTests(unittest.TestCase):
             policy = load_effective_policy(*arguments)
             self.assertEqual(content_digest(config), policy["provider_config_digest"])
             route = route_task(self.exploratory(), policy)
-            self.assertEqual(("codex", "bridge"), (route["provider"], route["dispatch"]))
+            self.assertEqual(("claude", "bridge"), (route["provider"], route["dispatch"]))
 
             path.unlink()
             target = root / "provider-routing.json"
@@ -1369,7 +1485,7 @@ class ProviderRoutingTests(unittest.TestCase):
         # Both worker shapes now choose Codex and advertise the independent Claude verifier.
         claude_primary = self.provider_policy()
         self.assertEqual(
-            "claude",
+            "codex",
             route_task(self.exploratory(), claude_primary, primary_provider="claude")[
                 "verifier"
             ]["provider"],
@@ -1395,12 +1511,12 @@ class ProviderRoutingTests(unittest.TestCase):
     def test_verification_task_matches_the_advertised_verifier_under_fallback(
         self,
     ) -> None:
-        worker = _route_task_legacy_fallback(self.exploratory(), self.policy)
+        worker = _route_task_legacy_fallback(self.task(), self.policy)
         verification = _route_task_legacy_fallback(
             self.verification_task(worker["provider"]), self.policy
         )
         advertised = worker["verifier"]
-        self.assertEqual(("codex", "gpt-5.6-sol", "high"), (
+        self.assertEqual(("codex", "gpt-6.2-sol", "high"), (
             advertised["provider"], advertised["model"], advertised["effort"]
         ))
         self.assertEqual(

@@ -432,7 +432,8 @@ class GoalStore:
         # active/full units and evidence/source ids remain untouched.
         if len(units) > UNIT_ROWS_MAX:
             n = len(units) - UNIT_ROWS_MAX + 1
-            protected = {e['source'] for e in data['evidence'] if e.get('source')}
+            # S45E-LINK-1: a review evidence row names its unit (`unit`) when its source is the review's outcome.
+            protected = {e[key] for e in data['evidence'] for key in ('source', 'unit') if e.get(key)}
             selected = [u for u in units if u.get('summary') and u.get('id') not in protected][:n]
             if len(selected) < n:
                 raise GoalRefused('unit_cap')

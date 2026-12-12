@@ -61,8 +61,10 @@ installs `{"version": 1, "roles": {}, "verifiers": {}}`.
 - Never commit `.codex/hooks.json` (the learning hooks, rendered with absolute paths to this checkout and
   the trusted Python) or `.codex/orchestration/local-install.json`. The installed `.codex/.gitignore`
   ignores both, and each clone gets its own.
-- Never commit `.claude/settings.local.json`: setup puts the orchestration guard's hooks there (absolute paths to
-  your records folder and the trusted Python). Setup's own commits leave it out; add it to your `.gitignore`.
+- Never commit `.claude/settings.local.json`: it holds machine paths. 0.8.86 puts nothing there (agent-side
+  enforcement, S53g, is not active in 0.8.86); an earlier test build put the orchestration guard's hooks there
+  (absolute paths to your records folder and the trusted Python), and setup now reports those with their rollback
+  command instead of changing them.
 
 ## Machine files
 
@@ -157,12 +159,15 @@ and the defaults are in force, with the usual warning):
 | `run_stall_ms` | 600,000 (10 min) | 60,000 - 1 day | a run, child or the primary with no new recorded step |
 | `review_round_limit` | 3 | 2 - 20 | review rounds on one branch or step without a merge |
 | `usage_warning_percent` | 70 | 1 - 98 | plan usage with no automatic hand-off planned (per provider) |
-| `usage_stop_percent` | 90 | 2 - 99 | new launches on that provider stop; other providers continue |
+| `usage_stop_percent` | 90 | 2 - 100 | new launches on that provider stop; other providers continue |
 | `usage_check_max_age_ms` | 600,000 | 60,000 - 1 day | how long a reading with no reset time counts as current |
 | `scope_growth_percent` | 100 | 100 - 1000 | requirements or diff growth inside a fix round |
 | `drift_window_ms` | 86,400,000 (24 h) | 1 h - 7 days | the priority-drift window |
 | `drift_share_percent` | 50 | 1 - 99 | off-priority share of agent time |
 | `drift_min_total_ms` | 600,000 | 0 - 1 day | agent time below which there is no drift |
+
+The default usage stop remains 90%. An owner who chooses to use all remaining subscription allowance may set
+`usage_stop_percent` to 100. Provider exhaustion/rejection, run-count caps and billing/spending refusals still apply.
 
 `usage_warning_percent` must be below `usage_stop_percent`. Alarms fire at the limit itself (exactly 10 min,
 exactly 1.5 h). Plan usage is kept per provider: an unreadable reading never clears a known one, and a
