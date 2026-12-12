@@ -44,3 +44,14 @@ result. The fourteen interruption cases still cut at every original phase.
 They now span both calls. Require one account_done and one collector start
 across each interrupted attempt and retry. Setup must publish and verify
 the project before the successor starts. A failed install must leave it paused.
+
+## Local 0.8.102
+
+Advance the three version checks, current digest selection and current
+store floors from 0.8.101 to 0.8.102. Grow the release suffix from nine
+to ten, keep 0.8.101 explicitly pinned and require a different digest.
+Startup exclusion changes the runtime. Keep the earlier release intact.
+
+Extend the disposable writer fixture with a private stamp and matching
+digest. Keep all earlier assertions and add refusal cases for a missing,
+different or changed writer and for loss after account_done.

@@ -58,6 +58,22 @@ class CollectorFirstResponseTests(unittest.TestCase):
         self.paths = CollectorPaths(self.state.root)
         self.account = account_endpoint_path(self.paths)
 
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_current_collector_confirms_writer_identity_and_releases_startup_lock(self):
+        import fcntl
+        import hashlib
+
+        process = self.start_collector()
+        self.wait_for_sockets(process)
+        health = self.first_answer(CollectorClient(self.paths.socket))
+        stamp = self.state.lock.read_bytes()
+        self.assertEqual(64, len(stamp))
+        self.assertEqual(hashlib.sha256(stamp).hexdigest(), health.get('writer_digest'))
+        with (self.state.root / 'collector-start.lock').open('rb') as startup:
+            fcntl.flock(startup, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with self.state.lock.open('rb') as writer, self.assertRaises(BlockingIOError):
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def start_collector(self):
         """The product's own start: `learning-serve` through the checked CLI, detached, with a fixed environment."""
         process = subprocess.Popen(

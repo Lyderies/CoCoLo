@@ -107,6 +107,10 @@ class Operations:
         self.act('start_collector', journal)
         self.collector = B
 
+    def verify_collector(self, journal):
+        if self.collector != B:
+            raise RuntimeError('no current account writer')
+
     def finish(self, journal):
         self.act('finish', journal)
         self.service = B

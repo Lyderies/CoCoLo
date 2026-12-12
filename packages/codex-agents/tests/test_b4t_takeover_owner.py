@@ -21,6 +21,42 @@ class OwnerIntegrationTests(unittest.TestCase):
     __why_not_scenario__ = 'Read-only owner command boundaries on disposable state and mocked transport.'
 
     @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_conflicting_endpoint_or_unsafe_lock_never_authorizes_launch(self):
+        from types import SimpleNamespace
+        from codex_agents import collector_runtime as runtime
+
+        for case in ('endpoint', 'startup', 'writer'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(dir='/tmp') as folder:
+                root = Path(folder).resolve()
+                state = SimpleNamespace(root=root, lock=root / 'collector.lock', socket=root / 'collector.sock')
+                path = dict(endpoint=state.socket, startup=root / 'collector-start.lock', writer=state.lock)[case]
+                path.symlink_to(root / 'absent')
+                with (mock.patch.object(runtime, 'require_authorized_collector_runtime'),
+                      mock.patch.object(runtime, 'client_health_increment'),
+                      mock.patch.object(subprocess, 'Popen', side_effect=OSError('launch')) as launch,
+                      self.assertRaises((OSError, runtime.CollectorError, runtime.StateError))):
+                    runtime._start_verified_collector(state, Path(__file__), project_root=root, timeout=0)
+                launch.assert_not_called()
+                self.assertTrue(path.is_symlink())
+                self.assertFalse((root / 'absent').exists())
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_account_loss_after_account_done_blocks_install_without_relaunch(self):
+        from codex_agents.update_takeover import TakeoverError, UpdateTakeover
+        with tempfile.TemporaryDirectory(dir='/tmp') as folder:
+            root = Path(folder).resolve()
+            port = Operations(root)
+            def cut(phase, document):
+                if phase == 'account_done':
+                    port.collector = None
+            command = UpdateTakeover(root, port, checkpoint=cut)
+            command.run()
+            with self.assertRaises(TakeoverError):
+                command.installed()
+            self.assertEqual('account_done', command.journal.read()['phase'])
+            self.assertEqual(1, port.events.count('start_collector'))
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
     def test_detached_child_before_writer_ownership_excludes_new_launch_after_owner_exit(self):
         """Real detached process, substituted helper body. No historical service is touched."""
         import time
@@ -99,6 +135,7 @@ raise AssertionError('start returned before launch')
     def test_live_writer_must_answer_for_this_build_and_account_before_advancement(self):
         """An interrupted setup can leave a writer alive before account_done is durable."""
         import fcntl
+        import hashlib
         from contextlib import nullcontext
         from types import SimpleNamespace
         from codex_agents import collector_client as client, collector_runtime as runtime
@@ -107,13 +144,18 @@ raise AssertionError('start returned before launch')
         from codex_agents.update_takeover import TakeoverError
 
         for phase in ('authorized', 'account_done', 'installed'):
-            for status in ('unreachable', 'wrong_build', 'unavailable', 'missing', 'starting', 'running'):
+            for status in ('unreachable', 'wrong_build', 'unavailable', 'missing', 'starting', 'running',
+                           'wrong_writer', 'missing_writer', 'changed_writer'):
                 with self.subTest(phase=phase, status=status), ExitStack() as stack:
                     root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir='/tmp'))).resolve()
                     state = SimpleNamespace(root=root, runtime_lock=root / 'collector-runtime.lock',
                                             lock=root / 'collector.lock', socket=root / 'collector.sock')
                     writer = stack.enter_context(state.lock.open('xb'))
+                    writer_path = state.lock
+                    writer_path.chmod(0o600)
+                    stamp = b'4' * 64
                     fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    os.pwrite(writer.fileno(), stamp, 0)
                     port = Operations(root)
                     intent = port.preflight()
                     intent['successor'] = dict(version=client.PACKAGE_VERSION, digest=client.COLLECTOR_RUNTIME_DIGEST)
@@ -129,6 +171,10 @@ raise AssertionError('start returned before launch')
                             raise client.CollectorTransportError('temporary outage')
                         reply = dict(schema_version=client.LEDGER_SCHEMA_VERSION, runtime_version=client.PACKAGE_VERSION,
                                      runtime_digest=A if status == 'wrong_build' else client.COLLECTOR_RUNTIME_DIGEST)
+                        if status != 'missing_writer':
+                            reply['writer_digest'] = A if status == 'wrong_writer' else hashlib.sha256(stamp).hexdigest()
+                        if status == 'changed_writer':
+                            os.pwrite(writer.fileno(), b'5' * 64, 0)
                         if status != 'missing':
                             reply['account_services'] = 'unavailable' if status == 'unavailable' else 'running'
                             if status == 'starting' and len(calls) == 1:
