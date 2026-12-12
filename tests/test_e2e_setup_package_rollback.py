@@ -160,6 +160,24 @@ def recorded_task(world):
     return seed
 
 
+def observe_refusal_boundary():
+    """Observe both private trees and real project paths after fencing, before recovery."""
+    import inspect
+    import textwrap
+    fence = '            decide(ticket.folder, ticket.prepared, "fenced")\n'
+    witness = '''            import os, stat
+''' + textwrap.indent(inspect.getsource(digest) + inspect.getsource(inventory), " " * 12) + '''
+            stage = ticket.prepared["stage"]
+            store = Path.home() / ".codex/cocolo-setup" / ticket.prepared["project"]
+            local = ticket.root / stage
+            remote = store / stage
+            result = dict(phase=ticket.phase(), project=inventory(ticket.root), local=inventory(local),
+                          remote=inventory(remote), local_id=local.stat().st_ino, remote_id=remote.stat().st_ino)
+            (Path.home() / ".e2e-bin/fence.json").write_text(json.dumps(result))
+'''
+    return {"module": "setup_wizard.handover", "old": fence, "new": fence + witness}
+
+
 def refuse_handover(world, *, observe_persistence=False):
     # Only the disposable interpreter sees this refusal. The installer
     # must have actually compiled and verified persisted files first.
@@ -582,6 +600,63 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertEqual(protected, after)
             self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
             self.assertTrue(safety.observe(world, ready=True).ready)
+
+    @requirements("L11.2", why_not_scenario="Real refusal with independent pre-dispatch, fence and isolation snapshots.")
+    def test_cold_refusal_isolates_only_the_proven_project_stage(self):
+        import inspect
+        import textwrap
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            safety.quiet(world)
+            marker = world.home / ".e2e-bin"
+            store = world.home / ".codex/cocolo-setup" / digest(str(world.project.resolve()).encode())
+            baseline = inventory(world.project)
+            copies = world.home / ".codex/agent-orchestration"
+            protected = inventory(copies)
+            entry = "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n"
+            refusal = '''        if args[:1] == ("learning-update-takeover",) and "run" in args:
+            import hashlib, stat
+''' + textwrap.indent(inspect.getsource(digest) + inspect.getsource(inventory), " " * 12) + '''
+            root = Path(self.project)
+            store = Path.home() / ".codex/cocolo-setup" / digest(str(root.resolve()).encode())
+            saved, = (json.loads(p.read_bytes()) for p in store.glob("*.json"))
+            stage = saved["stage"]
+            local, remote = root / stage, store / stage
+            result = dict(project=inventory(root), local=inventory(local), remote=inventory(remote),
+                          local_id=local.stat().st_ino, remote_id=remote.stat().st_ino)
+            (Path.home() / ".e2e-bin/pair.json").write_text(json.dumps(result))
+            self.last_reply = {}
+            return 2
+'''
+            safety.write_patches(world, [{"module": "setup_wizard.flow", "old": entry, "new": entry + refusal},
+                                         observe_refusal_boundary()])
+            failed = update_run(world, refuses=True)
+            self.assertFalse(failed.timed_out)
+            self.assertNotEqual(0, failed.code)
+            self.assertTrue((marker / "fence.json").exists(), e2e_support.diagnostic_tail(failed.text))
+            before = json.loads((marker / "pair.json").read_bytes())
+            self.assertEqual(dict(before, phase="fenced"), json.loads((marker / "fence.json").read_bytes()))
+            path, = store.glob("*.json")
+            saved = json.loads(path.read_bytes())
+            self.assertEqual("fenced", saved["phase"])
+            self.assertGreater(saved["persisted"], 0)
+            source = world.project / saved["stage"]
+            isolated = store / ("isolated-" + saved["run"])
+            remote = store / saved["stage"]
+            self.assertFalse(os.path.lexists(source), "the cold project stage remained after confirmed refusal")
+            self.assertEqual(baseline, inventory(world.project))
+            self.assertEqual(protected, inventory(copies))
+            for side, folder in (("local", isolated), ("remote", remote)):
+                self.assertEqual(before[side + "_id"], folder.lstat().st_ino)
+                self.assertEqual(before[side], {k: list(v) for k, v in inventory(folder).items()})
+            self.assertTrue((store / (saved["run"] + ".isolating")).is_file())
+            self.assertTrue((store / (saved["run"] + ".isolated")).is_file())
+            self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
+            self.assertTrue(safety.observe(world, ready=True).ready)
+            # Demonstrate reversibility only in this disposable fixture after the wizard exits.
+            isolated.rename(source)
+            self.assertEqual(before["project"], {k: list(v) for k, v in inventory(world.project).items()})
 
     @requirements("L11.2", why_not_scenario="Competing native writer at dispatch and verified publication at owner entry.")
     def test_wizard_excludes_native_writer_until_both_copies_are_published(self):

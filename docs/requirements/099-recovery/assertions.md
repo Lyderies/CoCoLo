@@ -83,3 +83,9 @@ Add independent native handle contention at handover dispatch and verify publish
 Added a separate native installer process while the wizard is held at dispatch. Require contention, an empty write report and matching project and protected inventories before releasing dispatch. No existing assertion changes.
 
 Added an exit immediately after the durable refusal, before any recovery. Compare the complete Git and project delta to the saved write report. Check the transient marker separately at this interruption point. No existing assertion changes.
+
+Require a separate cold refusal to preserve identical project and protected
+stage snapshots from dispatch until durable non-entry. After recovery compare
+the project with its initial baseline and compare both retained trees by inode,
+full contents, names and modes. Reverse the move only inside the fixture to
+prove equivalence. No existing assertions changed in this first test.
