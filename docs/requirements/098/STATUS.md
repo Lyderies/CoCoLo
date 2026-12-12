@@ -25,3 +25,9 @@ Two 18-module selections on the disabled rehearsal timed out in the account/hist
 Red with the new owner checks. The evaluation and takeover setups each retained slot zero. Rollback retained slot one after the first example, then zero and one at final cleanup. Four failure reports across three distinct methods. All 21 guards passed in the 24-method selection, 8.318 seconds.
 
 The evaluation and takeover tests register fixture cleanup before setup. Their ordinary teardown still runs first. Each rollback row registers cleanup before setup and releases it before the next row. The exact 24-method selection passed in 8.273 seconds. Source comparison retained every original assertion and loop iterator. A clean combined replay is still required.
+
+## S39B-5, S39B-7 and S39c fixture restoration
+
+The 690-method account selection after the evaluation changes hit one error while setting up the indexed routing case. Nested helper preparation reached a runtime-copy trust refusal before its test body. Require release of each sequential lifecycle example and the manually created store used for moved routing, directly and through its S39c caller. No change to runtime checks or the shared fixture.
+
+Initial focused selection in 8.121 seconds. All three new owner assertions failed, while the 21 guards passed. In isolation the S39c method reached its cleanup check, as distinct from the earlier setup refusal in the wider run.

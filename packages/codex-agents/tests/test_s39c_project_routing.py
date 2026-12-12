@@ -204,6 +204,8 @@ runpy.run_path(str(pathlib.Path(sys.argv[1]) / 'cli.py'), run_name='s39c_import'
 
 class ProjectRoutingTests(unittest.TestCase):
     def setUp(self):
+        from tests import helper_pins
+        self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.p2 = p2.MovedRoutingTests()
         self.p2.setUp()
         self.addCleanup(self.p2.doCleanups)

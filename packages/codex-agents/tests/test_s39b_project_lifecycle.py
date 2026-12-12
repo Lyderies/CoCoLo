@@ -192,6 +192,8 @@ class ProjectLifecycleTests(unittest.TestCase):
             for imported in (False, True):
                 with self.subTest(kind=kind, imported=imported):
                     from tests.test_learning_store import LearningStoreTests
+                    from tests import helper_pins
+                    enclosing = helper_pins._fixture_users.copy()
                     source = LearningStoreTests()
                     source.setUp()
                     try:
@@ -211,6 +213,7 @@ class ProjectLifecycleTests(unittest.TestCase):
                             target.close()
                     finally:
                         source.tearDown()
+                self.assertEqual(enclosing, helper_pins._fixture_users)
 
     @requirements('S39B-1', 'S39B-6', why_not_scenario=WHY)
     def test_grant_must_postdate_durable_evidence_not_just_its_claimed_time(self):
@@ -590,6 +593,8 @@ class MovedRoutingTests(unittest.TestCase):
         from tests.test_routing import RoutingTests
         from codex_agents.contracts import routing_task_slice, model_selection_slice
         from codex_agents.learning_engine import generate_candidate
+        from tests import helper_pins
+        self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.fixture = LearningStoreTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
