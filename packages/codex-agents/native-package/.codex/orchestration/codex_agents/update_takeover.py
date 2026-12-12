@@ -214,6 +214,14 @@ class UpdateTakeover:
                                 refusal=getattr(error, 'refusal', None)) from None
         return document
 
+    def _ready(self, document):
+        try:
+            self.operations.verify_collector(document)
+        except Exception:
+            raise TakeoverError('collector_start_failed', phase=document['phase'],
+                                lost=len(document['runs']) + document.get('runs_unlisted', 0)) from None
+        return self._current(document)
+
     def installed(self):
         document = self._current(self.operations.preflight())
         if document is None or document['phase'] not in ('authorized', 'account_done', 'installed'):
@@ -224,7 +232,9 @@ class UpdateTakeover:
             except Exception:
                 raise TakeoverError('collector_start_failed', phase='authorized',
                                     lost=len(document['runs']) + document.get('runs_unlisted', 0)) from None
-            document = self._phase(self._current(document), 'account_done')
+            document = self._phase(self._ready(document), 'account_done')
+        # A durable outcome describes the earlier writer. Recheck even on retry.
+        document = self._ready(document)
         if document['phase'] == 'installed':
             return document
         return self._phase(document, 'installed')
@@ -235,8 +245,9 @@ class UpdateTakeover:
             return
         if PHASES.index(document['phase']) < PHASES.index('installed'):
             raise TakeoverError('takeover_unfinished', phase=document['phase'])
+        document = self._ready(document)
         if document['phase'] != 'complete':
             self.operations.finish(document)
-            self._phase(document, 'complete')
+            self._phase(self._ready(document), 'complete')
         self.journal.remove()
         self.expected = None

@@ -15102,6 +15102,11 @@ class CollectorServer:
                     # M4b E1a-3: refused ledger-lock waits by caller, read without the ledger lock.
                     "ledger_waits": self.ledger.lock_refusals(),
                 }
+                if self._ledger_owner is not None:
+                    # Bind health to this owner's original ephemeral writer stamp.
+                    fence = self._ledger_owner.ledger._fence
+                    fence.lock()
+                    response["writer_digest"] = hashlib.sha256(fence.stamp).hexdigest()
                 if self.account_lanes is not None:
                     try:
                         response["account_lanes"] = self.account_lanes()

@@ -471,6 +471,14 @@ class OwnerOperations:
         fcntl.flock(self.descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         _start_collector_locked(self.state, self.cli_path, project_root=self.project_root)
 
+    def verify_collector(self, journal):
+        from .collector_runtime import verify_account_writer
+        if self.descriptor is None or not os.path.samestat(
+                os.fstat(self.descriptor), os.lstat(self.state.runtime_lock)):
+            raise TakeoverError('update_busy')
+        fcntl.flock(self.descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        verify_account_writer(self.state, self.project_root)
+
     def undo(self, journal):
         prior = base64.b64decode(journal['prior_authorization'], validate=True)
         if prior:

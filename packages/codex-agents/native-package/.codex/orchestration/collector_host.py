@@ -40,7 +40,7 @@ from codex_agents import account_restart  # noqa: E402
 from codex_agents.account_host import AccountServiceHost  # noqa: E402
 from codex_agents.collector_exit import read_exit, write_exit  # noqa: E402
 from codex_agents.collector_paths import CollectorPaths  # noqa: E402
-from codex_agents.collector_runtime import require_authorized_collector_runtime  # noqa: E402
+from codex_agents.collector_runtime import collector_startup, require_authorized_collector_runtime  # noqa: E402
 from codex_agents.history_contracts import HistoryError  # noqa: E402
 from codex_agents.ledger_owner import LedgerOwner  # noqa: E402
 from codex_agents.ledger_owner_queue import DEFAULT_LEDGER_QUEUE_LIMITS  # noqa: E402
@@ -55,6 +55,7 @@ from codex_agents.shutdown_watchdog import ShutdownWatchdog  # noqa: E402
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-root", type=Path)
+    parser.add_argument("--startup-lock-fd", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     os.chdir("/")  # Hold no working directory open for as long as the collector lives.
     state = LearningState(args.state_root, create=False)
@@ -86,7 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # E1b-1 (review 040-e1bw-r1 MED-1): check_same_thread, so SQLite itself refuses every other thread's
         # cursor, statement, close or backup on this connection, not only the Python-level guard.
-        with sole_owner_open():
+        with collector_startup(state, args.startup_lock_fd) as descriptor, sole_owner_open():
+            os.set_inheritable(descriptor, False)
             ledger = LearningLedger(state)
         owner = LedgerOwner(state, ledger=ledger)
     except BaseException:

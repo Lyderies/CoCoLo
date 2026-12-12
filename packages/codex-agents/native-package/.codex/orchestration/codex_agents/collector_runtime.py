@@ -6,6 +6,7 @@ new project/account service activation remain separate requirements.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import secrets
@@ -454,6 +455,100 @@ def _start_collector_locked(
         raise
 
 
+def _check_descriptor(path, descriptor):
+    _check_owner_mode(path, directory=False)
+    if not os.path.samestat(os.fstat(descriptor), path.lstat()):
+        raise CollectorError("collector lock was replaced")
+
+
+def _writer_digest(state):
+    """A fresh open must be excluded by the writer whose stamp we read."""
+    path = state.root / "collector.lock"
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    try:
+        _check_descriptor(path, descriptor)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            stamp = os.pread(descriptor, 65, 0)
+            _check_descriptor(path, descriptor)
+            if len(stamp) != 64 or any(b not in b"0123456789abcdef" for b in stamp):
+                raise CollectorError("collector writer is not yet identified")
+            return hashlib.sha256(stamp).hexdigest()
+        return None
+    finally:
+        os.close(descriptor)
+
+
+@contextlib.contextmanager
+def collector_startup(state, inherited=None):
+    """Keep a single open file description from before detach to ledger ownership."""
+    path = state.root / "collector-start.lock"
+    if inherited is None:
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    else:
+        if inherited < 3:
+            raise CollectorError("invalid collector startup lock")
+        descriptor = inherited
+    try:
+        _check_descriptor(path, descriptor)
+        if inherited is not None:
+            # Do not silently reacquire a lock lost while changing interpreters.
+            probe = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                _check_descriptor(path, probe)
+                try:
+                    fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    pass
+                else:
+                    raise CollectorError("collector startup lock was released")
+            finally:
+                os.close(probe)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise CollectorError("collector startup is in progress") from None
+        if _writer_digest(state) is not None:
+            raise CollectorError("collector writer is busy")
+        try:
+            state.socket.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise CollectorError("collector endpoint is still present")
+        _check_descriptor(path, descriptor)
+        require_authorized_collector_runtime(state)
+        yield descriptor
+    finally:
+        # LOCK_UN here would also release a surviving child's inherited lock.
+        os.close(descriptor)
+
+
+def verify_account_writer(state, project_root):
+    """Recheck installed bytes and current writer identity without starting anything."""
+    from .installed_helpers import protected_helper
+    with protected_helper('cli.py', project_root):
+        require_authorized_collector_runtime(state)
+        client = CollectorClient(state.socket)
+        deadline = time.monotonic() + COLLECTOR_START_SECONDS
+        writer = _writer_digest(state)
+        while True:
+            health = client.health()
+            if (writer is None or health.get('writer_digest') != writer or _writer_digest(state) != writer
+                    or health.get('runtime_stale', False) is not False):
+                raise CollectorError("collector writer changed during startup")
+            if health.get('account_services') == 'running':
+                require_authorized_collector_runtime(state)
+                return
+            if health.get('account_services') != 'starting' or time.monotonic() >= deadline:
+                raise CollectorError("account service is unavailable")
+            time.sleep(0.02)
+
+
 def _start_verified_collector(state, cli_path, *, project_root, timeout):
     require_authorized_collector_runtime(state)
     client = CollectorClient(state.socket)
@@ -466,28 +561,31 @@ def _start_verified_collector(state, cli_path, *, project_root, timeout):
         pass
     from .host_paths import PYTHON_ISOLATION_FLAGS
 
-    collector = subprocess.Popen(
-        [
-            sys.executable,
-            # Isolated, no bytecode in managed paths (isolated mode ignores
-            # PYTHONDONTWRITEBYTECODE), and no site-packages, so no .pth file or
-            # sitecustomize a sandboxed session could reach runs in the collector.
-            *PYTHON_ISOLATION_FLAGS,
-            str(cli_path.resolve(strict=True)),
-            "learning-serve",
-            "--state-root",
-            str(state.root),
-        ],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        cwd="/",
-        close_fds=True,
-        # No inherited environment; macOS developer tools skip the xcrun lookup cache
-        # under $TMPDIR, which a sandboxed session can write.
-        env={"PATH": os.defpath, "xcrun_nocache": "1"},
-        start_new_session=True,
-    )
+    with collector_startup(state) as descriptor:
+        collector = subprocess.Popen(
+            [
+                sys.executable,
+                # Isolated, no bytecode in managed paths (isolated mode ignores
+                # PYTHONDONTWRITEBYTECODE), and no site-packages, so no .pth file or
+                # sitecustomize a sandboxed session could reach runs in the collector.
+                *PYTHON_ISOLATION_FLAGS,
+                str(cli_path.resolve(strict=True)),
+                "learning-serve",
+                "--state-root",
+                str(state.root),
+                "--startup-lock-fd", str(descriptor),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            cwd="/",
+            close_fds=True,
+            pass_fds=(descriptor,),
+            # No inherited environment; macOS developer tools skip the xcrun lookup cache
+            # under $TMPDIR, which a sandboxed session can write.
+            env={"PATH": os.defpath, "xcrun_nocache": "1"},
+            start_new_session=True,
+        )
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:

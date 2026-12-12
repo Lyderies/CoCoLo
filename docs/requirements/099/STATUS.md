@@ -109,3 +109,14 @@ continuation after successful owner operations. At run, installed and
 complete, test the original caller against missing, replaced and borrowed
 state. Use a real private journal and simulated owner effects. A genuine
 resume begins with its own final check while holding the project lock.
+
+## Startup after owner exit
+
+RS-B-B4t-1 and RS-B-B4t-10. The detached starter must keep exclusive
+ownership across owner exit, CLI entry and the change to the collector
+interpreter. Only the ledger writer may take over that responsibility.
+Check the current installed helper, authorization, account readiness and
+writer stamp before recording success and on retries. A contradictory
+endpoint or an unresponsive writer leaves the phase unchanged. No stop
+or replacement is permitted in that case. Test real and substituted
+processes separately. Historical handover is still on hold.

@@ -2340,6 +2340,7 @@ def build_parser() -> argparse.ArgumentParser:
         "learning-serve", help="run the single-writer local collector"
     )
     learning_serve.add_argument("--state-root", type=Path)
+    learning_serve.add_argument("--startup-lock-fd", type=int, help=argparse.SUPPRESS)
 
     learning_start_service = subparsers.add_parser(
         "learning-start-project-service",
@@ -3356,9 +3357,13 @@ def main(args) -> int:
             # so this client imports none of the account persistence owners.
             state = LearningState(args.state_root, create=False)
             require_authorized_collector_runtime(state)
-            sys.stdout.flush()
-            os.execv(sys.executable, [sys.executable, *PYTHON_ISOLATION_FLAGS,
-                                      str(ORCHESTRATION_ROOT / "collector_host.py"), "--state-root", str(state.root)])
+            from codex_agents.collector_runtime import collector_startup
+            with collector_startup(state, args.startup_lock_fd) as descriptor:
+                sys.stdout.flush()
+                os.set_inheritable(descriptor, True)
+                os.execv(sys.executable, [sys.executable, *PYTHON_ISOLATION_FLAGS,
+                                          str(ORCHESTRATION_ROOT / "collector_host.py"), "--state-root", str(state.root),
+                                          "--startup-lock-fd", str(descriptor)])
         elif args.command == "learning-start-project-service":
             # As every command that needs it: an idle earlier version's service is replaced and a
             # project with history is moved first when nothing runs (S1-U8).

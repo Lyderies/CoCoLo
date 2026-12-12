@@ -106,6 +106,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.102
+  - A detached collector keeps startup exclusive through writer acquisition even if setup exits. An update checks that the current writer answers and that account services are running before acknowledging installation.
 - Local package 0.8.101
   - Setup keeps the project locked through registration. It checks the same update attempt before continuing and waits for installation before starting the new collector. If installation fails while the collector is paused, rerun the update to resume.
 - Local package 0.8.100
