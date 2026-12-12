@@ -2154,9 +2154,11 @@ os.kill(os.getpid(), signal.SIGKILL)
             ("codex-cli 0.169.0\n", True),   # checked live (S47C-2)
             ("codex-cli 0.169.99\n", True),
             ("codex-cli 0.170.0\n", True),   # S47C-3: inside the widened range
-            ("codex-cli 0.174.0\n", True),   # the latest build checked live (S47C-2/3)
+            ("codex-cli 0.174.0\n", True),   # checked live (S47C-2)
             ("codex-cli 0.174.99\n", True),
-            ("codex-cli 0.175.0\n", False),  # the upper boundary is outside
+            ("codex-cli 0.175.0\n", True),   # admitted, unverified
+            ("codex-cli 0.177.1\n", True),   # checked live (S47C-2)
+            ("codex-cli 0.178.0\n", False),  # the upper boundary is outside
             ("codex-cli 0.163.9\n", False),
             ("codex-cli 1.0.0\n", False),
             ("", False),                       # missing

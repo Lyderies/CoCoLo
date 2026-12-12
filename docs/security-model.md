@@ -47,12 +47,14 @@ and tools installed under your home folder, which the rule then runs.
   version, an identity or billing reading over 30 minutes old, a non-subscription plan, a missing
   attestation, unknown or paid-usage billing, exhausted headroom (100% of a window, or a provider refusal) or a run cap, and
   re-checks at launch.
-- **Reviewed client versions only.** The installed routing policy admits Claude Code from 2.1.0 up to,
-  not including, 2.2.0, and Codex CLI from 0.164.0 up to, not including, 0.175.0. Codex 0.164.0,
-  0.169.0 and 0.174.0 were checked live (0.169.0 and 0.174.0 through CoCoLo's own launch with a real
-  sign-in: a sub-agent attempt, a write outside the sandbox, a network request, skills declaring an MCP
-  server and a planted command rule and configuration marker were all refused or not loaded), and
-  0.174.0 was compared with 0.169.0 on the same build and launch first. A Claude child loads no user,
+- **Reviewed client versions only.** The installed ranges are `>=2.1.0,<2.2.0` for Claude Code and
+  `>=0.164.0,<0.178.0` for Codex CLI. Codex 0.164.0, 0.169.0, 0.174.0 and 0.177.1 were checked live.
+  For 0.169.0, 0.174.0 and 0.177.1, the production launch denied sub-agent spawning, outside writes
+  and network access, suppressed skill MCP dependency installation and startup, and ignored planted
+  command rules and configuration. The 0.174.0 and 0.177.1 offline comparisons against 0.169.0
+  each used the same build and launch as their respective live checks. Other builds in the
+  range, including 0.175.x, 0.176.x and other 0.177.x builds, are admitted without live evidence.
+  A Claude child loads no user,
   project or local setting source (`--setting-sources ""`), so a CLAUDE.md, AGENTS.md, `.claude/` file or
   `.mcp.json` in its working folder is never read (the export never carries one either), and its
   auto-memory is off (`autoMemoryEnabled: false` in CoCoLo's settings: a populated `MEMORY.md` in the

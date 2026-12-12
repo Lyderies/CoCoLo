@@ -39,6 +39,7 @@ EXECUTABLES = {'codex': 'build/s47c/clis/codex-{v}/node_modules/@openai/codex-da
                'claude': 'build/s47c/clis/claude-{v}/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude'}
 # The recorded identities (EVIDENCE.md; 2.1.335 and 2.1.332 matched the publisher's manifest checksum before their runs).
 EXPECTED = {('codex', '0.169.0'): '739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002',
+            ('codex', '0.177.1'): 'fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989',
             ('codex', '0.174.0'): '5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7',
             ('claude', '2.1.335'): 'b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c',
             ('claude', '2.1.332'): '5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f'}

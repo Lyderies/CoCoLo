@@ -1,5 +1,38 @@
 # S47c status — 2026-12-06 (builder, branch feat/s47c-clients from batch/0887 10e556ca)
 
+## Codex CLI 0.177.1 for CoCoLo 0.8.93 (2026-12-12)
+
+- S47C-1 passed against 0.169.0 on the loopback mock. The four-slot
+  `<multi_agent_role>` text offered no spawn tool and the four new exec options
+  are absent from the CoCoLo launch.
+- S47C-2 passed on the same candidate and launch identity, SHA-256 `fc5f9683…`
+  and launch digest `d9a9dd44…`. Spawn, outside write and network were denied.
+  Three skills were listed and added no MCP tool or connection. Planted rules and
+  config were ignored. Each run cleaned up and left its configuration intact.
+- S47C-3 and S47C-8 use `>=0.164.0,<0.178.0` in the installed catalogue,
+  routing policy, client checks and runner. The single-interval formats admit
+  unverified 0.175.x, 0.176.x and other 0.177.x. The independent security review
+  is the publication decision. [EVIDENCE.md](EVIDENCE.md)
+- Before the rebase, the three boundary checks failed with the old pins in 1.824 s and passed
+  with the new pins. The focused green run passed 171 tests in 4.155 s.
+  The metadata, setup, runner usage and runtime release module run passed in
+  10.7 s with zero metadata errors. Ruff passed and the regenerated catalogue
+  matched byte for byte across two runs. [Assertion changes](assertions.md)
+- Package 0.8.93 records runtime digest
+  `2992f9789ef51d782c0cec79927c94d2639c1fc74bd605586ae6b5dcbf9178fe`
+  and retains the published 0.8.91 and 0.8.92 digests.
+
+### Outgoing hand-offs
+
+- H-s47c-1, primary acceptance, native proof. The sandbox denied `ps` during
+  process tracking or cleanup in `test_s47c_clients.RuntimeRefusalTests`.
+  Rerun `test_a_codex_build_missing_ephemeral_is_refused_before_launch` and
+  `test_a_claude_child_whose_init_omits_permission_mode_stops` natively.
+- H-s47c-2, primary acceptance, affected-suite proof. The local coverage map
+  was made on a commit outside this branch's ancestry, so the affected selector
+  fell back to the full suite. Use a coverage map from an ancestor of this
+  branch before running the affected suite.
+
 ## Outcome (after the live checks, 2026-12-06; LIVE-CHECKS.md)
 - Codex: S47C-1 comparison of 0.174.0 PASSED and S47C-2 live containment of 0.174.0 PASSED (all five probes) on the
   same identity (sha256 5a636cfe..., launch d9a9dd44...) -> S47C-3: both pins WIDENED to `>=0.164.0,<0.175.0`

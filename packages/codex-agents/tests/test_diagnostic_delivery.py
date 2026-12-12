@@ -26,7 +26,7 @@ class DiagnosticDeliveryTests(BridgeTestCase):
     def test_bridge_reason_survives_history_retry_restart_and_report_formats(self):
         route, assigned, handle = self.claude_run()
         invalid = {**result(), "evidence": [], "summary": "CANARY_REJECTED_DELIVERY"}
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
+        self.frames("claude", [init_frame(model=route["model"]), RATE_LIMIT, result_frame(json.dumps(invalid))])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual([], self.workspace_entries())
         self.assertEqual("missing_evidence", output["bridge_report"]["result_validation_reason_code"])

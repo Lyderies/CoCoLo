@@ -1555,7 +1555,7 @@ class FloorTests(unittest.TestCase):
         from codex_agents import collector_client, project_history
         from codex_agents.history_contracts import HistoryError
         releases = json.loads((Path(__file__).resolve().parents[1] / 'runtime-releases.json').read_text())
-        floor = '0.8.92'
+        floor = '0.8.93'
         floor_parts = tuple(map(int, floor.split('.')))
         older_releases = [
             version for version in releases

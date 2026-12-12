@@ -95,3 +95,78 @@ Claude narrowing below 2.1.333 (primary decision: S47C-4 failure rule + owner 11
 
 No assertion was removed. Unrelated assertions kept: `test_providers` Claude boundary rows (2.1.0, 2.1.123 admitted;
 2.2.0, 2.0.99 refused) still hold under `<2.1.333`; `test_s33g_check_client` uses its own literal ranges.
+
+## 0.8.93 Codex 0.177.1 admission (2026-12-12)
+
+- `test_s47c_clients.GateRuleTests`: candidate 0.174.0 and its executable hash
+  → 0.177.1 and its executable hash. The other-build examples now include the
+  neighboring 0.177.0 and the prior 0.174.0 candidate. Gate success
+  `>=0.164.0,<0.175.0` → `>=0.164.0,<0.178.0`. Gate failure
+  `>=0.164.0,<0.170.0` → `>=0.164.0,<0.175.0`, the last published interval.
+  The existing identity, mutation and five-probe assertions still apply.
+- `test_s47c_clients.ShippedPinTests.test_status_boundaries_and_equivalence_of_both_formats`:
+  maximum `0.175.0` → `0.178.0`, 0.174.0 and 0.174.3 top → reviewed,
+  0.175.0 outside → reviewed. Added 0.176.0 reviewed, 0.177.0/1/2 top
+  and 0.178.0 outside. The new runner test covers both boundaries and
+  the reviewed Codex version syntax.
+- `test_s47c_clients.LaunchIdentityTests`: comment upper bound 0.175.0 →
+  0.178.0. The expected candidate hash now comes from the 0.177.1 gate
+  record and the prior 0.174.0 hash is asserted explicitly. Added the
+  0.177.1 identity, multi-agent text, and absence of a spawn tool to the
+  comment check. The launch option check now also asserts all four new flags
+  are absent.
+- `test_providers.AdmissionTests.test_client_version_must_be_inside_the_reviewed_range`:
+  0.175.0 refused → admitted under the widened interval. Added 0.177.1
+  admitted and 0.178.0 refused.
+- `test_routing.ProviderRoutingTests.test_policy_validates_admission_settings` and
+  `test_s17c_installed_catalogue.test_low4_admission_range_comes_from_catalogue`:
+  expected maximum 0.175.0 → 0.178.0. The routing invalid-range mutation
+  uses minimum 0.178.0 in place of 0.175.0 to keep testing equal bounds.
+- The current release check in `test_runtime_release.RuntimeReleaseTests`
+  extends the digest lookup by VERSION to assert VERSION equals 0.8.93, its
+  digest matches the runtime, and the last two keys are 0.8.92 → 0.8.93 with the
+  exact published 0.8.92 digest. AS-5 still pins the published 0.8.90 and 0.8.91 digests.
+- In `test_s47d_claude.VersionRecordTests`, the current version and digest key
+  move from 0.8.92 to 0.8.93. The final release key check expands from 0.8.92
+  to the 0.8.92 → 0.8.93 tail.
+  The historical digest checks now include the published 0.8.92 digest
+  and require that it differs from the current digest. The Claude
+  bridge fixtures still use the routed model in their init frames.
+- In `test_upd0888_older_install_bytecode.VersionBumpTests`, current VERSION
+  moves from 0.8.92 to 0.8.93. The version chain gains the 0.8.92 → 0.8.93 tail and
+  pins the published 0.8.92 digest alongside the existing 0.8.87 check.
+  The runtime digest must match the current version and differ from both
+  published digests.
+- Existing CC-1 coverage in `test_routing.RoutingTests` still expects
+  GPT-6.3-Astra with 0.177.1 and an audited GPT-6-Astra fallback with 0.169.0.
+- The check in `test_b4t_takeover_store.test_a_store_written_by_this_build_refuses_earlier_releases_from_0868`
+  moves the floor written by the current build from 0.8.92 to 0.8.93.
+  The earlier-release refusal loop now includes 0.8.92.
+
+## 0.8.93 batch correction 1
+
+- `test_claude_init_plugins.ChildInitTests` reports the routed model in fake
+  Claude init frames. Each rejection case still supplies its original plugin,
+  permission mode, or extra directory. The direct init check still compares
+  a Sonnet frame against Haiku to exercise `model_mismatch`.
+- `test_claude_structured_output.StructuredOutputTests` reports the routed model
+  in fake init and assistant frames. The result equality check still compares
+  against the final structured result. The tool, version, and malformed or
+  missing output cases retain their original inputs. Existing assertions in
+  both files are unchanged.
+
+## 0.8.93 batch correction 2
+
+- `test_b4t_record_after_handover.ClaudeChildRecordAfterHandOverTests.run_child`
+  changes `init_frame()` to `init_frame(model=model)`, using the model from the
+  route passed to dispatch. The replay reaches the hand-over checks with the
+  routed model in its init frame and the same result frame.
+- `test_trial_run_driver_bugs.ClaudeChildRunClosingTests.test_a_claude_run_denied_at_claim_closes_by_itself`
+  expands the `open_claude_run()` unpack from four values to five, discarding the
+  returned model with `_`. The claim denial still occurs before client launch.
+
+All assertions and deliberate mismatch inputs in both modules are unchanged.
+
+The diagnostic delivery replay now supplies the routed Claude model to the init frame. The empty evidence input and every validation, history and report assertion remain unchanged. Partition 5 previously stopped before result validation.
+
+In test_b4t_native_p69 the exact stored floor assertion and successful check_floor input advance from 0.8.90 to 0.8.93, the version performing the update. Partition 6 observed 0.8.93 in the adopted store. The older 0.8.69 refusal is unchanged.

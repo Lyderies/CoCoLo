@@ -556,7 +556,7 @@ class SecurityCorrectionTests(unittest.TestCase):
         policy = json.loads((ORCHESTRATION_ROOT / 'config/routing-policy.json').read_text())
         policy['providers']['codex']['client_versions'] = {'minimum': '99.0.0', 'maximum_exclusive': '100.0.0'}
         self.assertEqual(admission_settings(policy, 'codex')['client_versions'],
-                         {'minimum': '0.164.0', 'maximum_exclusive': '0.175.0'})  # S47C-3: widened
+                         {'minimum': '0.164.0', 'maximum_exclusive': '0.178.0'})  # S47C-3: widened
 
     @requirements('PP-7.2')
     def test_low5_disabled_markers_still_make_mixed_host_unknown(self):

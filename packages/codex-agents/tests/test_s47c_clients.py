@@ -36,10 +36,10 @@ WHY_FAKE = ('The real bridge dispatch runs against the fake client process at it
             'these refusals needs a provider sign-in, which is the live check (S47C-2/4), not a test.')
 
 # FIX-R1 M1: the candidate each gate can admit is fixed here, independently of the gate record: the exact build that
-# REQUIREMENTS.md names (S47C-1 0.174.N, S47C-4 2.1.336) and its darwin-arm64 executable sha256, which matched the
-# publisher's checksum (EVIDENCE.md, Identities). A record naming another version, executable or launch never admits.
+# REQUIREMENTS.md names (S47C-1 0.177.1, S47C-4 2.1.336) and its darwin-arm64 executable sha256
+# (EVIDENCE.md). A record naming another version, executable or launch never admits.
 CANDIDATES = {
-    'codex': {'version': '0.174.0', 'executable_sha256': '5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7'},
+    'codex': {'version': '0.177.1', 'executable_sha256': 'fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989'},
     'claude': {'version': '2.1.336', 'executable_sha256': '5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772'},
 }
 # G2: every check runs an executable installed under the private test prefix (worktree-relative), never an owner install.
@@ -135,7 +135,7 @@ class GateRuleTests(unittest.TestCase):
 
     @requirements('S47C-8', 'S47C-3', 'S47C-4', 'S47C-5', why_not_scenario=WHY)
     def test_a_failed_or_inconclusive_check_keeps_codex_and_excludes_claude_2_1_336(self):
-        for provider, admitted_range, fallback in (('codex', '>=0.164.0,<0.175.0', '>=0.164.0,<0.170.0'),
+        for provider, admitted_range, fallback in (('codex', '>=0.164.0,<0.178.0', '>=0.164.0,<0.175.0'),
                                                    ('claude', '>=2.1.0,<2.2.0', '>=2.1.0,<2.1.333')):
             with self.subTest(provider=provider):
                 self.assertEqual(admitted_range, selected(provider, self.passing(provider), self.digest[provider]))
@@ -151,7 +151,8 @@ class GateRuleTests(unittest.TestCase):
     @requirements('S47C-8', 'S47C-1', 'S47C-3', 'S47C-4', why_not_scenario=WHY)
     def test_a_record_for_another_candidate_is_refused(self):
         # FIX-R1 M1: both records agreeing is not enough; they must name the required candidate and the current launch.
-        others = {'codex': ('0.174.1', '0.169.0', '0.0.1'), 'claude': ('2.1.335', '2.1.337', '2.1.323')}
+        others = {'codex': ('0.177.0', '0.174.1', '0.174.0', '0.169.0', '0.0.1'),
+                  'claude': ('2.1.335', '2.1.337', '2.1.323')}
         for provider, other in (('codex', 'claude'), ('claude', 'codex')):
             with self.subTest(provider=provider):
                 self.assertEqual(CANDIDATES[provider]['version'], GATES[provider]['comparison']['version'])
@@ -256,12 +257,11 @@ class ShippedPinTests(unittest.TestCase):
 
     @requirements('S47C-8', why_not_scenario=WHY)
     def test_status_boundaries_and_equivalence_of_both_formats(self):
-        self.assertEqual('>=0.164.0,<0.175.0', catalogue_range('codex'))
         # S47d: the Claude rows moved to tests.test_s47d_claude.RecordedGateTests (the range S47D-4 selected).
         table = {
-            # S47C-8 (live checks passed, range widened): 0.169.x top -> reviewed, 0.174.x outside -> top, 0.175.0 outside.
             'codex': {'0.163.9': OUTSIDE, '0.164.0': IN, '0.168.12': IN, '0.169.0': IN, '0.169.7': IN,
-                      '0.170.0': IN, '0.173.9': IN, '0.174.0': TOP, '0.174.3': TOP, '0.175.0': OUTSIDE, '1.0.0': OUTSIDE},
+                      '0.170.0': IN, '0.173.9': IN, '0.174.0': IN, '0.174.3': IN, '0.175.0': IN, '0.176.0': IN,
+                      '0.177.0': TOP, '0.177.1': TOP, '0.177.2': TOP, '0.178.0': OUTSIDE, '1.0.0': OUTSIDE},
         }
         for provider, rows in table.items():
             minimum, maximum = (tuple(map(int, v.split('.'))) for v in policy_bounds(provider))
@@ -273,6 +273,32 @@ class ShippedPinTests(unittest.TestCase):
                     inside = minimum <= tuple(map(int, version.split('.'))) < maximum
                     self.assertEqual(inside, version_reviewed(version, catalogue_range(provider)))
                     self.assertEqual(inside, message != OUTSIDE)
+        self.assertEqual('>=0.164.0,<0.178.0', catalogue_range('codex'))
+
+    @requirements('S47C-8', why_not_scenario='The runner reads a fake version response at its process boundary.')
+    def test_runner_enforces_the_installed_codex_range(self):
+        from codex_agents import runner
+
+        worker = runner.Runner.__new__(runner.Runner)
+        worker.policy = runner.load_policy()
+        worker.project = ORCHESTRATION_ROOT
+        worker.codex_unavailable = None
+        for version, expected in (
+            ('0.163.9', 'below the tested minimum'),
+            ('0.164.0', None),
+            ('0.175.0', None),
+            ('0.177.1', None),
+            ('0.177.1-alpha.1', 'version could not be read'),
+            ('0.178.0', 'outside the reviewed range'),
+        ):
+            response = mock.Mock(returncode=0, stdout=f'codex-cli {version}\n'.encode())
+            with self.subTest(version=version), mock.patch.object(runner.orch_proc, 'run', return_value=response):
+                worker._codex_version = None
+                reason = worker.codex_unavailable_reason()
+                if expected is None:
+                    self.assertIsNone(reason)
+                else:
+                    self.assertIn(expected, reason or '')
 
 
 class LaunchIdentityTests(unittest.TestCase):
@@ -297,14 +323,17 @@ class LaunchIdentityTests(unittest.TestCase):
         self.assertEqual(('--ignore-user-config', '--ignore-rules', '--ephemeral'), bridge.CODEX_REQUIRED_EXEC_OPTIONS)
         for option in bridge.CODEX_REQUIRED_EXEC_OPTIONS:
             self.assertIn(option, argv)
+        self.assertTrue({'--cloud', '--env', '--remote', '--remote-auth-token-env'}.isdisjoint(argv))
 
     @requirements('S47C-3', 'S47C-4', why_not_scenario=WHY)
     def test_bridge_comments_state_what_stands_behind_each_build(self):
         codex = BRIDGE_SOURCE[BRIDGE_SOURCE.index('# Codex features switched off'):
                               BRIDGE_SOURCE.index('CODEX_REQUIRED_EXEC_OPTIONS =')]
         claude = BRIDGE_SOURCE[BRIDGE_SOURCE.index('# CI-4:'):BRIDGE_SOURCE.index('CLAUDE_ALLOWED_BUILTIN_PLUGINS =')]
-        for needle in ('0.164.0 was checked live', '0.169.0', '0.174.0', 'admitted, unverified', 'up to, but not including, 0.175.0',
+        for needle in ('0.164.0 was checked live', '0.169.0', '0.174.0', '0.177.1', 'admitted, unverified',
+                       'up to, but not including, 0.178.0', '<multi_agent_role>', 'no spawn tool was offered',
                        'checked live', GATES['codex']['comparison']['executable_sha256'],
+                       '5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7',
                        GATES['codex']['baseline_live']['executable_sha256']):
             self.assertIn(needle, ' '.join(codex.replace('#', ' ').split()))
         for needle in ('2.1.336', 'up to, but not including, 2.1.333', 'cc-plugin-verbs', 'ui_invalidate', 'admitted, unverified',

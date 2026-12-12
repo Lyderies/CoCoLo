@@ -1462,6 +1462,10 @@ class Runner:
     def codex_unavailable_reason(self):
         """None when Codex may run, else a plain reason: no usable window threshold or weights, a CLI version
         outside the tested range, or usage that could not be read twice in a row."""
+        from .learning_contracts import parse_semver
+        from .providers import parse_client_version
+        from .routing import reviewed_client_versions
+
         pol = self.policy
         if self.codex_unavailable:
             return self.codex_unavailable
@@ -1469,28 +1473,34 @@ class Runner:
             return "codex_window_stop_pct is missing or is not a number above 0 and up to 100, so the plan window cannot be enforced"
         if not orch_codex_usage.valid_weights(pol.get("codex_weights")):
             return "codex_weights is missing or invalid (it needs numbers for cached and output)"
+        cmd = tuple(pol.get("codex_command") or ["codex"])
+        if self._codex_version is None or self._codex_version[0] != cmd:
+            try:
+                launch = child_launch('codex', list(cmd) + ["--version"], os.environ,
+                                      purpose='diagnostic', command_prefix=cmd)
+                r = orch_proc.run(launch.argv, env=launch.environment, cwd=self.project, timeout=pol.get("git_timeout_s", 10),
+                                  limit=4096)
+                text = r.stdout if r.returncode == 0 else b""
+            except (OSError, ValueError):
+                text = b""
+            self._codex_version = (cmd, text)
+        version = parse_client_version('codex', self._codex_version[1])
+        if version is None:
+            self._codex_version = None
+            return "the Codex CLI version could not be read (%s --version)" % " ".join(cmd)
+        have = parse_semver(version)
+        reviewed = reviewed_client_versions('codex')
+        minimum, maximum = reviewed['minimum'], reviewed['maximum_exclusive']
+        if have < parse_semver(minimum):
+            return f"Codex CLI version {version} is below the tested minimum {minimum}"
+        if have >= parse_semver(maximum):
+            return f"Codex CLI version {version} is outside the reviewed range (requires a version below {maximum})"
         lo, hi = pol.get("codex_version_min"), pol.get("codex_version_max")
-        if lo or hi:
-            cmd = tuple(pol.get("codex_command") or ["codex"])
-            if self._codex_version is None or self._codex_version[0] != cmd:
-                try:
-                    launch = child_launch('codex', list(cmd) + ["--version"], os.environ,
-                                          purpose='diagnostic', command_prefix=cmd)
-                    r = orch_proc.run(launch.argv, env=launch.environment, cwd=self.project, timeout=pol.get("git_timeout_s", 10),
-                                      limit=4096)
-                    text = r.stdout.decode("utf-8", "replace").strip() if r.returncode == 0 else ""
-                except (OSError, ValueError):
-                    text = ""
-                self._codex_version = (cmd, text)
-            text = self._codex_version[1]
-            have = orch_codex_usage.version_tuple(text)
-            if have is None:
-                self._codex_version = None
-                return "the Codex CLI version could not be read (%s --version)" % " ".join(cmd)
-            if lo and have < (orch_codex_usage.version_tuple(lo) or (0,)):
-                return "Codex CLI version %s is below the tested minimum %s" % (".".join(map(str, have)), lo)
-            if hi and orch_codex_usage.version_tuple(hi) and have > orch_codex_usage.version_tuple(hi):
-                return "Codex CLI version %s is above the tested maximum %s" % (".".join(map(str, have)), hi)
+        if lo and have < (orch_codex_usage.version_tuple(lo) or (0,)):
+            return f"Codex CLI version {version} is below the tested minimum {lo}"
+        upper = orch_codex_usage.version_tuple(hi)
+        if upper is not None and have > upper:
+            return f"Codex CLI version {version} is above the tested maximum {hi}"
         return None
 
     def _note_window(self, reading):

@@ -179,7 +179,7 @@ CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # live on codex-cli 0.164.0: under `--ephemeral`, `spawn_agent` fails before any
 # sub-agent run because no rollout exists, and no item event is emitted for the
 # attempt. The Codex range admitted by config/model-catalogue.json (mirrored in
-# config/routing-policy.json) runs from that build up to, but not including, 0.175.0,
+# config/routing-policy.json) runs from that build up to, but not including, 0.178.0,
 # and what stands behind it differs by build:
 # - 0.164.0 was checked live.
 # - 0.169.0 (darwin-arm64 executable sha256
@@ -202,8 +202,23 @@ CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 #   but no sub-agent tool is offered), and was checked live on the same identity (same
 #   executable sha256 and launch digest) with the same five probes, all passed, so the
 #   range was widened to it (S47C-3).
+# - 0.177.1 (darwin-arm64 executable sha256
+#   fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989) passed the
+#   comparison with 0.169.0 against a loopback mock. Both exited successfully with the
+#   same event and item types, no outside attempts, no unexpected paths and no top-level
+#   request tools. The feature disables and code_mode_host were unchanged. A developer
+#   `<multi_agent_role>` message announces four concurrency slots. The launch sets
+#   multi_agent_v2 disabled with disable_native_tools=true, and no spawn tool was offered.
+#   `codex exec` still lists the required options. The launch passes none of the new
+#   options: --cloud, --env, --remote, --remote-auth-token-env.
+#   All five production-launch probes passed on the same identity (2026-12-12): spawn
+#   was unavailable, outside writes and network were denied, listed skills installed
+#   or started no MCP dependency, and the planted rules and config had no effect.
+#   Every probe left no processes or catcher connections, removed its markers and left
+#   config.toml unchanged.
 # - Every other build in the range is admitted, unverified (owner 1128 A: range
-#   admission; a live recheck runs before each release).
+#   admission; a live recheck runs before each release), including 0.175.x, 0.176.x
+#   and 0.177.x builds other than 0.177.1.
 # Widening the range again requires the same comparison and a live containment check on
 # one identity (exact build, executable sha256 and launch digest) first.
 # `skill_mcp_dependency_install` lets a skill the prompt mentions install and start
@@ -217,9 +232,9 @@ CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # `codex_exec_options_unavailable`.
 CODEX_REQUIRED_EXEC_OPTIONS = ("--ignore-user-config", "--ignore-rules", "--ephemeral")
 # The routed Codex role's developer instructions reach a bridged child as this
-# configuration key, which codex-cli 0.164.0, 0.169.0 and 0.174.0 render as a developer message
-# (0.164.0 and 0.169.0 checked with `codex debug prompt-input`, 0.174.0 in the request it
-# sends to a local mock; neither makes a model call).
+# configuration key, which codex-cli 0.164.0, 0.169.0, 0.174.0 and 0.177.1 render as a
+# developer message (checked offline via `codex debug prompt-input` or in a request to
+# a local mock).
 CODEX_DEVELOPER_INSTRUCTIONS_KEY = "developer_instructions"
 # This allowlist backs up the switches above. It only detects emitted, typed events: anything outside it stops the child, but it does not
 # prevent a call and cannot see one that emits no event.

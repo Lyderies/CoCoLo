@@ -145,14 +145,15 @@ class InitCheckTests(unittest.TestCase):
 class ChildInitTests(BridgeTestCase):
     """CI-1 and CI-3 for a routed child: the real-settings frame runs to its result, a disallowed one stops."""
 
-    def run_with(self, first):
+    def run_with(self, init_changes):
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [first, {"sleep": 30}, result_frame()])
+        init = frame_2_1_323(**{"model": route["model"], "tools": STRUCTURED, **init_changes})
+        self.frames("claude", [init, {"sleep": 30}, result_frame()])
         return self.dispatch(route, assigned, handle)["bridge_report"]["outcome"]
 
     def test_CI_1_a_child_with_the_real_settings_frame_runs_to_its_result(self):
         route, assigned, handle = self.claude_run()
-        init = frame_2_1_323(model="claude-opus-5-5", tools=STRUCTURED)
+        init = frame_2_1_323(model=route["model"], tools=STRUCTURED)
         self.frames("claude", [init, RATE_LIMIT, result_frame()])
         output = self.dispatch(route, assigned, handle)
         report = output["bridge_report"]
@@ -160,15 +161,11 @@ class ChildInitTests(BridgeTestCase):
         self.assertEqual(result(), output["result"])
 
     def test_CI_3_a_child_stops_with_the_reason_of_the_violation(self):
-        model = "claude-opus-5-5"
         cases = {
-            "init_plugin_not_allowed": frame_2_1_323(model=model, tools=STRUCTURED,
-                                                      plugins=[builtin("cc-plugin-sec-default")]),
-            "init_plugin_not_disabled": frame_2_1_323(model=model, tools=STRUCTURED,
-                                                       plugins=[PRIVACY, builtin("cc-plugin-telemetry")]),
-            "init_permission_mode_mismatch": frame_2_1_323(model=model, tools=STRUCTURED, permissionMode="default"),
-            "init_additional_directories_present": frame_2_1_323(model=model, tools=STRUCTURED,
-                                                                  additional_directories=["/x"]),
+            "init_plugin_not_allowed": {"plugins": [builtin("cc-plugin-sec-default")]},
+            "init_plugin_not_disabled": {"plugins": [PRIVACY, builtin("cc-plugin-telemetry")]},
+            "init_permission_mode_mismatch": {"permissionMode": "default"},
+            "init_additional_directories_present": {"additional_directories": ["/x"]},
         }
         for reason, init in cases.items():
             with self.subTest(reason=reason):

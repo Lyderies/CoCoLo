@@ -349,7 +349,7 @@ provider API key, and a run handle that was already dispatched.
 - Every bridged child's prompt carries the objective, each required criterion's id and
   description, the literal result template and its rules, after `--`. Codex children
   also get the routed role's developer instructions as `-c developer_instructions=...`
-  (codex-cli 0.164.0, 0.169.0 and 0.174.0 render that as a developer message), read from the role's agent
+  (codex-cli 0.164.0, 0.169.0, 0.174.0 and 0.177.1 render that as a developer message), read from the role's agent
   file and refused unless the file and the instructions hash to what the run's execution
   configuration recorded.
 - Codex children run `codex exec` read-only and ephemeral, between non-spending
@@ -367,12 +367,12 @@ provider API key, and a run handle that was already dispatched.
   (`--disable <feature>`, never `code_mode_host`) and web search
   (`web_search="disabled"`). The feature disables plus `--ephemeral` are the pre-dispatch denial (on
   codex-cli 0.164.0, `spawn_agent` fails before any sub-agent run because no rollout
-  exists). The admitted Codex range runs from 0.164.0 up to, but not including, 0.175.0.
-  0.164.0, 0.169.0 and 0.174.0 were checked live; on 0.169.0 and 0.174.0 the options,
-  features, event names and developer-message rendering this launch relies on were also
-  compared without a model call and are unchanged (0.174.0 on the same build and launch
-  as its live check). The builds in between were neither compared nor checked. Widening
-  the range further needs the same comparison and a live containment check first. The event
+  exists). The admitted Codex range is `>=0.164.0,<0.178.0`.
+  0.164.0, 0.169.0, 0.174.0 and 0.177.1 were checked live. The 0.174.0 and 0.177.1
+  comparisons with 0.169.0 used a loopback mock on the same build and launch as their
+  respective live checks. The range admits other builds with no recorded live check,
+  including 0.175.x, 0.176.x and other 0.177.x builds. Widening the range further
+  requires both checks on one identity. The event
   stream is allowlisted only to
   detect emitted, typed events: only the events `thread.started`, `turn.started`,
   `turn.completed`, `turn.failed`, `error` and `item.started/updated/completed`, and

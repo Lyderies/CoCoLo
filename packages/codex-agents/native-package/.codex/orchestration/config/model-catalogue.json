@@ -285,7 +285,7 @@
         "auth.openai.com",
         "chatgpt.com"
       ],
-      "reviewed_client_range": ">=0.164.0,<0.175.0"
+      "reviewed_client_range": ">=0.164.0,<0.178.0"
     },
     "claude": {
       "label": "Claude",

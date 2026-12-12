@@ -187,7 +187,7 @@ class RecordedChildRunsReachTheReportTests(test_bridge.BridgeTestCase):
         frame = test_bridge.result_frame()
         frame["usage"] = {"input_tokens": 120, "output_tokens": 30, "cache_read_input_tokens": 400,
                           "cache_creation_input_tokens": 80}
-        self.frames("claude", [test_bridge.init_frame(), test_bridge.RATE_LIMIT, frame])
+        self.frames("claude", [test_bridge.init_frame(model=route["model"]), test_bridge.RATE_LIMIT, frame])
         output = self.dispatch(route, assigned, handle)
         self.commit(route, assigned, handle, output)
         report = self.report()
@@ -221,7 +221,7 @@ class RecordedChildRunsReachTheReportTests(test_bridge.BridgeTestCase):
         route, assigned, handle = self.claude_run()
         frame = test_bridge.result_frame()
         frame["usage"] = None
-        self.frames("claude", [test_bridge.init_frame(), test_bridge.RATE_LIMIT, frame])
+        self.frames("claude", [test_bridge.init_frame(model=route["model"]), test_bridge.RATE_LIMIT, frame])
         self.commit(route, assigned, handle, self.dispatch(route, assigned, handle))
         report = self.report()
         (row,) = [run for run in report["runs"] if run["provider"] == "claude"]

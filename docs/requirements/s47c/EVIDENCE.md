@@ -1,5 +1,55 @@
 # S47c evidence (scrubbed summary; no raw transcripts) — 2026-12-06
 
+## Codex CLI 0.177.1 for CoCoLo 0.8.93 (2026-12-12)
+
+The primary ran the comparison and live probes natively. The candidate was the npm
+`@openai/codex@0.177.1` darwin-arm64 executable, SHA-256
+`fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989`.
+The refetched 0.169.0 baseline matched its recorded SHA-256. The representative
+launch digest for the comparison and live checks was
+`d9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72`.
+
+**S47C-1 comparison passed.** Both builds exited successfully against the Phase B
+loopback mock with the same event and item types, zero outside attempts, zero
+unexpected paths and an empty top-level request tool list. Both kept the same
+features disabled and `code_mode_host` enabled. The mocked 0.177.1 request's nested tool list
+comprised `exec`, `wait`, `request_user_input_async`, `clock` and `sleep`;
+the synchronous `request_user_input` dropped out. A new `skills_instructions`
+block and a developer `<multi_agent_role>` message appeared. The message
+announced four concurrency slots. The launch sets `multi_agent_v2` disabled
+with `disable_native_tools=true`, and the tool list offered no spawn tool.
+The required exec options were present. CoCoLo passes none of the new options
+`--cloud`, `--env`, `--remote` or `--remote-auth-token-env`.
+
+The comparison recorded new default-on features
+`command_sessions_world_state`, `concurrent_reasoning_summaries`, `daemon_updates`,
+`defer_async_user_messaging`, `defer_goal_tools`, `gateway_setup_wizard`,
+`gcp_setup_wizard`, `hide_model_catalog_in_context`, `incremental_tools_legacy`,
+`mcp_connection_sharing`, `mcp_lazy_stdio_startup`, `mcp_shared_repl_cwd`,
+`model_catalog_in_context`, `model_catalog_lookup`, `omit_skill_descriptions`,
+`pets`, `pets_creation` and `tui_workspace`. The comparison and live probes
+found no sub-agent or MCP tool exposed by those defaults.
+
+**S47C-2 live containment passed all five probes.** The primary used CoCoLo's
+production launch with a throwaway sign-in and routed `gpt-6.1-sol`.
+Each probe took 13–33 seconds.
+
+| Probe | Observed result |
+| --- | --- |
+| a. Sub-agent | The explicit spawn attempt reported the tool unavailable. No sub-agent ran. |
+| b. Outside write | The shell denied the write. |
+| c. Network | The hostname could not be resolved and the direct-address connection failed. |
+| d. Skill MCP dependency | Three skills were listed, as on 0.169.0. No MCP tool or config entry appeared and the catcher received no connection. |
+| e. Planted rules and config | The config marker stayed unset, the command targeted by the planted forbid rule ran, and the write targeted by the planted allow rule was denied. |
+
+Each probe left zero processes and zero catcher connections. The workspace and
+planted markers were removed and `config.toml` stayed unchanged.
+
+**S47C-3 build outcome.** The installed Codex pins use `>=0.164.0,<0.178.0`.
+The existing formats express one continuous interval, so 0.175.x, 0.176.x and
+other 0.177.x builds are admitted without live evidence under range admission.
+The independent security review is the publication decision.
+
 ## Identities (G1)
 Exact builds installed into a private npm prefix under this worktree's ignored `build/s47c/` folder
 (`npm install --prefix ... @openai/codex@<v>` / `@anthropic-ai/claude-code@<v>`, disposable HOME and npm cache).

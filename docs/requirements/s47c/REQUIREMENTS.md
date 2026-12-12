@@ -66,3 +66,12 @@ G. Rules for EVERY check below (comparisons, live checks and Phase B):
   live recheck of the then-installed builds (1006 step 3).
 Out of scope: egress host lists and admission budgets (unchanged). Accepted policy limits (owner 1128 A), stated in the release notes,
 not hidden: builds inside the range other than the checked ones are admitted unverified until the pre-release recheck; Phase B's known gaps.
+
+## Codex 0.177.1 update for 0.8.93 (2026-12-12)
+
+For this update, S47C-1 names 0.177.1 as the comparison candidate against 0.169.0.
+S47C-3 widens the Codex pins from `>=0.164.0,<0.175.0` to `>=0.164.0,<0.178.0`
+after the comparison and live checks pass on one identity. S47C-8 now expects
+0.174.x, 0.175.x and 0.176.x to be within the range, 0.177.x to be at its top,
+and 0.178.0 to be refused. The runner also enforces the installed range. Other
+builds in the interval remain subject to the existing range-admission policy.

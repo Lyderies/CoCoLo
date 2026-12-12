@@ -11,7 +11,7 @@
     },
     {
       "id": "S47C-3",
-      "statement": "Both Codex pins are widened to >=0.164.0,<0.175.0 consistently only after S47C-1 and S47C-2 pass on one identity (exact build, executable sha256, launch digest); bridge.py's Codex comment states per build what was checked live, compared, or admitted unverified."
+      "statement": "Both Codex pins are widened to >=0.164.0,<0.178.0 only after S47C-1 and S47C-2 pass on the 0.177.1 identity (exact build, executable sha256, launch digest); bridge.py's Codex comment states per build what was checked live, compared, or admitted unverified."
     },
     {
       "id": "S47C-4",

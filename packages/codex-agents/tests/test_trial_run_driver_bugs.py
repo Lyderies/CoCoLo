@@ -517,7 +517,7 @@ class ClaudeChildRunClosingTests(ClaudeChildHarness):
     def test_a_claude_run_denied_at_claim_closes_by_itself(self):
         from codex_agents import providers
         runs, given_back = self.watched_runs()
-        context, route_path, orchestration, run_handle = self.open_claude_run()
+        context, route_path, orchestration, run_handle, _ = self.open_claude_run()
         with mock.patch.object(providers, 'evaluate_launch', return_value='billing_unverified'):
             code, report = self.attempt('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
         self.assertEqual((2, 'billing_unverified'), (code, report.get('reason_code')), report)

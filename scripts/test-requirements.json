@@ -11679,7 +11679,7 @@
    "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate"
   ],
   "source": "tests/requirements/s47c.json#S47C-3",
-  "statement": "Both Codex pins are widened to >=0.164.0,<0.175.0 consistently only after S47C-1 and S47C-2 pass on one identity (exact build, executable sha256, launch digest); bridge.py's Codex comment states per build what was checked live, compared, or admitted unverified."
+  "statement": "Both Codex pins are widened to >=0.164.0,<0.178.0 only after S47C-1 and S47C-2 pass on the 0.177.1 identity (exact build, executable sha256, launch digest); bridge.py's Codex comment states per build what was checked live, compared, or admitted unverified."
  },
  "S47C-4": {
   "checks": [
@@ -11726,6 +11726,7 @@
    "codex:tests.test_s47c_clients.GateRuleTests.test_only_two_passes_on_one_identity_admit",
    "codex:tests.test_s47c_clients.LaunchIdentityTests.test_recorded_evidence_names_the_current_effective_launch",
    "codex:tests.test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47c_clients.ShippedPinTests.test_runner_enforces_the_installed_codex_range",
    "codex:tests.test_s47c_clients.ShippedPinTests.test_status_boundaries_and_equivalence_of_both_formats"
   ],
   "source": "tests/requirements/s47c.json#S47C-8",
