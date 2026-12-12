@@ -807,6 +807,79 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
             self.assertTrue(safety.observe(world, ready=True).ready)
 
+    def interrupted_publication(self, point):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            safety.quiet(world)
+            prior = safety.observe(world, ready=True)
+            project = digest(str(world.project.resolve()).encode())
+            store = world.home / ".codex/cocolo-setup" / project
+            copies = world.home / ".codex/agent-orchestration"
+            bucket = copies / project[:12]
+            marker = world.home / ".e2e-bin"
+            journal = safety.shared.state_dir(world) / "update-takeover.json"
+            self.assertFalse(journal.exists())
+            next_step = {
+                "project": "                os.rename(self.name, runtime, src_dir_fd=self.store, dst_dir_fd=container)\n",
+                "protected": "                host._record_bytecode_install(container, copy, binding)\n",
+                "record": '                host._write_new_file(pins, runtime + ".lifetime", b"")\n',
+            }[point]
+            interrupt = '''                (Path.home() / ".e2e-bin/partial-publication").touch()
+                os._exit(45)
+'''
+            safety.write_patches(world, [{"module": "setup_wizard.staging", "old": next_step,
+                                          "new": interrupt + next_step}])
+            first = update_run(world, refuses=True)
+            self.assertFalse(first.timed_out)
+            self.assertNotEqual(0, first.code)
+            self.assertTrue((marker / "partial-publication").is_file(), e2e_support.diagnostic_tail(first.text))
+            path, = store.glob("*.json")
+            record = json.loads(path.read_bytes())
+            self.assertEqual("entered", record["phase"])
+            runtime, key, stage = record["runtime"], record["interpreter"], record["stage"]
+            cache = world.project / ".codex/orchestration/.cocolo-bytecode" / runtime / key
+            self.assertFalse(os.path.lexists(world.project / stage))
+            self.assertEqual(point == "project", (store / stage).is_dir())
+            self.assertEqual(point != "project", (bucket / runtime).is_dir())
+            for label, directory in (("project_stage", cache), ("protected_stage", store / stage if point == "project"
+                                                                 else bucket / runtime)):
+                info = directory.lstat()
+                self.assertEqual(record["after"][label][-1][:2], [info.st_dev, info.st_ino])
+            pins = bucket / ".pins"
+            installation = pins / f"{runtime}.{key}.install.json"
+            self.assertEqual(point == "record", installation.is_file())
+            self.assertFalse(os.path.lexists(pins / (runtime + ".lifetime")))
+            self.assertFalse(os.path.lexists(pins / (runtime + ".registered")))
+            self.assertFalse(journal.exists())
+            managed, protected, private = inventory(world.project), inventory(copies), inventory(store)
+            self.assertIsNotNone(protected.pop(f"{project[:12]}/.pins/bytecode-unproven.json"))
+            # A new process has no authority to classify this as a never-entered refusal.
+            safety.write_patches(world, [])
+            second = update_run(world, refuses=True)
+            self.assertFalse(second.timed_out)
+            self.assertNotEqual(0, second.code)
+            self.assertIn("could not confirm the hand-over record", " ".join(second.text.split()))
+            self.assertEqual(managed, inventory(world.project))
+            self.assertEqual(protected, inventory(copies))
+            self.assertEqual(private, inventory(store))
+            self.assertFalse(journal.exists())
+            current = safety.observe(world, ready=True)
+            self.assertTrue(current.ready)
+            self.assertEqual((prior.pids, prior.service_pids), (current.pids, current.service_pids))
+
+    @requirements("L11.2", why_not_scenario="Wizard exits after publishing only the project candidate.")
+    def test_interrupted_project_publication_is_not_a_cold_refusal(self):
+        self.interrupted_publication("project")
+
+    @requirements("L11.2", why_not_scenario="Wizard exits after publishing the protected copy without its record.")
+    def test_interrupted_protected_publication_is_not_a_cold_refusal(self):
+        self.interrupted_publication("protected")
+
+    @requirements("L11.2", why_not_scenario="Wizard exits after recording the copy but before the lifetime file.")
+    def test_interrupted_record_publication_is_not_a_cold_refusal(self):
+        self.interrupted_publication("record")
+
     @requirements("L11.2", why_not_scenario="Competing native writer at dispatch and verified publication at owner entry.")
     def test_wizard_excludes_native_writer_until_both_copies_are_published(self):
         with e2e_support.World() as world:
