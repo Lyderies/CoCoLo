@@ -2,6 +2,7 @@
 # ruff: noqa: I001 -- support bootstraps the native package.
 import os
 import importlib.util
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import subprocess
@@ -182,6 +183,7 @@ class AcceptanceTests(unittest.TestCase):
 
     def _selected_container_home(self, reserved):
         from tests.test_container_launch_journal import fake_launcher, write_intent, deadline_ms
+        from tests.login_identity_support import PLACEHOLDER, fixture_bind_identity
         from codex_agents.adapters import codex
         from codex_agents.login_store import LoginStore
         from codex_agents.owned_execution import OwnedExecutionKey, OwnedExecutionRegistry
@@ -190,15 +192,22 @@ class AcceptanceTests(unittest.TestCase):
         launcher.config = replace(launcher.config, login_names=(('codex', 'reader'),))
         store = LoginStore(launcher.runtime.state_root, owner_home=self.root / 'owner')
         selected = store.login('codex', 'reader')
+        fixture_bind_identity(store, 'codex', 'reader', PLACEHOLDER)
+        self.assertEqual(PLACEHOLDER, store.bound_identity('codex', 'reader'))
         token = write_intent(launcher)
         bridge_id = 'brg_' + token[4:]
         launcher.journal.admitted(token, bridge_id, deadline_ms())
         intent = launcher.journal.container_entry(bridge_id)
         if reserved:
-            launcher.admit_dispatch(intent['run_handle'], 'codex')
-            selected = launcher._admissions[intent['run_handle']][1]
+            launcher.admit_dispatch(intent['run_handle'], 'codex', account_fingerprint=PLACEHOLDER)
+            selected = launcher._admissions[intent['run_handle']].selected
             # A later config change must not replace the already reserved login.
             launcher.config = replace(launcher.config, login_names=(('codex', 'other'),))
+            other = store.login('codex', 'other')
+            self.assertNotEqual(selected.path, other.path)
+            self.assertEqual('other', dict(launcher.config.login_names)['codex'])
+        identity = ('codex', 'reader', store.root / 'logins/codex/reader')
+        self.assertEqual(identity, (selected.provider, selected.name, selected.path))
         adapter = CodexAdapter()
         for unsafe_child in (True, False):
             with self.subTest(reserved=reserved, unsafe_child=unsafe_child):
@@ -208,33 +217,53 @@ class AcceptanceTests(unittest.TestCase):
                 registry.container_launch = launcher
                 ticket = registry.issue(OwnedExecutionKey('prj_' + 'a'*32, 'b'*64,
                     'run:' + 'c'*64, bridge_id), deadline_ns=time.monotonic_ns() + 60_000_000_000)
+                original_request = deepcopy({'bridge_argv': ('/fake/codex', 'exec'),
+                    'bridge_stdin': b'task', 'workspace': str(self.workspace)})
+                boundary = mock.Mock(return_value='inert-handle')
                 with mock.patch.dict(os.environ, self.env(parent)), \
                         mock.patch.object(registry, 'prepare_container', wraps=registry.prepare_container) as prepare, \
                         mock.patch.object(codex, 'check_codex_personal_instructions',
                                           wraps=child_launch.check_codex_personal_instructions) as check:
                     if unsafe_child:
                         with self.assertRaises(child_launch.CodexPersonalInstructionsRefused) as caught:
-                            adapter.prepare_container_bridge(ticket, ['/fake/codex', 'exec'], b'task', self.workspace)
+                            adapter.prepare_container_bridge(ticket, original_request['bridge_argv'],
+                                original_request['bridge_stdin'], self.workspace)
                         self.assertIn(str(selected.path / 'AGENTS.md'), caught.exception.message)
                         prepare.assert_not_called()
+                        self.assertIsNone(registry._entry(ticket).provider_container)
+                        boundary.assert_not_called()
                     else:
                         result = None
                         try:
-                            result = adapter.prepare_container_bridge(ticket, ['/fake/codex', 'exec'],
-                                                                      b'task', self.workspace)
+                            result = adapter.prepare_container_bridge(ticket, original_request['bridge_argv'],
+                                original_request['bridge_stdin'], self.workspace)
                         except child_launch.CodexPersonalInstructionsRefused as error:
                             result = error
                         self.assertIs(result, True)
-                        prepare.assert_called_once()
+                        prepare.assert_called_once_with(ticket, adapter, original_request, self.workspace)
                     check.assert_called_once_with({'CODEX_HOME': str(selected.path)})
                     if not unsafe_child:
                         request = registry._entry(ticket).provider_container[1]
-                        self.assertEqual(str(selected.path), request['_codex_home'])
-                        boundary = mock.Mock(return_value='inert-handle')
-                        lease = store.start(adapter, selected.name, request=request, run=boundary,
-                                            reserved=selected if reserved else None)
-                        lease.finish(gone=True)
-                        self.assertEqual(str(selected.path), boundary.call_args.args[0].mount[0])
+                        self.assertNotIn('_codex_home', request)
+                        self.assertEqual({'bridge_argv', 'bridge_stdin', 'workspace'}, set(request))
+                        self.assertNotIn('prompt', request)
+                        self.assertEqual(original_request, request)
+                        self.assertIs(type(request['bridge_stdin']), bytes)
+                        with mock.patch.object(adapter, 'container_command', wraps=adapter.container_command) as command:
+                            lease = store.start(adapter, selected.name, request=request, run=boundary,
+                                                reserved=selected if reserved else None)
+                            try:
+                                command.assert_called_once_with(request, container_home=selected.path)
+                                boundary.assert_called_once()
+                                plan = boundary.call_args.args[0]
+                                self.assertEqual(identity, (plan.login.provider, plan.login.name, plan.login.path))
+                                self.assertIsNone(plan.mount)
+                                self.assertIn(SETTING, plan.command)
+                                self.assertEqual(original_request['bridge_stdin'], plan.stdin_data)
+                                self.assertEqual(original_request, request)
+                            finally:
+                                lease.finish(gone=True)
+                            self.assertFalse(lease.active)
         self.assertEqual([], self.podman.commands('create'))
 
     @requirements('S47E-D1', why_not_scenario=WHY)
@@ -313,27 +342,46 @@ class AcceptanceTests(unittest.TestCase):
 
     @requirements('S47E-C3', 'S47E-C4', why_not_scenario=WHY)
     def test_container_login_mount_wins_over_process_home(self):
+        from codex_agents.adapters import codex
         from codex_agents.login_store import LoginStore
         store = LoginStore(self.root / 'state', owner_home=self.root / 'owner')
         selected = store.login('codex', 'fixture')
+        identity = ('codex', 'fixture', store.root / 'logins/codex/fixture')
+        self.assertEqual(identity, (selected.provider, selected.name, selected.path))
+        adapter = CodexAdapter()
         for unsafe_child in (True, False):
             file = selected.path / 'AGENTS.md'
             file.write_text('private' if unsafe_child else '')
             parent = self.clean if unsafe_child else self.unsafe
             boundary = mock.Mock(return_value='inert-handle')
-            with self.subTest(unsafe_child=unsafe_child), mock.patch.dict(os.environ, self.env(parent)):
+            request = {'prompt': 'task'}
+            original_request = deepcopy(request)
+            with self.subTest(unsafe_child=unsafe_child), mock.patch.dict(os.environ, self.env(parent)), \
+                    mock.patch.object(adapter, 'container_command', wraps=adapter.container_command) as command, \
+                    mock.patch.object(codex, 'check_codex_personal_instructions',
+                                      wraps=child_launch.check_codex_personal_instructions) as check:
                 if unsafe_child:
                     with self.assertRaises(child_launch.CodexPersonalInstructionsRefused) as caught:
-                        store.start(CodexAdapter(), 'fixture', request={'prompt': 'task'}, run=boundary)
+                        store.start(adapter, 'fixture', request=request, run=boundary)
                     self.assertIn(str(file), caught.exception.message)
                     boundary.assert_not_called()
                 else:
-                    lease = store.start(CodexAdapter(), 'fixture', request={'prompt': 'task'}, run=boundary)
-                    lease.finish(gone=True)
-                    self.assertEqual(1, boundary.call_count)
-                    plan = boundary.call_args.args[0]
-                    self.assertEqual(str(selected.path), plan.mount[0])
-                    self.assertIn(SETTING, plan.command)
+                    lease = store.start(adapter, 'fixture', request=request, run=boundary)
+                    try:
+                        boundary.assert_called_once()
+                        plan = boundary.call_args.args[0]
+                        self.assertEqual(identity, (plan.login.provider, plan.login.name, plan.login.path))
+                        self.assertIsNone(plan.mount)
+                        self.assertIn(SETTING, plan.command)
+                        self.assertEqual(bridge.prompt_stdin(original_request['prompt']), plan.stdin_data)
+                    finally:
+                        lease.finish(gone=True)
+                    self.assertFalse(lease.active)
+                command.assert_called_once_with(request, container_home=selected.path)
+                check.assert_called_once_with({'CODEX_HOME': str(selected.path)})
+                self.assertNotIn('_codex_home', request)
+                self.assertEqual({'prompt'}, set(request))
+                self.assertEqual(original_request, request)
 
     @requirements('S47E-C2', why_not_scenario=WHY)
     def test_runner_clean_transport_ignores_unsafe_process_home(self):

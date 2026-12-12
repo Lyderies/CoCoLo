@@ -48,3 +48,34 @@
   private data; its sign-in refusals and executable substitution are unchanged.
 - No tests, lint, provider or container execution, activation, staging, commits,
   or installs were performed. The primary handles validation and release work.
+
+## S47e selected-home acceptance correction
+
+Only `test_reserved_container_preparation_checks_the_mounted_home`,
+`test_configured_container_preparation_checks_the_mounted_home` (through their
+shared helper), and `test_container_login_mount_wins_over_process_home` change.
+Their names and requirement decorators remain intact. The historical names
+refer to the selected login home; S26 no longer mounts that home in the child.
+
+| Previous assertion or setup | Replacement and rationale |
+| --- | --- |
+| Reserved setup called `admit_dispatch` without an account fingerprint and indexed the admission as a tuple. | Use S26's existing `fixture_bind_identity` with its disposable `PLACEHOLDER` account before real admission, assert the stored binding, pass that fingerprint to the unpatched admission method, and read `.selected`. This satisfies the actual account-binding contract rather than substituting admission policy. |
+| Reservation was followed by configuring `other`. | Retain that change, create the distinct disposable `other` home, and assert its path differs and configuration names it. The checked home and final `plan.login` must still be exactly `codex` / `reader` / the reader path. |
+| Preparation success used `assertIs(result, True)` and `prepare.assert_called_once()`. | Keep the exact `True` assertion and require the one preparation call to contain the exact ticket, adapter, original bridge request and workspace. Snapshot the supplied argv tuple, `b'task'` bytes and workspace before preparation. |
+| Dirty selected home named its `AGENTS.md` and made no preparation call. | Retain both assertions and add that the real registry still has no provider plan and the inert boundary has no calls. Keep a clean process home for this case and an unsafe process home for the clean selected-home success case. |
+| Prepared request contained `_codex_home == str(selected.path)`. | Require `_codex_home` absence, exactly `{'bridge_argv', 'bridge_stdin', 'workspace'}`, no `prompt`, exact equality to the original request, and an exact `bytes` stdin type. Assert equality again after launch planning and exact planned stdin bytes. No host or login home is inserted into the payload. |
+| Prepared launch asserted `boundary.call_args.args[0].mount[0] == str(selected.path)`. | Require one inert boundary call, exact `plan.login` provider/name/path, `plan.mount is None`, and `SETTING` in the final command. A wrapping spy requires the real `adapter.container_command` to receive exactly the unchanged bridge request and `container_home=selected.path` once. Home selection stays on the trusted side of the boundary. |
+| Standalone success asserted one boundary call, mount source path, and `SETTING`. | Retain one call and `SETTING`; replace mount indexing with `mount is None` and exact `plan.login` provider/name/path. Wrap the real command method and personal-instruction check in both directions: assert the exact trusted home keyword and `CODEX_HOME` check. Dirty refusal still names the selected `AGENTS.md` and has no boundary call. |
+| Standalone supplied only `{'prompt': 'task'}` without a payload snapshot. | Preserve that original prompt and snapshot it before each attempt. Require exactly `{'prompt'}`, `_codex_home` absence, unchanged values after either outcome, and exact prompt-derived stdin on success. Bridge payloads retain argv/stdin/workspace and have no prompt key; standalone payloads remain prompt-only. |
+| Successful leases were finished after `start`. | Finish them in `finally` and assert they are inactive afterward, including the reserved writer. Retain launcher cleanup for admissions and the existing zero engine `create` assertion for both bridge tests. |
+
+Limits: these are disposable-home acceptance tests with real tickets, registry,
+journal, identity binding, admission, command construction and login leases.
+The existing fake launcher remains the bridge fixture; no new policy mocks or
+patched admission are introduced. The standalone test uses its original
+disposable LoginStore and intercepts its sole run boundary. No provider,
+credential transport or container executes, so these assertions do not prove
+live proxy authentication, engine mount behavior or activation readiness.
+No tests, lint, mutation checks, registry updates, staging, commits, installs or
+activation were performed by this builder. The primary owns those checks and
+the mutation proof. No production code or other test assertions were changed.
