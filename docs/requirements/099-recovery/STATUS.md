@@ -43,3 +43,13 @@ clock exception, and every prior history row, task outcome and released
 capacity after retry. Keep the historical upgrade and continuity checks
 separate. The first disposable attempt with the older child helper reached
 dispatch but the recorded outcome was failed. Reproduce on the named test.
+
+The named red test observed failed instead of completed despite successful
+open and dispatch codes. The earlier helper supplies only Claude frames.
+Use the existing two-provider journey helper for the routed child, with
+its wait condition met before dispatch. The same test body passed. All
+22 original assertions remain, with eight additional assertions. The
+62 focused checks passed in 76.289 seconds and 21 guards in 7.906 seconds
+separately. Lint passed. The separate diagnostic control recorded a Codex
+route, 40 project history rows and a nondecreasing clock. These are
+stand-in clients. No historical migration, handover or live approval.

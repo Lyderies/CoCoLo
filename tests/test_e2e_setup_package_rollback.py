@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import stat
+from types import SimpleNamespace
 import sys
 import unittest
 
@@ -24,6 +25,7 @@ from e2e_checks_update_history import counts_by_kind  # noqa: E402
 from e2e_checks_update_safety import update_run  # noqa: E402
 import e2e_checks_update_safety as safety  # noqa: E402
 import e2e_support  # noqa: E402
+import test_e2e_dupd1_upgrade_journey as journey  # noqa: E402
 from test_framework import requirements  # noqa: E402
 
 GUIDE = ".agents/skills/orchestrate-agents/references/contracts.md"
@@ -135,7 +137,23 @@ def recorded_task(world):
     closed = probe.host("learning-close-orchestration", "--orchestration-handle", probe.handle, "--status", "completed")
     if closed[0] != 0:
         raise e2e_support.HarnessError("the disposable probe did not close")
-    seed = safety.run_a_child(world, "h1")
+
+    # The historical helper always arms Claude. Follow the actual route, using
+    # the existing two-provider fixture with its wait condition already met.
+    child = safety.Ctl(world, "h1")
+    world.claude_frames(e2e_support.claude_probe_frames())
+    run = child.child()
+    if run.open_code != 0:
+        raise e2e_support.HarnessError("the recovery task could not be opened")
+    gate = world.base / "child_ready"
+    gate.touch()
+    journey.arm_held_child(child, run, gate)
+    child.dispatch(run)
+    journey.release_client_frames(world, run)
+    safety.recovery.record(child, run)
+    seed = SimpleNamespace(ctl=child, run=run, project_id=child.project_id,
+                           read=safety.recovery.wait_released(world, run, seconds=40),
+                           outcome=safety.recovery.persisted_outcome(world, run, child.project_id))
     closed = seed.ctl.host("learning-close-orchestration", "--orchestration-handle", seed.ctl.handle, "--status", "completed")
     if closed[0] != 0:
         raise e2e_support.HarnessError("the recorded task did not close")
