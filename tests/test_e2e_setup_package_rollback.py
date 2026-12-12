@@ -22,6 +22,7 @@ from e2e_checks_run import trusted_interpreter_checks  # noqa: E402
 from e2e_checks_setup import summary_states  # noqa: E402
 from e2e_checks_update_history import counts_by_kind  # noqa: E402
 from e2e_checks_update_safety import update_run  # noqa: E402
+import e2e_checks_update_safety as safety  # noqa: E402
 import e2e_support  # noqa: E402
 from test_framework import requirements  # noqa: E402
 
@@ -123,6 +124,24 @@ def failed_write(world):
         folder.chmod(mode)
 
 
+def recorded_task(world):
+    """Seed the real service and store via a completed child with disposable client frames."""
+    world.claude_frames(e2e_support.claude_probe_frames())
+    world.cli("provider-observe", "--provider", "codex")
+    world.cli("provider-observe", "--provider", "claude")
+    world.host_cli("claude", *safety.PROBE)
+    probe = safety.Ctl(world, "h0")
+    probe.host("provider-observe", "--provider", "claude", "--billing-probe")
+    closed = probe.host("learning-close-orchestration", "--orchestration-handle", probe.handle, "--status", "completed")
+    if closed[0] != 0:
+        raise e2e_support.HarnessError("the disposable probe did not close")
+    seed = safety.run_a_child(world, "h1")
+    closed = seed.ctl.host("learning-close-orchestration", "--orchestration-handle", seed.ctl.handle, "--status", "completed")
+    if closed[0] != 0:
+        raise e2e_support.HarnessError("the recorded task did not close")
+    return seed
+
+
 @unittest.skipUnless(sys.platform == "darwin" and os.geteuid() != 0, "needs the non-root macOS wizard fixture")
 class PackageRecoveryTests(unittest.TestCase):
     @requirements("L11.2", why_not_scenario="Real terminal setup and updates on a disposable project with fake clients.")
@@ -133,6 +152,13 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertEqual(0, installed.code, e2e_support.diagnostic_tail(installed.text))
             project = world.project
             expected = {name: digest((project / name).read_bytes()) for name in (GUIDE, PLANNER, FIRST_AGENT, MANIFEST, packaging.MANIFEST)}
+            seed = recorded_task(world)
+            self.assertEqual((0, 0, "completed"), (seed.run.open_code, seed.run.code, seed.outcome))
+            self.assertEqual("released", seed.read.get("state"))
+            safety.quiet(world)
+            history = safety.history_dump(world, seed.project_id)
+            self.assertEqual("ok", history["integrity"])
+            self.assertTrue(any(key.startswith("outcome:") for key in history["rows"]))
             previous_content(world)
             for name, wanted in expected.items():
                 self.assertNotEqual(wanted, digest((project / name).read_bytes()), name)
@@ -164,6 +190,8 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertEqual(head, git("rev-parse", "HEAD"))
             self.assertEqual("", git("status", "--porcelain", "--untracked-files=all"))
             self.assertEqual(records, counts_by_kind(world))
+            restored = safety.history_dump(world, seed.project_id)
+            self.assertTrue(safety.history_kept(history, restored, exact=True))
             retry = world.update()
             self.assertFalse(retry.timed_out)
             self.assertEqual(0, retry.code, e2e_support.diagnostic_tail(retry.text))
@@ -173,4 +201,7 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertFalse((project / packaging.LOCK).exists())
             self.assertNotEqual(head, git("rev-parse", "HEAD"))
             self.assertEqual("", git("status", "--porcelain", "--untracked-files=all"))
-
+            recovered = safety.history_dump(world, seed.project_id)
+            self.assertTrue(safety.history_kept(history, recovered, exact=False))
+            self.assertEqual("completed", safety.recovery.persisted_outcome(world, seed.run, seed.project_id))
+            self.assertEqual("released", safety.recovery.capacity_read(world, seed.run).get("state"))

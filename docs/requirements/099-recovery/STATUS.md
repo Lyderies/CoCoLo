@@ -34,3 +34,12 @@ another 58 guards and launch checks passing separately.
 H-099-scripted-1 remains open for the original historical handover. This
 control has no older service, cross-version record migration, or live
 provider. It cannot establish project history contents or availability.
+
+## Recorded task recovery
+
+Require a completed task before the current-service failure, an exact
+history comparison after restoration with only the existing nondecreasing
+clock exception, and every prior history row, task outcome and released
+capacity after retry. Keep the historical upgrade and continuity checks
+separate. The first disposable attempt with the older child helper reached
+dispatch but the recorded outcome was failed. Reproduce on the named test.
