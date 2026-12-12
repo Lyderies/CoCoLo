@@ -79,3 +79,5 @@ Added in-place change checks for both receiver entry and restart. No previous as
 Added a separate first-preparation dispatch test. Existing assertions and the original exact refusal comparison are unchanged.
 
 Add independent native handle contention at handover dispatch and verify published project and protected artifacts on reaching the owner handler, before it acts. Existing assertions unchanged.
+
+Added a separate native installer process while the wizard is held at dispatch. Require contention, an empty write report and matching project and protected inventories before releasing dispatch. No existing assertion changes.

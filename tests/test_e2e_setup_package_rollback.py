@@ -450,6 +450,60 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertTrue(safety.observe(world, ready=True).ready)
             self.assertEqual([], proof["visible"])
 
+    @requirements("L11.2", why_not_scenario="Separate native installer process while the wizard holds its private pair.")
+    def test_another_process_cannot_adopt_the_private_wizard_pair(self):
+        import concurrent.futures
+        import time
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            safety.quiet(world)
+            marker = world.home / ".e2e-bin"
+            entry = "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n"
+            pause = '''        if args[:1] == ("learning-update-takeover",) and "run" in args:
+            gate = Path.home() / ".e2e-bin"
+            (gate / "before-run").touch()
+            until = time.monotonic() + 30
+            while not (gate / "other-finished").exists():
+                if time.monotonic() > until:
+                    raise ValueError("competing process did not finish")
+                time.sleep(.05)
+            (gate / "after-other").touch()
+            self.last_reply = {}
+            return 2
+'''
+            safety.write_patches(world, [{"module": "setup_wizard.flow", "old": entry, "new": entry + pause}])
+            copies = world.home / ".codex/agent-orchestration"
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                wizard = pool.submit(update_run, world, refuses=True)
+                try:
+                    until = time.monotonic() + 60
+                    while not (marker / "before-run").exists():
+                        if wizard.done():
+                            self.fail(e2e_support.diagnostic_tail(wizard.result().text))
+                        if time.monotonic() > until:
+                            self.fail("setup never reached dispatch")
+                        time.sleep(.05)
+                    project, protected = inventory(world.project), inventory(copies)
+                    contender = python_tool(world, ROOT / "packages/codex-agents", "install.py",
+                                            "prepare-bytecode", "--target", str(world.project), "--apply")
+                    self.assertEqual(2, contender.returncode)
+                    reply = json.loads(contender.stdout)
+                    self.assertIs(reply["ready"], False)
+                    self.assertIn("installation is in progress", reply["error"])
+                    for key in ("writes", "folders_created", "folders_removed"):
+                        self.assertEqual([], reply[key])
+                    self.assertEqual(project, inventory(world.project))
+                    self.assertEqual(protected, inventory(copies))
+                finally:
+                    (marker / "other-finished").touch()
+                failed = wizard.result()
+            self.assertFalse(failed.timed_out)
+            self.assertNotEqual(0, failed.code)
+            self.assertTrue((marker / "after-other").exists())
+            self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
+            self.assertTrue(safety.observe(world, ready=True).ready)
+
     @requirements("L11.2", why_not_scenario="Competing native writer at dispatch and verified publication at owner entry.")
     def test_wizard_excludes_native_writer_until_both_copies_are_published(self):
         with e2e_support.World() as world:
