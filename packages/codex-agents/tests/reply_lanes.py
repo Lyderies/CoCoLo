@@ -168,7 +168,7 @@ def paths(modules):
     runtime = base.parent / 'native-package' / '.codex' / 'orchestration' / 'codex_agents'
     result = {'tests.' + key: base / (key + '.py')
               for key in (*modules, 'support', 'learning_support', 'test_reply_shape_live',
-                          'reply_lanes', 'reply_lane_watch')}
+                          'reply_lanes', 'reply_lane_watch', 'reply_provenance')}
     result.update({'codex_agents.' + key: runtime / (key + '.py')
                    for key in ('account_api', 'history_api', 'account_service', 'history_service', 'reply_shapes')})
     return result
@@ -196,7 +196,19 @@ def run_one(group, modules, deadline):
         cmd = [sys.executable, '-I', '-B', '-X', 'pycache_prefix=/dev/null',
                str(Path(__file__).resolve()), token, *modules]
         pid, record = exchange(cmd, deadline, env=env, limit=4 * 1024 * 1024)
+        from tests.reply_provenance import FRAME
+        proof = record.pop('proof')
         issues = validate(record, pins, token, pid)
+        expected = int('test_account_api' in modules)
+        if (set(proof) != {'frames', 'unexplained', 'real', 'multiplicities'}
+                or any(type(proof[key]) is not int for key in ('frames', 'unexplained', 'real'))
+                or proof['frames'] != expected or record['ids'].count(FRAME) != expected
+                or proof['unexplained'] != 0 or proof['real'] < 0
+                or len(proof['multiplicities']) != 64
+                or any(c not in '0123456789abcdef' for c in proof['multiplicities'])):
+            raise LaneError('incomplete service attribution')
+        record['proof'] = proof
+        print(f"attribution {modules[0]}: {proof}", file=sys.stderr, flush=True)
         check_modules(modules, record['ids'])
         if manifest(files) != pins:
             raise LaneError('replay source changed during run')
@@ -222,8 +234,12 @@ def capture(modules, token):
     import unittest
     from tests import test_reply_shape_live as live
 
+    from tests.reply_provenance import FIXTURE_SHA, Proof
+    proof = Proof()
+
     class Outcomes(unittest.TextTestResult):
         def startTest(self, test):
+            proof.active = test
             self.before = len(self.errors), len(self.failures)
             super().startTest(test)
 
@@ -242,12 +258,16 @@ def capture(modules, token):
                 status = 'ok'
             events.append([test.id(), status])
             super().stopTest(test)
+            proof.active = None
 
     events = []
     files = paths(modules)
     pins = manifest(files)
     recorder = live.Recorder()
-    with track(recorder) as trace, live.driver_context(recorder) as stream:
+    if 'test_account_api' in modules and pins['tests.test_account_api'] != FIXTURE_SHA:
+        raise ValueError('direct frame test source changed')
+    with (track(recorder) as trace, live.driver_context(recorder) as stream,
+          proof.observe_services(recorder)):
         suite = unittest.defaultTestLoader.loadTestsFromNames([f'tests.{name}' for name in modules])
         ids = list(identities(suite))
         check_modules(modules, ids)
@@ -258,9 +278,12 @@ def capture(modules, token):
     notes = []
     if not result.wasSuccessful() or result.skipped or result.expectedFailures:
         notes.append(stream.getvalue()[-4000:])
-    if trace.missing or recorder.operations.conflicts:
-        notes.append(f'unattributed replies {trace.missing}, conflicting mappings {len(recorder.operations.conflicts)}')
+    proof.require_frame(ids, 'test_account_api' in modules)
+    if (trace.missing != proof.frames or recorder.operations.conflicts
+            or trace.attributed.total() != proof.events.total()):
+        raise ValueError('independent reply association or count mismatch')
     return dict(token=token, pid=os.getpid(), sources=pins, ids=ids, events=events, count=result.testsRun,
+                proof=proof.report(),
                 seen={k: sorted(v) for k, v in recorder.seen.items()},
                 bad={k: sorted(v) for k, v in recorder.bad.items()},
                 diagnostics='\n'.join(notes), complete=True)
