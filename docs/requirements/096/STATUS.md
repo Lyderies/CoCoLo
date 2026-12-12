@@ -13,3 +13,7 @@ The U14 batch follow-ups require that caller overrides survive fixture cleanup, 
 Use the first free fixed slot per nested test scope, retain the verified per-slot template and release only that slot on case cleanup. Normal sequential cases keep the original fixed path. The patch contexts restore the selections they replaced. No global first-use restoration. This covers nested unittest scopes with reverse-order cleanup. It does not support simultaneous process-wide mock changes from different threads. No runtime modifications and no existing assertions changed.
 
 The ordered red selection ran 25 tests with three failure and two error reports including downstream activation failures. All 25 passed after the fixture correction. Lint passed. Two generated catalogues matched. Additional caller checks and independent review remain pending.
+
+### Nested upgrade callers
+
+A same-process sequence of two existing upgrade methods, the source selection check and the release guards exposed incomplete cleanup. Both callers ran the nested CLI teardown but left ten callbacks and a working slot registered. A focused diagnostic confirmed this separately for each setup. Register the nested cleanup before setup so it runs even on a setup exception, and after the existing teardown on success. No assertions changed. The focused diagnostic and guards now pass all 23 methods. Broader acceptance and the independent decision remain open.
