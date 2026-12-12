@@ -55,3 +55,7 @@ Startup exclusion changes the runtime. Keep the earlier release intact.
 Extend the disposable writer fixture with a private stamp and matching
 digest. Keep all earlier assertions and add refusal cases for a missing,
 different or changed writer and for loss after account_done.
+
+The environment isolation fixture formerly left its setup writer open.
+Close it before observing a detached launch. A separate test now proves
+busy-writer refusal. No environment, health or launch assertions changed.

@@ -4163,6 +4163,9 @@ class LearningStoreTests(unittest.TestCase):
         popen.assert_not_called()
 
     def test_detached_collector_receives_no_inherited_environment(self) -> None:
+        # This case requires a real launch boundary, so vacate the setup writer first.
+        self.ledger.close()
+        self._leave_ledger_closed()
         healthy = {
             "ok": True,
             "schema_version": learning_store.LEDGER_SCHEMA_VERSION,
