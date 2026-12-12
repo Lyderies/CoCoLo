@@ -1308,7 +1308,7 @@ class OverlappingRecoveryTests(unittest.TestCase):
         self.assert_retained()
         peer.release()
 
-    def overlap(self, state):
+    def overlap(self, state, *, monitor_wins=False):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
         from tests.test_health_containers import context
@@ -1355,7 +1355,12 @@ class OverlappingRecoveryTests(unittest.TestCase):
             finally:
                 resume.set()
             findings = check.result(timeout=25)
-        self.assertIn('orphan_stop_failed', [item.reason_code for item in findings])
+        if monitor_wins:
+            self.assertIn('orphan_removed', [item.reason_code for item in findings])
+            self.assertNotIn(c.started.name, c.podman.containers)
+            self.assertFalse(c.journal.custody_closed(c.token))
+        else:
+            self.assertIn('orphan_stop_failed', [item.reason_code for item in findings])
         self.assert_retained()
         c.podman.stop_does_nothing = c.podman.rm_fails = False
         # A live launcher still owns the writer. Container death alone does not end helper custody.
@@ -1388,3 +1393,12 @@ class OverlappingRecoveryTests(unittest.TestCase):
 
     def test_expired_container_during_monitor_sweep(self):
         self.overlap('expired')
+
+    def test_monitor_removes_while_owner_stop_pending(self):
+        self.overlap('stopping', monitor_wins=True)
+
+    def test_monitor_removes_during_failed_stop_retry(self):
+        self.overlap('stop_failed', monitor_wins=True)
+
+    def test_monitor_removes_after_expiry(self):
+        self.overlap('expired', monitor_wins=True)
