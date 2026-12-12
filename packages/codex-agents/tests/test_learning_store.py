@@ -3773,6 +3773,10 @@ class LearningStoreTests(unittest.TestCase):
     def test_a_collector_that_takes_seconds_to_start_is_waited_for_except_by_a_hook(self) -> None:
         from codex_agents import collector_runtime
 
+        # The launch simulation starts from an idle account with no writer.
+        self.ledger.close()
+        self._leave_ledger_closed()
+
         def start(ended=None, **arguments):
             clock = [0.0]
             answers = iter([CollectorError("down")] * 6)  # Down, then five polls before it answers.

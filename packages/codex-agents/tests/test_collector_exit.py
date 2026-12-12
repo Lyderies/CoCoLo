@@ -261,9 +261,8 @@ class CollectorMainTests(unittest.TestCase):
         self.closed, self.handlers, self.records = [], {}, []
         test = self
 
-        class State:
-            def __init__(self, *_args, **_options):
-                self.root, self.socket = test.root, test.root / 'collector.sock'
+        from codex_agents.learning_store import LearningState, authorize_collector_runtime
+        authorize_collector_runtime(LearningState(self.root), ORCHESTRATION_ROOT / 'cli.py')
 
         class Ledger:
             def __init__(self, _state):
@@ -295,8 +294,6 @@ class CollectorMainTests(unittest.TestCase):
                 self._stop.set()  # As the real stop() does.
 
         self.Server = Server
-        self.enterContext(unittest.mock.patch.object(self.host, 'LearningState', State))
-        self.enterContext(unittest.mock.patch.object(self.host, 'require_authorized_collector_runtime', lambda _s: None))
         self.enterContext(unittest.mock.patch.object(self.host, 'LearningLedger', Ledger))
         self.enterContext(unittest.mock.patch.object(self.host, 'CollectorServer', Server))
         self.enterContext(unittest.mock.patch.object(self.host, 'AccountServiceHost',

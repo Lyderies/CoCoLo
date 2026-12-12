@@ -59,3 +59,9 @@ different or changed writer and for loss after account_done.
 The environment isolation fixture formerly left its setup writer open.
 Close it before observing a detached launch. A separate test now proves
 busy-writer refusal. No environment, health or launch assertions changed.
+
+The delayed-launch timing fixture now closes its setup writer before
+simulating startup. Keep the exact poll count, wait and launch assertions.
+The collector exit fixture uses real disposable state and authorization
+instead of an incomplete state object and mocked permission. Retain every
+original exit and cleanup assertion. Neither change alters production.
