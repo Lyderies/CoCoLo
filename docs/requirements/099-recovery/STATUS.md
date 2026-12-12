@@ -128,3 +128,12 @@ start a second publication there. Preserve both inventories, Git, the
 sample identities and the fragment. Stop during preview before any command
 that can persist bytecode. Never infer ownership from a missing journal.
 Keep actual interrupted publication and valid candidate reuse separate.
+
+## First preparation accounting
+
+For a disposable earlier installation measure the native prepare command
+alone, separately from the full refusal journey. Match every project
+addition to the write report and created directory identities. Compare
+the protected candidate's exact content set, binding, independent record,
+lifetime pin and directories against the prior inventory. Endpoint
+equality cannot authorize cleanup or establish exclusive creation.

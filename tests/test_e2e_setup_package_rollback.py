@@ -317,6 +317,65 @@ class PackageRecoveryTests(unittest.TestCase):
                     changed = sorted(k for k in original.keys() | after.keys() if original.get(k) != after.get(k))
                     self.assertEqual(0, len(changed), f"{label} inventory differs on {len(changed)} entries")
 
+    @requirements("L11.2", why_not_scenario="Real earlier install and native preparation isolated from service handover.")
+    def test_first_preparation_accounts_for_project_and_protected_changes(self):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            copies = world.home / ".codex/agent-orchestration"
+            before, protected = inventory(world.project), inventory(copies)
+            self.assertTrue(protected)
+            result, _, published, _ = self.prepare_existing_candidate(world)
+            current, after = inventory(world.project), inventory(copies)
+            runtime, key = published.parent.name, published.name
+            self.assertRegex(runtime, "^[0-9a-f]{64}$")
+            self.assertEqual(world.project / ".codex/orchestration/.cocolo-bytecode" / runtime / key, published)
+            project = digest(str(world.project.resolve()).encode())[:12]
+            copy = Path(project) / runtime
+            pins = Path(project) / ".pins"
+            record = pins / f"{runtime}.{key}.install.json"
+            lifetime = pins / (runtime + ".lifetime")
+            for label, old, new in (("project", before, current), ("protected", protected, after)):
+                with self.subTest(check=label):
+                    self.assertTrue(old.items() <= new.items(), f"{label} lost or changed prior entries")
+            folders = {item["path"] for item in result["folders_created"]}
+            writes = {item["path"] for item in result["writes"]}
+            self.assertFalse(result["folders_removed"])
+            self.assertEqual(writes | folders, current.keys() - before.keys())
+            for item in result["writes"]:
+                self.assertIsNone(item["before"])
+                self.assertEqual(published, (world.project / item["path"]).parent)
+                self.assertEqual((stat.S_IFREG | item["mode"], item["after"]), current[item["path"]])
+            for item in result["folders_created"]:
+                info = (world.project / item["path"]).lstat()
+                self.assertEqual((item["device"], item["inode"]), (info.st_dev, info.st_ino))
+            gained = after.keys() - protected.keys()
+            files = {Path(name) for name in gained if stat.S_ISREG(after[name][0])}
+            outside = {name for name in files if copy not in name.parents}
+            self.assertEqual({record, lifetime}, outside)
+            binding = copy / ".codex/orchestration/runtime-binding.json"
+            manifest = copy / MANIFEST
+            bucket = copy / ".codex/orchestration/.cocolo-bytecode" / runtime / key
+            compiled = bucket / "manifest.json"
+            launch = json.loads((copies / binding).read_bytes())
+            installed = json.loads((copies / manifest).read_bytes())
+            cache = json.loads((copies / compiled).read_bytes())
+            self.assertEqual(runtime, launch["runtime_digest"])
+            self.assertEqual(str(world.project.resolve()), launch["project_root"])
+            self.assertEqual(runtime, cache["runtime_digest"])
+            bound = after[str(compiled)][1]
+            self.assertEqual(bound, installed["bytecode_digest"])
+            self.assertEqual(dict(launch, bytecode_digest=bound), json.loads((copies / record).read_bytes()))
+            self.assertEqual(b"", (copies / lifetime).read_bytes())
+            expected = {copy / path: value for path, value in installed["files"].items()}
+            expected.update({bucket / (digest(name.encode()) + ".pyc"): entry["bytecode"]
+                             for name, entry in cache["entries"].items()})
+            for path, value in expected.items():
+                self.assertEqual(value, after[str(path)][1])
+            self.assertEqual(set(expected) | {binding, manifest, compiled, record, lifetime}, files)
+            parents = {str(parent) for path in files for parent in path.parents if parent != Path(".")}
+            self.assertEqual({str(name) for name in files} | (parents - protected.keys()), gained)
+
     def prepare_existing_candidate(self, world):
         prepared = python_tool(world, ROOT / "packages/codex-agents", "install.py",
                                "prepare-bytecode", "--target", str(world.project), "--apply")
