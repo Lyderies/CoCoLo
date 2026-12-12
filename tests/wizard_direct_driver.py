@@ -45,6 +45,20 @@ OWNER_TOOL_LOADER = ("import importlib.util, sys\n"
                      "sys.exit(module.owner_tool(sys.argv[2:]))")
 
 
+# The direct driver replays preparation in a separate trusted interpreter.
+# Carry the wizard’s existing project descriptor across that test-only boundary.
+LOCKED_INSTALLER = """import sys
+sys.path.insert(0, sys.argv[1])
+from setup_wizard import effects, inproc
+install = effects.installer()
+install._PROJECT_WRITER.set(int(sys.argv[2]))
+args = sys.argv[3:]
+if args[0] == str(inproc.INSTALLER):
+    sys.exit(install.main(args[1:]))
+sys.exit(inproc.run_nested(args))
+"""
+
+
 def foreign_interpreter() -> bool:
     """Whether the test process is not the trusted interpreter the wizard would really run under. On CI the
     toolcache Python is outside the trusted installation folders, so the trusted one is another file (CI 0.8.78);
@@ -313,9 +327,9 @@ class DirectDriverMixin:
             log.write(line + "\n")
 
     @staticmethod
-    def _process(argv: list[str], env: dict | None = None) -> tuple[int, bytes, bytes]:
+    def _process(argv: list[str], env: dict | None = None, *, pass_fds=()) -> tuple[int, bytes, bytes]:
         done = subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, env=env or dict(os.environ),
-                              start_new_session=True, timeout=120)
+                              start_new_session=True, timeout=120, pass_fds=pass_fds)
         return _status(done.returncode), done.stdout, done.stderr
 
     def _real(self, args: list[str]) -> tuple[int, bytes, bytes]:
@@ -323,6 +337,12 @@ class DirectDriverMixin:
         in-process (loaded once); anything else as a real process under the trusted interpreter."""
         assert args[:5] == ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"], args
         rest = args[5:]
+        preparing = rest[:2] == [str(ROOT / "packages/codex-agents/scripts/install.py"), "prepare-bytecode"]
+        if preparing or (foreign_interpreter() and rest[:1] == [str(flow.INSTALLER)]):
+            writer = effects.installer()._PROJECT_WRITER.get()
+            if writer is not None:
+                return self._process([TRUSTED_PY, *args[:5], "-c", LOCKED_INSTALLER,
+                                      str(ROOT / "scripts"), str(writer), *rest], pass_fds=(writer,))
         if foreign_interpreter() and rest[:2] != [str(ROOT / "scripts" / "setup-wizard.py"), "--helper"]:
             if rest[:1] == [str(flow.ATTEST)] and rest[1:2] and not rest[1].startswith("--"):  # an owner tool (ONE-4 argv)
                 return self._process([TRUSTED_PY, *args[:5], "-c", OWNER_TOOL_LOADER, *rest], dict(os.environ))
