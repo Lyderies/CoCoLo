@@ -1,4 +1,5 @@
 """U5: independent engine enforcement before any task bytes or gate opening."""
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import time
@@ -514,6 +515,15 @@ class OrphanLeaseTests(unittest.TestCase):
 
 @requirements('GL-CUS-1', why_not_scenario='Direct lease completion uses synthetic death proof and guards.')
 class DirectLeaseGuardTests(unittest.TestCase):
+    @contextmanager
+    def _lease_runtime(self):
+        # Sequential rows need a fresh launcher but must not outlive each other.
+        fixture = unittest.TestCase()
+        try:
+            yield fake_launcher(fixture).runtime
+        finally:
+            self.assertTrue(fixture.doCleanups(), 'lease fixture cleanup failed')
+
     def test_finish_and_stop_require_guard_unless_explicit_run_kind(self):
         from tests import helper_pins
         enclosing = helper_pins._fixture_users.copy()
@@ -521,8 +531,7 @@ class DirectLeaseGuardTests(unittest.TestCase):
             for kind, guard, expected in ((cr.RUNNER_KIND, None, False), (None, None, False),
                     (cr.RUN_KIND, None, True), (cr.RUN_KIND, False, True),
                     (cr.RUNNER_KIND, False, False), (cr.RUNNER_KIND, True, True), (None, False, False)):
-                with self.subTest(method=method, kind=kind, guard=guard):
-                    runtime = fake_launcher(self).runtime
+                with self.subTest(method=method, kind=kind, guard=guard), self._lease_runtime() as runtime:
                     lease = mock.Mock()
                     runtime._login_leases['fixture'] = lease
                     if kind is not None:
@@ -544,8 +553,7 @@ class DirectLeaseGuardTests(unittest.TestCase):
             for label in (None, cr.RUN_KIND, cr.RUNNER_KIND, 'unknown'):
                 for guard in (None, False, True):
                     for method in ('stop', 'finish_login_lease'):
-                        with self.subTest(kind=kind, label=label, guard=guard, method=method):
-                            runtime = fake_launcher(self).runtime
+                        with self.subTest(kind=kind, label=label, guard=guard, method=method), self._lease_runtime() as runtime:
                             lease = mock.Mock()
                             runtime._login_leases['fixture'] = lease
                             if kind is not None:

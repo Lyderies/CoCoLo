@@ -15,3 +15,5 @@ The native rehearsal retained 31 distinct installation directories during one di
 The added assertions run immediately following each example. A retained owner fails at the first boundary instead of creating more installations. The 14-case and 96-case matrices stay intact. Targeted native proof must include both activation and lifetime guards.
 
 Red on the uncorrected fixture with both new assertions. Both methods retained slot zero after the first example. The 21 guards passed, 23 total in 8.814 seconds.
+
+Each example now owns an independent unittest cleanup stack. It releases the real fixture in a finally block before the following example. Both original methods and 21 guards passed in 32.567 seconds. Both loops retain every original iterator and assertion. No shared helper or runtime change. Wider native evidence and independent review follow separately.

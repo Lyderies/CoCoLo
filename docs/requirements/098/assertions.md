@@ -9,3 +9,5 @@ The U14 batch checks reproduce loss of the busy retry message and replacement of
 ## GL-CUS-1 assertions
 
 No existing assertion changed or removed. Each matrix adds a comparison between the enclosing set of fixture owners and the active set at each completed subcase boundary.
+
+The test fixture also asserts that the individual cleanup stack succeeded, including on exceptional exits. All original lease assertions remain.
