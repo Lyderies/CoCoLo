@@ -232,6 +232,12 @@ class LegacyStateMoveTests(unittest.TestCase):
         # Everything this test touches lies in its own scratch folder.
         for path in (self.legacy, self.target):
             self.assertTrue(str(path).startswith(str(self.base) + os.sep))
+        # Generate disposable material while the pinned fixture's prepared home
+        # is selected. The migration home below must keep its destination absent.
+        _key, self.owner_public = generate_test_owner_key(self.base)
+        attacker = self.base / "attacker"
+        attacker.mkdir()
+        _key, self.attacker_public = generate_test_owner_key(attacker)
         for patcher in (
             mock.patch.dict(os.environ, {
                 "HOME": str(self.home), "XDG_STATE_HOME": str(self.target.parent),
@@ -241,6 +247,26 @@ class LegacyStateMoveTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(self.stop_collectors)
+
+    def pin_migration_runtime(self) -> None:
+        from tests.test_dupd1_service_launch import ServiceLaunchTests
+        from tests.test_host_commands import install_package
+        from codex_agents import installed_helpers
+
+        # Keep the short migration paths, but give their HOME a genuine protected
+        # copy and the same disposable account location in parent and helpers.
+        # pin_helpers would also create the migration destination here.
+        owner = ServiceLaunchTests()
+        owner.setUp()
+        self.addCleanup(owner.doCleanups)
+        owner.home = self.home
+        install_package(self.project)
+        copy = owner.protected(self.project)
+        self.enterContext(owner.located())
+        self.enterContext(mock.patch.object(host_paths, "account_home", lambda: owner.home))
+        self.enterContext(mock.patch.object(
+            installed_helpers, "RUNTIME_ROOT", copy / ".codex" / "orchestration"
+        ))
 
     def stop_collectors(self) -> None:
         for root in (self.legacy, self.target):
@@ -261,8 +287,7 @@ class LegacyStateMoveTests(unittest.TestCase):
         self.legacy.parent.mkdir(parents=True)
         state = LearningState(self.legacy)
         authorize_collector_runtime(state, CLI)
-        _key, public = generate_test_owner_key(self.base)
-        state.install_owner_public_key(public)
+        state.install_owner_public_key(self.owner_public)
         # The installer's records live here too; a large file is copied in chunks.
         installer = state.root / "installer"
         installer.mkdir(mode=0o700)
@@ -314,6 +339,7 @@ class LegacyStateMoveTests(unittest.TestCase):
     def test_old_records_of_an_earlier_version_move_only_once_the_upgrade_is_approved_too(self) -> None:
         from tests.test_account_launch_claims import downgrade_ledger_to_six
 
+        self.pin_migration_runtime()
         state = self.old_state()
         ledger = LearningLedger(state)
         downgrade_ledger_to_six(ledger)
@@ -336,9 +362,65 @@ class LegacyStateMoveTests(unittest.TestCase):
         self.assertEqual(self.target.resolve() / "ledger-before-upgrade", Path(report["ledger_copy"]).parent)
         self.assertFalse(os.path.lexists(self.legacy))
 
-    def test_registration_stops_the_collector_copies_and_sets_the_old_folder_aside(self) -> None:
+    def test_legacy_only_cold_start_preserves_session_refusal_without_a_second_store(self) -> None:
+        from codex_agents.providers import NativeLaunchRefused
+
+        self.pin_migration_runtime()
         state = self.old_state()
-        ensure_collector(state, CLI, project_root=self.project)
+        database = state.database.read_bytes()
+        signer_digest = self.approval()
+        with self.assertRaises(CollectorError) as caught:
+            ensure_collector(state, CLI, project_root=self.project)
+        self.assertIsInstance(caught.exception.__cause__, NativeLaunchRefused)
+        self.assertIn("cannot rule out a session", str(caught.exception.__cause__))
+        self.assertEqual(database, state.database.read_bytes())
+        self.assertEqual(signer_digest, self.approval())
+        self.assertFalse(os.path.lexists(state.socket))
+        self.assert_nothing_staged()
+        self.assertEqual([], self.moved_aside())
+
+    def test_registration_stops_the_collector_copies_and_sets_the_old_folder_aside(self) -> None:
+        # Supply a genuinely running old collector. Exercise the same production
+        # CollectorServer and Unix socket as the health-contention fixtures.
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.pin_migration_runtime()
+        state = self.old_state()
+        started = threading.Event()
+        finished = threading.Event()
+
+        def serve_old_ledger():
+            ledger = LearningLedger(state)
+            try:
+                server = learning_store.CollectorServer(ledger)
+                server.start()
+                try:
+                    started.set()
+                    # Only a real shutdown request may end this wait successfully.
+                    if not server.wait(20):
+                        raise AssertionError("old server did not stop after registration")
+                finally:
+                    server.stop()
+            finally:
+                ledger.close()
+                finished.set()
+
+        with ThreadPoolExecutor(max_workers=1) as host:
+            serving = host.submit(serve_old_ledger)
+            if not started.wait(6):
+                serving.result(timeout=1)
+                self.fail("old server did not become ready")
+            try:
+                ensure_collector(state, CLI, project_root=self.project)
+                self.assert_running_collector_move()
+                self.assertTrue(finished.is_set())
+                serving.result(timeout=2)
+            finally:
+                if not finished.is_set():
+                    self.stop_collectors()
+
+    def assert_running_collector_move(self) -> None:
         CollectorClient(self.legacy / "collector.sock").health()
         before = {
             name: (self.legacy / name).read_bytes()
@@ -384,6 +466,217 @@ class LegacyStateMoveTests(unittest.TestCase):
         # Only once: a later registration finds the new folder alone.
         again = self.run_cli("learning-register", "--project-root", str(self.project))
         self.assertIsNone(again["state_moved"])
+
+    def test_registration_with_a_stopped_old_collector_publishes_before_any_subprocess(self) -> None:
+        # Fixture installation and old-ledger creation precede the observation
+        # window. In particular, do not start an old collector to arrange a stop.
+        self.pin_migration_runtime()
+        state = self.old_state()
+        self.assert_nothing_staged()
+        self.assertFalse(os.path.lexists(state.socket))
+        with self.assertRaises(CollectorError):
+            CollectorClient(state.socket, timeout=0.2).health()
+
+        def project_rows(root):
+            connection = sqlite3.connect(root / "learning.sqlite3")
+            try:
+                return connection.execute(
+                    "SELECT project_id,canonical_root,root_digest,status,created_at_ms,deleted_at_ms "
+                    "FROM projects ORDER BY project_id"
+                ).fetchall()
+            finally:
+                connection.close()
+
+        original_rows = project_rows(self.legacy)
+        self.assertEqual(1, len(original_rows))
+        self.assertEqual(str(self.project.resolve()), original_rows[0][1])
+        original_root = self.legacy.stat()
+        original_files = {
+            path.relative_to(self.legacy): (path.read_bytes(), path.stat())
+            for path in self.legacy.rglob("*") if path.is_file()
+        }
+        for name in ("digest.key", "owner-allowed-signers", "collector-authorization.json",
+                     "learning.sqlite3", "installer/claude-settings-0123.json"):
+            self.assertIn(Path(name), original_files)
+        approved = self.approval()
+        events: list[str] = []
+        staged_paths: list[Path] = []
+        real_acquire = learning_store.CollectorMaintenance.acquire
+        real_copy = learning_store._copy_state_tree
+        real_backup = learning_store._backup_state_database
+        real_validate = learning_store._validate_staged_state
+        real_rename = os.rename
+        real_register = LearningLedger.register_project
+        real_shutdown = CollectorClient.shutdown
+        # These include the existing fixture's process wrappers. Delegating to
+        # them retains its protected-helper bootstrap and all production guards.
+        real_popen, real_spawn, real_execv = subprocess.Popen, os.posix_spawn, os.execv
+
+        def observe_acquire(old, *args, **kwargs):
+            result = real_acquire(old, *args, **kwargs)
+            self.assertFalse(result.restart)
+            if old.root == self.legacy:
+                self.assertEqual([], events)
+                self.assertFalse(os.path.lexists(self.target))
+                events.append("old-maintained")
+            else:
+                self.assertEqual(self.target, old.root)
+                self.assertIn("archived", events)
+                events.append("target-maintained")
+            return result
+
+        def observe_copy(source, target, *, top):
+            if top:
+                self.assertEqual(["old-maintained"], events)
+                self.assertFalse(os.path.lexists(self.target))
+                events.append("copy")
+            result = real_copy(source, target, top=top)
+            if top:
+                self.assertFalse(os.path.lexists(self.target))
+                events.append("copied")
+            return result
+
+        def observe_backup(old, staged):
+            self.assertEqual(self.legacy, old.root)
+            self.assertEqual(["old-maintained", "copy", "copied"], events)
+            self.assertFalse(os.path.lexists(self.target))
+            self.assertFalse(os.path.lexists(state.socket))
+            with self.assertRaises(CollectorError):
+                CollectorClient(state.socket, timeout=0.2).health()
+            # Runtime locks must not follow the durable files into staging.
+            for lock in ("collector.lock", "collector-runtime.lock", "collector-client-health.lock"):
+                self.assertFalse(os.path.lexists(staged / lock), lock)
+            staged_paths.append(staged)
+            events.append("backup")
+            result = real_backup(old, staged)
+            self.assertFalse(os.path.lexists(self.target))
+            self.assertEqual(original_rows, project_rows(staged))
+            self.assertNotEqual(
+                original_files[Path("learning.sqlite3")][1].st_ino,
+                (staged / "learning.sqlite3").stat().st_ino,
+            )
+            events.append("backed-up")
+            return result
+
+        def observe_validate(staged):
+            self.assertEqual([staged], staged_paths)
+            self.assertEqual("backed-up", events[-1])
+            self.assertFalse(os.path.lexists(self.target))
+            result = real_validate(staged)
+            self.assertFalse(os.path.lexists(self.target))
+            events.append("validated")
+            return result
+
+        def observe_rename(source, destination, *args, **kwargs):
+            publishing = bool(staged_paths) and source == staged_paths[0].name
+            archiving = Path(source) == self.legacy
+            if publishing:
+                self.assertEqual(self.target.name, destination)
+                for key in ("src_dir_fd", "dst_dir_fd"):
+                    descriptor = os.fstat(kwargs[key])
+                    parent = self.target.parent.stat()
+                    self.assertEqual((parent.st_dev, parent.st_ino),
+                                     (descriptor.st_dev, descriptor.st_ino))
+                self.assertEqual("validated", events[-1])
+                self.assertNotIn("subprocess", events)
+                self.assertFalse(os.path.lexists(self.target))
+            if archiving:
+                self.assertEqual("published", events[-1])
+                self.assertTrue(self.target.is_dir())
+            result = real_rename(source, destination, *args, **kwargs)
+            if publishing:
+                self.assertTrue(self.target.is_dir())
+                events.append("published")
+            if archiving:
+                self.assertFalse(os.path.lexists(self.legacy))
+                self.assertTrue(Path(destination).is_dir())
+                events.append("archived")
+            return result
+
+        def observe_register(ledger, *args, **kwargs):
+            self.assertEqual(self.target, ledger.state.root)
+            self.assertEqual("target-maintained", events[-1])
+            result = real_register(ledger, *args, **kwargs)
+            events.append("registered")
+            return result
+
+        def observe_shutdown(client, *args, **kwargs):
+            events.append("shutdown")
+            return real_shutdown(client, *args, **kwargs)
+
+        def observe_process(original):
+            def observed(*args, **kwargs):
+                self.assertIn("published", events)
+                self.assertTrue(self.target.is_dir())
+                events.append("subprocess")
+                return original(*args, **kwargs)
+            return observed
+
+        with mock.patch.object(learning_store.CollectorMaintenance, "acquire", observe_acquire), \
+                mock.patch.object(learning_store, "_copy_state_tree", observe_copy), \
+                mock.patch.object(learning_store, "_backup_state_database", observe_backup), \
+                mock.patch.object(learning_store, "_validate_staged_state", observe_validate), \
+                mock.patch.object(learning_store.os, "rename", observe_rename), \
+                mock.patch.object(LearningLedger, "register_project", observe_register), \
+                mock.patch.object(CollectorClient, "shutdown", observe_shutdown), \
+                mock.patch.object(subprocess, "Popen", observe_process(real_popen)), \
+                mock.patch.object(os, "posix_spawn", observe_process(real_spawn)), \
+                mock.patch.object(os, "execv", observe_process(real_execv)):
+            report = self.run_cli("learning-register", "--project-root", str(self.project),
+                                  "--move-legacy-state", approved)
+            health = CollectorClient(self.target / "collector.sock").health(self.project)
+            events.append("healthy")
+
+        self.assertEqual([
+            "old-maintained", "copy", "copied", "backup", "backed-up", "validated",
+            "published", "archived",
+            "target-maintained", "registered", "healthy",
+        ], [event for event in events if event != "subprocess"])
+        self.assertIn("subprocess", events)
+        self.assertLess(events.index("published"), events.index("subprocess"))
+        self.assertLess(events.index("registered"), events.index("subprocess"))
+        self.assertTrue(report["ready"])
+        self.assertEqual(original_rows[0][0], report["project_id"])
+        self.assertEqual(health["runtime_digest"], report["collector_runtime_digest"])
+        aside = self.moved_aside()
+        self.assertEqual(1, len(aside))
+        self.assertEqual(str(aside[0]), report["state_moved"])
+        self.assertRegex(aside[0].name, r"^codex-agents\.moved-\d{8}T\d{6}Z$")
+        self.assertFalse(os.path.lexists(self.legacy))
+        self.assertEqual((original_root.st_dev, original_root.st_ino),
+                         (aside[0].stat().st_dev, aside[0].stat().st_ino))
+        self.assertEqual(original_rows, project_rows(aside[0]))
+        self.assertEqual(original_rows, project_rows(self.target))
+        for relative, (content, info) in original_files.items():
+            archived = aside[0] / relative
+            copied = self.target / relative
+            self.assertEqual(content, archived.read_bytes(), relative)
+            self.assertEqual((info.st_dev, info.st_ino),
+                             (archived.stat().st_dev, archived.stat().st_ino), relative)
+            self.assertEqual((info.st_uid, info.st_gid, info.st_mode, info.st_nlink),
+                             (archived.stat().st_uid, archived.stat().st_gid,
+                              archived.stat().st_mode, archived.stat().st_nlink), relative)
+            self.assertNotEqual((info.st_dev, info.st_ino),
+                                (copied.stat().st_dev, copied.stat().st_ino), relative)
+            self.assertEqual(os.geteuid(), copied.stat().st_uid, relative)
+            self.assertEqual(1, copied.stat().st_nlink, relative)
+            self.assertEqual(0o600, stat.S_IMODE(copied.stat().st_mode), relative)
+            if relative == Path("collector.lock"):
+                self.assertNotEqual(content, copied.read_bytes(), relative)
+            elif relative != Path("learning.sqlite3"):
+                self.assertEqual(content, copied.read_bytes(), relative)
+        self.assertEqual(0o700, stat.S_IMODE(self.target.stat().st_mode))
+        self.assertEqual([], list(self.target.parent.glob(".codex-agents.staging-*")))
+        self.assertEqual([self.project.resolve()], registered_project_roots())
+        target_inode = self.target.stat().st_ino
+        again = self.run_cli("learning-register", "--project-root", str(self.project))
+        self.assertTrue(again["ready"])
+        self.assertIsNone(again["state_moved"])
+        self.assertEqual(report["project_id"], again["project_id"])
+        self.assertEqual(aside, self.moved_aside())
+        self.assertEqual(target_inode, self.target.stat().st_ino)
+        self.assertEqual(original_rows, project_rows(self.target))
+        CollectorClient(self.target / "collector.sock").health(self.project)
 
     def test_the_old_folder_moves_only_with_the_reviewed_signer_digest(self) -> None:
         # A session opened on ~/Library could have created the old folder where none existed.
@@ -451,10 +744,7 @@ class LegacyStateMoveTests(unittest.TestCase):
 
     def test_an_old_signer_with_an_over_long_first_line_is_not_copied(self) -> None:
         state = self.old_state(register=False)
-        attacker = self.base / "attacker"
-        attacker.mkdir()
-        _key, public = generate_test_owner_key(attacker)
-        state.allowed_signers_path.write_bytes(OversizedSignerTests.oversized(public))
+        state.allowed_signers_path.write_bytes(OversizedSignerTests.oversized(self.attacker_public))
         with self.assertRaisesRegex(StateError, "did not pass its checks"):
             migrate_legacy_state(CLI, self.project, approved_signers=self.approval())
         self.assert_nothing_staged()

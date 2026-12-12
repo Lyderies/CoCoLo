@@ -797,6 +797,60 @@ def _write_new(directory: int, name: str, content: bytes, mode: int) -> None:
             os.close(handle)
 
 
+def _prepare_owner_state() -> None:
+    """Prepare never-created default state after the owner chooses installation.
+
+    Shared with the wizard: call only after installation consent, before its first
+    Git call. This creates private directories, never learning or launch records.
+    Existing state remains subject to the normal session and admission checks.
+    """
+
+    def present(path: Path) -> bool:
+        # Only an absent entry proves freshness; unreadability is not absence.
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return False
+        return True
+
+    try:
+        base = attest.default_state_root()
+        default = attest.host_paths.default_state_root()
+        legacy = attest.host_paths.legacy_state_root()
+        if (legacy is not None and present(legacy)
+                and present(default)):
+            raise InstallRefused("both legacy and default learning state folders exist; "
+                                 "resolve the competing roots before installation")
+        # Legacy-only state is selected by the existing owner rule. Its approved
+        # move is a separate operation; never create a default beside it.
+        if base != default or present(base):
+            return
+        admission = attest.clone_module("git_admission")
+        roots = (default,) if legacy is None else (default, legacy)
+        if any(present(admission._anchor_path(root)) for root in roots):
+            raise InstallRefused("the learning state is missing but its Git admission history survives; "
+                                 "restore the state or use explicit owner recovery")
+        # Check history without recovery or writes, even when the whole parent
+        # chain is absent. A lost primary must never become fresh state.
+        admission._load(base)
+        parent = base.parent
+        while not present(parent):
+            parent = parent.parent
+        descriptor, _canonical = attest._open_verified_directory(parent)
+        os.close(descriptor)
+        attest.host_paths.prepare_default_state_root()
+        descriptor, _canonical = attest._open_verified_directory(base.parent)
+        try:
+            state_fd = attest._private_child(descriptor, base.name, create=True)
+            os.close(state_fd)
+        finally:
+            os.close(descriptor)
+    except (attest.AttestError, attest.host_paths.HostPathError) as exc:
+        raise InstallRefused(str(exc)) from None
+    except (OSError, ValueError) as exc:
+        raise InstallRefused("the owner's learning state folder cannot be prepared safely") from exc
+
+
 class OwnerState:
     """The installer's owner-only folder in the owner's learning state, opened by verified
     descriptors. It holds each project's ownership record (which deny rules the installer
@@ -812,11 +866,15 @@ class OwnerState:
             raise InstallRefused(str(exc)) from None
         try:
             if create:
-                base.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if base == attest.host_paths.default_state_root():
+                    attest.host_paths.prepare_default_state_root()
+                    base.mkdir(mode=0o700, exist_ok=True)
+                else:
+                    base.mkdir(mode=0o700, parents=True, exist_ok=True)
             elif not base.is_dir():
                 return
             base_fd, _canonical = attest._open_verified_directory(base)
-        except (OSError, attest.AttestError) as exc:
+        except (OSError, attest.AttestError, attest.host_paths.HostPathError) as exc:
             raise InstallRefused(f"the owner's learning state folder cannot be used safely: {exc}") from None
         try:
             self.fd = attest._private_child(base_fd, self.FOLDER, create=create)
@@ -2139,9 +2197,19 @@ def _roll_back(applied: list[tuple[str, object]], target: Path, records: dict | 
 
 def operate(operation: str, target: Path, *, apply: bool = False, codex_options: list[str] | None = None) -> dict:
     target = target.absolute()
+    summary: dict = {"operation": operation, "target": str(target), "applied": False}
+    if operation == "install":
+        # Diagnose location errors without creating state or reaching guarded Git.
+        # Recheck each call: a reused interpreter may have a different environment.
+        try:
+            attest.host_paths.default_state_root()
+        except attest.host_paths.HostPathError as exc:
+            summary.update(claude_settings={"error": str(exc)}, ok=False)
+            return summary
+    if operation == "install" and apply:
+        _prepare_owner_state()
     check_target(target, mutating=apply and operation != "verify")
     codex_options = codex_options or []
-    summary: dict = {"operation": operation, "target": str(target), "applied": False}
     if operation == "verify":
         codex = _run(CODEX_INSTALLER, "verify", target, False, [])
         claude = _run(CLAUDE_INSTALLER, "verify", target, False, [])
@@ -2361,6 +2429,10 @@ def main(argv: list[str] | None = None) -> int:
         if exc.code in INSTALL_REFUSAL_CODES:
             report['reason_code'] = exc.code
         print(json.dumps(report, indent=2))
+        return 2
+    except attest.clone_module("providers").NativeLaunchRefused as exc:
+        # Resolve the type only at the reporting boundary; do not move guard imports earlier.
+        print(json.dumps({"operation": args.operation, "refused": str(exc)}, indent=2))
         return 2
     print(json.dumps(summary, indent=2, sort_keys=True))
     if args.operation == "verify":

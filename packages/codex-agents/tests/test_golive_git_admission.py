@@ -133,6 +133,211 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(2, len(api.record_workspace(self.state, self.plan())['folders']))
 
 
+@requirements('GL-STORE-9', 'GL-SCOPE-1', 'GL-LAUNCH-2',
+              why_not_scenario='Real read-only admission and runner checks in isolated private homes; no process starts.')
+class OwnerStateRefusalTests(unittest.TestCase):
+    """Fresh-install compatibility must preserve unsafe-state refusals."""
+
+    def setUp(self):
+        from codex_agents import git_admission, host_paths
+        self.api = git_admission
+        self.root = paths.private_folder(self)
+        self.home = self.root / 'home'
+        self.home.mkdir(mode=0o700)
+        self.local_folder = self.home / '.local'
+        self.parent = self.local_folder / 'state'
+        self.state = self.parent / host_paths.STATE_FOLDER
+        self.scratch = self.root / 'scratch'
+        self.scratch.mkdir(mode=0o700)
+        metadata = self.scratch / '.git'
+        (metadata / 'objects' / 'info').mkdir(parents=True)
+        (metadata / 'refs').mkdir()
+        (metadata / 'HEAD').write_text('ref: refs/heads/main\n')
+        (metadata / 'config').write_text('[core]\nrepositoryformatversion = 0\nbare = false\n')
+        # Match the account-home fixture convention as well as HOME: default
+        # discovery uses the account database when XDG_STATE_HOME is absent.
+        self.enterContext(mock.patch.object(host_paths, 'account_home', return_value=self.home))
+        self.enterContext(mock.patch.dict(os.environ, {'HOME': str(self.home)}))
+        os.environ.pop('XDG_STATE_HOME', None)
+
+    def prepare_state(self):
+        for folder in (self.local_folder, self.parent, self.state):
+            folder.mkdir(mode=0o700)
+
+    def snapshot(self):
+        """Observe names, identities, permissions and bytes without following links.
+
+        Access times are excluded because reads can update them. Unreadable
+        nodes retain their lstat identity and the permission-error observation.
+        """
+        import stat
+        result = {}
+
+        def visit(path):
+            info = path.lstat()
+            identity = (info.st_dev, info.st_ino, info.st_mode, info.st_uid,
+                        info.st_gid, info.st_nlink, info.st_size,
+                        info.st_mtime_ns, info.st_ctime_ns)
+            payload = None
+            children = ()
+            try:
+                if stat.S_ISLNK(info.st_mode):
+                    payload = os.readlink(path)
+                elif stat.S_ISDIR(info.st_mode):
+                    children = tuple(sorted(path.iterdir()))
+                    payload = tuple(child.name for child in children)
+                elif stat.S_ISREG(info.st_mode):
+                    payload = path.read_bytes()
+            except PermissionError:
+                payload = 'permission denied'
+            result[str(path.relative_to(self.root))] = (identity, payload)
+            for child in children:
+                visit(child)
+
+        visit(self.root)
+        return result
+
+    def assert_admission_refuses_without_writes(self):
+        before = self.snapshot()
+        with self.assertRaisesRegex(ValueError, 'git admission'):
+            self.api.check_private_cwd(self.scratch)
+        self.assertEqual(before, self.snapshot())
+        with self.assertRaisesRegex(ValueError, 'git admission'):
+            with self.api.checked_repository(self.scratch):
+                self.fail('unsafe owner state admitted a repository')
+        self.assertEqual(before, self.snapshot())
+
+    def assert_runner_blocks_without_writes(self):
+        from codex_agents.providers import NativeLaunchRefused
+        before = self.snapshot()
+        self.assertIsNotNone(child_launch.runner_session_active())
+        for provider in ('codex', 'claude'):
+            with self.subTest(provider=provider):
+                with self.assertRaises(NativeLaunchRefused) as refused:
+                    child_launch.refuse_native(provider, 'runner')
+                self.assertEqual(provider, refused.exception.provider)
+                self.assertEqual('runner', refused.exception.path)
+                self.assertEqual(child_launch.NATIVE_REFUSAL_REASON, refused.exception.refusal)
+                self.assertFalse(refused.exception.counts_as_failed_start)
+                self.assertIn('was not started on this computer', str(refused.exception))
+        self.assertEqual(before, self.snapshot())
+
+    def test_existing_private_state_read_only_control(self):
+        self.prepare_state()
+        before = self.snapshot()
+        self.api.check_private_cwd(self.scratch)
+        with self.api.checked_repository(self.scratch):
+            pass
+        self.assertIsNone(child_launch.runner_session_active())
+        self.assertIsNone(child_launch.native_refusal('codex', 'runner'))
+        self.assertEqual(before, self.snapshot())
+
+    def test_unsafe_owner_paths_refuse_admission_and_runner_checks_read_only(self):
+        # A new home per case prevents history, environment or a previous
+        # damaged path from supplying the reason for the next refusal.
+        for damage in ('group-writable-local', 'world-writable-parent',
+                       'file-ancestor', 'symlink-ancestor', 'file-root',
+                       'symlink-root', 'public-root'):
+            with self.subTest(damage=damage):
+                fixture = OwnerStateRefusalTests()
+                fixture.setUp()
+                try:
+                    fixture.prepare_state()
+                    if damage == 'group-writable-local':
+                        fixture.local_folder.chmod(0o720)
+                    elif damage == 'world-writable-parent':
+                        fixture.parent.chmod(0o702)
+                    elif damage in ('file-ancestor', 'symlink-ancestor',
+                                    'file-root', 'symlink-root'):
+                        selected = fixture.parent if damage.endswith('ancestor') else fixture.state
+                        saved = selected.with_name(selected.name + '-saved')
+                        selected.rename(saved)
+                        if damage.startswith('file'):
+                            selected.write_bytes(b'not a directory\n')
+                        else:
+                            selected.symlink_to(saved, target_is_directory=True)
+                    else:
+                        fixture.state.chmod(0o755)
+                    fixture.assert_admission_refuses_without_writes()
+                    fixture.assert_runner_blocks_without_writes()
+                finally:
+                    fixture.doCleanups()
+
+    @unittest.skipIf(os.geteuid() == 0, 'root can read mode-000 owner state')
+    def test_unreadable_owner_state_refuses_admission_and_runner_checks_read_only(self):
+        self.prepare_state()
+        self.state.chmod(0o000)
+        self.addCleanup(self.state.chmod, 0o700)
+        # Establish a real permission failure; do not inject an I/O exception.
+        with self.assertRaises(PermissionError):
+            list(self.state.iterdir())
+        self.assert_admission_refuses_without_writes()
+        # Parent metadata alone cannot prove the session folder is absent.
+        self.assert_runner_blocks_without_writes()
+
+    @unittest.skipIf(os.geteuid() == 0, 'root can read mode-000 runner records')
+    def test_unreadable_runner_records_still_block_without_writes(self):
+        self.prepare_state()
+        sessions = self.state / child_launch.RUNNER_SESSIONS_FOLDER
+        sessions.mkdir(mode=0o700)
+        (sessions / 'preserved.json').write_bytes(b'preserve unreadable custody\n')
+        sessions.chmod(0o000)
+        self.addCleanup(sessions.chmod, 0o700)
+        with self.assertRaises(PermissionError):
+            list(sessions.iterdir())
+        self.assert_runner_blocks_without_writes()
+
+    def test_active_runner_record_remains_blocking_without_writes(self):
+        self.prepare_state()
+        receipt = child_launch.register_runner_session('state-regression', 'fixture-project')
+        self.assertIsInstance(receipt, tuple)
+        record = self.state / child_launch.RUNNER_SESSIONS_FOLDER / 'state-regression.json'
+        self.assertEqual('state-regression', json.loads(record.read_bytes())['session'])
+        self.assert_runner_blocks_without_writes()
+        self.assertIn('state-regression', child_launch.runner_session_active())
+
+    def test_missing_primary_with_existing_witness_refuses_without_writes(self):
+        self.prepare_state()
+        workspace = self.root / 'workspace'
+        workspace.mkdir(mode=0o700)
+        self.api.record_workspace(self.state, login_store.workspace_plan(
+            workspace, workspace_base=self.root, state_root=self.state))
+        witness = self.api._anchor_path(self.state) / self.api.ADMISSION_FILE
+        self.assertTrue(witness.is_file())
+        (self.state / self.api.ADMISSION_FILE).unlink()
+        # Even the preview missing-state policy cannot discard surviving history.
+        for allow_missing in (False, True):
+            with self.subTest(allow_missing=allow_missing):
+                with self.api.admission_authority(self.state, allow_missing=allow_missing):
+                    self.assert_admission_refuses_without_writes()
+        self.assertFalse((self.state / self.api.ADMISSION_FILE).exists())
+
+    def test_missing_state_directory_with_existing_witness_refuses_without_writes(self):
+        self.prepare_state()
+        workspace = self.root / 'workspace'
+        workspace.mkdir(mode=0o700)
+        self.api.record_workspace(self.state, login_store.workspace_plan(
+            workspace, workspace_base=self.root, state_root=self.state))
+        witness = self.api._anchor_path(self.state) / self.api.ADMISSION_FILE
+        self.assertTrue(witness.is_file())
+        self.state.rename(self.state.with_name('saved-state'))
+        for allow_missing in (False, True):
+            with self.subTest(allow_missing=allow_missing):
+                with self.api.admission_authority(self.state, allow_missing=allow_missing):
+                    self.assert_admission_refuses_without_writes()
+        self.assertFalse(self.state.exists())
+
+    def test_missing_explicit_authority_still_refuses_without_writes(self):
+        self.local_folder.mkdir(mode=0o700)
+        self.parent.mkdir(mode=0o700)
+        self.assertFalse(self.state.exists())
+        # Explicit authority keeps its default fail-closed missing-state policy.
+        # This makes no positive claim about an unbound fresh-install preview.
+        with self.api.admission_authority(self.state):
+            self.assert_admission_refuses_without_writes()
+        self.assertFalse(self.state.exists())
+
+
 @requirements('GL-STORE-9', 'GL-LAUNCH-1', why_not_scenario='Real start_runner and workspace walk over fake podman, with private owner state.')
 class AdmissionLaunchTests(LauncherFixture, unittest.TestCase):
     __why_not_scenario__ = 'Real start_runner and workspace walk over fake podman, with private owner state.'

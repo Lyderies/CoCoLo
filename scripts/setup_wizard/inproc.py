@@ -526,6 +526,23 @@ def _installer_main(args):
     return install.main(list(args))
 
 
+def prepare_fresh_owner_state() -> None:
+    """Trusted ordinary entry only, after explicit installation intent.
+
+    This is directory preparation, not an installer/admission operation or a
+    new owner-tool command. The installer rechecks freshness and history itself.
+    """
+    check_origins()
+    with effects.source_only():
+        if not effects.fresh_default_owner_state():
+            raise effects.EffectRefused("Private state changed after the setup choice; run setup again.")
+        install = effects.installer()
+        try:
+            install._prepare_owner_state()
+        except install.InstallRefused as exc:
+            raise effects.EffectRefused(str(exc)) from exc
+
+
 def _git_main(args):
     return effects.installer()._git_tool(list(args))  # not git_tool: its own signal handlers would replace the engine's
 
@@ -534,9 +551,59 @@ def _handoff_main(args):
     return effects.attest().main(list(args))
 
 
+def _owner_main(args):
+    """Wizard-private move, without registering a project or adding an attest command.
+
+    The runtime owns all copying, locking, collector shutdown and validation. An
+    approved schema upgrade still runs at ordinary registration, with its existing
+    backups; here its separate consent only permits moving those older records.
+    """
+    if args[:1] != ["move-reviewed-state"]:
+        return effects.attest().owner_tool(args)
+    import importlib
+    import json
+    if (len(args) not in (5, 6) or args[1] != "--project-root"
+            or args[3] != "--move-legacy-state"
+            or (len(args) == 6 and args[5] != "--upgrade-ledger")
+            or re.fullmatch(r"[0-9a-f]{64}|none", args[4]) is None):
+        return 2
+    cli = load_cli()
+    check_origins(record=True)
+    try:
+        admission = importlib.import_module("codex_agents.git_admission")
+        with effects.source_only(), admission.admission_authority(None):
+            # Preserve the registration entry's runtime/session/root guards; do
+            # not enter main(), which would also register and start the project.
+            registration = cli.build_parser().parse_args(["learning-register", *args[1:]])
+            cli._require_protected_runtime(registration)
+            cli._require_own_roots(registration)
+            store = importlib.import_module("codex_agents.learning_store")
+            paths = importlib.import_module("codex_agents.host_paths")
+            cli.validate_collector_runtime(CLONE_CLI)
+            legacy = paths.legacy_state_root()
+            if legacy is None or store.legacy_signers_digest(legacy) != args[4]:
+                raise store.StateError(store.LEGACY_CHANGED)
+            # As learning-register: ask before stopping, preparing parents or moving.
+            behind = cli.legacy_ledger_schema_behind()
+            if behind is not None and "--upgrade-ledger" not in args:
+                print(json.dumps({"ready": False, "reason_code": "ledger_upgrade_required",
+                                  "ledger_schema_version": behind, "state_moved": None}))
+                return 2
+            moved = cli.migrate_legacy_state(CLONE_CLI, Path(args[2]), approved_signers=args[4])
+            print(json.dumps({"ready": moved is not None,
+                              "state_moved": str(moved) if moved is not None else None}))
+            return 0 if moved is not None else 2
+    except (cli.StateError, cli.CollectorError, cli.ContractError, cli.HostCommandError,
+            cli.OwnRootRefused, OSError, ValueError) as exc:
+        print(json.dumps({"ready": False, "reason_code": "legacy_state_move_refused", "error": str(exc)}))
+        return 2
+    finally:
+        check_origins(record=True)
+
+
 def _source(kind: str):
     if kind == "tool":
-        return effects.attest().owner_tool
+        return _owner_main
     if kind == "helper":
         return _paths_helper
     if kind == "installer":

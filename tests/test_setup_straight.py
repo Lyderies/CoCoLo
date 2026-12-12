@@ -75,27 +75,59 @@ class SetupStraightTests(SetupStraightSupport):
 
     @unittest.skipUnless(sys.platform == "darwin", "the old records folder was macOS's")
     def test_S4_2_set_up_asks_before_moving_earlier_records(self):
+        import os
+        import stat
+
+        def snapshot(root):
+            """No-follow inventory of bytes, links, empty folders and metadata, excluding atime."""
+            found = {}
+
+            def visit(path):
+                info = path.lstat()
+                data = (os.readlink(path) if stat.S_ISLNK(info.st_mode)
+                        else path.read_bytes() if stat.S_ISREG(info.st_mode) else None)
+                found[str(path.relative_to(root))] = (
+                    info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
+                    info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns, data,
+                )
+                if stat.S_ISDIR(info.st_mode):
+                    for child in sorted(path.iterdir()):
+                        visit(child)
+
+            visit(root)
+            return found
+
         self.plant_legacy_records()
         moved = '{"ready": true, "state_moved": "/somewhere/old copy", "state_root": "/x"}'
-        project, checks = self.make_project()
+        project, _ = self.make_project()
+        home_before = snapshot(self.home)
+        project_before = snapshot(project)
+        self.assertFalse(os.path.lexists(self.home / ".local"))
         self.start(project, {"FAKE_REGISTER": moved, "FAKE_ATTEST": str(self.base / "attest.count")})
-        self.expect("Everything looks good")
-        self.send("\r")
-        self.choose_project()
-        self.expect("Path to operational-checks.json")
-        self.send(f"{checks}\r")
-        self.expect("Set up (recommended)")
-        self.send("\r")
-        self.expect("Codex children")
-        self.send(" \r")
-        self.expect("Looks right")
-        self.send("\r")
-        self.expect("Commit now")
-        self.send("\r")
+        # D1413: the real startup review precedes checks and all project/provider effects.
+        warning = "They do not match: these records may not be yours. Choose No unless you know why."
+        self.expect(warning)
         self.expect("Move these records to the protected folder?")  # asked, not implied
+        self.expect("No, leave them where they are")
+        self.assertEqual(home_before, snapshot(self.home))
+        self.assertEqual(project_before, snapshot(project))
+        self.assertFalse(os.path.lexists(self.home / ".local"))
         self.send("\x1b[B\r")  # No
-        self.finish(timeout=90)
-        self.assertIn("old records not moved", self.plain(self.transcript))  # the summary keeps it
+        self.expect("Setup stopped: old records were not moved.")
+        self.assertEqual(1, self.finish(timeout=90))
+        screen = self.plain(self.transcript)
+        self.assertIn("The old records were not moved, so the collector was not registered.", screen)
+        self.assertIn("Setup stopped: old records were not moved.", screen)
+        self.assertLess(screen.index(warning), screen.index("The old records were not moved"))
+        for later in ("Everything looks good", "Project path", "Path to operational-checks.json",
+                      "Set up (recommended)", "Codex children", "Looks right", "Commit now"):
+            self.assertNotIn(later, screen)
+        self.assertEqual(home_before, snapshot(self.home))  # source records and their bytes stay in place
+        self.assertEqual(project_before, snapshot(project))  # including Git: no install, writes or commit
+        self.assertFalse(os.path.lexists(self.home / ".local"))  # no destination or partial parent chain
+        operations = "\n".join(self.ops_lines())
+        self.assertNotIn("move-reviewed-state", operations)
+        self.assertNotIn("learning-register", operations)
         # Nothing was registered or moved: the only CLI call allowed in the log is the straight billing step's
         # provider-observe (the current-signature check, decision 37).
         log = self.base / "register.log"

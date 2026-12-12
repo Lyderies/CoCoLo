@@ -119,6 +119,11 @@ class Wizard:
         # S13H-S9a: projects whose bytecode may have been persisted by this run and not yet proven. NOT part of
         # reset_attempt: "Back to the main menu" never forgets it; only a passed proof clears a project.
         self.bytecode_unproven: set[str] = set()
+        # Account-wide progress survives choosing another project in this wizard.
+        self.legacy_settled = False
+        self.legacy_moved_aside = ""
+        self.legacy_upgrade_approved = False
+        self.legacy_move_uncertain = False
         self.reset_attempt()
 
     def ask(self, items: list[str], update: int | str = 0, *, implied: bool = False, preview: bool = False) -> int:
@@ -170,8 +175,11 @@ class Wizard:
         self.accept_pending: str | None = None  # an accepted installed project not yet remembered (UPDFIX-3)
         self.projects_undo: tuple | None = None  # the list as it was before an interactive open remembered a project
         self.install_applied = False  # UPDFIX-4: the installer has written during this run
+        self.entry_install_intent = False
+        self.entry_setup = False
         self.takeover_plan = {}
-        self.takeover_active = self.ledger_upgrade_approved = False
+        self.takeover_active = False
+        self.ledger_upgrade_approved = self.legacy_upgrade_approved
         self.profile_wanted = self.profile_ready = self.codex_primary = False
         self.rule_file = self.rule_copy = self.rule_status = self.rule_reason = ""
         self.rule_ready = self.rule_exists = self.temp_project = False
@@ -345,7 +353,8 @@ class Wizard:
 
     def owner_tool(self, *args: str) -> subprocess.CompletedProcess:
         """setup.sh's owner_tool: one of attest.py's owner checks, inside this process (ONE-4)."""
-        status, out, err = inproc.execute("tool", args)
+        status, out, err = inproc.execute("tool", args,
+                                        scope="handover" if args[:1] == ("move-reviewed-state",) else None)
         return subprocess.CompletedProcess(["attest.py", *args], status, out, err)
 
     def owner_cli_reply(self, *args: str) -> subprocess.CompletedProcess:
@@ -830,7 +839,14 @@ class Wizard:
         t = self.t
         intro = ("Choose the project to set up. It must be the top folder of a Git working tree. Nothing is changed in "
                  "this step; it only previews.")
+        first_attempt = True
         while True:
+            if not first_attempt:
+                if self.entry_setup:
+                    self.straight = False
+                    t.no_pauses = self.update
+                self.entry_install_intent = self.entry_setup = False
+            first_attempt = False
             self.begin_step(2)
             t.body(intro)
             answer = default if self.update else self.pick_project(default)
@@ -876,6 +892,7 @@ class Wizard:
             self.install_exists = False
             self.projects_undo = None
             if os.path.isfile(os.path.join(folder, ".codex", "orchestration", "install-manifest.json")):
+                self.entry_install_intent = self.entry_setup = False
                 self.install_exists = True
                 if not self.update:  # Offered first next time once chosen, put back if refused; an update waits to be accepted.
                     self.remember_chosen(folder)
@@ -973,7 +990,9 @@ class Wizard:
                 t.body("The install can be updated. Continue to choose providers.")
             else:
                 t.body("A fresh install is possible. Continue to choose providers.")
-            if not self.update and not self.install_exists and not self.straight:
+            if self.entry_setup:
+                self.straight = t.no_pauses = True
+            if not self.update and not self.install_exists and not self.straight and not self.entry_install_intent:
                 # S4-1: the recommended way first; Configure is the step-by-step setup as before.
                 first = self.t.menu(0, ["Set up (recommended)", "Configure step by step", "Quit"])
                 if first == 2:
@@ -1139,9 +1158,24 @@ class Wizard:
         t.body(f"Install into: {project}")
         self.show_plan()
         t.body("This adds or updates files under .codex, .agents and .claude, then writes "
-               ".codex/orchestration/provider-routing.json. Nothing outside the project is touched.")
+               ".codex/orchestration/provider-routing.json. Choosing Install also prepares your private "
+               "CoCoLo state folder if it has never existed. Those empty private folders may remain if a later "
+               "installation check refuses; no learning records are created by preparation.")
         while True:
-            choice = self.ask(["Install now", "Show the full list of files", "Skip the install", "Quit"], implied=True, preview=True)
+            if self.entry_install_intent and not t.confirms_preview:
+                # Installation was explicitly chosen before the first guarded
+                # check. Review the same full plan without asking Install again.
+                self.entry_install_intent = False
+                if any(entry in ("ADD", "UPDATE", "REMOVE", "UNTRACK") for entry, _ in self.plan):
+                    self.view_plan()
+                t.body("Installation was chosen at entry. Review the plan above before continuing.")
+                choice = 0 if t.menu(0, ["Continue", "Quit"]) == 0 else 3
+            else:
+                # An established home's Set up choice followed project selection.
+                # Keep its straight-through behavior. A fresh entry's consent was
+                # consumed above and cannot stand in for a later attempt.
+                choice = self.ask(["Install now", "Show the full list of files", "Skip the install", "Quit"],
+                                  implied=not self.entry_setup, preview=True)
             if choice == 1:
                 self.view_plan()
                 continue
@@ -1403,8 +1437,11 @@ class Wizard:
         declines or the old records cannot be checked."""
         import re
         t = self.t
-        report = effects.legacy_report() or {}
-        if steps.get(report, "present") != "true":
+        report = effects.legacy_report()
+        if not isinstance(report, dict) or type(report.get("present")) is not bool:
+            t.list_add("fail", "Setup could not check for old orchestrator records safely; nothing was moved.")
+            return None
+        if report["present"] is False:
             return []
         created = steps.plain(steps.get(report, "created"))
         signer = steps.plain(steps.get(report, "signer_key"))
@@ -1435,6 +1472,55 @@ class Wizard:
             t.list_add("skip", "The old records were not moved, so the collector was not registered.")
             return None
         return ["--move-legacy-state", digest]
+
+    def settle_legacy_state(self) -> None:
+        """D1413: review and move before the first guarded project/provider effect.
+
+        No scratch folder, project record or installer preparation precedes consent.
+        Only the existing runtime move is used; schema changes wait for registration.
+        """
+        if self.legacy_settled:
+            return
+        self.begin_step(1)
+        approval = self.review_legacy_state()
+        if approval is None:
+            self.t.render()
+            raise Stop(1, "Setup stopped: old records were not moved.")
+        if not approval:
+            self.legacy_settled = True
+            return
+
+        def move(upgrade=False):
+            self.legacy_move_uncertain = True
+            done = self.owner_tool("move-reviewed-state", "--project-root", self.start_dir,
+                                   *approval, *(["--upgrade-ledger"] if upgrade else []))
+            try:
+                reply = json.loads(done.stdout)
+            except (ValueError, UnicodeError):
+                reply = None
+            self.last_reply = reply
+            return done.returncode, reply
+
+        status, reply = move()
+        if status != 0 and steps.get(reply, "reason_code") == "ledger_upgrade_required":
+            self.legacy_move_uncertain = False  # the runtime's pre-mutation refusal
+            if not self.approve_ledger_upgrade():
+                self.t.render()
+                raise Stop(1, "Setup stopped: the records upgrade was declined; the old records were not moved.")
+            self.legacy_upgrade_approved = self.ledger_upgrade_approved = True
+            status, reply = move(True)  # identical reviewed digest, separate upgrade consent
+        moved = steps.get(reply, "state_moved")
+        if moved.startswith("/"):
+            self.legacy_moved_aside = moved
+            self.t.list_add("info", "Kept the old copy at: " + steps.plain(moved))
+        if status != 0 or steps.get(reply, "ready") != "true" or not moved.startswith("/"):
+            self.t.list_add("fail", "The approved old records could not be moved safely. Setup stopped.")
+            self.t.render()
+            raise Stop(1, "Setup stopped: the approved old records move did not finish safely.")
+        self.legacy_move_uncertain = False
+        self.legacy_settled = True
+        self.t.list_add("ok", "Moved your old records to the protected folder.")
+        self.t.render()
 
     def approve_ledger_upgrade(self) -> bool:
         t = self.t
@@ -1506,7 +1592,7 @@ class Wizard:
             self.mark_step(5, "fail", "orchestrator differs from this setup")
             t.pause()
             return
-        legacy = self.review_legacy_state()
+        legacy = [] if self.legacy_settled else self.review_legacy_state()
         if legacy is None:
             self.mark_step(5, "skip", "old records not moved")
             t.pause()
@@ -1514,7 +1600,7 @@ class Wizard:
         approval = ['--upgrade-ledger'] if self.ledger_upgrade_approved else []
         status = self.run_owner_cli("Registering the collector", "learning-register", "--project-root", self.project,
                                     *approval, *legacy, draw=self.t.render)
-        moved = steps.get(self.last_reply, "state_moved")
+        moved = steps.get(self.last_reply, "state_moved") or self.legacy_moved_aside
         if status != 0 and steps.get(self.last_reply, "reason_code") == "ledger_upgrade_required":
             if not self.approve_ledger_upgrade():
                 self.mark_step(5, "skip", "records not upgraded")
@@ -2432,6 +2518,7 @@ class Wizard:
             start = ""
         self.t.term_size()
         try:
+            self.fresh_entry_choice()
             self.run_steps(start)
         except Stop as stop:
             if self.update and self.t.step > 1:  # S1: the summary of what was and was not done
@@ -2439,12 +2526,47 @@ class Wizard:
                 self.t.render()
             raise
 
+    def fresh_entry_choice(self) -> None:
+        """Ordinary interactive fresh entry: choose before any guarded request."""
+        if self.update or self.answers is not None or self.straight or self.t.confirms_preview:
+            return
+        try:
+            if not effects.fresh_default_owner_state():
+                return
+            self.begin_step(1)
+            self.t.body("Welcome to COCOLO. Set up installs CoCoLo into the project you choose. "
+                        "Choosing Set up, or Configure then Install now, also prepares your private state folder. "
+                        "Empty private folders may remain if a later check refuses. "
+                        "No learning records are created by this preparation.")
+            choice = self.t.menu(0, ["Set up (recommended)", "Configure step by step", "Quit"])
+            if choice == 2:
+                raise Stop(0, "Stopped.")
+            if choice not in (0, 1):
+                raise Stop(1, "Setup stopped: no setup action was chosen.")
+            setup = choice == 0
+            if not setup:
+                self.t.body("Install now authorizes installation into the project you choose and preparation of "
+                            "your private state folder. Empty folders may remain after a later refusal; "
+                            "no learning records are created by preparation. The file plan is reviewed later.")
+                choice = self.t.menu(0, ["Install now", "Skip the install", "Quit"])
+                if choice != 0:
+                    raise Stop(0, "Stopped; no private state was prepared.")
+            inproc.prepare_fresh_owner_state()
+            self.entry_install_intent = True
+            self.entry_setup = setup
+        except effects.EffectRefused as exc:
+            raise Stop(1, str(exc), stderr=True) from exc
+
     def run_steps(self, start: str) -> None:
+        entry_intent, entry_setup = self.entry_install_intent, self.entry_setup
+        self.settle_legacy_state()
         self.step_checks()
         self.init_logdir()
         while True:
             self.go_back = False
             self.reset_attempt()
+            self.entry_install_intent, self.entry_setup = entry_intent, entry_setup
+            entry_intent = entry_setup = False
             self.answer_raw = ""
             self.hooks_trusted = False
             self.step_project(start)

@@ -79,3 +79,125 @@ live proxy authentication, engine mount behavior or activation readiness.
 No tests, lint, mutation checks, registry updates, staging, commits, installs or
 activation were performed by this builder. The primary owns those checks and
 the mutation proof. No production code or other test assertions were changed.
+
+## First-entry test fixtures
+
+Retain the full-tree equality assertions in the fresh Set up continuation and
+the manually invoked status path. Exercise them with HOME distinct from the
+synthetic account root. Check both trees. Previously the two locations were
+identical, so the required per-project bytecode safety marker contradicted the
+whole-home comparison. Matching-home coverage is retained in two additional
+cases. Require the exact marker and all ancestor modes before status and apply,
+unchanged unrelated files, no project changes and no learning state creation by
+status. The installer observer stops before applying changes.
+
+## Legacy display test and terminal proof
+
+In StateRootTests the old assertTrue and assertFalse on a direct
+legacy_state_report()["match"] call now check report["match"] on the same
+call, saved once per fixture so the two exact display values can also be
+checked. Both outcomes remain required. The generator availability skip is
+gone because both fixtures use fixed public data. The real terminal test
+retains every existing assertion and its independent disposable verifier.
+Only this case prepares its own empty private default directory chain,
+matching the existing disposable HOME and XDG_STATE_HOME used by drive.
+No production selection or verification change.
+
+## Fresh wizard terminal entry
+
+Previously the first-screen quit test waited for supported client names and
+signed-in plan and login before pressing q. Those same two expectations now
+run in the adjacent real terminal case immediately after explicit Set up.
+This follows the approved early preparation order. They passed before the
+quit case changed. Both cases require the setup identity, confirmed quit,
+status 130 and working-file cleanup. The quit case still requires an empty
+home after exit and now checks it before quit too. The positive case also
+checks a pristine home before consent and a private empty directory chain
+after checks. Both methods are in the real terminal inventory.
+
+## New stopped-collector observation
+
+The initial additional test expected every non-database file, including
+collector.lock, to retain its original bytes in the active destination.
+The state-copy contract explicitly excludes this lock and recreates it on use.
+Now require all three transient locks absent before backup and distinct
+collector.lock bytes after startup. Keep the archived bytes and inode checks,
+fresh destination inode and private mode checks, and exact comparison for
+every durable non-database file. The older running-collector test is unchanged.
+
+## D1425 two approvals before movement
+
+The old terminal flow expected two registration calls after committing the
+project, first without upgrade and then with both upgrade and move digest.
+Now require both real early move attempts with the original reviewed digest,
+the first without upgrade and the second with it, unchanged source before
+approval, no registration before movement, exactly one preserved archive,
+and one later registration with upgrade and without another move. Keep the
+existing upgrade-copy, move-once and collector-ready messages. Refusing the
+upgrade or changing the displayed signer file must stop without movement.
+The terminal still uses the original registration stand-in, now without a
+synthetic move result. This covers the visible path and forwarded consent.
+The state-location registration test remains required for an actual upgraded
+ledger with a checked backup. The PTY fixture alone cannot establish that.
+
+## D1425 straight setup refusal
+
+1. Keep the macOS condition, planted legacy records, disposable project and
+   original `FAKE_REGISTER` / `FAKE_ATTEST` inputs. Keep the inherited straight
+   driver and its real wizard, legacy report, terminal, operation observer and
+   guards. No helper or driver changes, answers file, automatic consent,
+   report replacement or guard override are introduced.
+2. Replace the old pre-move walkthrough (`Everything looks good`, Continue,
+   project choice, operational-checks path, Set up, provider choice, review,
+   Commit now and commit consent) with expectations for the exact mismatch
+   warning, the existing move question and `No, leave them where they are`.
+   Only then send Down + Enter, the existing explicit refusal. There is no
+   earlier key input. D1413 requires this decision before checks and guarded
+   project/provider effects, so continuing through that former walkthrough
+   would violate the case's refusal contract.
+3. Keep the move-question expectation. Strengthen the unchecked
+   `finish(timeout=90)` to require exit status 1 with the same timeout, after
+   explicitly observing `Setup stopped: old records were not moved.`. Replace
+   the obsolete late-summary substring `old records not moved` with both full
+   early-refusal messages: `The old records were not moved, so the collector
+   was not registered.` and `Setup stopped: old records were not moved.`.
+   Require the mismatch warning to occur before the refusal message in the
+   transcript. Warning and question must both be observed before answering;
+   their relative rendering order is not changed or assumed.
+4. Retain all former substantive screen checkpoints as negative assertions
+   after refusal: `Everything looks good`, `Project path`,
+   `Path to operational-checks.json`, `Set up (recommended)`, `Codex children`,
+   `Looks right` and `Commit now` must not appear. Project selection is now
+   checked for absence through its prompt rather than performed. The checks
+   file is still created by the existing project fixture but is never sent.
+5. Add a local no-follow snapshot of the whole disposable HOME and project
+   after fixture preparation. Require equality at the unanswered prompt and
+   after exit. This includes legacy source records and their exact bytes,
+   empty directories, entry names, link targets, device/inode identity, modes,
+   owner/group, link counts, sizes and modification/change times. Access times
+   are excluded because reading the report and snapshot can update them.
+   Project snapshots include `.git`, so installation, persistent project
+   writes and commits cannot silently pass. Whole-home equality also detects
+   renamed source records or a moved-aside copy.
+6. Require `.local` to be absent using `lexists` before start, before the
+   refusal and after exit. This rejects a destination, partial parent chain
+   or dangling link at that location. Require the existing operation log to
+   contain neither `move-reviewed-state` nor `learning-register`, so even an
+   attempted operation without durable changes fails.
+7. Preserve the original registration-log loop and its exact anchored regex
+   unchanged: the sole allowed entry remains the isolated clone CLI's
+   `provider-observe --provider claude --project-root <this project>` current
+   signature check (decision 37). Empty logs remain allowed; no new entry,
+   registration, service start or move allowance is added. This allowance
+   does not require a provider check on the early-refusal path.
+
+## D1425 delegated wizard cases
+
+The two real direct-driver methods previously navigated to register before
+the move question. They now assert no writes or registration at that early
+question and on decline. Approval still requires owner display, project and
+commit steps, registration and ready status. Check the exact reviewed
+--move-legacy-state digest at the single real move instead of the later
+registration, verify the archive and published signer, and forbid another
+move or upgrade flag on registration. The later test reply no longer claims
+a simulated move. The fixture signer is private to the disposable home.

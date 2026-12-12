@@ -365,6 +365,8 @@ def _wizard_main(argv: list[str]) -> int:
     signal.signal(signal.SIGWINCH, on_resize)
     code = 0
     try:
+        # Ordinary fresh consent/preparation belongs to run_main, after trusted
+        # source preload. Hidden helpers, engine and reviewed dispatch never opt in.
         wizard.main()
     except terminal.Stop as stop:
         code = stop.code
@@ -382,6 +384,15 @@ def main(argv: list[str], *, reviewed=None) -> int:
             return 2
         from setup_wizard import engine
         return engine.main()
+    if argv[:1] == ["--reviewed-install"] and reviewed is not None:
+        from types import SimpleNamespace
+        adapter = reviewed
+
+        def inspect():
+            effects.require_reviewed_owner_state()
+            return adapter.inspect()
+
+        reviewed = SimpleNamespace(inspect=inspect, install=adapter.install)
     return terminal_actions.dispatch(argv, wizard=_wizard_main, reviewed=reviewed)
 
 

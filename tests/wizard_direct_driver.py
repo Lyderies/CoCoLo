@@ -170,6 +170,8 @@ class DirectDriverMixin:
             self._reap()
         if self._testMethodName in KEPT_TERMINAL_RUNS:
             self.skipTest("kept as a real terminal run (WizardTerminalTests)")
+        # The shared fixture selects established homes before any test baseline;
+        # keep that same explicit selection for terminal and in-process drivers.
         super().setUp()
         self.wrapper = os.path.realpath(self.fakes / "python3")
         self.thread = None
@@ -204,6 +206,11 @@ class DirectDriverMixin:
         self._append(self.base / "ops.log", " ".join(argv))
         self._append(self.base / "ops-sources.log", f"{kind} {source.__module__}.{source.__qualname__} "
                      f"{getattr(source, '__code__', None) and source.__code__.co_filename}")
+        # This operation belongs only to the wizard. Returning None here
+        # runs the actual guarded in-process operation including handover scope.
+        # The generic owner-tool shim would send it to the standalone CLI.
+        if kind == "tool" and argv[5:7] == [str(flow.ATTEST), "move-reviewed-state"]:
+            return None
         return self._wrapper(argv, launch=False)
 
     def _wrapper(self, args: list[str], launch: bool = True) -> tuple[int, bytes, bytes]:
