@@ -611,10 +611,10 @@ def _launcher() -> str:
             handle.write(f"#!/bin/sh\nexec {sys.executable} \"${{0%/*}}/fake_child.py\" "
                          "\"${0%/*}\" \"${0##*/}\" \"$@\"\n")
         os.chmod(path, 0o555)  # Read-only: every test's link shares this one file.
-        _LAUNCHER_CONTENT = open(path).read()
+        _LAUNCHER_CONTENT = Path(path).read_text()
     path = os.path.join(_LAUNCHER_FOLDER, "launcher")
     # Guard: a write or chmod through any link changes them all, so fail loudly instead of leaking.
-    if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+    if (os.stat(path).st_mode & 0o777) != 0o555 or Path(path).read_text() != _LAUNCHER_CONTENT:
         raise RuntimeError("the shared fake-client launcher was modified by a test; "
                            "copy it to an independent file before changing it")
     return path

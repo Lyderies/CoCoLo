@@ -478,8 +478,8 @@ class PackageRecoveryTests(unittest.TestCase):
 
     @requirements("L11.2", why_not_scenario="Separate native installer process while the wizard holds its private pair.")
     def test_another_process_cannot_adopt_the_private_wizard_pair(self):
-        import concurrent.futures
-        import time
+        from unittest.mock import patch
+
         with e2e_support.World() as world:
             trusted_interpreter_checks(world)
             safety.set_up_previous(world, safety.previous_clone(world))
@@ -500,16 +500,14 @@ class PackageRecoveryTests(unittest.TestCase):
 '''
             safety.write_patches(world, [{"module": "setup_wizard.flow", "old": entry, "new": entry + pause}])
             copies = world.home / ".codex/agent-orchestration"
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                wizard = pool.submit(update_run, world, refuses=True)
+            # Let the parent run the contender while the wizard waits. Forking
+            # a pseudo-terminal from a worker thread can deadlock on macOS.
+            wait = e2e_support.select.select
+
+            def poll_terminal(*args):
+                if not (marker / "before-run").exists() or (marker / "other-finished").exists():
+                    return wait(*args)
                 try:
-                    until = time.monotonic() + 60
-                    while not (marker / "before-run").exists():
-                        if wizard.done():
-                            self.fail(e2e_support.diagnostic_tail(wizard.result().text))
-                        if time.monotonic() > until:
-                            self.fail("setup never reached dispatch")
-                        time.sleep(.05)
                     project, protected = inventory(world.project), inventory(copies)
                     contender = python_tool(world, ROOT / "packages/codex-agents", "install.py",
                                             "prepare-bytecode", "--target", str(world.project), "--apply")
@@ -523,7 +521,12 @@ class PackageRecoveryTests(unittest.TestCase):
                     self.assertEqual(protected, inventory(copies))
                 finally:
                     (marker / "other-finished").touch()
-                failed = wizard.result()
+                return wait(*args)
+
+            with patch.object(e2e_support, "select", SimpleNamespace(select=poll_terminal)):
+                failed = update_run(world, refuses=True)
+            self.assertTrue((marker / "before-run").exists(), e2e_support.diagnostic_tail(failed.text))
+            self.assertTrue((marker / "other-finished").exists())
             self.assertFalse(failed.timed_out)
             self.assertNotEqual(0, failed.code)
             self.assertTrue((marker / "after-other").exists())

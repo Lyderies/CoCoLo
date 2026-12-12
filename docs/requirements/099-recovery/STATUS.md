@@ -332,3 +332,7 @@ write. An entered private pair requires its start and completion records
 even when neither marker was discovered. Check each listed publication
 against its saved decision. Keep the final proof separate. These checks
 detect missing or contradictory local evidence and do not prove ownership.
+
+## Release test launcher warnings
+
+The separate process test now runs the real contender in the terminal parent after the wizard signals it is waiting. This keeps the pseudo-terminal fork on the main thread and preserves the real process overlap. Shared fake client reads now close before the next launch. The mode and content checks still apply.
