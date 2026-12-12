@@ -116,3 +116,8 @@ Added eight negative cases for changed bytes and directory contents, competing c
 Added two successive cold refusals in a single disposable project. Require exact project and protected state and preservation of the full earlier private inventory through a new attempt. No existing assertion changes.
 
 Interrupt three publication steps after receiver entry. Require exact directory identities at interruption and preserve project, protected and private inventories on a refused retry, accounting separately for normal clearing of the transient proof marker. No existing assertion changes.
+
+Add a separate native prepare attempt after the real wizard dies between
+publication steps. Require explicit handover refusal, no reported writes and
+exact preservation of all three inventories. The existing three interrupted
+wizard retries still execute their prior assertions with no contender.

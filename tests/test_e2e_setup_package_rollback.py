@@ -807,7 +807,7 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
             self.assertTrue(safety.observe(world, ready=True).ready)
 
-    def interrupted_publication(self, point):
+    def interrupted_publication(self, point, *, contend=False):
         with e2e_support.World() as world:
             trusted_interpreter_checks(world)
             safety.set_up_previous(world, safety.previous_clone(world))
@@ -853,6 +853,26 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertFalse(os.path.lexists(pins / (runtime + ".registered")))
             self.assertFalse(journal.exists())
             managed, protected, private = inventory(world.project), inventory(copies), inventory(store)
+            if contend:
+                other = python_tool(world, ROOT / "packages/codex-agents", "install.py",
+                                    "prepare-bytecode", "--target", str(world.project), "--apply")
+                reply = json.loads(other.stdout)
+                with self.subTest(check="blocked"):
+                    self.assertEqual(2, other.returncode)
+                    self.assertIs(reply["ready"], False)
+                    self.assertIn("handover", reply["error"].lower())
+                for key in ("writes", "folders_created", "folders_removed"):
+                    with self.subTest(check=key):
+                        self.assertEqual([], reply[key])
+                for label, folder, expected in (("project", world.project, managed),
+                                                ("protected", copies, protected), ("private", store, private)):
+                    with self.subTest(check=label):
+                        actual = inventory(folder)
+                        changes = sum(expected.get(k) != actual.get(k) for k in expected.keys() | actual.keys())
+                        self.assertEqual(0, changes, f"{label} changed on {changes} entries after native preparation")
+                self.assertFalse(journal.exists())
+                self.assertTrue(safety.observe(world, ready=True).ready)
+                return
             self.assertIsNotNone(protected.pop(f"{project[:12]}/.pins/bytecode-unproven.json"))
             # A new process has no authority to classify this as a never-entered refusal.
             safety.write_patches(world, [])
@@ -867,6 +887,10 @@ class PackageRecoveryTests(unittest.TestCase):
             current = safety.observe(world, ready=True)
             self.assertTrue(current.ready)
             self.assertEqual((prior.pids, prior.service_pids), (current.pids, current.service_pids))
+
+    @requirements("L11.2", why_not_scenario="Separate native writer after the wizard dies between publications.")
+    def test_native_prepare_cannot_adopt_an_interrupted_wizard_publication(self):
+        self.interrupted_publication("project", contend=True)
 
     @requirements("L11.2", why_not_scenario="Wizard exits after publishing only the project candidate.")
     def test_interrupted_project_publication_is_not_a_cold_refusal(self):
