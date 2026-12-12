@@ -1159,6 +1159,67 @@ class PackageRecoveryTests(unittest.TestCase):
                 if entered:
                     self.assertEqual([answer], json.loads(receiver.read_bytes()))
 
+    @requirements("L11.2", why_not_scenario="Real wizard process exits during private preparation before verification.")
+    def test_early_preparation_restart_keeps_unverified_work_intact(self):
+        mark = ("        self.note_persisting(self.python_argv(str(native), 'prepare-bytecode', "
+                "'--target', self.project, '--apply'))\n")
+        verify = "                ticket = prepared(self.last_reply) if prepared else None\n"
+        for point in ("before marking", "after marking", "after staging"):
+            with self.subTest(point=point), e2e_support.World() as world:
+                trusted_interpreter_checks(world)
+                safety.set_up_previous(world, safety.previous_clone(world))
+                safety.quiet(world)
+                key = digest(str(world.project.resolve()).encode())
+                copies = world.home / ".codex/agent-orchestration"
+                pending = copies / key[:12] / ".pins/bytecode-unproven.json"
+                store = world.home / ".codex/cocolo-setup" / key
+                journal = safety.shared.state_dir(world) / "update-takeover.json"
+                marker = world.home / ".e2e-bin"
+                self.assertFalse(pending.exists())
+                self.assertFalse(journal.exists())
+                earlier = safety.observe(world, ready=True)
+                self.assertTrue(earlier.ready)
+                refuse_handover(world)
+                patches = json.loads((marker / "patches.json").read_bytes())
+                old = verify if point == "after staging" else mark
+                indent = old[:len(old) - len(old.lstrip())]
+                stop = (indent + '(Path.home() / ".e2e-bin/early-stop").touch()\n' + indent + 'os._exit(42)\n')
+                new = old + stop if point == "after marking" else stop + old
+                safety.write_patches(world, patches + [{"module": "setup_wizard.flow", "old": old, "new": new}])
+                first = update_run(world, refuses=True)
+                self.assertFalse(first.timed_out)
+                self.assertNotEqual(0, first.code)
+                self.assertTrue((marker / "early-stop").is_file(), e2e_support.diagnostic_tail(first.text))
+                self.assertFalse(journal.exists())
+                path, = store.glob("*.json")
+                intent = json.loads(path.read_bytes())
+                self.assertEqual("preparing", intent["phase"])
+                self.assertNotIn("after", intent)
+                self.assertEqual(key, intent["project"])
+                self.assertEqual(point != "before marking", pending.is_file())
+                for folder in (store, world.project):
+                    self.assertEqual(point == "after staging", (folder / intent["stage"]).exists())
+
+                def state():
+                    return [(data, {k: (root / k).lstat().st_ino for k in data})
+                            for root in (world.project, copies, store) for data in (inventory(root),)]
+
+                original = state()
+                refuse_handover(world)
+                second = update_run(world, refuses=True)
+                self.assertFalse(second.timed_out)
+                self.assertNotEqual(0, second.code)
+                self.assertFalse((marker / "refused.json").exists())
+                self.assertFalse(journal.exists())
+                current = safety.observe(world, ready=True)
+                self.assertTrue(current.ready)
+                self.assertEqual(earlier.pids, current.pids)
+                self.assertEqual(earlier.service_pids, current.service_pids)
+                self.assertTrue(world._service_answers(safety.shared.state_dir(world)))
+                self.assertEqual(point != "before marking", pending.is_file())
+                self.assertTrue(original == state(), "retry changed an inventory or inode")
+                self.assertIn("interrupted before verification", second.text)
+
     @requirements("L11.2", why_not_scenario="Restart a real earlier update after abrupt wizard process exit.")
     def test_restarted_wizard_distinguishes_interruption_before_and_after_entry(self):
         for entered in (False, True):

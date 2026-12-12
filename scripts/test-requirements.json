@@ -5719,6 +5719,7 @@
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_changed_private_membership_prevents_isolation",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_cold_preparation_stays_private_before_handover",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_cold_refusal_isolates_only_the_proven_project_stage",
+   "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_early_preparation_restart_keeps_unverified_work_intact",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_failed_second_package_restores_first_and_retries",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_fenced_cold_refusal_accounts_for_the_entire_project_delta",
    "root:test_e2e_setup_package_rollback.PackageRecoveryTests.test_first_preparation_accounts_for_project_and_protected_changes",

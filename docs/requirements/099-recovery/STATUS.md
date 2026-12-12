@@ -336,3 +336,11 @@ detect missing or contradictory local evidence and do not prove ownership.
 ## Release test launcher warnings
 
 The separate process test now runs the real contender in the terminal parent after the wizard signals it is waiting. This keeps the pseudo-terminal fork on the main thread and preserves the real process overlap. Shared fake client reads now close before the next launch. The mode and content checks still apply.
+
+## Early preparation interruption
+
+For an interrupted private attempt before its verified snapshot, retry must
+stop before attempting takeover or clearing pending proof. Check abrupt
+exit before and after the marker and after staging in a real earlier
+installation. Retain project, launch and handover inventories and identities,
+earlier process IDs and the listening service. No automatic resumption.
