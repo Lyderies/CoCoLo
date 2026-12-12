@@ -174,21 +174,25 @@ class TargetRoot:
         self.path = path
         self.descriptor = descriptor
 
-    def claim_write(self) -> None:
+    def claim_write(self, writer: int | None = None) -> None:
         """Serialize this installer operation on the already opened project.
 
         Closing the target releases the lock. This does not establish ownership
         of a previous writer's files or cover the later service handover.
         """
         try:
-            fcntl.flock(self.descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Even an inherited descriptor must lock the actual project.
+            fd = self.descriptor if writer is None else writer
+            if not os.path.samestat(os.fstat(fd), os.fstat(self.descriptor)):
+                raise _WriterUnavailable("The installation lock belongs to another project.")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise _WriterUnavailable("An installation is in progress for this project. Retry when it finishes.") from None
         except OSError as exc:
             raise _WriterUnavailable("Cannot lock the project for installation. Retry setup.") from exc
 
-    def claim_package_write(self) -> None:
-        self.claim_write()
+    def claim_package_write(self, writer: int | None = None) -> None:
+        self.claim_write(writer)
         _check_wizard_publication(self.path)
 
     def close(self) -> None:
@@ -1306,11 +1310,12 @@ def install(
     project_agent_routing: Path | None = None,
     operational_checks: Path | None = None,
     replace_project_config: bool = False,
+    writer: int | None = None,
 ) -> dict:
     target = _target_root(target_path)
     try:
         if apply:
-            target.claim_package_write()
+            target.claim_package_write(writer)
         project_configuration, configuration_actions = _project_configuration_plan(
             target,
             project_agent_routing=project_agent_routing,
@@ -1476,11 +1481,11 @@ def verify(target_path: Path) -> dict:
         target.close()
 
 
-def remove(target_path: Path, apply: bool) -> dict:
+def remove(target_path: Path, apply: bool, *, writer: int | None = None) -> dict:
     target = _target_root(target_path)
     try:
         if apply:
-            target.claim_package_write()
+            target.claim_package_write(writer)
         manifest = _load_manifest(target)
         if manifest is None:
             raise InstallError("package is not installed")
@@ -1559,6 +1564,8 @@ def main(*, stage=None) -> int:
         child = subparsers.add_parser(command)
         child.add_argument("--target", required=True, type=Path)
         child.add_argument("--apply", action="store_true", help="perform the displayed action")
+        if command != "prepare-bytecode":
+            child.add_argument("--project-lock-fd", type=int, help=argparse.SUPPRESS)
         if command in {"install", "update"}:
             child.add_argument("--project-agent-routing", type=Path)
             child.add_argument("--operational-checks", type=Path)
@@ -1640,6 +1647,7 @@ def main(*, stage=None) -> int:
                 project_agent_routing=args.project_agent_routing,
                 operational_checks=args.operational_checks,
                 replace_project_config=args.replace_project_config,
+                writer=args.project_lock_fd,
             )
         elif args.command == "update":
             report = install(
@@ -1649,9 +1657,10 @@ def main(*, stage=None) -> int:
                 project_agent_routing=args.project_agent_routing,
                 operational_checks=args.operational_checks,
                 replace_project_config=args.replace_project_config,
+                writer=args.project_lock_fd,
             )
         elif args.command == "remove":
-            report = remove(args.target, args.apply)
+            report = remove(args.target, args.apply, writer=args.project_lock_fd)
         elif args.command == "verify-bytecode":
             report = verify_bytecode(args.target)
         else:

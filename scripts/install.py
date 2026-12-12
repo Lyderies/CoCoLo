@@ -47,6 +47,8 @@ if __name__ == '__main__':
 
 import argparse
 import ast
+import contextvars
+import fcntl
 import errno
 import hashlib
 import importlib.util
@@ -541,6 +543,7 @@ def _python() -> str:
 # package installer or the owner CLI inside the engine's own process and returns (status, stdout, stderr); DEADLINE_CHECK()
 # says the protected scope's end-to-end deadline has passed. Both stay None when this file runs as its own process.
 RUNNER = None
+_PROJECT_WRITER = contextvars.ContextVar("project_writer", default=None)
 DEADLINE_CHECK = None
 
 
@@ -550,14 +553,18 @@ def _deadline_passed() -> bool:
 
 def _run(installer: Path, operation: str, target: Path, apply: bool, extra: list[str]) -> dict:
     command = [_python(), *attest.PYTHON_FLAGS, str(installer), operation, "--target", str(target), *extra]
+    writer = _PROJECT_WRITER.get() if apply else None
     if apply:
         command.append("--apply")
+        if writer is not None:
+            command.extend(["--project-lock-fd", str(writer)])
     if RUNNER is not None:  # the same trust check ran above; the program itself runs in this process
         status, out, err = RUNNER("nested", command[1 + len(attest.PYTHON_FLAGS):])
         result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"),
                                              err.decode("utf-8", "replace"))
     else:
-        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                pass_fds=() if writer is None else (writer,))
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -1566,7 +1573,9 @@ def _owner_cli(target: Path, args: list[str], *, needs_install: bool = True) -> 
         status, out, err = RUNNER("cli", command[1 + len(attest.PYTHON_FLAGS) + 1:])
         result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"), "")
     else:
-        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        writer = _PROJECT_WRITER.get()
+        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                pass_fds=() if writer is None else (writer,))
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -2199,6 +2208,28 @@ def _roll_back(applied: list[tuple[str, object]], target: Path, records: dict | 
 
 def operate(operation: str, target: Path, *, apply: bool = False, codex_options: list[str] | None = None) -> dict:
     target = target.absolute()
+    if not apply or operation == "verify":
+        return _operate(operation, target, apply=apply, codex_options=codex_options)
+    try:
+        writer, _ = _open_root(target)
+    except OSError as exc:
+        raise InstallRefused("Cannot open the project for installation. Check the project folder.") from exc
+    try:
+        try:
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise InstallRefused("An installation is in progress for this project. Retry when it finishes.") from None
+        except OSError as exc:
+            raise InstallRefused("Cannot lock the project for installation. Retry setup.") from exc
+        with _PROJECT_WRITER.set(writer):
+            return _operate(operation, target, apply=apply, codex_options=codex_options)
+    finally:
+        # Never LOCK_UN here. A writing child may outlive this caller and
+        # shares the open file description until its own last close.
+        os.close(writer)
+
+
+def _operate(operation: str, target: Path, *, apply: bool, codex_options: list[str] | None) -> dict:
     summary: dict = {"operation": operation, "target": str(target), "applied": False}
     if operation == "install":
         # Diagnose location errors without creating state or reaching guarded Git.
