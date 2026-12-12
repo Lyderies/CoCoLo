@@ -450,6 +450,63 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertTrue(safety.observe(world, ready=True).ready)
             self.assertEqual([], proof["visible"])
 
+    @requirements("L11.2", why_not_scenario="Competing native writer at dispatch and verified publication at owner entry.")
+    def test_wizard_excludes_native_writer_until_both_copies_are_published(self):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            safety.quiet(world)
+            marker = world.home / ".e2e-bin"
+            entry = "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n"
+            compete = '''        if args[:1] == ("learning-update-takeover",) and "run" in args:
+            native = inproc._NESTED[str(CLONE / "packages/codex-agents/scripts/install.py")]
+            other = native._target_root(Path(self.project))
+            try:
+                other.claim_write()
+            except native._WriterUnavailable:
+                result = "busy"
+            else:
+                result = "acquired"
+            finally:
+                other.close()
+            (Path.home() / ".e2e-bin/competing-writer").write_text(result)
+'''
+            call = "        return step(*a, **k)\n"
+            observe = '''        if step.__name__ == "_run_update_takeover" and a[0].action == "run":
+            import hashlib, json
+            from codex_agents import host_commands as host
+            root = Path(a[0].project_root).resolve()
+            project = hashlib.sha256(str(root).encode()).hexdigest()
+            store = Path.home() / ".codex/cocolo-setup" / project
+            decision, = (json.loads(p.read_bytes()) for p in store.glob("*.json"))
+            native = _NESTED[str(CLONE / "packages/codex-agents/scripts/install.py")]
+            files = native._bundle_files()
+            inputs, _, runtime, bound = native._prepare_bytecode(root, files)
+            key = decision["interpreter"]
+            live = root / ".codex/orchestration/.cocolo-bytecode" / runtime / key
+            native.bytecode_runtime.verify_artifacts(live, inputs, runtime, bound)
+            copy = Path.home() / ".codex/agent-orchestration" / project[:12] / runtime
+            version = (native.BUNDLE_ROOT / "VERSION").read_text().strip()
+            content = {name: files[host.ORCHESTRATION_PREFIX + name].read_bytes() for name in host.RUNTIME_FILES}
+            problem = host.runtime_copy_problem(copy, root, _candidate=(version, content))
+            proof = [decision["phase"], problem, (copy.parent / ".pins" / (runtime + ".lifetime")).is_file()]
+            (Path.home() / ".e2e-bin/owner-entry.json").write_text(json.dumps(proof))
+            raise SystemExit(2)
+'''
+            safety.write_patches(world, [
+                {"module": "setup_wizard.flow", "old": entry, "new": entry + compete},
+                {"module": "setup_wizard.inproc", "old": call, "new": observe + call},
+            ])
+            failed = update_run(world, refuses=True)
+            self.assertFalse(failed.timed_out)
+            self.assertNotEqual(0, failed.code)
+            witness = marker / "owner-entry.json"
+            self.assertTrue(witness.is_file(), e2e_support.diagnostic_tail(failed.text))
+            self.assertEqual(["entered", None, True], json.loads(witness.read_bytes()))
+            self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
+            self.assertTrue(safety.observe(world, ready=True).ready)
+            self.assertEqual("busy", (marker / "competing-writer").read_text())
+
     @requirements("L11.2", why_not_scenario="Disposable 0.8.66 wizard stops before dispatch or loses the receiver reply.")
     def test_takeover_entry_distinguishes_refusal_from_a_lost_reply(self):
         import inspect

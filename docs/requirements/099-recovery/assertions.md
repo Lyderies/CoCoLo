@@ -77,3 +77,5 @@ comparison is still required.
 Added in-place change checks for both receiver entry and restart. No previous assertion changed.
 
 Added a separate first-preparation dispatch test. Existing assertions and the original exact refusal comparison are unchanged.
+
+Add independent native handle contention at handover dispatch and verify published project and protected artifacts on reaching the owner handler, before it acts. Existing assertions unchanged.
