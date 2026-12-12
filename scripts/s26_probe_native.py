@@ -109,6 +109,7 @@ def drivers(test, popen):
     common = dict(environ={}, tmpdir=folder)
 
     def gate():
+        (folder / 'codex-home').mkdir(mode=0o700, exist_ok=True)
         policy = SimpleNamespace(workspace=str(folder))
         session_gate = SimpleNamespace(provider='codex', closed=False, policy=policy, closed_calls=[])
         session_gate.close = lambda: session_gate.closed_calls.append(True)
@@ -130,7 +131,7 @@ def drivers(test, popen):
 
     def codex_runner():
         transport = CodexTransport({})
-        transport.start('fixture', 'low', folder)
+        transport.start('fixture', 'low', folder, extra_env={'HOME': str(folder), 'CODEX_HOME': str(folder)})
         return transport._launch('x')
 
     schema = (ORCHESTRATION_ROOT / 'schemas/result.schema.json').read_bytes()
