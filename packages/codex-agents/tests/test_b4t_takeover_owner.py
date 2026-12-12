@@ -1352,6 +1352,7 @@ class SetupRerunCommandTests(unittest.TestCase):
             setattr(made, name, mock.Mock())
         made.ask = mock.Mock(return_value=0)
         made.install_exists, made.install_opts, made.update = False, [], False
+        made.entry_install_intent = made.entry_setup = False  # Wizard.__init__ defaults
         for name, value in fields.items():
             setattr(made, name, value)
         return made
