@@ -20,6 +20,28 @@ from tests.test_b4t_takeover import PHASES, A, C, run_entry, Operations
 class OwnerIntegrationTests(unittest.TestCase):
     __why_not_scenario__ = 'Read-only owner command boundaries on disposable state and mocked transport.'
 
+    @requirements('RS-B-B4t-7', 'RS-B-B4t-10')
+    def test_preinstall_report_does_not_request_an_account_start(self):
+        import cli
+        from types import SimpleNamespace
+        args = SimpleNamespace(state_root=Path('/state'), project_root=Path('/project'), action='run', upgrade_ledger=False)
+        intent = dict(predecessor_service=None, predecessor_collector=dict(version='0.8.66', digest=A))
+        document = dict(phase='authorized', runs=[], outcomes=dict(lost=1, finished_kept=2))
+        with (mock.patch.object(cli.os, 'lstat'),
+              mock.patch.object(cli, 'LearningState', return_value=SimpleNamespace(root=args.state_root)),
+              mock.patch.object(cli, 'validate_collector_runtime'),
+              mock.patch('codex_agents.takeover_preflight.read_plan', return_value=dict(
+                  needed=True, intent=intent, report=dict(records_upgrade=False))),
+              mock.patch('codex_agents.takeover_owner.run_owner_takeover', return_value=document),
+              mock.patch('codex_agents.client_runtime.account_takeover_report_client') as read):
+            report = cli._run_update_takeover(args)
+        read.assert_not_called()
+        self.assertIs(report['takeover'], True)
+        self.assertEqual('authorized', report['phase'])
+        self.assertEqual('0.8.66', report['predecessor_version'])
+        self.assertEqual((1, 2), (report['lost'], report['finished_kept']))
+        self.assertIsNone(report.get('other_projects'))
+
     @requirements('RS-B-B4t-7', 'RS-B-B4t-8')
     def test_owner_report_reads_other_projects_after_account_handover_without_a_project_service(self):
         import cli

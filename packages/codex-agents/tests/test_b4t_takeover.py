@@ -133,6 +133,65 @@ class JournalTests(unittest.TestCase):
         from codex_agents.takeover_journal import TakeoverJournal
         return TakeoverJournal(self.root)
 
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_preinstall_authorization_does_not_start_the_successor_on_an_older_project(self):
+        """The project still holds the older files until the installer runs."""
+        phases = []
+        result = self.takeover(lambda phase, document: phases.append(phase)).run()
+        self.assertEqual('authorized', result['phase'])
+        self.assertEqual(list(PHASES[:PHASES.index('authorized') + 1]), phases)
+        self.assertNotIn('start_collector', self.ops.events)
+        self.assertIsNone(self.ops.collector)
+        self.assertIsNone(self.ops.service)
+        self.assertEqual(b'successor', self.ops.authorization)
+        self.assertEqual(result, self.journal().read())
+        # A failed package transaction leaves the earlier files in place.
+        # The new coordinator sees that same authorized attempt on retry.
+        before = list(self.ops.events)
+        retry = self.takeover().run()
+        self.assertEqual(result, retry)
+        self.assertEqual(result, self.journal().read())
+        self.assertEqual(before, self.ops.events)
+        self.assertIsNone(self.ops.collector)
+
+    @requirements('RS-B-B4t-10')
+    def test_stale_continuation_leaves_a_replacement_attempt_untouched(self):
+        """A caller that already passed preflight must not finish another update."""
+        from codex_agents.update_takeover import TakeoverError
+        journal = self.journal()
+        for action, phase in (('installed', 'account_done'), ('complete', 'installed')):
+            for change in ('project_id', 'root_digest', 'successor', 'attempt_only'):
+                with self.subTest(action=action, change=change):
+                    intent = self.ops.preflight()
+                    original = journal.create(intent, self.ops.runs)
+                    journal.phase(original, phase)
+                    caller = self.takeover()
+                    accepted = caller.run()
+                    self.assertEqual(original['takeover_id'], accepted['takeover_id'])
+                    # A different owner completes the earlier attempt, then
+                    # publishes a valid replacement before this caller returns.
+                    journal.remove()
+                    if change == 'project_id':
+                        intent[change] = 'prj_' + '2' * 32
+                    elif change == 'root_digest':
+                        intent[change] = 'e' * 64
+                    elif change == 'successor':
+                        intent[change] = dict(version='0.8.68', digest=C)
+                    replacement = journal.create(intent, self.ops.runs)
+                    self.assertNotEqual(original['takeover_id'], replacement['takeover_id'])
+                    journal.phase(replacement, phase)
+                    before = journal.path.read_bytes()
+                    events = list(self.ops.events)
+                    try:
+                        getattr(caller, action)()
+                    except TakeoverError as exc:
+                        outcome = exc.code
+                    else:
+                        outcome = 'allowed'
+                    self.assertEqual(('takeover_unfinished', True, events),
+                                     (outcome, journal.path.exists() and journal.path.read_bytes() == before,
+                                      self.ops.events))
+
     @requirements('RS-B-B4t-0', 'RS-B-B4t-1')
     def test_B4t_0_update_with_a_running_child_goes_ahead(self):
         with mock.patch('os.kill', side_effect=AssertionError('collector signal')), \

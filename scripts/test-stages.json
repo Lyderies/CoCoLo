@@ -653,6 +653,7 @@
  "codex:tests.test_dupd1_idle_handover": "integration",
  "root:test_e2e_dupd1_upgrade_journey": "e2e",
  "root:test_e2e_dupd1_upgrade_journey_busy": "e2e",
+ "root:test_e2e_dupd1_upgrade_journey_rollback": "e2e",
  "root:test_e2e_scripted_first_install": "e2e",
  "root:test_e2e_setup_package_rollback": "e2e",
  "codex:tests.test_audit_a2": "integration",
