@@ -265,3 +265,5 @@ during observation. These checks only establish continuity at sampled
 points. They do not replace fresh compilation, establish who created a
 file or exclude later adoption. All 130 focused methods passed in
 70.186 seconds. No new restoration path or runtime change.
+
+Require an earlier wizard to record preparation before the first staging directory, independently verify the persisted project cache against final source names and keep both destinations and external bindings absent at dispatch. Retain the private artifacts on this intermediate refusal. The prior exact restoration requirement remains open.

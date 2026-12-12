@@ -75,3 +75,5 @@ restart comparison starts after interruption. The original pre-install
 comparison is still required.
 
 Added in-place change checks for both receiver entry and restart. No previous assertion changed.
+
+Added a separate first-preparation dispatch test. Existing assertions and the original exact refusal comparison are unchanged.
