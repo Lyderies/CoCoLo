@@ -4470,6 +4470,7 @@
    "codex:tests.test_u20_helper_corrections.ProtectedRouteTests.test_real_children_protected_route_reads_populated_ledger",
    "codex:tests.test_u20_helper_corrections.ProtectedRouteTests.test_real_protected_report_reads_live_other_version_hint",
    "codex:tests.test_u20_helper_corrections.ProtectedRouteTests.test_valid_protected_host_tamper_refuses_real_spawn_boundary",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_prepared_collector_requires_the_matching_project_install",
    "codex:tests.test_watchdog_lifetime.WatchdogOwnershipTests.test_ack_error_survives_a_later_reap_failure_with_bookkeeping_closed"
   ],
   "source": "tests/requirements/s26-golive-u14.json#GL-STORE-12",
@@ -8370,7 +8371,8 @@
    "codex:tests.test_b4t_native_p69.RealP69LaunchCopyTests.test_B4t_0871_idle_real_P69_service_is_taken_over_without_a_signal_and_the_floor_rises",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_0_update_with_a_running_child_goes_ahead",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_update_check_replaces_only_the_running_child_refusal",
-   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply"
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply",
+   "root:test_e2e_dupd1_upgrade_journey_rollback.RollbackJourneyTests.test_partial_install_restores_project_and_retry_finishes"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-1",
   "statement": "No idle wait or manual stop for a verified predecessor."
@@ -8419,6 +8421,7 @@
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_5_cross_digest_outbox_replay",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_A1_overflow_count_survives_the_journal",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_the_successor_completes_its_adopted_record_after_recovery_and_reports_only_metadata",
+   "root:test_e2e_dupd1_upgrade_journey_rollback.RollbackJourneyTests.test_partial_install_restores_project_and_retry_finishes",
    "root:test_install_journal.InstallJournalTests.test_changed_trusted_python_refusal_names_the_exact_original_python",
    "root:test_install_journal.InstallJournalTests.test_corrupt_or_different_bundle_marker_fails_closed_without_writes",
    "root:test_install_journal.InstallJournalTests.test_forged_marker_and_uncommitted_manifest_cannot_claim_an_owner_edit",
@@ -17540,6 +17543,7 @@
   "checks": [
    "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_an_absent_old_digest_folder_beside_a_prepared_one_is_nothing_to_prove",
    "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_prepare_then_proof_then_update_passes_and_keeps_the_proven_old_folder",
+   "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_prepared_collector_requires_the_matching_project_install",
    "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_the_installed_tree_is_0885_shaped",
    "codex:tests.test_upd0888_older_install_bytecode.OlderInstallBytecodeTests.test_the_proof_of_an_untouched_0885_install_passes"
   ],

@@ -178,6 +178,31 @@ class OlderInstallBytecodeTests(unittest.TestCase):
 
     # UPD-0888-2: the owner's update, real-shaped --------------------------------------------------------------------
 
+    @requirements('GL-STORE-12', 'UPD-0888-2')
+    def test_prepared_collector_requires_the_matching_project_install(self):
+        from codex_agents import host_commands, installed_helpers
+        from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
+
+        home = self.root / 'home'
+        home.mkdir(mode=0o700)
+        manifest = self.runtime / 'install-manifest.json'
+        with mock.patch.object(host_commands, 'account_home', lambda: home), \
+                mock.patch.object(host_commands, 'temp_roots', lambda: set()), \
+                mock.patch.dict(os.environ, {'HOME': str(home)}):
+            os.environ.pop('CODEX_HOME', None)
+            self.assertTrue(self.prepare()['ready'])
+            copy = host_commands._copy_root(self.target, COLLECTOR_RUNTIME_DIGEST, None)
+            entry = copy / RUNTIME / 'collector_host.py'
+            self.assertTrue(entry.is_file())
+            self.assertEqual(FROM_VERSION, json.loads(manifest.read_bytes())['version'])
+            with self.assertRaisesRegex(ValueError, 'installed version differs'):
+                with installed_helpers.protected_helper('collector_host.py', self.target):
+                    self.fail('preparing the copy alone allowed collector launch')
+            self.assertUpdated()
+            with installed_helpers.protected_helper('collector_host.py', self.target) as selected:
+                self.assertEqual(entry, Path(selected))
+                self.assertEqual((self.runtime / 'collector_host.py').read_bytes(), entry.read_bytes())
+
     @requirements('UPD-0888-2')
     def test_the_installed_tree_is_0885_shaped(self):
         names = self.old_names()
