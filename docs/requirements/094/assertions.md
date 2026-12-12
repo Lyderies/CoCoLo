@@ -211,3 +211,16 @@ without applying it. Apply must refuse explicitly with status 2. Exercise
 both directions and compare both history files and both complete trees even
 if an outcome assertion fails. Separate orphan-witness, admission and
 session refusals remain required. No production change.
+
+## Driver previews with an active project service
+
+The CLI preview and the serving project host must be different processes,
+as they are in an installation. Keep the same project, owner state, bundle,
+fake tools and assignment. Preserve the prohibition on opening the ledger
+inside the preview and retain the service's strict admission policy. Do
+not reset process-wide authority, stub validation, or change production.
+The existing LifecycleBoundaryTests preview and both inherited L6.2
+uncommitted-path cases fail before reaching their checks on the joined
+candidate. Acceptance requires all three, the Git admission and release
+guards, and a complete project driver run with no omitted errors. Full
+reply replay is a separate gate.
