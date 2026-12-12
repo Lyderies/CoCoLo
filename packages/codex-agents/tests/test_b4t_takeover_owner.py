@@ -20,6 +20,48 @@ from tests.test_b4t_takeover import PHASES, A, C, run_entry, Operations
 class OwnerIntegrationTests(unittest.TestCase):
     __why_not_scenario__ = 'Read-only owner command boundaries on disposable state and mocked transport.'
 
+    @requirements('RS-B-B4t-10')
+    def test_caller_waiting_for_the_runtime_lock_cannot_adopt_a_later_attempt(self):
+        """Replace the journal just after the last unlocked observation."""
+        from types import SimpleNamespace
+        from codex_agents.takeover_journal import TakeoverJournal
+        from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
+        from codex_agents.update_takeover import TakeoverError
+
+        for action, phase in (('run', 'installed'), ('installed', 'account_done'), ('complete', 'installed')):
+            with self.subTest(action=action), tempfile.TemporaryDirectory(dir='/tmp') as directory:
+                root = Path(directory).resolve()
+                state = SimpleNamespace(root=root, runtime_lock=root / 'runtime.lock')
+                journal = TakeoverJournal(root)
+                port = Operations(root)
+                intent = port.preflight()
+                first = journal.phase(journal.create(intent, port.runs), phase)
+                replacements = []
+
+                def observe():
+                    observed = journal.read()
+                    if operations.descriptor is None and not replacements:
+                        journal.remove()
+                        replacement = journal.phase(journal.create(intent, port.runs), phase)
+                        self.assertNotEqual(first['takeover_id'], replacement['takeover_id'])
+                        replacements.append(journal.path.read_bytes())
+                    return dict(observed, prior_authorization=intent['prior_authorization'])
+
+                operations = OwnerOperations(state, root / 'cli.py', root, observe)
+                operations.finish = mock.Mock()
+                operations.start_collector = mock.Mock()
+                try:
+                    run_owner_takeover(operations, action=action)
+                except TakeoverError as exc:
+                    result = exc.code
+                else:
+                    result = 'allowed'
+                self.assertIsNone(operations.descriptor)
+                self.assertEqual(1, len(replacements))
+                self.assertEqual(('takeover_unfinished', True, 0, 0),
+                                 (result, journal.path.exists() and journal.path.read_bytes() == replacements[0],
+                                  operations.finish.call_count, operations.start_collector.call_count))
+
     @requirements('RS-B-B4t-7', 'RS-B-B4t-10')
     def test_preinstall_report_does_not_request_an_account_start(self):
         import cli

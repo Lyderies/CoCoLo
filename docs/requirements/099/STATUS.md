@@ -55,3 +55,13 @@ Leave the replacement bytes unchanged and perform no finish action. The
 deterministic check exercises the coordinator with a real journal and a
 recording operations port. Native ownership and interrupted installation
 still need separate evidence.
+
+## Waiting for the runtime lock
+
+A fresh coordinator is constructed inside the owner command after it takes
+the runtime lock. RS-B-B4t-10 requires that command to reject a replacement
+between unlocked preflight and lock acquisition, even when its project,
+root, version, digest and phase still match. Check run, installed and
+complete separately with real locking, private journals and recorded service
+calls. A stale request must leave the replacement untouched and close the
+owner descriptor.

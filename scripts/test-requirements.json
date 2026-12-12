@@ -8447,6 +8447,7 @@
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_new_service_that_ignores_its_stop_operation_has_one_thirty_second_bound",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_project_straggler_is_stopped_again_before_an_owner_open",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_straggler_past_three_rounds_never_reaches_an_owner_open",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_caller_waiting_for_the_runtime_lock_cannot_adopt_a_later_attempt",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_declined_upgrade_or_failed_takeover_does_not_start_an_install",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_owner_command_exposes_run_installed_and_complete_without_a_second_install",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_preinstall_report_does_not_request_an_account_start",
