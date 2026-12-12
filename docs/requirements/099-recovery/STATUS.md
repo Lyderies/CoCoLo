@@ -285,3 +285,9 @@ This is intermediate work. Keep the private pair after an early refusal.
 Do not infer permission to delete from a digest or from a local receipt.
 The original exact rollback test remains required. Interruption between
 publication steps and recovery of incomplete preparation need separate proof.
+
+The first project staging location under .codex caused both real restart
+cases to stop at the normal uncommitted-files check. Use an exclusive
+run directory on the pinned project root alongside the managed prefixes.
+Retain genuine project-relative write paths, the full Git comparison,
+the original managed-files checks and the final verification.

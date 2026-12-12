@@ -245,7 +245,7 @@ def preparation(home, root, runtime, interpreter, *, private=False):
         facts = _snapshot(home, root, project, runtime, interpreter)
         if stage:
             pins = (".codex", "agent-orchestration", project[:12], ".pins")
-            facts.update(project_stage=_identity(root, (".codex", stage)),
+            facts.update(project_stage=_identity(root, (stage,)),
                          protected_stage=_identity(home, (".codex", "cocolo-setup", project, stage)),
                          registration=_identity(home, (*pins, runtime + ".registered")))
         return facts

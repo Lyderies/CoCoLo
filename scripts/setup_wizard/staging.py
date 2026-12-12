@@ -110,7 +110,6 @@ class Pair:
         # Preserve the native installer's lock even after its target handle closes.
         project = _keep(self.stack, os.dup(target.descriptor))
         target = native.TargetRoot(self.root, project)
-        parent = _keep(self.stack, os.open(".codex", _DIRECTORY, dir_fd=project))
         container = host.open_private_directories(self.home / ".codex", (host.RUNTIME_CONTAINER, copy.parent.name),
                                                   create=False)
         if container is None:
@@ -127,7 +126,7 @@ class Pair:
         expected[host.BINDING_RELATIVE] = host._binding_bytes(self.root, runtime, version, clone)
         path = (*Path(prefix).parts, bc.FOLDER, runtime, key)
         create = self.intent["before"]["project_stage"][-1] is None
-        relative = ".codex/" + self.name
+        relative = self.name
 
         def wrote(name, data):
             native._LEDGER.wrote(relative + "/" + name, None, data, mode=0o400)
@@ -140,7 +139,7 @@ class Pair:
             _tree(remote, expected, path, cache, verify_cache, create=False)
 
         def check_parents():
-            for descriptor, entry in ((project, self.root), (parent, self.root / ".codex"),
+            for descriptor, entry in ((project, self.root),
                                       (container, copy.parent), (self.store, self.home / ".codex/cocolo-setup"
                                                                 / self.intent["project"])):
                 if not os.path.samestat(os.fstat(descriptor), entry.lstat()):
@@ -151,7 +150,7 @@ class Pair:
 
         def check_stages():
             check_parents()
-            for fd, directory in ((local, parent), (remote, self.store)):
+            for fd, directory in ((local, project), (remote, self.store)):
                 if not os.path.samestat(os.fstat(fd), os.stat(self.name, dir_fd=directory, follow_symlinks=False)):
                     raise ValueError("replaced staging directory")
 
@@ -159,7 +158,7 @@ class Pair:
             check_parents()
             if self.snapshot() != self.intent["before"]:
                 raise ValueError("changed before staging")
-            local = _directory(self.stack, parent, self.name, create)
+            local = _directory(self.stack, project, self.name, create)
             remote = _directory(self.stack, self.store, self.name, create)
             if create:
                 info = os.fstat(local)
@@ -188,9 +187,9 @@ class Pair:
                 destination = _keep(self.stack, native._cache_directory(target, outer + "/" + runtime))
                 if key in os.listdir(destination) or runtime in os.listdir(container):
                     raise ValueError("unexpected published candidate")
-                os.rename(self.name, key, src_dir_fd=parent, dst_dir_fd=destination)
+                os.rename(self.name, key, src_dir_fd=project, dst_dir_fd=destination)
                 os.fsync(destination)
-                os.fsync(parent)
+                os.fsync(project)
                 os.rename(self.name, runtime, src_dir_fd=self.store, dst_dir_fd=container)
                 os.fsync(container)
                 os.fsync(self.store)
