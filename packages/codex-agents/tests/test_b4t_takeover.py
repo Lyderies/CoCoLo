@@ -255,11 +255,24 @@ class JournalTests(unittest.TestCase):
         self.assertIsNone(self.ops.service)
         self.assertEqual(b'published', managed.read_bytes())
 
+    def publish(self):
+        observed = []
+        def check(phase, document):
+            if phase == 'account_done':
+                self.assertEqual(document, self.journal().read())
+                observed.append(document.copy())
+        command = self.takeover(check)
+        self.assertEqual('authorized', command.run()['phase'])
+        self.assertNotIn('start_collector', self.ops.events)
+        self.assertEqual('installed', command.installed()['phase'])
+        self.assertEqual(1, len(observed))
+        return observed[0]
+
     @requirements('RS-B-B4t-0', 'RS-B-B4t-1')
     def test_B4t_0_update_with_a_running_child_goes_ahead(self):
         with mock.patch('os.kill', side_effect=AssertionError('collector signal')), \
                 mock.patch('os.killpg', side_effect=AssertionError('collector group signal')):
-            result = self.takeover().run()
+            result = self.publish()
         self.assertEqual('account_done', result['phase'])
         self.assertEqual(B, self.ops.collector)
         self.assertIn('service_stop', self.ops.events)
@@ -313,7 +326,7 @@ class JournalTests(unittest.TestCase):
         self.assertNotIn('nothing was changed', str(caught.exception))
         self.assertEqual('store_adopting', self.journal().read()['phase'])
         self.ops.adopt_project = original
-        self.assertEqual('account_done', self.takeover().run()['phase'])
+        self.assertEqual('account_done', self.publish()['phase'])
 
     @requirements('RS-B-B4t-9', 'RS-B-B4t-10')
     def test_a_database_failure_is_redacted_and_keeps_its_resumable_phase(self):
@@ -380,13 +393,24 @@ class JournalTests(unittest.TestCase):
                 root = Path(folder).resolve()
                 ops = Operations(root)
                 from codex_agents.update_takeover import UpdateTakeover
+                accounts = []
+                def record(phase, doc):
+                    if phase == 'account_done':
+                        accounts.append(doc.copy())
                 def cut(phase, doc):
+                    record(phase, doc)
                     if phase == target:
                         raise Cut()
+                interrupted = UpdateTakeover(root, ops, checkpoint=cut)
                 with self.assertRaises(Cut):
-                    UpdateTakeover(root, ops, checkpoint=cut).run()
-                resumed = UpdateTakeover(root, ops).run()
-                self.assertEqual('account_done', resumed['phase'])
+                    interrupted.run()
+                    interrupted.installed()
+                command = UpdateTakeover(root, ops, checkpoint=record)
+                resumed = command.run()
+                self.assertEqual('account_done' if target == 'account_done' else 'authorized', resumed['phase'])
+                self.assertEqual('installed', command.installed()['phase'])
+                self.assertEqual(['account_done'], [doc['phase'] for doc in accounts])
+                self.assertEqual(1, ops.events.count('start_collector'))
                 self.assertEqual(B, ops.collector)
                 self.assertEqual({'quiesce', 'collector_stop', 'withdraw_hint', 'service_stop',
                                   'adopt_project', 'adopt_ledger', 'authorize', 'start_collector'}, ops.effects)
@@ -497,7 +521,7 @@ class JournalTests(unittest.TestCase):
     @requirements('RS-B-B4t-10')
     def test_journal_past_the_run_and_byte_limits_changes_nothing(self):
         self.ops.runs = [run_entry(i) for i in range(1000)]
-        result = self.takeover().run()
+        result = self.publish()
         self.assertEqual(64, len(result['runs']))
         self.assertEqual(936, result['runs_unlisted'])
         self.assertLessEqual(self.journal().path.stat().st_size, 16384)

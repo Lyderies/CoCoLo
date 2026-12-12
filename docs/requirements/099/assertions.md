@@ -30,3 +30,17 @@ one scanned index comparison to zero. The new explicit phase membership
 permits account_done and installed only, so complete can no longer regress.
 Keep the registry entry, crash test and scanner intact. No count-based
 admission policy or threshold changed.
+
+## Local 0.8.101
+
+Apply the same release checks to 0.8.101 instead of 0.8.100. The suffix
+now covers nine versions instead of eight. Keep the previous digest pinned
+and distinct, and extend both current store floor checks to 0.8.101.
+
+The running-child, owner recovery and journal limit tests previously
+expected account_done from run. Require authorized there with no start,
+then require the same durable account_done during installed and an installed
+result. The fourteen interruption cases still cut at every original phase.
+They now span both calls. Require one account_done and one collector start
+across each interrupted attempt and retry. Setup must publish and verify
+the project before the successor starts. A failed install must leave it paused.
