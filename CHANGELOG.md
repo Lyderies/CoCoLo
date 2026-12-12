@@ -106,6 +106,9 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.97
+  - Local runner and busy-message checks. Withheld after a direct state-read regression. Containers remain off.
+
 - Local package 0.8.96
   - Record the merged command-line helper fingerprint, preserving earlier runtime records. Containers remain off.
 

@@ -217,7 +217,13 @@ class GoalLedgerDelivery:
         raise ValueError("the goal ledger writer gave no usable answer")
 
 
+class _RefusalLookupFailed(Exception):
+    """The owner accounting marker could not be checked at startup."""
+
+
 class Runner:
+    _refusal_lookup_failed = False
+
     def __init__(self, project, policy, state_dir=None, clock=time.time, out=None, display=None, mono=time.monotonic, *, registry=None, catalogue=None, lifetime=None, settings_root=None, admission=None):
         from .installed_catalogue import installed_context
         if registry is None or catalogue is None:
@@ -452,6 +458,8 @@ class Runner:
         self.display.on_alert(message)
 
     def save_state(self):
+        if self._refusal_lookup_failed:
+            return
         if self._state_refused:
             self._persist_state_refusal()
             return
@@ -509,11 +517,18 @@ class Runner:
         orch_records.atomic_write(path, b'refused\n', durable=True, confirm=True, anchor=path.parent)
 
     def _has_state_refusal(self):
-        path = self._state_refusal_path()
+        from .collector_paths import StateError
         try:
-            path.lstat()
-        except FileNotFoundError:
-            return False
+            path = self._state_refusal_path()
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                return False  # Only absence at a successfully resolved path is a fresh start.
+        except (OSError, ValueError, StateError):
+            # Nothing may replace the marker or the prior accounting on this runner.
+            self._refusal_lookup_failed = self._state_refused = True
+            self._daily_cost_invalid = self._daily_wtokens_invalid = True
+            raise _RefusalLookupFailed from None
         # Any object here is evidence, including a damaged or linked marker.
         return True
 
@@ -2694,6 +2709,9 @@ class Runner:
             if not self.begin_session(provider, model, effort, first):
                 self.failed_start(provider, model, effort, first)
             self.loop()
+        except _RefusalLookupFailed:
+            self.display.on_alert('Cannot check the accounting hold. Check the owner state folder and retry.')
+            return 2
         finally:
             self.shutdown()
         return self.rc
@@ -2860,7 +2878,8 @@ class Runner:
                 self.held = list(left) + self.held
         attempt(orch_proc.retry_unfinished)
         attempt(self.check_cleanup, force=True)
-        attempt(self.save_state)
+        if not self._refusal_lookup_failed:
+            attempt(self.save_state)
         attempt(orch_proc.clear_journal, self._write_custody)  # uncertain custody stays recorded
         if self._stop and self._stop not in ("daily_cap", "failed_starts", "stop_after_handoffs", "session_died",
                                              "crash_loop", "cleanup_failed"):

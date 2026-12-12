@@ -116,6 +116,13 @@ def check_spec(spec, project_root: Path) -> None:
         raise ReviewError('review_invalid_spec')
 
 
+def _unique_reply(pairs):
+    reply = dict(pairs)
+    if len(reply) != len(pairs):
+        raise ValueError('duplicate reply field')
+    return reply
+
+
 def project_cli(project_root: Path):
     """The default caller: this project's installed CLI, isolated, one JSON reply per call."""
     def call(name, *args):
@@ -127,9 +134,18 @@ def project_cli(project_root: Path):
                                     str(helper), name, *args],
                                    cwd=helper.parent, timeout=15, limit=1 << 20)
         try:
-            if done.timed_out or done.cut or done.returncode != 0:
+            if done.timed_out or done.cut:
                 raise ValueError('review reply unavailable')
-            return parse_json(done.stdout)
+            if done.returncode == 0:
+                return parse_json(done.stdout)
+            if name == 'learning-open-host-run' and done.returncode == 2:
+                # A refused open is a failed process. Keep only its known retry code.
+                reply = parse_json(done.stdout, object_pairs_hook=_unique_reply)
+                if (type(reply) is dict and set(reply) == {'ready', 'reason_code', 'error', 'next_step'}
+                        and reply['ready'] is False and reply['reason_code'] == 'cocolo_login_busy'
+                        and type(reply['error']) is str and type(reply['next_step']) is str):
+                    return {'ready': False, 'reason_code': 'cocolo_login_busy'}
+            raise ValueError('review reply unavailable')
         except (ValueError, RecursionError):
             return {'ready': False, 'reason_code': 'review_step_unreadable'}
     return call
