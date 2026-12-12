@@ -200,3 +200,10 @@ cover reopening known prepared, entered and fenced decisions, using
 a supplied expected record. The tests do not establish recovery without
 that expectation, full creation provenance, adoption, service progress
 or automatic resumption. Keep the earlier failure and approval gates.
+
+## Handover after a preparation location changes
+
+L11.2. A prepared decision cannot be used after the observed directory
+was replaced. Recheck the selected object identities before receiver
+entry. Leave replacements and prior objects intact, refuse entry and
+retain the decision. No restoration authority.

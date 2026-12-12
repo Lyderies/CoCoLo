@@ -53,6 +53,42 @@ sys.exit(module.main())
 
 
 class HandoverDecisionTests(unittest.TestCase):
+    @requirements("L11.2", why_not_scenario="Observe intent before preparation and change a disposable directory before entry.")
+    def test_receiver_refuses_a_replaced_prepared_directory(self):
+        from setup_wizard import handover
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            root = home / "project"
+            root.mkdir()
+            runtime, interpreter = "a" * 64, "b" * 64
+            bucket = root / ".codex/orchestration/.cocolo-bytecode" / runtime / interpreter
+            key = hashlib.sha256(str(root).encode()).hexdigest()
+            store = home / ".codex/cocolo-setup" / key
+            args = ["learning-update-takeover", "--project-root", str(root), "--action", "run"]
+            with handover.preparation(home, root, runtime, interpreter) as verified:
+                receipt, = store.glob("*.json")
+                intent = json.loads(receipt.read_bytes())
+                self.assertEqual("preparing", intent["phase"])
+                self.assertIsNone(intent["before"]["project"][-1])
+                self.assertFalse(bucket.exists())
+                bucket.mkdir(parents=True)
+                ticket = verified({"ready": True, "bytecode_digest": "c" * 64, "writes": []})
+                prepared = json.loads(receipt.read_bytes())
+                self.assertEqual("prepared", prepared["phase"])
+                self.assertEqual(intent["before"], prepared["before"])
+                self.assertEqual(bucket.stat().st_ino, prepared["after"]["project"][-1][1])
+                earlier = bucket.with_name("previous")
+                bucket.rename(earlier)
+                bucket.mkdir()
+                self.assertNotEqual(earlier.stat().st_ino, bucket.stat().st_ino)
+                with handover.dispatch(ticket, args):
+                    with self.assertRaises(ValueError):
+                        handover.receive(args)
+                self.assertEqual(dict(prepared, phase="fenced"), json.loads(receipt.read_bytes()))
+                self.assertTrue(earlier.is_dir())
+                self.assertTrue(bucket.is_dir())
+
     @requirements("L11.2", why_not_scenario="Real process exit while holding a disposable setup decision lock.")
     def test_receiver_and_refusal_exclude_each_other_after_process_exit(self):
         from setup_wizard import handover
