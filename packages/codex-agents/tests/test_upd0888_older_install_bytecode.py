@@ -202,6 +202,19 @@ class OlderInstallBytecodeTests(unittest.TestCase):
             with installed_helpers.protected_helper('collector_host.py', self.target) as selected:
                 self.assertEqual(entry, Path(selected))
                 self.assertEqual((self.runtime / 'collector_host.py').read_bytes(), entry.read_bytes())
+            # Same version and protected copy, but the project changed after installation.
+            installed = self.runtime / 'collector_host.py'
+            original = installed.read_bytes()
+            try:
+                installed.write_bytes(original + b'\n')
+                self.assertEqual(original, entry.read_bytes())
+                with self.assertRaisesRegex(ValueError, "differs from the project's installed files"):
+                    with installed_helpers.protected_helper('collector_host.py', self.target):
+                        self.fail('matching version alone allowed collector launch')
+            finally:
+                installed.write_bytes(original)
+            with installed_helpers.protected_helper('collector_host.py', self.target) as restored:
+                self.assertEqual(entry, Path(restored))
 
     @requirements('UPD-0888-2')
     def test_the_installed_tree_is_0885_shaped(self):
