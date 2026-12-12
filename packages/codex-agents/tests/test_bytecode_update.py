@@ -327,6 +327,48 @@ else: raise AssertionError('newer store was accepted')
             self.assertIsNone(self.bc.problem(copy / '.codex/orchestration', check_location=False))
             self.assertEqual(candidate['cli.py'], (copy / '.codex/orchestration/cli.py').read_bytes())
 
+    @requirements('S13H-U2', 'S13H-U6')
+    def test_preparation_preserves_a_detached_protected_install_record(self):
+        import contextlib
+        import io
+        import os
+        from codex_agents import host_commands as hc
+        from tests.test_installer import installer
+        from tests.test_host_commands import install_package
+
+        project = install_package(self.root / 'project')
+        (project / '.git').mkdir()
+        home = self.root / 'home'
+        home.mkdir(mode=0o700)
+        output = io.StringIO()
+        with mock.patch.object(hc, 'account_home', return_value=home), \
+             mock.patch.object(hc, 'temp_roots', return_value=set()), \
+             mock.patch.dict(os.environ, {'HOME': str(home), 'CODEX_HOME': str(home / '.codex')}), \
+             mock.patch.object(sys, 'argv', ['install.py', 'prepare-bytecode', '--target', str(project), '--apply']), \
+             contextlib.redirect_stdout(output):
+            copy = hc.runtime_copy_root(project)
+            record = self.bc.install_record_path(copy / '.codex/orchestration')
+            for folder in reversed(record.parents):
+                if home in folder.parents:
+                    folder.mkdir(mode=0o700)
+            record.write_bytes(b'earlier incomplete setup\\n')
+            record.chmod(0o600)
+            prior = self.snapshot(home), self.snapshot(project), record.stat().st_ino
+            self.assertFalse(copy.exists())
+            code = installer.main()
+        reply = json.loads(output.getvalue())
+        with self.subTest(check='explicit refusal'):
+            self.assertNotEqual(0, code)
+            self.assertFalse(reply['ready'])
+            self.assertIn('installation record', reply['error'])
+        with self.subTest(check='original record'):
+            self.assertEqual(prior[2], record.stat().st_ino)
+            self.assertEqual(prior[0], self.snapshot(home))
+        with self.subTest(check='no publication'):
+            self.assertFalse(copy.exists())
+            self.assertEqual(prior[1], self.snapshot(project))
+            self.assertEqual([], reply['writes'])
+
     @requirements('S13H-U2')
     def test_preparation_command_requires_explicit_apply_before_opening_target(self):
         import contextlib

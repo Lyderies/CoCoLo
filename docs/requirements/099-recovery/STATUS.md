@@ -137,3 +137,11 @@ addition to the write report and created directory identities. Compare
 the protected candidate's exact content set, binding, independent record,
 lifetime pin and directories against the prior inventory. Endpoint
 equality cannot authorize cleanup or establish exclusive creation.
+
+## Detached installation record
+
+S13H-U2 and S13H-U6. If the candidate copy is absent but the exact
+interpreter's protected installation record already exists, the run
+cannot assign that record to a fresh publication. Require explicit
+refusal before either publication, with the prior record and both trees
+unchanged. Preserve valid reuse and genuine interrupted preparation.
