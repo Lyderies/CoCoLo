@@ -13,7 +13,7 @@ from .immutable_import import snapshot
 RUNTIME_ROOT = Path(__file__).parent.parent
 HELPER_DIGESTS = {
     'project_host.py': '6c8217533963ad63622023f2ddcb6d6cd0b4d4190fedb576178c0e8a4f6bbc28',
-    'cli.py': 'e81ed02c0e814316cc4ef355b8dfa23a634deb46fd864d5783fb9b6793cc6155',
+    'cli.py': '1343ef5a4f5c4e7dc0d97130a3e59fc56289be1c2bfe4c82c2802f336ee9d5d4',
     'codex_agents/process_tree.py': '7d22256a2720532e6c8d0b7fd50c95924821a08d9cbe88dc32b2d2763bc23595',
 }
 ENGINE_DIGESTS = {}

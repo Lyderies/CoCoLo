@@ -106,6 +106,9 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.96
+  - Record the merged command-line helper fingerprint, preserving earlier runtime records. Containers remain off.
+
 - Local package 0.8.95
   - Record a distinct runtime after further integration. Preserve the local 0.8.94 record and every earlier digest.
     Containers remain off. Installation and live verification are pending.
@@ -159,7 +162,7 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
   - Review round 1 corrections: a review's check step refuses a spec whose job type or risk changed since its worker
     ran (review_task_changed); the 90% wording of two usage requirements now says 100%; stronger S45e tests.
 
-- S47e, Codex instruction isolation (D1141, D1156; accepted integration D1185, disabled package 0.8.95):
+- S47e, Codex instruction isolation (D1141, D1156; accepted integration D1185, disabled package 0.8.96):
   - A live probe (owner's throwaway sign-in, CoCoLo's own Codex launch and run path, one turn per build) planted
     AGENTS.md, AGENTS.override.md, a nested AGENTS.md and a project `.codex/` folder (configuration, profile,
     instruction file, prompts, rules) in the folder a Codex child works in, and an AGENTS.md above it. Codex 0.174.0
@@ -184,7 +187,7 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     Separate helper home in 0.5.0; the bridge argv/digest are unchanged; observation and billing now also receive the zero budget.
     Fixed version/help/auth-status/login commands are exempt from the personal-file check (security model).
     Homes must exist as real user-owned directories. Containers check the named login mount or refuse when unnamed.
-    Local package 0.8.95 keeps S26 disabled. Every activation gate, runner and container remains off.
+    Local package 0.8.96 keeps S26 disabled. Every activation gate, runner and container remains off.
     This integration makes no new install or live-validation claim.
 - Package 0.8.87:
   - S26 (switch stays off): read-only children can run in labelled containers with a per-run proxy network, the task on stdin and OS custody; the selected CoCoLo login is reserved at admission (one writer per login, plain `cocolo_login_unavailable` / `cocolo_login_busy` refusals) and recovered only after its container is proven gone; process mode is unchanged.
