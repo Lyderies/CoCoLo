@@ -160,7 +160,7 @@ def recorded_task(world):
     return seed
 
 
-def refuse_handover(world):
+def refuse_handover(world, *, observe_persistence=False):
     # Only the disposable interpreter sees this refusal. The installer
     # must have actually compiled and verified persisted files first.
     entry = "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n"
@@ -172,11 +172,19 @@ def refuse_handover(world):
             checked = [item for item in writes if item["after"] is not None and item["path"].endswith(".pyc")
                        and hashlib.sha256((Path(self.project) / item["path"]).read_bytes()).hexdigest() == item["after"]]
             proof = dict(ready=result.get("ready"), bound=result.get("bytecode_digest"), persisted=len(checked))
+            if (Path.home() / ".e2e-bin/persistence-started").is_file():
+                proof.update(deletions=sum(item["after"] is None for item in writes),
+                             removed_folders=len(result.get("folders_removed", [])))
             (Path.home() / ".e2e-bin" / "refused.json").write_text(json.dumps(proof))
             self.last_reply = {"ready": False, "error": "test refusal before takeover"}
             return 2
 '''
-    safety.write_patches(world, [{"module": "setup_wizard.flow", "old": entry, "new": entry + refused}])
+    patches = [{"module": "setup_wizard.flow", "old": entry, "new": entry + refused}]
+    if observe_persistence:
+        record = "    def record_unproven(self, project: str) -> None:\n"
+        patches.append({"module": "setup_wizard.flow", "old": record, "new": record +
+                        '        (Path.home() / ".e2e-bin/persistence-started").touch()\n'})
+    safety.write_patches(world, patches)
 
 
 @unittest.skipUnless(sys.platform == "darwin" and os.geteuid() != 0, "needs the non-root macOS wizard fixture")
@@ -347,7 +355,7 @@ class PackageRecoveryTests(unittest.TestCase):
         with e2e_support.World() as world:
             trusted_interpreter_checks(world)
             safety.set_up_previous(world, safety.previous_clone(world))
-            receipt, path, published, identity = self.prepare_existing_candidate(world)
+            _, path, published, identity = self.prepare_existing_candidate(world)
             interrupted = published.parent / ".building-1234567890abcdef"
             interrupted.mkdir(mode=0o700)
             fragment = interrupted / path.name
@@ -358,18 +366,23 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertTrue(protected)
             status = world.git("status", "--porcelain", "--untracked-files=all")
             status.check_returncode()
-            refuse_handover(world)
+            # No previous operation owns this extra fragment. Never allow
+            # the disposable upgrade to cross the takeover boundary.
+            head = world.git("rev-parse", "HEAD")
+            head.check_returncode()
+            refuse_handover(world, observe_persistence=True)
             failed = update_run(world, refuses=True)
             self.assertFalse(failed.timed_out)
             self.assertNotEqual(0, failed.code)
-            self.assertIn(4, summary_states(failed.text), e2e_support.diagnostic_tail(failed.text, 1500))
-            self.assertEqual("FAIL", summary_states(failed.text)[4][0])
             marker = world.home / ".e2e-bin/refused.json"
-            self.assertTrue(marker.is_file(), e2e_support.diagnostic_tail(failed.text))
-            proof = json.loads(marker.read_bytes())
-            self.assertIs(proof["ready"], True)
-            self.assertEqual(receipt["bytecode_digest"], proof["bound"])
-            self.assertEqual(0, proof["persisted"])
+            with self.subTest(check="no takeover"):
+                self.assertFalse(marker.exists(), marker.read_text() if marker.is_file() else "")
+            with self.subTest(check="no persistence"):
+                self.assertFalse((world.home / ".e2e-bin/persistence-started").exists())
+            with self.subTest(check="refusal"):
+                self.assertIn("unfinished setup files", " ".join(failed.text.lower().split()),
+                              e2e_support.diagnostic_tail(failed.text))
+            self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
             self.assertEqual(identity, (published.stat().st_ino, path.stat().st_ino))
             self.assertEqual(protected, inventory(copies))
             with self.subTest(check="interrupted"):
@@ -380,3 +393,6 @@ class PackageRecoveryTests(unittest.TestCase):
                 after = world.git("status", "--porcelain", "--untracked-files=all")
                 after.check_returncode()
                 self.assertEqual(status.stdout, after.stdout)
+                current = world.git("rev-parse", "HEAD")
+                current.check_returncode()
+                self.assertEqual(head.stdout, current.stdout)

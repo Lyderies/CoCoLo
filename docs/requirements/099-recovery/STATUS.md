@@ -119,3 +119,12 @@ individual operations on one project only. It cannot establish past file
 ownership, shared copy coordination, a complete wizard transaction or
 service recovery. The cold and interrupted preparation failures remain
 open. No historical upgrade acceptance.
+
+## Refusal before persistence
+
+A published candidate plus an unattributed staging fragment is ambiguous.
+The normal writer reuses an already verified interpreter folder. It cannot
+start a second publication there. Preserve both inventories, Git, the
+sample identities and the fragment. Stop during preview before any command
+that can persist bytecode. Never infer ownership from a missing journal.
+Keep actual interrupted publication and valid candidate reuse separate.

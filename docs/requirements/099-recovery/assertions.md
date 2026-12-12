@@ -25,3 +25,21 @@ Two new tests cover a competing preparation at the first real staging
 write, refusal of package operations and cleanup while a writer holds
 the project lock, and successful retry after release. No changes to
 existing assertions.
+
+### Synthetic overlapping staging control only
+
+The independent decision requires refusal before persistence. Requiring a
+successful preparation with unverified staging would contradict the strict
+whole-tree proof. The newly introduced synthetic test changes as follows.
+
+- Step four present and failed becomes an explicit unfinished-setup refusal
+  with no persistence marker. Nonzero status and no timeout remain.
+- A takeover-call marker and a successful preparation reply become no
+  attempted takeover and no takeover journal. The old positive binding and
+  zero new persisted files checks stay in the separate valid reuse case.
+- Preserve both inventories, sampled identities, the fragment and porcelain.
+  Also require the same HEAD. If takeover is reached, report the counts of
+  removed files and folders, without exempting them from comparisons.
+
+The cold positive write witness, verified reuse, recorded task and genuine
+interrupted installation tests retain all their assertions.
