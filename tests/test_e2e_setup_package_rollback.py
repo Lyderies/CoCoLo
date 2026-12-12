@@ -504,6 +504,85 @@ class PackageRecoveryTests(unittest.TestCase):
             self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
             self.assertTrue(safety.observe(world, ready=True).ready)
 
+    @requirements("L11.2", why_not_scenario="Kill a real earlier wizard at the durable refusal, before any recovery.")
+    def test_fenced_cold_refusal_accounts_for_the_entire_project_delta(self):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            prior = safety.Ctl(world, "prior")
+            self.assertEqual(0, prior.host("learning-close-orchestration", "--orchestration-handle",
+                                           prior.handle, "--status", "completed")[0])
+            safety.quiet(world)
+            marker = world.home / ".e2e-bin"
+            root = world.project
+            project = digest(str(root.resolve()).encode())
+            copies = world.home / ".codex/agent-orchestration"
+            store = world.home / ".codex/cocolo-setup" / project
+
+            def git(*args):
+                result = world.git(*args)
+                result.check_returncode()
+                return result.stdout
+
+            head = git("rev-parse", "HEAD")
+            self.assertEqual("", git("status", "--porcelain", "--untracked-files=all"))
+            baseline, protected = inventory(root), inventory(copies)
+            entry = "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n"
+            refuse = '''        if args[:1] == ("learning-update-takeover",) and "run" in args:
+            (Path.home() / ".e2e-bin/report.json").write_text(json.dumps(self.last_reply))
+            self.last_reply = {}
+            return 2
+'''
+            decision = "    _save(folder, dict(prepared, phase=phase))\n"
+            stop = '''    if phase == "fenced":
+        (Path.home() / ".e2e-bin/fence").touch()
+        os._exit(43)
+'''
+            safety.write_patches(world, [
+                {"module": "setup_wizard.flow", "old": entry, "new": entry + refuse},
+                {"module": "setup_wizard.handover", "old": decision, "new": decision + stop},
+            ])
+            failed = update_run(world, refuses=True)
+            self.assertFalse(failed.timed_out)
+            self.assertNotEqual(0, failed.code)
+            self.assertTrue((marker / "fence").exists(), e2e_support.diagnostic_tail(failed.text))
+            report = json.loads((marker / "report.json").read_bytes())
+            record, = store.glob("*.json")
+            saved = json.loads(record.read_bytes())
+            self.assertEqual("fenced", saved["phase"])
+            self.assertEqual(project, saved["project"])
+            self.assertEqual(saved["report"], digest((json.dumps(report, sort_keys=True, separators=(",", ":"))
+                                                     + "\n").encode()))
+            folder, = report["folders_created"]
+            name = folder["path"]
+            self.assertEqual(".cocolo-stage-" + saved["run"], name)
+            self.assertEqual(name, saved["stage"])
+            self.assertNotIn(name, baseline)
+            info = (root / name).lstat()
+            self.assertEqual((info.st_dev, info.st_ino), (folder["device"], folder["inode"]))
+            files = {}
+            self.assertFalse(report["folders_removed"])
+            for write in report["writes"]:
+                path = write["path"]
+                self.assertEqual(Path(name), Path(path).parent)
+                self.assertNotIn(path, files)
+                self.assertIsNone(write["before"])
+                self.assertEqual(0o400, write["mode"])
+                self.assertRegex(write["after"], "^[a-f0-9]{64}$")
+                files[path] = stat.S_IFREG | write["mode"], write["after"]
+            self.assertGreater(saved["persisted"], 0)
+            self.assertEqual(saved["persisted"], sum(p.endswith(".pyc") for p in files))
+            self.assertEqual(baseline | {name: (stat.S_IFDIR | 0o700, None)} | files, inventory(root))
+            self.assertEqual(head, git("rev-parse", "HEAD"))
+            self.assertEqual("?? " + name + "/\n", git("status", "--porcelain", "--untracked-files=normal"))
+            self.assertEqual(sorted("?? " + p for p in files),
+                             sorted(git("status", "--porcelain", "--untracked-files=all").splitlines()))
+            after = inventory(copies)
+            self.assertIsNotNone(after.pop(f"{project[:12]}/.pins/bytecode-unproven.json"))
+            self.assertEqual(protected, after)
+            self.assertFalse((safety.shared.state_dir(world) / "update-takeover.json").exists())
+            self.assertTrue(safety.observe(world, ready=True).ready)
+
     @requirements("L11.2", why_not_scenario="Competing native writer at dispatch and verified publication at owner entry.")
     def test_wizard_excludes_native_writer_until_both_copies_are_published(self):
         with e2e_support.World() as world:

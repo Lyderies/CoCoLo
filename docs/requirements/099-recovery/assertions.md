@@ -81,3 +81,5 @@ Added a separate first-preparation dispatch test. Existing assertions and the or
 Add independent native handle contention at handover dispatch and verify published project and protected artifacts on reaching the owner handler, before it acts. Existing assertions unchanged.
 
 Added a separate native installer process while the wizard is held at dispatch. Require contention, an empty write report and matching project and protected inventories before releasing dispatch. No existing assertion changes.
+
+Added an exit immediately after the durable refusal, before any recovery. Compare the complete Git and project delta to the saved write report. Check the transient marker separately at this interruption point. No existing assertion changes.
