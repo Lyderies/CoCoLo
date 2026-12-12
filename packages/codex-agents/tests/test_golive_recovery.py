@@ -28,7 +28,7 @@ from codex_agents.login_store import LoginStore, IdentityLockBusy
 
 @requirements('GL-CUS-6', 'GL-ID-1', why_not_scenario='Real account/project stores and composite journal with synthetic engines; no services or sockets.')
 class RealLedgerRecoveryTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, launcher_factory=fake_launcher):
         self.fixture = claims.AccountClaimStorageTests(methodName='runTest')
         # Account metadata needs no git history; never run git init/add/commit.
         with mock.patch.object(test_bridge, 'git', return_value=''):
@@ -38,7 +38,7 @@ class RealLedgerRecoveryTests(unittest.TestCase):
         self.ledger = f.ledger
         self.assertIsInstance(self.ledger, LearningLedger)
         self.lease = f.arm()
-        self.launcher = fake_launcher(self)
+        self.launcher = launcher_factory(self)
         self.addCleanup(self.launcher.close)
         old_workspace = Path(self.workspace)
         self.workspace = str(old_workspace.with_name(bridge.SCRATCH_CONTAINER) / "prepare-recovery")
@@ -1267,7 +1267,19 @@ class OverlappingRecoveryTests(unittest.TestCase):
     def setUp(self):
         self.case = RealLedgerRecoveryTests('runTest')
         self.addCleanup(self.case.doCleanups)
-        self.case.setUp()
+        self.case.setUp(launcher_factory=self.monitored_launcher)
+
+    @staticmethod
+    def monitored_launcher(case):
+        from tests.test_container_launch_journal import private_folder
+
+        case.root = Path(private_folder(case))
+        project = case.root / 'state' / 'projects' / case.fixture.project
+        for folder in (project.parent.parent, project.parent, project):
+            folder.mkdir(mode=0o700)
+        journal = launch_journal.LaunchJournal(project / 'launches')
+        case.addCleanup(journal.release)
+        return fake_launcher(case, journal=journal)
 
     def assert_retained(self):
         c = self.case
@@ -1278,6 +1290,23 @@ class OverlappingRecoveryTests(unittest.TestCase):
         self.assertEqual([], c.replies)
         self.assertEqual(0, c.fixture.store._connection.execute(
             'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+    def competing_recovery(self):
+        c = self.case
+        owner = c.journal.instance
+        peer = launch_journal.LaunchJournal(c.journal.directory)
+        self.addCleanup(peer.release)
+        other = container_launch.ContainerLauncher(c.launcher.runtime, peer, c.launcher.config, clock=c.clock.monotonic)
+        self.addCleanup(other.close)
+        other.networks_for = lambda runtime: c.networks
+        with mock.patch.object(c, 'journal', peer), mock.patch.object(c, 'launcher', other):
+            c.live_driver()
+            c.sweep()
+            self.assertEqual([], c.steps)
+        self.assertEqual(owner, c.journal.entry(c.token)['instance'])
+        self.assertEqual([], c.capacity_requests)
+        self.assert_retained()
+        peer.release()
 
     def overlap(self, state):
         from concurrent.futures import ThreadPoolExecutor
@@ -1322,13 +1351,24 @@ class OverlappingRecoveryTests(unittest.TestCase):
                 self.assertFalse(c.launcher.stop(c.started, now=True))
                 self.assertEqual('stop_failed', c.journal.entry(c.token)['state'])
                 self.assert_retained()
+                self.competing_recovery()
             finally:
                 resume.set()
             findings = check.result(timeout=25)
         self.assertIn('orphan_stop_failed', [item.reason_code for item in findings])
         self.assert_retained()
         c.podman.stop_does_nothing = c.podman.rm_fails = False
+        # A live launcher still owns the writer. Container death alone does not end helper custody.
+        self.assertFalse(c.launcher.stop(c.started, now=True))
+        self.assertTrue(c.journal.entry(c.token)['container_gone'])
+        self.assertFalse(c.journal.custody_closed(c.token))
+        self.assert_retained()
         c.finish_helpers()
+        self.assertTrue(c.launcher.stop(c.started, now=True))
+        self.assertTrue(c.journal.custody_closed(c.token))
+        self.assertFalse(c.dispatch_login.writer.active)
+        self.assertNotIn(c.networks.network_name(c.token), c.netpod.networks)
+        self.assertEqual([], c.replies)
         c.restart()
         c.sweep()
         c.assert_settled()

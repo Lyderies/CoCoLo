@@ -3417,7 +3417,10 @@
    "codex:tests.test_golive_orphans.IntentVerdictTests.test_a_live_intent_needs_a_verified_runner_an_unexpired_deadline_and_no_stop_pending",
    "codex:tests.test_golive_orphans.OrphanTableTests.test_ambiguous_identities_are_held_and_reported_never_stopped",
    "codex:tests.test_golive_orphans.OrphanTableTests.test_common_sweep_stops_runner_orphans_and_keeps_custody_until_death_proof",
-   "codex:tests.test_golive_orphans.OrphanTableTests.test_three_outcome_orphan_table"
+   "codex:tests.test_golive_orphans.OrphanTableTests.test_three_outcome_orphan_table",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_expired_container_during_monitor_sweep",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_stop_pending_during_monitor_sweep",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_stop_retry_during_monitor_sweep"
   ],
   "source": "tests/requirements/s26-golive-u4.json#GL-CUS-3",
   "statement": "The orphan state table applies to both run and runner containers. A live intent requires a verified runner identity (pid, start time and boot identity), an unexpired admitted deadline and no stop pending. A live intent means leave it running. Uncertain or unreadable identity or deadline evidence, an incomplete or unreadable inventory, or an ambiguous container identity, means hold and alert. A complete inventory plus a positively matched orphan (including a dead or stale runner's entry) means the common labelled stop, with custody kept until death proof. The runner label never creates a cleanup exemption. HM-1 lists runner containers too. U4-FIX-R1 M1 and L1/L2 qualify and test GL-CUS-3."
@@ -3460,6 +3463,9 @@
  "GL-CUS-6": {
   "checks": [
    "codex:tests.test_golive_identity.IdentityBindingTests.test_H4_binding_write_failure_prevents_container_creation",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_expired_container_during_monitor_sweep",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_stop_pending_during_monitor_sweep",
+   "codex:tests.test_golive_recovery.OverlappingRecoveryTests.test_stop_retry_during_monitor_sweep",
    "codex:tests.test_golive_recovery.RealLedgerRecoveryTests.test_C1_both_writes_fail_mismatch_stays_held_through_restart_and_signin",
    "codex:tests.test_golive_recovery.RealLedgerRecoveryTests.test_C1_both_writes_fail_uncertain_stays_held_through_restart_and_signin",
    "codex:tests.test_golive_recovery.RealLedgerRecoveryTests.test_C1_guard_write_failure_prevents_claim_and_container",
