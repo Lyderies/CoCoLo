@@ -17,3 +17,6 @@ Added a separate earlier staging and published candidate retention test.
 Shared the refusal fixture between tests. Deletion records cannot witness
 persisted bytes, so the observer reads only non-null resulting digests.
 The original positive persisted-byte assertion stays unchanged.
+
+Added a fully prepared control without interrupted staging. Extracted
+shared preparation with every original assertion retained by syntax tree.

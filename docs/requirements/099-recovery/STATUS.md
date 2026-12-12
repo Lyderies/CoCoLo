@@ -78,3 +78,20 @@ sampled file retained identity and the protected inventory matched. The
 interrupted fragment disappeared, changing the project and Git. Six failed
 comparisons across the two tests. Eight separate catalogue checks passed.
 The 21 mandatory guards passed on the original pre-handover test revision.
+
+## Existing candidate with and without an interrupted fragment
+
+The completed-candidate control reached verified preparation and the
+pre-takeover refusal. Project and protected inventories matched, as did
+the published directory and sampled file identities. The earlier control
+with interrupted staging and the cold preparation test still failed three
+comparisons each. The combined selection passed 17 of 19 methods, including
+the existing real interruption followed by successful package publication,
+in 153.191 seconds. All 24 separate preparation and guard checks passed.
+
+An uncommitted trial of retaining the earlier staging fragment during
+preparation left the previously verified candidate folder missing at the
+post-refusal check. The final verification rule in UPD-0888-5 and -6
+refuses unverified siblings and staging. The trial was withdrawn. Keep
+the strict proof and the pending comparison with interrupted setup.
+No installer, runtime, recovery policy or assertion change shipped.

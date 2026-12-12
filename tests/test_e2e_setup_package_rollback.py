@@ -309,19 +309,45 @@ class PackageRecoveryTests(unittest.TestCase):
                     changed = sorted(k for k in original.keys() | after.keys() if original.get(k) != after.get(k))
                     self.assertEqual(0, len(changed), f"{label} inventory differs on {len(changed)} entries")
 
+    def prepare_existing_candidate(self, world):
+        prepared = python_tool(world, ROOT / "packages/codex-agents", "install.py",
+                               "prepare-bytecode", "--target", str(world.project), "--apply")
+        self.assertEqual(0, prepared.returncode, e2e_support.diagnostic_tail(prepared.stderr))
+        receipt = json.loads(prepared.stdout)
+        self.assertTrue(receipt["ready"])
+        path = next(world.project / w["path"] for w in receipt["writes"] if w["path"].endswith(".pyc"))
+        published = path.parent
+        identity = published.stat().st_ino, path.stat().st_ino
+        return receipt, path, published, identity
+
+    @requirements("L11.2", why_not_scenario="Real earlier project with a fully verified candidate already present.")
+    def test_refusal_reuses_a_completed_candidate_without_replacing_it(self):
+        with e2e_support.World() as world:
+            trusted_interpreter_checks(world)
+            safety.set_up_previous(world, safety.previous_clone(world))
+            receipt, path, published, identity = self.prepare_existing_candidate(world)
+            project = inventory(world.project)
+            copies = world.home / ".codex/agent-orchestration"
+            protected = inventory(copies)
+            self.assertTrue(protected)
+            refuse_handover(world)
+            failed = update_run(world, refuses=True)
+            self.assertFalse(failed.timed_out)
+            self.assertNotEqual(0, failed.code)
+            marker = world.home / ".e2e-bin/refused.json"
+            self.assertTrue(marker.is_file(), e2e_support.diagnostic_tail(failed.text))
+            proof = json.loads(marker.read_bytes())
+            self.assertEqual({"ready": True, "bound": receipt["bytecode_digest"], "persisted": 0}, proof)
+            self.assertEqual(identity, (published.stat().st_ino, path.stat().st_ino))
+            self.assertEqual(project, inventory(world.project))
+            self.assertEqual(protected, inventory(copies))
+
     @requirements("L11.2", why_not_scenario="Real candidate reuse and interrupted cache in a disposable older install.")
     def test_refusal_retains_existing_candidate_and_interrupted_preparation(self):
         with e2e_support.World() as world:
             trusted_interpreter_checks(world)
             safety.set_up_previous(world, safety.previous_clone(world))
-            prepared = python_tool(world, ROOT / "packages/codex-agents", "install.py",
-                                   "prepare-bytecode", "--target", str(world.project), "--apply")
-            self.assertEqual(0, prepared.returncode, e2e_support.diagnostic_tail(prepared.stderr))
-            receipt = json.loads(prepared.stdout)
-            self.assertTrue(receipt["ready"])
-            path = next(world.project / w["path"] for w in receipt["writes"] if w["path"].endswith(".pyc"))
-            published = path.parent
-            identity = published.stat().st_ino, path.stat().st_ino
+            receipt, path, published, identity = self.prepare_existing_candidate(world)
             interrupted = published.parent / ".building-1234567890abcdef"
             interrupted.mkdir(mode=0o700)
             fragment = interrupted / path.name
