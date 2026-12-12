@@ -851,11 +851,10 @@ class LoginStore:
                 os.fsync(lease._fd)
             if login:
                 command = adapter.container_login_command()
-            elif selected.provider == 'codex':
-                # Trusted selection is control-side input, never a request field or child environment path.
-                command = adapter.container_command(request, container_home=selected.path)
             else:
-                command = adapter.container_command(request)
+                # Trusted selection is control-side input, never a request field or child environment path.
+                container_options = {'container_home': selected.path} if selected.provider == 'codex' else {}
+                command = adapter.container_command(request, **container_options)
             stdin_data = None if login else adapter.container_stdin(request)
             launch = child_launch(selected.provider, command, child_environment(selected.provider),
                                   purpose='login' if login else 'model', path='container', container_home=selected.path)

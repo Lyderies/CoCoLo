@@ -136,10 +136,11 @@ def probe_adapter(base, tool_command=None):
         def container_login_command(self):
             raise ValueError('probe has no sign-in path')
 
-        def container_command(self, request):
+        def container_command(self, request, *, container_home=None):
             if request.get('login') or request.get('sign_in'):
                 raise ValueError('probe has no sign-in path')
-            command = super().container_command(request)
+            container_options = {'container_home': container_home} if self.provider_id == 'codex' else {}
+            command = super().container_command(request, **container_options)
             # The replacement executable runs inside the hardened image. All provider options
             # and stdin still come from the installed adapter; no real client can sign in.
             executable = command.index('/usr/local/bin/' + self.provider_id)

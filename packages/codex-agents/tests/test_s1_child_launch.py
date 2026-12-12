@@ -210,7 +210,8 @@ def _launches(root):
             args['max_turns'] = 1
         rows.append((provider, 'bridge/worker/client-check', adapter.bridge_launch(bridge, **args)[0], True))
         rows.append((provider, 'runner', transport.argv_for('fixture', 'high'), True))
-        rows.append((provider, 'container', adapter.container_command({'prompt': 'fixture', '_codex_home': str(root / '.codex')}), True))
+        container_options = {'container_home': root / '.codex'} if provider == 'codex' else {}
+        rows.append((provider, 'container', adapter.container_command({'prompt': 'fixture'}, **container_options), True))
         rows.append((provider, 'container-login', adapter.container_login_command(), False))
     rows.append(('codex', 'runner-resume', CodexTransport({}).argv_for('fixture', 'high',
                  '00000000-0000-4000-8000-000000000001'), True))
@@ -498,7 +499,7 @@ class ChildLaunchTests(unittest.TestCase):
         # Launches lacking either ignore flag are rejected on every Codex exec path.
         for flag in ('--ignore-user-config', '--ignore-rules'):
             for path, built in (('runner', CodexTransport({}).argv_for('fixture', 'high')),
-                                ('container', list(CodexAdapter().container_command({'prompt': 'fixture', '_codex_home': self.home})))):
+                                ('container', list(CodexAdapter().container_command({'prompt': 'fixture'}, container_home=self.home)))):
                 self.assertEqual([], phase_b_violations('codex', path, built, True), (path, flag))
                 self.assertNotEqual([], phase_b_violations('codex', path, [p for p in built if p != flag], True))
         self.assertNotEqual([], phase_b_violations('codex', 'version', ['codex', 'exec', '-'], False))
