@@ -11,11 +11,8 @@ from codex_agents import container_runtime, installed_helpers
 
 
 _fixture_workspace = None
-_fixture_paths = None
-_fixture_users = 0
-_source_runtime_root = installed_helpers.RUNTIME_ROOT
-_source_account_home = None
-_source_service_entry = None
+_fixture_paths = {}
+_fixture_users = set()
 _clonefile = getattr(ctypes.CDLL(None, use_errno=True), 'clonefile', None)
 if _clonefile is not None:
     _clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int)
@@ -33,10 +30,10 @@ def _clone_tree(source, target):
     shutil.copytree(source, target, symlinks=True, copy_function=_clone_file)
 
 
-def _fixed_fixture():
-    global _fixture_workspace, _fixture_paths
-    if _fixture_paths is not None:
-        return _fixture_paths
+def _fixed_fixture(slot):
+    global _fixture_workspace
+    if slot in _fixture_paths:
+        return _fixture_paths[slot]
     from tests import test_dupd1_service_launch as fixture
     from tests.support import TEMP_ROOT
     from codex_agents import host_commands, host_paths
@@ -44,7 +41,7 @@ def _fixed_fixture():
     from codex_agents.collector_paths import default_state_root
     if _fixture_workspace is None:
         _fixture_workspace = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
-    slot_root = Path(_fixture_workspace.name).resolve() / 'fixture'
+    slot_root = Path(_fixture_workspace.name).resolve() / ('fixture' if slot == 0 else f'fixture-{slot}')
     slot_root.mkdir()
     owner = fixture.ServiceLaunchTests()
     owner.base = slot_root / 'working'
@@ -66,25 +63,22 @@ def _fixed_fixture():
     except BaseException:
         shutil.rmtree(slot_root)
         raise
-    _fixture_paths = (owner, project, copy, template)
-    return _fixture_paths
+    _fixture_paths[slot] = (owner, project, copy, template)
+    return _fixture_paths[slot]
 
 
-def _reset_fixed_fixture():
-    global _fixture_users
-    owner, project, copy, template = _fixed_fixture()
-    # A test may have left a case-local fixture alive while the next module
-    # starts. Refresh the disposable copy on every selection so its tampering
-    # cannot become another test's expected runtime.
+def _reset_fixed_fixture(case):
+    # Nested unittest fixtures share process-wide patches in stack order, but
+    # need independent installations. Reuse only a slot whose owner finished.
+    slot = 0
+    while slot in _fixture_users:
+        slot += 1
+    _fixture_users.add(slot)
+    case.addCleanup(_fixture_users.discard, slot)
+    owner, project, copy, template = _fixed_fixture(slot)
     shutil.rmtree(owner.base)
     _clone_tree(template, owner.base)
-    _fixture_users += 1
     return owner, project, copy
-
-
-def _release_fixed_fixture():
-    global _fixture_users
-    _fixture_users -= 1
 
 
 @atexit.register
@@ -211,11 +205,8 @@ def pin_helpers(case, *, digests=None, root=None, authority=None):
     from tests import test_dupd1_service_launch as fixture
     from tests.test_host_commands import install_package
     from codex_agents import host_commands, host_paths
-    global _source_account_home
-    if _source_account_home is None:
-        _source_account_home = host_paths.account_home
-    case.addCleanup(setattr, installed_helpers, 'RUNTIME_ROOT', _source_runtime_root)
-    case.addCleanup(setattr, host_paths, 'account_home', _source_account_home)
+    # Each patch context restores exactly its caller's selection, including
+    # a surrounding fixture or a caller-supplied override.
     source = ORCHESTRATION_ROOT if root is None else Path(root)
     if digests is not None:
         for name, digest in digests.items():
@@ -223,8 +214,7 @@ def pin_helpers(case, *, digests=None, root=None, authority=None):
     if source != ORCHESTRATION_ROOT:
         raise ValueError('custom bodies require an explicit caller-specific test double')
     if authority is None:
-        owner, project, copy = _reset_fixed_fixture()
-        case.addCleanup(_release_fixed_fixture)
+        owner, project, copy = _reset_fixed_fixture(case)
     else:
         owner = fixture.ServiceLaunchTests()
         owner.setUp()
@@ -314,10 +304,6 @@ def pin_helper_processes(case, *, digests=None, authority=None):
                  'codex_agents/signature_process.py', 'codex_agents/process_tree.py')
         digests = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
     from codex_agents import project_host_client
-    global _source_service_entry
-    if _source_service_entry is None:
-        _source_service_entry = project_host_client._service_entry
-    case.addCleanup(setattr, project_host_client, '_service_entry', _source_service_entry)
     popen, execv, spawn = subprocess.Popen, os.execv, os.posix_spawn
 
     def start(command, *args, **kwargs):

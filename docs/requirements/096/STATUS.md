@@ -5,3 +5,11 @@ Require the recorded CLI identity to match the exact combined source, retaining 
 The test-first selection had six failures across 47 checks. After the helper and version change, the expanded 51-case selection had only two expected inventory failures. Regeneration changed just the installed helper module syntax hash from `07a1f9a4afa3247be5cc6cde633076290986cf8f2bf7c08bee2e3e700700010c` to `4aeb41bc804aba6e1304275b577ceb47ff6f47379e402ad7ad83ae1d7fc47a1e`. A repeated dry check reported no changes. No launch site or engine record changed.
 
 All 51 focused checks passed after regeneration. Eight metadata checks passed, both catalogue generations matched and lint passed. Ordered integration rerun and independent review remain separate. No installation or activation.
+
+## GL-STORE-12 test installation isolation
+
+The U14 batch follow-ups require that caller overrides survive fixture cleanup, a nested test cannot replace a still-owned working copy and the next use of a released slot restores all disposable content. A first-use test with two different surrounding mocks exposed restoration to the first caller. A second test lost the outer home marker while the nested case ran. The original cleanup behavior also affected later activation tests in that same process. The new sequential contents check passed before the change and is a regression guard. In addition to the existing CLI and pin checks it changes the disposable project manifest and writes markers in the fixture project, home and state directory.
+
+Use the first free fixed slot per nested test scope, retain the verified per-slot template and release only that slot on case cleanup. Normal sequential cases keep the original fixed path. The patch contexts restore the selections they replaced. No global first-use restoration. This covers nested unittest scopes with reverse-order cleanup. It does not support simultaneous process-wide mock changes from different threads. No runtime modifications and no existing assertions changed.
+
+The ordered red selection ran 25 tests with three failure and two error reports including downstream activation failures. All 25 passed after the fixture correction. Lint passed. Two generated catalogues matched. Additional caller checks and independent review remain pending.
