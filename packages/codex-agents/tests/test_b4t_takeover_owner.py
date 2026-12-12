@@ -21,6 +21,81 @@ class OwnerIntegrationTests(unittest.TestCase):
     __why_not_scenario__ = 'Read-only owner command boundaries on disposable state and mocked transport.'
 
     @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_detached_child_before_writer_ownership_excludes_new_launch_after_owner_exit(self):
+        """Real detached process, substituted helper body. No historical service is touched."""
+        import time
+        from types import SimpleNamespace
+        from codex_agents import collector_runtime as runtime
+        from tests.support import ORCHESTRATION_ROOT
+
+        # Exit the owner immediately after a successful spawn. The child has not
+        # acquired the writer lock or published a socket when another caller tries.
+        with tempfile.TemporaryDirectory(dir='/tmp') as folder:
+            root = Path(folder).resolve()
+            helper = root / 'child.py'
+            helper.write_text("""import sys, time
+from pathlib import Path
+root = Path(sys.argv[sys.argv.index('--state-root') + 1])
+(root / 'alive').touch()
+end = time.monotonic() + 30
+while not (root / 'release').exists() and time.monotonic() < end:
+    time.sleep(0.01)
+(root / 'exiting').touch()
+""")
+            owner = root / 'owner.py'
+            owner.write_text("""import os, sys, subprocess
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from codex_agents import collector_runtime as runtime
+root = Path(__file__).parent
+state = SimpleNamespace(root=root, lock=root / 'collector.lock', socket=root / 'collector.sock')
+runtime.require_authorized_collector_runtime = lambda state: None
+runtime.client_health_increment = lambda *args: None
+spawn = subprocess.Popen
+def detach(*args, **kwargs):
+    spawn(*args, **kwargs)
+    os._exit(0)
+runtime.subprocess.Popen = detach
+runtime._start_verified_collector(state, root / 'child.py', project_root=root, timeout=1)
+raise AssertionError('start returned before launch')
+""")
+
+            def until(condition):
+                deadline = time.monotonic() + 10
+                while not condition():
+                    if time.monotonic() >= deadline:
+                        self.fail('startup barrier was never reached')
+                    time.sleep(0.01)
+
+            state = SimpleNamespace(root=root, lock=root / 'collector.lock', socket=root / 'collector.sock')
+            def retry():
+                try:
+                    runtime._start_verified_collector(state, helper, project_root=root, timeout=0)
+                except (runtime.CollectorError, OSError):
+                    pass
+                return launch.called
+
+            done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+                                   str(owner), str(ORCHESTRATION_ROOT)], cwd=root, capture_output=True, timeout=15)
+            self.assertEqual(0, done.returncode, done.stderr)
+            with (mock.patch.object(runtime, 'require_authorized_collector_runtime'),
+                  mock.patch.object(runtime, 'client_health_increment'),
+                  mock.patch.object(subprocess, 'Popen', side_effect=OSError('stop at launch boundary')) as launch):
+                try:
+                    until((root / 'alive').exists)
+                    self.assertFalse((root / 'exiting').exists())
+                    attempted = retry()
+                    self.assertFalse((root / 'exiting').exists())
+                finally:
+                    (root / 'release').touch()
+                    until((root / 'exiting').exists)
+                launch.reset_mock()
+                until(retry)
+                launch.assert_called_once()
+                self.assertFalse(attempted, 'another collector was launched while the detached child was starting')
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
     def test_live_writer_must_answer_for_this_build_and_account_before_advancement(self):
         """An interrupted setup can leave a writer alive before account_done is durable."""
         import fcntl
