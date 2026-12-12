@@ -7,3 +7,11 @@ All 52 focused checks passed on the working correction after five version failur
 ## A4R-1, A4R-4, A4R-9 and RT-18 rollover fixtures
 
 Five methods produced one failure and six errors in 297 methods on the 0.8.98 correction and the same reports in 86 methods selected on the 0.8.96 test parent. The tests had no existing home at the configured path. Create the disposable home with private permissions in each test. Replace the placeholder home in the environment comparison with the test project and its disposable Codex home. All existing assertions and the production refusal remain unchanged. All 97 checks including personal instruction refusals passed on the working change.
+
+## GL-CUS-1 sequential test fixture ownership
+
+The native rehearsal retained 31 distinct installation directories during one direct-lease matrix. GL-STORE-12 deliberately keeps nested installations separate. Require the active fixture owner set to return to its enclosing value after each sequential lease example. Cover both public operations, every original guard and label combination and all original lease outcomes. No change to shared fixtures, runtime or budgets.
+
+The added assertions run immediately following each example. A retained owner fails at the first boundary instead of creating more installations. The 14-case and 96-case matrices stay intact. Targeted native proof must include both activation and lifetime guards.
+
+Red on the uncorrected fixture with both new assertions. Both methods retained slot zero after the first example. The 21 guards passed, 23 total in 8.814 seconds.

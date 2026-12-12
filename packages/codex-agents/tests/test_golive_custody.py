@@ -515,6 +515,8 @@ class OrphanLeaseTests(unittest.TestCase):
 @requirements('GL-CUS-1', why_not_scenario='Direct lease completion uses synthetic death proof and guards.')
 class DirectLeaseGuardTests(unittest.TestCase):
     def test_finish_and_stop_require_guard_unless_explicit_run_kind(self):
+        from tests import helper_pins
+        enclosing = helper_pins._fixture_users.copy()
         for method in ('finish_login_lease', 'stop'):
             for kind, guard, expected in ((cr.RUNNER_KIND, None, False), (None, None, False),
                     (cr.RUN_KIND, None, True), (cr.RUN_KIND, False, True),
@@ -533,8 +535,11 @@ class DirectLeaseGuardTests(unittest.TestCase):
                         getattr(runtime, method)('fixture')
                     self.assertEqual(expected, lease.finish.called)
                     self.assertEqual(not expected, 'fixture' in runtime._login_leases)
+                self.assertEqual(enclosing, helper_pins._fixture_users)
 
     def test_every_kind_label_and_guard_outcome_agree(self):
+        from tests import helper_pins
+        enclosing = helper_pins._fixture_users.copy()
         for kind in (None, cr.RUN_KIND, cr.RUNNER_KIND, 'unknown'):
             for label in (None, cr.RUN_KIND, cr.RUNNER_KIND, 'unknown'):
                 for guard in (None, False, True):
@@ -559,3 +564,4 @@ class DirectLeaseGuardTests(unittest.TestCase):
                                     kwargs = {'labels': labels} if 'labels' in inspect.signature(runtime.finish_login_lease).parameters else {}
                                     runtime.finish_login_lease('fixture', **kwargs)
                             self.assertEqual(expected, lease.finish.called)
+                        self.assertEqual(enclosing, helper_pins._fixture_users)
