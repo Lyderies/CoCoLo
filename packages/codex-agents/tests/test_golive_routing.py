@@ -199,6 +199,58 @@ class RunnerScrubberIntegrationTests(unittest.TestCase):
     def test_registered_runner_reports_state_lookup_failure_before_orphan_closure(self):
         self.state_path_failure(2, ValueError('private-fixture'))
 
+    @requirements('GL-STORE-11')
+    def test_unavailable_refusal_path_holds_both_counters_without_writing(self):
+        r = self.registered_runner()
+        state = r.state_dir / 'state.json'
+        self.assertFalse(state.exists())
+        with mock.patch.object(r, '_state_refusal_path', side_effect=FileNotFoundError('owner root missing')), \
+                mock.patch.object(r, '_persist_state_refusal', wraps=r._persist_state_refusal) as persist, \
+                mock.patch.object(r, 'save_state', wraps=r.save_state) as save, \
+                mock.patch.object(r, 'begin_session', side_effect=AssertionError('unexpected session')):
+            self.assertEqual(2, r.run())
+            save.assert_not_called()
+            r.save_state()  # A later save must also preserve the unavailable state.
+            persist.assert_not_called()
+        self.assertTrue(r._state_refused)
+        self.assertTrue(r._daily_cost_invalid)
+        self.assertTrue(r._daily_wtokens_invalid)
+        self.assertFalse(state.exists())
+        self.assert_runner_released(r)
+
+    @requirements('GL-STORE-11')
+    def test_failed_second_lookup_preserves_existing_marker_and_orphan(self):
+        from codex_agents import spiral_records
+        from codex_agents.collector_paths import StateError
+        r = self.registered_runner()
+        marker = r._state_refusal_path()
+        spiral_records.write_launch(r.core.dir, launch_id='L-2', step_id='S35',
+                                    started_ms=1, runner_pid=os.getpid() + 1)
+        interval = r.core.dir / 'launches.jsonl'
+        original = interval.read_bytes()
+        # A concurrent refusal arrives after load_state, before the orphan check.
+        lookup = r._state_refusal_path
+        def second(*args, **kwargs):
+            if not marker.exists():
+                marker.write_bytes(b'prior refusal evidence\n')
+            raise StateError('private-fixture')
+        def first(*args, **kwargs):
+            path = lookup(*args, **kwargs)
+            refusal.side_effect = second
+            return path
+        with mock.patch.object(r, '_state_refusal_path', side_effect=first) as refusal, \
+                mock.patch.object(r, '_persist_state_refusal', wraps=r._persist_state_refusal) as persist, \
+                mock.patch.object(r, 'begin_session', side_effect=AssertionError('unexpected session')):
+            self.assertEqual(2, r.run())
+            self.assertEqual(2, refusal.call_count)
+            persist.assert_not_called()
+        self.assertTrue(r._state_refused and r._daily_cost_invalid and r._daily_wtokens_invalid)
+        self.assertEqual(b'prior refusal evidence\n', marker.read_bytes())
+        self.assertEqual(original, interval.read_bytes())
+        self.assertIsNone(spiral_records.read_launches(r.core.dir)[0]['ended_ms'])
+        self.assertNotIn('private-fixture', r.display.out.getvalue())
+        self.assert_runner_released(r)
+
     def test_owner_run_holds_lock_through_contained_custody_and_billing_release(self):
         from codex_agents import child_launch, runner_store
         from codex_agents.learning_store import LearningLedger, LearningState
