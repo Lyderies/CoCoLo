@@ -89,3 +89,8 @@ after that write must allow installed once without repeated startup or
 earlier service effects. Registration remains later. The recording port
 test cannot establish actual startup, exclusion or installed provenance.
 Keep existing earlier crash cuts and native provenance checks.
+
+The obsolete-file recovery fixture passed only a finish callback. All
+three interrupted paths stopped before acknowledging installation because
+the port lacked preflight. Use the real read_plan against the same private
+state and project on each continuation. Keep every recovery assertion.

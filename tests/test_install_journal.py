@@ -668,7 +668,9 @@ class InstallJournalTests(unittest.TestCase):
                     self.assertEqual('account_done', wizard.takeover_plan['phase'])
                     done = installer.operate('install', self.target, apply=True)
                     self.assertTrue(done['ok'], done)
-                    takeover = UpdateTakeover(state_root, SimpleNamespace(finish=lambda doc: None))
+                    takeover = UpdateTakeover(state_root, SimpleNamespace(
+                        preflight=lambda: preflight.read_plan(state, self.target)['intent'],
+                        finish=lambda doc: None))
                     takeover.installed()  # J13 is durable only after package completion.
                     self.assertEqual('installed', preflight.read_plan(state, self.target)['report']['phase'])
                     takeover.complete()
