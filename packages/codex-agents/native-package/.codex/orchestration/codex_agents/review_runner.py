@@ -37,7 +37,7 @@ REVIEW_TYPES = {
     'bounded_research': ('research', 'exploration', 'medium', 'known', 'repository', 'independent_judgment', False),
     'open_research': ('research', 'exploration', 'high', 'partial', 'cross_system', 'independent_judgment', False),
     'confirmation': ('coding', 'review', 'low', 'known', 'narrow', 'independent_judgment', False),
-    'code_review': ('coding', 'review', 'medium', 'known', 'repository', 'independent_judgment', False),
+    'code_review': ('coding', 'review', 'high', 'known', 'repository', 'independent_judgment', False),
     'design_review': ('planning', 'review', 'high', 'high', 'cross_system', 'independent_judgment', False),
     'security_review': ('security', 'review', 'medium', 'known', 'repository', 'independent_judgment', False),
     'verification': ('verification', 'review', 'medium', 'known', 'narrow', 'deterministic', True),
@@ -79,6 +79,10 @@ def verifier_task(task_id, block, objective, owned_paths, worker_provider, worke
             'operation': 'review', 'complexity': 'medium', 'ambiguity': 'known', 'context_breadth': 'narrow',
             'acceptance_strength': 'independent_judgment', 'deterministic_validation': False,
             'verification_for_family': REVIEW_TYPES[block['type']][0],
+            'verification_for_shape': {
+                'confirmation': 'exploratory', 'code_review': 'judgment',
+                'design_review': 'synthesis', 'security_review': 'default',
+            }.get(block['type']),
             'verification_for_provider': worker_provider, 'verification_for_outcome': worker_digest}
 
 

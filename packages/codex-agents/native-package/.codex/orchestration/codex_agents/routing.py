@@ -54,7 +54,7 @@ PROJECT_AGENT_MAPPING = Path(".codex/orchestration/project-agent-routing.json")
 PROVIDER_ROUTING = Path(".codex/orchestration/provider-routing.json")
 WRITABLE_PROJECT_FAMILIES = {"coding", "verification"}
 PROVIDERS = ProviderSequence()
-ROUTE_KEYS = {"bounded", "exploratory", "judgment", "synthesis", "default"}
+ROUTE_KEYS = {"bounded", "bounded_research", "exploratory", "judgment", "synthesis", "default"}
 TOP_LEVEL_ROUTE_KEYS = ("reconnaissance", "hard_end_to_end")
 CODEX_POLICY_CANDIDATE = {"provider": "codex", "route": "codex_policy"}
 # Existing projects keep Codex-only routing until they commit a provider configuration.
@@ -626,7 +626,7 @@ def load_effective_policy(
     return effective
 
 
-def load_policy(path: Path) -> dict[str, Any]:
+def load_policy(path: Path, *, replay: bool = False) -> dict[str, Any]:
     try:
         policy = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError, RecursionError) as exc:
@@ -648,6 +648,8 @@ def load_policy(path: Path) -> dict[str, Any]:
         raise PolicyError("routing policy status must be candidate or accepted")
     if not isinstance(policy["version"], int) or policy["version"] < 1:
         raise PolicyError("routing policy version must be a positive integer")
+    if policy["version"] < 6 and not replay:
+        raise PolicyError("version 5 routing policy is replay-only")
     if not isinstance(policy.get("selection_policy"), str) or re.fullmatch(
         r"[a-z0-9_]+", policy["selection_policy"]
     ) is None:
@@ -671,7 +673,9 @@ def load_policy(path: Path) -> dict[str, Any]:
     _validate_model_effort(
         policy, legacy_fallback.get("model"), legacy_fallback.get("effort")
     )
-    if legacy_fallback["model"] != selected_model("legacy_fallback"):
+    # Historical policies replay their own validated fallback; only current policies
+    # are bound to the installed catalogue's sole fallback model.
+    if policy["version"] >= 6 and legacy_fallback["model"] != selected_model("legacy_fallback"):
         raise PolicyError("catalogue model must be the sole legacy fallback")
     if not isinstance(policy["max_parallel"], int) or policy["max_parallel"] < 1:
         raise PolicyError("max_parallel must be at least 1")
@@ -766,6 +770,18 @@ def load_policy(path: Path) -> dict[str, Any]:
                 "routing policy version 5 requires providers and provider_candidates"
             )
     _validate_providers(policy)
+    for cell, settings in verification.get("by_cell", {}).items():
+        if not isinstance(cell, str) or not isinstance(settings, dict) or set(settings) != set(PROVIDERS):
+            raise PolicyError("verification.by_cell is invalid")
+        for provider, setting in settings.items():
+            if not isinstance(setting, dict) or set(setting) != {"model", "effort"}:
+                raise PolicyError("verification.by_cell setting is invalid")
+            offered = (policy["models"] if provider == "codex"
+                       else policy.get("providers", {}).get(provider, {}).get("models", {}))
+            if setting["effort"] not in offered.get(setting["model"], []):
+                raise PolicyError("verification.by_cell setting is unavailable")
+            if provider_for_model(setting["model"]) != provider:
+                raise PolicyError("verification.by_cell provider is invalid")
     _validate_provider_candidates(policy)
     _validate_escalation(policy)
     _validate_risk_candidates(policy)
@@ -1198,6 +1214,18 @@ def _candidate(
         )
         name = "bounded" if bounded_verification else "default"
         return family_routes[name], "execution", family
+    if (
+        policy["version"] >= 6
+        and family == "research"
+        and "bounded_research" in family_routes
+        and operation == "exploration"
+        and complexity == "medium"
+        and ambiguity == "known"
+        and context_breadth == "repository"
+        and task["acceptance_strength"] == "independent_judgment"
+        and not task["deterministic_validation"]
+    ):
+        return family_routes["bounded_research"], "execution", family
     bounded = (
         operation in {"mechanical", "implementation"}
         and ambiguity in {"known", "partial"}
@@ -1455,6 +1483,7 @@ def _select_verifier(
     primary_provider: str,
     use_legacy_fallback: bool,
     risk: str,
+    cell: str | None = None,
     independent: bool = False,
     availability: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -1476,6 +1505,37 @@ def _select_verifier(
             if availability is not None:
                 availability['candidates'].append({'phase': 'verifier', 'provider': provider, 'skip': 'configuration'})
             continue
+        floor = policy["verification"].get("by_cell", {}).get(cell or "", {}).get(provider)
+        if floor is not None and not use_legacy_fallback:
+            selected = (verifier["model"], verifier["effort"])
+            minimum = (floor["model"], floor["effort"])
+            ladder = policy.get("escalation", {}).get("ladders", {}).get(routed_family, [])
+            positions = {(rung["provider"], rung["model"], rung["effort"]): index
+                         for index, rung in enumerate(ladder)}
+            selected_rank = positions.get((provider, *selected))
+            floor_rank = positions.get((provider, *minimum))
+            effort_rank = {"low": 0, "medium": 1, "high": 2, "xhigh": 3, "max": 4, "ultra": 5}
+            def model_tier(model: str) -> int | None:
+                for tier, name in enumerate(("luna", "sol", "astra")):
+                    if model.endswith("-" + name):
+                        return tier
+                for tier, name in enumerate(("haiku", "sonnet", "opus")):
+                    if "-" + name + "-" in model:
+                        return tier
+                return None
+
+            selected_tier = model_tier(selected[0])
+            floor_tier = model_tier(minimum[0])
+            stronger = (
+                selected == minimum
+                or (selected_rank is not None and floor_rank is not None and selected_rank >= floor_rank)
+                or (selected_tier is not None and floor_tier is not None
+                    and 10 * selected_tier + effort_rank.get(selected[1], -1)
+                    >= 10 * floor_tier + effort_rank.get(minimum[1], -1))
+                or (selected_tier is None and "risk_band" in verifier)
+            )
+            if not stronger:
+                verifier.update(floor)
         if dispatch == 'bridge' and verifier.get('sandbox_mode', 'read-only') != 'read-only':
             skipped = _bridged_writable(verifier)
             if availability is not None:
@@ -1625,6 +1685,8 @@ def _route_task(
             primary_provider=primary_provider,
             use_legacy_fallback=use_legacy_fallback,
             risk=task["risk"],
+            cell=(f"{task.get('verification_for_family')}.{task['verification_for_shape']}"
+                  if task.get("verification_for_shape") else None),
             availability=availability,
             independent=(
                 policy.get("escalation", {}).get("scope") == "risk_banded_judgment"
@@ -1759,6 +1821,7 @@ def _route_task(
             primary_provider=primary_provider,
             use_legacy_fallback=use_legacy_fallback,
             risk=task["risk"],
+            cell=f"{route_name}.{route_key}" if route_key is not None else None,
             availability=availability,
             independent=(
                 policy.get("escalation", {}).get("scope") == "risk_banded_judgment"
@@ -1884,9 +1947,12 @@ def route_task(
     provider_snapshot: ProviderStateSnapshot | None = None,
     project_id: str | None = None,
     snapshot_unavailable: str | None = None,
+    replay: bool = False,
 ) -> dict[str, Any]:
     """Select the primary policy route; fallback requires trusted lifecycle evidence."""
 
+    if policy["version"] < 6 and not replay:
+        raise PolicyError("version 5 routing policy is replay-only")
     return _route_with_availability(
         task_data,
         policy,
@@ -1908,6 +1974,9 @@ def _route_task_legacy_fallback(
     project_id: str | None = None,
 ) -> dict[str, Any]:
     """Resolve the private fallback after the ledger authorizes host unavailability."""
+
+    if policy["version"] < 6:
+        raise PolicyError("version 5 routing policy is replay-only")
 
     return _route_with_availability(
         task_data,

@@ -809,7 +809,7 @@ def _validate_package(root: Path, registry, catalogue) -> dict[str, Any]:
         ]
         if (routes[0]["model"], routes[0]["effort"]) != (catalogue.routes["smoke_bounded"], "low"):
             package_errors.append("bounded inventory smoke task did not prefer Sol/low")
-        if (routes[1]["model"], routes[1]["effort"]) != (catalogue.routes["smoke_planning"], "high"):
+        if (routes[1]["model"], routes[1]["effort"]) != (catalogue.routes["smoke_planning"], "low"):
             package_errors.append("critical risk changed the evidence-based planning route")
         if routes[1]["topology"] != "parallel" or not routes[1]["verification_required"]:
             package_errors.append("critical risk changed topology or bypassed verification")

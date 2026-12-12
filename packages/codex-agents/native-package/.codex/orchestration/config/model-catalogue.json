@@ -79,10 +79,48 @@
       "probe_models": []
     },
     {
+      "id": "gpt-6.2-sol",
+      "provider": "codex",
+      "client_aliases": {
+        "codex-host-v1": "gpt-6.2-sol"
+      },
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "modes": [
+        "read-only"
+      ],
+      "helper_models": [],
+      "probe_models": []
+    },
+    {
       "id": "gpt-6-astra",
       "provider": "codex",
       "client_aliases": {
         "codex-host-v1": "gpt-6-astra"
+      },
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "modes": [
+        "read-only"
+      ],
+      "helper_models": [],
+      "probe_models": []
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "provider": "codex",
+      "client_aliases": {
+        "codex-host-v1": "gpt-6.3-astra"
       },
       "efforts": [
         "low",
@@ -217,11 +255,12 @@
     }
   ],
   "routes": {
-    "legacy_fallback": "gpt-5.6-sol",
-    "hard_end_to_end": "gpt-6-astra",
+    "legacy_fallback": "gpt-6.2-sol",
+    "hard_end_to_end": "gpt-6.3-astra",
     "smoke_bounded": "gpt-6.1-sol",
-    "smoke_planning": "gpt-6.1-sol",
-    "billing_probe": "claude-haiku-5-5"
+    "smoke_planning": "gpt-6.3-astra",
+    "billing_probe": "claude-haiku-5-5",
+    "hard_end_to_end_legacy": "gpt-6-astra"
   },
   "roles": {
     "codex_agents_researcher": "gpt-6.1-sol",

@@ -714,6 +714,79 @@
   "source": "tests/requirements/api3.json#API3-R4",
   "statement": "The platform the requirement gate judges comes from the real run record: the record that scripts/parallel_tests.py writes names the platform it ran on (platform.system()), so a real record from the marked platform with every marked check passed is demonstrated by the real --requirement-gate command, and a real record from another platform fails it."
  },
+ "AS-1": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_AS_1_astra_63_catalogue_capability"
+  ],
+  "source": "tests/requirements/astra63.json#AS-1",
+  "statement": "The catalogue advertises gpt-6.3-astra with the codex host alias and existing Astra capabilities."
+ },
+ "AS-10": {
+  "checks": [
+   "codex:tests.test_learning_engine.OutcomeAndCaseTests.test_candidate_replay_binds_policy_and_rejects_unobserved_targets"
+  ],
+  "source": "tests/requirements/astra63.json#AS-10",
+  "statement": "Learning candidate hard end-to-end protection is policy/catalogue driven."
+ },
+ "AS-2": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_AS_2_policy_references_astra_63_only"
+  ],
+  "source": "tests/requirements/astra63.json#AS-2",
+  "statement": "All policy choices previously using gpt-6-astra use gpt-6.3-astra at the same effort."
+ },
+ "AS-3": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_AS_3_both_astra_models_remain_valid_in_learning_schemas"
+  ],
+  "source": "tests/requirements/astra63.json#AS-3",
+  "statement": "The old Astra model remains valid and the three learning schemas also accept gpt-6.3-astra."
+ },
+ "AS-4": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_AS_4_router_selects_astra_63_security_candidate"
+  ],
+  "source": "tests/requirements/astra63.json#AS-4",
+  "statement": "The router selects gpt-6.3-astra for Astra security and hard evidence routes."
+ },
+ "AS-5": {
+  "checks": [
+   "codex:tests.test_runtime_release.RuntimeReleaseTests.test_AS_5_astra_63_release_retains_previous_digest"
+  ],
+  "source": "tests/requirements/astra63.json#AS-5",
+  "statement": "Release 0.8.91 records the current runtime digest and retains release 0.8.90."
+ },
+ "AS-6": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_allowed_floor_admits_independent_verifier_after_excluded_risk_model",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_excluded_floor_cannot_route_as_independent_verifier",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_judgment_review_verifier_floor_in_production_order",
+   "codex:tests.test_review_task_routing.ReviewTaskRoutingTests.test_per_provider_cell_first_choices_for_every_review_type_and_risk"
+  ],
+  "source": "tests/requirements/astra63.json#AS-6",
+  "statement": "All review job types route to the research first choices for both providers."
+ },
+ "AS-7": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_retired_models_are_known_but_never_picked"
+  ],
+  "source": "tests/requirements/astra63.json#AS-7",
+  "statement": "Retired Codex models remain known but are never policy picks; gpt-6.2-sol is known."
+ },
+ "AS-8": {
+  "checks": [
+   "codex:tests.test_routing.RoutingTests.test_top_models_start_only_the_approved_cells"
+  ],
+  "source": "tests/requirements/astra63.json#AS-8",
+  "statement": "Opus and Astra start only design and security review or hard end-to-end coding."
+ },
+ "AS-9": {
+  "checks": [
+   "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_confirmed_quality_failure_escalates_once_to_next_rung"
+  ],
+  "source": "tests/requirements/astra63.json#AS-9",
+  "statement": "Verified failure escalations follow the research table's next tiers."
+ },
  "AUDA1-M3": {
   "checks": [
    "codex:tests.test_patch_out.AuditA1PatchOutTests.test_AUDA1_M3_case_variant_temporary_folder_inside_project_refused"
@@ -6992,8 +7065,8 @@
   "checks": [
    "codex:tests.test_route_exhausted.RouteExhaustedTests.test_every_same_provider_pair_has_an_explicit_non_independent_marker",
    "codex:tests.test_route_exhausted_open.RouteExhaustedOpenTests.test_newer_reading_clears_at_real_open_but_api_key_and_explicit_reset_still_deny",
-   "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_high_critical_routes_are_unchanged",
    "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_policy_v6_loads_and_old_policy_still_routes",
+   "codex:tests.test_routing_judgment.JudgmentRoutingTests.test_v6_high_critical_routes_match_d1361_golden",
    "codex:tests.test_routing_risk.GoldenTests.test_shipped_policy_routes_identically_over_the_cross_product"
   ],
   "source": "tests/requirements/route-exhausted.json#RT-RX-21",

@@ -21,6 +21,7 @@ from tests.test_review_runner import FakeCli
 from tests.test_routing_risk import POLICY_PATH, enable_providers
 
 from codex_agents import refusal_steps, review_runner, routing
+from codex_agents.learning_contracts import content_digest
 from codex_agents.routing import load_policy, route_task
 
 TYPES = ('lookup', 'summary', 'bounded_research', 'open_research', 'confirmation', 'code_review',
@@ -30,10 +31,10 @@ TYPES = ('lookup', 'summary', 'bounded_research', 'open_research', 'confirmation
 CELLS = {
     'lookup': ('inventory', 'exploratory'),
     'summary': ('inventory', 'exploratory'),
-    'bounded_research': ('research', 'exploratory'),
+    'bounded_research': ('research', 'bounded_research'),
     'open_research': ('research', 'judgment'),
     'confirmation': ('coding', 'exploratory'),
-    'code_review': ('coding', 'exploratory'),
+    'code_review': ('coding', 'judgment'),
     'design_review': ('planning', 'synthesis'),
     'security_review': ('security', 'default'),
     'verification': ('verification', 'bounded'),
@@ -196,6 +197,39 @@ class ReviewTaskRoutingTests(unittest.TestCase):
     def worker_task(self, job, risk):
         return review_runner.review_task('t-' + job, valid_block(job, risk), 'review it', ['reviews/x'])
 
+    @requirements('AS-6')
+    def test_per_provider_cell_first_choices_for_every_review_type_and_risk(self):
+        """Reorder each cell to exercise both provider choices, not production priority."""
+        expected = {
+            'lookup': ('claude-haiku-5-5', 'medium', 'gpt-6-luna', 'high'),
+            'summary': ('claude-haiku-5-5', 'medium', 'gpt-6-luna', 'high'),
+            'bounded_research': ('claude-haiku-5-5', 'high', 'gpt-6-luna', 'high'),
+            'open_research': ('claude-sonnet-5-5', 'medium', 'gpt-6.1-sol', 'medium'),
+            'confirmation': ('claude-sonnet-5-5', 'medium', 'gpt-6.2-sol', 'medium'),
+            'code_review': ('claude-sonnet-5-5', 'high', 'gpt-6.1-sol', 'high'),
+            'design_review': ('claude-opus-5-5', 'medium', 'gpt-6.3-astra', 'low'),
+            'security_review': ('claude-opus-5-5', 'high', 'gpt-6.3-astra', 'medium'),
+            'verification': ('claude-haiku-5-5', 'high', 'gpt-6-luna', 'high'),
+        }
+        for job in review_runner.REVIEW_TYPES:
+            for risk in ('low', 'medium', 'high'):
+                if job == 'security_review' and risk != 'high':
+                    continue
+                with self.subTest(job=job, risk=risk):
+                    task = self.worker_task(job, risk)
+                    cell, _, family = routing._candidate(task, self.policy, frozenset())
+                    self.assertIs(self.policy['routes']['families'][family][CELLS[job][1]], cell)
+                    for provider, index in (('claude', 0), ('codex', 2)):
+                        only = deepcopy(self.policy)
+                        family, shape = CELLS[job]
+                        entries = only.get('risk_candidates', {}).get(family, {}).get(shape, {}).get(risk)
+                        if entries is None:
+                            entries = only['provider_candidates'][family][shape]
+                        entries.sort(key=lambda entry: entry['provider'] != provider)
+                        route = route_task(task, only, primary_provider=provider)
+                        self.assertEqual((expected[job][index], expected[job][index + 1]),
+                                         (route['model'], route['effort']))
+
     def expected_first(self, job, risk):
         family, shape = CELLS[job]
         bands = self.policy.get('risk_candidates', {}).get(family, {}).get(shape, {})
@@ -205,6 +239,62 @@ class ReviewTaskRoutingTests(unittest.TestCase):
             route = self.policy['routes']['families'][family][shape]
             return first['provider'], route['model'], route['effort']
         return first['provider'], first['model'], first['effort']
+
+    @requirements('AS-6')
+    def test_judgment_review_verifier_floor_in_production_order(self):
+        # Each tuple is one rung in the review table; ties are valid floors.
+        ranks = {
+            ('claude-sonnet-5-5', 'medium'): 1,
+            ('gpt-6.2-sol', 'medium'): 1,
+            ('gpt-6.1-sol', 'medium'): 1,
+            ('claude-sonnet-5-5', 'high'): 2,
+            ('gpt-6.1-sol', 'high'): 2,
+            ('claude-opus-5-5', 'medium'): 3,
+            ('gpt-6.3-astra', 'low'): 3,
+            ('claude-opus-5-5', 'high'): 4,
+            ('gpt-6.3-astra', 'medium'): 4,
+        }
+        for job in ('confirmation', 'code_review', 'design_review', 'security_review'):
+            for risk in (('high',) if job == 'security_review' else ('low', 'medium', 'high')):
+                with self.subTest(job=job, risk=risk):
+                    worker = route_task(self.worker_task(job, risk), self.policy, primary_provider='claude')
+                    verifier = worker['verifier']
+                    other = 'codex' if worker['provider'] == 'claude' else 'claude'
+                    self.assertEqual(other, verifier['provider'])
+                    self.assertGreaterEqual(ranks[(verifier['model'], verifier['effort'])],
+                                            ranks[(worker['model'], worker['effort'])])
+                    if risk in ('low', 'medium'):
+                        self.assertEqual(risk, verifier['risk_band'])
+                    child = route_task(review_runner.verifier_task('t-v', valid_block(job, risk), 'check it',
+                                                                    ['reviews/x'], worker['provider'], 'd' * 64),
+                                       self.policy, primary_provider='claude')
+                    self.assertEqual((verifier['provider'], verifier['model'], verifier['effort']),
+                                     (child['provider'], child['model'], child['effort']))
+
+    @requirements('AS-6')
+    def test_allowed_floor_admits_independent_verifier_after_excluded_risk_model(self):
+        policy = deepcopy(self.policy)
+        policy['verification']['by_risk']['low'] = {'model': 'gpt-6-luna', 'effort': 'low'}
+        policy['provider_routing']['providers']['codex']['models'] = ['gpt-6.1-sol']
+        policy['provider_config_digest'] = content_digest(policy['provider_routing'])
+
+        route = route_task(self.worker_task('code_review', 'low'), policy, primary_provider='claude')
+        self.assertEqual('claude', route['provider'])
+        self.assertEqual(('codex', 'gpt-6.1-sol', 'high'),
+                         (route['verifier']['provider'], route['verifier']['model'],
+                          route['verifier']['effort']))
+
+    @requirements('AS-6')
+    def test_excluded_floor_cannot_route_as_independent_verifier(self):
+        policy = deepcopy(self.policy)
+        policy['verification']['by_risk']['low'] = {'model': 'gpt-6-luna', 'effort': 'low'}
+        policy['provider_routing']['providers']['codex']['models'] = ['gpt-6-luna']
+        policy['provider_config_digest'] = content_digest(policy['provider_routing'])
+
+        route = route_task(self.worker_task('code_review', 'low'), policy, primary_provider='claude')
+        self.assertEqual('claude', route['provider'])
+        self.assertEqual('claude', route['verifier']['provider'])
+        self.assertFalse(route['verifier']['independent'])
 
     @requirements('RT2-REVIEW-4')
     def test_each_job_type_reaches_its_intended_policy_cell(self):
@@ -226,9 +316,9 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         confirm = route_task(self.worker_task('confirmation', 'low'), self.policy, primary_provider='claude')
         security = route_task(self.worker_task('security_review', 'high'), self.policy, primary_provider='claude')
         self.assertNotEqual((confirm['model'], confirm['effort']), (security['model'], security['effort']))
-        self.assertEqual(('codex', 'gpt-6-astra', 'high'), (security['provider'], security['model'], security['effort']))
+        self.assertEqual(('codex', 'gpt-6.3-astra', 'medium'), (security['provider'], security['model'], security['effort']))
         self.assertEqual(('claude-opus-5-5', 'high'), (security['verifier']['model'], security['verifier']['effort']))
-        self.assertEqual(('claude-sonnet-5-5', 'medium'), (confirm['verifier']['model'], confirm['verifier']['effort']))
+        self.assertEqual(('gpt-6.1-sol', 'medium'), (confirm['verifier']['model'], confirm['verifier']['effort']))
 
     @requirements('RT2-REVIEW-1')
     def test_an_accepted_security_review_keeps_the_strong_worker_and_verifier_child(self):
@@ -238,7 +328,7 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         worker = route_task(review_task_for(block), self.policy, primary_provider='claude')
         verifier = route_task(review_runner.verifier_task('t-v', block, 'check it', ['reviews/x'], worker['provider'],
                                                           'd' * 64), self.policy, primary_provider='claude')
-        self.assertEqual(('codex', 'gpt-6-astra', 'high'), (worker['provider'], worker['model'], worker['effort']))
+        self.assertEqual(('codex', 'gpt-6.3-astra', 'medium'), (worker['provider'], worker['model'], worker['effort']))
         self.assertEqual(('claude', 'claude-opus-5-5', 'high'),
                          (verifier['provider'], verifier['model'], verifier['effort']))
 
@@ -251,17 +341,17 @@ class ReviewTaskRoutingTests(unittest.TestCase):
             self.assertEqual([('codex', 'gpt-6-luna', 'high'), ('claude', 'claude-haiku-5-5', 'high')],
                              first_two(p['risk_candidates']['verification']['bounded'][risk]))
         # High and critical bounded verification keep the shared cell (unchanged by S46r).
-        self.assertEqual([('codex', 'gpt-6.1-sol', 'high'), ('claude', 'claude-opus-5-5', 'high')],
+        self.assertEqual([('codex', 'gpt-6-luna', 'high'), ('claude', 'claude-haiku-5-5', 'high')],
                          first_two(p['provider_candidates']['verification']['bounded']))
         self.assertNotIn('high', p['risk_candidates']['verification']['bounded'])
         self.assertEqual([('codex', 'gpt-6.1-sol', 'low'), ('claude', 'claude-haiku-5-5', 'medium')],
                          first_two(p['risk_candidates']['research']['exploratory']['low']))
-        for cells in (p['risk_candidates']['research']['exploratory']['medium'],
-                      p['risk_candidates']['research']['judgment']['low'],
-                      p['risk_candidates']['research']['judgment']['medium']):
-            self.assertEqual([('codex', 'gpt-6.1-sol', 'medium'), ('claude', 'claude-sonnet-5-5', 'medium')],
-                             first_two(cells))
-        self.assertEqual([('codex', 'gpt-6-astra', 'high'), ('claude', 'claude-opus-5-5', 'high')],
+        self.assertEqual([('codex', 'gpt-6.1-sol', 'medium'), ('claude', 'claude-sonnet-5-5', 'medium')],
+                         first_two(p['risk_candidates']['research']['exploratory']['medium']))
+        for risk in ('low', 'medium'):
+            self.assertEqual([('claude', 'claude-sonnet-5-5', 'medium'), ('codex', 'gpt-6.1-sol', 'medium')],
+                             first_two(p['risk_candidates']['research']['judgment'][risk]))
+        self.assertEqual([('codex', 'gpt-6.3-astra', 'medium'), ('claude', 'claude-opus-5-5', 'high')],
                          first_two(p['provider_candidates']['security']['default']))
 
 

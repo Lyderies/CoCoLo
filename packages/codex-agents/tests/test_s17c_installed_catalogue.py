@@ -41,7 +41,8 @@ class InstalledCatalogueTests(unittest.TestCase):
                 self.assertIs(registry.resolve_host_client(host), registry.resolve_provider(provider))
         for role, identifier in catalogue.roles.items():
             self.assertEqual(catalogue.provider_for_role(role), catalogue.models[identifier]['provider'])
-        self.assertEqual(len(catalogue.models), 11)
+        # 0.8.91 (D1361): the exact installed model set, pinned; a model added or dropped must change this line.
+        self.assertEqual(set(catalogue.models), {'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5.6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-6-astra', 'gpt-6-luna', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra'})
         # These historical model identities were accepted before this refactor.
         for identifier in ('gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-6.1-terra'):
             self.assertIn(identifier, catalogue.models)

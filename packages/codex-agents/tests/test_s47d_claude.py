@@ -405,7 +405,8 @@ class PreInitDispatchTests(BridgeTestCase):
     @requirements('S47D-3', why_not_scenario=WHY_FAKE)
     def test_a_child_whose_first_frame_is_ui_invalidate_runs(self):
         route, assigned, handle = self.claude_run()
-        self.frames('claude', [UI_INVALIDATE, init_frame(plugins=[PRIVACY]), RATE_LIMIT, result_frame()])
+        self.frames('claude', [UI_INVALIDATE, init_frame(model=route['model'], plugins=[PRIVACY]),
+                               RATE_LIMIT, result_frame()])
         report = self.dispatch(route, assigned, handle)['bridge_report']
         self.assertEqual(('result', None), (report['outcome'], report['terminal_state']))
 
@@ -419,7 +420,8 @@ class PreInitDispatchTests(BridgeTestCase):
                  'missing_init_frame')):
             with self.subTest(case=name):
                 route, assigned, handle = self.claude_run()
-                self.frames('claude', frames)
+                self.frames('claude', [{**frame, 'model': route['model']} if frame.get('subtype') == 'init' else frame
+                                       for frame in frames])
                 report = self.dispatch(route, assigned, handle)['bridge_report']
                 self.assertEqual(outcome, report['outcome'])
 
@@ -479,11 +481,13 @@ class InitMemoryTests(BridgeTestCase):
         for name, extra in self.MEMORY[:2]:
             with self.subTest(case=name):
                 route, assigned, handle = self.claude_run()
-                self.frames('claude', [init_frame(plugins=[PRIVACY], **extra), RATE_LIMIT, result_frame()])
+                self.frames('claude', [init_frame(model=route['model'], plugins=[PRIVACY], **extra),
+                                       RATE_LIMIT, result_frame()])
                 report = self.dispatch(route, assigned, handle)['bridge_report']
                 self.assertEqual('init_memory_present', report['outcome'])
         route, assigned, handle = self.claude_run()
-        self.frames('claude', [init_frame(plugins=[PRIVACY], memory_paths=None), RATE_LIMIT, result_frame()])
+        self.frames('claude', [init_frame(model=route['model'], plugins=[PRIVACY], memory_paths=None),
+                               RATE_LIMIT, result_frame()])
         self.assertEqual('result', self.dispatch(route, assigned, handle)['bridge_report']['outcome'])
 
     @requirements('S47D-R4', why_not_scenario=WHY)
@@ -1037,6 +1041,7 @@ class ManagedInstructionTests(BridgeTestCase):
 # S47D-F2: 0.8.88 is published and installed (decision 1143; its runtime digest as published from batch/0888 d6049246).
 PUBLISHED_0888 = '7a31611fd7ead7dcbe2c1e2c3aec79949d956aa417b581cc8ba69dd3105f9273'
 PUBLISHED_0889 = '1d745d6d57d6653651eea2e57456925b97ed4e4f194a234441d6ec312ceec315'  # S47d as shipped and installed
+PUBLISHED_0890 = '0b8582d3654a74a80899497c144cf9ce110451c22b2ad7ebfdf57717e6669933'
 
 
 class VersionRecordTests(unittest.TestCase):
@@ -1049,15 +1054,16 @@ class VersionRecordTests(unittest.TestCase):
         package = ORCHESTRATION_ROOT.parent.parent.parent
         version = (package / 'native-package' / 'VERSION').read_text().strip()
         releases = json.loads((package / 'runtime-releases.json').read_text())
-        # 0.8.90 (S46r + usage-last10) changed the runtime after S47d shipped as 0.8.89: S47d's 0.8.89 record is now the
-        # published one and stays unchanged, and this build is the newer version (was: version and newest record 0.8.89).
-        self.assertEqual('0.8.90', version)
+        # Astra 6.3 changed the runtime after 0.8.90 was installed; the older published records stay unchanged.
+        self.assertEqual('0.8.91', version)
         self.assertEqual(PUBLISHED_0888, releases['0.8.88'])
         self.assertEqual(PUBLISHED_0889, releases['0.8.89'])
-        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.90'])
+        self.assertEqual(PUBLISHED_0890, releases['0.8.90'])
+        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.91'])
         self.assertNotEqual(PUBLISHED_0888, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0889, COLLECTOR_RUNTIME_DIGEST)
-        self.assertEqual('0.8.90', list(releases)[-1])
+        self.assertNotEqual(PUBLISHED_0890, COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('0.8.91', list(releases)[-1])
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .installed_catalogue import selected_model
+from .installed_catalogue import installed_context
 
 import base64
 import errno
@@ -3354,11 +3354,14 @@ def apply_candidate_to_route(
                     "configuration"
                 )
             if (
-                after["model"] == selected_model("hard_end_to_end")
+                after["model"] in {
+                    model for tier, model in installed_context()[1].routes.items()
+                    if tier.startswith("hard_end_to_end")
+                }
                 and result.get("reason") != "hard_end_to_end_evidence"
             ):
                 raise ContractError(
-                    "Astra candidates require the hard end-to-end route boundary"
+                    "Protected model candidates require the hard end-to-end route boundary"
                 )
             result["model"] = after["model"]
             result["effort"] = after["effort"]

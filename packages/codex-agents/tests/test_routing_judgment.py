@@ -50,32 +50,36 @@ class JudgmentRoutingTests(unittest.TestCase):
         self.policy = enable_providers(deepcopy(self.shipped))
 
     def route(self, task=None, policy=None):
-        return route_task(task or judgment(), policy or self.policy, primary_provider="claude")
+        selected = policy or self.policy
+        return route_task(task or judgment(), selected, primary_provider="claude",
+                          replay=selected['version'] < 6)
 
     def test_low_medium_judgment_routes_codex_first_per_family(self):
-        for family, keys in (("coding", ("exploratory", "judgment")),
-                             ("research", ("exploratory", "judgment")),
-                             ("planning", ("synthesis",))):
-            for key in keys:
-                for risk in ("low", "medium"):
-                    with self.subTest(family=family, key=key, risk=risk):
-                        effort = "medium" if family == "coding" and risk == "low" else "high"
-                        expected = [{"provider": "codex", "model": "gpt-6.1-sol", "effort": effort},
-                                    {"provider": "claude", "model": "claude-sonnet-5-5", "effort": effort}]
-                        # S46r RT2-REVIEW-5 (D1361): research bands moved off high effort (were sol high / sonnet high).
-                        if family == "research":
-                            expected = RESEARCH_BANDS[(key, risk)]
-                        self.assertEqual(expected, self.policy.get("risk_candidates", {}).get(
-                            family, {}).get(key, {}).get(risk))
-                        task = judgment(family=family, risk=risk,
-                                        complexity="medium" if key == "exploratory" else "extreme")
-                        route = self.route(task)
-                        self.assertEqual(tuple(expected[0].values()), short(route))
-                        self.assertEqual(risk, route["routing_basis"]["risk_band"])
-                        fallback = deepcopy(self.policy)
-                        fallback["provider_routing"]["providers"]["codex"]["models"] = ["gpt-6-luna"]
-                        fallback["provider_config_digest"] = content_digest(fallback["provider_routing"])
-                        self.assertEqual(tuple(expected[1].values()), short(self.route({**task, "meaningful": False}, fallback)))
+        expected = {
+            ("coding", "exploratory"): [("claude", "claude-sonnet-5-5", "medium"), ("codex", "gpt-6.2-sol", "medium")],
+            ("coding", "judgment"): [("claude", "claude-sonnet-5-5", "high"), ("codex", "gpt-6.1-sol", "high")],
+            ("research", "exploratory", "low"): [("codex", "gpt-6.1-sol", "low"), ("claude", "claude-haiku-5-5", "medium")],
+            ("research", "exploratory", "medium"): [("codex", "gpt-6.1-sol", "medium"), ("claude", "claude-sonnet-5-5", "medium")],
+            ("research", "judgment"): [("claude", "claude-sonnet-5-5", "medium"), ("codex", "gpt-6.1-sol", "medium")],
+            ("planning", "synthesis"): [("claude", "claude-opus-5-5", "medium"), ("codex", "gpt-6.3-astra", "low")],
+        }
+        for family, key in (("coding", "exploratory"), ("coding", "judgment"),
+                            ("research", "exploratory"), ("research", "judgment"),
+                            ("planning", "synthesis")):
+            for risk in ("low", "medium"):
+                with self.subTest(family=family, key=key, risk=risk):
+                    rows = expected.get((family, key, risk), expected.get((family, key)))
+                    cells = self.policy["risk_candidates"][family][key][risk]
+                    self.assertEqual(rows, [short(row) for row in cells])
+                    task = judgment(family=family, risk=risk,
+                                    complexity="medium" if key == "exploratory" else "extreme")
+                    route = self.route(task)
+                    self.assertEqual(rows[0], short(route))
+                    self.assertEqual(risk, route["routing_basis"]["risk_band"])
+                    fallback = deepcopy(self.policy)
+                    fallback["provider_routing"]["providers"][rows[0][0]]["enabled"] = False
+                    fallback["provider_config_digest"] = content_digest(fallback["provider_routing"])
+                    self.assertEqual(rows[1], short(self.route({**task, "meaningful": False}, fallback)))
 
     def test_medium_complexity_review_reaches_the_banded_cell(self):
         for family in ("coding", "research", "planning"):
@@ -83,22 +87,18 @@ class JudgmentRoutingTests(unittest.TestCase):
                 with self.subTest(family=family, risk=risk):
                     medium = self.route(judgment(family=family, risk=risk, complexity="medium"))
                     extreme = self.route(judgment(family=family, risk=risk, complexity="extreme"))
-                    if family == "research":
-                        # S46r RT2-REVIEW-5: research exploratory and judgment bands now differ at low risk, so each
-                        # complexity is checked against its own band (was: medium routes the same as extreme).
-                        self.assertEqual(tuple(RESEARCH_BANDS[("exploratory", risk)][0].values()), short(medium))
-                        self.assertEqual(tuple(RESEARCH_BANDS[("judgment", risk)][0].values()), short(extreme))
-                    else:
-                        self.assertEqual(short(medium), short(extreme))
-                    self.assertEqual(risk, medium["routing_basis"]["risk_band"])
+                    for route, key in ((medium, "exploratory"), (extreme, "judgment")):
+                        shape = "synthesis" if family == "planning" else key
+                        self.assertEqual(short(self.policy["risk_candidates"][family][shape][risk][0]), short(route))
+                        self.assertEqual(risk, route["routing_basis"]["risk_band"])
 
     @requirements("RT-RX-21", why_not_scenario="Pure legacy route golden comparison.")
-    def test_high_critical_routes_are_unchanged(self):
+    def test_v6_high_critical_routes_match_d1361_golden(self):
         actual = golden_buckets(self.shipped)
         high = {key: value for key, value in actual.items()
                 if "/high/" in key or "/critical/" in key}
         self.assertEqual(108, len(high))
-        for path in (LEGACY_GOLDEN, GOLDEN_PATH):
+        for path in (GOLDEN_PATH,):
             compare_json(path=path, actual=high, keys=high, requirement="RT-RX-21",
                          declared={"RT-RX-21"}, known={"RT-RX-21"}, environ=os.environ)
 
@@ -116,28 +116,29 @@ class JudgmentRoutingTests(unittest.TestCase):
             with self.subTest(risk=risk):
                 task = judgment(risk=risk)
                 worker = self.route(task)
-                self.assertEqual("codex", worker["provider"])
-                self.assertEqual(("claude", "claude-sonnet-5-5", "medium"), short(worker["verifier"]))
+                self.assertEqual("claude", worker["provider"])
+                self.assertEqual(("codex", "gpt-6.1-sol", "medium"), short(worker["verifier"]))
                 verify = base_task(family="verification", operation="review", risk=risk,
-                                   verification_for_family="coding", verification_for_provider="codex",
+                                   verification_for_family="coding", verification_for_provider="claude",
                                    verification_for_outcome="a" * 64)
                 self.assertEqual(short(worker["verifier"]), short(self.route(verify)))
                 for admission in ({"enabled": False}, {"enabled": True, "models": []}):
                     blocked = deepcopy(self.policy)
-                    blocked["provider_routing"]["providers"]["claude"] = admission
+                    blocked["provider_routing"]["providers"]["codex"] = admission
                     blocked["provider_config_digest"] = content_digest(blocked["provider_routing"])
                     # Same-provider fallback (owner decision 17), recorded as not independent.
                     fallback = self.route(task, blocked)
-                    self.assertEqual("codex", fallback["verifier"]["provider"])
+                    self.assertEqual("claude", fallback["verifier"]["provider"])
                     self.assertIs(False, fallback["verifier"]["independent"])
-                    self.assertEqual("codex", self.route(verify, blocked)["provider"])
+                    self.assertEqual("claude", self.route(verify, blocked)["provider"])
 
     def test_high_security_verifier_stays_opus(self):
         for risk in ("high", "critical"):
             route = self.route(judgment(family="security", risk=risk))
-            self.assertEqual(("codex", "gpt-6-astra", "high"), short(route))
+            self.assertEqual(("codex", "gpt-6.3-astra", "medium"), short(route))
             self.assertEqual(("claude", "claude-opus-5-5", "high"), short(route["verifier"]))
 
+    @requirements("AS-9", why_not_scenario="Escalation follows a deterministic policy ladder.")
     def test_confirmed_quality_failure_escalates_once_to_next_rung(self):
         for family in ("coding", "research", "planning"):
             for risk in ("low", "medium"):
@@ -150,16 +151,26 @@ class JudgmentRoutingTests(unittest.TestCase):
                     self.assertEqual(2, record["attempt"])
                     ladder = [short(rung) for rung in self.policy["escalation"]["ladders"][family]]
                     self.assertEqual(ladder[ladder.index(short(initial)) + 1], short(retry))
-                    # S46r RT2-REVIEW-5: research starts on sol medium, so its next rung is sonnet medium (was high).
-                    expected_effort = "medium" if family == "research" or (family == "coding" and risk == "low") else "high"
-                    self.assertEqual(("claude", "claude-sonnet-5-5", expected_effort), short(retry))
+                    expected_next = {
+                        "coding": ("codex", "gpt-6.1-sol", "high"),
+                        "research": ("codex", "gpt-6.1-sol", "medium"),
+                        "planning": ("codex", "gpt-6.3-astra", "low"),
+                    }
+                    self.assertEqual(expected_next[family], short(retry))
                     required = [
                         ("codex", "gpt-6.1-sol", "medium"),
                         ("claude", "claude-sonnet-5-5", "medium"),
                         ("codex", "gpt-6.1-sol", "high"),
                         ("claude", "claude-sonnet-5-5", "high"),
                         ("claude", "claude-opus-5-5", "high"),
-                        ("codex", "gpt-6-astra", "high"),
+                        ("codex", "gpt-6.3-astra", "high"),
+                    ] if family == "planning" else [
+                        ("claude", "claude-sonnet-5-5", "medium"),
+                        ("codex", "gpt-6.1-sol", "medium"),
+                        ("claude", "claude-sonnet-5-5", "high"),
+                        ("codex", "gpt-6.1-sol", "high"),
+                        ("claude", "claude-opus-5-5", "high"),
+                        ("codex", "gpt-6.3-astra", "high"),
                     ]
                     self.assertEqual(required, [rung for rung in ladder if rung in required])
                     self.assertEqual(short(initial), short(record["from"]))
@@ -183,7 +194,7 @@ class JudgmentRoutingTests(unittest.TestCase):
 
     def test_second_failure_goes_to_strongest_and_third_is_refused(self):
         retry = self.route(with_failures(judgment(complexity="extreme"), 2))
-        self.assertEqual(("codex", "gpt-6-astra", "high"), short(retry))
+        self.assertEqual(("codex", "gpt-6.3-astra", "high"), short(retry))
         self.assertEqual("strongest", retry["routing_basis"]["escalation"]["step"])
         with self.assertRaisesRegex(ContractError, "0 to 2"):
             self.route(judgment(failed_attempts=3))
@@ -199,16 +210,29 @@ class JudgmentRoutingTests(unittest.TestCase):
     @requirements("RT-RX-21", why_not_scenario="Pure legacy route golden comparison.")
     def test_policy_v6_loads_and_old_policy_still_routes(self):
         self.assertEqual(6, self.shipped["version"])
-        legacy = load_policy(LEGACY_PATH)
+        legacy = load_policy(LEGACY_PATH, replay=True)
         self.assertEqual(5, legacy["version"])
         compare_json(path=LEGACY_GOLDEN, actual=golden_buckets(legacy), requirement="RT-RX-21",
                      declared={"RT-RX-21"}, known={"RT-RX-21"}, environ=os.environ)
+        legacy_high = {key: value for key, value in golden_buckets(legacy).items()
+                       if '/high/' in key or '/critical/' in key}
+        compare_json(path=LEGACY_GOLDEN, actual=legacy_high, keys=legacy_high,
+                     requirement='RT-RX-21', declared={'RT-RX-21'}, known={'RT-RX-21'}, environ=os.environ)
         # Already shipped bounded coding remains byte-for-byte identical, including retries.
         legacy = enable_providers(legacy)
         for risk in ("low", "medium"):
             for failed in (0, 1, 2):
                 task = with_failures(base_task(risk=risk), failed)
-                self.assertEqual(self.route(task, legacy), self.route(task))
+                self.assertEqual(('codex', 'gpt-6-sol', 'medium'), short(self.route(task, legacy)))
+
+    def test_v5_policy_is_replay_only_for_live_routing(self):
+        with self.assertRaisesRegex(PolicyError, 'replay-only'):
+            load_policy(LEGACY_PATH)
+        legacy = load_policy(LEGACY_PATH, replay=True)
+        retired = {'gpt-5.6-sol', 'gpt-6-sol', 'gpt-6-astra'}
+        self.assertTrue(retired & set(legacy['models']))
+        with self.assertRaisesRegex(PolicyError, 'replay-only'):
+            route_task(base_task(), legacy)
 
     def test_ladder_must_contain_every_candidate(self):
         for family in ("coding", "research", "planning"):
@@ -217,7 +241,7 @@ class JudgmentRoutingTests(unittest.TestCase):
                 ladder = policy.get("escalation", {}).get("ladders", {}).get(family)
                 self.assertIsNotNone(ladder)
                 policy["escalation"]["ladders"][family] = [rung for rung in ladder
-                    if rung["model"] != "claude-sonnet-5-5"]
+                    if rung["model"] != ("claude-opus-5-5" if family == "planning" else "claude-sonnet-5-5")]
                 with self.assertRaisesRegex(PolicyError, "ladder"):
                     load_from_disk(policy)
 
@@ -228,6 +252,10 @@ class JudgmentRoutingTests(unittest.TestCase):
                     policy = deepcopy(self.policy)
                     policy.setdefault("risk_candidates", {}).setdefault(family, {}).setdefault("judgment", {})[risk] = [
                         {"provider": "codex", "model": "gpt-6.1-sol", "effort": "medium"}]
+                    if family == "research":
+                        policy["risk_candidates"][family]["judgment"][risk][0]["provider"] = "claude"
+                        policy["risk_candidates"][family]["judgment"][risk][0]["model"] = "claude-haiku-5-5"
+                        policy["risk_candidates"][family]["judgment"][risk][0]["effort"] = "medium"
                     with self.assertRaisesRegex(PolicyError, "first choice"):
                         load_from_disk(policy)
 
@@ -277,8 +305,17 @@ class JudgmentRoutingTests(unittest.TestCase):
                 policy["version"] = version
                 policy["escalation"]["scope"] = scope
                 with self.assertRaisesRegex(PolicyError, "scope"):
-                    load_from_disk(policy)
-        legacy = enable_providers(load_policy(LEGACY_PATH))
+                    if version == 5:
+                        import tempfile
+                        from pathlib import Path
+                        with tempfile.TemporaryDirectory() as directory:
+                            path = Path(directory) / 'policy.json'
+                            path.write_text(json.dumps({k: v for k, v in policy.items()
+                                                        if k not in ('provider_routing', 'provider_config_digest')}))
+                            load_policy(path, replay=True)
+                    else:
+                        load_from_disk(policy)
+        legacy = enable_providers(load_policy(LEGACY_PATH, replay=True))
         with self.assertRaisesRegex(ContractError, "verification record digests"):
             self.route(judgment(failed_attempts=1, failure_events=[
                 {**SEMANTIC, "evidence_refs": ["host:unconfirmed"]}]), legacy)

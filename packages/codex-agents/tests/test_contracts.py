@@ -540,14 +540,17 @@ class ContractTests(unittest.TestCase):
         )
 
     def assignment(self) -> dict:
+        policy = getattr(self, "policy", None)
+        if policy is None:
+            policy = load_policy(ORCHESTRATION_ROOT / "config" / "routing-policy.json")
+        route = route_task(self.task(), policy)
         return {
             "assignment_id": "assignment-1",
             "task_id": "task-1",
             "objective": "Read one fixture",
             "role": "codex_agents_researcher",
-            "model": "gpt-6.1-sol",
-            # S46r RT2-REVIEW-5: the low-risk research fixture now routes at low effort (was "high").
-            "effort": "low",
+            "model": route["model"],
+            "effort": route["effort"],
             "attempt": 1,
             "meaningful": True,
             "owned_paths": [],

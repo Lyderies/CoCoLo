@@ -83,7 +83,8 @@ def outcome(task: dict, policy: dict, primary: str) -> object:
     """The route, or the refusal, exactly as a caller would see it."""
 
     try:
-        return legacy_route_availability(route_task(task, policy, primary_provider=primary), task, policy)
+        return legacy_route_availability(route_task(task, policy, primary_provider=primary,
+                                                   replay=policy['version'] < 6), task, policy)
     except ContractError as error:
         return {"refused": str(error)}
 
@@ -158,6 +159,8 @@ def build_policy(shipped: dict) -> dict:
     """The shipped policy plus synthetic R3 candidates, escalation and verifier settings."""
 
     policy = enable_providers(deepcopy(shipped))
+    # R3's synthetic per-risk policy isolates risk selection from T1's review-cell floors.
+    policy["verification"].pop("by_cell", None)
     codex = lambda model, effort: {"provider": "codex", "model": model, "effort": effort}  # noqa: E731
     claude = lambda model, effort: {"provider": "claude", "model": model, "effort": effort}  # noqa: E731
     policy["escalation"] = {
@@ -166,8 +169,10 @@ def build_policy(shipped: dict) -> dict:
         "ladders": {
             "coding": [
                 claude("claude-haiku-5-5", "high"),
+                codex("gpt-6.2-sol", "medium"),
                 codex("gpt-6.1-sol", "medium"),
                 claude("claude-sonnet-5-5", "medium"),
+                claude("claude-sonnet-5-5", "high"),
                 claude("claude-opus-5-5", "medium"),
                 codex("gpt-6.1-sol", "high"),
                 claude("claude-opus-5-5", "high"),
@@ -235,8 +240,8 @@ class ShippedVerifierBandTests(unittest.TestCase):
                     risk=risk, operation="review", ambiguity="partial",
                     acceptance_strength="independent_judgment", deterministic_validation=False,
                 ), policy, primary_provider="claude")
-                self.assertEqual("codex", worker["provider"])
-                self.assertEqual(("claude", "claude-sonnet-5-5", "medium"), short(worker["verifier"]))
+                self.assertEqual("claude", worker["provider"])
+                self.assertEqual(("codex", "gpt-6.1-sol", "medium"), short(worker["verifier"]))
                 review = route_task(base_task(
                     family="verification", operation="review", risk=risk,
                     verification_for_family="coding", verification_for_provider="claude",
@@ -246,7 +251,7 @@ class ShippedVerifierBandTests(unittest.TestCase):
 
     def test_shipped_bounded_coding_low_medium_candidates_and_fallback(self) -> None:
         expected = [
-            {"provider": "codex", "model": "gpt-6-sol", "effort": "medium"},
+            {"provider": "codex", "model": "gpt-6.2-sol", "effort": "medium"},
             {"provider": "claude", "model": "claude-sonnet-5-5", "effort": "medium"},
         ]
         for risk in ("low", "medium"):
@@ -267,7 +272,7 @@ class ShippedVerifierBandTests(unittest.TestCase):
             with self.subTest(risk=risk):
                 worker = route_task(base_task(family="security", risk=risk, operation="review"),
                                     policy, primary_provider="claude")
-                self.assertEqual(("codex", "gpt-6-astra", "high"), short(worker))
+                self.assertEqual(("codex", "gpt-6.3-astra", "medium"), short(worker))
                 self.assertEqual(("claude", "claude-opus-5-5", "high"), short(worker["verifier"]))
                 review = route_task(base_task(
                     family="verification", operation="review", risk=risk,
@@ -602,6 +607,19 @@ class VerifierRiskTests(unittest.TestCase):
                 verifier = route["verifier"]
                 self.assertEqual("codex", verifier["provider"])
                 self.assertEqual(model_effort, (verifier["model"], verifier["effort"]))
+        floored = deepcopy(self.policy)
+        floored["verification"]["by_cell"] = {
+            "coding.exploratory": {
+                "codex": {"model": "gpt-6.1-sol", "effort": "high"},
+                "claude": {"model": "claude-sonnet-5-5", "effort": "high"},
+            },
+        }
+        low = route_task(self.judgment("low"), floored, primary_provider="claude")["verifier"]
+        critical = route_task(self.judgment("critical"), floored, primary_provider="claude")["verifier"]
+        self.assertEqual(("gpt-6.1-sol", "high", "low"),
+                         (low["model"], low["effort"], low["risk_band"]))
+        self.assertEqual(("gpt-6-astra", "high", "critical"),
+                         (critical["model"], critical["effort"], critical["risk_band"]))
 
     def test_the_verifier_record_states_the_risk_it_followed(self) -> None:
         route = route_task(self.judgment("critical"), self.policy, primary_provider="claude")

@@ -174,7 +174,8 @@ class BridgeTestCase(unittest.TestCase):
         shutil.copytree(ORCHESTRATION_ROOT.parent.parent, self.bundle,
                         ignore=shutil.ignore_patterns("__pycache__"))  # Written meanwhile by other tests.
         (self.bundle / ".claude/agents").mkdir(parents=True)
-        for name in ("claude_agents_researcher", "claude_agents_implementation_worker"):
+        for name in ("claude_agents_researcher", "claude_agents_planner",
+                     "claude_agents_implementation_worker"):
             (self.bundle / f".claude/agents/{name}.md").write_text(
                 (FIXTURES_ROOT / f"claude/{name}.md")
                 .read_text()
@@ -244,6 +245,13 @@ class BridgeTestCase(unittest.TestCase):
             "".join(json.dumps(frame) + "\n" for frame in frames)
         )
 
+    def init_frame(self, **changes) -> dict:
+        """A normal fake init reports the model selected for this test's route."""
+        route = getattr(self, "_last_claude_route", None)
+        if route is not None:
+            return init_frame(**{"model": route["model"], **changes})
+        return init_frame(**changes)
+
     def invocations(self, name: str) -> list[dict]:
         path = self.tools / f"{name}-invocations.jsonl"
         return [json.loads(line) for line in path.read_text().splitlines()] if (
@@ -286,6 +294,8 @@ class BridgeTestCase(unittest.TestCase):
         primary = "codex" if provider == "claude" else "claude"
         route = route_task(self.task(), policy, primary_provider=primary)
         self.assertEqual((provider, "bridge"), (route["provider"], route["dispatch"]))
+        if provider == "claude":
+            self._last_claude_route = route
         if timeout_seconds is not None:
             route["bounds"]["timeout_seconds"] = timeout_seconds
         route["execution_configuration"] = installed_execution_configuration(
@@ -403,7 +413,7 @@ class FailingFieldCliTests(CliTestCase):
 class ClaudeBridgeTests(BridgeTestCase):
     def test_happy_path_returns_the_result_and_usage(self) -> None:
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual(result(), output["result"])
         report = output["bridge_report"]
@@ -415,7 +425,7 @@ class ClaudeBridgeTests(BridgeTestCase):
         route, assigned, handle = self.claude_run()
         frame = result_frame()
         frame["permission_denials"] = [{"tool_name": "Write", "tool_input": {"file_path": "/PRIVATE-CANARY"}}]
-        self.frames("claude", [init_frame(), RATE_LIMIT, frame])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, frame])
         output = self.dispatch(route, assigned, handle)
         report = output["bridge_report"]
         self.assertEqual(("claude_tool_not_allowed", "failed"), (report["outcome"], report["terminal_state"]))
@@ -427,7 +437,7 @@ class ClaudeBridgeTests(BridgeTestCase):
         route, assigned, handle = self.claude_run()
         denied = result_frame()
         denied["permission_denials"] = [{"tool_name": "Write", "tool_input": {}}]
-        self.frames("claude", [init_frame(), RATE_LIMIT, denied, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, denied, result_frame()])
         report = self.dispatch(route, assigned, handle)["bridge_report"]
         self.assertEqual(("claude_tool_not_allowed", "failed"), (report["outcome"], report["terminal_state"]))
         self.assertEqual({"count": 1, "tools": ["Write"]}, report["permission_denials"])
@@ -437,7 +447,7 @@ class ClaudeBridgeTests(BridgeTestCase):
         frame = result_frame()
         frame["permission_denials"] = [{"tool_name": "PRIVATE_CANARY_TOKEN", "tool_input": {}},
                                        {"tool_name": "Bash", "tool_input": {}}]
-        self.frames("claude", [init_frame(), RATE_LIMIT, frame])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, frame])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual({"count": 2, "tools": ["Bash", "other"]}, output["bridge_report"]["permission_denials"])
         self.assertNotIn("PRIVATE_CANARY_TOKEN", json.dumps(output))
@@ -452,13 +462,13 @@ class ClaudeBridgeTests(BridgeTestCase):
             "resetsAt": resets,
         }}
         self.frames("claude", [
-            init_frame(), RATE_LIMIT, rejected, {"sleep": 30}, result_frame(),
+            self.init_frame(), RATE_LIMIT, rejected, {"sleep": 30}, result_frame(),
         ])
         output = self.dispatch(route, assigned, handle)
         report = output["bridge_report"]
         # The rejection stops the child; the result is fenced, never success.
         self.assertEqual(
-            ("claude", "claude-opus-5-5", "claude-opus-5-5", "enforced",
+            ("claude", route["model"], route["model"], "enforced",
              "provider_rejected", 1, "usage_exhausted"),
             (report["provider"], report["requested_model"], report["observed_model"],
              report["read_containment"], report["outcome"], report["export_file_count"],
@@ -540,12 +550,15 @@ class ClaudeBridgeTests(BridgeTestCase):
 
     @parser_matrix_capacity
     def test_every_init_frame_violation_fails_closed_and_kills_the_child(self) -> None:
+        self.bridged_route("claude")
         cases = {
-            "init_api_key_source": init_frame(apiKeySource="ANTHROPIC_API_KEY"),
-            "init_model_mismatch": init_frame(model="claude-sonnet-5-5"),
-            "init_plugin_not_allowed": init_frame(plugins=[{"name": "cc-plugin-easel"}]),
-            "init_mcp_server_loaded": init_frame(mcp_servers=[{"name": "x"}]),
-            "init_tool_not_allowed": init_frame(tools=["Read", "Bash"]),
+            "init_api_key_source": self.init_frame(apiKeySource="ANTHROPIC_API_KEY"),
+            "init_model_mismatch": self.init_frame(model=(
+                "claude-opus-5-5" if self._last_claude_route["model"] != "claude-opus-5-5"
+                else "claude-sonnet-5-5")),
+            "init_plugin_not_allowed": self.init_frame(plugins=[{"name": "cc-plugin-easel"}]),
+            "init_mcp_server_loaded": self.init_frame(mcp_servers=[{"name": "x"}]),
+            "init_tool_not_allowed": self.init_frame(tools=["Read", "Bash"]),
             "missing_init_frame": result_frame(),
         }
         for reason, first in cases.items():
@@ -568,7 +581,7 @@ class ClaudeBridgeTests(BridgeTestCase):
 
     def test_timeout_kills_the_group_and_is_ambiguous(self) -> None:
         route, assigned, handle = self.claude_run(timeout_seconds=1)
-        self.frames("claude", [init_frame(), {"sleep": 60}, result_frame()])
+        self.frames("claude", [self.init_frame(), {"sleep": 60}, result_frame()])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual(
             ("timed_out", "timed_out"),
@@ -582,13 +595,14 @@ class ClaudeBridgeTests(BridgeTestCase):
 
     @parser_matrix_capacity
     def test_unparseable_output_fails_closed(self) -> None:
+        self.bridged_route("claude")
         for frames, reason in (
-            ([init_frame(), {"raw": "not json"}], "unparseable_stream"),
+            ([self.init_frame(), {"raw": "not json"}], "unparseable_stream"),
             # Corrected for O10 VF-5 (requirement): text is never the result; without a structured
             # output the run is invalid_result (structured_output_missing), checked in VF's own tests.
-            ([init_frame(), result_frame("I could not finish.")], "invalid_result"),
-            ([init_frame()], "missing_result"),
-            ([init_frame(), {**result_frame(), "is_error": True}], "child_reported_error"),
+            ([self.init_frame(), result_frame("I could not finish.")], "invalid_result"),
+            ([self.init_frame()], "missing_result"),
+            ([self.init_frame(), {**result_frame(), "is_error": True}], "child_reported_error"),
         ):
             with self.subTest(reason=reason):
                 route, assigned, handle = self.claude_run()
@@ -603,7 +617,7 @@ class ClaudeBridgeTests(BridgeTestCase):
         status = json.loads((self.tools / "claude-status.json").read_text())
         status["email"] = "someone-else@example.invalid"
         (self.tools / "claude-status.json").write_text(json.dumps(status))
-        self.frames("claude", [init_frame(), result_frame()])
+        self.frames("claude", [self.init_frame(), result_frame()])
         with self.assertRaisesRegex(BridgeRefused, "differs from the admitted account"):
             self.dispatch(route, assigned, handle)
         self.assertFalse([i for i in self.invocations("claude") if "-p" in i["argv"]])
@@ -619,7 +633,7 @@ class ClaudeBridgeTests(BridgeTestCase):
             with self.subTest(version=version):
                 route, assigned, handle = self.claude_run()
                 (self.tools / "claude-version.txt").write_text(version)
-                self.frames("claude", [init_frame(), result_frame()])
+                self.frames("claude", [self.init_frame(), result_frame()])
                 try:
                     with self.assertRaisesRegex(BridgeRefused, message):
                         self.dispatch(route, assigned, handle)
@@ -649,14 +663,19 @@ class ClaudeBridgeTests(BridgeTestCase):
             self.assertEqual([], repository.records("dispatch_intent"))
 
     def test_claude_usage_is_persisted_with_the_run(self) -> None:
+        planning_task = {**self.task(), "family": "planning", "complexity": "extreme"}
+        task_patch = mock.patch.object(self, "task", return_value=planning_task)
+        task_patch.start()
+        self.addCleanup(task_patch.stop)
         route, assigned, handle = self.claude_run()
+        self.assertNotEqual("claude-haiku-5-5", route["model"])
         final = {**result_frame(), "modelUsage": {
-            "claude-opus-5-5": {"inputTokens": 100, "outputTokens": 25,
+            route["model"]: {"inputTokens": 100, "outputTokens": 25,
                                 "cacheReadInputTokens": 7, "cacheCreationInputTokens": 3},
             "claude-haiku-5-5": {"inputTokens": 20, "outputTokens": 5},
             "fixture-model-x": {"inputTokens": 1, "outputTokens": "many"},
         }}
-        self.frames("claude", [init_frame(), RATE_LIMIT, final])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, final])
         report = self.dispatch(route, assigned, handle)["bridge_report"]
         self.assertTrue(report["usage_recorded"])
         with self.ledger.repository(self.project_id) as repository:
@@ -666,7 +685,7 @@ class ClaudeBridgeTests(BridgeTestCase):
         self.assertEqual(1, len(usage))
         record = usage[0]
         self.assertEqual(
-            (intent["run_id"], "after", "claude", "claude-opus-5-5"),
+            (intent["run_id"], "after", "claude", route["model"]),
             (record["run_id"], record["phase"], record["provider"], record["requested_model"]),
         )
         self.assertEqual((120, 30, 0, 0), (
@@ -675,7 +694,7 @@ class ClaudeBridgeTests(BridgeTestCase):
         ))
         self.assertEqual(["claude-haiku-5-5"], record["helper_models"])
         self.assertEqual(
-            [(None, 1, None), ("claude-haiku-5-5", 20, 5), ("claude-opus-5-5", 100, 25)],
+            [(None, 1, None), *sorted([("claude-haiku-5-5", 20, 5), (route["model"], 100, 25)])],
             [(item["model"], item["input_tokens"], item["output_tokens"])
              for item in record["models"]],
         )
@@ -700,7 +719,7 @@ class ClaudeBridgeTests(BridgeTestCase):
     def test_an_invalid_rate_limit_event_is_recorded_as_unavailable(self) -> None:
         route, assigned, handle = self.claude_run()
         self.frames("claude", [
-            init_frame(),
+            self.init_frame(),
             {**RATE_LIMIT, "rate_limit_info": {"status": "fixture-account-5c2e08"}},
             {"sleep": 30}, result_frame(),
         ])
@@ -722,7 +741,7 @@ class ClaudeBridgeTests(BridgeTestCase):
 
     def test_a_run_without_readings_records_them_as_unavailable(self) -> None:
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame()])
+        self.frames("claude", [self.init_frame()])
         report = self.dispatch(route, assigned, handle)["bridge_report"]
         self.assertEqual("missing_result", report["outcome"])
         self.assertFalse(report["usage_recorded"])
@@ -740,7 +759,7 @@ class ClaudeBridgeTests(BridgeTestCase):
 class DispatchRefusalTests(BridgeTestCase):
     def test_each_precondition_refuses_before_launch(self) -> None:
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), result_frame()])
+        self.frames("claude", [self.init_frame(), result_frame()])
         native = {**route, "dispatch": "native"}
         writable = self.assignment_for(route)
         writable["permissions"] = {
@@ -753,7 +772,9 @@ class DispatchRefusalTests(BridgeTestCase):
             (lambda: self.dispatch({**route, "sandbox_mode": "workspace-write"},
                                    assigned, handle), BridgeRefused, "read-only"),
             (lambda: self.dispatch(route, writable, handle), BridgeRefused, "read-only"),
-            (lambda: self.dispatch(route, {**assigned, "model": "claude-haiku-5-5"},
+            (lambda: self.dispatch(route, {**assigned, "model": (
+                "claude-opus-5-5" if route["model"] != "claude-opus-5-5"
+                else "claude-sonnet-5-5")},
                                    handle), ContractError, "does not match"),
             (lambda: self.dispatch(route, assigned, "hrn_" + "0" * 48), LedgerError,
              "unavailable"),
@@ -786,7 +807,7 @@ class DispatchRefusalTests(BridgeTestCase):
         git(self.project, "add", "link.txt")
         git(self.project, "commit", "-qm", "link")
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), result_frame()])
+        self.frames("claude", [self.init_frame(), result_frame()])
         for context, message in (
             (["link.txt"], "symlinks"),
             (["../outside.txt"], "inside the repository"),
@@ -817,7 +838,7 @@ class DispatchRefusalTests(BridgeTestCase):
 
     def test_changed_preflight_commit_refuses_before_claim_and_keeps_handle_usable(self) -> None:
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
         preview = bridge.dispatch_preflight(self.project, self.task(), route, assigned)
         with self.assertRaisesRegex(BridgeRefused, "export commit changed"):
             self.dispatch(route, assigned, handle, expected_export_commit="0" * 40)
@@ -892,7 +913,7 @@ class SecurityReviewFixTests(BridgeTestCase):
         overage = {**RATE_LIMIT, "uuid": "rate-2", "rate_limit_info": {
             **RATE_LIMIT["rate_limit_info"], "isUsingOverage": True,
         }}
-        self.frames("claude", [init_frame(), RATE_LIMIT, overage, {"sleep": 30}, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, overage, {"sleep": 30}, result_frame()])
         output = self.dispatch(route, assigned, handle)
         report = output["bridge_report"]
         self.assertEqual(("paid_usage_observed", "failed"),
@@ -910,7 +931,7 @@ class SecurityReviewFixTests(BridgeTestCase):
             **RATE_LIMIT["rate_limit_info"], "status": "allowed_warning",
         }}
         self.frames("claude", [
-            init_frame(), warning, {"type": "rate_limit_event", "rate_limit_info": None},
+            self.init_frame(), warning, {"type": "rate_limit_event", "rate_limit_info": None},
             {"sleep": 30}, result_frame(),
         ])
         output = self.dispatch(route, assigned, handle)
@@ -925,17 +946,17 @@ class SecurityReviewFixTests(BridgeTestCase):
         route, assigned, handle = self.claude_run()
         later = time.time_ns() // 1_000_000 + 31 * 60 * 1000
         with mock.patch.object(self.ledger, "_clock_ms", return_value=later):
-            self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+            self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
             with self.assertRaisesRegex(BridgeRefused, "launch denied: billing_unverified"):
                 self.dispatch(route, assigned, handle)
             self.assertFalse([i for i in self.invocations("claude") if "-p" in i["argv"]])
             self.frames("claude", [
-                init_frame(model="claude-haiku-5-5", tools=[]), RATE_LIMIT, result_frame("OK"),
+                self.init_frame(model="claude-haiku-5-5", tools=[]), RATE_LIMIT, result_frame("OK"),
             ])
             self.assertEqual("launched", self.ledger.observe_claude_billing(
                 self.project_id, project_root=self.tools, environ=CLEAN,
             )["probe"])
-            self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+            self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
             output = self.dispatch(route, assigned, handle)
         self.assertEqual("result", output["bridge_report"]["outcome"])
 
@@ -965,7 +986,7 @@ class SecurityReviewFixTests(BridgeTestCase):
         route, _, _ = self.claude_run()
         changed = self.assignment_for(route, context=["secret.txt"])
         handle = self.open(route, changed)
-        self.frames("claude", [init_frame(), result_frame()])
+        self.frames("claude", [self.init_frame(), result_frame()])
         with self.assertRaisesRegex(BridgeRefused, "export_path_not_granted"):
             self.dispatch(route, changed, handle)
         self.assertFalse([i for i in self.invocations("claude") if "-p" in i["argv"]])
@@ -973,7 +994,7 @@ class SecurityReviewFixTests(BridgeTestCase):
 
     def test_managed_preferences_refuse_claude_launches_and_opens(self) -> None:
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), result_frame()])
+        self.frames("claude", [self.init_frame(), result_frame()])
         user = pwd.getpwuid(os.getuid()).pw_name
         plist = Path(self.temporary.name) / "managed-preferences" / user / "claude.plist"
         plist.parent.mkdir(parents=True)
@@ -1008,14 +1029,14 @@ class SecurityReviewFixTests(BridgeTestCase):
                 result=result(), observation=observation,
                 execution_configuration=route["execution_configuration"],
             )
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
         output = self.dispatch(route, assigned, handle)
         committed = self.ledger.commit_host_result(
             self.project_id, assignment=assigned, task=self.task(), route=route,
             result=output["result"], observation=observation,
             execution_configuration=route["execution_configuration"],
         )
-        self.assertEqual("claude-opus-5-5", committed["outcome"]["model"])
+        self.assertEqual(route["model"], committed["outcome"]["model"])
 
 
 class StrictSchemaTests(unittest.TestCase):
@@ -1169,7 +1190,7 @@ class StrictSchemaTests(unittest.TestCase):
 class ReviewHardeningTests(BridgeTestCase):
     def refused_export(self, context: list[str], message: str) -> None:
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), result_frame()])
+        self.frames("claude", [self.init_frame(), result_frame()])
         changed = {**assigned, "context": context}
         with mock.patch(
             "codex_agents.bridge.validate_assignment", return_value=changed
@@ -1223,7 +1244,7 @@ class ReviewHardeningTests(BridgeTestCase):
         changed = self.assignment_for(route, context=["docs"])
         changed["permissions"] = {**changed["permissions"], "filesystem": ["docs:read"]}
         handle = self.open(route, changed)
-        self.frames("claude", [init_frame(), result_frame()])
+        self.frames("claude", [self.init_frame(), result_frame()])
         output = self.dispatch(
             route, changed, handle,
             parent_grant={**PARENT_GRANT, "filesystem": ["docs:read"]},
@@ -1243,7 +1264,7 @@ class ReviewHardeningTests(BridgeTestCase):
                 inner = outer / "nested"
                 inner.mkdir()
                 route, assigned, handle = self.claude_run()
-                self.frames("claude", [init_frame(), result_frame()])
+                self.frames("claude", [self.init_frame(), result_frame()])
                 with mock.patch.object(bridge, "WORKSPACE_PARENT", str(inner)), \
                         self.assertRaisesRegex(BridgeRefused, "context_boundary_violation"):
                     self.dispatch(route, assigned, handle)
@@ -1254,7 +1275,7 @@ class ReviewHardeningTests(BridgeTestCase):
         managed = Path(self.temporary.name) / "managed-settings.json"
         managed.write_text(json.dumps({"permissions": {"additionalDirectories": ["/"]}}))
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), result_frame()])
+        self.frames("claude", [self.init_frame(), result_frame()])
         with mock.patch.object(bridge, "MANAGED_SETTINGS_PATHS", {
             "darwin": (str(managed),), "linux": (str(managed),),
         }), self.assertRaisesRegex(BridgeRefused, "managed_settings_present"):
@@ -1265,18 +1286,15 @@ class ReviewHardeningTests(BridgeTestCase):
 
     @parser_matrix_capacity
     def test_model_fallback_after_init_is_unreviewed(self) -> None:
-        for frames in (
-            [init_frame(),
-             {"type": "assistant", "message": {"model": "claude-sonnet-5-5"}},
-             result_frame()],
-            [init_frame(),
-             {**result_frame(), "modelUsage": {
-                 "claude-opus-5-5": {"inputTokens": 1},
-                 "claude-sonnet-5-5": {"inputTokens": 1},
-             }}],
-        ):
-            with self.subTest(frames=len(frames)):
+        for kind in ("assistant", "usage"):
+            with self.subTest(kind=kind):
                 route, assigned, handle = self.claude_run()
+                other = "claude-opus-5-5" if route["model"] != "claude-opus-5-5" else "claude-sonnet-5-5"
+                frames = ([self.init_frame(), {"type": "assistant", "message": {"model": other}},
+                           result_frame()] if kind == "assistant" else
+                          [self.init_frame(), {**result_frame(), "modelUsage": {
+                              route["model"]: {"inputTokens": 1}, other: {"inputTokens": 1},
+                          }}])
                 self.frames("claude", frames)
                 output = self.dispatch(route, assigned, handle)
                 report = output["bridge_report"]
@@ -1286,18 +1304,23 @@ class ReviewHardeningTests(BridgeTestCase):
                 validate_result(output["result"], assignment=assigned)
         route, assigned, handle = self.claude_run()
         self.frames("claude", [
-            init_frame(),
-            {"type": "assistant", "message": {"model": "claude-opus-5-5"}},
-            {**result_frame(), "modelUsage": {"claude-opus-5-5": {"inputTokens": 1}}},
+            self.init_frame(),
+            {"type": "assistant", "message": {"model": route["model"]}},
+            {**result_frame(), "modelUsage": {route["model"]: {"inputTokens": 1}}},
         ])
         self.assertTrue(self.dispatch(route, assigned, handle)["bridge_report"]["reviewed"])
         # Live runs bill a Haiku helper alongside the requested model; that is not a reroute.
+        planning_task = {**self.task(), "family": "planning", "complexity": "extreme"}
+        task_patch = mock.patch.object(self, "task", return_value=planning_task)
+        task_patch.start()
+        self.addCleanup(task_patch.stop)
         route, assigned, handle = self.claude_run()
+        self.assertNotEqual("claude-haiku-5-5", route["model"])
         self.frames("claude", [
-            init_frame(),
-            {"type": "assistant", "message": {"model": "claude-opus-5-5"}},
+            self.init_frame(),
+            {"type": "assistant", "message": {"model": route["model"]}},
             {**result_frame(), "modelUsage": {
-                "claude-opus-5-5": {"inputTokens": 1},
+                route["model"]: {"inputTokens": 1},
                 "claude-haiku-5-5": {"inputTokens": 1},
             }},
         ])
@@ -1312,7 +1335,7 @@ class ReviewHardeningTests(BridgeTestCase):
         assigned["bounds"]["timeout_seconds"] = 1
         assigned["bounds"]["max_tool_calls"] = 3
         handle = self.open(route, assigned)
-        self.frames("claude", [init_frame(), {"sleep": 60}, result_frame()])
+        self.frames("claude", [self.init_frame(), {"sleep": 60}, result_frame()])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual("timed_out", output["bridge_report"]["outcome"])
         self.assertLess(output["bridge_report"]["wall_seconds"], 10)
@@ -1328,7 +1351,7 @@ class ReviewHardeningTests(BridgeTestCase):
         handle = self.open(route, assigned)
         # A fake single assistant frame has two tool-use blocks. This verifies
         # host parsing/reporting, not that a real client executed or bounded them.
-        self.frames("claude", [init_frame(), {
+        self.frames("claude", [self.init_frame(), {
             "type": "assistant", "message": {"model": route["model"], "content": [
                 {"type": "tool_use", "id": "read-1", "name": "Read",
                  "input": {"file_path": "PRIVATE-TOOL-CONTENT-1"}},
@@ -1365,7 +1388,7 @@ class ReviewHardeningTests(BridgeTestCase):
             self.dispatch(route, assigned, handle)
         self.assertFalse(any("-p" in i["argv"] for i in self.invocations("claude")))
         assigned["execution_limits"]["max_model_turns"] = 3
-        self.frames("claude", [init_frame(), result_frame()])
+        self.frames("claude", [self.init_frame(), result_frame()])
         self.assertEqual("result", self.dispatch(route, assigned, handle)["bridge_report"]["outcome"])
 
     def test_unsupported_exact_limit_refuses_before_ledger_or_export(self) -> None:
@@ -1393,7 +1416,7 @@ class ReviewHardeningTests(BridgeTestCase):
         route = self.bridged_route("claude")
         assigned = self.assignment_for(route, execution_limits={"max_model_turns": 1})
         handle = self.open(route, assigned)
-        self.frames("claude", [init_frame(), {
+        self.frames("claude", [self.init_frame(), {
             **result_frame("PRIVATE-LIMIT-ERROR-CONTENT"),
             "subtype": "error_max_turns", "is_error": True,
         }])
@@ -2293,7 +2316,7 @@ class CodexBridgeTests(BridgeTestCase):
         )
         self.assertEqual([None], standalone)
         self.assertEqual(
-            (run_id, "codex", "gpt-6.1-sol", 50, 5, 9, 3, None, [], []),
+            (run_id, "codex", route["model"], 50, 5, 9, 3, None, [], []),
             tuple(usage[-1][key] for key in (
                 "run_id", "provider", "requested_model", "input_tokens",
                 "cached_input_tokens", "output_tokens", "reasoning_output_tokens",
@@ -2390,12 +2413,12 @@ class CodexBridgeTests(BridgeTestCase):
         self.assertEqual("child_reported_error", output["bridge_report"]["outcome"])
 
     def test_reroute_or_model_mismatch_marks_the_result_unreviewed(self) -> None:
-        for event in (
-            {"type": "model/rerouted", "from_model": "gpt-6.1-sol"},
-            {"type": "turn.started", "model": "gpt-6-luna"},
-        ):
-            with self.subTest(event=event):
+        for kind in ("reroute", "mismatch"):
+            with self.subTest(kind=kind):
                 route, assigned, handle = self.codex_run()
+                other = "gpt-6-luna" if route["model"] != "gpt-6-luna" else "gpt-6.1-sol"
+                event = ({"type": "model/rerouted", "from_model": route["model"]}
+                         if kind == "reroute" else {"type": "turn.started", "model": other})
                 self.frames("codex", [event, {"type": "turn.completed", "usage": {}}])
                 (self.tools / "codex-last-message.json").write_text(
                     json.dumps(null_filled(result()))
@@ -2453,6 +2476,7 @@ class BridgeCliLifecycleTests(ServiceHarness, CliTestCase):
         task = self.write("task.json", self.task())
         route = self.cli("learning-route", "--task", task)
         self.assertEqual(("claude", "bridge"), (route["provider"], route["dispatch"]))
+        self._last_claude_route = route
         assigned = self.assignment_for(route)
         context = (
             "--task", task,
@@ -2465,7 +2489,7 @@ class BridgeCliLifecycleTests(ServiceHarness, CliTestCase):
             "learning-open-host-run", *context, "--route", route_path,
             "--orchestration-handle", orchestration["orchestration_handle"],
         )
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
         dispatched = self.cli(
             "dispatch", *context, "--route", route_path,
             "--run-handle", opened["run_handle"],
@@ -2489,7 +2513,7 @@ class BridgeCliLifecycleTests(ServiceHarness, CliTestCase):
                 ],
             }),
         )
-        self.assertEqual("claude-opus-5-5", recorded["outcome"]["model"])
+        self.assertEqual(route["model"], recorded["outcome"]["model"])
         self.assertIn("slices", recorded["learning_cycle"]["analysis"])
         self.assertIn("mined_case_ids", recorded["learning_cycle"])
         self.assertEqual("claude_agents_researcher", recorded["outcome"]["role"])
@@ -2549,7 +2573,7 @@ class BridgeCliLifecycleTests(ServiceHarness, CliTestCase):
             "--result", self.write("result.json", dispatched["result"]),
             "--observation", observation,
         )
-        self.assertEqual("gpt-6.1-sol", recorded["outcome"]["model"])
+        self.assertEqual(route["model"], recorded["outcome"]["model"])
         self.assertEqual("compact-learning-cycle-v1", recorded["learning_cycle"]["format"])
         self.assertEqual("available", recorded["learning_cycle"]["summary_state"])
         self.assertNotIn("analysis", recorded["learning_cycle"])
@@ -2648,7 +2672,7 @@ class BridgeLifecycleTests(CliTestCase):
             },
             execution_configuration=route["execution_configuration"],
         )
-        self.assertEqual("gpt-6.1-sol", committed["outcome"]["model"])
+        self.assertEqual(route["model"], committed["outcome"]["model"])
 
     def commit(self, route: dict, assigned: dict, handle: str, result_value: dict,
                terminal_state: str | None = None) -> dict:
@@ -2682,7 +2706,7 @@ class BridgeLifecycleTests(CliTestCase):
 
     def test_a_fence_cannot_be_dropped_or_invented(self) -> None:
         route, assigned, handle = self.claude_run(timeout_seconds=1)
-        self.frames("claude", [init_frame(), {"sleep": 60}])
+        self.frames("claude", [self.init_frame(), {"sleep": 60}])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual("timed_out", output["bridge_report"]["terminal_state"])
         with self.assertRaisesRegex(LedgerError, "authoritative host fact"):
@@ -2703,7 +2727,7 @@ class BridgeLifecycleTests(CliTestCase):
         self.assertEqual("timed_out", committed["outcome"]["execution_state"])
         # A child that ended on its own carries no host terminal fact to add.
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
         output = self.dispatch(route, assigned, handle)
         self.assertIsNone(output["bridge_report"]["terminal_state"])
         with self.assertRaisesRegex(LedgerError, "terminal state differs"):
@@ -2723,7 +2747,7 @@ class BridgeLifecycleTests(CliTestCase):
     def test_an_invalid_child_result_comes_back_fenced(self) -> None:
         route, assigned, handle = self.claude_run()
         invalid = {**result(), "evidence": [], "summary": "CANARY-REJECTED-CONTENT"}
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual("invalid_result", output["bridge_report"]["outcome"])
         self.assertEqual("failed", output["bridge_report"]["terminal_state"])
@@ -2792,7 +2816,7 @@ class BridgeLifecycleTests(CliTestCase):
             self.ledger.record_dispatch_result(self.project_id, **arguments)
         with self.ledger.repository(self.project_id) as repository:
             self.assertEqual([], repository.records("dispatch_result"))
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
         record_result = self.ledger.record_dispatch_result
 
         def check_bridge_identity(project_id, **actual):
@@ -2827,7 +2851,7 @@ class BridgeLifecycleTests(CliTestCase):
 
     def test_generic_append_cannot_forge_dispatch_client_observations(self) -> None:
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
         output = self.dispatch(route, assigned, handle)
         with self.ledger.repository(self.project_id) as repository:
             recorded = repository.records("dispatch_result")
@@ -2856,7 +2880,7 @@ class BridgeLifecycleTests(CliTestCase):
                 with self.subTest(field=field, value=value):
                     route, assigned, handle = self.claude_run()
                     invalid = {**result(), field: value}
-                    self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
+                    self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
                     output = self.dispatch(route, assigned, handle)
                     self.assertEqual("invalid_result", output["bridge_report"]["outcome"])
                     self.assertEqual("invalid_status", output["bridge_report"]["result_validation_reason_code"])
@@ -2965,8 +2989,10 @@ class BridgeLifecycleTests(CliTestCase):
                         self.frames(provider, [{"type": "model/rerouted"}, {"type": "turn.completed", "usage": {}}])
                         (self.tools / "codex-last-message.json").write_text(json.dumps(null_filled(candidate)))
                     else:
-                        self.frames(provider, [init_frame(), RATE_LIMIT,
-                                               {"type": "assistant", "message": {"model": "claude-sonnet-5-5"}},
+                        self.frames(provider, [self.init_frame(), RATE_LIMIT,
+                                               {"type": "assistant", "message": {"model":
+                                                "claude-opus-5-5" if route["model"] != "claude-opus-5-5"
+                                                else "claude-sonnet-5-5"}},
                                                result_frame(json.dumps(candidate))])
                     output = self.dispatch(route, assigned, handle)
                     self.assertEqual("result", output["bridge_report"]["outcome"])
@@ -2987,8 +3013,9 @@ class BridgeLifecycleTests(CliTestCase):
         route, assigned, handle = self.claude_run()
         invalid = {**result(), "evidence": [], "summary": "CANARY_REJECTED_REROUTE"}
         self.frames("claude", [
-            init_frame(), RATE_LIMIT,
-            {"type": "assistant", "message": {"model": "claude-sonnet-5-5"}},
+            self.init_frame(), RATE_LIMIT,
+            {"type": "assistant", "message": {"model":
+             "claude-opus-5-5" if route["model"] != "claude-opus-5-5" else "claude-sonnet-5-5"}},
             result_frame(json.dumps(invalid)),
         ])
         output = self.dispatch(route, assigned, handle)
@@ -3011,7 +3038,7 @@ class BridgeLifecycleTests(CliTestCase):
                       [False], [1], None, "Read"):
             with self.subTest(tools=tools):
                 route, assigned, handle = self.claude_run()
-                self.frames("claude", [init_frame(tools=tools), {"sleep": 30}, result_frame()])
+                self.frames("claude", [self.init_frame(tools=tools), {"sleep": 30}, result_frame()])
                 output = self.dispatch(route, assigned, handle)
                 self.assertEqual("init_tool_not_allowed", output["bridge_report"]["outcome"])
                 self.assertEqual("failed", output["bridge_report"]["terminal_state"])
@@ -3047,7 +3074,7 @@ class BridgeLifecycleTests(CliTestCase):
             with self.subTest(changes=changes):
                 route, assigned, handle = self.claude_run()
                 invalid = {**result(), **changes}
-                self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
+                self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
                 output = self.dispatch(route, assigned, handle)
                 self.assertEqual("invalid_result", output["bridge_report"]["outcome"])
                 self.assertEqual(reason, output["bridge_report"]["result_validation_reason_code"])
@@ -3066,7 +3093,7 @@ class BridgeLifecycleTests(CliTestCase):
     def test_unrepresentable_child_usage_is_fenced_and_recordable(self) -> None:
         route, assigned, handle = self.claude_run()
         invalid = {**result(), "usage": {"cost": 10 ** 400}}
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual("invalid_result", output["bridge_report"]["outcome"])
         self.assertEqual("invalid_usage", output["bridge_report"]["result_validation_reason_code"])
@@ -3123,7 +3150,7 @@ class BridgeLifecycleTests(CliTestCase):
         # Corrected for O10 VF-5 (requirement): the text is no longer read, so text that cannot be
         # parsed leaves no structured output, and the run is refused with that fixed reason.
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame("\ud800")])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame("\ud800")])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual("invalid_result", output["bridge_report"]["outcome"])
         self.assertEqual("structured_output_missing", output["bridge_report"]["result_validation_reason_code"])
@@ -3138,7 +3165,7 @@ class BridgeLifecycleTests(CliTestCase):
 
     def _assert_outstanding_legacy_dispatch(self, version: int) -> None:
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps({**result(), "evidence": []}))])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame(json.dumps({**result(), "evidence": []}))])
         append = self.ledger._append_checked_locked
 
         def old_writer(project_id, record, **options):
@@ -3212,7 +3239,7 @@ class BridgeLifecycleTests(CliTestCase):
         for frames, exit_code, seen, subtype, error, expected_outcome in cases:
             with self.subTest(exit_code=exit_code, subtype=subtype, error=error):
                 route, assigned, handle = self.claude_run()
-                self.frames("claude", [init_frame(), RATE_LIMIT, *frames])
+                self.frames("claude", [self.init_frame(), RATE_LIMIT, *frames])
                 (self.tools / "claude-exit-code").write_text(str(exit_code))
                 output = self.dispatch(route, assigned, handle)
                 expected = {"exit_code": exit_code, "result_frame_seen": seen,
@@ -3256,7 +3283,7 @@ class BridgeLifecycleTests(CliTestCase):
         for exit_code, terminate_self in ((255, False), (-signal.SIGTERM, True)):
             with self.subTest(exit_code=exit_code):
                 route, assigned, handle = self.claude_run()
-                self.frames("claude", [init_frame(), RATE_LIMIT])
+                self.frames("claude", [self.init_frame(), RATE_LIMIT])
                 (self.tools / "claude-exit-code").write_text(str(exit_code))
                 if terminate_self:
                     (self.tools / "claude-terminate-self").touch()
@@ -3333,7 +3360,7 @@ class BridgeLifecycleTests(CliTestCase):
 
     def test_fenced_outcome_records_as_failed(self) -> None:
         route, assigned, handle = self.claude_run(timeout_seconds=1)
-        self.frames("claude", [init_frame(), {"sleep": 60}])
+        self.frames("claude", [self.init_frame(), {"sleep": 60}])
         output = self.dispatch(route, assigned, handle)
         committed = self.ledger.commit_host_result(
             self.project_id,
@@ -3429,6 +3456,8 @@ class ClaudePrimaryCase(ServiceHarness, CliTestCase):
     def lifecycle_inputs(self, task: dict) -> tuple[dict, dict, tuple[str, ...], str]:
         task_path = self.write("task.json", task)
         route = self.cli("learning-route", "--task", task_path)
+        if route["provider"] == "claude":
+            self._last_claude_route = route
         assigned = self.assignment_for(route)
         context = (
             "--task", task_path,
@@ -3461,7 +3490,7 @@ class ClaudePrimaryTests(ClaudePrimaryCase):
     def test_routes_follow_the_claude_primary(self) -> None:
         exploratory = self.cli("learning-route", "--task", self.write("e.json", self.exploratory()))
         self.assertEqual(
-            ("claude", "bridge", "claude-opus-5-5", "medium",
+            ("claude", "bridge", "claude-sonnet-5-5", "medium",
              "claude_agents_implementation_worker"),
             (exploratory["provider"], exploratory["dispatch"], exploratory["model"],
              exploratory["effort"], exploratory["agent_type"]),
@@ -3500,7 +3529,7 @@ class ClaudePrimaryTests(ClaudePrimaryCase):
             "--agent-id", "a73de21371ae8b7ab", expected=2,
         )
         self.assertIn("bridged run", refused["error"])
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
         dispatched = self.cli(
             "dispatch", *context, "--route", route_path, "--run-handle", opened["run_handle"],
         )
@@ -3511,7 +3540,7 @@ class ClaudePrimaryTests(ClaudePrimaryCase):
         recorded = self.record(context, opened["run_handle"], dispatched["result"],
                                dispatched["bridge_report"]["terminal_state"], route_path)
         self.assertEqual(
-            ("claude-opus-5-5", "claude_agents_implementation_worker"),
+            (route["model"], "claude_agents_implementation_worker"),
             (recorded["outcome"]["model"], recorded["outcome"]["role"]),
         )
 
@@ -4534,7 +4563,7 @@ class BridgedUsageTests(BridgeTestCase):
         frame["usage"] = {"input_tokens": 120, "output_tokens": 30,
                           "cache_read_input_tokens": 400,
                           "cache_creation_input_tokens": 80}
-        self.frames("claude", [init_frame(), RATE_LIMIT, frame])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, frame])
         output = self.dispatch(route, assigned, handle)
         self.assertTrue(output["bridge_report"]["usage_recorded"])
         committed = self.ledger.commit_host_result(
@@ -4563,7 +4592,7 @@ class BridgedUsageTests(BridgeTestCase):
         frame = result_frame()
         frame["usage"] = {"input_tokens": 120, "output_tokens": 30,
                           "cache_read_input_tokens": 400, "cache_creation_input_tokens": 80}
-        self.frames("claude", [init_frame(), RATE_LIMIT, frame])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, frame])
         output = self.dispatch(route, assigned, handle)
         self.ledger.commit_host_result(
             self.project_id, assignment=assigned, task=self.task(), route=route,
@@ -4579,7 +4608,7 @@ class BridgedUsageTests(BridgeTestCase):
 
     def test_a_bridged_run_without_recorded_usage_stays_unknown(self) -> None:
         route, assigned, handle = self.claude_run(timeout_seconds=1)
-        self.frames("claude", [init_frame(), {"sleep": 60}])
+        self.frames("claude", [self.init_frame(), {"sleep": 60}])
         output = self.dispatch(route, assigned, handle)
         self.assertFalse(output["bridge_report"]["usage_recorded"])
         committed = self.ledger.commit_host_result(
@@ -4672,7 +4701,7 @@ class RawAnswerKeptTests(BridgeTestCase):
     def test_a_claude_structured_output_is_kept(self) -> None:
         route, assigned, handle = self.claude_run()
         invalid = {**result(), "admission_state": "rejected"}
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
         output = self.dispatch(route, assigned, handle)
         self.assertEqual("invalid_result", output["bridge_report"]["outcome"])
         (path,) = self.kept_files()
@@ -4712,7 +4741,7 @@ class RawAnswerKeptTests(BridgeTestCase):
         route, assigned, handle = self.claude_run()
         canary = "p\u00e4ssw\u00f6rd-\u20ac-geheim-wert"
         invalid = {**result(), "admission_state": "rejected", "summary": f"the value is {canary}"}
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame(json.dumps(invalid))])
         output = self.dispatch(route, assigned, handle, environ={"DEPLOY_TOKEN": canary})
         (path,) = self.kept_files()
         text = path.read_text()
@@ -4847,7 +4876,7 @@ class CodexCommandCountTests(BridgeTestCase):
 
     def test_claude_runs_report_no_codex_counts_and_no_command_limit(self) -> None:
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
         report = self.dispatch(route, assigned, handle)["bridge_report"]
         self.assertNotIn("codex_commands", report)
         self.assertIsNone(report["effective_bounds"]["command_limit"])
@@ -4875,7 +4904,7 @@ class VerifierHostSetFieldsDispatchTests(BridgeTestCase):
                 with self.subTest(provider=provider, verifier=verifier), self.as_verifier(verifier):
                     if provider == "claude":
                         route, assigned, handle = self.claude_run()
-                        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame()])
+                        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame()])
                     else:
                         self.admit("codex")
                         route = self.bridged_route("codex")
@@ -4894,7 +4923,7 @@ class VerifierHostSetFieldsDispatchTests(BridgeTestCase):
         route, assigned, handle = self.claude_run()
         claimed = {**result(), "admission_state": "accepted", "status": "blocked",
                    "execution_state": "completed", "semantic_verdict": "pass"}
-        self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps(claimed))])
+        self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame(json.dumps(claimed))])
         with self.as_verifier():
             output = self.dispatch(route, assigned, handle)
         report = output["bridge_report"]
@@ -4916,7 +4945,7 @@ class VerifierHostSetFieldsDispatchTests(BridgeTestCase):
                 route, assigned, handle = self.claude_run()
                 claimed = {**result(), "execution_state": "completed", "semantic_verdict": "pass",
                            "admission_state": "unverified", **changes}
-                self.frames("claude", [init_frame(), RATE_LIMIT, result_frame(json.dumps(claimed))])
+                self.frames("claude", [self.init_frame(), RATE_LIMIT, result_frame(json.dumps(claimed))])
                 with self.as_verifier():
                     report = self.dispatch(route, assigned, handle)["bridge_report"]
                 self.assertEqual(("invalid_result", reason, "failed"),

@@ -16,6 +16,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from test_framework import requirements
 from tests.support import (
     FIXTURES_ROOT,
     MACOS_SANDBOX_ONLY,
@@ -2059,6 +2060,7 @@ class OutcomeAndCaseTests(unittest.TestCase):
                 evidence_digests=[DIGEST_C],
             )
 
+    @requirements("AS-10", why_not_scenario="Candidate application is a deterministic local guard.")
     def test_candidate_replay_binds_policy_and_rejects_unobserved_targets(self) -> None:
         base_route = {
             "model": "gpt-6-sol",
@@ -2110,6 +2112,25 @@ class OutcomeAndCaseTests(unittest.TestCase):
             apply_candidate_to_route(
                 base_route, astra_candidate, champion, policy
             )
+
+        # The catalogue also protects the current hard end-to-end model.
+        current_astra = "gpt-6.3-astra"
+        current_after = {"model": current_astra, "effort": "medium"}
+        current_candidate = generate_candidate(
+            digest_key=DIGEST_KEY, scope="general", task_slice="coding-medium-low",
+            target="model_effort", effect="optimize",
+            base_digest=candidate_base_digest(champion),
+            champion_configuration=champion,
+            change_manifest=[{
+                "path_code": "routing.model_effort",
+                "before_digest": content_digest({"model": champion["model"], "effort": champion["effort"]}),
+                "after_digest": content_digest(current_after),
+                "before_value": {"model": champion["model"], "effort": champion["effort"]},
+                "after_value": current_after,
+            }], evidence_digests=[DIGEST_C],
+        )
+        with self.assertRaisesRegex(ContractError, "hard end-to-end"):
+            apply_candidate_to_route(base_route, current_candidate, champion, policy)
 
         restricted_policy = deepcopy(policy)
         restricted_policy["models"].pop("gpt-6-luna")
@@ -2340,7 +2361,7 @@ class InstalledEvidenceTests(unittest.TestCase):
             }
             route = route_task(task, policy, primary_provider="claude")
             self.assertEqual(
-                ("claude", "claude-opus-5-5", "claude_agents_researcher"),
+                ("claude", "claude-haiku-5-5", "claude_agents_researcher"),
                 (route["provider"], route["model"], route["agent_type"]),
             )
 

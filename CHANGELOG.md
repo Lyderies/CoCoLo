@@ -106,6 +106,17 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Package 0.8.91 (owner decisions 1361, 1372, 1374):
+  - Astra 6.3: every policy pick that used GPT-6-Astra now uses GPT-6.3-Astra. Retired Codex models (GPT-5.6-Sol, GPT-6-Sol,
+    GPT-6-Astra) stay readable in stored records but are never picked; GPT-6.2-Sol is known and selectable.
+  - Model by job type: each review job type starts on its evidence-favoured first choice for Claude and Codex. Opus and
+    Astra start only design and security reviews (security: Opus high or Astra medium); elsewhere they are step-ups after
+    a verified failure.
+  - The verifier runs on the other provider and is at least as strong as the worker for confirmation, code, design and
+    security reviews at every risk; the strength floor is applied before the allowed-model check, so the final model is
+    always checked.
+  - A policy file older than version 6 is refused for new work (readable only for replaying history).
+
 - Package 0.8.90:
   - S46r, reviews routed by job type (owner decisions 1357, 1358, 1361): a learning-review spec now names its job
     (lookup, summary, bounded_research, open_research, confirmation, code_review, design_review, security_review or

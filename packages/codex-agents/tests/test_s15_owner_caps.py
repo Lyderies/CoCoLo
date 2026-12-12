@@ -20,9 +20,14 @@ class OwnerCapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         def no_sockets(event, args):
-            if event.startswith('socket.'):
+            if cls._no_sockets_active and event.startswith('socket.'):
                 raise AssertionError('S15 owner boundaries must not open sockets')
+        cls._no_sockets_active = False
         sys.addaudithook(no_sockets)
+
+    def setUp(self):
+        type(self)._no_sockets_active = True
+        self.addCleanup(setattr, type(self), '_no_sockets_active', False)
 
     def fixture(self, module, case):
         value = getattr(module, case)('runTest')
