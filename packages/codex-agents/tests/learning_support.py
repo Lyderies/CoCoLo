@@ -6,6 +6,7 @@ import contextlib
 import os
 import subprocess
 import sys
+import tempfile
 
 from codex_agents.learning_adapters import empty_usage
 from codex_agents.learning_contracts import candidate_base_digest, content_digest
@@ -660,12 +661,16 @@ def trusted_tools(tools: Path):
     trusted installation folder; the project root still does not.
     """
 
-    with mock.patch.object(providers, "TRUSTED_SEARCH_DIRECTORIES", (str(tools),)), \
+    # S47E-R2-4: fake clients must never inspect the owner's personal Codex home.
+    with tempfile.TemporaryDirectory(prefix="s47e-provider-home-") as home, \
+            mock.patch.object(providers, "_home", return_value=home), \
+            mock.patch.object(providers, "TRUSTED_SEARCH_DIRECTORIES", (str(tools),)), \
             mock.patch.object(providers, "temp_roots", lambda: set()), \
             mock.patch.object(
                 host_paths, "TRUSTED_INSTALL_ROOTS",
                 (*host_paths.TRUSTED_INSTALL_ROOTS, os.path.realpath(tools)),
             ):
+        Path(home, ".codex").mkdir()
         yield
 
 

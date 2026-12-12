@@ -62,11 +62,15 @@ def current_launch_digest(provider):
 # cc-plugin-verbs off, ui_invalidate ignored), so S47c's Claude record stands only for the launch it was made on, fixed
 # here; the current Claude launch, its record and both Claude pins are tests.test_s47d_claude's (G1).
 S47C_CLAUDE_LAUNCH = '0c2cf31cfe058d72ed8a3e51d49cb87c0d00238039d03c7a00fcc7527b2071d7'
+# S47e (docs/requirements/s47e/assertions.md): the Codex launch changed after S47c (`-c project_doc_max_bytes=0`, no
+# project instruction file), so S47c's Codex record likewise stands only for the launch it was made on, fixed here; the
+# current Codex launch, its rerun record (comparison and live a-e) and both Codex pins are tests.test_s47e_codex_instructions'.
+S47C_CODEX_LAUNCH = 'd9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72'
 
 
 def recorded_launch_digest(provider):
-    """The launch each S47c record is judged against: Codex the current one; Claude the one S47c checked (S47d)."""
-    return current_launch_digest(provider) if provider == 'codex' else S47C_CLAUDE_LAUNCH
+    """The launch each S47c record is judged against: the one S47c checked (Claude S47d, Codex S47e)."""
+    return S47C_CODEX_LAUNCH if provider == 'codex' else S47C_CLAUDE_LAUNCH
 
 
 def admitted(provider, gate, launch_digest):
@@ -235,9 +239,13 @@ class ShippedPinTests(unittest.TestCase):
         # S47d: under the launch S47c checked, its Claude record selected the fallback range; the shipped Claude pins
         # follow the S47d record (tests.test_s47d_claude.RecordedGateTests.test_both_pin_formats_follow_the_recorded_gate).
         self.assertEqual('>=2.1.0,<2.1.333', selected('claude', GATES['claude'], S47C_CLAUDE_LAUNCH))
+        # S47e: under the launch S47c checked, its Codex record selected the widened range; the shipped Codex pins follow
+        # the S47e record, rerun on the current launch (tests.test_s47e_codex_instructions.RecordedGateTests).
+        from tests import test_s47e_codex_instructions as s47e
+        self.assertEqual('>=0.164.0,<0.175.0', selected('codex', GATES['codex'], S47C_CODEX_LAUNCH))
         for provider in ('codex',):
             with self.subTest(provider=provider):
-                shipped = selected(provider, GATES[provider], current_launch_digest(provider))
+                shipped = s47e.selected(s47e.load(s47e.GATE_PATH), current_launch_digest(provider))
                 self.assertEqual(shipped, catalogue_range(provider))
                 bounds = dict(version_constraints(shipped))
                 minimum, maximum = ('.'.join(map(str, bounds[op])) for op in ('>=', '<'))
@@ -308,7 +316,14 @@ class LaunchIdentityTests(unittest.TestCase):
     def test_recorded_evidence_names_the_current_effective_launch(self):
         # G1: a launch change invalidates the evidence; this goes red until both checks are rerun and recorded.
         from tests import s47c_launch
-        self.assertEqual(GATES['codex']['comparison']['launch_digest'], s47c_launch.launch('codex')['launch_digest'])
+        # S47e: the Codex launch changed (project instructions off), so S47c's Codex record names the earlier launch, and
+        # the S47e record the current one (comparison and live a-e rerun there).
+        self.assertEqual(S47C_CODEX_LAUNCH, GATES['codex']['comparison']['launch_digest'])
+        self.assertNotEqual(S47C_CODEX_LAUNCH, s47c_launch.launch('codex')['launch_digest'])
+        from tests import test_s47e_codex_instructions as s47e
+        s47e_gate = s47e.load(s47e.GATE_PATH)
+        for name in ('comparison', 'live', 'baseline_live'):
+            self.assertEqual(s47c_launch.launch('codex')['launch_digest'], s47e_gate[name]['launch_digest'])
         # S47d: the Claude launch changed, so S47c's Claude record names the earlier launch, and the S47d record the
         # current one (both checks rerun there).
         self.assertEqual(S47C_CLAUDE_LAUNCH, GATES['claude']['comparison']['launch_digest'])
@@ -359,12 +374,14 @@ class RecordedLiveCheckTests(unittest.TestCase):
 
     @requirements('S47C-2', 'S47C-3', why_not_scenario=WHY)
     def test_codex_live_check_passed_on_the_identity_of_its_comparison(self):
-        gate, digest = GATES['codex'], current_launch_digest('codex')
+        gate, digest = GATES['codex'], recorded_launch_digest('codex')
         self.assertEqual('passed', gate['live']['result'])
         self.assertEqual({probe: 'passed' for probe in PROBES}, gate['live']['probes'])
         self.assertEqual({k: gate['comparison'][k] for k in IDENTITY}, {k: gate['live'][k] for k in IDENTITY})
         self.assertTrue(admitted('codex', gate, digest))
         self.assertEqual(gate['widened_range'], selected('codex', gate, digest))
+        # S47e: that record stands for the S47c launch only; under the current launch it admits nothing.
+        self.assertFalse(admitted('codex', gate, current_launch_digest('codex')))
 
     @requirements('S47C-2', why_not_scenario=WHY)
     def test_codex_0_169_0_live_check_passed_on_its_own_build(self):
@@ -374,7 +391,8 @@ class RecordedLiveCheckTests(unittest.TestCase):
         self.assertEqual({probe: 'passed' for probe in PROBES}, record['probes'])
         self.assertEqual(GATES['codex']['baseline']['executable_sha256'], sha)
         self.assertTrue(private_executable(record['executable_path'], 'codex', version))
-        self.assertEqual(current_launch_digest('codex'), record['launch_digest'])
+        # S47e: made on the S47c launch; its rerun on the current launch is the S47e record's baseline_live.
+        self.assertEqual(S47C_CODEX_LAUNCH, record['launch_digest'])
 
     @requirements('S47C-4', 'S47C-5', why_not_scenario=WHY)
     def test_claude_pins_stop_below_the_first_build_with_cc_plugin_verbs(self):

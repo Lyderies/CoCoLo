@@ -10,6 +10,7 @@ from .learning_contracts import canonical_json, content_digest, validate_learnin
 MAX_OBSERVATION_RECORDS = 8
 MAX_OBSERVATION_REPLY_BYTES = 12_288
 OBSERVATION_REASONS = frozenset({
+    'codex_personal_instructions_present',
     'observation_invalid_request', 'observation_invalid_response', 'observation_not_authorized',
     'observation_unavailable', 'observation_conflict', 'observation_full',
 })

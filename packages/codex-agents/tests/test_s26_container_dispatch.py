@@ -302,6 +302,7 @@ class DispatchTests(unittest.TestCase):
             self.launcher.config.image, runner=self.netpod, state_root=str(self.launcher.runtime.state_root))
         self.launcher.networks_for = lambda runtime: self.networks
         self.store = LoginStore(self.launcher.runtime.state_root)
+        self.codex_home = self.store.login('codex', 'reader').path
         self.admit()
         original = type(self.podman).__call__
 
@@ -857,7 +858,8 @@ class DispatchTests(unittest.TestCase):
                         str(root / 'control/last-message.json')) if adapter.provider_id == 'codex' else
                        ('--settings', str(root / 'control/settings.json')))
             request = {'prompt': 'S26_TASK_ONLY_ON_STDIN', 'bridge_argv': ('/host/client', *options),
-                'bridge_stdin': b'read ' + str(root / 'export/context.json').encode(), 'workspace': str(root)}
+                'bridge_stdin': b'read ' + str(root / 'export/context.json').encode(), 'workspace': str(root),
+                '_codex_home': str(self.codex_home)}
             command = adapter.container_command(request)
             self.assertIn('/usr/local/bin/' + adapter.provider_id, command)
             self.assertIn('/workspace/control/settings.json', command)

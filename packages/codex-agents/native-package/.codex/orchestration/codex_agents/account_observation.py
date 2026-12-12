@@ -4,6 +4,7 @@ Only a captured immutable payload crosses to a worker, never a ledger/connection
 Native enrollment/current publication remain separate mandatory gates. Context
 objects and callbacks are trusted adapter inputs, not evidence of those gates.
 """
+from .child_launch import CodexPersonalInstructionsRefused
 from dataclasses import dataclass, field
 import hmac
 import os
@@ -98,6 +99,8 @@ def run_observation_probe(capture, popen=None):
         if len(raw) > MAX_OBSERVATION_REPLY_BYTES:
             raise ObservationError('observation_invalid_response')
         return ProbeCompletion(capture, raw, None)
+    except CodexPersonalInstructionsRefused as error:
+        return ProbeCompletion(capture, None, error.reason_code)
     except _PROGRAMMING_ERRORS:
         # S17c PP-8.14: a defect in our own code is not "the provider was unavailable". It leaves the worker, which
         # publishes it through the lane's worker-fault path (cause observation_worker_failed, with the error type), so
@@ -341,7 +344,7 @@ class AccountObservationOwner:
         try:
             self._authorize(reservation.context, reservation.snapshot, reservation.before_commit)
             if completion.reason is not None or type(completion.records) is not bytes:
-                raise ObservationError('observation_unavailable')
+                raise ObservationError(completion.reason or 'observation_unavailable')
             records = parse_bounded_json_value(completion.records, max_bytes=MAX_OBSERVATION_REPLY_BYTES)
             request, original = reservation.request, reservation.row
             reply = checked_observation_reply({**request.payload(), 'run_id': original['run_id'],

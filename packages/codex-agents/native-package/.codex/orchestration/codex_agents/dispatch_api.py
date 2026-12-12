@@ -32,7 +32,7 @@ DISPATCH_STATES = frozenset({'queued', 'running', 'publishing', 'published', 'un
 DISPATCH_REASONS = frozenset({'dispatch_invalid_request', 'dispatch_invalid_response', 'dispatch_not_authorized',
     'dispatch_unavailable', 'dispatch_conflict', 'dispatch_full', 'dispatch_not_found'})
 _COMMIT = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})')
-_OUTCOMES = frozenset({'result', 'launch_failed', 'process_tracking_unavailable', 'watchdog_unavailable',
+_OUTCOMES = frozenset({'result', 'codex_personal_instructions_present', 'launch_failed', 'process_tracking_unavailable', 'watchdog_unavailable',
     'unparseable_stream', 'stream_too_large', 'timed_out', 'cancelled', 'startup_silence', 'work_silence',
     'monitor_unavailable', 'codex_activity_invalid', 'child_reported_error', 'missing_result',
     'unparseable_result', 'invalid_result', 'result_too_large', 'usage_exhausted',

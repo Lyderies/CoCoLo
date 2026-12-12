@@ -2202,6 +2202,7 @@ OBSERVATION_UNAVAILABLE_FIELDS = {
     "reason_code", "observed_at_ms",
 }
 OBSERVATION_UNAVAILABLE_REASONS = {
+    'codex_personal_instructions_present',
     "observation_failed", "observation_timed_out", "client_unavailable",
     "no_rate_limit_event", "usage_unavailable",
 }

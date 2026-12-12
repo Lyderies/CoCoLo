@@ -96,6 +96,8 @@
  "codex:tests.test_claude_init_plugins": "scenario",
  "codex:tests.test_s47c_clients": "scenario",
  "codex:tests.test_s47d_claude": "scenario",
+ "codex:tests.test_s47e_codex_instructions": "scenario",
+ "codex:tests.test_s47e_user_instructions": "scenario",
  "codex:tests.test_claude_structured_output": "scenario",
  "codex:tests.test_cleanup_contracts": "scenario",
  "codex:tests.test_cleanup_custody": "scenario",
@@ -746,5 +748,7 @@
  "codex:tests.test_u20_helper_corrections": "scenario",
  "codex:tests.test_runner_check_authority": "scenario",
  "codex:tests.test_golive_recovery": "scenario",
- "codex:tests.test_golive_routing": "component"
+ "codex:tests.test_golive_routing": "component",
+ "codex:tests.test_s47e_personal_refusal": "scenario",
+ "codex:tests.test_s47e_acceptance": "scenario"
 }

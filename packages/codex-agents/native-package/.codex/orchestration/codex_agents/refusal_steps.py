@@ -8,6 +8,8 @@ from __future__ import annotations
 DEFAULT = "Run learning-status to see what is held, then try again."
 
 EXACT = {
+    'codex_personal_instructions_present': "Empty or move AGENTS.md and AGENTS.override.md in the child's Codex home, "
+                                           "then try again; CoCoLo helpers must not read personal instructions.",
     'history_canary_paid_usage': 'A canary never spends paid usage: replay only checked stored outcomes with known zero cost.',
     'route_stale': "The installed route has changed: route again, then open the run with that route.",
     'waiting_for_usage': "CoCoLo will resend after the displayed usage reset; use learning-cancel-run to cancel the waiting request.",

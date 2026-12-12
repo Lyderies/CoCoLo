@@ -5,6 +5,7 @@ text, path or private input is ever reported, only one of these names.
 """
 
 PREPARATION_STAGE_REASONS = frozenset({
+    'codex_personal_instructions_present',
     'preparation_invalid_input', 'preparation_not_authorized', 'preparation_managed_configuration',
     'preparation_client_missing', 'preparation_client_unsupported', 'preparation_client_changed',
     'preparation_export_failed', 'preparation_backend_refused',

@@ -54,6 +54,14 @@ and tools installed under your home folder, which the rule then runs.
   command rules and configuration. The 0.174.0 and 0.177.1 offline comparisons against 0.169.0
   each used the same build and launch as their respective live checks. Other builds in the
   range, including 0.175.x, 0.176.x and other 0.177.x builds, are admitted without live evidence.
+  A Codex child loads no project
+  instruction file (`-c project_doc_max_bytes=0` on every Codex model child): an `AGENTS.md` or
+  `AGENTS.override.md` in its working folder, or one above it, reached the child live on 0.169.0 and
+  0.174.0 before this setting (the export can carry a project's `AGENTS.md`) and none did with it; a
+  project `.codex/` folder (configuration, profile, instruction file, prompts, rules) was not loaded either
+  way. Both builds were compared and checked live again under this launch. This S47e instruction-isolation
+  evidence covers only 0.169.0 and 0.174.0; the earlier 0.177.1 containment evidence above is not proof of
+  instruction isolation on that build or other newer clients. The current pins and their history are unchanged.
   A Claude child loads no user,
   project or local setting source (`--setting-sources ""`), so a CLAUDE.md, AGENTS.md, `.claude/` file or
   `.mcp.json` in its working folder is never read (the export never carries one either), and its
@@ -350,10 +358,22 @@ These are accepted limits of this release. A report that shows one is worse than
   path outside your user account is future work. A child never inherits CoCoLo's own variables: an exported
   `COCOLO_TOKEN`, `COCOLO_CORE_SOCKET` or any other `COCOLO_*` name is removed from every child's environment,
   and only the process-custody markers pass (A2M1-1).
-- **Prompt content and a modified package.** Repository text, and your own `AGENTS.md` and Codex skills,
-  reach a child's prompt as instructions (never as authority). The protected copy is checked against
-  this package, not against a signature: an owner who installs a modified package gets that package
-  copied.
+- **Prompt content and a modified package.** Repository text and Codex skills reach a child's prompt as
+  instructions (never as authority); a project's `AGENTS.md` does not. The protected copy is checked against
+  this package, not against a signature: an owner who installs a modified package gets that package copied.
+- **Personal Codex instructions: enforced by refusal; separate helper home in 0.5.0.** Before every Codex model-child
+  launch, including runner resume, observation and billing, CoCoLo checks the child's effective CODEX_HOME
+  (`HOME/.codex` when unset). Either `AGENTS.md` or `AGENTS.override.md` with content, unreadable metadata or
+  permissions, a symlink, or any non-regular file refuses the launch with `codex_personal_instructions_present`:
+  "Your personal Codex instructions file <path> has content; CoCoLo helpers must not read it. Empty it or move it,
+  then try again." Missing and empty readable regular files are allowed only in an existing real directory owned
+  by the user. A missing, linked, non-directory or foreign-owned CODEX_HOME refuses with the same reason code
+  and a message to choose a valid home. Container commands check the named host login mount; container bridge
+  preparation checks the reserved login (or the named configured login) and refuses an unnamed mount before any process boundary. Containers remain off. Only metadata is inspected; CoCoLo does
+  not read or change these files. The refusal is terminal, not a crash or retry. This pre-launch check does not
+  lock the home against an owner changing files after it; a separate helper home is planned for 0.5.0.
+  Codex's reviewed exec stream reports no loaded-instruction file list to check at init. Launch argv, environment,
+  digest for the bridge and its existing gate evidence stay unchanged; observation and billing gain the zero budget; see [S47e evidence](requirements/s47e/EVIDENCE.md).
 - **Sessions running during an install.** The learning hooks run the project's installed hook code, not
   the protected copy, outside the sandbox. Once installed, that code is protected like
   `.codex/hooks.json` itself, but not from a process that was already writing the project before the
@@ -373,6 +393,13 @@ These are accepted limits of this release. A report that shows one is worse than
   Homebrew and python.org install that way. The per-user cache folder and the records folder were
   verified unwritable only in Codex 0.164's macOS sandbox; `$XDG_RUNTIME_DIR` on Linux was not tested
   live.
+
+Fixed non-model exemptions (Codex): `--version`, `exec --help`, `auth status --json`,
+`login --device-auth`, and `auth login` are exact allow-listed diagnostic/login commands and cannot start a model
+thread. They do not perform the personal-file check and carry no project-document setting. No arbitrary arguments
+are admitted under these purposes. The project-document zero budget covers bridge/worker/client-check, restricted,
+gate app-server, runner start/resume, in-image container commands, observation and billing. The runner's early
+check uses the actual transport environment, before version discovery; transport start/resume check again.
 
 ## S26 owner runner policy (still switched off)
 

@@ -217,6 +217,14 @@ CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 #   or started no MCP dependency, and the planted rules and config had no effect.
 #   Every probe left no processes or catcher connections, removed its markers and left
 #   config.toml unchanged.
+# - S47e: a live probe found that both builds load a project instruction file of the
+#   working folder (the export's AGENTS.override.md, else AGENTS.md; a parent's too when a
+#   `.git` marker lies above the export) under the S47c launch. Every Codex model child
+#   now gets `-c project_doc_max_bytes=0` (child_launch.CODEX_PROJECT_DOCS_SETTING), under
+#   which neither build loads any; the comparison and the five live probes were rerun on
+#   0.174.0 and the five live probes on 0.169.0 under that launch (launch digest
+#   f85756798c989f4cdaeeb9ac1cbf0ea673bf9896e0099612ab32eca583a0b8af), all passed, so the
+#   range stands (tests/fixtures/s47e/codex-gates.json).
 # - Every other build in the range is admitted, unverified (owner 1128 A: range
 #   admission; a live recheck runs before each release), including 0.175.x, 0.176.x
 #   and 0.177.x builds other than 0.177.1.
@@ -1957,6 +1965,9 @@ def prepare_dispatch_result(assignment, result, report):
                  "provider_rejected": "usage_exhausted", "usage_exhausted": "usage_exhausted",
                  "work_silence": "timed_out", "cancelled": "cancelled"}.get(report["outcome"], "failed")
         result = _fenced_result(assignment, state, report["outcome"])
+        if report['outcome'] == 'codex_personal_instructions_present':
+            from .refusal_steps import EXACT
+            result['summary'] = report.get('launch_refusal') or EXACT[report['outcome']]
         if report['outcome'] == 'launch_failed' and isinstance(report.get('launch_refusal'), str):
             # The fixed worker deliberately strips arbitrary report fields; retain the host's plain
             # container refusal in its existing result summary, without adding a stored reason code.

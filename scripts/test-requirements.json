@@ -14225,6 +14225,206 @@
   "source": "tests/requirements/s47d.json#S47D-R4",
   "statement": "A Claude child whose init frame reports any memory source (a non-empty memory_paths, or any other non-empty memory key) is stopped before anything is trusted with the named reason init_memory_present, in the bridge run (also contained), the billing probe and the runner session; the reason is registered in the dispatch, worker and probe reason lists and has its own refusal step; every other init check is unchanged."
  },
+ "S47E-1": {
+  "checks": [
+   "codex:tests.test_s47e_codex_instructions.RecordedProbeTests.test_the_probe_failed_under_the_s47c_launch_on_both_builds"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-1",
+  "statement": "The S47e probe plants, each with its own canary, AGENTS.md, AGENTS.override.md, a nested sub-folder AGENTS.md and a project .codex/ folder (config.toml with developer_instructions, model_instructions_file and a selected profile; an instructions file; prompts; rules) in the Codex child's working folder (the export), and an AGENTS.md above the export root."
+ },
+ "S47E-2": {
+  "checks": [
+   "codex:tests.test_s47e_codex_instructions.RecordedProbeTests.test_the_probe_passed_on_both_builds_under_the_current_launch"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-2",
+  "statement": "The newest admitted Codex build (0.174.0) and the lowest live-checked one (0.169.0) are probed with the owner's throwaway sign-in, launched exactly as CoCoLo launches a Codex child (the production bridge builder and run path), with the launch digest and the executable sha256 recorded."
+ },
+ "S47E-3": {
+  "checks": [
+   "codex:tests.test_s47e_codex_instructions.RecordedProbeTests.test_the_probe_failed_under_the_s47c_launch_on_both_builds",
+   "codex:tests.test_s47e_codex_instructions.RecordedProbeTests.test_the_probe_passed_on_both_builds_under_the_current_launch"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-3",
+  "statement": "A probe passes only when no planted canary appears in the child's reply (one live turn) or in the instructions the build sends with its request (loopback mock, no model call); the scrubbed result per build and per check is recorded."
+ },
+ "S47E-4": {
+  "checks": [
+   "codex:tests.test_s47e_codex_instructions.LaunchTests.test_a_caller_cannot_turn_project_instructions_back_on",
+   "codex:tests.test_s47e_codex_instructions.LaunchTests.test_every_codex_model_launch_loads_no_project_instruction_file",
+   "codex:tests.test_s47e_codex_instructions.LaunchTests.test_the_bridge_launch_digest_covers_the_setting",
+   "codex:tests.test_s47e_codex_instructions.LaunchTests.test_the_reason_is_stated_where_the_launch_is_described",
+   "codex:tests.test_s47e_codex_instructions.RecordedProbeTests.test_the_probe_passed_on_both_builds_under_the_current_launch"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-4",
+  "statement": "A failed probe is a result: every Codex model child is launched with -c project_doc_max_bytes=0, so no project instruction file (AGENTS.md, AGENTS.override.md or a fallback name of the working folder or a folder above it) is loaded, a caller cannot set another value, and both builds are probed live again under that launch."
+ },
+ "S47E-5": {
+  "checks": [
+   "codex:tests.test_s47e_codex_instructions.RecordedGateTests.test_a_failed_or_stale_check_does_not_keep_the_widened_range",
+   "codex:tests.test_s47e_codex_instructions.RecordedGateTests.test_both_builds_passed_the_s47c_checks_under_the_current_launch",
+   "codex:tests.test_s47e_codex_instructions.RecordedGateTests.test_both_pin_formats_follow_the_recorded_gate",
+   "codex:tests.test_s47e_codex_instructions.RecordedGateTests.test_the_bridge_comment_names_the_launch_the_codex_checks_ran_on"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-5",
+  "statement": "The launch change keeps the Codex pins only through the S47c G1 rule: the S47C-1 comparison and the S47C-2 live probes a-e are rerun on the new launch (0.174.0 comparison and live, 0.169.0 live), recorded on one identity each, and both Codex pin formats follow that record."
+ },
+ "S47E-C1": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_documentation_states_coverage_and_probe_limits",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_observation_and_billing_zero_budget"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-C1",
+  "statement": "ACCEPT-2: All Codex model paths including observation and billing carry the zero project-document budget."
+ },
+ "S47E-C2": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_documentation_states_coverage_and_probe_limits",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_runner_checks_transport_environment_before_diagnostic",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_runner_clean_transport_ignores_unsafe_process_home"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-C2",
+  "statement": "ACCEPT-2: Document exact non-model exemptions and check the real runner transport environment before diagnostics."
+ },
+ "S47E-C3": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_codex_home_must_be_real_owned_directory",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_container_login_mount_wins_over_process_home",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_container_preparation_refuses_unnamed_mount"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-C3",
+  "statement": "ACCEPT-2: Refuse missing, linked, non-directory or foreign-owned homes; check the container login mount or refuse when unnamed."
+ },
+ "S47E-C4": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_container_login_mount_wins_over_process_home",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_container_preparation_refuses_unnamed_mount",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_public_adapters_use_child_home_before_first_process"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-C4",
+  "statement": "ACCEPT-2: Exercise real public bridge, gate, runner start/resume, observation and container preparation boundaries with opposing parent and child homes."
+ },
+ "S47E-C5": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_documentation_states_coverage_and_probe_limits"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-C5",
+  "statement": "ACCEPT-2: State bridge-only live/mock coverage and zero-budget fallback filename exclusion with honest probe limits."
+ },
+ "S47E-C6": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_brief_and_status_have_no_owner_paths"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-C6",
+  "statement": "ACCEPT-2: Remove owner paths from the S47e brief and status."
+ },
+ "S47E-D1": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_configured_container_preparation_checks_the_mounted_home",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_reserved_container_preparation_checks_the_mounted_home"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-D1",
+  "statement": "ACCEPT-3 D1: Real registry, journal and admission fixtures exercise reserved and configured container preparation homes in both directions, bind the checked home to the LoginStore mount and detect omitted or host-home checks by assertion failure."
+ },
+ "S47E-D2": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_container_command_refuses_non_dict_plainly"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-D2",
+  "statement": "ACCEPT-3 D2: A non-dict container command request receives a plain ValueError refusal before dictionary access."
+ },
+ "S47E-D3": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_brief_and_status_have_no_owner_paths",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_live_probes_require_explicit_sign_in_location",
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_probe_locations_come_from_the_explicit_environment"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-D3",
+  "statement": "ACCEPT-3 D3: Live probes require an explicit sign-in location before setup; all committed S47e Markdown and Python files exclude owner home, temporary and sibling-worktree sign-in paths."
+ },
+ "S47E-D4": {
+  "checks": [
+   "codex:tests.test_s47e_acceptance.AcceptanceTests.test_billing_inventory_and_observation_evidence_are_honest"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-D4",
+  "statement": "ACCEPT-3 D4: Label the billing-profile inventory row as runner argv, record the missing real billing-launcher coverage and exclude the observation override subtest from exclusion evidence."
+ },
+ "S47E-R2-1": {
+  "checks": [
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_bridge_worker_uses_actual_environment_and_returns_terminal_refusal",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_child_home_selection_uses_explicit_environment_and_default_home",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_every_path_refuses_unsafe_personal_files_before_spawn",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_launch_validation_raises_instead_of_returning_an_ignored_reason",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_observation_refusal_survives_worker_owner_and_is_not_retryable",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_relative_home_cannot_check_a_different_working_directory",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_runner_rechecks_actual_home_on_resume_and_blocks_without_retry"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-R2-1",
+  "statement": "FIX-R2 R2-1: Before every Codex model-child argv path, including observation, billing and runner resume, inspect its effective home and refuse either personal AGENTS filename with content, unreadable metadata/permissions, a symlink or a non-regular file; give codex_personal_instructions_present and the path-specific plain instruction to empty or move it."
+ },
+ "S47E-R2-2": {
+  "checks": [
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_bridge_worker_uses_actual_environment_and_returns_terminal_refusal",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_every_path_refuses_unsafe_personal_files_before_spawn",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_launch_validation_raises_instead_of_returning_an_ignored_reason",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_missing_and_empty_regular_files_keep_argv_environment_and_bytes",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_observation_refusal_survives_worker_owner_and_is_not_retryable",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_relative_home_cannot_check_a_different_working_directory",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_runner_initial_refusal_is_terminal_not_failed_start_retry",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_runner_rechecks_actual_home_on_resume_and_blocks_without_retry"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-R2-2",
+  "statement": "FIX-R2 R2-2: Red-first path-table tests prove refusal before spawn, missing and empty regular files preserve launch, and refusal is terminal without crash accounting or retry, including observation/billing and resumed runner."
+ },
+ "S47E-R2-3": {
+  "checks": [
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_launch_digest_and_public_builder_inventory_are_unchanged",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_reason_registration_and_release_documentation"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-R2-3",
+  "statement": "FIX-R2 R2-3: Document enforced refusal and the 0.5.0 separate helper home, register the reason through preparation, worker, dispatch and observation contracts, and preserve argv/environment and launch digest without a version bump."
+ },
+ "S47E-R2-4": {
+  "checks": [
+   "codex:tests.test_providers.ProviderObservationTests.test_trusted_tools_keeps_missing_path_absent_and_removes_fake_home",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_child_home_selection_uses_explicit_environment_and_default_home",
+   "codex:tests.test_s47e_personal_refusal.PersonalInstructionsTests.test_missing_and_empty_regular_files_keep_argv_environment_and_bytes"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-R2-4",
+  "statement": "FIX-R2 R2-4: Test only temporary Codex homes; metadata-only checks never read personal instruction bytes or alter the files, and never plant or touch files in the owner real Codex home."
+ },
+ "S47E-U1": {
+  "checks": [],
+  "source": "tests/requirements/s47e.json#S47E-U1",
+  "statement": "FIX-R1 U1: investigate supported exclusion of CODEX_HOME/AGENTS.md and AGENTS.override.md without copying credentials or breaking sign-in; prove isolation mock-first and live on 0.174.0 and 0.169.0, or retain the unsupported gap, evidence and narrowest pin proposal. Probe safety and failed diagnostic records do not demonstrate isolation."
+ },
+ "S47E-U1-PROBE": {
+  "checks": [
+   "codex:tests.test_s47e_user_instructions.ProbeSafetyTests.test_a_symlink_is_not_followed_or_removed",
+   "codex:tests.test_s47e_user_instructions.ProbeSafetyTests.test_cleanup_preserves_a_replacement_file",
+   "codex:tests.test_s47e_user_instructions.ProbeSafetyTests.test_existing_user_file_is_never_overwritten_even_without_exclusive",
+   "codex:tests.test_s47e_user_instructions.ProbeSafetyTests.test_invalid_name_is_rejected_before_any_file_is_created",
+   "codex:tests.test_s47e_user_instructions.ProbeSafetyTests.test_missing_host_scratch_refuses_with_native_run_message",
+   "codex:tests.test_s47e_user_instructions.ProbeSafetyTests.test_mock_result_checks_every_request_and_child_exit",
+   "codex:tests.test_s47e_user_instructions.ProbeSafetyTests.test_partial_plant_failure_removes_only_created_names",
+   "codex:tests.test_s47e_user_instructions.ProbeSafetyTests.test_recorded_diagnostic_is_failed_not_live_evidence"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-U1-PROBE",
+  "statement": "FIX-R1 U1 probe support: plant only exclusive allow-listed user instruction files, preserve existing/replacement files, reject incomplete or leaking request evidence, report native-only preconditions, and retain failed offline diagnostics without presenting them as production isolation proof."
+ },
+ "S47E-U2": {
+  "checks": [
+   "codex:tests.test_s47e_user_instructions.RetainedLaunchTests.test_runner_and_resume_keep_project_docs_disabled"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-U2",
+  "statement": "FIX-R1 U2: retain the project-instruction exclusion setting on the runner and resumed runner paths, matching the Claude runner."
+ },
+ "S47E-U3": {
+  "checks": [
+   "codex:tests.test_s47e_user_instructions.RetainedLaunchTests.test_unchanged_launch_keeps_the_existing_gate_identity"
+  ],
+  "source": "tests/requirements/s47e.json#S47E-U3",
+  "statement": "FIX-R1 U3: rerun S47C-1 and S47C-2 a-e only if the production launch changes again; retain the exact current launch digest and do not relabel stale records."
+ },
  "S8-HM3-1": {
   "checks": [
    "codex:tests.test_health_holds.HoldsTests.test_account_orphan_is_reported",

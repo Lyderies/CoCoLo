@@ -35,7 +35,7 @@
     "adapters/claude.py:ClaudeAdapter.providers_observe_claude:_bounded_output",
     "adapters/claude.py:GatedLaunch.spawn:popen",
     "adapters/claude_runner.py:ClaudeTransport.start:ProcGroup",
-    "adapters/codex.py:CodexAdapter.bridge_run_codex:run_child",
+    "adapters/codex.py:CodexAdapter._bridge_run_codex:run_child",
     "adapters/codex.py:CodexAdapter.providers_codex_exec_options:_bounded_output",
     "adapters/codex_gate.py:open_session:popen",
     "adapters/codex_runner.py:CodexTransport._launch:ProcGroup",

@@ -951,6 +951,7 @@ def run(args, root):
             adapter = probe_adapter(base, evidence.tool_command(provider=base.provider_id))
             token, bridge = intent(launcher, journal, adapter.provider_id, identity)
             tokens.append(token)  # cleanup owns even a launch interrupted before returning an id
+            launcher.admit_dispatch(journal.container_entry(bridge)['run_handle'], adapter.provider_id)
             request = bridge_request(adapter, workspace)
             registry = OwnedExecutionRegistry()
             registry.container_launch = launcher

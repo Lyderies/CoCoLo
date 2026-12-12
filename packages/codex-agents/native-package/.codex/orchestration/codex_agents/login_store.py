@@ -849,10 +849,12 @@ class LoginStore:
             if reserved is None:
                 os.pwrite(lease._fd, b"active\n", 0)
                 os.fsync(lease._fd)
+            if selected.provider == 'codex' and not login:
+                request = {**request, '_codex_home': str(selected.path)}
             command = adapter.container_login_command() if login else adapter.container_command(request)
             stdin_data = None if login else adapter.container_stdin(request)
             launch = child_launch(selected.provider, command, child_environment(selected.provider),
-                                  purpose='login' if login else 'model', path='container')
+                                  purpose='login' if login else 'model', path='container', container_home=selected.path)
             plan = ChildPlan(tuple(launch.argv), launch.environment, None, selected, stdin_data)
             handle = run(plan)
         except BaseException as error:

@@ -1618,6 +1618,20 @@ class Runner:
         if not self._replacement_allowed():     # A4R-3: never while an earlier session may still be alive
             self._release_pending_writer()
             return False
+        checked_adapter = None
+        if provider == 'codex':
+            from .child_launch import CodexPersonalInstructionsRefused, check_codex_personal_instructions
+            try:
+                pending = getattr(self, '_reserved_runner_adapter', None)
+                checked_adapter = (pending if pending is not None and pending.provider == provider
+                                   else self.registry.resolve_provider(provider).open_runner_session(pol))
+                check_codex_personal_instructions(checked_adapter.env())
+            except CodexPersonalInstructionsRefused as error:
+                self._release_pending_writer()
+                self.log_event('start_failed', error=error.reason_code)
+                self.alert(error.reason_code, error.message, reason=error.reason_code)
+                self.stop_run(error.reason_code, 1)
+                return False
         if self.weighted_usage(provider):
             why = self.codex_unavailable_reason()
             if why:         # an unenforceable budget is no budget: Codex is unavailable, Claude is not (RT-19j)
@@ -1653,7 +1667,7 @@ class Runner:
                 self._reserved_runner_adapter = None
             else:
                 self._release_pending_writer()
-                s.adapter = adapter.open_runner_session(pol)
+                s.adapter = checked_adapter if checked_adapter is not None else adapter.open_runner_session(pol)
             if contained_predecessor is not None:
                 from .adapters.contained_transport import ContainedTransport
                 if (not isinstance(s.adapter, ContainedTransport)
@@ -1671,6 +1685,10 @@ class Runner:
                 self.send_first(raise_errors=True)
         except (NotImplementedError, OSError, KeyError, ValueError, subprocess.SubprocessError) as e:
             self._release_pending_writer()
+            from .child_launch import CodexPersonalInstructionsRefused
+            if isinstance(e, CodexPersonalInstructionsRefused):
+                self.alert(e.reason_code, e.message, reason=e.reason_code)
+                self.stop_run(e.reason_code, 1)
             self.log_event("container_rotation_failed" if contained_predecessor is not None else "start_failed",
                            error=str(e))
             self._first_pending = None
@@ -1904,6 +1922,10 @@ class Runner:
         """The Codex session takes no further turn. Plan window: hand off from the record packet (no model call) and
         start again after the reset. Usage unreadable twice: fail closed (RT-19j)."""
         s = self.session
+        if blk.get('reason') == 'codex_personal_instructions_present':
+            self.alert(blk['reason'], blk['message'], reason=blk['reason'])
+            self.stop_run(blk['reason'], 1)
+            return False
         if blk.get("reason") != "codex_window_reached":
             why = self.codex_unavailable or "Codex usage could not be read for two turns in a row"
             self.codex_unavailable = why

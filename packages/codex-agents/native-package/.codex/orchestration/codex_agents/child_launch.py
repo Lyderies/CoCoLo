@@ -21,6 +21,8 @@ import stat
 import sys
 from threading import RLock, get_ident, local as _thread_local
 import time
+
+from .contracts import ContractError
 from typing import NamedTuple
 
 CODEX_DISABLED_FEATURES = (
@@ -32,6 +34,15 @@ CODEX_DISABLED_FEATURES = (
 # off. The table's disable_native_tools removes that namespace (0.164/0.169).
 CODEX_SUBAGENT_TOOLS_SETTING = 'features.multi_agent_v2={enabled=false,disable_native_tools=true}'
 CODEX_WEB_SEARCH_SETTING = 'web_search="disabled"'
+# S47E-4: no Codex model child loads a project instruction file. Codex reads AGENTS.override.md (else AGENTS.md, else
+# the configured fallback names) of the working folder, and of every folder from the project root (found by a `.git`
+# marker) down to it, into the child's context as "AGENTS.md instructions"; `--ignore-user-config` and
+# `--ignore-rules` do not stop that (live probe, codex-cli 0.169.0 and 0.174.0: the export's AGENTS.override.md
+# reached the child, and a parent AGENTS.md did with a `.git` marker above the export). A zero project-doc budget
+# makes both builds load none of them (docs/requirements/s47e/EVIDENCE.md). A project .codex/ folder (config.toml,
+# profiles, instruction files, prompts, rules) was not loaded with or without it. The user-level
+# $CODEX_HOME/AGENTS.md is checked separately before launch: S47E-R2 refuses personal instructions.
+CODEX_PROJECT_DOCS_SETTING = 'project_doc_max_bytes=0'
 CODEX_APPROVAL_SETTING = 'approval_policy="never"'
 CLAUDE_DENIED_TOOLS = 'Agent,Task,TeamCreate,TeamDelete,SendMessage,WebFetch,WebSearch,ToolSearch'
 # Claude's built-in plugins are on unless settings turn them off; --setting-sources cannot. One list for every child
@@ -142,6 +153,55 @@ CHILD_SESSION_PATHS = frozenset({'restricted', 'bridge', 'container', 'gate', 'b
 OBSERVATION_ARGS = ['app-server', '--listen', 'stdio://']
 
 
+CODEX_PERSONAL_INSTRUCTIONS_REASON = 'codex_personal_instructions_present'
+
+
+class CodexPersonalInstructionsRefused(ContractError):
+    """A terminal pre-launch refusal, never a child crash or a retryable provider error."""
+
+    def __init__(self, path, *, home=False):
+        self.reason_code = CODEX_PERSONAL_INSTRUCTIONS_REASON
+        self.message = (f'Your personal Codex instructions file {path} has content; '
+                        'CoCoLo helpers must not read it. Empty it or move it, then try again.')
+        if home:
+            self.message = (f'Your Codex home {path} must be an existing real directory owned by you; '
+                            'CoCoLo helpers cannot safely check personal instructions there. Choose a valid home, then try again.')
+        super().__init__(self.reason_code, reason=self.message,
+                         next_step='Empty it or move it, then try again.')
+
+
+def check_codex_personal_instructions(environment=None):
+    """S47E-R2: inspect metadata only, never instruction bytes or credentials.
+
+    None denotes the inherited environment of an argv-only caller. An explicit mapping is the child's entire
+    environment: no parent CODEX_HOME leaks into it. Match Codex's HOME, then password-database fallback.
+    This is a pre-launch check, not a filesystem lock against later owner edits.
+    """
+    environment = os.environ if environment is None else environment
+    home = environment.get('CODEX_HOME')
+    if not home or not home.strip():
+        home = os.path.join(environment.get('HOME') or pwd.getpwuid(os.getuid()).pw_dir, '.codex')
+    if not os.path.isabs(home):
+        raise CodexPersonalInstructionsRefused(os.path.join(home, 'AGENTS.md'))
+    try:
+        info = os.lstat(home)
+    except (OSError, ValueError):
+        raise CodexPersonalInstructionsRefused(home, home=True) from None
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise CodexPersonalInstructionsRefused(home, home=True)
+    for name in ('AGENTS.md', 'AGENTS.override.md'):
+        path = os.path.join(home, name)
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            raise CodexPersonalInstructionsRefused(path) from None
+        if (not stat.S_ISREG(info.st_mode) or info.st_size != 0 or not info.st_mode & 0o444
+                or not os.access(path, os.R_OK)):
+            raise CodexPersonalInstructionsRefused(path)
+
+
 class ChildLaunch(NamedTuple):
     argv: list[str]
     environment: dict[str, str]
@@ -153,7 +213,7 @@ def without_cocolo_variables(environment):
             if not str(key).upper().startswith('COCOLO_') or key in CHILD_COCOLO_VARIABLES}
 
 
-def child_launch(provider, argv, environ=None, *, purpose='model', path='restricted', command_prefix=None):
+def child_launch(provider, argv, environ=None, *, purpose='model', path='restricted', command_prefix=None, container_home=None):
     """Build argv/config/environment once, independently of the launch path.
 
     Existing paths retain their exact launch contract. The Codex bridge's
@@ -180,12 +240,19 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         if not prefix or arguments[:len(prefix)] != prefix or not any(tuple(arguments[len(prefix):]) == tail for tail in tails):
             raise ValueError('non-model child must be a fixed diagnostic or login command')
         return ChildLaunch(arguments, environment)
+    if provider == 'codex':
+        if path == 'container':
+            if container_home is None:
+                raise CodexPersonalInstructionsRefused('<unnamed container login home>', home=True)
+            check_codex_personal_instructions({'CODEX_HOME': str(container_home)})
+        else:
+            check_codex_personal_instructions(environ)
     if command_prefix is not None:
         raise ValueError('command prefix is only supported for fixed diagnostics or login')
     if provider == 'claude':
         for key in CLAUDE_SOURCE_VARIABLES:     # S47D-K3: on every Claude model path
             environment.pop(key, None)
-    if provider == 'codex' and path == 'observation' and arguments[1:] != OBSERVATION_ARGS:
+    if provider == 'codex' and path == 'observation' and arguments[1:] not in (OBSERVATION_ARGS, [OBSERVATION_ARGS[0], '-c', CODEX_PROJECT_DOCS_SETTING, *OBSERVATION_ARGS[1:]]):
         # A2M2-1 (fix round r1): the label never buys an unmarked, unrestricted Codex child. Observation is only the
         # fixed stdio listener the read-only session (adapters/app_server.py) drives with the allow-listed reads.
         raise ValueError('the observation path launches only `codex app-server --listen stdio://`')
@@ -197,12 +264,29 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         # A4R-1: the runner path drops the same variables as the restricted path (agent teams included).
         for key in ('CODEX_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'):
             environment.pop(key, None)
+    # Observation and billing return early below, but still exclude every project filename.
+    if provider == 'codex' and path in {'observation', 'billing'} and arguments:
+        expanded = []
+        for part in arguments:
+            if part.startswith('--config='):
+                expanded.extend(('--config', part.split('=', 1)[1]))
+            elif part.startswith('-c') and part != '-c':
+                expanded.extend(('-c', part[2:]))
+            else:
+                expanded.append(part)
+        for flag, value in zip(expanded, expanded[1:]):
+            if flag in {'-c', '--config'} and value.split('=', 1)[0].strip() == 'project_doc_max_bytes':
+                if value != CODEX_PROJECT_DOCS_SETTING:
+                    raise ValueError('child project instructions cannot be enabled')
+        if not any(flag in {'-c', '--config'} and value == CODEX_PROJECT_DOCS_SETTING
+                   for flag, value in zip(expanded, expanded[1:])):
+            arguments[2:2] = ['-c', CODEX_PROJECT_DOCS_SETTING]
     # Paths with an existing exact contract keep it; the runner and the fixed
     # in-image container commands lacked the S-1 restrictions and receive them.
     if path not in {'restricted', 'runner', 'container'} and not (provider == 'codex' and path in {'bridge', 'gate'}):
         return ChildLaunch(arguments, environment)
     if provider == 'codex':
-        settings = (CODEX_SUBAGENT_TOOLS_SETTING, CODEX_WEB_SEARCH_SETTING)
+        settings = (CODEX_SUBAGENT_TOOLS_SETTING, CODEX_WEB_SEARCH_SETTING, CODEX_PROJECT_DOCS_SETTING)
         # Inspect alternate spellings without rewriting the caller's argv.
         expanded = []
         for part in arguments:
@@ -225,6 +309,8 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
                         raise ValueError('child feature override conflicts with profile')
                 if key == 'web_search' and value != CODEX_WEB_SEARCH_SETTING:
                     raise ValueError('child web search cannot be enabled')
+                if key == 'project_doc_max_bytes' and value != CODEX_PROJECT_DOCS_SETTING:
+                    raise ValueError('child project instructions cannot be enabled')
             index += 1
         # A scalar false must not overwrite the table that disables native tools.
         for index in range(len(arguments)-1, -1, -1):

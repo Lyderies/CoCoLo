@@ -1,5 +1,5 @@
 """Codex's existing subscription-only, read-only execution boundary."""
-from ..child_launch import child_launch, refuse_native
+from ..child_launch import CodexPersonalInstructionsRefused, check_codex_personal_instructions, child_launch, refuse_native
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
@@ -32,13 +32,48 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         """S20: interactive owner sign-in, using only the mounted CoCoLo login."""
         return tuple(child_launch('codex', ['/usr/local/bin/codex', 'login', '--device-auth'], purpose='login').argv)
 
+    def prepare_container_bridge(self, execution, arguments, stdin_data, workspace):
+        from ..owned_execution import ExecutionTicket
+        if type(execution) is ExecutionTicket and execution.container_enabled():
+            try:
+                registry = execution._registry
+                entry = registry._entry(execution)
+                launcher = registry.container_launch
+                intent = launcher.journal.container_entry(entry.key.bridge_run_id)
+                with launcher._stops_lock:
+                    reserved = launcher._admissions.get(intent['run_handle']) if intent else None
+                    if reserved is not None:
+                        selected = reserved[1]
+                        if selected.provider != 'codex':
+                            raise ValueError('wrong login provider')
+                        home = selected.path
+                    else:
+                        name = dict(launcher.config.login_names).get('codex')
+                        from ..login_store import _NAME, _plain_path
+                        if not isinstance(name, str) or not _NAME.fullmatch(name):
+                            raise ValueError('unnamed login')
+                        home = _plain_path(launcher.current_runtime().state_root / 'logins' / 'codex' / name)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                raise CodexPersonalInstructionsRefused('<unnamed container login home>', home=True) from None
+            check_codex_personal_instructions({'CODEX_HOME': str(home)})
+            execution.prepare_container(self, {'bridge_argv': tuple(arguments), 'bridge_stdin': stdin_data,
+                'workspace': str(workspace), '_codex_home': str(home)}, workspace)
+            return True
+        return super().prepare_container_bridge(execution, arguments, stdin_data, workspace)
+
     def container_command(self, request):
-        """S20: fixed in-image command, never the host client's credential environment."""
+        """S20: fixed in-image command; check the host path of the selected login mount."""
+        if not isinstance(request, dict):
+            raise ValueError('a nonempty contained prompt is required')
+        home = request.get('_codex_home')
+        if home is None:
+            raise CodexPersonalInstructionsRefused('<unnamed container login home>', home=True)
+        check_codex_personal_instructions({'CODEX_HOME': str(home)})
         if isinstance(request, dict) and 'bridge_argv' in request:
             self.container_stdin(request)
             return self.container_bridge_command(request, '/usr/local/bin/codex')
         self.container_stdin(request)
-        return tuple(child_launch('codex', ['/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-'], path='container').argv)
+        return tuple(child_launch('codex', ['/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-'], path='container', container_home=home).argv)
 
     def container_stdin(self, request):
         if isinstance(request, dict) and 'bridge_argv' in request:
@@ -157,7 +192,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             return "unknown"
         return value if value in CODEX_DENIED_ITEM_LABELS else "unknown"
 
-    def bridge_launch(self, runtime, *, route, assignment, role_prompt, export, control, schema, executable, worker_result_path=None):
+    def bridge_launch(self, runtime, *, route, assignment, role_prompt, export, control, schema, executable, worker_result_path=None, child_environment=None):
         """Build the exact bridge launch, also used by the standalone owner-927 probe."""
         CODEX_APPROVAL_SETTING = runtime.CODEX_APPROVAL_SETTING
         CODEX_DEVELOPER_INSTRUCTIONS_KEY = runtime.CODEX_DEVELOPER_INSTRUCTIONS_KEY
@@ -187,10 +222,20 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             "-",
         ]
         stdin_data = runtime.prompt_stdin(runtime.child_prompt(assignment, worker_result_path=worker_result_path))
-        return child_launch('codex', arguments, path='bridge').argv, stdin_data, original_schema
+        return child_launch('codex', arguments, child_environment, path='bridge').argv, stdin_data, original_schema
 
-    def bridge_run_codex(self, runtime, *, ledger, project_id, route, assignment, export, control, schema, environ, deadline_seconds, executable, worker_result_path, role_prompt, _execution, raw_answer):
+    def bridge_run_codex(self, runtime, **kwargs):
         refuse_native('codex', 'bridge')  # GL-SCOPE-1 backstop; bridge.dispatch refuses before its intent
+        try:
+            return self._bridge_run_codex(runtime, **kwargs)
+        except CodexPersonalInstructionsRefused as error:
+            route = kwargs['route']
+            return None, {'provider': 'codex', 'requested_model': route['model'], 'observed_model': None,
+                          'effort': route['effort'], 'wall_seconds': 0, 'read_containment': 'advisory',
+                          'rerouted': False, 'usage': None, 'outcome': error.reason_code,
+                          'launch_refusal': error.message}
+
+    def _bridge_run_codex(self, runtime, *, ledger, project_id, route, assignment, export, control, schema, environ, deadline_seconds, executable, worker_result_path, role_prompt, _execution, raw_answer):
         CODEX_ALLOWED_EVENTS = runtime.CODEX_ALLOWED_EVENTS
         CODEX_ALLOWED_ITEMS = runtime.CODEX_ALLOWED_ITEMS
         CODEX_ITEM_EVENTS = runtime.CODEX_ITEM_EVENTS
@@ -198,9 +243,11 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         MAX_RESULT_BYTES = runtime.MAX_RESULT_BYTES
         _SCRUB_MARGIN_BYTES = runtime._SCRUB_MARGIN_BYTES
         model = route["model"]
+        environment = runtime.client_environment(environ, control.parent / 'tmp')
+        check_codex_personal_instructions(environment)
         arguments, stdin_data, original_schema = self.bridge_launch(runtime, route=route, assignment=assignment,
             role_prompt=role_prompt, export=export, control=control, schema=schema, executable=executable,
-            worker_result_path=worker_result_path)
+            worker_result_path=worker_result_path, child_environment=environment)
         last_message = control / "last-message.json"
         contained = self.prepare_container_bridge(_execution, arguments, stdin_data, control.parent)
         # VF-INV-e: the host counts the child's model turns and commands, and stops it above the
@@ -270,7 +317,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
 
         shapes = runtime.event_shapes.recorder("codex", requested=route["model"], effort=route["effort"])
         started = runtime.time.monotonic()
-        launch = child_launch('codex', arguments, runtime.client_environment(environ, control.parent / "tmp"), path='bridge')
+        launch = child_launch('codex', arguments, environment, path='bridge')
         try:
             outcome = runtime.run_child(
                 launch.argv,
@@ -588,6 +635,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         return False
 
     def validate_launch_client(self, runtime, identity, executable, environ, workspace):
+        check_codex_personal_instructions(runtime.client_environment(environ, workspace / 'tmp'))
         options = runtime.codex_exec_options(executable, environ=environ, tmpdir=workspace / 'tmp')
         if not set(runtime.CODEX_REQUIRED_EXEC_OPTIONS) <= options:
             raise runtime.BridgeRefused('codex_exec_options_unavailable')
@@ -776,6 +824,10 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         usage['tool_calls'] = 1 if item_type in {'commandExecution', 'mcpToolCall', 'dynamicToolCall'} else 0
         return runtime._event(key=digest_key, identity=f"{method}\x00{thread}\x00{params.get('turnId')}\x00{item_id}\x00{item_type}\x00{status}", run_id=run_id, turn_id=turn_id, assignment_id=None, parent_run_id=None, observed_at_ms=timestamp, event_code='item_completed', model=None, role=None, status=status, stop_reason=None, tool_digest=runtime.keyed_digest(digest_key, item_type), item_digest=runtime.keyed_digest(digest_key, item_id), coverage=coverage, usage=usage)
     def preparation_refusal(self, runtime, environ, export, executable, workspace):
+        try:
+            check_codex_personal_instructions(runtime.client_environment(environ, workspace / 'tmp'))
+        except CodexPersonalInstructionsRefused as error:
+            return error.reason_code
         options = runtime.codex_exec_options(executable, environ=environ, tmpdir=workspace / 'tmp')
         return None if set(runtime.CODEX_REQUIRED_EXEC_OPTIONS) <= options else 'preparation_client_unsupported'
 

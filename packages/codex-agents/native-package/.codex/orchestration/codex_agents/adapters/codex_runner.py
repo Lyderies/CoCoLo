@@ -1,5 +1,5 @@
 """RT-18/19 Codex session transport, ported from a92d479."""
-from ..child_launch import child_launch, refuse_native
+from ..child_launch import CodexPersonalInstructionsRefused, child_launch, refuse_native
 import glob
 import re
 import os
@@ -71,11 +71,12 @@ class CodexTransport(Adapter):
                                                                "-c", "model_reasoning_effort=" + effort,
                                                                "-c", 'sandbox_mode="%s"' % pol.get("codex_sandbox", "workspace-write"),
                                                                "-c", 'approval_policy="never"']
-        return child_launch('codex', argv + ([thread_id] if thread_id else []) + ["-"], path='runner').argv
+        return child_launch('codex', argv + ([thread_id] if thread_id else []) + ["-"], self._env if self._env is not None else self.env(), path='runner').argv
 
     def start(self, model, effort, cwd, extra_env=None):
         self._model, self._effort, self._cwd = model, effort, str(cwd)
-        self._env = child_launch('codex', self.argv_for(model, effort), self.env(extra_env), path='runner').environment
+        self._env = self.env(extra_env)
+        self._env = child_launch('codex', self.argv_for(model, effort), self._env, path='runner').environment
         self._closed = self._dead = False
 
     def is_alive(self):
@@ -123,9 +124,18 @@ class CodexTransport(Adapter):
         """Start one turn (the lock is held). A start failure raises OSError to the caller; during a runner session
         the turn is refused (providers.NativeLaunchRefused, never an OSError start failure; GL-SCOPE-1)."""
         refuse_native('codex', 'runner')
+        try:
+            launch = child_launch('codex', self.argv_for(self._model, self._effort, self.thread_id),
+                                  self._env, path='runner')
+        except CodexPersonalInstructionsRefused as error:
+            self._blocked = {'reason': error.reason_code, 'message': error.message}
+            self._busy = False
+            self._unsent += [text, *self._pending]
+            self._pending = []
+            raise
         meter = orch_codex_usage.TurnMeter(self._find_rollout, orch_codex_usage.tail_size(self._find_rollout()),
                                            self._now, self._stop_pct)       # this turn's lines start here
-        proc = orch_proc.ProcGroup(self.argv_for(self._model, self._effort, self.thread_id), cwd=self._cwd,
+        proc = orch_proc.ProcGroup(launch.argv, cwd=self._cwd,
                                    env=self._env, linger=self._exit_wait)
         self.proc = proc
         self._turn_active = True

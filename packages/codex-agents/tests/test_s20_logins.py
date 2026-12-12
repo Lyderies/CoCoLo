@@ -44,7 +44,7 @@ class LoginTests(unittest.TestCase):
             lease = self.store.start(
                 adapter, "primary", request={"prompt": "hello"}, run=lambda p: plans.append(p)
             )
-            self.assertEqual(adapter.container_command({"prompt": "hello"}), plans[-1].command)
+            self.assertEqual(adapter.container_command({"prompt": "hello", "_codex_home": str(login.path)}), plans[-1].command)
             self.assertNotIn(str(self.owner), str(plans))
             lease.finish(gone=True)
 

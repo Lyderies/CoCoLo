@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT
+from test_framework import requirements
 
 from codex_agents import host_paths, providers
 from codex_agents.contracts import ContractError
@@ -340,6 +341,20 @@ class ProviderObservationTests(unittest.TestCase):
                     tmpdir=Path(directory), digest_key=KEY, observed_at_ms=NOW,
                     environ={"PATH": str(trusted)},
                 )
+
+    @requirements('S47E-R2-4', why_not_scenario='Checks the fixture home lifecycle without launching a provider.')
+    def test_trusted_tools_keeps_missing_path_absent_and_removes_fake_home(self) -> None:
+        with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
+            tools = Path(directory) / "missing-tools"
+            try:
+                with trusted_tools(tools):
+                    home = Path(providers._home())
+                    self.assertTrue(home.is_dir())
+                    self.assertFalse(home.is_relative_to(tools))
+                    self.assertFalse(tools.exists())
+            except FileNotFoundError as exc:
+                self.fail(f"trusted_tools must accept an absent tools path: {exc}")
+            self.assertFalse(home.exists())
 
     def test_clients_resolving_into_writable_locations_never_run(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:

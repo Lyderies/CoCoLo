@@ -1067,6 +1067,8 @@
  "codex:tests.test_claude_init_plugins": 7.71,
  "codex:tests.test_s47c_clients": 4.0,
  "codex:tests.test_s47d_claude": 5.0,
+ "codex:tests.test_s47e_codex_instructions": 3.0,
+ "codex:tests.test_s47e_user_instructions": 3.0,
  "codex:tests.test_claude_structured_output": 24.29,
  "codex:tests.test_cleanup_contracts": 6.57,
  "codex:tests.test_cleanup_contracts.CleanupContractTests.test_deterministic_roundtrip_exact_domain_frozen_values_and_no_authority": 0.66,
@@ -2896,6 +2898,7 @@
  "codex:tests.test_providers.ProviderObservationTests.test_codex_rate_limits_identify_windows_by_duration": 0.44,
  "codex:tests.test_providers.ProviderObservationTests.test_labels_are_allow_listed_and_identifiers_never_leak": 0.47,
  "codex:tests.test_providers.ProviderObservationTests.test_observe_claude_uses_fixed_arguments_without_api_keys": 0.47,
+ "codex:tests.test_providers.ProviderObservationTests.test_trusted_tools_keeps_missing_path_absent_and_removes_fake_home": 0.47,
  "codex:tests.test_publication_replay": 3.11,
  "codex:tests.test_publication_replay_driver": 36.09,
  "codex:tests.test_publication_replay_proofs": 1.08,
@@ -4490,5 +4493,7 @@
  "codex:tests.test_u20_helper_corrections": 20.0,
  "codex:tests.test_runner_check_authority": 20.0,
  "codex:tests.test_golive_recovery": 40.0,
- "codex:tests.test_golive_routing": 2.85
+ "codex:tests.test_golive_routing": 2.85,
+ "codex:tests.test_s47e_personal_refusal": 2.0,
+ "codex:tests.test_s47e_acceptance": 2.0
 }

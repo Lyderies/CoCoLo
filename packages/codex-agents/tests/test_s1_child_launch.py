@@ -1,5 +1,6 @@
 """S-1 argv contracts; no provider calls or real-CLI evidence claimed."""
 import importlib
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -52,7 +53,7 @@ def phase_b_violations(provider, path, argv, model_child):
     if path == 'observation':
         # Codex account observation runs app-server but may only read rate limits.
         from codex_agents import providers
-        if argv[1:] != ['app-server', '--listen', 'stdio://']:
+        if argv[1:] != ['app-server', '-c', 'project_doc_max_bytes=0', '--listen', 'stdio://']:
             missing.append('observation argv is not the fixed app-server command')
         if set(providers.APP_SERVER_METHODS) != {'initialize', 'account/rateLimits/read'} or \
                 set(providers.APP_SERVER_NOTIFICATIONS) != {'initialized'}:
@@ -174,6 +175,14 @@ def claude_plugin_settings(argv):
 
 
 def launches(root):
+    # S47E-R2-4: the observation builder must inspect a temporary account home, never the owner's.
+    from codex_agents import providers
+    (root / '.codex').mkdir(exist_ok=True)
+    with mock.patch.object(providers, '_home', return_value=str(root)):
+        return _launches(root)
+
+
+def _launches(root):
     """Exercise public builders, not copies of their argv construction."""
     rows = []
     for provider, adapter, transport in (('codex', CodexAdapter(), CodexTransport({})),
@@ -185,7 +194,7 @@ def launches(root):
             args['max_turns'] = 1
         rows.append((provider, 'bridge/worker/client-check', adapter.bridge_launch(bridge, **args)[0], True))
         rows.append((provider, 'runner', transport.argv_for('fixture', 'high'), True))
-        rows.append((provider, 'container', adapter.container_command({'prompt': 'fixture'}), True))
+        rows.append((provider, 'container', adapter.container_command({'prompt': 'fixture', '_codex_home': str(root / '.codex')}), True))
         rows.append((provider, 'container-login', adapter.container_login_command(), False))
     rows.append(('codex', 'runner-resume', CodexTransport({}).argv_for('fixture', 'high',
                  '00000000-0000-4000-8000-000000000001'), True))
@@ -237,6 +246,9 @@ def launches(root):
         except (OSError, providers.ObservationError):
             pass
         rows.append(('codex', path, captured[0], True))
+    from codex_agents.child_launch import child_launch
+    rows.append(('codex', 'billing-profile-on-runner-argv', child_launch('codex', CodexTransport({}).argv_for('fixture', 'high'),
+                 {'CODEX_HOME': str(root / '.codex')}, path='billing').argv, True))
     probe_root = root/'probe'
     (probe_root/'control').mkdir(parents=True)
     with mock.patch.object(bridge, 'private_workspace', return_value=probe_root), \
@@ -286,15 +298,20 @@ def profile_rows(provider, purpose, path):
 
 
 def credential_sweep(profile):
+    with tempfile.TemporaryDirectory() as home:
+        return _credential_sweep(profile, home)
+
+
+def _credential_sweep(profile, home):
     """Every provider x purpose x path profile, fed the synthetic credentials: (row, leaks, kept-markers, caller-intact)."""
     rows = []
     for provider in ('codex', 'claude'):
         for purpose in ('model', 'diagnostic', 'login'):
             for path in PATHS:
                 caller = {'HOME': '/fixture', 'PATH': '/usr/bin:/bin', **CREDENTIALS, **MARKERS,
-                          **(GATE_CODEX_HOME if path == 'gate' else {})}
+                          'CODEX_HOME': home}
                 before = dict(caller)
-                launch = profile(provider, profile_rows(provider, purpose, path), caller, purpose=purpose, path=path)
+                launch = profile(provider, profile_rows(provider, purpose, path), caller, purpose=purpose, path=path, container_home=home)
                 kept = {key: launch.environment.get(key) for key in MARKERS} == MARKERS and \
                     launch.environment.get('HOME') == '/fixture'
                 marked = provider == 'codex' and purpose == 'model' and path in CHILD_SESSION_PATHS
@@ -342,16 +359,24 @@ def production_child_environments():
 
 
 class ChildLaunchTests(unittest.TestCase):
+    def setUp(self):
+        self.home = self.enterContext(tempfile.TemporaryDirectory())
+        Path(self.home, '.codex').mkdir()
+        self.enterContext(mock.patch.dict(os.environ, {'HOME': self.home, 'CODEX_HOME': self.home}))
+        from codex_agents import child_launch
+        self.enterContext(mock.patch.object(child_launch.pwd, 'getpwuid',
+            return_value=SimpleNamespace(pw_dir=self.home, pw_name='fixture')))
+
     __why_not_scenario__ = 'Pure built-argv contracts and mocked process boundaries, with no services or provider calls.'
 
     def test_existing_launch_contract_preserves_arguments_and_environment(self):
         profile = importlib.import_module('codex_agents.child_launch').child_launch
-        environment = {'HOME': '/fixture', 'CODEX_EFFORT': 'high',
+        environment = {'HOME': '/fixture', 'CODEX_HOME': self.home, 'CODEX_EFFORT': 'high',
                        'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS': '0'}
         for provider, arguments, path in (
                 ('claude', ['claude', '-p', '--settings', '/settings'], 'bridge'),
                 ('claude', ['claude', '-p', '--', 'probe'], 'billing'),
-                ('codex', ['codex', 'app-server', '--listen', 'stdio://'], 'observation')):
+                ('codex', ['codex', 'app-server', '-c', 'project_doc_max_bytes=0', '--listen', 'stdio://'], 'observation')):
             with self.subTest(provider=provider, path=path):
                 launch = profile(provider, arguments, environment, path=path)
                 self.assertEqual(arguments, launch.argv)
@@ -373,7 +398,7 @@ class ChildLaunchTests(unittest.TestCase):
     def test_single_profile_and_environment(self):
         profile = importlib.import_module('codex_agents.child_launch').child_launch
         for provider in ('codex', 'claude'):
-            env = {'HOME': '/fixture', 'CODEX_EFFORT': 'ultra', 'CLAUDE_CODE_EFFORT_LEVEL': 'ultra'}
+            env = {'HOME': '/fixture', 'CODEX_HOME': self.home, 'CODEX_EFFORT': 'ultra', 'CLAUDE_CODE_EFFORT_LEVEL': 'ultra'}
             built = profile(provider, [provider, 'exec', '-'] if provider == 'codex' else [provider, '-p'], env)
             self.assertEqual('/fixture', built.environment['HOME'])
             self.assertNotIn('CODEX_EFFORT', built.environment)
@@ -450,7 +475,7 @@ class ChildLaunchTests(unittest.TestCase):
         # Launches lacking either ignore flag are rejected on every Codex exec path.
         for flag in ('--ignore-user-config', '--ignore-rules'):
             for path, built in (('runner', CodexTransport({}).argv_for('fixture', 'high')),
-                                ('container', list(CodexAdapter().container_command({'prompt': 'fixture'})))):
+                                ('container', list(CodexAdapter().container_command({'prompt': 'fixture', '_codex_home': self.home})))):
                 self.assertEqual([], phase_b_violations('codex', path, built, True), (path, flag))
                 self.assertNotEqual([], phase_b_violations('codex', path, [p for p in built if p != flag], True))
         self.assertNotEqual([], phase_b_violations('codex', 'version', ['codex', 'exec', '-'], False))
