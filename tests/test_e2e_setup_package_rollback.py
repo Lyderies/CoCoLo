@@ -459,6 +459,60 @@ class PackageRecoveryTests(unittest.TestCase):
                 if entered:
                     self.assertEqual([answer], json.loads(receiver.read_bytes()))
 
+    @requirements("L11.2", why_not_scenario="Restart a real earlier update after abrupt wizard process exit.")
+    def test_restarted_wizard_distinguishes_interruption_before_and_after_entry(self):
+        for entered in (False, True):
+            with self.subTest(entered=entered), e2e_support.World() as world:
+                trusted_interpreter_checks(world)
+                safety.set_up_previous(world, safety.previous_clone(world))
+                safety.quiet(world)
+                project = digest(str(world.project.resolve()).encode())
+                store = world.home / ".codex/cocolo-setup" / project
+                copies = world.home / ".codex/agent-orchestration"
+                journal = safety.shared.state_dir(world) / "update-takeover.json"
+                transient = f"{project[:12]}/.pins/bytecode-unproven.json"
+                self.assertFalse(journal.exists())
+                old = "        return _CLI[0].main()\n" if entered else (
+                    "    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:\n")
+                crash = '''        if tuple(args[:1]) == ("learning-update-takeover",) and "run" in args:
+            (Path.home() / ".e2e-bin/crash-site").touch()
+            os._exit(42)
+'''
+                safety.write_patches(world, [{
+                    "module": "setup_wizard.inproc" if entered else "setup_wizard.flow",
+                    "old": old, "new": crash + old if entered else old + crash,
+                }])
+                first = update_run(world, refuses=True)
+                self.assertFalse(first.timed_out)
+                self.assertNotEqual(0, first.code)
+                self.assertTrue((world.home / ".e2e-bin/crash-site").exists(), e2e_support.diagnostic_tail(first.text))
+                path, = store.glob("*.json")
+                prior = json.loads(path.read_bytes())
+                self.assertEqual("entered" if entered else "prepared", prior["phase"])
+                self.assertGreater(prior["persisted"], 0)
+                self.assertFalse(journal.exists())
+                managed, protected = inventory(world.project), inventory(copies)
+                self.assertIsNotNone(protected.pop(transient))
+                # A new wizard cannot use the previous Python process's in-memory ticket.
+                # Stop the second attempt before owner effects, after verifying reuse.
+                refuse_handover(world)
+                second = update_run(world, refuses=True)
+                self.assertFalse(second.timed_out)
+                self.assertNotEqual(0, second.code)
+                marker = world.home / ".e2e-bin/refused.json"
+                self.assertTrue(marker.is_file(), e2e_support.diagnostic_tail(second.text))
+                self.assertEqual({"ready": True, "bound": prior["bound"], "persisted": 0},
+                                 json.loads(marker.read_bytes()))
+                self.assertFalse(journal.exists())
+                self.assertTrue(safety.observe(world, ready=True).ready)
+                self.assertEqual(managed, inventory(world.project))
+                self.assertEqual(protected, inventory(copies))
+                next_path, = set(store.glob("*.json")) - {path}
+                second_record = json.loads(next_path.read_bytes())
+                self.assertEqual("fenced", second_record["phase"])
+                self.assertNotEqual(prior["run"], second_record["run"])
+                self.assertEqual(dict(prior, phase="entered" if entered else "fenced"), json.loads(path.read_bytes()))
+
     def prepare_existing_candidate(self, world):
         prepared = python_tool(world, ROOT / "packages/codex-agents", "install.py",
                                "prepare-bytecode", "--target", str(world.project), "--apply")

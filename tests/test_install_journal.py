@@ -53,6 +53,43 @@ sys.exit(module.main())
 
 
 class HandoverDecisionTests(unittest.TestCase):
+    @requirements("L11.2", why_not_scenario="Reopen private handover records with incomplete or changed evidence.")
+    def test_restart_refuses_missing_partial_changed_or_busy_decisions(self):
+        from setup_wizard import handover
+        import tempfile
+        for problem in ("missing", "truncated", "changed", "other project", "folder replaced", "concurrent"):
+            with self.subTest(problem=problem), tempfile.TemporaryDirectory() as temp:
+                home = Path(temp).resolve()
+                root = home / "project"
+                root.mkdir()
+                runtime, interpreter = "a" * 64, "b" * 64
+                key = hashlib.sha256(str(root).encode()).hexdigest()
+                store = home / ".codex/cocolo-setup" / key
+                candidate = root / ".codex/orchestration/.cocolo-bytecode" / runtime / interpreter
+                with handover.preparation(home, root, runtime, interpreter) as verified:
+                    candidate.mkdir(parents=True)
+                    verified({"ready": True, "bytecode_digest": "c" * 64, "writes": []})
+                receipt, = store.glob("*.json")
+                original = json.loads(receipt.read_bytes())
+                if problem == "missing":
+                    receipt.rename(home / "saved")
+                if problem == "truncated":
+                    receipt.write_bytes(b"{")
+                if problem in ("changed", "other project"):
+                    field = "bound" if problem == "changed" else "project"
+                    original[field] = "d" * 64
+                    receipt.write_bytes((json.dumps(original, sort_keys=True, separators=(",", ":")) + "\n").encode())
+                if problem == "folder replaced":
+                    candidate.rename(candidate.with_name("previous"))
+                    candidate.mkdir()
+                before = {p.name: p.read_bytes() for p in store.iterdir()}
+                lock = handover.locked(home, key) if problem == "concurrent" else contextlib.nullcontext()
+                with lock, self.assertRaises((OSError, ValueError)):
+                    with handover.preparation(home, root, runtime, interpreter):
+                        self.fail("a new preparation started from uncertain prior evidence")
+                self.assertEqual(before, {p.name: p.read_bytes() for p in store.iterdir()})
+                self.assertTrue(candidate.is_dir())
+
     @requirements("L11.2", why_not_scenario="Observe intent before preparation and change a disposable directory before entry.")
     def test_receiver_refuses_a_replaced_prepared_directory(self):
         from setup_wizard import handover

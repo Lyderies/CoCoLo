@@ -217,3 +217,15 @@ permission to clean up from this evidence. All 151 selected root checks
 passed in 56.436 seconds, including the two real wizard interruptions,
 the abrupt exit tests, authenticated candidate reuse, interrupted
 preparation resume, wizard source checks and metadata.
+
+## Reopening wizard decisions on disk
+
+L11.2. Interrupt the disposable earlier wizard at either side of
+receiver entry and launch the wizard again. Require positive verified
+reuse with no additional persisted files, no owner effects, an
+unchanged entered decision or an independently fenced still-prepared
+decision, and unchanged inventories after final proof. In separate
+fixtures stop before new preparation for missing, partial or changed
+evidence, replaced selected objects or a concurrent decision writer.
+Keep the exact pre-install refusal and all prior diagnostic tests.
+No file restoration is authorized.
