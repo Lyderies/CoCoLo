@@ -45,3 +45,13 @@ These coordinator and reporting tests are discriminators. They cannot prove
 real rollback, exclusion between concurrent installers, restoration after
 a crash, installed readiness or a successful retry. Keep real historical
 takeover intercepted while these obligations are open.
+
+## Continuation after another update takes over
+
+RS-B-B4t-10. A caller that has already matched a durable attempt must refuse
+to advance or finish a later one. Recheck under exclusion even for a valid
+replacement at the expected phase with the same project, root and successor.
+Leave the replacement bytes unchanged and perform no finish action. The
+deterministic check exercises the coordinator with a real journal and a
+recording operations port. Native ownership and interrupted installation
+still need separate evidence.

@@ -8395,6 +8395,7 @@
    "codex:tests.test_b4t_takeover.JournalTests.test_native_owner_failure_keeps_the_phase_and_never_exposes_raw_error_text",
    "codex:tests.test_b4t_takeover.JournalTests.test_preinstall_authorization_does_not_start_the_successor_on_an_older_project",
    "codex:tests.test_b4t_takeover.JournalTests.test_published_phase_names_follow_exit_authorization_and_the_completed_run_reads",
+   "codex:tests.test_b4t_takeover.JournalTests.test_stale_continuation_leaves_a_replacement_attempt_untouched",
    "codex:tests.test_b4t_takeover.LineageTests.test_B4t_5_chained_takeover_A_B_C",
    "codex:tests.test_b4t_takeover.MigrationCutsTests.test_B4t_10_internal_T5_crash_cuts",
    "codex:tests.test_b4t_takeover.MigrationCutsTests.test_B4t_10_pending_old_target_migrations",
