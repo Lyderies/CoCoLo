@@ -1259,3 +1259,92 @@ class RealLedgerRecoveryTests(unittest.TestCase):
             fence.assert_not_called()
             cleanup.assert_not_called()
         self.assertEqual([], self.capacity_requests)
+
+@requirements('GL-CUS-3', 'GL-CUS-6', why_not_scenario='Real ledger and journal, simulated container and network engines.')
+class OverlappingRecoveryTests(unittest.TestCase):
+    """H-N25: the monitor can stop a run, but only the project driver settles it."""
+
+    def setUp(self):
+        self.case = RealLedgerRecoveryTests('runTest')
+        self.addCleanup(self.case.doCleanups)
+        self.case.setUp()
+
+    def assert_retained(self):
+        c = self.case
+        self.assertTrue(c.dispatch_login.writer.active)
+        self.assertIn(c.networks.network_name(c.token), c.netpod.networks)
+        self.assertEqual(('held', None), c.slot())
+        self.assertEqual(('pending', None), c.binding())
+        self.assertEqual([], c.replies)
+        self.assertEqual(0, c.fixture.store._connection.execute(
+            'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+    def overlap(self, state):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from tests.test_health_containers import context
+        from codex_agents import health_containers
+
+        c = self.case
+        runtime = c.launcher.runtime
+        self.assertEqual(runtime.state_root / 'projects' / c.fixture.project / 'launches', c.journal.directory)
+        c.launcher.observe_after(c.started, c.admitted)
+        c.podman.stop_does_nothing = c.podman.rm_fails = True
+        if state == 'expired':
+            # Simulate a deadline that passed while the service was still alive.
+            entry = c.journal.entry(c.token)
+            c.journal._write(c.token, {**entry, 'deadline_at_ms': int(time.time() * 1000) - 1000})
+        elif state == 'stop_failed':
+            self.assertFalse(c.launcher.stop(c.started))
+        else:
+            c.journal.stopping(c.token)
+        if state != 'expired':
+            self.assertEqual(state, c.journal.entry(c.token)['state'])
+        self.assert_retained()
+
+        monitor = health_containers.ContainerCheck(runtime.state_root, settings=lambda: c.launcher.config,
+            runner=c.podman, host_files=c.host, monotonic=c.clock.monotonic, sleep=c.clock.sleep)
+        entered, resume = Event(), Event()
+        original = container_runtime.ContainerRuntime.stop
+        def pause_monitor(engine, ref, **kwargs):
+            if engine is not runtime and kwargs.get('labels', {}).get('cocolo.run') == c.token:
+                entered.set()
+                if not resume.wait(20):
+                    raise TimeoutError('monitor did not resume')
+            return original(engine, ref, **kwargs)
+
+        with mock.patch.object(container_runtime.ContainerRuntime, 'stop', pause_monitor), \
+                mock.patch.object(container_launch, 'networks_for_runtime', return_value=c.networks), \
+                ThreadPoolExecutor(max_workers=1) as pool:
+            check = pool.submit(monitor.run, context(30))
+            try:
+                self.assertTrue(entered.wait(5), check.result() if check.done() else 'monitor did not reach stop')
+                self.assertFalse(c.launcher.stop(c.started, now=True))
+                self.assertEqual('stop_failed', c.journal.entry(c.token)['state'])
+                self.assert_retained()
+            finally:
+                resume.set()
+            findings = check.result(timeout=25)
+        self.assertIn('orphan_stop_failed', [item.reason_code for item in findings])
+        self.assert_retained()
+        c.podman.stop_does_nothing = c.podman.rm_fails = False
+        c.finish_helpers()
+        c.restart()
+        c.sweep()
+        c.assert_settled()
+        self.assertFalse(c.dispatch_login.writer.active)
+        self.assertNotIn(c.networks.network_name(c.token), c.netpod.networks)
+        c.restart()
+        c.sweep()
+        self.assertEqual(1, len(c.replies))
+        self.assertEqual(1, c.fixture.store._connection.execute(
+            'SELECT COUNT(*) FROM project_account_settlements').fetchone()[0])
+
+    def test_stop_pending_during_monitor_sweep(self):
+        self.overlap('stopping')
+
+    def test_stop_retry_during_monitor_sweep(self):
+        self.overlap('stop_failed')
+
+    def test_expired_container_during_monitor_sweep(self):
+        self.overlap('expired')
