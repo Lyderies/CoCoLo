@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/s12t/STATUS.md",
+ "requirements": [
+  {
+   "id": "S12T-STARTUP-1",
+   "source": "tests/requirements/s12t.json#S12T-STARTUP-1",
+   "statement": "collector_startup refuses to start a second collector: while another writer owns the ledger (collector writer is busy), while another process holds the startup lock (collector startup is in progress), while the endpoint file is still present (collector endpoint is still present), for an inherited startup lock that is no longer held (collector startup lock was released) and for an inherited descriptor below 3 (invalid collector startup lock); otherwise it yields the held lock descriptor and closes it afterwards."
+  }
+ ]
+}
