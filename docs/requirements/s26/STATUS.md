@@ -550,3 +550,11 @@ material (scripts/publish-policy.json `forbidden_additions`). They were copied t
 ## First task after installation
 
 L5.1 through L5.3 require a working first task on each primary. A fresh setup completed but the lifecycle missed worker or verifier results. Check the first failing step, then apply the same preflight, record, verification and close requirements in each isolated home. No previous test assertion changed.
+
+The first Claude task stopped on a second billing check during the
+cooldown. Checking the preliminary replies first showed that the initial
+billing check failed on both primaries because the fake client did not
+report its permission mode. The four positive test frames now report
+the same mode as the bridge fixture. No runtime, timeout, billing rule
+or earlier assertion changed. Keep the separate negative tests for
+absent and incorrect modes.

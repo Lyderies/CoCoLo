@@ -27,7 +27,7 @@ def answer_frames(provider: str, world, result: dict) -> None:
     if provider == "claude":
         world.claude_frames([
             {"type": "system", "subtype": "init", "session_id": "s", "apiKeySource": "none",
-             "model": CLAUDE_MODEL, "plugins": [], "claude_code_version": "2.1.311", "mcp_servers": [],
+             "model": CLAUDE_MODEL, "plugins": [], "claude_code_version": "2.1.311", "permissionMode": "dontAsk", "mcp_servers": [],
              "tools": ["StructuredOutput", "Read", "Glob", "Grep"]},
             {"type": "result", "subtype": "success", "is_error": False, "result": json.dumps(result),
              "structured_output": result, "usage": {"input_tokens": 120, "output_tokens": 30},

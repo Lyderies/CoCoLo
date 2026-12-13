@@ -378,7 +378,7 @@ def claude_probe_frames(**rate_limit) -> list[dict]:
             "overageStatus": "rejected", "overageDisabledReason": "org_level_disabled", **rate_limit}
     return [
         {"type": "system", "subtype": "init", "session_id": "session-1", "apiKeySource": "none",
-         "model": "claude-haiku-5-5", "plugins": [], "claude_code_version": "2.1.311", "mcp_servers": [],
+         "model": "claude-haiku-5-5", "plugins": [], "claude_code_version": "2.1.311", "permissionMode": "dontAsk", "mcp_servers": [],
          "tools": []},
         {"type": "rate_limit_event", "session_id": "session-1", "uuid": "rate-1", "rate_limit_info": info},
         {"type": "result", "subtype": "success", "is_error": False, "result": "OK",
