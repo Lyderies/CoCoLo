@@ -1397,6 +1397,23 @@ class RealTestClientEnvironmentTests(unittest.TestCase):
                                         source.index(")", source.index("for name in", start)) + 1])
         self.assertEqual(tuple(cr.PODMAN_ENVIRONMENT), tuple(names))
 
+    def test_round2_a_child_gets_the_complete_snapshot_podman_environment_and_no_fixture_only_variable(self):
+        """D1671 round 2: product run_guarded strips every PODMAN_ENVIRONMENT name before applying its own; the child
+        environment of a real test must REPLACE that whole set (snapshot values only; absent names stay absent)."""
+        snapshot = real_probe._IMPORT_PODMAN_ENVIRONMENT
+        extra = next(name for name in cr.PODMAN_ENVIRONMENT if name not in snapshot)
+        script = ("import json, os, sys; s = json.loads(os.environ[sys.argv[1]]); "
+                  "print(json.dumps({'same': all(os.environ.get(n) == v for n, v in s.items()), "
+                  "'home': os.environ.get('HOME') == s['HOME'], 'extra': sys.argv[2] in os.environ, "
+                  "'only': sorted(n for n in sys.argv[3].split(',') if n in os.environ and n not in s)}))")
+        with mock.patch.dict(os.environ, {"HOME": "/private/tmp/fixture-home", extra: "fixture-only"}):
+            environment = real_probe.child_environment()
+        done = subprocess.run([sys.executable, "-c", script, real_probe.SNAPSHOT_VARIABLE, extra,
+                               ",".join(cr.PODMAN_ENVIRONMENT)], env=environment, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        report = json.loads(done.stdout)
+        self.assertEqual({"same": True, "home": True, "extra": False, "only": []}, report)
+
 
 class SeccompProfileTests(unittest.TestCase):
     """The profile: the host's default with nested user namespaces denied (spike PC-2 gap 1)."""

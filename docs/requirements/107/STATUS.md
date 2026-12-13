@@ -1,6 +1,6 @@
 # Local package 0.8.107 (GL-CON-2): proxy read-back and deadline version query on real Podman 6.1
 
-State: disabled local package, never installed. Branch fix/107-podman61. Current as of D1667 round 1 (fix round 1 of 2).
+State: disabled local package, never installed. Branch fix/107-podman61. Current as of D1671 round 2 (fix round 2 of 2, the last; see ROUND2.md).
 Evidence: reviews/040-104-real-container/d1658-raw.txt, d1664-raw.txt (Podman 6.1.0 client / 6.1.4 server, macOS);
 reviews/040-107-podman61/d1667-controls/ (primary's control containers, rootless machine). Source excerpts for the
 reviewer: REVIEW-EXCERPTS.md. Changed existing assertions: assertions.md.
@@ -61,3 +61,8 @@ and stop modules (spawn site passes it). tests.test_health_containers spawns no 
 ## Outgoing hand-offs
 - H-107-1: the primary's real Podman 6.1.4 run must confirm CgroupMode "private" and (started) UsernsMode "private" for the real
   proxy, and the version-query cause. Proof class: live. Receiver: primary, real-engine stage.
+
+## Round 2 (D1671)
+Details and the round-1 finding -> resolution table: ROUND2.md. Summary: real_probe.child_environment now REPLACES the whole
+PODMAN_ENVIRONMENT set (as product run_guarded does); two confounded lifecycle-state assertions in test_golive_network_fix1 now
+change only State; the d1669 claim is corrected (see ROUND2.md). No product code change; runtime digest unchanged (9d92bce0...).

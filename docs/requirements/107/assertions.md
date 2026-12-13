@@ -58,3 +58,12 @@ Same pattern as docs/requirements/106/assertions.md.
   test_container_runtime.RealTestClientEnvironmentTests.test_round1_the_test_snapshot_names_exactly_the_product_podman_environment.
 - 0.8.107 runtime digest recomputed: `4ce26861...` -> `9d92bce00985bdaccee77bb3fed3d918850c9587b5d938cd25ebed1e48be8658`.
   golive_spawn_inventory.json run_network.py module_ast_sha256 `8eb6b7d3...` -> `ba9a6305bf2370a3d337b8f87400f94cd053e25a8b7df64d787a68e45eee7f25`.
+
+## D1671 round 2
+- tests/test_golive_network_fix1.py Podman61ReadBackTests.test_unreported_capability_sets_mean_none_held_in_both_states_but_held_ones_refuse:
+  `assertTrue(problems(created_view()))` (created view read as started: also refused on address, userns, profile) -> `assertEqual([LIFECYCLE],
+  problems(started_view with only State=created, profile=None))`. Reason: the old assertion was confounded; now only state differs.
+- Podman61ReadBackTests.test_round1_only_the_state_differs_for_a_proxy_in_the_wrong_lifecycle_state: last line
+  `assertTrue(problems(running, before_start=True, profile=self.profile()))` (also changed the seccomp path) -> a passing created view
+  with only State=running, `assertEqual([LIFECYCLE], problems(.., before_start=True))`. Reason: confounded control.
+- ADDED: test_container_runtime.RealTestClientEnvironmentTests.test_round2_a_child_gets_the_complete_snapshot_podman_environment_and_no_fixture_only_variable.

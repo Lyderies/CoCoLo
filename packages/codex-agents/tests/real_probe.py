@@ -58,8 +58,11 @@ _IMPORT_PODMAN_ENVIRONMENT = json.loads(os.environ[SNAPSHOT_VARIABLE]) if SNAPSH
 
 def child_environment():
     """The environment for a child process of a real test: this process's, with the import-time Podman variables put
-    back over a fixture's replaced ones (so the service and the watchdog it spawns read the account's), plus the snapshot."""
-    environment = dict(os.environ)
+    back over a fixture's replaced ones (so the service and the watchdog it spawns read the account's), plus the snapshot.
+    D1671: like product run_guarded, the child's whole PODMAN_ENVIRONMENT set is REPLACED: every such name is removed, then
+    exactly the snapshot's values are added (a name absent from the snapshot stays absent, whatever a fixture set)."""
+    from codex_agents.container_runtime import PODMAN_ENVIRONMENT
+    environment = {name: value for name, value in os.environ.items() if name not in PODMAN_ENVIRONMENT}
     environment.update(_IMPORT_PODMAN_ENVIRONMENT)
     environment[SNAPSHOT_VARIABLE] = json.dumps(_IMPORT_PODMAN_ENVIRONMENT)
     return environment

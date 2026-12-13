@@ -294,6 +294,8 @@ class Podman61ReadBackTests(ProxyTrustCase):
         view['HostConfig'].update(host)
         return view
 
+    LIFECYCLE = 'the proxy is not in the expected lifecycle state'
+
     def profile(self):
         return self.observed()['HostConfig']['SecurityOpt'][1].split('=', 1)[1]
 
@@ -370,8 +372,10 @@ class Podman61ReadBackTests(ProxyTrustCase):
 
     @requirements('GL-CON-2')
     def test_unreported_capability_sets_mean_none_held_in_both_states_but_held_ones_refuse(self):
-        view = self.created_view()
-        self.assertTrue(self.problems(view), 'a created proxy read as started passed')  # state (not the null caps)
+        view = self.started_view()  # valid address, profile and caps for a started proxy; ONLY the state differs
+        view['State'] = {'Status': 'created', 'Running': False}
+        self.assertEqual([self.LIFECYCLE], self.problems(view, profile=None),
+                         'a created proxy read as started passed')  # state (not the null caps)
         running = self.started_view()
         for name in ('EffectiveCaps', 'BoundingCaps'):
             for value in (None, ['CAP_CHOWN'], 'none'):
@@ -526,8 +530,12 @@ class Podman61ReadBackTests(ProxyTrustCase):
                 view = copy.deepcopy(running)
                 view['State'] = state
                 self.assertTrue(self.problems(view, profile=None))
-        # A running proxy read as created (valid address only because it is running) must refuse on state alone.
-        self.assertTrue(self.problems(running, before_start=True, profile=self.profile()))
+        # Reverse control: a passing created view (its own matching profile) whose ONLY change is a running State.
+        created = self.created_view()
+        self.assertEqual([], self.problems(created, before_start=True))
+        as_running = copy.deepcopy(created)
+        as_running['State'] = {'Status': 'running', 'Running': True}
+        self.assertEqual([self.LIFECYCLE], self.problems(as_running, before_start=True))
 
     @requirements('GL-CON-2')
     def test_round1_null_caps_do_not_excuse_an_incomplete_capdrop_after_start(self):
