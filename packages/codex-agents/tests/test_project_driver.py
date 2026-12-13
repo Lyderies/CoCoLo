@@ -208,6 +208,14 @@ class ReviewResultBodyTests(DriverHarness):
     def test_review_runner_records_a_mention_of_the_update_command_as_evidence(self):
         self.runner_result('instruction')
 
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_replacing_a_bare_quote_with_a_project_command_is_still_a_mismatch(self):
+        self.check_body('substituted')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_redaction_after_dispatch_protects_saved_files_and_stops_recording(self):
+        self.runner_result('redaction')
+
     def runner_result(self, case):
         from codex_agents import review_runner
         from codex_agents.client_runtime import ResultReadClient
@@ -233,6 +241,9 @@ class ReviewResultBodyTests(DriverHarness):
         work = Path(self.temporary.name) / 'review-output'
         answer = dict(result(), assignment_id='trial-a1', summary='Review evidence.')
         detail = 'Example: ./setup.sh --update' if case == 'instruction' else 'Example: upgrade guide'
+        synthetic_home = '/fixture/test-owner'
+        if case == 'redaction':
+            detail = synthetic_home + '/note.txt'
         answer['evidence'][0]['details'] = detail
         self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
         (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(answer)))
@@ -271,7 +282,14 @@ class ReviewResultBodyTests(DriverHarness):
                 self.fail((command, code, reply.get('reason_code')))
             return reply
 
-        with mock.patch.object(ProjectHistory, '_write_result_file', stored), \
+        # Simulate a home alias known to the runner but absent when the writer saved the body.
+        redact = review_runner.redact_home
+
+        def runner_redaction(reply):
+            return redact(redact(reply), (synthetic_home,))
+
+        with mock.patch.object(review_runner, 'redact_home', runner_redaction if case == 'redaction' else redact), \
+                mock.patch.object(ProjectHistory, '_write_result_file', stored), \
                 mock.patch.object(cli, '_json_input', parsed):
             try:
                 review_runner.run('worker', spec, work, self.project, cli=invoke, state_root=self.state.root)
@@ -293,6 +311,19 @@ class ReviewResultBodyTests(DriverHarness):
         if os.environ.get('RT_VERBOSE') == '1':
             print('RUNNER_EVIDENCE ' + json.dumps(info))
         self.assertTrue(info['evidence_original'])
+        for filename in ('dispatch.json', 'result.json'):
+            text = (work / filename).read_text()
+            self.assertNotIn(str(Path.home()), text)
+            if case == 'redaction':
+                self.assertNotIn(synthetic_home, text)
+                self.assertIn('~/note.txt', text)
+        if case == 'redaction':
+            self.assertTrue(flags['stored_read'] and flags['stored_displayed'])
+            self.assertFalse(flags['parsed_read'])
+            self.assertEqual('recheck_result_mismatch', stopped)
+            self.assertFalse(info['received_marker'])
+            self.assertNotIn('host_outcome_digest', json.loads((work / 'record.json').read_text()))
+            return
         self.assertTrue(all(flags.values()), info)
         self.assertIsNone(stopped)
         self.assertTrue(info['received_marker'])
@@ -305,7 +336,7 @@ class ReviewResultBodyTests(DriverHarness):
 
         context, route, _, handle = self.open_run()
         answer = result()
-        answer['summary'] = ('Compare ./setup.sh --update with the documented retry.' if case == 'instruction'
+        answer['summary'] = ('Compare ./setup.sh --update with the documented retry.' if case in ('instruction', 'substituted')
                              else 'Ordinary result with café and a quoted "label".')
         self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
         (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(answer)))
@@ -334,6 +365,9 @@ class ReviewResultBodyTests(DriverHarness):
         self.assertEqual(1, len(writes))
         display = dispatched['result']
         handed = {**display, 'summary': 'Deliberately different.'} if case == 'changed' else display
+        if case == 'substituted':
+            named = update_command(self.project.resolve())
+            handed = {**display, 'summary': answer['summary'].replace('./setup.sh --update', named)}
         submitted = self.write('submitted.json', handed)
         observation = self.write('observation.json', dict(run_handle=handle, result_attempts=[
             dict(status='accepted', reason_code=None, receipt_id=None)]))
@@ -355,7 +389,7 @@ class ReviewResultBodyTests(DriverHarness):
             print('BODY_EVIDENCE ' + json.dumps(info))
         self.assertTrue(info['stored_summary_original'] and flags['stored_read'], info)
         self.assertTrue(flags['stored_displayed'], info)
-        if case == 'changed':
+        if case in ('changed', 'substituted'):
             self.assertFalse(flags['parsed_read'])
             self.assertEqual((2, 'recheck_result_mismatch'), (code, reply.get('reason_code')))
         else:

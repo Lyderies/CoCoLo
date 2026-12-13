@@ -13,6 +13,14 @@
 | ID | Observable criterion |
 |---|---|
 | SUW-3a | The wizard's own rerun lines (hand-over did not finish before the install, the `--update` stop when the hand-over does not finish, and the install failure after a completed hand-over) print `./setup.sh --update PROJECT_PATH`, the path shell-quoted. |
-| SUW-3b | Every JSON reply the CLI prints for a command run with `--project-root` carries each bare `./setup.sh --update` / `bash setup.sh --update` (messages, refusals and their `next_step`) with that project's resolved path, shell-quoted. |
+| SUW-3b | Except for the provider result of a successful dispatch, every JSON reply the CLI prints for a command run with `--project-root` carries each bare `./setup.sh --update` / `bash setup.sh --update` (messages, refusals and their `next_step`) with that project's resolved path, shell-quoted. |
 | SUW-3c | The status `bytecode` line (S13H-S9e) names the project path shell-quoted: `Run ./setup.sh --update PROJECT_PATH.` |
 | SUW-3d | Qualification never rewrites text inside an existing quoted argument; a command that already names the project is left unchanged (0.8.75 merge confirm, LOW: a project folder named like `/tmp/setup.sh --update x`). |
+
+### B2-5 and SUW-3b
+
+The top-level result of a successful dispatch contains provider evidence.
+Keep that complete subtree canonically equal to the stored result, even
+when it quotes an update command. Qualify surrounding advice, nested
+messages and refusals as before. Keep home redaction and reject any
+submitted result that differs from the independent service read.

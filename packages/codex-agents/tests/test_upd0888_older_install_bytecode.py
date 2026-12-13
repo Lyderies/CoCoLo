@@ -452,8 +452,10 @@ class VersionBumpTests(unittest.TestCase):
         from codex_agents.learning_store import COLLECTOR_RUNTIME_DIGEST
         version = (REPOSITORY_ROOT / 'native-package/VERSION').read_text().strip()
         releases = json.loads((REPOSITORY_ROOT / 'runtime-releases.json').read_text())
-        self.assertEqual('0.8.102', version)
-        self.assertEqual(['0.8.93', '0.8.94', '0.8.95', '0.8.96', '0.8.97', '0.8.98', '0.8.99', '0.8.100', '0.8.101', '0.8.102'], list(releases)[-10:])
+        self.assertEqual('0.8.103', version)
+        self.assertEqual(['0.8.93', '0.8.94', '0.8.95', '0.8.96', '0.8.97', '0.8.98', '0.8.99', '0.8.100', '0.8.101', '0.8.102', '0.8.103'], list(releases)[-11:])
+        self.assertEqual('8a30377d643dfc7cabf4647a13465ed88968dbc06badbfc2acffe532a96067d4', releases['0.8.102'])
+        self.assertNotEqual(releases['0.8.102'], COLLECTOR_RUNTIME_DIGEST)
         self.assertEqual('50c812324c0a54715d4c416aafc7ffe08397ee1a6bbb71723dcf7006bf4060f2', releases['0.8.101'])
         self.assertNotEqual(releases['0.8.101'], COLLECTOR_RUNTIME_DIGEST)
         self.assertEqual('28b1478c2622cf69d1386dc4dd7614f22538a749969c981b62a79a849b3b936b', releases['0.8.100'])

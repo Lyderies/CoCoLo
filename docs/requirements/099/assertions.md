@@ -69,3 +69,15 @@ original exit and cleanup assertion. Neither change alters production.
 The restart fixture created its simulated endpoint before the server
 started, which now represents a conflicting endpoint. Publish it from
 the simulated server start. All six restart assertions remain unchanged.
+
+## Local 0.8.103
+
+The CLI printer is part of the runtime. Before changing it, advance
+the expected current version in test_runtime_release, test_s47d_claude
+and test_upd0888_older_install_bytecode from 0.8.102 to 0.8.103.
+The required release suffix grows from ten to eleven entries in each.
+Keep the full earlier suffix and explicitly pin the previous digest
+as different from the current one. In test_s47d_claude the current
+digest lookup follows the new version. The current store floor in
+test_b4t_takeover_store and test_b4t_native_p69 advances from 0.8.102
+to 0.8.103. All previous store refusal expectations remain.

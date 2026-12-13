@@ -1126,6 +1126,8 @@
    "codex:tests.test_project_driver.LifecycleBoundaryTests.test_an_invalid_result_is_fenced_with_its_reason_and_recorded_exactly_once",
    "codex:tests.test_project_driver.ProjectDriverTests.test_the_host_prepares_claims_dispatches_and_releases_a_bridged_codex_run",
    "codex:tests.test_project_driver.ReviewResultBodyTests.test_changed_summary_still_refuses_the_record",
+   "codex:tests.test_project_driver.ReviewResultBodyTests.test_redaction_after_dispatch_protects_saved_files_and_stops_recording",
+   "codex:tests.test_project_driver.ReviewResultBodyTests.test_replacing_a_bare_quote_with_a_project_command_is_still_a_mismatch",
    "codex:tests.test_project_driver.ReviewResultBodyTests.test_review_of_an_update_instruction_preserves_the_exact_provider_body",
    "codex:tests.test_project_driver.ReviewResultBodyTests.test_review_runner_records_a_mention_of_the_update_command_as_evidence",
    "codex:tests.test_project_driver.ReviewResultBodyTests.test_review_runner_records_an_ordinary_result_without_rewriting_evidence",
