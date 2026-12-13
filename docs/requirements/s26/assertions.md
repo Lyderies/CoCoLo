@@ -125,3 +125,7 @@ covered by new tests rather than edited ones: `LoginStore.recover_container` now
 unsafe or vanished lock files instead of raising `ValueError`/`OSError`; `ContainerRuntime.stop` fixes a gone result
 before login custody work and appends a note to its `detail` when that work fails; `network_policy` raises
 `NetworkPolicyBusy` after its bound instead of blocking. No existing test asserted the old raising or blocking.
+
+## GL-CON-4 simulated command admission
+
+The command, mount and owner-field tests called the Codex adapter without a login home. The personal instruction check stopped the calls before the command assertions. These tests now supply a private empty directory alongside the synthetic workspace to Codex only. The Claude adapter receives its original request. No existing assertions changed or were removed. The same tests still require approved commands to map, prohibited bridge arguments to fail for the expected reason, and invalid requests to leave the engine untouched. A new control proves that omitting the home or adding personal instructions still prevents admission. No engine or real login is used by this control.

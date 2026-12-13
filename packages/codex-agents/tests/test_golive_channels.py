@@ -21,21 +21,9 @@ class CommandCase(RuntimeCase):
         self.codex_login.mkdir(mode=0o700)
 
     def command_for(self, adapter, request):
-        if adapter.provider_id != 'codex':
-            return adapter.container_command(request)
-        import hashlib
-        case = hashlib.sha256(repr(request).replace(self.root, '<root>').encode()).hexdigest()[:20]
-        prefix = f'COMMAND_CASE {self._testMethodName} {case}'
-        try:
-            value = adapter.container_command(request, container_home=self.codex_login)
-        except CodexPersonalInstructionsRefused as exc:
-            print(prefix, 'missing' if 'unnamed container login home' in exc.message else 'other', flush=True)
-            raise
-        except ValueError as exc:
-            print(prefix, 'bridge' if 'contained bridge' in str(exc) else 'unexpected', flush=True)
-            raise
-        print(prefix, 'mapped', flush=True)
-        return value
+        if adapter.provider_id == 'codex':
+            return adapter.container_command(request, container_home=self.codex_login)
+        return adapter.container_command(request)
 
 
 class SecondChannelTests(CommandCase):
@@ -49,14 +37,12 @@ class SecondChannelTests(CommandCase):
         with self.assertRaises(CodexPersonalInstructionsRefused) as missing:
             adapter.container_command(request)
         self.assertIn('unnamed container login home', missing.exception.message)
-        home = Path(self.root) / 'command-login'
-        home.mkdir(mode=0o700)
-        mapped = adapter.container_command(request, container_home=home)
+        mapped = self.command_for(adapter, request)
         self.assertEqual([], self.runtime._spec_problems(self.spec(command=mapped)))
-        marker = home / 'AGENTS.md'
+        marker = self.codex_login / 'AGENTS.md'
         marker.write_text('Synthetic refusal control')
         with self.assertRaises(CodexPersonalInstructionsRefused) as blocked:
-            adapter.container_command(request, container_home=home)
+            self.command_for(adapter, request)
         self.assertIn(str(marker), blocked.exception.message)
         self.assertEqual([], self.podman.commands('create'))
 
