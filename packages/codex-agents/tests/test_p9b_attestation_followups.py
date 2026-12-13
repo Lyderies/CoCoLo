@@ -354,6 +354,47 @@ class P9bAttestationTests(unittest.TestCase):
         self.assertEqual({'billing_attestation'}, {row[0] for row in self.ledger._connection.execute(
             'SELECT DISTINCT record_type FROM temp.capture_candidates')})
 
+    def admission_in_flight(self):
+        """An admission capture a signature job holds (an open's or a billing probe's), and the open's final check of it."""
+        from types import SimpleNamespace
+        from codex_agents import account_original_open
+        from codex_agents.signature_job_intake import SignatureIntakeLimits, SignatureJobIntake
+        intake = SignatureJobIntake(AccountOwnerViews(self.ledger), SignatureIntakeLimits(2, 4, 512, 262_144, 2))
+        work = SQLReadLimits(100_000, 1000, 1_048_576)
+        handle = intake.capture_admission(self.project, 'codex', work)
+        snapshot = intake._jobs[handle].admission
+        request = SimpleNamespace(project_id=self.project, opened_at_ms=0, observation_deadline_at_ms=1 << 62,
+                                  execution=SimpleNamespace(model='gpt-6.1-sol', worker_expires_at_ms=None))
+
+        def final_check():
+            with self.ledger._account_transaction():
+                return account_original_open._fresh_admission(self.ledger, request, intake, snapshot, work)
+        return intake, handle, final_check
+
+    @requirements('P9b-3', why_not_scenario='D1655: maintenance supersession must not change the inputs of an open or probe in flight.')
+    def test_supersession_waits_for_an_in_flight_admission_and_resumes_when_idle(self):
+        newest = self.attest(issued_at=2)  # supersedes self.record (same account) once both are verified
+        intake, handle, final_check = self.admission_in_flight()
+        self.assertEqual({self.record['record_id'], newest['record_id']}, self.capture_ids())
+        final_check()
+        self.ledger.sweep_superseded_attestations(batch=100)  # collector maintenance, while the capture is held
+        final_check()  # the open's own final comparison still accepts what it judged
+        self.assertEqual({self.record['record_id'], newest['record_id']}, self.capture_ids())
+        self.assertEqual('released', intake.cancel(handle))
+        self.ledger.sweep_superseded_attestations(batch=100)  # idle: the supersession is published as before
+        self.assertEqual({newest['record_id']}, self.capture_ids())
+
+    @requirements('P9b-3', why_not_scenario='D1655 negative control: a genuinely changed input is still refused.')
+    def test_a_genuinely_changed_input_is_still_refused_while_supersession_waits(self):
+        from codex_agents.account_open_contracts import OpenError
+        self.attest(issued_at=2)
+        intake, handle, final_check = self.admission_in_flight()
+        final_check()
+        self.attest(issued_at=3)  # another writer: a new attestation after the capture
+        self.ledger.sweep_superseded_attestations(batch=100)
+        with self.assertRaisesRegex(OpenError, '^open_preparation_stale$'):
+            final_check()
+
     @requirements('P9b-3', why_not_scenario='Both SQL deletion and public expiry restore the surviving account/provider predecessor.')
     def test_deleting_newest_restores_predecessor_for_every_record_delete_path(self):
         for number, path in enumerate(('sql', 'sql-without-foreign-keys', 'expiry', 'expiry-report')):

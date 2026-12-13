@@ -7372,7 +7372,9 @@
  },
  "P9b-3": {
   "checks": [
-   "codex:tests.test_p9b_attestation_followups.P9bAttestationTests.test_deleting_newest_restores_predecessor_for_every_record_delete_path"
+   "codex:tests.test_p9b_attestation_followups.P9bAttestationTests.test_a_genuinely_changed_input_is_still_refused_while_supersession_waits",
+   "codex:tests.test_p9b_attestation_followups.P9bAttestationTests.test_deleting_newest_restores_predecessor_for_every_record_delete_path",
+   "codex:tests.test_p9b_attestation_followups.P9bAttestationTests.test_supersession_waits_for_an_in_flight_admission_and_resumes_when_idle"
   ],
   "source": "tests/requirements/p9b.json#P9b-3",
   "statement": "### P9b-3 \u2014 Record deletion restores surviving predecessors\n\nDeleting a billing attestation by any record-deletion path rebuilds the derived\nsupersession state for its project/account/provider. Deleting the newest valid\nrow immediately restores the latest surviving verified predecessor as a capture\ncandidate, without restart or re-verification. Other accounts and providers\nremain independent. Deleting superseded rows must preserve bounded sweep work."

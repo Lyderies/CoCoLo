@@ -106,6 +106,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.106
+  - Collector maintenance no longer publishes the removal of a replaced billing attestation while an open or a billing probe still holds its admission capture, so a run opened or a probe made right after another no longer refuses with open_preparation_stale or probe_conflict. A genuinely changed input is still refused. Containers remain off.
 - Local package 0.8.105
   - The container start check accepts the expected workspace and containment-marker mounts in whatever order Podman reports them. Missing, extra, duplicate or changed mounts are still refused. Containers remain off.
 - Local package 0.8.104

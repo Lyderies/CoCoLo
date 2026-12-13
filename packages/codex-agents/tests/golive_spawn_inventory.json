@@ -164,7 +164,7 @@
   "module_ast_sha256": "fff624bade942f53dec25b2933613c0954ffa922c2817c0a14d836fb6b15c66e"
  },
  "codex_agents/attestation_capture.py": {
-  "module_ast_sha256": "6a56724057025fea208bea83e9b3841d36afd2183b9c6da4fecc2bda9716ccf7"
+  "module_ast_sha256": "0a81fa9f5cf44c2ce65268dcd2bdaec9203b0c015c4b1b53c57ca3bc9feebc0a"
  },
  "codex_agents/billing_probe_contracts.py": {
   "module_ast_sha256": "384179b24d6726400e7b4f95a52af87897d4b18b6b83b475bb1543814544d821"
@@ -851,7 +851,7 @@
   "module_ast_sha256": "a6c2ce53a9e5c6f6cef51f4d28955fc6b43520bdfa8c643994be48031e9fb89b"
  },
  "codex_agents/signature_job_intake.py": {
-  "module_ast_sha256": "f3f0da47e7caa9dbb1a11f72966b7eaaa805122fc5023559202085a9cc732a36"
+  "module_ast_sha256": "f4775055c876dda2212313c467893678027bf475807facf6da7ddcb017128ee4"
  },
  "codex_agents/signature_payloads.py": {
   "module_ast_sha256": "5d6d07a6fbc40bc8d1f1aa616a4e960e27718127e43304b9259dd7662c4c1b94"

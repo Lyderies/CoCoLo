@@ -208,6 +208,13 @@ def sweep(ledger, batch, cited_sql):
     with ledger._held():
         if ledger._readers() or connection.in_transaction:
             return 0
+        # D1655: publishing a supersession drops the older attestation from every later capture. An open or a
+        # billing probe whose admission capture is still held would then find its inputs changed by this
+        # maintenance, and refuse. Reserving a job precedes its capture and the capture is read under this lock,
+        # so a held job is a complete test; the publication waits for the next maintenance pass.
+        intake = getattr(ledger, '_signature_job_intake', None)
+        if intake is not None and intake.jobs_held():
+            return 0
         if not verdicts and connection.execute(
                 'SELECT 1 FROM temp.attestation_checks WHERE current=1 AND superseded=1 LIMIT 1'
         ).fetchone() is None:

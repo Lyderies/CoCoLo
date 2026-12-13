@@ -396,6 +396,10 @@ class SignatureJobIntake:
             raise SignatureJobError("signature_job_invalid_transition")
         self._release(handle)
 
+    def jobs_held(self) -> bool:
+        """Whether any job still holds a capture. Read-only and callable from the maintenance thread (D1655)."""
+        return bool(self._jobs)
+
     def snapshot(self) -> SignatureIntakeSnapshot:
         self._guard()
         states = [job.state for job in self._jobs.values()]
