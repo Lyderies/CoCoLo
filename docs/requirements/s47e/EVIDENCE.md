@@ -221,3 +221,14 @@ refuse before probe setup. Mock modes require no sign-in value. No probe was exe
 
 0.5.0 follow-up (FEATURES-0.5.0.md in the control repository): a missing or invalid host home can still block a
 container bridge with a clean mounted login. This fails closed and remains outside D1-D4; no host refusal was relaxed.
+
+## 2026-12-13: Codex 0.177.3 comparison and live probes on this launch (S47E-1, S47C-2)
+
+The catalogue and routing policy admit Codex `>=0.164.0,<0.178.0` since 0.8.93, but the S47e gate record only covered 0.174.0.
+Live probes a-e were run on Codex 0.177.3 (executable sha256 `cc8389183181e651fcab5c92413918be51dfaf8fda5b03fb610dd52546fff377`,
+private prefix `build/s47e/clis/codex-0.177.3/`) under the unchanged launch `f8575679...` with the protected fixture copy harness
+(f2da4936c): all five outcome `result`, one turn each, no planted marker loaded, config unchanged, planted files removed, no leftover
+process; probe d lists the three probe skills as on the earlier passing 0.177.3 run and the recorded 0.174.0 pass. The raw probe output
+is kept in the control evidence folder `reviews/040-104-live/` (`gates-0177.3-f2da4936c.json`, README.md). `codex-gates.json` now records
+`previous_range` `>=0.164.0,<0.175.0`, `widened_range` `>=0.164.0,<0.178.0`, comparison and live on 0.177.3 (one identity), and keeps
+`baseline`/`baseline_live` 0.169.0 and `superseded` unchanged; as in the s47c 0.8.93 precedent the 0.174.0 entries were replaced, not kept.

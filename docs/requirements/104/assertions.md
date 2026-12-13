@@ -22,3 +22,16 @@ upgrade rehearsal to 0.5.0."
   `account_done`, already red on a97a1cc27); new = `@unittest.skip('D1619: ...')`. No assertion changed, deleted or weakened; red
   evidence kept in the file. Reason: taking over the earlier installed 0.8.69 service is deferred to 0.5.0.
 - test_B4t_0871_busy_service_that_cannot_be_proven_refuses_write_free_with_the_busy_wording stays active and passing.
+
+## S47E-1 S47C-2 0.177.3: S47e gate record follows the 0.8.93 range (2026-12-13)
+
+Precedent: 0.8.93 replaced the s47c codex gate entries (0.174.0 -> 0.177.1). Same here for `codex-gates.json` (0.174.0 -> 0.177.3).
+- `test_s47e_codex_instructions` helper `admitted` and `RecordedGateTests.passing`: comparison/live build `0.174.0` -> `0.177.3`
+  (sha256 via new `GATE_BUILDS`, = `BUILDS` plus 0.177.3 `cc838918...`; `BUILDS` unchanged because the before/after instruction-record tests
+  still cover 0.174.0 and 0.169.0). Reason: the record is on 0.177.3.
+- `test_both_builds_passed_the_s47c_checks_under_the_current_launch`, `test_a_failed_or_stale_check_does_not_keep_the_widened_range`:
+  widened range `>=0.164.0,<0.175.0` -> `>=0.164.0,<0.178.0`. Reason: policy since 0.8.93.
+- Same test, probe d failed case: fallback `>=0.164.0,<0.170.0` -> `>=0.164.0,<0.175.0` (the previous published range).
+- `test_both_pin_formats_follow_the_recorded_gate` boundary rows: 0.175.0 False -> True; added 0.177.3 True, 0.177.9 True, 0.178.0 False.
+  Rows 0.163.9 F, 0.164.0/0.169.0/0.174.0/0.174.9 T unchanged.
+- Bridge-comment needle test unchanged (launch digest f8575679 unchanged). No assertion removed.

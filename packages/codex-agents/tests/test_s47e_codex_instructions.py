@@ -37,6 +37,8 @@ SETTING = 'project_doc_max_bytes=0'
 # The two builds S47E-2 names, with the executable sha256 S47c recorded (fixed here, not read from the record).
 BUILDS = {'0.174.0': '5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7',
           '0.169.0': '739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002'}
+# Builds the recorded gate names: the two above plus the 0.177.3 comparison and live build (S47E-1 S47C-2 0.177.3).
+GATE_BUILDS = {**BUILDS, '0.177.3': 'cc8389183181e651fcab5c92413918be51dfaf8fda5b03fb610dd52546fff377'}
 # The S47c Codex launch, under which the probe failed (fixtures/s47c/client-gates.json).
 S47C_CODEX_LAUNCH = 'd9a9dd44c556ea183923e1db3ae54c4e993cd17c727354520e4f0a4c7f65ec72'
 SOURCES = ('AGENTS-root', 'AGENTS-override', 'AGENTS-nested', 'AGENTS-parent', 'CODEXCFG-developer',
@@ -88,7 +90,7 @@ def passed_on(record, version, digest, *, live):
     the given launch; a live check stands only on exactly probes a-e, all passed."""
     if not isinstance(record, dict) or record.get('result') != 'passed':
         return False
-    if (record.get('version'), record.get('executable_sha256'), record.get('launch_digest')) != (version, BUILDS[version], digest):
+    if (record.get('version'), record.get('executable_sha256'), record.get('launch_digest')) != (version, GATE_BUILDS[version], digest):
         return False
     if not private(record.get('executable_path')) or not re.fullmatch('[0-9a-f]{64}', str(digest)):
         return False
@@ -99,10 +101,10 @@ def passed_on(record, version, digest, *, live):
 
 
 def admitted(gate, digest):
-    """S47C-3 rule on the S47e launch: 0.174.0 compared and checked live on one identity."""
+    """S47C-3 rule on the S47e launch: 0.177.3 compared and checked live on one identity."""
     identity = ('version', 'executable_sha256', 'executable_path', 'launch_digest')
-    return (passed_on(gate.get('comparison'), '0.174.0', digest, live=False)
-            and passed_on(gate.get('live'), '0.174.0', digest, live=True)
+    return (passed_on(gate.get('comparison'), '0.177.3', digest, live=False)
+            and passed_on(gate.get('live'), '0.177.3', digest, live=True)
             and {k: gate['comparison'].get(k) for k in identity} == {k: gate['live'].get(k) for k in identity})
 
 
@@ -225,8 +227,8 @@ class RecordedGateTests(unittest.TestCase):
 
     def passing(self):
         gate = json.loads(json.dumps(load(GATE_PATH)))
-        for name, version in (('comparison', '0.174.0'), ('live', '0.174.0'), ('baseline_live', '0.169.0')):
-            gate[name].update(result='passed', version=version, executable_sha256=BUILDS[version],
+        for name, version in (('comparison', '0.177.3'), ('live', '0.177.3'), ('baseline_live', '0.169.0')):
+            gate[name].update(result='passed', version=version, executable_sha256=GATE_BUILDS[version],
                               launch_digest=current_launch_digest(),
                               executable_path=f'{PRIVATE_PREFIX}codex-{version}/node_modules/x/bin/codex')
         for name in ('live', 'baseline_live'):
@@ -239,22 +241,22 @@ class RecordedGateTests(unittest.TestCase):
         gate, digest = load(GATE_PATH), current_launch_digest()
         self.assertTrue(admitted(gate, digest))
         self.assertTrue(passed_on(gate['baseline_live'], '0.169.0', digest, live=True))
-        self.assertEqual('>=0.164.0,<0.175.0', selected(gate, digest))
+        self.assertEqual('>=0.164.0,<0.178.0', selected(gate, digest))
 
     @requirements('S47E-5', why_not_scenario=WHY)
     def test_a_failed_or_stale_check_does_not_keep_the_widened_range(self):
         digest = current_launch_digest()
-        self.assertEqual('>=0.164.0,<0.175.0', selected(self.passing(), digest))
+        self.assertEqual('>=0.164.0,<0.178.0', selected(self.passing(), digest))
         for name in ('comparison', 'live', 'baseline_live'):
             for key, value in (('result', 'failed'), ('result', None), ('launch_digest', S47C_CODEX_LAUNCH),
                                ('executable_sha256', 'f' * 64), ('executable_path', '/usr/local/bin/codex')):
                 with self.subTest(name=name, key=key, value=value):
                     gate = self.passing()
                     gate[name][key] = value
-                    self.assertNotEqual('>=0.164.0,<0.175.0', selected(gate, digest))
+                    self.assertNotEqual('>=0.164.0,<0.178.0', selected(gate, digest))
         gate = self.passing()
         gate['live']['probes']['d'] = 'failed'
-        self.assertEqual('>=0.164.0,<0.170.0', selected(gate, digest))
+        self.assertEqual('>=0.164.0,<0.175.0', selected(gate, digest))
         # G1: the S47c record (the launch before project instructions were turned off) admits nothing now.
         with mock.patch.object(child_launch, 'CODEX_PROJECT_DOCS_SETTING', 'project_doc_max_bytes=1'):
             self.assertFalse(admitted(load(GATE_PATH), current_launch_digest()))
@@ -269,7 +271,8 @@ class RecordedGateTests(unittest.TestCase):
         self.assertEqual((minimum, maximum), (versions['minimum'], versions['maximum_exclusive']))
         self.assertEqual({'minimum': minimum, 'maximum_exclusive': maximum}, routing.reviewed_client_versions('codex'))
         for version, inside in (('0.163.9', False), ('0.164.0', True), ('0.169.0', True), ('0.174.0', True),
-                                ('0.174.9', True), ('0.175.0', False)):
+                                ('0.174.9', True), ('0.175.0', True), ('0.177.3', True), ('0.177.9', True),
+                                ('0.178.0', False)):
             with self.subTest(version=version):
                 self.assertEqual(inside, version_reviewed(version, shipped))
                 message = client_check.range_status(version, shipped)['message']
