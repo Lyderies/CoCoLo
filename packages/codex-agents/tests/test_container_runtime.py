@@ -1359,6 +1359,35 @@ class PodmanEnvironmentPinTests(unittest.TestCase):
         self.assertEqual("/right /right-tmp yes\n", result.stdout)
 
 
+class RealTestClientEnvironmentTests(unittest.TestCase):
+    """D1665 (real Podman 6.1, d1664-raw.txt): the real-Podman test fixtures (`tests.helper_pins.pin_helpers`, through
+    `ServiceLaunchTests.located`, test_dupd1_service_launch.py:35-40) replace HOME for the whole test, after class set-up. A
+    client made in set-up (HOME real) and one made in the test (HOME fake) therefore differ, and the one made later could not
+    find Podman's connection configuration under $HOME/.config/containers and fell back to a socket under the lane TMPDIR
+    (`version`: exit 125). Production builds one client per process in the service's own environment and has no such change.
+    The test client `real_probe.runner` must give every command the Podman environment the account really has."""
+
+    def test_a_test_client_made_under_a_fixture_home_runs_commands_in_the_real_podman_environment(self):
+        recorded = []
+
+        def guarded(argv, timeout, **options):
+            recorded.append(options.get("environment"))
+            return cr.PodmanResult(0, "{}", "")
+
+        real_home = os.environ["HOME"]
+        with mock.patch.dict(os.environ, {"HOME": "/private/tmp/fixture-home"}):
+            client = real_probe.runner("/opt/podman/bin/podman")
+            with mock.patch.object(cr, "run_guarded", guarded), \
+                    mock.patch.object(cr.SubprocessPodman, "path", return_value="/opt/podman/bin/podman"), \
+                    mock.patch("os.path.isfile", return_value=True), mock.patch("os.access", return_value=True):
+                client(["version", "--format=json"], 5)
+                client(["container", "inspect", "x"], 5)
+        self.assertEqual(2, len(recorded))
+        for environment in recorded:
+            self.assertIsNotNone(environment, "the command ran in the fixture's environment")
+            self.assertEqual(real_home, environment["HOME"])
+
+
 class SeccompProfileTests(unittest.TestCase):
     """The profile: the host's default with nested user namespaces denied (spike PC-2 gap 1)."""
 

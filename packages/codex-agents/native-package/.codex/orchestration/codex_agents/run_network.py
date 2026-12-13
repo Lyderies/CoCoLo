@@ -642,10 +642,10 @@ class RunNetworks:
             problems.append("the proxy command differs from the reviewed proxy program")
         if host.get("ReadonlyRootfs") is not True:
             problems.append("the proxy root filesystem is not read-only")
-        # Before start Podman 6.1 reports no effective or bounding set at all (null): that is "not started yet", and
-        # only then. A started proxy must report exactly [] for both.
+        # Real Podman 6.1 reports both sets as null (key present) for a created AND a running proxy (D1664): in either
+        # state null or [] means none held. A missing key, or any other value, is not "none held".
         def none_held(name: str) -> bool:
-            return name in info and (info[name] == [] or (before_start and info[name] is None))
+            return name in info and (info[name] is None or info[name] == [])
         if (host.get("Privileged") is not False or host.get("CapAdd") != [] or not _drops_every_capability(host)
                 or not none_held("EffectiveCaps") or not none_held("BoundingCaps")):
             problems.append("the proxy holds privileges or capabilities")

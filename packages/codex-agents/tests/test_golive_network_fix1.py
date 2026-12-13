@@ -371,16 +371,19 @@ class Podman61ReadBackTests(ProxyTrustCase):
                 self.assertEqual([], self.problems(self.created_view(Tmpfs={'/tmp': value}), before_start=True))
 
     @requirements('GL-CON-2')
-    def test_unreported_capability_sets_are_allowed_only_before_start(self):
+    def test_unreported_capability_sets_mean_none_held_in_both_states_but_held_ones_refuse(self):
         view = self.created_view()
-        self.assertTrue(self.problems(view), 'a created proxy read as started passed')  # state and null caps
+        self.assertTrue(self.problems(view), 'a created proxy read as started passed')  # state (not the null caps)
         running = self.started_view()
         for name in ('EffectiveCaps', 'BoundingCaps'):
             for value in (None, ['CAP_CHOWN'], 'none'):
                 with self.subTest(name=name, value=value):
                     after = copy.deepcopy(running)
                     after[name] = value
-                    self.assertTrue(self.problems(after, profile=None), 'a started proxy with unreported or held caps passed')
+                    if value is None:  # D1665: real Podman 6.1 reports null for a running proxy too
+                        self.assertEqual([], self.problems(after, profile=None))
+                    else:
+                        self.assertTrue(self.problems(after, profile=None), 'a started proxy with held caps passed')
                     before = self.created_view()
                     before[name] = value
                     if value is None:
@@ -390,6 +393,40 @@ class Podman61ReadBackTests(ProxyTrustCase):
             with self.subTest(name=name, value='absent'):
                 after = copy.deepcopy(running)
                 del after[name]
+                self.assertTrue(self.problems(after, profile=None))
+
+    @requirements('GL-CON-2')
+    def test_d1665_the_real_running_podman_61_proxy_reports_null_caps_and_reads_back_clean(self):
+        """D1665 (d1664-raw.txt): a RUNNING proxy on Podman 6.1 reports EffectiveCaps and BoundingCaps as null (key present),
+        Privileged false, CapAdd [] and every default capability in CapDrop. null or [] means nothing is held, in both states."""
+        running = self.started_view()
+        running['EffectiveCaps'], running['BoundingCaps'] = None, None
+        self.assertEqual([], self.problems(running, profile=None))
+        for held in (None, []):
+            for name in ('EffectiveCaps', 'BoundingCaps'):
+                with self.subTest(name=name, held=held):
+                    one = copy.deepcopy(running)
+                    one[name] = held
+                    self.assertEqual([], self.problems(one, profile=None))
+
+    @requirements('GL-CON-2')
+    def test_d1665_a_started_proxy_that_holds_or_hides_capabilities_is_still_refused(self):
+        running = self.started_view()
+        running['EffectiveCaps'], running['BoundingCaps'] = None, None
+        for name in ('EffectiveCaps', 'BoundingCaps'):
+            for value in (['CAP_CHOWN'], ['CAP_NET_RAW'], 'none', 0, {}):
+                with self.subTest(name=name, value=value):
+                    after = copy.deepcopy(running)
+                    after[name] = value
+                    self.assertTrue(self.problems(after, profile=None), 'a started proxy holding capabilities passed')
+            with self.subTest(name=name, value='missing key'):
+                after = copy.deepcopy(running)
+                del after[name]
+                self.assertTrue(self.problems(after, profile=None), 'a started proxy without the key passed')
+        for change in (dict(Privileged=True), dict(CapAdd=['CAP_NET_RAW']), dict(CapDrop=[])):
+            with self.subTest(change=change):
+                after = copy.deepcopy(running)
+                after['HostConfig'].update(change)
                 self.assertTrue(self.problems(after, profile=None))
 
     @requirements('GL-CON-2')
