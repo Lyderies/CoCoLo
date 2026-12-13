@@ -1,7 +1,7 @@
 # 109: batch test failures (D1679, test-only)
 
 Source: 26 tests failed identically on 0.8.107 and 0.8.108 in ten codex modules (list: reviews/040-109-batch-tests/base-failures.txt
-in the control project). Scope: fix stale fixtures and machine-dependent fixtures; assertions and product code unchanged.
+in the control project). Scope: fix stale fixtures and machine-dependent fixtures; product code unchanged; existing assertions unchanged except the three owner-approved updates P1-P3 (D1681).
 
 - 109-A (order-dependent installed-engine fixture): test_stale_pending_binding must pass when it is the first fixture user in
   a process. The shared installed-engine fixture (tests/helper_pins.py) is built once per process and records the package
@@ -17,7 +17,7 @@ in the control project). Scope: fix stale fixtures and machine-dependent fixture
 - 109-E (fixture frame model stale against routing): test_golive_results_fix1/fix2 feed an init frame for the fixed model
   claude-opus-5-5; routing (0.8.91 owner model table) now picks a different Claude model, so the dispatch correctly stops
   `init_model_mismatch`. The frame must report the routed model.
-- 109-P (not fixable here, needs an assertion change, proposals only): see STATUS.md P1 to P3.
+- 109-P (needed an assertion change; approved by the owner, D1681, and applied): see STATUS.md and assertions.md P1 to P3.
 
 Group (c) check: no COCOLO_CHILD_SESSION or other child marker leaks from this machine's environment (only the Claude Code
 variable CLAUDE_CODE_CHILD_SESSION exists, which CoCoLo ignores). The HostCommandError is the intended 0.8.94 product behaviour

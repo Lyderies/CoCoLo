@@ -1,6 +1,6 @@
 # 109 assertions
 
-No existing assertion was changed or removed. Fixture-only changes ("fixture, assertions unchanged"):
+No existing assertion was removed. Three were changed with owner approval (P1-P3 below, D1681); all other changes are fixture-only. Fixture-only changes ("fixture, assertions unchanged"):
 
 - tests/test_a2a3_followups.py: fixture, assertions unchanged. A helper patch (`fixture_codex_home_accepted`) sets aside the
   personal-instructions check for the three placeholder-home tests; the container path of the marker test and the exec loop
@@ -36,3 +36,5 @@ Owner-approved assertion updates (approved by owner, D1681; applied):
 
 109-F (D1682): no assertion changed or removed. tests/test_golive_recovery.py gains a restore of the test_bridge project
 template cache in setUp (fixture only) and a tearDownModule guard (new check).
+
+Coverage note (0.8.108 confirmation review, LOW): 109-B/109-C set aside check_codex_personal_instructions in a few integration-style tests whose placeholder homes cannot exist; the check itself keeps its dedicated S47E-R2 tests.
