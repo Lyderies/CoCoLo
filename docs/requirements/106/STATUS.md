@@ -49,8 +49,8 @@ no spawn call string changed.
 
 ## Fix round 2 (D1657 round 2, after CoCoLo run 040-106-sweep-race-run-20261213-201306 rejected round 1)
 1. Starvation bound. `sweep` records when it first deferred (`ledger._supersession_deferred_since_ns`, in memory, declared default None)
-   and publishes anyway once the deferral is `SUPERSESSION_DEFER_MAX_NS` (3600 s = the worker timeout ceiling, so a job still held
-   later is leaked or stuck) old; the window resets when nothing is held or after a past-cap publish. Safe because publishing mid-
+   and publishes anyway once the deferral is `SUPERSESSION_DEFER_MAX_NS` (3600 s = the worker timeout ceiling) old; the window resets only at a sweep that finds nothing held or after a past-cap
+   publish, not when a job is released. Safe because publishing mid-
    admission only makes the held admission's own comparison refuse (open_preparation_stale / probe_conflict): fail closed.
    Clock is the module function `attestation_capture._now_ns` (tests patch it, no sleeps). Tests (p9b):
    `test_deferral_is_bounded_and_publishing_past_the_cap_fails_the_held_admission_closed` (cap-1 deferred; cap published with the job
@@ -75,3 +75,12 @@ no spawn call string changed.
 
 Runtime digest of 0.8.106 refreshed in place (never installed): `d9cb54b5...` -> `c27d78f8...`. Spawn inventory: only `module_ast_sha256`
 of attestation_capture.py, learning_store.py, signature_job_intake.py changed.
+
+## Accepted (D1663, independent decision reviews/040-106-independent-run-20261213-203922)
+Both reviewers ACCEPT with wording corrections; no HIGH or unresolved MED. Requirement as accepted: maintenance defers supersession
+while admissions are held, except when an eligible sweep observes at least 3600 s since the first deferral without an intervening
+reset. Publication may then invalidate affected captures (possibly several), whose freshness checks refuse stale inputs (fail closed,
+retryable). The timer resets at a sweep, not on release, so a later job can inherit an expired window after an idle gap or sustained
+overlap (LOW, availability only). The wording correction to the source comment is carried in 0.8.107. Deferred LOW (0.5.0): stale-window,
+rolling-overlap and multi-admission tests, direct probe refusal at the cap, and a source citation for production wiring of
+`intake._signature_worker_pool`. Rejected: an oldest-held-job timer, which would allow starvation under rolling overlap.

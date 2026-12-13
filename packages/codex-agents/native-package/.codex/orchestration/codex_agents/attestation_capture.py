@@ -131,11 +131,12 @@ def _matches(record, signature, check):
     )
 
 
-# D1657 round 2: how long a held admission may defer a supersession publication. Matches the longest a signature
-# worker can run (SignatureWorkerLimits.timeout_ns ceiling, 3600 s): a job still held after that is leaked or
-# stuck, not in flight. Publishing past the cap is safe, not a weakening: an admission that still holds an older
-# capture compares it against the published state, finds the removed rows and is refused (open_preparation_stale
-# or probe_conflict), failing closed. It is never admitted with stale inputs.
+# D1657 round 2, D1663: maintenance defers supersession while admissions are held, except when an eligible sweep
+# observes at least this long since the first deferral without an intervening reset (the window resets only at a
+# sweep that finds nothing held, or after a past-cap publish; releasing a job does not reset it). 3600 s is the
+# signature worker timeout ceiling. Publication may then invalidate affected captures, possibly several, whose own
+# freshness checks refuse the stale inputs (open_preparation_stale or probe_conflict): it fails closed and is never
+# admitted with stale inputs. The cost is a rare retryable refusal, the price of bounded deferral.
 SUPERSESSION_DEFER_MAX_NS = 3600 * 1_000_000_000
 _now_ns = time.monotonic_ns  # replaced by tests: deterministic clock, no sleeps
 
