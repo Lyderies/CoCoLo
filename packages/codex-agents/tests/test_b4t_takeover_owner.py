@@ -1755,6 +1755,32 @@ class SetupRerunCommandTests(unittest.TestCase):
         self.assertFalse(made.step_install())
         self.suw_assert_printed(made)
 
+    @requirements('SUW-3b', 'B2-OUTCOME', why_not_scenario='Isolate the CLI display rule from the service record check.')
+    def test_only_successful_dispatch_evidence_keeps_quoted_instructions_verbatim(self):
+        import argparse
+        import contextlib
+        import io
+        import shlex
+        import cli
+
+        project = Path("/tmp/my project's files")
+        bare = './setup.sh --update'
+        named = bare + ' ' + shlex.quote(str(project))
+        body = dict(summary=bare, evidence=[dict(details='Run bash setup.sh --update.')])
+        qualified = dict(summary=named, evidence=[dict(details='Run ' + named + '.')])
+        for command, ready in [('dispatch', True), ('dispatch', False), ('learning-route', True)]:
+            with self.subTest(command=command, ready=ready), mock.patch.object(cli._PRINT_PROJECT, 'root', project):
+                report = dict(ready=ready, result=body, advice=[dict(result=bare)], message=bare)
+                before = json.dumps(report)
+                stream = io.StringIO()
+                with contextlib.redirect_stdout(stream):
+                    cli._print_command_report(argparse.Namespace(command=command), report)
+                printed = json.loads(stream.getvalue())
+                self.assertEqual(before, json.dumps(report))
+                self.assertEqual(named, printed['message'])
+                self.assertEqual([dict(result=named)], printed['advice'])
+                self.assertEqual(body if command == 'dispatch' and ready else qualified, printed['result'])
+
     @requirements('SUW-3', 'SUW-3b', why_not_scenario='The CLI prints its JSON reply in-process; the hand-over itself is stubbed.')
     def test_SUW_3b_cli_replies_for_a_project_carry_the_quoted_project(self):
         import contextlib

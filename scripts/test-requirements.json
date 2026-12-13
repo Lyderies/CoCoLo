@@ -1116,6 +1116,7 @@
    "codex:tests.test_b2_service_outcome_sweep.SweepLimitTests.test_the_attempt_cap_holds_whatever_the_caller_asks_for",
    "codex:tests.test_b2_service_outcome_sweep.SweepLimitTests.test_the_selection_does_not_grow_with_expired_rows",
    "codex:tests.test_b2_service_outcome_sweep.SweepLimitTests.test_the_window_follows_the_limit",
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_only_successful_dispatch_evidence_keeps_quoted_instructions_verbatim",
    "codex:tests.test_bridge.BridgeCliLifecycleTests.test_codex_primary_bridges_a_codex_child_through_the_cli",
    "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_claude_primary_records_exact_original_codex_terminal_through_project_api",
    "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_codex_primary_records_exact_original_terminal_through_project_api",
@@ -15161,7 +15162,8 @@
  },
  "SUW-3b": {
   "checks": [
-   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3b_cli_replies_for_a_project_carry_the_quoted_project"
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3b_cli_replies_for_a_project_carry_the_quoted_project",
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_only_successful_dispatch_evidence_keeps_quoted_instructions_verbatim"
   ],
   "source": "tests/requirements/setup-update-warn.json#SUW-3b",
   "statement": "Every JSON reply the CLI prints for a command run with --project-root carries each bare ./setup.sh --update or bash setup.sh --update (messages, refusals, next_step) with that project's resolved path, shell-quoted."
