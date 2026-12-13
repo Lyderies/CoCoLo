@@ -200,6 +200,89 @@ class ReviewResultBodyTests(DriverHarness):
     def test_review_of_an_update_instruction_preserves_the_exact_provider_body(self):
         self.check_body('instruction')
 
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_review_runner_records_an_ordinary_result_without_rewriting_evidence(self):
+        self.runner_result('ordinary')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_review_runner_records_a_mention_of_the_update_command_as_evidence(self):
+        self.runner_result('instruction')
+
+    def runner_result(self, case):
+        from codex_agents import review_runner
+        from codex_agents.client_runtime import ResultReadClient
+        from codex_agents.project_history import ProjectHistory
+        from codex_agents.learning_contracts import canonical_json
+
+        packet = self.project / 'review-input'
+        packet.mkdir()
+        (packet / 'note.txt').write_text('Fixture for result storage.')
+        git(self.project, 'add', 'review-input/note.txt')
+        git(self.project, 'commit', '-qm', 'Add synthetic review input')
+        spec = dict(id='trial', summary='Review the test note', packet='review-input',
+                    context=['review-input/note.txt'], objective='Read the marker',
+                    verify_objective='Check the marker', expected_output='Report the marker',
+                    evidence=[dict(id='marker', description='Check the test note')],
+                    task=dict(type='code_review', risk='medium', reason='Fixture', prior_findings=[]))
+        work = Path(self.temporary.name) / 'review-output'
+        answer = dict(result(), assignment_id='trial-a1', summary='Review evidence.')
+        detail = 'Example: ./setup.sh --update' if case == 'instruction' else 'Example: upgrade guide'
+        answer['evidence'][0]['details'] = detail
+        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(answer)))
+        write, read, parse = ProjectHistory._write_result_file, ResultReadClient.read_result, cli._json_input
+        writes, reads, files, reports = [], [], [], []
+
+        def stored(history, binding, body, digest):
+            value = write(history, binding, body, digest)
+            writes.append((binding, json.loads(body)))
+            return value
+
+        def readback(client, binding, digest):
+            body = read(client, binding, digest)
+            reads.append((binding, json.loads(body)))
+            return body
+
+        def parsed(path):
+            value = parse(path)
+            if path == str(work / 'result.json'):
+                files.append(json.loads(canonical_json(value)))
+            return value
+
+        def invoke(command, *args):
+            self.assertEqual(tuple(args[-4:]), ('--project-root', str(self.project.resolve()),
+                                               '--state-root', str(self.state.root)))
+            code, reply = self.attempt(command, *args[:-4])
+            if command == 'dispatch' and not code:
+                reports.append(reply['result'])
+            if code and command != 'learning-record-host-result':
+                self.fail((command, code, reply.get('reason_code')))
+            return reply
+
+        with mock.patch.object(ProjectHistory, '_write_result_file', stored), \
+                mock.patch.object(ResultReadClient, 'read_result', readback), mock.patch.object(cli, '_json_input', parsed):
+            try:
+                review_runner.run('worker', spec, work, self.project, cli=invoke, state_root=self.state.root)
+                stopped = None
+            except review_runner.ReviewError as exc:
+                stopped = exc.reason_code
+        self.assertEqual((1, 1, 1, 1), tuple(map(len, (writes, reads, reports, files))), stopped)
+        self.assertTrue(writes[0][0] == reads[0][0])
+        saved, received = writes[0][1], reads[0][1]
+        values = dict(stored=saved, displayed=reports[0], parsed=files[0], read=received)
+        self.assertTrue(all(len(canonical_json(value)) <= 16384 for value in values.values()))
+        flags = {a + '_' + b: canonical_json(left) == canonical_json(right)
+                 for i, (a, left) in enumerate(values.items()) for b, right in list(values.items())[i+1:]}
+        info = dict(case=case, pairs=flags, stopped=stopped,
+                    evidence_original=saved['evidence'][0]['details'] == detail,
+                    received_marker=(work / 'worker.json').exists())
+        if os.environ.get('RT_VERBOSE') == '1':
+            print('RUNNER_EVIDENCE ' + json.dumps(info))
+        self.assertTrue(info['evidence_original'])
+        self.assertTrue(all(flags.values()), info)
+        self.assertIsNone(stopped)
+        self.assertTrue(info['received_marker'])
+
     def check_body(self, case):
         from codex_agents.client_runtime import ResultReadClient
         from codex_agents.learning_contracts import canonical_json

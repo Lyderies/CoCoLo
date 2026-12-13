@@ -400,3 +400,13 @@ and any undo, the installed checkpoint and registration. A competing wizard
 with the same visible plan must not enter. Other projects and a later
 genuine retry may proceed. Interruptions must release the project lock.
 This does not prove which durable attempt a caller is entitled to resume.
+
+## B2-OUTCOME review result comparison
+
+The real disposable project driver accepts an ordinary result and
+rejects deliberate substitution. The review mentioning a bare update
+instruction also failed. Its displayed summary alone had gained the
+project argument. Cover the worker runner separately with a valid
+instruction in evidence and an ordinary control. Use synthetic tools,
+real temporary services and the normal in-process CLI. No prior
+assertion or admission change. The installed version remains separate.
