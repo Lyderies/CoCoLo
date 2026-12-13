@@ -565,3 +565,20 @@ Use the bundled engine variable policy with its existing per-value checks
 and the host admission context bound to the test state. Neither the test
 workspace nor any container supplies the authority. Retain exact image
 values, the real digest and every earlier assertion.
+
+## Real Podman results on the disabled runtime
+
+The focused selection ran 267 checks with no skips or metadata errors.
+The earlier run passed 246 including two of the 23 real Podman checks.
+The second passed 254 including ten of those 23. Nine failed and four
+errored. The two runs are separate. The local Python image cannot prove
+that the release image works or either provider can sign in.
+
+The hardened direct launch, init, internal network, selected stop
+cases and rejection of misconfigured launches passed. The bridge
+reported watchdog unavailability. Two service cases reported startup
+refusals and two did not observe an armed watchdog before cleanup errors.
+The process-limit test stopped at mount verification. Network proxy
+verification, recovery and health checks remain unresolved. No third
+fixture repair or activation. Preserve all original assertions and
+require normal cleanup before any later run.
