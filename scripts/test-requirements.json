@@ -3164,6 +3164,7 @@
    "codex:tests.test_golive_channel_mounts.SecondChannelMountTests.test_workspace_mcp_configuration_is_refused_before_create",
    "codex:tests.test_golive_channels.SecondChannelTests.test_channel_mount_module_has_distinct_registered_name",
    "codex:tests.test_golive_channels.SecondChannelTests.test_cocolo_credential_and_endpoint_variables_absent_in_container_env",
+   "codex:tests.test_golive_channels.SecondChannelTests.test_codex_command_requires_a_named_clean_login_home",
    "codex:tests.test_golive_channels.SecondChannelTests.test_descriptor_override_refuses_before_container_admission",
    "codex:tests.test_golive_channels.SecondChannelTests.test_forged_owner_fields_are_refused_before_create",
    "codex:tests.test_golive_channels.SecondChannelTests.test_no_descriptor_beyond_stdio_is_inherited",
