@@ -755,7 +755,7 @@ class InstallJournalTests(unittest.TestCase):
                     self.assertTrue(done['ok'], done)
                     takeover = UpdateTakeover(state_root, SimpleNamespace(
                         preflight=lambda: preflight.read_plan(state, self.target)['intent'],
-                        finish=lambda doc: None))
+                        finish=lambda doc: None, verify_collector=lambda doc: None))
                     takeover.installed()  # J13 is durable only after package completion.
                     self.assertEqual('installed', preflight.read_plan(state, self.target)['report']['phase'])
                     takeover.complete()

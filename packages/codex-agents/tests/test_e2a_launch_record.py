@@ -227,7 +227,8 @@ class BytecodeLaunchAuthorityTests(CopyBase):
         from codex_agents.project_start import ProjectStarter
         fixture = store_tests.LearningStoreTests(methodName='runTest')
         with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
-            fixture.setUp()
+            # CopyBase's own account home stays: the fixture must not pin another one over it.
+            fixture.setUp(pin_runtime=False)
         self.addCleanup(fixture.tearDown)
         ledger = fixture.ledger
         project = ledger.register_project(self.project)
@@ -344,7 +345,8 @@ class SetupRecordTests(CopyBase):
         super().setUp()
         self.fixture = store_tests.LearningStoreTests(methodName='runTest')
         with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
-            self.fixture.setUp()
+            # CopyBase's own account home stays: the fixture must not pin another one over it.
+            self.fixture.setUp(pin_runtime=False)
         self.addCleanup(self.fixture.tearDown)
         self.ledger = self.fixture.ledger
         self.server = CollectorServer(self.ledger, client_capabilities=self.fixture.clients)
@@ -550,7 +552,8 @@ class SetupOfflineTests(CopyBase):
         import cli
         fixture = store_tests.LearningStoreTests(methodName='runTest')
         with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
-            fixture.setUp()
+            # CopyBase's own account home stays: the fixture must not pin another one over it.
+            fixture.setUp(pin_runtime=False)
         self.addCleanup(fixture.tearDown)
         project_id = fixture.ledger.register_project(self.project)
         fixture.ledger.close()
@@ -573,7 +576,8 @@ class FinalFixTests(CopyBase):
     def collector(self):
         self.fixture = store_tests.LearningStoreTests(methodName='runTest')
         with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
-            self.fixture.setUp()
+            # CopyBase's own account home stays: the fixture must not pin another one over it.
+            self.fixture.setUp(pin_runtime=False)
         self.addCleanup(self.fixture.tearDown)
         self.ledger = self.fixture.ledger
         self.server = CollectorServer(self.ledger, client_capabilities=self.fixture.clients)

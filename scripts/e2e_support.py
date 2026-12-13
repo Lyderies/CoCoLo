@@ -82,25 +82,22 @@ import importlib.machinery, json as _json
 _patch_file = HOME + "/.e2e-bin/patches.json"
 if os.path.exists(_patch_file):
     _patches = _json.load(open(_patch_file))
-    class _Patched(importlib.machinery.SourceFileLoader):
-        def get_code(self, fullname):
-            source = self.get_data(self.path).decode()
-            for item in _patches:
-                if item["module"] == fullname:
-                    if source.count(item["old"]) != 1:
-                        raise ImportError("e2e patch does not apply: " + fullname)
-                    source = source.replace(item["old"], item["new"])
-            return compile(source, self.path, "exec")
-    class _Finder:
-        @classmethod
-        def find_spec(cls, name, path=None, target=None):
-            if not any(item["module"] == name for item in _patches):
-                return None
-            spec = importlib.machinery.PathFinder.find_spec(name, path)
-            if spec is not None and isinstance(spec.loader, importlib.machinery.SourceFileLoader):
-                spec.loader = _Patched(spec.loader.name, spec.loader.path)
-            return spec
-    sys.meta_path.insert(0, _Finder)
+    # The rewrite is applied where any source loader reads the named module's file (SourceFileLoader.get_data), so the setup
+    # wizard's own source-only preload loader (which compiles the file itself) gets the rewritten source too.
+    _plain_get_data = importlib.machinery.SourceFileLoader.get_data
+    def _patched_get_data(self, path):
+        data = _plain_get_data(self, path)
+        if not isinstance(path, str) or not path.endswith(".py"):
+            return data
+        for item in _patches:
+            tail = "/" + item["module"].replace(".", "/")
+            if path.endswith(tail + ".py") or path.endswith(tail + "/__init__.py"):
+                source = data.decode()
+                if source.count(item["old"]) != 1:
+                    raise ImportError("e2e patch does not apply: " + item["module"])
+                data = source.replace(item["old"], item["new"]).encode()
+        return data
+    importlib.machinery.SourceFileLoader.get_data = _patched_get_data
 args = sys.argv[1:]
 if args[0] == "-c":
     code = args[1]
