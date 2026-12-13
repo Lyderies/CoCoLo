@@ -546,3 +546,7 @@ material (scripts/publish-policy.json `forbidden_additions`). They were copied t
 - red-uncertain-create.txt: 15 tests, 0.070 s, fail (failures=1, errors=1)
 - red.txt: 9 tests, 0.008 s, fail (errors=8)
 - test_run_network.txt: 49 tests, 0.482 s, fail (errors=15, skipped=2)
+
+## First task after installation
+
+L5.1 through L5.3 require a working first task on each primary. A fresh setup completed but the lifecycle missed worker or verifier results. Check the first failing step, then apply the same preflight, record, verification and close requirements in each isolated home. No previous test assertion changed.

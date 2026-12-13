@@ -6029,7 +6029,10 @@
   "statement": "A route edited after learning-route never takes effect: an edited worker/verifier provider is replaced by the fresh installed route at open (RT-RX re-route at open, decision 133); any other edit is refused."
  },
  "L5.1": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstTaskTests.test_first_claude_task_and_verification",
+   "root:test_e2e_scripted_first_install.FirstTaskTests.test_first_codex_task_and_verification"
+  ],
   "lifecycle_checks": [
    "lifecycle:l5_1_claude_primary_preflights_pass",
    "lifecycle:l5_1_codex_primary_preflights_pass"
@@ -6038,7 +6041,10 @@
   "statement": "For each primary, readiness, assignment and result preflight and export preflight pass."
  },
  "L5.2": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstTaskTests.test_first_claude_task_and_verification",
+   "root:test_e2e_scripted_first_install.FirstTaskTests.test_first_codex_task_and_verification"
+  ],
   "lifecycle_checks": [
    "lifecycle:l5_2_claude_primary_open_dispatch_validate_record",
    "lifecycle:l5_2_codex_primary_open_dispatch_validate_record"
@@ -6047,7 +6053,10 @@
   "statement": "Open, dispatch, validate (with one structural repair on a native path where one applies) and record the result succeed; the worker's answer values match the oracle and each required evidence outcome is pass or observed."
  },
  "L5.3": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstTaskTests.test_first_claude_task_and_verification",
+   "root:test_e2e_scripted_first_install.FirstTaskTests.test_first_codex_task_and_verification"
+  ],
   "lifecycle_checks": [
    "lifecycle:l5_3_claude_primary_verifier_qa_accepted_and_close",
    "lifecycle:l5_3_claude_primary_worker_pass_verifier_ready_qa_accepted",

@@ -43,3 +43,35 @@ class FirstInstallTests(unittest.TestCase):
             phase = e2e_core.Phase("L1.1", Path(scratch))
             setup.l1_fresh_install_scripted_setup(phase)
             self.assertGreater(phase.expectations, 0)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "the full installation journey requires macOS")
+@requirements("L5.1", "L5.2", "L5.3", why_not_scenario="Run the actual installed workflow in a fresh disposable home.")
+class FirstTaskTests(unittest.TestCase):
+    def check_first_task(self, primary):
+        import re
+        import e2e_checks_run as run
+
+        self.assertFalse(e2e_core._SCENES)
+        self.addCleanup(e2e_core.close_scenes)
+        scene = run.lifecycle_scene(primary)
+        self.assertEqual(scene.setup.code, 0)
+        for label, (code, reply) in scene.steps.items():
+            reason = (reply or {}).get("reason_code") or "no_reason"
+            if not isinstance(reason, str) or not re.fullmatch("[a-z0-9_]{1,80}", reason):
+                reason = "unknown_reason"
+            failed = code != 0 or reply is None or reply.get("ready") is False or reply.get("valid") is False
+            self.assertFalse(failed, f"{primary} {label} exited {code} ({reason})")
+        self.assertIsNone(scene.failed)
+        with tempfile.TemporaryDirectory() as scratch:
+            phase = e2e_core.Phase(primary, Path(scratch))
+            run.lifecycle_preflights(phase, scene)
+            run.lifecycle_worker_recorded(phase, scene)
+            run.lifecycle_verified_and_closed(phase, scene)
+            self.assertGreater(phase.expectations, 0)
+
+    def test_first_claude_task_and_verification(self):
+        self.check_first_task("claude")
+
+    def test_first_codex_task_and_verification(self):
+        self.check_first_task("codex")
