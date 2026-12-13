@@ -5,6 +5,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 
@@ -171,8 +172,12 @@ def run_installed_takeover(state, project, start_collector):
     operations = OwnerOperations(
         state, ORCHESTRATION_ROOT / "cli.py", project,
         lambda: read_plan(state, project, runtime_locked=operations.descriptor is not None)["intent"])
-    operations.start_collector = start_collector
+    operations.start_collector = started = mock.Mock(wraps=start_collector)
     # 0.8.102 verify_collector proves the answering writer through the project's protected runtime copy; these
     # harnesses start the collector with the test-home launcher and install no such copy, so only that proof is replaced.
-    operations.verify_collector = lambda document: None
-    return run_owner_takeover(operations, action="installed")
+    operations.verify_collector = verify = mock.Mock(return_value=None)
+    result = run_owner_takeover(operations, action="installed")
+    # installed() proves the writer after the collector start and again as its retry-safe recheck (twice from
+    # `authorized`); from `account_done` or later only the recheck runs (once).
+    assert verify.call_count == (2 if started.called else 1), (verify.call_count, started.called)
+    return result

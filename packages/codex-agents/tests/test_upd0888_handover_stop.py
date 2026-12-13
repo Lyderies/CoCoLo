@@ -456,8 +456,9 @@ class HandoverStopTests(DcapHarness):
             self.assertEqual((0, True, 'authorized'), (code, reply['ready'], reply['phase']), reply)
             self.assertEqual((0, False), (reply['lost'], reply['killed']), reply)
             # The writer proof goes through the project's protected runtime copy, which this harness does not install.
-            with mock.patch('codex_agents.collector_runtime.verify_account_writer', lambda state, project_root: None):
+            with mock.patch('codex_agents.collector_runtime.verify_account_writer', return_value=None) as writer_proof:
                 code, reply = self.update('--action', 'installed')
+            self.assertEqual(2, writer_proof.call_count, 'installed() did not reach the writer proof')
             self.assertEqual((0, 'installed'), (code, reply['phase']), reply)
             CollectorClient(self.paths.socket).health()
         self.assertEqual('installed', TakeoverJournal(self.state.root).read()['phase'])
@@ -579,10 +580,15 @@ class HandoverStopTests(DcapHarness):
         # installed()/complete() read the journal the hand-over left (the stub's intent is the earlier one) and prove the
         # answering writer through the project's protected runtime copy, which this harness does not install.
         self.operations.read_preflight = lambda: TakeoverJournal(self.state.root).read()
-        self.operations.verify_collector = lambda document: None
+        verify = self.operations.verify_collector = mock.Mock(return_value=None)
         UpdateTakeover(self.state.root, self.operations).installed()
+        # installed() from `authorized` starts the collector, then proves its writer (after the start, and again as the
+        # retry-safe recheck): the proof step is reached, not skipped.
+        self.assertEqual(2, verify.call_count)
+        self.assertEqual(['adopt_ledger', 'authorize', 'start_collector'], calls)
         UpdateTakeover(self.state.root, self.operations).complete()
         self.assertEqual(['finish'], calls[3:])
+        self.assertEqual(['adopt_ledger', 'authorize', 'start_collector', 'finish'], calls)
         self.assertIsNone(TakeoverJournal(self.state.root).read(), 'the completed hand-over left its journal')
         self.assertFalse(project_host_serving(self.state.root, self.project))
 
