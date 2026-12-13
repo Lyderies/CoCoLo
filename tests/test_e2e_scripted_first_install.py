@@ -145,3 +145,42 @@ class FirstRunControlTests(unittest.TestCase):
             with self.subTest(command="prohibited"):
                 control.l6_1_child_calling_a_tool_the_run_does_not_allow_is_stopped_and_result_says_so(
                     e2e_core.Phase("L6.1", Path(scratch)))
+
+    @requirements("L7.1", why_not_scenario="Measure both capacity reads immediately after the first installed status call.")
+    def test_cancel_before_record_or_another_task(self):
+        import json
+        import e2e_checks_run_control as control
+
+        self.assertFalse(e2e_core._SCENES)
+        self.addCleanup(e2e_core.close_scenes)
+        world = control.e2e_support.World().__enter__()
+        scene = e2e_core._SCENES["run_ctl"] = SimpleNamespace(world=world, failed=None)
+        control.trusted_interpreter_checks(world)
+        control.write_patches(world, control.fault_patches())
+        control.set_up(world)
+        ctl = scene.ctl = control.Ctl(world, "p")
+        ctl.host("provider-observe", "--provider", "claude", "--billing-probe")
+        control.child_frames(world, {"wait_for": str(world.tools / "never-opened")})
+        child = scene.cancelled = ctl.child()
+        ctl.dispatch_in_background(child)
+        scene.cancel_before = ctl.wait_running(child)
+        scene.cancel_reply = ctl.cancel(child)
+        ctl.finish(child)
+        after = scene.cancel_after = ctl.status(child)
+        status_step = world.steps[-1]
+        released = control.released_everywhere(control.project_view(world), child)
+        print("CANCEL_FIRST", json.dumps(dict(
+            status_exit=status_step["code"], missing=after.get("reason_code") == "control_attempt_not_found",
+            ready=after.get("ready") is True, requested=after.get("stop_reason") == "cancel_requested",
+            cleanup=after.get("cleanup_confirmed") is True, terminal=after.get("terminal_observed") is True,
+            service=released["service"] == "released", ledger=released["ledger"] is True)), flush=True)
+        with self.subTest(boundary="first_status"):
+            self.assertEqual("learning-run-status", status_step["step"])
+            self.assertEqual(0, status_step["code"])
+            self.assertIs(after.get("ready"), True)
+        with self.subTest(boundary="immediate_capacity"):
+            self.assertEqual("released", released["service"])
+            self.assertIs(released["ledger"], True)
+        with tempfile.TemporaryDirectory() as scratch:
+            control.l7_1_cancel_run_stops_a_running_child_ends_cancelled_capacity_released(
+                e2e_core.Phase("L7.1", Path(scratch)))
