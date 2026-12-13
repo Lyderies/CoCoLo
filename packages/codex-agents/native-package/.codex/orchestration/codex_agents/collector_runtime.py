@@ -488,13 +488,13 @@ def _writer_digest(state):
 def _writer_held(state):
     """Hold the writer flock (non-blocking) while the caller clears the endpoint; refuse if a writer owns it.
 
-    The lock file is absent only when no writer has ever run on this state root; nothing is then held, and the startup
-    lock the caller owns is what keeps a new writer from starting."""
+    Yields True when the lock is held. The lock file is absent only when no writer has ever run on this state root
+    (a crashed collector leaves it behind): nothing can be held, so this yields False and the caller clears nothing."""
     path = state.root / "collector.lock"
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        yield
+        yield False
         return
     try:
         _check_descriptor(path, descriptor)
@@ -502,7 +502,7 @@ def _writer_held(state):
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise CollectorError("collector writer is busy") from None
-        yield
+        yield True
     finally:
         os.close(descriptor)
 
@@ -574,8 +574,11 @@ def collector_startup(state, inherited=None):
             raise CollectorError("collector startup is in progress") from None
         if _writer_digest(state) is not None:
             raise CollectorError("collector writer is busy")
-        with _writer_held(state):
-            _clear_dead_endpoint(state)
+        with _writer_held(state) as held:
+            if held:
+                _clear_dead_endpoint(state)
+            elif os.path.lexists(state.socket):
+                raise CollectorError("collector endpoint is still present")
         _check_descriptor(path, descriptor)
         require_authorized_collector_runtime(state)
         yield descriptor

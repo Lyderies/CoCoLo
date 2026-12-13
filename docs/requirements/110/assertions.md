@@ -69,3 +69,8 @@ Each narrows what a passing test proves; none removes an assertion. Listed so th
   `[adopt_ledger, authorize, start_collector, finish]` after complete() (the existing `calls[3:] == ['finish']` is kept).
 - test_golive_imports `test_whole_history_refuses_over_bound_and_recovers` (existing, unchanged) was RED on the batch head
   (`_scan_max_id` no longer refused); it passes again with the carry cap.
+
+## D1689 (needs owner approval)
+9. packages/codex-agents/tests/test_collector_startup_guard.py `test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds` (existing): fixture line added,
+   `LearningLedger(self.state).close()` before the dead socket is made. Reason: the dead-socket cleanup now refuses when collector.lock is absent (S12T-STARTUP-1, the writer lock cannot be held);
+   a real crashed collector leaves that file behind, the old fixture did not. Assertions unchanged.

@@ -33,7 +33,7 @@ Reproduced with `RT_LANES=1 RT_ORDERED=1` through tools/run-tests.sh.
 - Same unpaired-doCleanups pattern still present (not shown to leak anything yet): test_health_holds (5 places), test_health_monitor (2), test_learning_source_image.
 
 ## Runtime digest
-Refreshed: 0.8.108 -> 3995eb2473a95c25c2891aa34d315b872a3dc897691858fbe241f9167bb6bf66 (packages/codex-agents/runtime-releases.json; never installed, no version bump).
+Refreshed: 0.8.108 -> e076da6a5784abfdc860e11b8a1a3a3b168cb650d4545d6b9d5aabb3f0bb43c0 (D1689; was 3995eb24... after D1688) (packages/codex-agents/runtime-releases.json; never installed, no version bump).
 Also refreshed because runtime bytes changed: tests/golive_spawn_inventory.json (three `module_ast_sha256` values only; no spawn call site changed) and
 tests/lifetime_caps.json `core_api.py::_scan_max_id` checks 0 -> 1 (the carry cap is a new count/byte limit check; registry entry, not an assertion).
 
@@ -41,3 +41,19 @@ tests/lifetime_caps.json `core_api.py::_scan_max_id` checks 0 -> 1 (the carry ca
 - codex, 20 modules, 4 lanes: 446 tests 101.8 s, 1 FAIL (lifetime_cap_guard, fixed by the registry entry above, then 7 tests OK).
 - root, 7 modules (install_journal, e2e_run_control, e2e_learning_guard, e2e_recovery, generate_test_metadata, e2e_update_safety, login_start): 325 tests OK 95.6 s.
 - root test_e2e_dupd1_upgrade_journey_rollback: 1 test OK 51.9 s. ruff check .: clean. Catalogue regenerated twice, byte-identical (d769abb9...).
+
+## D1689 corrections
+- (a) Absent writer lock fails closed: `_writer_held` yields False when collector.lock is absent and `collector_startup` then refuses a present endpoint with
+  "collector endpoint is still present" (no endpoint and no lock file, a first start, still proceeds). Red-first: `test_a_dead_socket_is_kept_and_refused_when_there_is_no_writer_lock_file_to_hold`.
+  Crash-restart still works because a crashed collector leaves collector.lock behind: proven by E2c_10 / test_project_start_stranded_b (real kill and relaunch, 14 tests OK).
+  Existing-test fixture line (NEEDS OWNER APPROVAL, listed in assertions.md): `test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds` created a dead socket with NO lock file
+  (never real); one line `LearningLedger(self.state).close()` now creates the lock file first. No assertion changed.
+- (b) `_scan_max_id` refuses any line over READ_MAX_BYTES, completed or not. Red-first boundary test `test_a_line_is_read_at_exactly_the_limit_and_refused_one_byte_over_completed_or_not`
+  (completed refused only after the fix; unfinished already was). lifetime_caps.json `_scan_max_id` checks 1 -> 2.
+- (c) E2c_10 under the exact 30-module, 9-lane selection (ac-load-codex.txt), instrumented, FAILED as before (679 tests, 630 s). Evidence at the moment the helper returned: the row was a NEW attempt
+  (attempt c945c5ec..., claimed_at_ms new, outcome 'starting', child_pid None); one second later the same new attempt had child_pid 54554 and a fresh child_birth, i.e. a real new start of a real new child,
+  NOT an old claim whose outcome was not yet written. So waiting for the outcome in the helper would not help (not a test timing gap in the helper). The old claim was released without a failure record:
+  `_reconcile_claim` releases a stranded claim when `_find_child` finds no process group of the project's host ("released when no child or a child gone", by design), so under load the old unserved child
+  was gone (or not found) before the new collector's first reconcile, and the test's final assertion (a start_timeout failure) only holds when the old child is still alive. Whether the old child really died or
+  `_find_child` missed it under load was not established (time box). NOT changed; needs an owner decision (product: should a released stranded claim record a failure/backoff; or test: make the
+  child's survival certain).

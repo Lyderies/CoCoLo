@@ -243,11 +243,11 @@
   "module_ast_sha256": "5a64d82bcecdf24ef1c5aa706b26311d41c0db4ce4578c3930b8f1f61e19e454"
  },
  "codex_agents/collector_runtime.py": {
-  "module_ast_sha256": "956800e4d3f3835e3bda767d9af0979943770d15533882bea56987661726c638"
+  "module_ast_sha256": "8cf9896fae11dee356dde3a39dacce9db5758a06b98d239c01579de6e2ade658"
  },
  "codex_agents/collector_runtime.py:_start_verified_collector:subprocess.Popen:0": {
   "call": "subprocess.Popen([sys.executable, *PYTHON_ISOLATION_FLAGS, str(cli_path.resolve(strict=True)), 'learning-serve', '--state-root', str(state.root), '--startup-lock-fd', str(descriptor)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd='/', close_fds=True, pass_fds=(descriptor,), env={'PATH': os.defpath, 'xcrun_nocache': '1'}, start_new_session=True)",
-  "module_ast_sha256": "956800e4d3f3835e3bda767d9af0979943770d15533882bea56987661726c638"
+  "module_ast_sha256": "8cf9896fae11dee356dde3a39dacce9db5758a06b98d239c01579de6e2ade658"
  },
  "codex_agents/compatibility_message.py": {
   "module_ast_sha256": "e61402c642cf8d8efb6d3a20a2cb5cf700eca4432c7cbdf13784cd67264e1f55"
@@ -285,7 +285,7 @@
   "module_ast_sha256": "c947ea34d348e43aa7de133b8e5d77970e343a468cb9ab50cc6b287ddbac7db9"
  },
  "codex_agents/core_api.py": {
-  "module_ast_sha256": "5676427d8e577aa179a7a56dab38895811a2410dd27e6a79efd6ed4461fb662d"
+  "module_ast_sha256": "1bd9bf2b5d47e1f7126ee05da86dc252626f6026eab07475a34f2eaa68160e12"
  },
  "codex_agents/dispatch_api.py": {
   "module_ast_sha256": "b24eadf0e0d66cfe440e2f8b6eee699c49b99082b27ad2d0fc3a10fb5b85f483"

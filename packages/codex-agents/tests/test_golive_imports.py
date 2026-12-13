@@ -221,6 +221,29 @@ class ImmutableImportsTests(unittest.TestCase):
             path.write_text(json.dumps({key: 'C-7'}) + '\n' + 'y' * 20)
             self.assertEqual(7, core._scan_max_id('C'))
 
+    def test_a_line_is_read_at_exactly_the_limit_and_refused_one_byte_over_completed_or_not(self):
+        core_api, core, (name, key) = self.scan_core()
+        path = self.parent / name
+        limit = 64
+
+        def line(length, number):
+            base = len(json.dumps({key: 'C-%d' % number, 'p': ''}))
+            row = json.dumps({key: 'C-%d' % number, 'p': 'x' * (length - base)})
+            self.assertEqual(length, len(row))
+            return row
+        with mock.patch.object(core_api, 'READ_MAX_BYTES', limit):
+            for ending, label in (('\n', 'completed'), ('', 'unfinished')):
+                with self.subTest(label=label):
+                    path.write_text(line(limit, 7) + ending)
+                    self.assertEqual(7, core._scan_max_id('C'))
+                    path.write_text(line(limit + 1, 7) + ending)
+                    with self.assertRaisesRegex(core_api.ApiError, 'cannot be read'):
+                        core._scan_max_id('C')
+            # A long completed line in the middle of a record is refused too, whatever follows it.
+            path.write_text(line(limit, 3) + '\n' + line(limit + 1, 9) + '\n' + line(limit, 4) + '\n')
+            with self.assertRaisesRegex(core_api.ApiError, 'cannot be read'):
+                core._scan_max_id('C')
+
     def test_a_record_that_disappears_after_the_first_window_is_refused_not_absent(self):
         core_api, core, (name, key) = self.scan_core()
         path = self.parent / name

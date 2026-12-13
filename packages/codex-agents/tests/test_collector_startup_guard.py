@@ -101,6 +101,7 @@ class CollectorStartupGuardTests(unittest.TestCase):
     @requirements('S12T-STARTUP-1')
     def test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds(self):
         # A hard kill leaves the bound socket path behind; the next start, holding both locks, clears it.
+        LearningLedger(self.state).close()  # D1689: a crashed collector leaves its writer lock file behind
         self.bind_socket().close()
         self.assertTrue(self.state.socket.is_socket())
         with collector_startup(self.state) as descriptor:
@@ -148,6 +149,7 @@ class CollectorStartupGuardTests(unittest.TestCase):
 
     @requirements('S12T-STARTUP-1')
     def test_a_socket_replaced_between_inspection_and_removal_is_refused_and_left(self):
+        LearningLedger(self.state).close()  # the writer lock file a crashed collector leaves behind
         self.dead_socket_at(self.state.socket)
         replacement = []
         real_connect = socket.socket.connect
@@ -171,6 +173,7 @@ class CollectorStartupGuardTests(unittest.TestCase):
 
     @requirements('S12T-STARTUP-1')
     def test_a_connect_timeout_or_other_error_is_refused_and_the_socket_kept(self):
+        LearningLedger(self.state).close()  # the writer lock file is present, so only the connect error refuses
         for error in (socket.timeout('timed out'), PermissionError(13, 'denied'), OSError(5, 'io')):
             with self.subTest(error=type(error).__name__):
                 self.dead_socket_at(self.state.socket)
@@ -227,6 +230,19 @@ class CollectorStartupGuardTests(unittest.TestCase):
             self.assertTrue(self.state.socket.is_socket())
         finally:
             ledger.close()
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_dead_socket_is_kept_and_refused_when_there_is_no_writer_lock_file_to_hold(self):
+        self.dead_socket_at(self.state.socket)
+        self.assertFalse((self.state.root / 'collector.lock').exists())
+        with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
+            with collector_startup(self.state):
+                self.fail('the endpoint cannot be cleared without holding the writer lock')
+        self.assertTrue(self.state.socket.is_socket())
+        # No endpoint and no lock file (a first start) still proceeds.
+        self.state.socket.unlink()
+        with collector_startup(self.state):
+            pass
 
     @requirements('S12T-STARTUP-1')
     def test_a_regular_file_at_the_endpoint_is_refused_and_kept(self):

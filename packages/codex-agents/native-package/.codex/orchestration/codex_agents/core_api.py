@@ -3015,7 +3015,7 @@ class CoreService:
 
     def _scan_max_id(self, prefix):
         """The highest id with this prefix in its whole record, read in pinned windows that end on line boundaries (the
-        record has no size cap, but one line is read whole only up to READ_MAX_BYTES; a longer line is refused): used
+        record has no size cap, but a line longer than READ_MAX_BYTES, completed or not, is refused): used
         only when ids.json has no counter for it yet. A record that vanishes after its first window is refused, never
         taken as absent."""
         name, key = ID_SOURCES[prefix]
@@ -3033,6 +3033,8 @@ class CoreService:
                 else:  # the end of the record: what is left is the last line, which had no newline
                     lines, carry = ([carry] if carry else []), b""
                 for line in lines:
+                    if len(line) > READ_MAX_BYTES:  # any line, completed or not, is read whole only up to the limit
+                        raise OSError("a line of the %s record is over the read limit" % name)
                     n += 1
                     if n % 5000 == 0:
                         self._check_current()

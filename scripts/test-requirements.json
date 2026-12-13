@@ -4377,6 +4377,7 @@
    "codex:tests.test_golive_exchange.FixRoundTwoTests.test_ordinary_large_event_and_answer_survive_contained_refuses",
    "codex:tests.test_golive_helpers.RemainingCallerTests.test_busy_label_does_not_accept_other_failed_process_replies",
    "codex:tests.test_golive_helpers.RemainingCallerTests.test_review_reply_bounds_refuse_and_recover",
+   "codex:tests.test_golive_imports.ImmutableImportsTests.test_a_line_is_read_at_exactly_the_limit_and_refused_one_byte_over_completed_or_not",
    "codex:tests.test_golive_imports.ImmutableImportsTests.test_a_record_that_disappears_after_the_first_window_is_refused_not_absent",
    "codex:tests.test_golive_imports.ImmutableImportsTests.test_app_server_stream_refuses_nonfinite_and_deep_json",
    "codex:tests.test_golive_imports.ImmutableImportsTests.test_archive_and_goal_readers_refuse_hardlinks",
@@ -9959,6 +9960,7 @@
  "S12T-STARTUP-1": {
   "checks": [
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_connect_timeout_or_other_error_is_refused_and_the_socket_kept",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_dead_socket_is_kept_and_refused_when_there_is_no_writer_lock_file_to_hold",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_free_state_yields_the_held_lock_descriptor_and_closes_it",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_lock_held_by_another_starter_is_in_progress",
