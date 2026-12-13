@@ -217,7 +217,13 @@ class ReviewResultBodyTests(DriverHarness):
         packet = self.project / 'review-input'
         packet.mkdir()
         (packet / 'note.txt').write_text('Fixture for result storage.')
-        git(self.project, 'add', 'review-input/note.txt')
+        agent = '.codex/agents/codex_agents_researcher.toml'
+        mapping = '.codex/orchestration/project-agent-routing.json'
+        (self.project / agent).parent.mkdir(parents=True, exist_ok=True)
+        (self.project / mapping).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(self.bundle / agent, self.project / agent)
+        (self.project / mapping).write_text(json.dumps(dict(version=1, roles=dict(research='codex_agents_researcher'))))
+        git(self.project, 'add', 'review-input/note.txt', agent, mapping)
         git(self.project, 'commit', '-qm', 'Add synthetic review input')
         spec = dict(id='trial', summary='Review the test note', packet='review-input',
                     context=['review-input/note.txt'], objective='Read the marker',
