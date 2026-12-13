@@ -2,6 +2,14 @@
 
 The package includes the runner controls, login writer, probe and proxy code. Execution stays disabled. See [the pre-activation checklist](U21-CHECKLIST.md) for the separate native, live and owner checks. The activation tests cover direct runner starts, deferred imports and control subcommands.
 
+## First use on a disposable Mac account
+
+Scripted setup and repeat setup passed. Both first tasks reached verification and close with stand-in clients after the positive Claude fixtures supplied the requested permission mode. The four routing checks, both timeouts, client denial and uncommitted input refusal passed in the current-only lifecycle selection.
+
+Eight of ten checks passed in that selection. The shared project reported an unexpected command exit and lacked cancellation confirmation. In a separate project the only unexpected exit came from the status command after cancellation. History said cancelled, but the service could no longer find the attempt. The service and ledger showed released capacity later. Those reads do not establish cleanup at cancellation. The separate prohibited-tool assertions passed. Keep both original checks open pending a clean group rerun. The focused control and guard selection passed all 81 tests.
+
+This evidence covers the installed command with stand-in clients. Real container writes and live provider runs remain separate release checks.
+
 # Raw S26 test logs removed from the tree (2026-12-05, decision 1017, publish gate PG-4/PG-19)
 
 The 50 raw unittest logs that the S26 builds wrote here (`test_*.txt`, `r1-*.txt`, `final-*.txt`; first committed
