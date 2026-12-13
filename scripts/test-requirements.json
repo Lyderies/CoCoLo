@@ -2408,7 +2408,9 @@
   "statement": "Operational QA: accepted: true."
  },
  "G5": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstCapacityTests.test_shared_capacity_refusals_reuse_and_close"
+  ],
   "lifecycle_checks": [
    "lifecycle:g5_after_close_every_claimed_run_released_next_probe_gets_a_slot_and_nothing_active"
   ],
@@ -6161,7 +6163,9 @@
   "statement": "A project service replaced while its dispatch runs (another project's setup restarting the shared collector) leaves no run in limbo: the run ends run_lost with its slot freed, the dispatching CLI says so plainly instead of dispatch_not_authorized, and the orchestration can close."
  },
  "L9.1": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstCapacityTests.test_shared_capacity_refusals_reuse_and_close"
+  ],
   "lifecycle_checks": [
    "lifecycle:l9_1_children_run_at_once_and_one_over_the_limit_is_refused_with_its_reason"
   ],
@@ -6169,7 +6173,9 @@
   "statement": "Children run at once up to the installed limits (3 per project, 6 per machine); one over a limit is refused with its reason (preparation_full in the project, claim_busy across projects) and the probe with probe_busy (decision 151)."
  },
  "L9.2": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstCapacityTests.test_shared_capacity_refusals_reuse_and_close"
+  ],
   "lifecycle_checks": [
    "lifecycle:l9_2_capacity_released_after_each_terminal_shown_by_per_run_read"
   ],
@@ -6177,7 +6183,9 @@
   "statement": "Capacity is released after each terminal, shown by a supported per-run read."
  },
  "L9.3": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstCapacityTests.test_shared_capacity_refusals_reuse_and_close"
+  ],
   "lifecycle_checks": [
    "lifecycle:l9_3_two_projects_share_one_collector_each_with_its_own_runs_and_capacity"
   ],

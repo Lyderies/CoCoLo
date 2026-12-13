@@ -226,3 +226,22 @@ class CancelProofTests(unittest.TestCase):
             for part in ("binding", "grant", "delivery"):
                 value = other if part == "binding" else dict(binding=other | dict(claim_id="c"))
                 self.assertFalse(control.cleanup_matches(receipt | {part: value}, target, "c"))
+
+
+@unittest.skipUnless(sys.platform == "darwin", "the full installation journey requires macOS")
+class FirstCapacityTests(unittest.TestCase):
+    @requirements("L9.1", "L9.2", "L9.3", "G5", why_not_scenario="Use the existing three-project installed worker.")
+    def test_shared_capacity_refusals_reuse_and_close(self):
+        import e2e_lifecycle as life
+
+        wanted = ("L9.1", "L9.2", "L9.3", "G5")
+        registry = {row["id"]: row["checks"] for row in life.requirements()["requirements"]}
+        names = [name for key in wanted for name in registry[key]]
+        self.assertEqual(len(wanted), len(set(names)))
+        self.assertCountEqual(names, [name for name, group in life.CHECK_GROUPS.items() if group == "run_capacity"])
+        entries = life._execute_in_processes(names, jobs=1)
+        self.assertCountEqual(names, [entry["check"] for entry in entries])
+        for entry in entries:
+            with self.subTest(check=entry["check"]):
+                print("CAPACITY_FLOW", entry["check"], entry["passed"], flush=True)
+                self.assertTrue(entry["passed"], (entry["failure"], entry["reasons"]))
