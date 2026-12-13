@@ -1159,6 +1159,20 @@ class ContainerLauncher:
             return list(self._attach(started))
         return self.runtime_of(started).interactive_attach_arguments(started.container_id)
 
+    def client_environment(self, started):
+        """D1673: the Podman environment of this run's podman client (a copy), or None when the runtime has no
+        `SubprocessPodman` (an injected engine): the attach child and the watchdog get exactly these names."""
+        runner = self.runtime_of(started).runner
+        return runner.client_environment() if isinstance(runner, SubprocessPodman) else None
+
+    def attach_environment(self, started, base):
+        """D1673: `base` (the attach child's environment) with every Podman name removed and exactly the client's
+        snapshot added, as for every other podman command of this runtime; unchanged without a podman client."""
+        client = self.client_environment(started)
+        if client is None:
+            return dict(base)
+        return {**{name: value for name, value in base.items() if name not in PODMAN_ENVIRONMENT}, **client}
+
     def watchdog_config(self, started):
         """C3: what the detached watchdog needs to stop this container through `ContainerRuntime.stop`
         once the service that launched it has died: {'argument': JSON, 'environment': the podman client's
@@ -1185,7 +1199,7 @@ class ContainerLauncher:
                     'record': str(record(started.token)) if record is not None else None}
         if machine is not None:
             argument['machine'] = machine  # every podman command and host read of its stop goes to this machine
-        environment = {name: os.environ[name] for name in PODMAN_ENVIRONMENT if name in os.environ}
+        environment = runner.client_environment()
         return {'argument': json.dumps(argument, sort_keys=True, separators=(',', ':')), 'environment': environment}
 
     # -- the one stop action (C3)

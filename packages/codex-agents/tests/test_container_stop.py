@@ -943,12 +943,15 @@ class WatchdogTests(unittest.TestCase):
     def test_the_launcher_gives_the_watchdog_the_container_and_podman_environment(self):
         launcher = stop_launcher(self, grace_seconds=3)
         engine = pin_engine(self)
-        runner = cr.SubprocessPodman(engine, global_args=('--url', 'unix:///run/x.sock'))
+        # D1673 R2: the watchdog gets the podman client's own environment, captured when the client was built
+        # (as every other podman command of the runtime, D1659), not whatever this process holds when it launches.
+        with mock.patch.dict(os.environ, {'HOME': '/var/empty/cocolo-home', 'XDG_RUNTIME_DIR': '/run/user/501'}):
+            runner = cr.SubprocessPodman(engine, global_args=('--url', 'unix:///run/x.sock'))
         real = container_launch.ContainerLauncher(cr.ContainerRuntime(CONTAINER_PROJECT, runner=runner),
                                                   launcher.journal, launcher.config)
         started = container_launch.StartedContainer('lnc_' + '1' * 32, 'cocolo-run-' + '2' * 32, '3' * 64,
                                                     '/machine.slice/libpod-3.scope')
-        with mock.patch.dict(os.environ, {'HOME': '/var/empty/cocolo-home', 'XDG_RUNTIME_DIR': '/run/user/501'}):
+        with mock.patch.dict(os.environ, {'HOME': '/var/empty/changed-later', 'XDG_RUNTIME_DIR': '/run/user/999'}):
             config = real.watchdog_config(started)
         argument = json.loads(config['argument'])
         self.assertEqual({'project': CONTAINER_PROJECT, 'prefix': cr.DEFAULT_NAME_PREFIX,
@@ -1229,6 +1232,9 @@ WATCHED_SERVICE = textwrap.dedent('''
     from tests import real_probe
     review = json.loads(sys.argv[10])
     real_probe.patch_in_child(review)
+    import unittest
+    from tests.helper_pins import pin_helpers  # D1677: the watchdog needs the pinned protected runtime copy (after real_probe: it
+    pin_helpers(unittest.TestCase())  # captures the account's Podman environment at import, before HOME is replaced)
     runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-", runner=real_probe.runner(sys.argv[4]),
                                   **real_probe.options(review))
     config = container_launch.ContainerLaunchConfig(image=sys.argv[5], seccomp_profile=sys.argv[6],
@@ -1264,6 +1270,26 @@ class ServiceSpawnEnvironmentTests(unittest.TestCase):
         self.assertIn('env=real_probe.child_environment()', source)
 
 
+class RealRunProtectedCopyPinTests(unittest.TestCase):
+    """D1677 (R4a, R4b, R4d): a real run launches the watchdog through `protected_helper`, which needs the pinned protected
+    runtime copy (`pin_helpers`). Real tests are skipped in CI, so this non-real guard fails if an in-process real
+    class or a real service child script lacks the pin, or pins before the Podman environment is captured."""
+
+    def test_R4a_the_in_process_real_classes_pin_the_protected_copy_in_set_up(self):
+        import inspect
+        from tests.test_container_launch_journal import RealContainerLaunchTests
+        for case in (RealContainerStopTests, RealContainerLaunchTests):
+            self.assertIn('pin_helpers(self)', inspect.getsource(case.setUp), case.__name__)
+
+    def test_R4b_the_real_service_child_scripts_pin_the_protected_copy_after_importing_real_probe(self):
+        from tests.test_container_launch_journal import DEADLINE_SERVICE
+        for name, script in (('WATCHED_SERVICE', WATCHED_SERVICE), ('DEADLINE_SERVICE', DEADLINE_SERVICE)):
+            self.assertIn('pin_helpers(', script, name)
+            # real_probe captures the account's Podman environment at import: that import must come first.
+            self.assertLess(script.index('from tests import real_probe'), script.index('pin_helpers('), name)
+            self.assertLess(script.index('pin_helpers('), script.index('ContainerRuntime('), name)
+
+
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealContainerStopTests(unittest.TestCase):
     """Real containers in the existing podman machine; names and the project label start cocolo-test-."""
@@ -1288,6 +1314,8 @@ class RealContainerStopTests(unittest.TestCase):
             os.rmdir(cls.folder)
 
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)  # D1677: the in-process real runs start the production watchdog, which needs the pinned protected copy
         self.project = 'cocolo-test-' + secrets.token_hex(4)
         self.addCleanup(self.remove_test_containers)
         self.workspace = private_folder(self)

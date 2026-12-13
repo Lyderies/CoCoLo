@@ -45,6 +45,7 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from tests.support import SHORT_TMP
+from tests import real_probe
 from tests.test_container_launch_journal import PROJECT, write_intent
 from tests.test_container_runtime import FakeClock, FakeHostFiles, FakePodman, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 from tests import test_learning_store as store_tests
@@ -507,11 +508,20 @@ class Guarded(cr.SubprocessPodman):
         return super().__call__(args, timeout)
 
 
+class RealOrphanFixtureAdmissionTests(unittest.TestCase):
+    """D1677 (R4c): intent_verdict grades an intent with no recorded admission (deadline) uncertain, so the real test's
+    live intent must be admitted or the check reports live_intent_unverified for it. Real tests are skipped in CI."""
+
+    def test_R4c_the_real_orphan_test_admits_its_live_intent(self):
+        import inspect
+        source = inspect.getsource(RealPodmanTests.test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept)
+        self.assertIn('self.journal.admitted(', source)
+
+
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealPodmanTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from tests import real_probe
         real_probe.pin_test_engine(cls, REAL_PODMAN)
 
     def podman(self, *args, timeout=60):
@@ -553,7 +563,9 @@ class RealPodmanTests(unittest.TestCase):
 
     def test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept(self):
         launcher = container_launch.ContainerLauncher(self.runtime, self.journal, self.config)
-        live = self.container(write_intent(launcher))
+        token = real_probe.readable_intent(launcher)  # D1674: readable custody
+        self.journal.admitted(token, 'brg_' + secrets.token_hex(16), int(time.time() * 1000) + 600_000)  # D1677: deadline recorded
+        live = self.container(token)
         orphan = self.container('lnc_' + secrets.token_hex(16))
         self.assertEqual('running', self.status(live.name))
         self.assertEqual('running', self.status(orphan.name))

@@ -800,6 +800,11 @@ class SubprocessPodman:
         # (real Podman 6.1: `version` alone failed to dial a socket under the changed TMPDIR).
         self._environment = {name: os.environ[name] for name in PODMAN_ENVIRONMENT if name in os.environ}
 
+    def client_environment(self) -> dict:
+        """D1673: a copy of the Podman environment this client captured at construction (the one every command of
+        it runs under; the attach child and the watchdog are given the same)."""
+        return dict(self._environment)
+
     def _options(self) -> dict:
         """run_guarded's `environment` option, only when the process no longer holds the client's environment."""
         current = {name: os.environ[name] for name in PODMAN_ENVIRONMENT if name in os.environ}
