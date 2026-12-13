@@ -512,7 +512,6 @@ class Guarded(cr.SubprocessPodman):
 class RealPodmanTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from tests import real_probe
         real_probe.pin_test_engine(cls, REAL_PODMAN)
 
     def podman(self, *args, timeout=60):
