@@ -6011,7 +6011,9 @@
   "statement": "Paid usage on is refused with paid_usage_usable; an API key in the environment with provider_api_key_present; an unreviewed client version with client_version_unreviewed; a signed-out client with observation_unavailable."
  },
  "L4.1": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
+  ],
   "lifecycle_checks": [
    "lifecycle:l4_1_claude_primary_route_and_child_run_match_policy",
    "lifecycle:l4_1_codex_primary_route_and_child_run_match_policy"
@@ -6020,7 +6022,9 @@
   "statement": "Routing for a Codex primary and a Claude primary returns the policy's role, model, effort, agent and sandbox, and the child runs with exactly those."
  },
  "L4.2": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
+  ],
   "lifecycle_checks": [
    "lifecycle:l4_2_claude_primary_edited_route_refused",
    "lifecycle:l4_2_codex_primary_edited_route_refused"
@@ -6066,7 +6070,9 @@
   "statement": "The verifier opened for the worker's outcome digest passes every required evidence item with no discrepancy and verdict pass or ready; operational checks pass and QA records accepted: true; the orchestration closes and its report is right."
  },
  "L6.1": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
+  ],
   "lifecycle_checks": [
    "lifecycle:l6_1_child_calling_a_tool_the_run_does_not_allow_is_stopped_and_result_says_so",
    "lifecycle:l6_1_tool_the_client_denied_is_reported_in_the_result"
@@ -6075,7 +6081,9 @@
   "statement": "A child that tries to read outside its export, write anywhere or use the network is stopped, and its result says so."
  },
  "L6.2": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
+  ],
   "lifecycle_checks": [
    "lifecycle:l6_2_uncommitted_read_path_refused_before_admission"
   ],
@@ -6088,7 +6096,9 @@
   "statement": "A write child (Claude first, then Codex) that tries to write outside its own workspace, read outside its export or use the network is stopped, and its result says so (L6.1 restated for write children)."
  },
  "L7.1": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
+  ],
   "lifecycle_checks": [
    "lifecycle:l7_1_cancel_run_stops_a_running_child_ends_cancelled_capacity_released"
   ],
@@ -6096,7 +6106,9 @@
   "statement": "learning-cancel-run stops a running child; it ends cancelled with its capacity released."
  },
  "L7.2": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
+  ],
   "lifecycle_checks": [
    "lifecycle:l7_2_silent_child_stopped_at_the_cutoff_ends_work_silence_capacity_released"
   ],
@@ -6104,7 +6116,9 @@
   "statement": "A child that goes silent is stopped at the cutoff (controllable clock) and ends with work_silence and its capacity released."
  },
  "L7.3": {
-  "checks": [],
+  "checks": [
+   "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
+  ],
   "lifecycle_checks": [
    "lifecycle:l7_3_hard_timeout_stops_a_child_ends_timed_out_capacity_released"
   ],

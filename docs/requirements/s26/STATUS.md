@@ -558,3 +558,11 @@ report its permission mode. The four positive test frames now report
 the same mode as the bridge fixture. No runtime, timeout, billing rule
 or earlier assertion changed. Keep the separate negative tests for
 absent and incorrect modes.
+
+Both first tasks passed with their real preflights, result records,
+verification and close using stand-in clients. The focused 199 checks
+and 34 separate native checks passed. The latter include refusals on
+absent and incorrect permission modes. To recheck routing, containment
+and stopping without running upgrades, the current-only entry invokes
+the registered lifecycle workers and keeps their capture rules.
+The separate write-child containment requirement remains open.

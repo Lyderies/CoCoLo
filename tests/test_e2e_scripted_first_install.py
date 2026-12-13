@@ -81,3 +81,27 @@ class FirstTaskTests(unittest.TestCase):
 
     def test_first_codex_task_and_verification(self):
         self.check_first_task("codex")
+
+
+@unittest.skipUnless(sys.platform == "darwin", "the full installation journey requires macOS")
+class FirstRunControlTests(unittest.TestCase):
+    @requirements("L4.1", "L4.2", "L6.1", "L6.2", "L7.1", "L7.2", "L7.3",
+                  why_not_scenario="Run the registered lifecycle workers in separate disposable homes.")
+    def test_fresh_routing_containment_and_stops(self):
+        """Keep the existing lifecycle checks, group ownership, exit and private-output judgments."""
+        import e2e_lifecycle as life
+
+        wanted = {"L4.1", "L4.2", "L6.1", "L6.2", "L7.1", "L7.2", "L7.3"}
+        registered = {row["id"]: row["checks"] for row in life.requirements()["requirements"]
+                      if row["id"] in wanted}
+        self.assertEqual(wanted, set(registered))
+        self.assertTrue(all(registered.values()))
+        names = sorted({name for group in registered.values() for name in group})
+        self.assertEqual({"route_claude", "route_codex", "run_ctl", "run_silence"},
+                         {life.CHECK_GROUPS[name] for name in names})
+        entries = life._execute_in_processes(names, jobs=4)
+        self.assertCountEqual(names, [entry["check"] for entry in entries])
+        for entry in entries:
+            with self.subTest(check=entry["check"]):
+                print("CURRENT_FLOW", entry["check"], entry["passed"], flush=True)
+                self.assertTrue(entry["passed"], (entry["failure"], entry["reasons"]))
