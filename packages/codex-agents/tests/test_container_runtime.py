@@ -1306,6 +1306,59 @@ class TimeoutBackstopTests(RuntimeCase):
 
 
 
+class PodmanEnvironmentPinTests(unittest.TestCase):
+    """D1659 (real Podman 6.1, d1658-raw.txt): `podman version` failed with `unable to connect to Podman socket: dial unix
+    <TMPDIR>/...` while other commands worked, after the process environment (HOME, TMPDIR) had changed under the client.
+    Podman finds its machine socket from that environment, so every command of one client must see the one environment the
+    client was made with, not whatever the process holds at that call."""
+
+    def make(self, **environment):
+        recorded = []
+
+        def guarded(argv, timeout, **options):
+            recorded.append((tuple(argv), options.get("environment")))
+            return cr.PodmanResult(0, json.dumps({"Client": {"Version": "6.1.0"}, "Server": {"Version": "6.1.4"}}), "")
+
+        with mock.patch.dict(os.environ, environment):
+            client = cr.SubprocessPodman("/opt/podman/bin/podman")
+        return client, recorded, guarded
+
+    def test_every_command_of_a_client_sees_the_environment_it_was_made_with(self):
+        client, recorded, guarded = self.make(HOME="/srv/made", TMPDIR="/private/tmp/made")
+        runtime = cr.ContainerRuntime("cocolo-test-project", runner=client)
+        with mock.patch.object(cr, "run_guarded", guarded), \
+                mock.patch.object(cr.SubprocessPodman, "path", return_value="/opt/podman/bin/podman"), \
+                mock.patch("os.path.isfile", return_value=True), mock.patch("os.access", return_value=True), \
+                mock.patch.dict(os.environ, {"HOME": "/private/tmp/changed", "TMPDIR": "/private/tmp/pt-changed"}):
+            runtime._timeout_backstop(SimpleNamespace(timeout_seconds=90))
+            runtime._podman(["container", "inspect", "x"])
+        self.assertEqual(["version", "container"], [call[0][1] for call in recorded])
+        for argv, environment in recorded:
+            with self.subTest(argv=argv[1:]):
+                self.assertEqual("/srv/made", environment["HOME"])
+                self.assertEqual("/private/tmp/made", environment["TMPDIR"])
+
+    def test_a_machine_bound_client_keeps_the_environment_of_the_client_it_binds(self):
+        client, _, _ = self.make(HOME="/srv/made", TMPDIR="/private/tmp/made")
+        with mock.patch.dict(os.environ, {"HOME": "/private/tmp/changed"}):
+            self.assertEqual(client._environment, cr.MachineBoundPodman(client, "cocolo")._environment)
+
+    def test_an_unchanged_environment_passes_no_override(self):
+        client, recorded, guarded = self.make()
+        with mock.patch.object(cr, "run_guarded", guarded), \
+                mock.patch.object(cr.SubprocessPodman, "path", return_value="/opt/podman/bin/podman"), \
+                mock.patch("os.path.isfile", return_value=True), mock.patch("os.access", return_value=True):
+            client(["version"], 5)
+        self.assertEqual([(("/opt/podman/bin/podman", "version"), None)], recorded)
+
+    def test_run_guarded_starts_the_command_in_exactly_the_given_podman_environment(self):
+        script = "import os; print(os.environ.get('HOME'), os.environ.get('TMPDIR'), os.environ.get('KEEP'))"
+        with mock.patch.dict(os.environ, {"HOME": "/wrong", "TMPDIR": "/wrong", "KEEP": "yes"}):
+            result = cr.run_guarded([sys.executable, "-I", "-S", "-c", script], 30,
+                                    environment={"HOME": "/right", "TMPDIR": "/right-tmp"})
+        self.assertEqual("/right /right-tmp yes\n", result.stdout)
+
+
 class SeccompProfileTests(unittest.TestCase):
     """The profile: the host's default with nested user namespaces denied (spike PC-2 gap 1)."""
 

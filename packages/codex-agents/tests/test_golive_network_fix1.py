@@ -153,6 +153,10 @@ class ProxyFixTests(ProxyTrustCase):
         _, digest = self.networks._proxy_arguments()
         for group in (None, 'HostConfig', 'Config', 'State', 'NetworkSettings'):
             for field in (view if group is None else view[group]):
+                if (group, field) == ('HostConfig', 'CgroupnsMode'):
+                    # D1659: Podman 6.1 omits CgroupnsMode for the default private cgroup namespace; an absent key is
+                    # accepted and every explicit non-private value is still refused (Podman61ReadBackTests).
+                    continue
                 with self.subTest(missing=(group, field)):
                     row = copy.deepcopy(view)
                     del (row if group is None else row[group])[field]
@@ -269,3 +273,147 @@ class ProxyFixTests(ProxyTrustCase):
         self.assertIn(self.networks.proxy_name, self.podman.containers)
         self.assertFalse(self.podman.commands('rm'))
         self.assertFalse(self.podman.commands('start'))
+
+
+FIXTURE = Path(__file__).with_name('fixtures') / 'podman61-proxy-created.json'
+
+
+class Podman61ReadBackTests(ProxyTrustCase):
+    """D1659 (GL-CON-2): the read-back accepts exactly the shape real Podman 6.1.0/6.1.4 reports for the reviewed proxy
+    (captured in fixtures/podman61-proxy-created.json) and refuses each change that would weaken it."""
+
+    def observed(self):
+        return json.loads(FIXTURE.read_text())['observed']
+
+    def created_view(self, **host):
+        """The fake's proxy view with the real created-not-started fields laid over it (State, caps, host, network)."""
+        self.ready()
+        view = copy.deepcopy(self.podman._inspect_view(self.proxy()))
+        real = self.observed()
+        view['State'] = {'Status': 'created', 'Running': False}
+        view['EffectiveCaps'], view['BoundingCaps'] = real['EffectiveCaps'], real['BoundingCaps']
+        for name in ('CapAdd', 'CapDrop', 'SecurityOpt', 'Tmpfs', 'UsernsMode', 'Privileged'):
+            view['HostConfig'][name] = copy.deepcopy(real['HostConfig'][name])
+        view['HostConfig'].pop('CgroupnsMode')  # Podman 6.1 does not report it
+        net, = real['NetworkSettings']['Networks'].values()
+        view['NetworkSettings']['Networks'] = {self.networks.egress_name: copy.deepcopy(net)}
+        view['HostConfig'].update(host)
+        return view
+
+    def profile(self):
+        return self.observed()['HostConfig']['SecurityOpt'][1].split('=', 1)[1]
+
+    def problems(self, view, **options):
+        _, digest = self.networks._proxy_arguments()
+        options.setdefault('profile', self.profile())
+        return self.networks._proxy_problems(view, digest, view['Id'], **options)
+
+    def started_view(self):
+        view = self.created_view()
+        view['State'] = {'Status': 'running', 'Running': True}
+        view['EffectiveCaps'], view['BoundingCaps'] = [], []
+        view['HostConfig']['SecurityOpt'] = [
+            'no-new-privileges',
+            f'seccomp={self.networks.state_root}/container-profiles/start-8ziae1j9/seccomp.json']
+        net, = view['NetworkSettings']['Networks'].values()
+        net['IPAddress'] = '10.89.1.2'
+        return view
+
+    @requirements('GL-CON-2')
+    def test_the_real_podman_61_created_proxy_reads_back_clean(self):
+        self.assertEqual([], self.problems(self.created_view(), before_start=True))
+
+    @requirements('GL-CON-2')
+    def test_the_real_podman_61_started_proxy_reads_back_clean_by_the_private_profile_folder(self):
+        self.assertEqual([], self.problems(self.started_view(), profile=None))
+
+    @requirements('GL-CON-2')
+    def test_a_capdrop_listing_every_default_capability_or_more_means_all_dropped(self):
+        extra = self.observed()['HostConfig']['CapDrop'] + ['CAP_NET_RAW']
+        self.assertEqual([], self.problems(self.created_view(CapDrop=extra), before_start=True))
+        self.assertEqual(11, len(rn.PODMAN_DEFAULT_CAPABILITIES))
+        self.assertEqual(set(self.observed()['HostConfig']['CapDrop']), set(rn.PODMAN_DEFAULT_CAPABILITIES))
+
+    @requirements('GL-CON-2')
+    def test_real_shape_refusals_keep_their_security_meaning(self):
+        dropped = self.observed()['HostConfig']['CapDrop']
+        seccomp = self.observed()['HostConfig']['SecurityOpt'][1]
+        cases = {
+            'capability added': dict(CapAdd=['CAP_NET_RAW']),
+            'privileged': dict(Privileged=True),
+            'default capability missing from CapDrop': dict(CapDrop=[c for c in dropped if c != 'CAP_SETUID']),
+            'CapDrop emptied': dict(CapDrop=[]),
+            'CapDrop is junk': dict(CapDrop=['ALL', 7]),
+            'extra security option': dict(SecurityOpt=['no-new-privileges', seccomp, 'label=disable']),
+            'other seccomp path': dict(SecurityOpt=['no-new-privileges', 'seccomp=/etc/other/seccomp.json']),
+            'seccomp unconfined': dict(SecurityOpt=['no-new-privileges', 'seccomp=unconfined']),
+            'seccomp missing': dict(SecurityOpt=['no-new-privileges']),
+            'no-new-privileges missing': dict(SecurityOpt=[seccomp, 'label=disable']),
+            'two seccomp options': dict(SecurityOpt=[seccomp, seccomp]),
+            'host user namespace': dict(UsernsMode='host'),
+            'foreign user namespace': dict(UsernsMode='ns:/proc/1/ns/user'),
+            'host cgroup namespace': dict(CgroupnsMode='host'),
+            'null cgroup namespace': dict(CgroupnsMode=None),
+            'tmpfs read-only': dict(Tmpfs={'/tmp': 'size=16777216,ro,rprivate,nosuid,nodev,tmpcopyup'}),
+            'tmpfs executable': dict(Tmpfs={'/tmp': 'size=16777216,rprivate,nosuid,tmpcopyup'}),
+            'tmpfs resized': dict(Tmpfs={'/tmp': 'size=999,rprivate,nosuid,nodev,tmpcopyup'}),
+            'tmpfs duplicated option': dict(Tmpfs={'/tmp': 'size=16777216,rw,rw,rprivate,nosuid,nodev,tmpcopyup'}),
+        }
+        for label, change in cases.items():
+            with self.subTest(label):
+                self.assertTrue(self.problems(self.created_view(**change), before_start=True), label)
+
+    @requirements('GL-CON-2')
+    def test_tmpfs_options_may_be_a_list_or_carry_rw_explicitly(self):
+        for value in ('size=16777216,rw,rprivate,nosuid,nodev,tmpcopyup',
+                      ['size=16777216', 'rprivate', 'nosuid', 'nodev', 'tmpcopyup']):
+            with self.subTest(value=value):
+                self.assertEqual([], self.problems(self.created_view(Tmpfs={'/tmp': value}), before_start=True))
+
+    @requirements('GL-CON-2')
+    def test_unreported_capability_sets_are_allowed_only_before_start(self):
+        view = self.created_view()
+        self.assertTrue(self.problems(view), 'a created proxy read as started passed')  # state and null caps
+        running = self.started_view()
+        for name in ('EffectiveCaps', 'BoundingCaps'):
+            for value in (None, ['CAP_CHOWN'], 'none'):
+                with self.subTest(name=name, value=value):
+                    after = copy.deepcopy(running)
+                    after[name] = value
+                    self.assertTrue(self.problems(after, profile=None), 'a started proxy with unreported or held caps passed')
+                    before = self.created_view()
+                    before[name] = value
+                    if value is None:
+                        self.assertEqual([], self.problems(before, before_start=True))
+                    else:
+                        self.assertTrue(self.problems(before, before_start=True))
+            with self.subTest(name=name, value='absent'):
+                after = copy.deepcopy(running)
+                del after[name]
+                self.assertTrue(self.problems(after, profile=None))
+
+    @requirements('GL-CON-2')
+    def test_an_empty_address_is_allowed_only_before_start_and_the_egress_network_is_always_required(self):
+        running = self.started_view()
+        net, = running['NetworkSettings']['Networks'].values()
+        net['IPAddress'] = ''
+        self.assertTrue(self.problems(running, profile=None), 'a started proxy without an address passed')
+        for address in ('not-an-ip', None, 7):
+            with self.subTest(address=address):
+                view = self.created_view()
+                next(iter(view['NetworkSettings']['Networks'].values()))['IPAddress'] = address
+                self.assertTrue(self.problems(view, before_start=True))
+        view = self.created_view()
+        view['NetworkSettings']['Networks'] = {'podman': {'IPAddress': ''}}
+        self.assertTrue(self.problems(view, before_start=True), 'the egress network was not joined')
+
+    @requirements('GL-CON-2')
+    def test_the_private_profile_folder_rule_refuses_look_alike_paths(self):
+        folder = f'{self.networks.state_root}/container-profiles'
+        for path in (f'{folder}/start-ab/other.json', f'{folder}/../start-ab/seccomp.json',
+                     f'{folder}/x/seccomp.json', f'{self.root}/elsewhere/container-profiles/start-ab/seccomp.json',
+                     '/usr/share/containers/seccomp.json'):
+            with self.subTest(path=path):
+                view = self.started_view()
+                view['HostConfig']['SecurityOpt'] = ['no-new-privileges', 'seccomp=' + path]
+                self.assertTrue(self.problems(view, profile=None))

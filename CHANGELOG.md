@@ -106,6 +106,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.107
+  - The proxy and deadline checks now accept what real Podman 6.1 reports. The egress proxy read-back accepts Podman 6.1's explicit default-capability drop list, its own seccomp option, its tmpfs option string, its private user namespace and an absent cgroup namespace field, and an unassigned address before start; added capabilities, a missing default capability, any other security option or seccomp path, host namespaces, and capabilities held after start are still refused. The deadline version query runs with the same Podman environment as every other command of the client. Containers remain off.
 - Local package 0.8.106
   - Collector maintenance no longer publishes the removal of a replaced billing attestation while an open or a billing probe still holds its admission capture, so a run opened or a probe made right after another no longer refuses with open_preparation_stale or probe_conflict. A genuinely changed input is still refused. Containers remain off.
 - Local package 0.8.105

@@ -723,14 +723,19 @@ def _await_status(status_read: int, end: float) -> int | None:
         return None
 
 
-def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | None = None, stdin_data: bytes | None = None
-                ) -> "PodmanResult | PodmanCapture":
+def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | None = None, stdin_data: bytes | None = None,
+                environment: Mapping[str, str] | None = None) -> "PodmanResult | PodmanCapture":
     """Run one command to the end under the guard: its result, subprocess.TimeoutExpired once `timeout` passed
     (counted from this call, setting up and starting included), or ProcessCleanupError. When this returns or
     raises, nothing the command started is left running, and the kill and the reap are inside `timeout` plus
     at most REAP_SECONDS. With `capture_limit` (S24-4c) the answer is a PodmanCapture of the raw bytes, each
-    stream read in chunks up to the limit plus one byte, never decoded."""
+    stream read in chunks up to the limit plus one byte, never decoded. With `environment` (D1659) the command's
+    Podman variables (PODMAN_ENVIRONMENT) are exactly those given, whatever this process holds now."""
     end = time.monotonic() + timeout
+    process_environment = None
+    if environment is not None:
+        process_environment = {name: value for name, value in os.environ.items() if name not in PODMAN_ENVIRONMENT}
+        process_environment.update(environment)
     open_fds: set[int] = set()
 
     def close(descriptor: int) -> None:
@@ -755,7 +760,7 @@ def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | Non
             try:
                 process = subprocess.Popen([sys.executable, *GUARD_FLAGS, "-c", _GUARD, str(read_end),
                                             str(status_write), *argv],
-                                           stdin=stdin, stdout=out, stderr=err,
+                                           stdin=stdin, stdout=out, stderr=err, env=process_environment,
                                            pass_fds=(read_end, status_write), start_new_session=True, cwd="/")
             finally:
                 close(read_end)
@@ -789,6 +794,16 @@ class SubprocessPodman:
     def __init__(self, podman_path: str | None = None, *, global_args: Sequence[str] = ()):
         self.podman_path = podman_path
         self.global_args = tuple(global_args)
+        # D1659: podman finds its machine and API socket from HOME, TMPDIR and the other PODMAN_ENVIRONMENT names. A
+        # client reads them once, here, so every command it runs (the version query of the deadline check as much
+        # as create or inspect) sees the same ones even if this process's environment changes between commands
+        # (real Podman 6.1: `version` alone failed to dial a socket under the changed TMPDIR).
+        self._environment = {name: os.environ[name] for name in PODMAN_ENVIRONMENT if name in os.environ}
+
+    def _options(self) -> dict:
+        """run_guarded's `environment` option, only when the process no longer holds the client's environment."""
+        current = {name: os.environ[name] for name in PODMAN_ENVIRONMENT if name in os.environ}
+        return {} if current == self._environment else {"environment": self._environment}
 
     def path(self) -> str:
         from .installed_helpers import checked_engine
@@ -803,21 +818,21 @@ class SubprocessPodman:
         path = self.path()
         if not os.path.isfile(path) or not os.access(path, os.X_OK):
             raise FileNotFoundError(path)
-        return run_guarded([path, *self.global_args, *args], timeout)
+        return run_guarded([path, *self.global_args, *args], timeout, **self._options())
 
     def capture(self, args: Sequence[str], timeout: float, limit: int) -> PodmanCapture:
         """S24-4c: the same command with its raw output bytes, bounded while read (see run_guarded)."""
         path = self.path()
         if not os.path.isfile(path) or not os.access(path, os.X_OK):
             raise FileNotFoundError(path)
-        return run_guarded([path, *self.global_args, *args], timeout, capture_limit=limit)
+        return run_guarded([path, *self.global_args, *args], timeout, capture_limit=limit, **self._options())
 
     def write_input(self, args: Sequence[str], timeout: float, raw: bytes) -> PodmanResult:
         """Owner 927: the guarded podman exec receives task bytes through stdin only."""
         path = self.path()
         if not os.path.isfile(path) or not os.access(path, os.X_OK):
             raise FileNotFoundError(path)
-        return run_guarded([path, *self.global_args, *args], timeout, stdin_data=raw)
+        return run_guarded([path, *self.global_args, *args], timeout, stdin_data=raw, **self._options())
 
 
 def _check_host_paths(paths: Sequence[str]) -> None:
@@ -1337,6 +1352,7 @@ class MachineBoundPodman(SubprocessPodman):
     def __init__(self, podman: SubprocessPodman, machine: str):
         _refuse_connection_options(podman.global_args)
         super().__init__(podman.podman_path, global_args=(*podman.global_args, "--connection", machine))
+        self._environment = podman._environment  # the one environment of the client it binds
         self.machine = machine
         self._plain = podman
 

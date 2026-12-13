@@ -114,6 +114,32 @@ _CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 # Exact supported inspect representation. Other engine versions fail closed pending U19 evidence.
 _NAMESPACE_MODES = {"NetworkMode": "bridge", "PidMode": "private", "IpcMode": "shareable",
                     "UTSMode": "private", "UsernsMode": "", "CgroupnsMode": "private"}
+# D1659 (Podman 6.1.0 client / 6.1.4 server, real capture d1658-raw.txt). The reviewed proxy is created with
+# `--userns=keep-id:uid=..,gid=..`, so Podman 6.1 reports UsernsMode "private" (a user namespace of its own, never
+# "host", "container:..." or "ns:..."); earlier engines reported "". Both mean "not the host's user namespace" and are
+# accepted; every other value is refused. Podman 6.1 omits CgroupnsMode from HostConfig altogether when the container
+# has the default (private) cgroup namespace (it names the mode only when it differs: "host" or a path), so an absent
+# key is accepted and an explicit value must still be "private".
+_ACCEPTED_NAMESPACE_MODES = {"UsernsMode": ("", "private")}
+_OPTIONAL_NAMESPACE_MODES = ("CgroupnsMode",)
+# The capabilities Podman grants a container by default (containers.conf default_capabilities, Podman 6.1). With
+# `--cap-add` empty, dropping all of them leaves the container no capability, exactly what `--cap-drop=ALL` means;
+# Podman 6.1 reports the explicit list in HostConfig.CapDrop instead of "ALL". A reported list is accepted as
+# "drops everything" only when it is ["ALL"] or contains every one of these (a superset is stricter, never weaker);
+# a list missing any one of them leaves that capability granted and is refused.
+PODMAN_DEFAULT_CAPABILITIES = frozenset({
+    "CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_NET_BIND_SERVICE",
+    "CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT"})
+_CAPABILITY = re.compile(r"CAP_[A-Z0-9_]{1,40}")
+_PRIVATE_PROFILE = re.compile(r"start-[A-Za-z0-9_]{1,32}")
+
+
+def _drops_every_capability(host: dict) -> bool:
+    dropped = host.get("CapDrop")
+    if not isinstance(dropped, list) or any(not isinstance(item, str) for item in dropped):
+        return False
+    return dropped == ["ALL"] or (all(_CAPABILITY.fullmatch(item) for item in dropped)
+                                   and PODMAN_DEFAULT_CAPABILITIES <= set(dropped))
 
 
 # ------------------------------------------------------------------------------------------------
@@ -377,7 +403,7 @@ class RunNetworks:
         return rows
 
     @staticmethod
-    def _networks_of(info: dict | None) -> dict:
+    def _networks_of(info: dict | None, *, allow_unassigned: bool = False) -> dict:
         if info is None:
             return {}
         settings = info.get("NetworkSettings")
@@ -388,7 +414,9 @@ class RunNetworks:
             try:
                 if not isinstance(value.get("IPAddress"), str):
                     raise ValueError("missing address")
-                ipaddress.ip_address(value["IPAddress"])
+                # A created, not yet started container has no address yet (Podman 6.1 reports ""): only then.
+                if not (allow_unassigned and value["IPAddress"] == ""):
+                    ipaddress.ip_address(value["IPAddress"])
             except ValueError:
                 raise _Refused(Refusal("proxy_unavailable", "the proxy network address is malformed")) from None
         return networks
@@ -577,8 +605,19 @@ class RunNetworks:
         with contextlib.suppress(OSError):
             os.unlink(self.proxy_record)
 
+    def _private_profile_path(self, path: object) -> bool:
+        """A seccomp path this project's own `private_seccomp` made: <state root>/container-profiles/start-*/seccomp.json."""
+        if not isinstance(path, str):
+            return False
+        parts = path.split("/")
+        if (len(parts) < 4 or ".." in parts or parts[-1] != "seccomp.json" or parts[-3] != "container-profiles"
+                or not _PRIVATE_PROFILE.fullmatch(parts[-2])):
+            return False
+        root = "/".join(parts[:-3]) or "/"
+        return root == str(self.state_root) or os.path.realpath(root) == os.path.realpath(str(self.state_root))
+
     def _read_back_problems(self, info: dict | None, digest: str, container_id: str | None,
-                            *, before_start: bool = False) -> list[str]:
+                            *, before_start: bool = False, profile: str | None = None) -> list[str]:
         """Everything the reviewed create set, as the engine reports it now. Never echo observed values."""
         if not isinstance(info, dict):
             return ["the proxy could not be read back"]
@@ -603,13 +642,22 @@ class RunNetworks:
             problems.append("the proxy command differs from the reviewed proxy program")
         if host.get("ReadonlyRootfs") is not True:
             problems.append("the proxy root filesystem is not read-only")
-        if (host.get("Privileged") is not False or host.get("CapAdd") != [] or host.get("CapDrop") != ["ALL"]
-                or info.get("EffectiveCaps") != [] or info.get("BoundingCaps") != []):
+        # Before start Podman 6.1 reports no effective or bounding set at all (null): that is "not started yet", and
+        # only then. A started proxy must report exactly [] for both.
+        def none_held(name: str) -> bool:
+            return name in info and (info[name] == [] or (before_start and info[name] is None))
+        if (host.get("Privileged") is not False or host.get("CapAdd") != [] or not _drops_every_capability(host)
+                or not none_held("EffectiveCaps") or not none_held("BoundingCaps")):
             problems.append("the proxy holds privileges or capabilities")
+        # Podman 6.1 reports the applied profile as `seccomp=<path>` next to `no-new-privileges`. The path is the
+        # private copy this project made for the create (never the mutable source): exactly the one passed when it is
+        # known, otherwise any path under this project's own container-profiles folder. Any other option or path refuses.
         options = host.get("SecurityOpt")
-        # Podman does not report the applied profile here. U19 must prove effective seccomp;
-        # this checks only the options it does report, not kernel enforcement or profile identity.
-        if options != ["no-new-privileges"]:
+        seccomp = [value for value in options if isinstance(value, str) and value.startswith("seccomp=")] \
+            if isinstance(options, list) else []
+        if (not isinstance(options, list) or len(options) != 2 or options.count("no-new-privileges") != 1
+                or len(seccomp) != 1 or not (seccomp[0] == "seccomp=" + profile if profile is not None
+                                             else self._private_profile_path(seccomp[0][len("seccomp="):]))):
             problems.append("the proxy security options differ from the reviewed options")
         limits = {"PidsLimit": PROXY_PIDS, "Memory": PROXY_MEMORY_BYTES, "MemorySwap": PROXY_MEMORY_BYTES,
                   "CpuPeriod": CPU_PERIOD_US, "CpuQuota": CPU_PERIOD_US}
@@ -617,9 +665,14 @@ class RunNetworks:
             problems.append("the proxy pids, memory, swap or cpu limits differ from the reviewed proxy")
         tmpfs = host.get("Tmpfs")
         scratch = tmpfs.get("/tmp") if isinstance(tmpfs, dict) else None
-        expected_tmpfs = {f"size={PROXY_TMPFS_BYTES}", "rw", "rprivate", "nosuid", "nodev", "tmpcopyup"}
-        if (not isinstance(scratch, str) or set(tmpfs) != {"/tmp"}
-                or len(scratch.split(",")) != len(expected_tmpfs) or set(scratch.split(",")) != expected_tmpfs):
+        if isinstance(scratch, str):
+            scratch = scratch.split(",")
+        # Podman 6.1 reports the options as one string without "rw": a tmpfs is writable unless "ro" is given, so a
+        # missing "rw" means the same and "ro" (not in the set) still refuses. Podman 5 listed "rw" explicitly.
+        expected_tmpfs = {f"size={PROXY_TMPFS_BYTES}", "rprivate", "nosuid", "nodev", "tmpcopyup"}
+        if (not isinstance(scratch, list) or set(tmpfs) != {"/tmp"}
+                or any(not isinstance(part, str) for part in scratch)
+                or len(set(scratch)) != len(scratch) or set(scratch) - {"rw"} != expected_tmpfs):
             problems.append("the proxy /tmp tmpfs differs from the reviewed proxy")
         mounts = info.get("Mounts")
         if not isinstance(mounts, list) or [
@@ -629,10 +682,12 @@ class RunNetworks:
             problems.append("the proxy mounts differ from its records folder")
         if host.get("PortBindings") != {} or host.get("Devices") != []:
             problems.append("the proxy publishes a port or holds a device")
-        if any(host.get(name) != value for name, value in _NAMESPACE_MODES.items()):
+        if any(not (name in _OPTIONAL_NAMESPACE_MODES and name not in host)
+               and host.get(name) not in _ACCEPTED_NAMESPACE_MODES.get(name, (value,))
+               for name, value in _NAMESPACE_MODES.items()):
             problems.append("the proxy namespace modes differ from the reviewed proxy")
         try:
-            networks = self._networks_of(info)
+            networks = self._networks_of(info, allow_unassigned=before_start)
         except _Refused:
             return problems + ["the proxy network settings are malformed"]
         joined = set(networks)
@@ -651,9 +706,9 @@ class RunNetworks:
         return problems
 
     def _proxy_problems(self, info: dict | None, digest: str, container_id: str | None,
-                        *, before_start: bool = False) -> list[str]:
+                        *, before_start: bool = False, profile: str | None = None) -> list[str]:
         return (cr.reviewed_image_problems(self.image) + cr.effective_start_problems(info or {}, {})
-                + self._read_back_problems(info, digest, container_id, before_start=before_start))
+                + self._read_back_problems(info, digest, container_id, before_start=before_start, profile=profile))
 
     def _proxy_exec(self, *args: str) -> PodmanResult:
         if self._proxy_id is None:
@@ -745,7 +800,7 @@ class RunNetworks:
                 raise _Refused(Refusal("proxy_unavailable", "create did not return one container Id"))
             try:
                 info = self._inspect_container(container_id)
-                problems = self._proxy_problems(info, digest, container_id, before_start=True)
+                problems = self._proxy_problems(info, digest, container_id, before_start=True, profile=profile)
             except _Refused:
                 problems = ["the created proxy could not be read back"]
             if problems:
