@@ -34,17 +34,20 @@ Podman 6.1 reports shapes the old rule did not know. Accepted now, each with its
   the proxy uses keep-id, whose real created capture is "private". The primary's next real run should confirm the started value.
 - Network: empty IPAddress only before start; the egress network must be joined.
 
-## Defect 2: deadline version query (start_check_failed, podman_unavailable): cause UNPROVEN
+## Defect 2: deadline version query (start_check_failed, podman_unavailable): cause PROVEN (D1669), production unaffected
 `ContainerRuntime._timeout_backstop` runs `podman version --format=json` through the same SubprocessPodman path as create and
-inspect. What is proven: in the failing 0.8.107 capture (d1664-raw.txt) that call exits 125 with "unable to connect to Podman
-socket ... dial unix /private/tmp/pt..." while `inspect` calls in other lanes succeed, and the call 3 capture of d1658 failed
-with HOME unchanged as well. What is NOT proven: why. A fixture-HOME hypothesis (test fixtures replace HOME after a client is
-built) exists, but the capture records HOME redacted, so it is a hypothesis only. No product change was made for it beyond the
-D1659 environment pin (SubprocessPodman keeps the PODMAN_ENVIRONMENT variables read at construction and hands them to
-run_guarded(environment=...) when the process no longer holds them).
-Test-side change kept (D1665): `real_probe.runner` gives its client the Podman environment this process had at import. This is
-a test fixture decision, not proof of the cause.
-PENDING: the primary's diagnostic run (log argv, TMPDIR, connection variables and a working call side by side) decides the cause.
+inspect. PROVEN by the primary's real diagnostic run (reviews/040-107-podman61/d1669-diag2.txt): the real-test service child
+(DEADLINE_SERVICE, `real_probe.patch_in_child`) inherited the FIXTURE HOME of the test process (`pin_helpers` ->
+ServiceLaunchTests.located), so its SubprocessPodman ran `podman version` with no connection config under that HOME and exited
+125. Every call with the real HOME works. Production builds one client per process in the service's own environment: no product
+change, runtime digest unchanged (9d92bce0...).
+Test-only fix (D1669): `real_probe.child_environment()` hands a child the import-time account Podman environment (put back over
+the fixture's variables, plus a JSON snapshot in COCOLO_TEST_PODMAN_ENVIRONMENT that the child's `real_probe.runner` uses); every
+spawn site of a real-test service child passes it: test_container_launch_journal.RealContainerLaunchTests deadline service,
+test_container_recovery.RealRecoveryTests.killed_service, test_container_stop.RealContainerStopTests.kill_service_once_armed
+(the product watchdog, container_launch.py:1188, reads the service's environment, so it follows). Unit tests:
+test_container_launch_journal.ServiceChildPodmanEnvironmentTests (behaviour) and ServiceSpawnEnvironmentTests in the recovery
+and stop modules (spawn site passes it). tests.test_health_containers spawns no Python child.
 
 ## Tests (red before the change, green after)
 - test_golive_network_fix1.Podman61ReadBackTests: real created and started shapes accepted; refusals; null caps in both states;

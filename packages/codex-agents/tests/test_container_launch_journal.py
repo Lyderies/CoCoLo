@@ -726,6 +726,26 @@ DEADLINE_SERVICE = textwrap.dedent('''
 ''')
 
 
+class ServiceChildPodmanEnvironmentTests(unittest.TestCase):
+    """D1669: a real-test service child started under a fixture HOME still gets the account's Podman environment."""
+
+    SCRIPT = textwrap.dedent('''
+        import json, sys
+        sys.path[:0] = [sys.argv[1], sys.argv[2]]
+        from tests import real_probe
+        print(json.dumps(real_probe.runner("/nonexistent/podman")._environment))
+    ''')
+
+    def test_child_under_a_fixture_home_gets_the_import_time_podman_environment(self):
+        with tempfile.TemporaryDirectory(dir=SHORT_TMP) as fixture_home:
+            environment = real_probe.child_environment()
+            environment['HOME'] = fixture_home  # what pin_helpers does to the test process
+            child = subprocess.run([sys.executable, '-B', '-c', self.SCRIPT, str(ORCHESTRATION_ROOT), str(REPOSITORY_ROOT)],
+                                   env=environment, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, child.returncode, child.stderr[-500:])
+        self.assertEqual(real_probe._IMPORT_PODMAN_ENVIRONMENT, json.loads(child.stdout))
+
+
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealContainerLaunchTests(unittest.TestCase):
     """Real containers in the existing podman machine; names and the project label start cocolo-test-."""
@@ -844,7 +864,8 @@ class RealContainerLaunchTests(unittest.TestCase):
             [sys.executable, '-B', '-c', DEADLINE_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
              REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, str(seconds), str(REPOSITORY_ROOT),
              json.dumps(self.review)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+            env=real_probe.child_environment())  # D1669: the child runs Podman as the account, not as the fixture HOME
         try:
             line = service.stdout.readline().decode()
             self.assertTrue(line, service.stderr.read(4096).decode() if not line else '')
