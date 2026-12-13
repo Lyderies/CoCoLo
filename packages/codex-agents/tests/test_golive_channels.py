@@ -14,7 +14,26 @@ from codex_agents.adapters.codex import CodexAdapter
 from codex_agents.child_launch import CodexPersonalInstructionsRefused
 
 
-class SecondChannelTests(RuntimeCase):
+class CommandCase(RuntimeCase):
+    def command_for(self, adapter, request):
+        if adapter.provider_id != 'codex':
+            return adapter.container_command(request)
+        import hashlib
+        case = hashlib.sha256(repr(request).replace(self.root, '<root>').encode()).hexdigest()[:20]
+        prefix = f'COMMAND_CASE {self._testMethodName} {case}'
+        try:
+            value = adapter.container_command(request)
+        except CodexPersonalInstructionsRefused as exc:
+            print(prefix, 'missing' if 'unnamed container login home' in exc.message else 'other', flush=True)
+            raise
+        except ValueError as exc:
+            print(prefix, 'bridge' if 'contained bridge' in str(exc) else 'unexpected', flush=True)
+            raise
+        print(prefix, 'mapped', flush=True)
+        return value
+
+
+class SecondChannelTests(CommandCase):
     __why_not_scenario__ = 'Real validation and guard spawn evaluated with injected factories only.'
 
     @requirements('GL-CON-4')
@@ -78,7 +97,7 @@ class SecondChannelTests(RuntimeCase):
                            'workspace': self.workspace, name: 'forged'}
                 with self.subTest(provider=adapter.provider_id, field=name):
                     with self.assertRaisesRegex(ValueError, 'contained bridge'):
-                        command = adapter.container_command(request)
+                        command = self.command_for(adapter, request)
                         self.launch(self.spec(command=command))
                     self.assertEqual([], self.podman.commands('create'))
 

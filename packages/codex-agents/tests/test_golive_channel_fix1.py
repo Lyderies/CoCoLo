@@ -10,6 +10,7 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from test_framework import requirements
+from tests.test_golive_channels import CommandCase
 from tests.test_container_runtime import RuntimeCase, option_values
 from codex_agents import container_runtime as cr, login_store
 from codex_agents.adapters.codex import CodexAdapter
@@ -18,7 +19,7 @@ from codex_agents.adapters.claude import ClaudeAdapter
 ADAPTERS = (CodexAdapter(), ClaudeAdapter())
 
 
-class GrammarTests(RuntimeCase):
+class GrammarTests(CommandCase):
     __why_not_scenario__ = 'Boundary validation over synthetic workspaces and a fake engine.'
 
     def refused(self, adapter, tail):
@@ -30,7 +31,7 @@ class GrammarTests(RuntimeCase):
         with self.subTest(boundary='bridge', provider=adapter.provider_id, tail=tail):
             self.podman.calls.clear()
             with self.assertRaisesRegex(ValueError, 'contained bridge'):
-                mapped = adapter.container_command({'bridge_argv': command, 'bridge_stdin': b'task',
+                mapped = self.command_for(adapter, {'bridge_argv': command, 'bridge_stdin': b'task',
                                                     'workspace': self.workspace})
                 self.launch(self.spec(command=mapped))
             self.assertEqual([], self.podman.commands('create'))
@@ -39,7 +40,7 @@ class GrammarTests(RuntimeCase):
         command = (f'/usr/local/bin/{adapter.provider_id}', *tail)
         self.assertEqual([], self.runtime._spec_problems(self.spec(command=command)))
         try:
-            mapped = adapter.container_command({'bridge_argv': (command[0], *(bridge_tail or tail)),
+            mapped = self.command_for(adapter, {'bridge_argv': (command[0], *(bridge_tail or tail)),
                                                 'bridge_stdin': b'task', 'workspace': self.workspace})
         except ValueError as exc:
             self.fail(f'valid {adapter.provider_id} arguments refused: {exc}')
@@ -171,7 +172,7 @@ class GrammarTests(RuntimeCase):
                     path.parent.mkdir(exist_ok=True)
                     path.write_text('[mcp_servers.owner]\ncommand="owner"' if name.endswith('.toml')
                                     else '{"mcpServers":{"owner":{"command":"owner"}}}')
-                    result = self.launch(self.spec(command=adapter.container_command({'prompt': 'fixture'})))
+                    result = self.launch(self.spec(command=self.command_for(adapter, {'prompt': 'fixture'})))
                     path.unlink()
                     self.assertIsInstance(result, cr.Refusal)
                     self.assertEqual([], self.podman.commands('create'))
@@ -181,7 +182,7 @@ class GrammarTests(RuntimeCase):
         names = ('COCOLO_API_TOKEN', 'COCOLO_ENDPOINT', 'COCOLO_ACCOUNT_SOCKET', 'DOCKER_HOST',
                  'CONTAINER_HOST', 'CONTAINER_CONNECTION', 'SSH_AUTH_SOCK', 'MCP_CONFIG')
         for adapter in ADAPTERS:
-            spec = self.spec(command=adapter.container_command({'prompt': 'fixture'}))
+            spec = self.spec(command=self.command_for(adapter, {'prompt': 'fixture'}))
             with mock.patch.dict(os.environ, {name: 'canary' for name in names}):
                 self.assertFalse(any('canary' in item for item in option_values(
                     self.runtime.create_arguments(spec, self.runtime.identity('test')), '--env')))
@@ -269,7 +270,7 @@ class GrammarTests(RuntimeCase):
         self.refused(CodexAdapter(), ('exec', '--json', 'resume'))
         self.refused(CodexAdapter(), ('exec', 'review'))
         self.accepted(CodexAdapter(), ('exec', '--json', 'login'))
-        command = CodexAdapter().container_command({'prompt': 'login'})
+        command = self.command_for(CodexAdapter(), {'prompt': 'login'})
         self.assertEqual([], self.runtime._spec_problems(self.spec(command=command)))
 
 
