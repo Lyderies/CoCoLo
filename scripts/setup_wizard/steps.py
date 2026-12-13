@@ -344,6 +344,9 @@ _INSTALLER_REFUSALS = (
      "package files may be half written. " + _LOOK_AND_SAVE + " then put the package files back from Git, "
      "delete the two control files " + CLAUDE_CONTROL_FILES + ", and run setup again. Delete them only "
      "when no setup or install is running."),
+    (("*installation_busy*",),
+     "Another setup or install is working in this project right now (installation busy), so the Claude package "
+     "was not touched. Nothing was changed. Wait for the other setup or install to finish, then run setup again."),
     (("*not_installed*",),
      "The Claude package is not installed in this project yet (not installed), so there is nothing to update "
      "or verify. Nothing was changed. Run setup to install it."),

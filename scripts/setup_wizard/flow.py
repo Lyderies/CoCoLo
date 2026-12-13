@@ -753,8 +753,10 @@ class Wizard:
         pending = plan.get('takeover') in {'planned', 'resume'}
         try:
             evidence = contextlib.nullcontext()
-            if pending and self.install_exists is True:
-                records = bytecode_records()
+            records = bytecode_records() if pending and self.install_exists is True else None
+            # With a HOME that is not the account's home no protected copy or launch pin can exist (record_home is
+            # None), so there is no hand-over record to keep: the hand-over runs as it did without one.
+            if records is not None and records.record_home() is not None:
                 evidence = handover.preparation(records.record_home(), self.project,
                                                 inproc.load_cli().COLLECTOR_RUNTIME_DIGEST, records.interpreter_key(),
                                                 private=True)
