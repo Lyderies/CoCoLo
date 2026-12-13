@@ -308,8 +308,6 @@ class ReviewResultBodyTests(DriverHarness):
         info = dict(case=case, pairs=flags, stopped=stopped,
                     evidence_original=saved['evidence'][0]['details'] == detail,
                     received_marker=(work / 'worker.json').exists())
-        if os.environ.get('RT_VERBOSE') == '1':
-            print('RUNNER_EVIDENCE ' + json.dumps(info))
         self.assertTrue(info['evidence_original'])
         for filename in ('dispatch.json', 'result.json'):
             text = (work / filename).read_text()
@@ -385,8 +383,6 @@ class ReviewResultBodyTests(DriverHarness):
         info = dict(case=case, pairs=flags, code=code, reason=reply.get('reason_code'),
                     stored_summary_original=saved['summary'] == answer['summary'],
                     qualified_only=display != saved and display == {**saved, 'summary': expanded})
-        if os.environ.get('RT_VERBOSE') == '1':
-            print('BODY_EVIDENCE ' + json.dumps(info))
         self.assertTrue(info['stored_summary_original'] and flags['stored_read'], info)
         self.assertTrue(flags['stored_displayed'], info)
         if case in ('changed', 'substituted'):

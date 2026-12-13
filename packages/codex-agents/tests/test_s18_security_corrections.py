@@ -549,7 +549,9 @@ class FollowUpTests(unittest.TestCase):
         def popen(argv, **kwargs):
             seen.append((len(checks.call_args_list), kwargs))
             return process
-        with mock.patch.object(codex_gate, 'check_codex_config_layers') as checks:
+        # S47E: the personal-instructions check needs a real Codex home; this test's subject is the layer recheck, not that check.
+        with mock.patch.object(codex_gate, 'check_codex_config_layers') as checks, \
+                mock.patch('codex_agents.child_launch.check_codex_personal_instructions', return_value=None):
             checks.side_effect = lambda env, cwd, **kw: environ.update(PATH='/tmp/evil')
             CodexAdapter().open_gate_session(gate, executable='/trusted/codex', cwd='/workspace', environ=environ,
                 model='fixture', effort='high', prompt='edit', popen=popen,

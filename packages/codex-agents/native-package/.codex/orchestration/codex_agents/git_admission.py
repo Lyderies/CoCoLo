@@ -207,7 +207,7 @@ def _load_file(root, *, directory_fd=None):
         raise ValueError('git admission byte bound exceeded')
     try:
         return _validate(json.loads(raw))
-    except (UnicodeError, json.JSONDecodeError, TypeError, KeyError):
+    except (UnicodeError, json.JSONDecodeError, TypeError, KeyError, RecursionError):
         raise ValueError('git admission state is corrupt') from None
 
 

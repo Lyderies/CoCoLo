@@ -69,6 +69,14 @@ class EngineHarness(unittest.TestCase):
         locals()[_name] = base.WizardTerminalTests.__dict__[_name]
     del _name
 
+    # The borrowed setUp reads this (docs/requirements/094/wizard-homes.md): explicit names only. These runs go through the
+    # machine checks (owner version and login probes), which refuse a machine home whose private state folder is missing.
+    established_home_tests = frozenset({
+        "test_a_second_start_is_one_python_launch_and_session_open_reaches_an_authenticated_core",
+        "test_a_set_up_over_the_protocol_authorises_apply_only_by_this_previews_answer_and_the_engine_survives_runs",
+        "test_the_states_refuse_what_does_not_belong_and_a_malformed_line_leaves_the_run_untouched",
+    })
+
     def why_differs(self, project: Path):
         """Run 8 R8-5 diagnostic (run 9: plus the interpreter keys): what check_project_runtime says, the project's
         .codex/orchestration names, the key folders under .cocolo-bytecode and the key the engine's python computes (bounded,
