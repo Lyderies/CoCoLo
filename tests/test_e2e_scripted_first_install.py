@@ -166,21 +166,23 @@ class FirstRunControlTests(unittest.TestCase):
         scene.cancel_before = ctl.wait_running(child)
         scene.cancel_reply = ctl.cancel(child)
         ctl.finish(child)
-        after = scene.cancel_after = ctl.status(child)
-        status_step = world.steps[-1]
-        released = control.released_everywhere(control.project_view(world), child)
+        control.observe_cancel(scene)
+        after, status_step, released = scene.cancel_after, scene.cancel_step, scene.cancel_release
         print("CANCEL_FIRST", json.dumps(dict(
-            status_exit=status_step["code"], missing=after.get("reason_code") == "control_attempt_not_found",
+            receipt=scene.cancel_cleanup, status_exit=status_step["code"],
+            missing=after.get("reason_code") == "control_attempt_not_found",
             ready=after.get("ready") is True, requested=after.get("stop_reason") == "cancel_requested",
             cleanup=after.get("cleanup_confirmed") is True, terminal=after.get("terminal_observed") is True,
             service=released["service"] == "released", ledger=released["ledger"] is True)), flush=True)
         with self.subTest(boundary="first_status"):
             self.assertEqual("learning-run-status", status_step["step"])
-            self.assertEqual(0, status_step["code"])
-            self.assertIs(after.get("ready"), True)
+            self.assertTrue(control.cancel_confirmed(status_step["code"], after, scene.cancel_cleanup))
+            self.assertEqual("cancelled", scene.cancel_terminal)
+            self.assertIsNotNone(scene.cancel_event)
         with self.subTest(boundary="immediate_capacity"):
             self.assertEqual("released", released["service"])
             self.assertIs(released["ledger"], True)
+        ctl.record(child)
         with tempfile.TemporaryDirectory() as scratch:
             control.l7_1_cancel_run_stops_a_running_child_ends_cancelled_capacity_released(
                 e2e_core.Phase("L7.1", Path(scratch)))
@@ -199,8 +201,12 @@ class CancelProofTests(unittest.TestCase):
             self.assertFalse(control.cancel_confirmed(1, reply, True))
             self.assertFalse(control.cancel_confirmed(2 - code, reply, True))
         for change in (dict(ready=True), dict(error="other"), dict(reason_code="control_unavailable"),
-                       dict(reason_code="control_not_authorized"), dict(cleanup_confirmed=False)):
+                       dict(reason_code="control_not_authorized"), dict(cleanup_confirmed=True),
+                       dict(terminal_observed=True), dict(stop_requested=True)):
             self.assertFalse(control.cancel_confirmed(2, retired | change, True))
+        self.assertTrue(control.cancel_confirmed(2, retired | dict(cleanup_confirmed=False), True))
+        for missing in (None, {}, {"ready": False}, {"error": "run control refused"}):
+            self.assertFalse(control.cancel_confirmed(2, missing, True))
         for field in live:
             self.assertFalse(control.cancel_confirmed(0, {k: v for k, v in live.items() if k != field}, True))
         self.assertFalse(control.cancel_confirmed(0, live | dict(stop_reason="absolute_deadline"), True))

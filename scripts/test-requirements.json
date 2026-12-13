@@ -1205,6 +1205,7 @@
  "CAND1-CANCEL-1": {
   "checks": [
    "codex:tests.test_cand1_cancel_release.ConfirmedCancelReleaseTests.test_CAND1_CANCEL_1_a_confirmed_cancel_frees_its_slot_at_once",
+   "codex:tests.test_run_driver_retries.RecordDueBoundTests.test_unrecorded_ordinary_result_keeps_the_full_publication_window",
    "root:test_e2e_scripted_first_install.CancelProofTests.test_receipt_must_link_the_same_project_run_and_attempt_to_its_terminal",
    "root:test_e2e_scripted_first_install.CancelProofTests.test_retired_refusal_and_live_view_require_independent_cleanup"
   ],
