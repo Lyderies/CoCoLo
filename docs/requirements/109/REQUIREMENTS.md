@@ -22,3 +22,8 @@ in the control project). Scope: fix stale fixtures and machine-dependent fixture
 Group (c) check: no COCOLO_CHILD_SESSION or other child marker leaks from this machine's environment (only the Claude Code
 variable CLAUDE_CODE_CHILD_SESSION exists, which CoCoLo ignores). The HostCommandError is the intended 0.8.94 product behaviour
 (P2).
+- 109-F (ordered-lane leak from test_golive_recovery): its setUp built the process-wide git project template
+  (tests/test_bridge.project_template, cached in _PROJECT_TEMPLATE) while test_bridge.git was mocked, so the cached
+  template has no .git. Every later BridgeTestCase-style test in the same process (test_host_slots 4, test_s47d_claude 7)
+  copied that project and the product correctly refused it ("project repository cannot be trusted"). test_golive_recovery
+  must not leave a template built under its mock; a module-level guard fails if one remains.

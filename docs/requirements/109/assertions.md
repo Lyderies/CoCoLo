@@ -33,3 +33,6 @@ Owner-approved assertion updates (approved by owner, D1681; applied):
   why: two registry entries before the pinned boundary were legitimately edited after the pin:
   attestation_capture.py::sweep (D1657 round 2, b4e018f22, checks 2->3) and update_takeover.py::installed (RS-B-B4t-10,
   4d1edc074, checks 1->0).
+
+109-F (D1682): no assertion changed or removed. tests/test_golive_recovery.py gains a restore of the test_bridge project
+template cache in setUp (fixture only) and a tearDownModule guard (new check).

@@ -9,3 +9,6 @@ Applied, approved by owner D1681 (see assertions.md): P1 test_a2a3_followups obs
 (1 test), P3 test_golive_transport lifetime-registry pin (1 test).
 
 No product code changed. Outgoing hand-offs: none.
+
+109-F (D1682): test_golive_recovery restores test_bridge._PROJECT_TEMPLATE after its mocked-git fixture setUp, plus a
+tearDownModule guard. Fixed by fixture only; cured test_host_slots (4) and test_s47d_claude (7) in the same process.
