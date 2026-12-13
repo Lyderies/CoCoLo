@@ -39,3 +39,7 @@ No unexplained hunk.
 
 The two failing test_b4t_native_p69 tests (B4t-0871 idle takeover, after-adoption reopen) are skipped under D1619 (earlier-version
 takeover deferred to 0.5.0). See assertions.md. Earlier "Known failures" entry for tests.test_b4t_native_p69 is now resolved by skip.
+
+## Spawn inventory regenerated (D1650)
+
+CoCoLo runs 040-104-spawn-sites-run-20261213-175943 and -180357 found no HIGH or MED. Both changed sites (cli.py execv, collector_runtime Popen) differ only by `--startup-lock-fd` and `pass_fds`. Regenerated golive_spawn_inventory.json: two calls and seven module hashes. Inventory, spawn guard and helper modules 29/29 OK in 24.9 s.
