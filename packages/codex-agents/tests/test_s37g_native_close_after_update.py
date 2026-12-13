@@ -14,7 +14,7 @@ import unittest
 
 import tests.support  # noqa: F401
 from tests import test_b4t_native_p69 as p69
-from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
+from tests.support import ORCHESTRATION_ROOT, SHORT_TMP, run_installed_takeover
 from tests.test_project_start import StarterBase, wait_for
 from tests.test_host_commands import install_package
 from test_framework import requirements
@@ -36,6 +36,10 @@ class NativeCloseAfterUpdateTests(StarterBase):
         self.launch(constants={'START_BACKOFF_FIRST_SECONDS': 0.5})
 
     run_update = p69.RealP69LaunchCopyTests.run_update
+
+    def install_update(self, plan):
+        """setup's installed step after the takeover (0.8.101: the collector starts here, not in the takeover)."""
+        return run_installed_takeover(self.state, self.project, lambda document: self.relaunch())
 
     def finish_update(self):
         """The rest of the update, as setup does it after the takeover: this build's files are installed into the project,
@@ -89,7 +93,10 @@ class NativeCloseAfterUpdateTests(StarterBase):
         self.assertNotEqual(COLLECTOR_RUNTIME_DIGEST, earlier)
         handle = opened['orchestration_handle']
 
-        self.assertEqual('account_done', self.run_update(read_plan(self.state, self.project))['phase'])
+        plan = read_plan(self.state, self.project)
+        # 0.8.101: the takeover authorizes; the collector starts only when the installer calls installed().
+        self.assertEqual('authorized', self.run_update(plan)['phase'])
+        self.assertEqual('installed', self.install_update(plan)['phase'])
         self.finish_update()
         target = ('--orchestration-handle', handle)
         # This build's CLI starts this build's service; the orchestration's own scope is the earlier runtime's.

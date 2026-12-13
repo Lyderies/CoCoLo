@@ -98,8 +98,8 @@
   },
   "attestation_capture.py::sweep": {
    "new": {
-    "checks": 2,
-    "ends": "P9: per-pass scan, deletion and stale-cache cleanup batches, not a lifetime quota. The cursor advances past cited rows; exact verified later rows permit uncited deletion. TEMP results vanish on connection close and are rebuilt; cited history is omitted from capture without deletion.",
+    "checks": 3,
+    "ends": "P9: per-pass scan, deletion and stale-cache cleanup batches, not a lifetime quota. The cursor advances past cited rows; exact verified later rows permit uncited deletion. TEMP results vanish on connection close and are rebuilt; cited history is omitted from capture without deletion. D1657 round 2: the third check is the supersession deferral age (SUPERSESSION_DEFER_MAX_NS, 3600 s, in memory on the ledger); past it the publication proceeds and the window resets (test_deferral_is_bounded_and_publishing_past_the_cap_fails_the_held_admission_closed).",
     "kind": "count",
     "test": "test_public_claim_with_two_attestation_limit_keeps_cited_tied_history"
    },
@@ -1285,6 +1285,20 @@
    },
    "new": null,
    "moved_to": "launch_journal.py::_write_locked"
+  },
+  "update_takeover.py::installed": {
+   "new": {
+    "checks": 0,
+    "ends": "From authorized, account readiness must precede account_done. Only account_done can advance to installed. An installed retry cannot rewind completion. Explicit phase membership replaces the index comparison. No counter is maintained.",
+    "kind": "validation",
+    "test": "test_B4t_10_crash_at_each_phase_then_resume"
+   },
+   "old": {
+    "checks": 1,
+    "ends": "Phase ordering only; the installed phase cannot precede account completion.",
+    "kind": "validation",
+    "test": "test_B4t_10_crash_at_each_phase_then_resume"
+   }
   }
  },
  "decision": 383

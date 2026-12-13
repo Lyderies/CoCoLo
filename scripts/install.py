@@ -1620,19 +1620,24 @@ def _open_root(target: Path) -> tuple[int, tuple[int, int]]:
     return descriptor, (info.st_dev, info.st_ino)
 
 
-def _open_folder(root: int, parts: list[str], create: bool = False) -> int:
-    """A descriptor for the folder reached from root through parts, following no symbolic link."""
+def _open_folder(root: int, parts: list[str], create: bool = False, modes: dict | None = None) -> int:
+    """A descriptor for the folder reached from root through parts, following no symbolic link. A folder made here
+    takes the mode `modes` saved for its path (a folder an update removed and rollback makes again keeps its mode,
+    for example a private 0700 bytecode folder), else 0755."""
 
     descriptor = os.dup(root)
     try:
-        for part in parts:
+        for count, part in enumerate(parts, 1):
             try:
                 following = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
             except FileNotFoundError:
                 if not create:
                     raise
-                os.mkdir(part, 0o755, dir_fd=descriptor)
+                saved = (modes or {}).get("/".join(parts[:count]))
+                os.mkdir(part, 0o755 if saved is None else saved, dir_fd=descriptor)
                 following = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+                if saved is not None:
+                    os.fchmod(following, saved)
             os.close(descriptor)
             descriptor = following
         return descriptor
@@ -1762,7 +1767,7 @@ def _snapshot(target: Path, name: str, preview: dict) -> dict:
     try:
         _check_roots(root, name)
         paths = _owned_paths(target, name, preview, root)
-        folders = {}
+        folders, modes = {}, {}
         for path in paths:
             parts = path.split("/")[:-1]
             for count in range(1, len(parts) + 1):
@@ -1777,7 +1782,8 @@ def _snapshot(target: Path, name: str, preview: dict) -> dict:
                     info = os.fstat(descriptor)
                     os.close(descriptor)
                     folders[relative] = (info.st_dev, info.st_ino)
-        return {"identity": identity, "files": _scan(root, paths), "folders": folders}
+                    modes[relative] = stat.S_IMODE(info.st_mode)
+        return {"identity": identity, "files": _scan(root, paths), "folders": folders, "modes": modes}
     finally:
         os.close(root)
 
@@ -1972,7 +1978,8 @@ def _undo(target: Path, name: str, snapshot: dict, journal: dict) -> tuple[bool,
             return False, everything
         pending, lock = CLAUDE_CONTROL if name == "claude" else (None, None)
         for relative in sorted(set(entries) - {pending, lock}):
-            if not _undo_one(root, relative, *entries[relative], expected_mode=journal.get("modes", {}).get(relative)):
+            if not _undo_one(root, relative, *entries[relative], expected_mode=journal.get("modes", {}).get(relative),
+                             folder_modes=snapshot.get("modes")):
                 left.append(relative)
         if lock in entries and (left or not _undo_one(root, lock, *entries[lock])):
             left.append(lock)
@@ -2015,7 +2022,8 @@ def _same_entry(folder: int, name: str, identity: tuple[int, int]) -> bool:
     return stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == identity
 
 
-def _undo_one(root: int, relative: str, prior, after: str | None, expected_mode: int | None = None) -> bool:
+def _undo_one(root: int, relative: str, prior, after: str | None, expected_mode: int | None = None,
+              folder_modes: dict | None = None) -> bool:
     """Put one path back to `prior` when it still holds exactly what the package wrote (`after`, a digest). A file
     is renamed over or unlinked only while it is the same entry (st_dev, st_ino) whose content was checked;
     folders are made again only to put back a file the package removed, never for a file someone else
@@ -2030,7 +2038,7 @@ def _undo_one(root: int, relative: str, prior, after: str | None, expected_mode:
         if after is not None:
             return False  # what the package wrote was removed with its folder by someone else
         try:
-            folder = _open_folder(root, parts[:-1], create=True)
+            folder = _open_folder(root, parts[:-1], create=True, modes=folder_modes)
         except OSError:
             return False
     except OSError:

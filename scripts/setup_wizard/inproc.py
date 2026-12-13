@@ -406,6 +406,8 @@ def run_nested(args):
     if args[1:2] == ["prepare-bytecode"] and path == str(CLONE / "packages/codex-agents/scripts/install.py"):
         stage = (lambda *items: pair.prepare(_NESTED[path], *items)) if pair else None
         return _NESTED[path].main(stage=stage, project_writer=effects.installer()._PROJECT_WRITER.get())
+    if args[1:2] == ["discard-candidate-bytecode"] and path == str(CLONE / "packages/codex-agents/scripts/install.py"):
+        return _NESTED[path].main(project_writer=effects.installer()._PROJECT_WRITER.get())
     return _NESTED[path].main()
 
 

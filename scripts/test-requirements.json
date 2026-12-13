@@ -9950,15 +9950,18 @@
  "S12T-STARTUP-1": {
   "checks": [
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_free_state_yields_the_held_lock_descriptor_and_closes_it",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_lock_held_by_another_starter_is_in_progress",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_present_endpoint_is_refused",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_regular_file_at_the_endpoint_is_refused_and_kept",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_socket_with_a_live_listener_is_refused_and_kept",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_inherited_descriptor_below_three_is_invalid",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_inherited_lock_that_is_still_held_is_accepted_and_closed",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_inherited_lock_that_was_released_is_refused",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_open_ledger_makes_the_writer_busy"
   ],
   "source": "tests/requirements/s12t.json#S12T-STARTUP-1",
-  "statement": "collector_startup refuses to start a second collector: while another writer owns the ledger (collector writer is busy), while another process holds the startup lock (collector startup is in progress), while the endpoint file is still present (collector endpoint is still present), for an inherited startup lock that is no longer held (collector startup lock was released) and for an inherited descriptor below 3 (invalid collector startup lock); otherwise it yields the held lock descriptor and closes it afterwards."
+  "statement": "collector_startup refuses to start a second collector: while another writer owns the ledger (collector writer is busy), while another process holds the startup lock (collector startup is in progress), while the endpoint path is still present and is not a leftover Unix socket with no listener (collector endpoint is still present: a regular file, a symlink, or a socket something accepts connections on; a socket whose connection is refused, left by a collector that was killed, is removed while the startup and writer locks are held and the writer is free, and startup proceeds), for an inherited startup lock that is no longer held (collector startup lock was released) and for an inherited descriptor below 3 (invalid collector startup lock); otherwise it yields the held lock descriptor and closes it afterwards."
  },
  "S13A-BACKOFF": {
   "checks": [

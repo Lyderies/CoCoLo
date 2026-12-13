@@ -89,6 +89,39 @@ class CollectorStartupGuardTests(unittest.TestCase):
             with collector_startup(self.state):
                 self.fail('startup must be refused while the endpoint is present')
 
+    def bind_socket(self):
+        import socket
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(server.close)
+        server.bind(str(self.state.socket))
+        return server
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds(self):
+        # A hard kill leaves the bound socket path behind; the next start, holding both locks, clears it.
+        self.bind_socket().close()
+        self.assertTrue(self.state.socket.is_socket())
+        with collector_startup(self.state) as descriptor:
+            self.assertGreaterEqual(descriptor, 3)
+            self.assertFalse(os.path.lexists(self.state.socket))
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_socket_with_a_live_listener_is_refused_and_kept(self):
+        server = self.bind_socket()
+        server.listen(1)
+        with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
+            with collector_startup(self.state):
+                self.fail('startup must be refused while something listens on the endpoint')
+        self.assertTrue(self.state.socket.is_socket())
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_regular_file_at_the_endpoint_is_refused_and_kept(self):
+        self.state.socket.write_text('not a socket')
+        with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
+            with collector_startup(self.state):
+                self.fail('startup must be refused for a file that is not a socket')
+        self.assertTrue(self.state.socket.is_file())
+
     @requirements('S12T-STARTUP-1')
     def test_an_inherited_lock_that_was_released_is_refused(self):
         inherited = self.open_lock()  # never locked: the inherited lock was lost

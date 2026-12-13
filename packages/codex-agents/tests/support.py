@@ -160,3 +160,19 @@ def stop_state_hosts(state_root, seconds: float = 15.0) -> None:
             found = hosts()
         if not found:
             return
+
+
+def run_installed_takeover(state, project, start_collector):
+    """The installer's `installed` step after a takeover run (0.8.101: the collector starts here, not in the run).
+
+    The intent is read afresh as the CLI does, so it names the journal the run left behind."""
+    from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
+    from codex_agents.takeover_preflight import read_plan
+    operations = OwnerOperations(
+        state, ORCHESTRATION_ROOT / "cli.py", project,
+        lambda: read_plan(state, project, runtime_locked=operations.descriptor is not None)["intent"])
+    operations.start_collector = start_collector
+    # 0.8.102 verify_collector proves the answering writer through the project's protected runtime copy; these
+    # harnesses start the collector with the test-home launcher and install no such copy, so only that proof is replaced.
+    operations.verify_collector = lambda document: None
+    return run_owner_takeover(operations, action="installed")

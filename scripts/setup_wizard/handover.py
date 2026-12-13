@@ -361,9 +361,14 @@ def preparation(home, root, runtime, interpreter, *, private=False):
                 complete = _publication_complete(folder, prior)
             except (ValueError, OSError) as exc:
                 raise PublicationUnconfirmed from exc
-            if moved != complete:
+            # A failed update's rollback removes the project's published candidate bytecode (the project is as it was);
+            # the protected copy and the records stay, so the retry prepares the candidate again in the ordinary way.
+            discarded = (complete and not moved and prior["phase"] == "entered" and current["project"][-1] is None
+                         and all(current[k][-1] is None for k in ("project_stage", "protected_stage"))
+                         and all(current[k][-1] is not None for k in ("protected", "record", "lifetime")))
+            if moved != complete and not discarded:
                 raise PublicationUnconfirmed
-            if moved:
+            if moved or discarded:
                 stage = None  # ordinary native verification is still required
             elif (not private or prior.get("after") != current or prior.get("runtime") != runtime
                   or prior.get("interpreter") != interpreter):
