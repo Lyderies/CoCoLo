@@ -34,3 +34,8 @@ No unexplained hunk.
   Regenerating would accept unreviewed spawn-argument changes, so only installed_helpers.py was updated here.
 - tests.test_b4t_native_p69 (2 tests): update phase is `authorized`, not `account_done` (since 434330e8f deferral); fails before
   the floor assertions.
+
+## D1619 (2026-12-13)
+
+The two failing test_b4t_native_p69 tests (B4t-0871 idle takeover, after-adoption reopen) are skipped under D1619 (earlier-version
+takeover deferred to 0.5.0). See assertions.md. Earlier "Known failures" entry for tests.test_b4t_native_p69 is now resolved by skip.

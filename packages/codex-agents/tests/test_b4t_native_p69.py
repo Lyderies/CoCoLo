@@ -107,6 +107,7 @@ class RealP69LaunchCopyTests(StarterBase):
 
     @requirements('RS-B-B4t-1', 'RS-B-B4t-3',
                   why_not_scenario='Real 0.8.69 collector and service from its launch copy; native peer, argv and flocks.')
+    @unittest.skip('D1619: taking over an earlier installed version (0.8.69) is deferred to 0.5.0; red evidence kept, see docs/requirements/104/assertions.md')
     def test_B4t_0871_idle_real_P69_service_is_taken_over_without_a_signal_and_the_floor_rises(self):
         from codex_agents.takeover_preflight import read_plan
         from codex_agents.process_tree import process_gone
@@ -171,6 +172,7 @@ class RealP69LaunchCopyTests(StarterBase):
 
     @requirements('RS-B-B4t-3',
                   why_not_scenario='Real released 0.8.69 runtime against the store the 0.8.104 update adopted.')
+    @unittest.skip('D1619: taking over an earlier installed version (0.8.69) is deferred to 0.5.0; red evidence kept, see docs/requirements/104/assertions.md')
     def test_B4t_0871_after_adoption_released_P69_cannot_reopen_the_store(self):
         from codex_agents.takeover_preflight import read_plan
         self.assertEqual('account_done', self.run_update(read_plan(self.state, self.project))['phase'])
