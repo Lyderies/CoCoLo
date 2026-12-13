@@ -10,6 +10,8 @@ The original selection passed eight of ten checks. Immediate cancellation had re
 
 The same revision passed all 47 focused checks. The native selection passed 65 checks including confirmed slot reuse, unconfirmed cleanup retention, subsequent recording and the full ordinary result hold. Two earlier checks for runs with no claim were marked skipped. The affected suite and independent review remain open.
 
+The separate three-project capacity group passed all four checks. Two projects ran three children each. The project limit, machine limit and probe limit each refused excess work. Later submissions succeeded after release. All eight claimed runs showed released slots after close, and the previously refused probe succeeded. The independent guard modules passed 21 checks.
+
 This evidence covers the installed command with stand-in clients. Real container writes and live provider runs remain separate release checks.
 
 # Raw S26 test logs removed from the tree (2026-12-05, decision 1017, publish gate PG-4/PG-19)
