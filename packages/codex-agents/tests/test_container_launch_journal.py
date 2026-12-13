@@ -710,6 +710,9 @@ DEADLINE_SERVICE = textwrap.dedent('''
     from tests import real_probe
     review = json.loads(sys.argv[10])
     real_probe.patch_in_child(review)
+    import unittest
+    from tests.helper_pins import pin_helpers  # D1677: the watchdog needs the pinned protected runtime copy (after real_probe: it
+    pin_helpers(unittest.TestCase())  # captures the account's Podman environment at import, before HOME is replaced)
     runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-", runner=real_probe.runner(sys.argv[4]),
                                   **real_probe.options(review))
     config = container_launch.ContainerLaunchConfig(image=sys.argv[5], seccomp_profile=sys.argv[6],

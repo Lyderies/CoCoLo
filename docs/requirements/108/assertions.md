@@ -16,3 +16,8 @@ R3 (D1674): fixture change only, assertions unchanged. test_container_recovery.E
 `storage_evidence=b"{}"` -> `real_probe.readable_intent(launcher)`); RealRecoveryTests.test_real_an_intent_with_no_container_is_settled
 (`write_intent(...)` -> `real_probe.readable_intent(...)`); test_health_containers.RealPodmanTests.test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept
 (live intent `write_intent(launcher)` -> `real_probe.readable_intent(launcher)`). Unchanged: every assertion. None removed.
+
+R4 (D1677): fixture changes only, assertions unchanged. test_container_stop.RealContainerStopTests.setUp (adds `pin_helpers(self)`);
+test_container_stop.WATCHED_SERVICE and test_container_launch_journal.DEADLINE_SERVICE child scripts (add `pin_helpers` after the
+real_probe import); test_health_containers.RealPodmanTests.test_real_an_orphan_... (live intent gains `self.journal.admitted(...)`).
+Every assertion unchanged. None removed. New (non-real): RealRunProtectedCopyPinTests (2 tests), RealOrphanFixtureAdmissionTests (1 test).

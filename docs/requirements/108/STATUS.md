@@ -10,3 +10,8 @@ Done. Requirements: REQUIREMENTS.md (ATTACH-ENV-1..3).
   (regenerated module_ast_sha256 for container_runtime/container_launch/owned_execution; format identical), catalogue regenerated (one check added, twice identical).
 - Green: codex s26_container_dispatch, owned_execution*, container_launch*, container_runtime, runtime_release, golive_git_inventory,
   lifetime_cap_guard, upd0888_older_install_bytecode, s47d_claude, b4t_takeover_store, b4t_native_p69 (365 tests, 57 s); root test_generate_test_metadata; ruff clean.
+
+## R4 (D1677) real-Podman stop/health fixtures
+Built, awaiting the primary's real-Podman run of RealContainerStopTests, RealContainerLaunchTests.test_real_deadline_fires_with_the_service_killed
+and health RealPodmanTests (builders do not run real Podman). Red -> green: the three R4 guard tests (see REQUIREMENTS.md R4). If a service
+child still prints nothing, read its stderr: the child's `pin_helpers` is untested live.
