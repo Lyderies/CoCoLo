@@ -223,7 +223,7 @@ class ReviewResultBodyTests(DriverHarness):
                     context=['review-input/note.txt'], objective='Read the marker',
                     verify_objective='Check the marker', expected_output='Report the marker',
                     evidence=[dict(id='marker', description='Check the test note')],
-                    task=dict(type='code_review', risk='medium', reason='Fixture', prior_findings=[]))
+                    task=dict(type='bounded_research', risk='high', reason='Fixture', prior_findings=[]))
         work = Path(self.temporary.name) / 'review-output'
         answer = dict(result(), assignment_id='trial-a1', summary='Review evidence.')
         detail = 'Example: ./setup.sh --update' if case == 'instruction' else 'Example: upgrade guide'
@@ -253,6 +253,8 @@ class ReviewResultBodyTests(DriverHarness):
             self.assertEqual(tuple(args[-4:]), ('--project-root', str(self.project.resolve()),
                                                '--state-root', str(self.state.root)))
             code, reply = self.attempt(command, *args[:-4])
+            if command == 'learning-route' and 'agent_type' not in reply:
+                self.fail((command, code, reply.get('reason_code'), sorted(reply)))
             if command == 'dispatch' and not code:
                 reports.append(reply['result'])
             if code and command != 'learning-record-host-result':
