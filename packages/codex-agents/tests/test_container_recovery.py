@@ -791,9 +791,7 @@ EARLIER_SERVICE = textwrap.dedent('''
     config = container_launch.ContainerLaunchConfig(image=sys.argv[5], seccomp_profile=sys.argv[6],
                                                     name_prefix="cocolo-test-", grace_seconds=1)
     launcher = container_launch.ContainerLauncher(runtime, journal, config)
-    token = launcher.intent(run_handle="hrn_" + "b" * 48, attempt=1, host_client="codex-host-v1",
-                            lease={"project_id": "prj_" + "a" * 32}, identity_digest="e" * 64,
-                            claim_request_id="claim-" + "f" * 32, storage_evidence=b"{}", workspace=None)
+    token = real_probe.readable_intent(launcher)  # D1674: custody recovery can read
     journal.admitted(token, "brg_" + "c" * 32, int(time.time() * 1000) + 600000)
     launcher.start("brg_" + "c" * 32, ["sleep", "600"], workspace=sys.argv[7], run_tag="0" * 32,
                    deadline_ns=time.monotonic_ns() + 600 * 10**9)
@@ -810,6 +808,22 @@ class ServiceSpawnEnvironmentTests(unittest.TestCase):
         import inspect
         source = inspect.getsource(RealRecoveryTests.killed_service)
         self.assertIn('env=real_probe.child_environment()', source)
+
+
+class RealFixtureCustodyTests(RecoveryCase):
+    """D1674 (R3): the intent the real-podman tests write is readable custody, so those tests (skipped in CI)
+    exercise recovery rather than its custody refusal."""
+
+    def test_R3_the_real_test_intent_helper_writes_readable_custody(self):
+        from codex_agents.container_recovery import identity_reconciliation_pending, readable_custody
+        token = real_probe.readable_intent(self.earlier)
+        entry = self.entry(token)
+        self.assertTrue(readable_custody(entry))
+        self.assertFalse(identity_reconciliation_pending(entry, self.runtime().state_root))
+        self.assertFalse(readable_custody({**entry, 'storage_evidence': b'{}'.hex()}))  # the old fixture's shape
+
+    def test_R3_the_real_test_child_script_uses_the_helper(self):
+        self.assertIn('real_probe.readable_intent(launcher)', EARLIER_SERVICE)
 
 
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
@@ -918,7 +932,7 @@ class RealRecoveryTests(unittest.TestCase):
                                       **real_probe.options(self.review))
         config = container_launch.ContainerLaunchConfig(image=REAL_IMAGE, seccomp_profile=self.seccomp,
                                                         name_prefix='cocolo-test-')
-        token = write_intent(container_launch.ContainerLauncher(runtime, journal, config))
+        token = real_probe.readable_intent(container_launch.ContainerLauncher(runtime, journal, config))
         journal.release()  # killed before its claim was answered
         driver = self.later()
         driver._settle_lost(False)
@@ -975,7 +989,7 @@ def load_tests(loader, tests, pattern):
     for case in (RecoveryByStateTests, StopFailedRecoveryTests, OrphanRecoveryTests, UnreachablePodmanRecoveryTests,
                  NeverTouchedTests, MachineRestartTests, UnverifiedTakeoverRecoveryTests, RecoveryReportBoundTests,
                  StatusTokenTests, NetworkLabelTests,
-                 ContainerRecoveryHoldTests, RealRecoveryTests):
+                 ContainerRecoveryHoldTests, RealFixtureCustodyTests, RealRecoveryTests):
         for name in loader.getTestCaseNames(case):
             if name in case.__dict__:
                 suite.addTest(case(name))

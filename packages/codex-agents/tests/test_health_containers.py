@@ -45,6 +45,7 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from tests.support import SHORT_TMP
+from tests import real_probe
 from tests.test_container_launch_journal import PROJECT, write_intent
 from tests.test_container_runtime import FakeClock, FakeHostFiles, FakePodman, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 from tests import test_learning_store as store_tests
@@ -553,7 +554,7 @@ class RealPodmanTests(unittest.TestCase):
 
     def test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept(self):
         launcher = container_launch.ContainerLauncher(self.runtime, self.journal, self.config)
-        live = self.container(write_intent(launcher))
+        live = self.container(real_probe.readable_intent(launcher))  # D1674: a live intent the check can verify
         orphan = self.container('lnc_' + secrets.token_hex(16))
         self.assertEqual('running', self.status(live.name))
         self.assertEqual('running', self.status(orphan.name))

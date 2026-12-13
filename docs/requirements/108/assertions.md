@@ -11,3 +11,8 @@ R2 (D1673, primary): test_container_stop.WatchdogTests.test_the_launcher_gives_t
 The assertions are unchanged (`HOME == '/var/empty/cocolo-home'`, `XDG_RUNTIME_DIR == '/run/user/501'`). The runner is now built
 inside that patched environment, and `watchdog_config` is called under a different one ('/var/empty/changed-later', '/run/user/999').
 None removed.
+
+R3 (D1674): fixture change only, assertions unchanged. test_container_recovery.EARLIER_SERVICE (child script intent: minimal lease and
+`storage_evidence=b"{}"` -> `real_probe.readable_intent(launcher)`); RealRecoveryTests.test_real_an_intent_with_no_container_is_settled
+(`write_intent(...)` -> `real_probe.readable_intent(...)`); test_health_containers.RealPodmanTests.test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept
+(live intent `write_intent(launcher)` -> `real_probe.readable_intent(launcher)`). Unchanged: every assertion. None removed.

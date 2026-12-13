@@ -125,3 +125,22 @@ def patch_in_child(reviewed):
     authority.__enter__()
     atexit.register(authority.__exit__, None, None, None)
     mock.patch.object(cr, "reviewed_recipe", return_value=reviewed["recipe"]).start()
+
+
+def readable_intent(launcher, *, project_id="prj_" + "a" * 32, run_handle="hrn_" + "b" * 48, attempt=1,
+                    claim_request_id="claim-" + "f" * 32, identity_digest="e" * 64, identity_decided=True):
+    """Write a launch intent whose custody recovery and the health check can read (sealed storage evidence plus
+    lease binding, as the unit fixtures' complete_recovery_intent writes), so a real-podman test exercises
+    recovery rather than its custody refusal. Usable from a child script after the orchestration folder is on sys.path."""
+    from codex_agents.claim_storage import encode_storage_evidence
+    from codex_agents.result_contracts import ResultLease, ResultLeaseBinding
+    binding = ResultLeaseBinding(project_id, "primary", "3" * 64, "supervisor", 1, "orc_" + "4" * 48, run_handle,
+                                 "run-1", attempt, claim_request_id, "5" * 64)
+    lease = ResultLease(binding, "6" * 64, 1, 60001, "claim_pending", "1" * 64)
+    token = launcher.intent(run_handle=run_handle, attempt=attempt, host_client="codex-host-v1",
+                            lease=binding.as_data(), identity_digest=identity_digest,
+                            claim_request_id=claim_request_id,
+                            storage_evidence=encode_storage_evidence(b"t" * 32, lease), workspace=None)
+    if identity_decided:
+        launcher.journal.identity_admitted(token)
+    return token

@@ -17,3 +17,10 @@ captured when the client was built, not the launching process's environment at l
 0.8.108: `WatchdogTests.test_the_launcher_gives_the_watchdog_the_container_and_podman_environment` (real-podman only)
 built the runner outside the patched environment. The test now builds it inside the patched environment and launches
 under a different one; its HOME and XDG_RUNTIME_DIR assertions (unchanged values) prove the snapshot, not the launch environment, is used.
+
+## R3 (D1674): real-Podman recovery and health fixtures write readable custody
+The real-Podman recovery tests and the real orphan-health test write their journal intents through
+`tests/real_probe.readable_intent` (sealed storage evidence, full lease binding, identity decided, as the unit fixtures'
+`complete_recovery_intent` does), so they exercise recovery and the live-intent check rather than `readable_custody`'s refusal
+of `storage_evidence=b"{}"`. Non-real test: `test_container_recovery.RealFixtureCustodyTests` (helper output passes `readable_custody`).
+Test-only; no product change.
