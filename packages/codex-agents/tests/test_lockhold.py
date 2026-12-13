@@ -296,6 +296,7 @@ class LockHoldReadTests(unittest.TestCase):
     def setUp(self):
         self.fixture = legacy.LearningStoreTests(methodName='runTest')
         self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)  # its pins unwind in order, never by garbage collection
         self.addCleanup(self.fixture.tearDown)
         self.ledger, self.project = self.fixture.ledger, self.fixture.project_a_id
         self.db = self.ledger._connection
