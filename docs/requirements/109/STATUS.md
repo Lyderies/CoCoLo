@@ -5,7 +5,7 @@ Fixed by fixture (each shown red, then green): 109-A test_stale_pending_binding 
 109-D test_host_slots (1), 109-E test_golive_results_fix1 (1) and fix2 (2). test_s47d_claude passes on this base when run
 on its own (no change made).
 
-Open, proposals only (see assertions.md): P1 test_a2a3_followups observation argv (1 test), P2 test_golive_exchange 'orch'
+Applied, approved by owner D1681 (see assertions.md): P1 test_a2a3_followups observation argv (1 test), P2 test_golive_exchange 'orch'
 (1 test), P3 test_golive_transport lifetime-registry pin (1 test).
 
 No product code changed. Outgoing hand-offs: none.

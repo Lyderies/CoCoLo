@@ -536,7 +536,7 @@ class TransportTests(unittest.TestCase):
         original = prefix[:-2] + b'\n }\n}\n'
         # Pinned to the registry U10 was merged onto (feat/s26-golive after U6b, U6c, U7, U9; merge D1204). Was the U9 merge's
         # registry (c214d431...) on the U10 branch. Surviving pre-U10 entries stay byte for byte; the hash is unchanged.
-        self.assertEqual('9dbdc1ab45a7de46e37802c38ed714c9b3a34f212d9db98e00aa9fb0235dae6b', hashlib.sha256(original).hexdigest())
+        self.assertEqual('0ea85c8f40d5a4f0cbf5c2f18e700087a6d2afd803cc141363ee77e10830e6d2', hashlib.sha256(original).hexdigest())
 
     @requirements('GL-LAUNCH-3', 'GL-LAUNCH-4', 'GL-U15-B2')
     def test_lifetime_registry_existing_entries_are_byte_preserved(self):

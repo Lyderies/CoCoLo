@@ -15,19 +15,19 @@ No existing assertion was changed or removed. Fixture-only changes ("fixture, as
 - tests/test_golive_results_fix1.py, tests/test_golive_results_fix2.py: fixture, assertions unchanged. The init frame is
   built with `model=route['model']`.
 
-Proposals (NOT applied; each needs owner approval):
+Owner-approved assertion updates (approved by owner, D1681; applied):
 
-- P1 tests/test_a2a3_followups.py test_the_observation_path_builds_only_the_fixed_read_only_listener (line with
+- P1 [approved by owner, D1681] tests/test_a2a3_followups.py test_the_observation_path_builds_only_the_fixed_read_only_listener (line with
   `assertEqual(['/fake/codex', 'app-server', '--listen', 'stdio://'], fixed.argv)`):
   old: ['/fake/codex', 'app-server', '--listen', 'stdio://']
   new: ['/fake/codex', 'app-server', '-c', 'project_doc_max_bytes=0', '--listen', 'stdio://']
   why: S47e makes child_launch add CODEX_PROJECT_DOCS_SETTING to the observation path (child_launch.py, the
   observation/billing block), so the product intentionally returns the extra pair.
-- P2 tests/test_golive_exchange.py test_contained_orchestrator_carries_child_marker_and_primary_commands_refuse:
+- P2 [approved by owner, D1681] tests/test_golive_exchange.py test_contained_orchestrator_carries_child_marker_and_primary_commands_refuse:
   old: `self.assertIsNone(cli._require_protected_runtime(argparse.Namespace(command='orch')))` (inside the container)
   new: assert HostCommandError for 'orch' there, and use a command outside PRIMARY_HOST_COMMANDS plus {'learning-update-check','orch'} for the "not refused" case.
   why: commit 7df6cef8d (0.8.94) made the project's own CLI refuse 'orch' and 'learning-update-check' inside a container.
-- P3 tests/test_golive_transport.py assert_lifetime_registry_preserved pinned sha256:
+- P3 [approved by owner, D1681] tests/test_golive_transport.py assert_lifetime_registry_preserved pinned sha256:
   old: 9dbdc1ab45a7de46e37802c38ed714c9b3a34f212d9db98e00aa9fb0235dae6b
   new: 0ea85c8f40d5a4f0cbf5c2f18e700087a6d2afd803cc141363ee77e10830e6d2 (or list the two entries as allowed changes)
   why: two registry entries before the pinned boundary were legitimately edited after the pin:

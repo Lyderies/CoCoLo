@@ -59,8 +59,11 @@ class ContainedOrchestratorTests(unittest.TestCase):
                 with self.subTest(command=command), self.assertRaises(cli.HostCommandError) as raised:
                     cli._require_protected_runtime(argparse.Namespace(command=command))
                 self.assertIn('child session', str(raised.exception))
-            # A command that is not a primary-host command is not refused by this rule.
-            self.assertIsNone(cli._require_protected_runtime(argparse.Namespace(command='orch')))
+            # The project's own CLI also refuses 'orch' here (0.8.94; owner D1681).
+            with self.assertRaises(cli.HostCommandError):
+                cli._require_protected_runtime(argparse.Namespace(command='orch'))
+            # A command that is not refused by this rule.
+            self.assertIsNone(cli._require_protected_runtime(argparse.Namespace(command='status')))
         # On the host nothing changes: an unprotected copy outside any container keeps today's behaviour.
         with mock.patch.dict(os.environ, {marker: '1'}), mock.patch.object(cli, 'PROTECTED_RUNTIME', False), \
                 mock.patch.object(cli, '_inside_container', return_value=False):

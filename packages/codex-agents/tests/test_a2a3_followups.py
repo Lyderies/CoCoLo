@@ -105,7 +105,7 @@ class ChildSessionMarkerTests(unittest.TestCase):
                 module.child_launch('codex', argv, {'HOME': '/fixture-home'}, path='observation')
         fixed = module.child_launch('codex', ['/fake/codex', 'app-server', '--listen', 'stdio://'],
                                     {'HOME': '/fixture-home'}, path='observation')
-        self.assertEqual(['/fake/codex', 'app-server', '--listen', 'stdio://'], fixed.argv)
+        self.assertEqual(['/fake/codex', 'app-server', '-c', 'project_doc_max_bytes=0', '--listen', 'stdio://'], fixed.argv)
 
     def protected_cli(self):
         import cli
