@@ -10,6 +10,7 @@ with a per-test project label, and remove exactly those, by name. They never pru
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import ast
 import contextlib
 import io
 import json
@@ -1304,6 +1305,114 @@ class TimeoutBackstopTests(RuntimeCase):
     def test_the_minimum_version_is_named(self):
         self.assertEqual((4, 0), cr.MIN_TIMEOUT_PODMAN_VERSION)
 
+
+
+class PodmanEnvironmentPinTests(unittest.TestCase):
+    """D1659 (real Podman 6.1, d1658-raw.txt): `podman version` failed with `unable to connect to Podman socket: dial unix
+    <TMPDIR>/...` while other commands worked, after the process environment (HOME, TMPDIR) had changed under the client.
+    Podman finds its machine socket from that environment, so every command of one client must see the one environment the
+    client was made with, not whatever the process holds at that call."""
+
+    def make(self, **environment):
+        recorded = []
+
+        def guarded(argv, timeout, **options):
+            recorded.append((tuple(argv), options.get("environment")))
+            return cr.PodmanResult(0, json.dumps({"Client": {"Version": "6.1.0"}, "Server": {"Version": "6.1.4"}}), "")
+
+        with mock.patch.dict(os.environ, environment):
+            client = cr.SubprocessPodman("/opt/podman/bin/podman")
+        return client, recorded, guarded
+
+    def test_every_command_of_a_client_sees_the_environment_it_was_made_with(self):
+        client, recorded, guarded = self.make(HOME="/srv/made", TMPDIR="/private/tmp/made")
+        runtime = cr.ContainerRuntime("cocolo-test-project", runner=client)
+        with mock.patch.object(cr, "run_guarded", guarded), \
+                mock.patch.object(cr.SubprocessPodman, "path", return_value="/opt/podman/bin/podman"), \
+                mock.patch("os.path.isfile", return_value=True), mock.patch("os.access", return_value=True), \
+                mock.patch.dict(os.environ, {"HOME": "/private/tmp/changed", "TMPDIR": "/private/tmp/pt-changed"}):
+            runtime._timeout_backstop(SimpleNamespace(timeout_seconds=90))
+            runtime._podman(["container", "inspect", "x"])
+        self.assertEqual(["version", "container"], [call[0][1] for call in recorded])
+        for argv, environment in recorded:
+            with self.subTest(argv=argv[1:]):
+                self.assertEqual("/srv/made", environment["HOME"])
+                self.assertEqual("/private/tmp/made", environment["TMPDIR"])
+
+    def test_a_machine_bound_client_keeps_the_environment_of_the_client_it_binds(self):
+        client, _, _ = self.make(HOME="/srv/made", TMPDIR="/private/tmp/made")
+        with mock.patch.dict(os.environ, {"HOME": "/private/tmp/changed"}):
+            self.assertEqual(client._environment, cr.MachineBoundPodman(client, "cocolo")._environment)
+
+    def test_an_unchanged_environment_passes_no_override(self):
+        client, recorded, guarded = self.make()
+        with mock.patch.object(cr, "run_guarded", guarded), \
+                mock.patch.object(cr.SubprocessPodman, "path", return_value="/opt/podman/bin/podman"), \
+                mock.patch("os.path.isfile", return_value=True), mock.patch("os.access", return_value=True):
+            client(["version"], 5)
+        self.assertEqual([(("/opt/podman/bin/podman", "version"), None)], recorded)
+
+    def test_run_guarded_starts_the_command_in_exactly_the_given_podman_environment(self):
+        script = "import os; print(os.environ.get('HOME'), os.environ.get('TMPDIR'), os.environ.get('KEEP'))"
+        with mock.patch.dict(os.environ, {"HOME": "/wrong", "TMPDIR": "/wrong", "KEEP": "yes"}):
+            result = cr.run_guarded([sys.executable, "-I", "-S", "-c", script], 30,
+                                    environment={"HOME": "/right", "TMPDIR": "/right-tmp"})
+        self.assertEqual("/right /right-tmp yes\n", result.stdout)
+
+
+class RealTestClientEnvironmentTests(unittest.TestCase):
+    """D1665 (real Podman 6.1, d1664-raw.txt): the real-Podman test fixtures (`tests.helper_pins.pin_helpers`, through
+    `ServiceLaunchTests.located`, test_dupd1_service_launch.py:35-40) replace HOME for the whole test, after class set-up. A
+    client made in set-up (HOME real) and one made in the test (HOME fake) therefore differ, and the one made later could not
+    find Podman's connection configuration under $HOME/.config/containers and fell back to a socket under the lane TMPDIR
+    (`version`: exit 125). Production builds one client per process in the service's own environment and has no such change.
+    The test client `real_probe.runner` must give every command the Podman environment the account really has."""
+
+    def test_a_test_client_made_under_a_fixture_home_runs_commands_in_the_real_podman_environment(self):
+        recorded = []
+
+        def guarded(argv, timeout, **options):
+            recorded.append(options.get("environment"))
+            return cr.PodmanResult(0, "{}", "")
+
+        real_home = os.environ["HOME"]
+        with mock.patch.dict(os.environ, {"HOME": "/private/tmp/fixture-home"}):
+            client = real_probe.runner("/opt/podman/bin/podman")
+            with mock.patch.object(cr, "run_guarded", guarded), \
+                    mock.patch.object(cr.SubprocessPodman, "path", return_value="/opt/podman/bin/podman"), \
+                    mock.patch("os.path.isfile", return_value=True), mock.patch("os.access", return_value=True):
+                client(["version", "--format=json"], 5)
+                client(["container", "inspect", "x"], 5)
+        self.assertEqual(2, len(recorded))
+        for environment in recorded:
+            self.assertIsNotNone(environment, "the command ran in the fixture's environment")
+            self.assertEqual(real_home, environment["HOME"])
+
+    def test_round1_the_test_snapshot_names_exactly_the_product_podman_environment(self):
+        """D1667 round 1: real_probe keeps a hand-written copy (it cannot import codex_agents at import time); it must
+        never drift from the product constant PODMAN_ENVIRONMENT."""
+        source = Path(real_probe.__file__).read_text()
+        start = source.index("_IMPORT_PODMAN_ENVIRONMENT = ")
+        names = ast.literal_eval(source[source.index("(", source.index("for name in", start)):
+                                        source.index(")", source.index("for name in", start)) + 1])
+        self.assertEqual(tuple(cr.PODMAN_ENVIRONMENT), tuple(names))
+
+    def test_round2_a_child_gets_the_complete_snapshot_podman_environment_and_no_fixture_only_variable(self):
+        """D1671 round 2: product run_guarded strips every PODMAN_ENVIRONMENT name before applying its own; the child
+        environment of a real test must REPLACE that whole set (snapshot values only; absent names stay absent)."""
+        snapshot = real_probe._IMPORT_PODMAN_ENVIRONMENT
+        extra = next(name for name in cr.PODMAN_ENVIRONMENT if name not in snapshot)
+        script = ("import json, os, sys; s = json.loads(os.environ[sys.argv[1]]); "
+                  "print(json.dumps({'same': all(os.environ.get(n) == v for n, v in s.items()), "
+                  "'home': os.environ.get('HOME') == s['HOME'], 'extra': sys.argv[2] in os.environ, "
+                  "'only': sorted(n for n in sys.argv[3].split(',') if n in os.environ and n not in s)}))")
+        with mock.patch.dict(os.environ, {"HOME": "/private/tmp/fixture-home", extra: "fixture-only"}):
+            environment = real_probe.child_environment()
+        done = subprocess.run([sys.executable, "-c", script, real_probe.SNAPSHOT_VARIABLE, extra,
+                               ",".join(cr.PODMAN_ENVIRONMENT)], env=environment, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        report = json.loads(done.stdout)
+        self.assertEqual({"same": True, "home": True, "extra": False, "only": []}, report)
 
 
 class SeccompProfileTests(unittest.TestCase):

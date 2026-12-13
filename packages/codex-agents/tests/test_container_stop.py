@@ -1254,6 +1254,16 @@ WATCHED_SERVICE = textwrap.dedent('''
 ''')
 
 
+class ServiceSpawnEnvironmentTests(unittest.TestCase):
+    """D1669: the real-test service child is spawned with the account Podman environment (behaviour proven in
+    test_container_launch_journal.ServiceChildPodmanEnvironmentTests); this pins that this spawn site passes it."""
+
+    def test_service_spawn_passes_the_account_podman_environment(self):
+        import inspect
+        source = inspect.getsource(RealContainerStopTests.kill_service_once_armed)
+        self.assertIn('env=real_probe.child_environment()', source)
+
+
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealContainerStopTests(unittest.TestCase):
     """Real containers in the existing podman machine; names and the project label start cocolo-test-."""
@@ -1359,7 +1369,8 @@ class RealContainerStopTests(unittest.TestCase):
         service = subprocess.Popen(
             [sys.executable, '-B', '-c', WATCHED_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
              REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, delay, str(REPOSITORY_ROOT), json.dumps(self.review)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+            env=real_probe.child_environment())  # D1669: the account's Podman environment, not the fixture HOME
         try:
             line = service.stdout.readline().decode()
             self.assertTrue(line, service.stderr.read(4096).decode() if not line else '')

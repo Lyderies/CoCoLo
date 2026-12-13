@@ -460,12 +460,16 @@ class FakeNetPodman:
             "HostConfig": {"Init": "--init" in args, "ReadonlyRootfs": "--read-only" in args,
                            "Privileged": "--privileged" in args, "CapAdd": option_values(args, "--cap-add"),
                            "CapDrop": ["ALL"] if dropped else [],
-                           "SecurityOpt": [value for value in options if not value.startswith("seccomp=")],
+                           "SecurityOpt": list(options),  # Podman 6.1 reports seccomp=<path> beside no-new-privileges
                            "PidsLimit": number("--pids-limit"), "Memory": number("--memory"),
                            "MemorySwap": number("--memory-swap"), "CpuPeriod": number("--cpu-period"),
                            "CpuQuota": number("--cpu-quota"), "Tmpfs": tmpfs, "PortBindings": {}, "Devices": [],
                            "NetworkMode": "bridge", "PidMode": "private", "IpcMode": "shareable",
-                           "UTSMode": "private", "UsernsMode": "", "CgroupnsMode": "private"},
+                           "UTSMode": "private",
+                           # Podman 6.1: a private user namespace (--userns=keep-id) reads "private"; CgroupnsMode is
+                           # never reported, CgroupMode is (D1667)
+                           "UsernsMode": "private" if option_values(args, "--userns") else "",
+                           "CgroupMode": "private"},
             "NetworkSettings": {"Networks": {net: {"IPAddress": address}
                                              for net, address in container["networks"].items()}},
         }

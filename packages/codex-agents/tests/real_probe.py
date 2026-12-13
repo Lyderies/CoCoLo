@@ -44,8 +44,33 @@ def pin_test_engine(owner, path):
     owner.test_engine = (path, digest)
 
 
+# D1665: the Podman environment (HOME, TMPDIR, ...) this process had when the test module was imported, before any
+# fixture (`pin_helpers` -> ServiceLaunchTests.located) replaced HOME for a test. Plain dict copy, no I/O.
+SNAPSHOT_VARIABLE = "COCOLO_TEST_PODMAN_ENVIRONMENT"
+# D1669: a child process of a real test (its HOME is the fixture's) receives the top process's snapshot through
+# SNAPSHOT_VARIABLE (see child_environment) and uses it as its own; the top process snapshots its own environment.
+_IMPORT_PODMAN_ENVIRONMENT = json.loads(os.environ[SNAPSHOT_VARIABLE]) if SNAPSHOT_VARIABLE in os.environ else {
+    name: os.environ[name] for name in (
+    "HOME", "USER", "LOGNAME", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "CONTAINER_HOST",
+    "CONTAINER_CONNECTION", "CONTAINER_SSHKEY", "CONTAINERS_CONF", "CONTAINERS_REGISTRIES_CONF",
+    "CONTAINERS_STORAGE_CONF") if name in os.environ}
+
+
+def child_environment():
+    """The environment for a child process of a real test: this process's, with its whole Podman variable set replaced by
+    the import-time snapshot (so the service and the watchdog it spawns read the account's), plus the snapshot itself.
+    D1671: like product run_guarded, the child's whole PODMAN_ENVIRONMENT set is REPLACED: every such name is removed, then
+    exactly the snapshot's values are added (a name absent from the snapshot stays absent, whatever a fixture set)."""
+    from codex_agents.container_runtime import PODMAN_ENVIRONMENT
+    environment = {name: value for name, value in os.environ.items() if name not in PODMAN_ENVIRONMENT}
+    environment.update(_IMPORT_PODMAN_ENVIRONMENT)
+    environment[SNAPSHOT_VARIABLE] = json.dumps(_IMPORT_PODMAN_ENVIRONMENT)
+    return environment
+
+
 def runner(path, **kwargs):
-    """A SubprocessPodman whose every container create names the fixed hostname."""
+    """A SubprocessPodman whose every container create names the fixed hostname, and whose every command runs in the
+    Podman environment the account really has (the one at import), not a fixture's replaced HOME (D1665)."""
     from codex_agents.container_runtime import SubprocessPodman
 
     class PinnedHostname(SubprocessPodman):
@@ -55,7 +80,9 @@ def runner(path, **kwargs):
                 args.insert(1, "--hostname=" + HOSTNAME)
             return super().__call__(args, timeout)
 
-    return PinnedHostname(path, **kwargs)
+    client = PinnedHostname(path, **kwargs)
+    client._environment = dict(_IMPORT_PODMAN_ENVIRONMENT)
+    return client
 
 
 def recipe_for(plain_runner, image):

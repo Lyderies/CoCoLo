@@ -514,8 +514,8 @@
    "test": "test_admission_identity_billing_and_restriction_ages_cross_each_horizon"
   },
   "attestation_capture.py::sweep": {
-   "checks": 2,
-   "ends": "P9: per-pass scan, deletion and stale-cache cleanup batches, not a lifetime quota. The cursor advances past cited rows; exact verified later rows permit uncited deletion. TEMP results vanish on connection close and are rebuilt; cited history is omitted from capture without deletion.",
+   "checks": 3,
+   "ends": "P9: per-pass scan, deletion and stale-cache cleanup batches, not a lifetime quota. The cursor advances past cited rows; exact verified later rows permit uncited deletion. TEMP results vanish on connection close and are rebuilt; cited history is omitted from capture without deletion. D1657 round 2: the third check is the supersession deferral age (SUPERSESSION_DEFER_MAX_NS, 3600 s, in memory on the ledger); past it the publication proceeds and the window resets (test_deferral_is_bounded_and_publishing_past_the_cap_fails_the_held_admission_closed).",
    "test": "test_public_claim_with_two_attestation_limit_keeps_cited_tied_history",
    "kind": "count"
   },
