@@ -57,6 +57,12 @@ class FirstTaskTests(unittest.TestCase):
         scene = run.lifecycle_scene(primary)
         self.assertEqual(scene.setup.code, 0)
         for label, (code, reply) in scene.steps.items():
+            if label.startswith("initial_") or label.endswith("observe"):
+                kind = (reply or {}).get("probe")
+                if kind not in ("launched", "reused", None):
+                    kind = "other"
+                print("OBSERVATION", primary, label, code, kind, flush=True)
+        for label, (code, reply) in scene.steps.items():
             reason = (reply or {}).get("reason_code") or "no_reason"
             if not isinstance(reason, str) or not re.fullmatch("[a-z0-9_]{1,80}", reason):
                 reason = "unknown_reason"
