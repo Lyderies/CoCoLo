@@ -262,7 +262,7 @@ class DispatchSecretTests(prior.bridge_fixture.BridgeTestCase):
                 fragments = [{'type': 'assistant', 'message': {'id': 'split-answer',
                     'content': [{'type': 'text', 'text': part}]}}
                     for part in (secret[:cut], secret[cut:])]
-            frames = [prior.bridge_fixture.init_frame(), *fragments, frame]
+            frames = [prior.bridge_fixture.init_frame(model=route['model']), *fragments, frame]
             os.write(write, ''.join(json.dumps(f) + '\n' for f in frames).encode())
             os.close(write)
             return SimpleNamespace(pid=99999999, stdout=os.fdopen(read, 'rb'), stdin=None, returncode=0)

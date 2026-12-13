@@ -193,9 +193,14 @@ class PromptStdinTests(unittest.TestCase):
     def test_other_adapter_task_commands_do_not_contain_task_text(self):
         from codex_agents.adapters import installed_adapters
         marker = 'OWNER_927_OTHER_LAUNCH_TASK'
+        # Fixture (D1679, 109-B): the Codex adapter names its container login home explicitly (S20/S47E-R2 refuse an
+        # unnamed one); a private empty folder is that home. The assertions are unchanged.
+        home = Path(tempfile.mkdtemp(prefix='p927-codex-home-'))
+        os.chmod(home, 0o700)
         for provider, adapter in installed_adapters().items():
+            extra = {'container_home': home} if adapter.provider_id == 'codex' else {}
             with self.subTest(provider=provider):
-                self.assertNotIn(marker, ' '.join(adapter.container_command({'prompt': marker})))
+                self.assertNotIn(marker, ' '.join(adapter.container_command({'prompt': marker}, **extra)))
                 raw = adapter.container_stdin({'prompt': marker})
                 if adapter.provider_id == 'claude':
                     self.assertEqual(json.loads(raw)['message']['content'], marker)

@@ -26,13 +26,27 @@ from codex_agents.learning_store import LearningLedger
 from codex_agents.login_store import LoginStore, IdentityLockBusy
 
 
+def tearDownModule():
+    # 109-F guard: no git-less project template may outlive this module's mocked-git fixtures.
+    leaked = [str(path) for path in test_bridge._PROJECT_TEMPLATE if not (path / '.git').exists()]
+    if leaked:
+        raise AssertionError(f'a project template built without git leaked into the process: {leaked}')
+
+
 @requirements('GL-CUS-6', 'GL-ID-1', why_not_scenario='Real account/project stores and composite journal with synthetic engines; no services or sockets.')
 class RealLedgerRecoveryTests(unittest.TestCase):
     def setUp(self, *, launcher_factory=fake_launcher):
         self.fixture = claims.AccountClaimStorageTests(methodName='runTest')
         # Account metadata needs no git history; never run git init/add/commit.
+        # 109-F: the process-wide git project template (test_bridge.project_template) is built lazily by the first
+        # fixture; built under this mock it has no .git and every later test in the process copies that.
+        # Keep only a template that existed before this mock; the next real test builds its own.
+        templates = list(test_bridge._PROJECT_TEMPLATE)
         with mock.patch.object(test_bridge, 'git', return_value=''):
-            self.fixture.setUp()
+            try:
+                self.fixture.setUp()
+            finally:
+                test_bridge._PROJECT_TEMPLATE[:] = templates
         self.addCleanup(self.fixture.doCleanups)
         f = self.fixture
         self.ledger = f.ledger

@@ -27,6 +27,10 @@ from codex_agents import (client_runtime, codex_preparation, owned_execution, pr
 from codex_agents.history_contracts import HistoryError
 from codex_agents.project_host_client import project_host_serving
 
+# Fixture (D1679, 109-D): the installed-engine pins (tests/helper_pins.py, S26 0.8.94) replace `subprocess.Popen` with a
+# wrapper function while a harness test runs, so a test cannot subclass it there. The real class, taken at import.
+REAL_POPEN = subprocess.Popen
+
 
 class HostSlotHarness(DriverHarness):
     def setUp(self):
@@ -158,7 +162,7 @@ class HostSlotLifecycleTests(HostSlotHarness):
         self.wait_released(1)
 
         # 2. The process factory refuses: no child exists.
-        class Refused(subprocess.Popen):
+        class Refused(REAL_POPEN):
             def __init__(self, *arguments, **options):
                 raise FileNotFoundError(2, 'No such file or directory')
 
