@@ -43,3 +43,29 @@ Each row: file, old -> new, reason. The owner approved exactly these in D1686.
 - packages/codex-agents/tests/golive_spawn_inventory.json: seven `module_ast_sha256` values refreshed (cli.py twice, collector_runtime.py,
   core_api.py, git_admission.py, runner_store.py; the fix/110-s and fix/110-m changes had left it stale, so
   test_golive_git_inventory failed on the merged branch). Only hashes changed: no spawn call site was added, removed or altered.
+
+## Fixture narrowings (not assertion edits; added after the D1688 review found them undisclosed)
+Each narrows what a passing test proves; none removes an assertion. Listed so the owner has seen them.
+5. packages/codex-agents/tests/test_upd0888_handover_stop.py `test_UPD_0888_14_...`: `self.operations.read_preflight` is replaced by a read of the
+   journal the hand-over left (`TakeoverJournal(...).read()`). Reason (the test's own comment): installed()/complete() must read the journal the hand-over left, while the
+   real planning read returns the earlier stub's intent.
+   Narrowing: the planning/intent consistency read is not exercised by this test (the planning pass is exercised by `read_plan` in
+   `handover_journal`, and in the real command by UPD_0888_16).
+6. packages/codex-agents/tests/helper_pins.py `prepare()`: the requested runtime digest is replaced by the real current digest
+   (`digest = _REAL_RUNTIME_DIGEST`). Reason: a test playing an earlier version swaps the recorded digest, and the only protected copy that
+   exists is this package's own. Narrowing: such a test cannot show that a copy is prepared under the swapped digest.
+7. packages/codex-agents/tests/test_s18_security_corrections.py `FollowUpTests.test_codex_layers_rechecked_immediately_before_spawn_with_one_snapshot`:
+   `codex_agents.child_launch.check_codex_personal_instructions` is mocked to return None. Reason (S47E): that check needs a real Codex home and
+   the test's subject is the layer recheck. Narrowing: this test does not cover the personal-instructions check (covered by its own S47E tests).
+8. The four writer-proof substitutions (tests/support.py `run_installed_takeover`, UPD_0888_14, UPD_0888_16, tests/test_install_journal.py) stand in
+   for the protected-copy writer proof, which these harnesses cannot install. D1688 correction: each is now a mock and the test asserts the proof step
+   is reached (installed() calls it twice from `authorized`: after the start and as the retry-safe recheck; once from `account_done`).
+   The real proof (pass and refusal) is exercised by tests/test_b4t_takeover_owner.py
+   `test_live_writer_must_answer_for_this_build_and_account_before_advancement` and
+   tests/test_collector_first_response.py `test_protected_launch_survives_interrupted_acknowledgement_without_replacement`.
+
+## D1688 corrections (this branch, fix/110-ac): additions only, no assertion changed or removed
+- UPD_0888_14 now also asserts the full ordered call list `[adopt_ledger, authorize, start_collector]` after installed() and
+  `[adopt_ledger, authorize, start_collector, finish]` after complete() (the existing `calls[3:] == ['finish']` is kept).
+- test_golive_imports `test_whole_history_refuses_over_bound_and_recovers` (existing, unchanged) was RED on the batch head
+  (`_scan_max_id` no longer refused); it passes again with the carry cap.
