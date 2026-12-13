@@ -164,7 +164,7 @@
   "module_ast_sha256": "fff624bade942f53dec25b2933613c0954ffa922c2817c0a14d836fb6b15c66e"
  },
  "codex_agents/attestation_capture.py": {
-  "module_ast_sha256": "0a81fa9f5cf44c2ce65268dcd2bdaec9203b0c015c4b1b53c57ca3bc9feebc0a"
+  "module_ast_sha256": "993a1f7bea4a4d6398f6cf73780f811a3e2aba2af6e755244fefa7824b50ffe1"
  },
  "codex_agents/billing_probe_contracts.py": {
   "module_ast_sha256": "384179b24d6726400e7b4f95a52af87897d4b18b6b83b475bb1543814544d821"
@@ -442,16 +442,16 @@
  "codex_agents/learning_engine.py": {
   "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
  },
+ "codex_agents/learning_engine.py:OwnerGrantAuthority._verify_payload:subprocess.run:0": {
+  "call": "subprocess.run([str(executable), '-Y', 'verify', '-f', str(signers), '-I', OWNER_SIGNER_IDENTITY, '-n', namespace, '-s', str(signature_path)], input=payload, stdout=subprocess.PIPE if self.raise_verifier_failures else subprocess.DEVNULL, stderr=subprocess.PIPE if self.raise_verifier_failures else subprocess.DEVNULL, timeout=5, check=False)",
+  "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
+ },
  "codex_agents/learning_engine.py:operational_sandbox_preflight:subprocess.run:0": {
   "call": "subprocess.run([str(sandbox), '-p', profile, str(executable)], env={'PATH': os.defpath}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2, check=False)",
   "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
  },
  "codex_agents/learning_engine.py:run_operational_check_suite:subprocess.Popen:0": {
   "call": "subprocess.Popen(command, cwd=root, env=check_environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr_descriptor, start_new_session=True, preexec_fn=_qa_resource_limiter(check['timeout_seconds']))",
-  "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
- },
- "codex_agents/learning_engine.py:OwnerGrantAuthority._verify_payload:subprocess.run:0": {
-  "call": "subprocess.run([str(executable), '-Y', 'verify', '-f', str(signers), '-I', OWNER_SIGNER_IDENTITY, '-n', namespace, '-s', str(signature_path)], input=payload, stdout=subprocess.PIPE if self.raise_verifier_failures else subprocess.DEVNULL, stderr=subprocess.PIPE if self.raise_verifier_failures else subprocess.DEVNULL, timeout=5, check=False)",
   "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
  },
  "codex_agents/learning_migration.py": {
@@ -464,7 +464,7 @@
   "module_ast_sha256": "a759f8c9744e2f3208a4c67711adad3456cf4d5675e2e49720e2106ce0673ff7"
  },
  "codex_agents/learning_store.py": {
-  "module_ast_sha256": "69f44e8dc0c612d5642e248840b66996d7aa9c1ab5a549dfe03a0d9e5ef8ff93"
+  "module_ast_sha256": "395e708a4772f05bde4f39d906e34af14eb8e9fe77542e6ca9edb7d2046ee93e"
  },
  "codex_agents/ledger_owner.py": {
   "module_ast_sha256": "b511ede5244abbdcc05746bf94bed72bfd52fdde5051832b5d35e24d7039b4a1"
@@ -851,7 +851,7 @@
   "module_ast_sha256": "a6c2ce53a9e5c6f6cef51f4d28955fc6b43520bdfa8c643994be48031e9fb89b"
  },
  "codex_agents/signature_job_intake.py": {
-  "module_ast_sha256": "f4775055c876dda2212313c467893678027bf475807facf6da7ddcb017128ee4"
+  "module_ast_sha256": "36e5662af08bc2b80d49deceb9fd565ce6690e3d3c5dc036f55c7d23f7b62282"
  },
  "codex_agents/signature_payloads.py": {
   "module_ast_sha256": "5d6d07a6fbc40bc8d1f1aa616a4e960e27718127e43304b9259dd7662c4c1b94"

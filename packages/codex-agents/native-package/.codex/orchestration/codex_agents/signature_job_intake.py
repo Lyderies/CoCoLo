@@ -397,8 +397,27 @@ class SignatureJobIntake:
         self._release(handle)
 
     def jobs_held(self) -> bool:
-        """Whether any job still holds a capture. Read-only and callable from the maintenance thread (D1655)."""
-        return bool(self._jobs)
+        """Whether a job still holds an admission capture some owner will compare again (D1655, D1657).
+
+        Read-only and callable from the maintenance thread. Not held: a job with no admission capture (plain
+        signature jobs), a cancelled job, a job whose worker result expired or otherwise did not complete (its
+        owner refuses it and never compares the capture), and any released job (it is gone from `_jobs`). A job
+        that is only reserved counts: its capture may be read at any moment."""
+        pool = getattr(self, "_signature_worker_pool", None)
+        returned = {} if pool is None else pool._returned
+        for handle, job in tuple(self._jobs.items()):
+            if job.cancel_requested:
+                continue
+            if job.state == "reserved":
+                return True
+            if job.admission is None:
+                continue
+            if job.state == "returned":
+                result = returned.get(handle)
+                if result is not None and result.reason != "signature_execution_completed":
+                    continue
+            return True
+        return False
 
     def snapshot(self) -> SignatureIntakeSnapshot:
         self._guard()

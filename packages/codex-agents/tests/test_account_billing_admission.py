@@ -341,6 +341,33 @@ class AccountBillingAdmissionTests(unittest.TestCase):
         self.assertEqual(0, self.ledger._connection.execute(
             "SELECT COUNT(*) FROM records WHERE record_type='probe_admission'").fetchone()[0])
 
+    def test_D1657_maintenance_supersession_does_not_change_a_probe_in_flight(self):
+        """probe_conflict from collector maintenance (D1655/D1657): a probe whose capture is held is not changed by it."""
+        from tests.learning_support import attest_provider
+        fingerprint = self.identity['account_fingerprint']
+        newest = attest_provider(self.ledger, self.fixture.project_id, self.fixture.owner_private_key, 'claude',
+                                 fingerprint, issued_at=2)
+        original = self.reserve()
+        handle = self.prepared(original)
+        self.assertTrue(self.intake.jobs_held())  # the probe's capture is held by a signature job
+        held = []
+        real = self.owner._fresh
+        def fresh(*args, **kwargs):
+            held.append(self.intake.jobs_held())  # still held when the freshness comparison runs
+            return real(*args, **kwargs)
+        self.ledger.sweep_superseded_attestations(batch=100)  # collector maintenance between capture and admit
+        with mock.patch.object(self.owner, '_fresh', side_effect=fresh):
+            admitted = self.owner.admit(original)
+        self.assertIs(type(admitted), ProbeAdmission)
+        self.assertTrue(held and all(held), held)
+        self.assertNotIn(handle, self.pool._returned)
+        self.assertFalse(self.intake.jobs_held())  # released only after the judgment
+        self.ledger.sweep_superseded_attestations(batch=100)  # idle: the supersession is published as before
+        # Two attestations of the account existed; one candidate row remains for the next capture.
+        self.assertEqual(1, self.ledger._connection.execute(
+            "SELECT COUNT(*) FROM temp.capture_candidates WHERE record_type='billing_attestation'").fetchone()[0])
+        self.assertIsNotNone(newest)
+
     def test_late_permission_revocation_rolls_back_both_admission_and_request_transition(self):
         original = self.reserve()
         self.prepared(original)

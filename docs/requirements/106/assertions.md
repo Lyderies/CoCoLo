@@ -12,3 +12,10 @@ Same pattern as docs/requirements/105/assertions.md. No production assertion is 
   test_supersession_waits_for_an_in_flight_admission_and_resumes_when_idle and
   test_a_genuinely_changed_input_is_still_refused_while_supersession_waits (registered under P9b-3 in scripts/test-requirements.json).
 - No existing P9b or admission-comparison assertion changed; G1 in the E2E harness stays strict (no code marked expected).
+
+## Fix round 1 (D1657)
+- No existing assertion changed. Added tests: test_account_billing_admission.test_D1657_maintenance_supersession_does_not_change_a_probe_in_flight;
+  test_p9b_attestation_followups: test_the_open_comparison_runs_while_its_job_is_still_held,
+  test_an_expired_or_cancelled_job_does_not_hold_supersession_back, test_sweep_does_not_guess_when_the_intake_hook_is_missing.
+- test_a_genuinely_changed_input_is_still_refused_while_supersession_waits (added in this unit, never merged): strengthened, not weakened.
+- Runtime digest of 0.8.106 refreshed in place (never installed): `391c59dd...` -> `d9cb54b5...`.
