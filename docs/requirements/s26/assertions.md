@@ -129,3 +129,14 @@ before login custody work and appends a note to its `detail` when that work fail
 ## GL-CON-4 simulated command admission
 
 The command, mount and owner-field tests called the Codex adapter without a login home. The personal instruction check stopped the calls before the command assertions. These tests now supply a private empty directory alongside the synthetic workspace to Codex only. The Claude adapter receives its original request. No existing assertions changed or were removed. The same tests still require approved commands to map, prohibited bridge arguments to fail for the expected reason, and invalid requests to leave the engine untouched. A new control proves that omitting the home or adding personal instructions still prevents admission. No engine or real login is used by this control.
+
+## D1651 (GL-STORE-12): real container launch tests
+
+- No assertion changed, weakened or removed.
+- Fixture added: `RealContainerLaunchTests.setUp` now calls `tests.helper_pins.pin_helpers(self)` as `fake_launcher`
+  does, so the production watchdog finds a trusted protected runtime copy (without it the bridge aborts with
+  `watchdog_unavailable` caused by `ValueError('no trusted protected runtime copy')`). `setUpClass` skip behaviour is
+  untouched (the class is still skipped before any `setUp` when no real engine is present).
+- Diagnostic print added: `test_real_bridge_launch_runs_in_a_container` and `test_real_bridge_deadline_stops_the_container`
+  call the bridge through `run_child_recorded`, which prints `[D1651 cause] ` plus the `type:str` chain of the exception
+  and its `__cause__`/`__context__` (or the outcome dict on an abort) to stderr, then returns/raises unchanged.

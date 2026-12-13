@@ -1262,6 +1262,7 @@ class RealContainerStopTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        real_probe.pin_test_engine(cls, REAL_PODMAN)
         from linux_limits_check import pinned_local_image
         global REAL_IMAGE
         REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)

@@ -1074,6 +1074,7 @@ class RealNetworkTests(unittest.TestCase):
         REAL_PODMAN, reason = real_podman_reason()
         if REAL_PODMAN is None:
             raise unittest.SkipTest(reason)
+        real_probe.pin_test_engine(cls, REAL_PODMAN)
         runner = cr.SubprocessPodman(REAL_PODMAN)
         cls.host = cr.default_host_files(runner)
         from linux_limits_check import pinned_local_image

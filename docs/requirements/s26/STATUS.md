@@ -578,3 +578,39 @@ absent and incorrect permission modes. To recheck routing, containment
 and stopping without running upgrades, the current-only entry invokes
 the registered lifecycle workers and keeps their capture rules.
 The separate write-child containment requirement remains open.
+
+## GL-STORE-12 real Podman test setup
+
+The disabled runtime intentionally ships without an approved engine.
+Real test setup failed before inspecting the image. The test classes
+now capture the fixed local Podman executable for the test lifetime.
+Children verify the parent's expected fingerprint before use. Production
+engine paths, digest checks, launch approval and image policy stay intact.
+The network fixture defers its Podman probe until its real class runs so
+importing the fake network cannot start a process during discovery.
+No existing test assertions changed. Real execution results pending.
+
+The first real run after engine setup exercised all 23 Podman cases.
+Only the two unreachable-engine controls passed. Read-back rejected the
+effective environment and writable launches reported invalid requests.
+Use the bundled engine variable policy with its existing per-value checks
+and the host admission context bound to the test state. Neither the test
+workspace nor any container supplies the authority. Retain exact image
+values, the real digest and every earlier assertion.
+
+## Real Podman results on the disabled runtime
+
+The focused selection ran 267 checks with no skips or metadata errors.
+The earlier run passed 246 including two of the 23 real Podman checks.
+The second passed 254 including ten of those 23. Nine failed and four
+errored. The two runs are separate. The local Python image cannot prove
+that the release image works or either provider can sign in.
+
+The hardened direct launch, init, internal network, selected stop
+cases and rejection of misconfigured launches passed. The bridge
+reported watchdog unavailability. Two service cases reported startup
+refusals and two did not observe an armed watchdog before cleanup errors.
+The process-limit test stopped at mount verification. Network proxy
+verification, recovery and health checks remain unresolved. No third
+fixture repair or activation. Preserve all original assertions and
+require normal cleanup before any later run.
