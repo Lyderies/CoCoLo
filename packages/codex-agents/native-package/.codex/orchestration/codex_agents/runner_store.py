@@ -991,7 +991,7 @@ def _run_layout(store, root, run_token):
                 _refuse()
             try:
                 record = checked_entry(json.loads(os.read(fd, MAX_ENTRY_BYTES + 1)))
-            except (AttributeError, KeyError, TypeError, ValueError):
+            except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
                 # Malformed field shapes may be rejected by the shared parser via
                 # an exception (for example an unhashable state). Keep the plan's
                 # public failure path plain and path-free.

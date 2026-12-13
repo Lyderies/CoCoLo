@@ -67,7 +67,9 @@ MAX_DIRECTORY_DEPTH = 64
 # parsing and retained metadata. A successful inventory still fails unsafe roots.
 # 0.4.0 (2026-11-21): the runtime passed 32,768 call sites (32,840 with the M3 gate and merge modules); doubled,
 # still finite and well inside MAX_AST_NODES.
-MAX_CALLS = 65_536
+# 0.4.0 (2026-12-14, batch 0.8.108 full run): the runtime passed 65,536 call sites (66,823 with batches 0.8.94-0.8.108; the
+# full report answered audit_source_limit); doubled, still finite, as before. The other ceilings are unchanged.
+MAX_CALLS = 131_072
 MAX_IMPORTS = 8_192
 # The report is derived from the sources it audits (about 1.43 bytes per source
 # byte in 0.8.38: 5,252,094 for 3,662,524), so its envelope follows the source
