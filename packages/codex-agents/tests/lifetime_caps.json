@@ -4647,9 +4647,9 @@
    "test": "test_snapshot_bounds_release_after_refusal"
   },
   "core_api.py::_scan_max_id": {
-   "checks": 0,
+   "checks": 1,
    "kind": "bytes",
-   "ends": "Per-call snapshot uses caller byte limits; command windows bound head plus current offset region and preserve replay without retaining whole history. IDs refuse overflow, attachments refuse overflow.",
+   "ends": "Per-call snapshot uses caller byte limits; command windows bound head plus current offset region and preserve replay without retaining whole history. IDs refuse overflow, attachments refuse overflow. D1688: the carry of one unfinished line is capped at READ_MAX_BYTES and refused beyond it.",
    "test": "test_whole_history_refuses_over_bound_and_recovers"
   },
   "runner.py::_message_file": {

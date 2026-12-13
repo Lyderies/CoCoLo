@@ -203,6 +203,44 @@ class ImmutableImportsTests(unittest.TestCase):
             path.write_text(json.dumps({key: 'C-99'}) + '\n')
             self.assertEqual(99, core._scan_max_id('C'))
 
+    def scan_core(self):
+        from codex_agents import core_api
+        core = object.__new__(core_api.CoreService)
+        core.records = self.parent
+        core.clock = lambda: 0
+        return core_api, core, core_api.ID_SOURCES['C']
+
+    def test_one_line_longer_than_the_read_limit_is_refused_not_carried_without_bound(self):
+        core_api, core, (name, key) = self.scan_core()
+        path = self.parent / name
+        path.write_text(json.dumps({key: 'C-9'}) + '\n' + 'x' * 4096)  # a line with no newline, far past the limit
+        with mock.patch.object(core_api, 'READ_MAX_BYTES', 64):
+            with self.assertRaisesRegex(core_api.ApiError, 'cannot be read'):
+                core._scan_max_id('C')
+            # A line AT the limit is still read: the carry is bounded by the read limit, not shorter.
+            path.write_text(json.dumps({key: 'C-7'}) + '\n' + 'y' * 20)
+            self.assertEqual(7, core._scan_max_id('C'))
+
+    def test_a_record_that_disappears_after_the_first_window_is_refused_not_absent(self):
+        core_api, core, (name, key) = self.scan_core()
+        path = self.parent / name
+        path.write_text((json.dumps({key: 'C-3'}) + '\n') * 20)
+        immutable = core_api._immutable()
+        real, calls = immutable.snapshot_region, []
+
+        def vanishing(target, offset, size):
+            calls.append(offset)
+            if len(calls) == 2:
+                path.unlink()
+            return real(target, offset, size)
+        with mock.patch.object(core_api, 'READ_MAX_BYTES', 64), mock.patch.object(immutable, 'snapshot_region', vanishing):
+            with self.assertRaisesRegex(core_api.ApiError, 'cannot be read'):
+                core._scan_max_id('C')
+        self.assertGreaterEqual(len(calls), 2)
+        # A record that was never there is still simply absent (no id used yet).
+        with mock.patch.object(core_api, 'READ_MAX_BYTES', 64):
+            self.assertEqual(0, core._scan_max_id('C'))
+
     def test_health_priority_refuses_hardlinks(self):
         from codex_agents import health_spiral_drift as drift
         self.path.write_text('{"v":1,"steps":[]}')

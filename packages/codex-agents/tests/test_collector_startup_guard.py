@@ -7,9 +7,11 @@ are the tests that keep each refusal covered.
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP  # noqa: F401  (bootstraps the import path)
 import fcntl
 import os
+import socket
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_framework import requirements
 from codex_agents.collector_contracts import CollectorError
@@ -113,6 +115,118 @@ class CollectorStartupGuardTests(unittest.TestCase):
             with collector_startup(self.state):
                 self.fail('startup must be refused while something listens on the endpoint')
         self.assertTrue(self.state.socket.is_socket())
+
+    def dead_socket_at(self, path):
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(path))
+        server.close()
+        return path
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_symlink_to_a_dead_socket_is_refused_and_left_in_place(self):
+        target = self.dead_socket_at(self.state.root / 'elsewhere.sock')
+        self.state.socket.symlink_to(target)
+        with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
+            with collector_startup(self.state):
+                self.fail('startup must be refused for a symlink')
+        self.assertTrue(self.state.socket.is_symlink())
+        self.assertTrue(target.is_socket())
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_symlink_to_a_live_socket_is_refused_and_left_in_place(self):
+        target = self.state.root / 'live.sock'
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(server.close)
+        server.bind(str(target))
+        server.listen(1)
+        self.state.socket.symlink_to(target)
+        with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
+            with collector_startup(self.state):
+                self.fail('startup must be refused for a symlink')
+        self.assertTrue(self.state.socket.is_symlink())
+        self.assertTrue(target.is_socket())
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_socket_replaced_between_inspection_and_removal_is_refused_and_left(self):
+        self.dead_socket_at(self.state.socket)
+        replacement = []
+        real_connect = socket.socket.connect
+
+        def replaced_during_probe(probe, address):
+            # A new socket takes the path after the guard inspected it (the old inode is kept, so inodes differ).
+            os.rename(self.state.socket, self.state.root / 'moved.sock')
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            server.bind(str(self.state.socket))
+            replacement.append(self.state.socket.lstat().st_ino)
+            self.addCleanup(server.close)
+            return real_connect(probe, address)  # refused: the old inode is gone, the new one is not listening yet
+
+        with mock.patch.object(socket.socket, 'connect', replaced_during_probe):
+            with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
+                with collector_startup(self.state):
+                    self.fail('startup must be refused for a replaced endpoint')
+        self.assertTrue(self.state.socket.is_socket())
+        self.assertEqual(replacement[0], self.state.socket.lstat().st_ino, 'the replacement was removed')
+        self.assertTrue((self.state.root / 'moved.sock').is_socket())
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_connect_timeout_or_other_error_is_refused_and_the_socket_kept(self):
+        for error in (socket.timeout('timed out'), PermissionError(13, 'denied'), OSError(5, 'io')):
+            with self.subTest(error=type(error).__name__):
+                self.dead_socket_at(self.state.socket)
+                with mock.patch.object(socket.socket, 'connect', side_effect=error):
+                    with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
+                        with collector_startup(self.state):
+                            self.fail('startup must be refused when the endpoint cannot be shown dead')
+                self.assertTrue(self.state.socket.is_socket())
+                self.state.socket.unlink()
+
+    @requirements('S12T-STARTUP-1')
+    def test_the_writer_lock_is_held_while_the_dead_socket_is_removed(self):
+        LearningLedger(self.state).close()  # creates the writer lock file; the writer is free again
+        self.dead_socket_at(self.state.socket)
+        seen = []
+        real_unlink = Path.unlink
+
+        def unlink_checking_the_writer(path, *arguments, **options):
+            if path == self.state.socket:
+                other = os.open(self.state.root / 'collector.lock', os.O_RDONLY | os.O_NOFOLLOW)
+                try:
+                    try:
+                        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        seen.append('free')
+                    except BlockingIOError:
+                        seen.append('held')
+                finally:
+                    os.close(other)
+            return real_unlink(path, *arguments, **options)
+
+        with mock.patch.object(Path, 'unlink', unlink_checking_the_writer):
+            with collector_startup(self.state):
+                pass
+        self.assertEqual(['held'], seen)
+        # Released again before the collector is launched: the writer lock is free once the context is entered.
+        with collector_startup(self.state):
+            other = os.open(self.state.root / 'collector.lock', os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(other)
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_writer_that_appears_after_the_probe_is_refused_busy_and_the_socket_kept(self):
+        from codex_agents import collector_runtime
+        self.dead_socket_at(self.state.socket)
+        ledger = LearningLedger(self.state)  # owns the writer
+        try:
+            # The probe saw the writer free; it is taken before the cleanup holds it.
+            with mock.patch.object(collector_runtime, '_writer_digest', return_value=None):
+                with self.assertRaisesRegex(CollectorError, 'collector writer is busy'):
+                    with collector_startup(self.state):
+                        self.fail('startup must be refused while a writer owns the lock')
+            self.assertTrue(self.state.socket.is_socket())
+        finally:
+            ledger.close()
 
     @requirements('S12T-STARTUP-1')
     def test_a_regular_file_at_the_endpoint_is_refused_and_kept(self):

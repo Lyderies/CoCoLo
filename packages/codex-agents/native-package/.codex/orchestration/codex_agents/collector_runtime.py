@@ -484,11 +484,35 @@ def _writer_digest(state):
         os.close(descriptor)
 
 
+@contextlib.contextmanager
+def _writer_held(state):
+    """Hold the writer flock (non-blocking) while the caller clears the endpoint; refuse if a writer owns it.
+
+    The lock file is absent only when no writer has ever run on this state root; nothing is then held, and the startup
+    lock the caller owns is what keeps a new writer from starting."""
+    path = state.root / "collector.lock"
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        yield
+        return
+    try:
+        _check_descriptor(path, descriptor)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise CollectorError("collector writer is busy") from None
+        yield
+    finally:
+        os.close(descriptor)
+
+
 def _clear_dead_endpoint(state):
-    """Called with the startup and writer locks held and the writer free: no collector owns the endpoint.
+    """Called with the startup lock held and the writer lock taken (`_writer_held`): no collector owns the endpoint.
 
     A leftover Unix socket nobody listens on (connection refused: the previous collector was killed) is removed so the
-    start can bind it. A regular file, a symlink, a live socket or any other answer stays refused."""
+    start can bind it. A regular file, a symlink, a live socket, a replaced path, a connect timeout or any other
+    answer stays refused and left in place."""
     try:
         status = state.socket.lstat()
     except FileNotFoundError:
@@ -509,6 +533,8 @@ def _clear_dead_endpoint(state):
                     state.socket.unlink()
                 except FileNotFoundError:
                     pass
+                except OSError:
+                    raise CollectorError("collector endpoint is still present") from None
                 return
         except OSError:
             pass
@@ -548,7 +574,8 @@ def collector_startup(state, inherited=None):
             raise CollectorError("collector startup is in progress") from None
         if _writer_digest(state) is not None:
             raise CollectorError("collector writer is busy")
-        _clear_dead_endpoint(state)
+        with _writer_held(state):
+            _clear_dead_endpoint(state)
         _check_descriptor(path, descriptor)
         require_authorized_collector_runtime(state)
         yield descriptor

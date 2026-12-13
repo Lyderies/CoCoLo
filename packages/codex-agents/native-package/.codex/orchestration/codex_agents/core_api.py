@@ -3014,10 +3014,12 @@ class CoreService:
         return 0
 
     def _scan_max_id(self, prefix):
-        """The highest id with this prefix in its whole record, read in pinned windows that end on line boundaries (no
-        size cap, never truncated): used only when ids.json has no counter for it yet."""
+        """The highest id with this prefix in its whole record, read in pinned windows that end on line boundaries (the
+        record has no size cap, but one line is read whole only up to READ_MAX_BYTES; a longer line is refused): used
+        only when ids.json has no counter for it yet. A record that vanishes after its first window is refused, never
+        taken as absent."""
         name, key = ID_SOURCES[prefix]
-        best = 0
+        best = offset = 0
         try:
             immutable = _immutable()
             path, offset, carry, window, n = self.records / name, 0, b"", min(READ_MAX_BYTES, 1 << 20), 0
@@ -3026,6 +3028,8 @@ class CoreService:
                 offset += len(chunk)
                 if chunk:
                     *lines, carry = (carry + chunk).split(b"\n")
+                    if len(carry) > READ_MAX_BYTES:
+                        raise OSError("a line of the %s record is over the read limit" % name)
                 else:  # the end of the record: what is left is the last line, which had no newline
                     lines, carry = ([carry] if carry else []), b""
                 for line in lines:
@@ -3043,7 +3047,8 @@ class CoreService:
                 if not chunk:
                     break
         except FileNotFoundError:
-            pass
+            if offset:  # a window was already read: the record was removed meanwhile, which is not "no id used yet"
+                raise ApiError("unavailable", "the %s record cannot be read to number a new id" % name)
         except OSError:
             raise ApiError("unavailable", "the %s record cannot be read to number a new id" % name)
         return best
