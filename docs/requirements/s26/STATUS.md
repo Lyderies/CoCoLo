@@ -6,9 +6,9 @@ The package includes the runner controls, login writer, probe and proxy code. Ex
 
 Scripted setup and repeat setup passed. Both first tasks reached verification and close with stand-in clients after the positive Claude fixtures supplied the requested permission mode. The four routing checks, both timeouts, client denial and uncommitted input refusal passed in the current-only lifecycle selection.
 
-Eight of ten checks passed in that selection. The shared project reported an unexpected command exit and lacked cancellation confirmation. In a separate project the only unexpected exit came from the status command after cancellation. History said cancelled, but the service could no longer find the attempt. The service and ledger showed released capacity later. Those reads do not establish cleanup at cancellation. The separate prohibited-tool assertions passed. Keep both original checks open pending a clean group rerun. The focused control and guard selection passed all 81 tests.
+The original selection passed eight of ten checks. Immediate cancellation had retired the live status by design. The [updated check](../t7/assertions.md) requires a matching cleanup receipt, cancelled history, a stop event, immediate release according to both the service and ledger, and successful recording. The first status returned the exact retirement refusal in a fresh project. All ten current-only checks and the separate control scenario passed on the corrected test branch.
 
-A single fresh cancellation before recording or any further task reproduced the missing attempt on the first status request. Both immediate capacity reads showed release. The failed response did not confirm cleanup or terminal observation. The two activation and lifetime guard modules passed all 21 tests. Keep the status failure open.
+The same revision passed all 47 focused checks. The native selection passed 65 checks including confirmed slot reuse, unconfirmed cleanup retention, subsequent recording and the full ordinary result hold. Two earlier checks for runs with no claim were marked skipped. The affected suite and independent review remain open.
 
 This evidence covers the installed command with stand-in clients. Real container writes and live provider runs remain separate release checks.
 
