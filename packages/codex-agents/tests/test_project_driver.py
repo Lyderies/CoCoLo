@@ -183,6 +183,90 @@ class DriverHarness(ServiceHarness, CliTestCase):
         return process
 
 
+
+class ReviewResultBodyTests(DriverHarness):
+    """Disposable hosts with a synthetic provider. No live review artifacts or provider calls."""
+    __why_not_scenario__ = 'Observe the real store and the CLI result read inside one disposable service fixture.'
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_unchanged_dispatch_body_records_after_the_cli_file_round_trip(self):
+        self.check_body('ordinary')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_changed_summary_still_refuses_the_record(self):
+        self.check_body('changed')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_review_of_an_update_instruction_preserves_the_exact_provider_body(self):
+        self.check_body('instruction')
+
+    def check_body(self, case):
+        from codex_agents.client_runtime import ResultReadClient
+        from codex_agents.learning_contracts import canonical_json
+        from codex_agents.project_history import ProjectHistory
+        from codex_agents.setup_command import update_command
+
+        context, route, _, handle = self.open_run()
+        answer = result()
+        answer['summary'] = ('Compare ./setup.sh --update with the documented retry.' if case == 'instruction'
+                             else 'Ordinary result with café and a quoted "label".')
+        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(answer)))
+        writes, reads, parsed = [], [], []
+        store, read, parse = ProjectHistory._write_result_file, ResultReadClient.read_result, cli._json_input
+
+        def stored(history, binding, body, digest):
+            value = store(history, binding, body, digest)
+            writes.append((binding, json.loads(body)))
+            return value
+
+        def readback(client, binding, digest):
+            body = read(client, binding, digest)
+            reads.append((binding, json.loads(body)))
+            return body
+
+        def input_value(path):
+            value = parse(path)
+            if str(path) == submitted:
+                parsed.append(json.loads(canonical_json(value)))
+            return value
+
+        with mock.patch.object(ProjectHistory, '_write_result_file', stored):
+            dispatched = self.cli('dispatch', *context, '--route', route, '--run-handle', handle)
+        self.assertEqual('result', dispatched['bridge_report']['outcome'])
+        self.assertEqual(1, len(writes))
+        display = dispatched['result']
+        handed = {**display, 'summary': 'Deliberately different.'} if case == 'changed' else display
+        submitted = self.write('submitted.json', handed)
+        observation = self.write('observation.json', dict(run_handle=handle, result_attempts=[
+            dict(status='accepted', reason_code=None, receipt_id=None)]))
+        with mock.patch.object(cli, '_json_input', input_value), mock.patch.object(ResultReadClient, 'read_result', readback):
+            code, reply = self.attempt('learning-record-host-result', *context, '--route', route,
+                                       '--result', submitted, '--observation', observation)
+        self.assertEqual((1, 1), (len(parsed), len(reads)))
+        self.assertTrue(writes[0][0] == reads[0][0])
+        saved, received = writes[0][1], reads[0][1]
+        values = dict(stored=saved, displayed=display, parsed=parsed[0], read=received)
+        self.assertTrue(all(len(canonical_json(value)) <= 16384 for value in values.values()))
+        flags = {a + '_' + b: canonical_json(left) == canonical_json(right)
+                 for i, (a, left) in enumerate(values.items()) for b, right in list(values.items())[i+1:]}
+        expanded = answer['summary'].replace('./setup.sh --update', update_command(self.project.resolve()))
+        info = dict(case=case, pairs=flags, code=code, reason=reply.get('reason_code'),
+                    stored_summary_original=saved['summary'] == answer['summary'],
+                    qualified_only=display != saved and display == {**saved, 'summary': expanded})
+        if os.environ.get('RT_VERBOSE') == '1':
+            print('BODY_EVIDENCE ' + json.dumps(info))
+        self.assertTrue(info['stored_summary_original'] and flags['stored_read'], info)
+        self.assertTrue(flags['stored_displayed'], info)
+        if case == 'changed':
+            self.assertFalse(flags['parsed_read'])
+            self.assertEqual((2, 'recheck_result_mismatch'), (code, reply.get('reason_code')))
+        else:
+            self.assertTrue(all(flags.values()), info)
+            self.assertEqual(0, code)
+            self.assertTrue(reply['ready'])
+
+
 class ProjectDriverTests(DriverHarness):
     @__import__('test_framework').requirements('B2-OUTCOME', why_not_scenario='Real CLI and service boundaries check stored-result recheck refusals, immediate recording or orchestration counts after recovery (B2, decision 119 A).')
     def test_the_host_prepares_claims_dispatches_and_releases_a_bridged_codex_run(self):
