@@ -65,3 +65,9 @@ plain patches (`temp_roots -> set()`, `account_home`, HOME) that are only undone
 TrustBoundaryTests, where `_copy_root` then no longer refused a copy under a temporary root. Product code is unchanged. Fix (test-only, no assertion): `addCleanup(fixture.doCleanups)` before
 `tearDown` in test_project_start_ledger (the leaker) and the same unpaired pattern in test_health_holds (5), test_health_monitor (2), test_learning_source_image (1).
 GREEN: 9 modules (project_start*, ledger, health_holds, health_monitor, learning_source_image, s37_r8b) 234 tests OK, 48 s. E2c_10 is left as described above (no fix).
+
+## D1690 layer-guard moves and legacy helper digest
+- Guard reproduced with scripts/test_worker.py under COCOLO_TEST_LAYER=component: test_golive_scope 1, test_reply_shape_lanes 4, test_golive_mounts 1, test_collector_startup_guard 9 failures. After the moves every original module is clean
+  under the component layer and every new module (test_golive_scope_process, test_reply_shape_lanes_process, test_golive_mounts_socket, test_collector_startup_guard_socket) is clean under scenario. Id map: assertions.md "D1690 moves".
+- test_golive_helpers `test_every_legacy_helper_digest_matches_its_file`: HELPER_DIGESTS['cli.py'] is the recorded identity of the installed CLI helper that `checked_helper` verifies before use (a launch-time provenance pin, not a test fixture).
+  Refreshed to e4316f0c... exactly as 133fd56e4 did (old digest kept in HELPER_DIGEST_HISTORY); 0.8.108 runtime digest re-pinned 437855d9... in runtime-releases.json (never installed, no version bump).

@@ -755,5 +755,9 @@
  "codex:tests.test_golive_recovery": "scenario",
  "codex:tests.test_golive_routing": "component",
  "codex:tests.test_s47e_personal_refusal": "scenario",
- "codex:tests.test_s47e_acceptance": "scenario"
+ "codex:tests.test_s47e_acceptance": "scenario",
+ "codex:tests.test_golive_scope_process": "scenario",
+ "codex:tests.test_reply_shape_lanes_process": "scenario",
+ "codex:tests.test_golive_mounts_socket": "scenario",
+ "codex:tests.test_collector_startup_guard_socket": "scenario"
 }

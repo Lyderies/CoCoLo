@@ -74,3 +74,21 @@ Each narrows what a passing test proves; none removes an assertion. Listed so th
 9. packages/codex-agents/tests/test_collector_startup_guard.py `test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds` (existing): fixture line added,
    `LearningLedger(self.state).close()` before the dead socket is made. Reason: the dead-socket cleanup now refuses when collector.lock is absent (S12T-STARTUP-1, the writer lock cannot be held);
    a real crashed collector leaves that file behind, the old fixture did not. Assertions unchanged.
+
+## D1690 moves (layer guard; bodies unchanged, no assertion changed or removed)
+The unit/component layer guard (scripts/test_worker.py `Guard`; applied by tools/heavy-run.sh full shards, not by tools/run-tests.sh) refuses a process or a socket.
+Each test below moved with its decorators and body byte-identical into a new integration-layer module (layer scenario, stage integration; registered in
+scripts/test-layers.json, test-stages.json, test-timings.json). Each new class subclasses the original (fixtures inherited) and masks every other inherited test.
+Requirement links come from the unchanged decorators; stale old ids were removed from scripts/test-requirements.json (the generator keeps committed checks).
+- test_golive_scope.BillingScopeTests.test_g2_release_never_reads_unknown_custody_as_absence -> test_golive_scope_process.BillingScopeProcessTests.(same name)
+- test_golive_mounts.MountPlanTests.test_project_inside_home_with_real_socket_plans -> test_golive_mounts_socket.MountPlanSocketTests.(same name)
+- test_reply_shape_lanes.ReplayBoundaryTests.{test_timeout_and_coordinator_exit_reap_owned_children_and_grandchildren, test_nonzero_crash_truncation_and_oversized_output_fail_closed,
+  test_one_real_module_discovers_and_completes_all_ordered_cases, test_real_frame_is_separate_from_real_owner_responses} -> test_reply_shape_lanes_process.ReplayBoundaryProcessTests.(same names)
+  (the brief named only the first; the other three also start processes and fail the same guard, verified by running the worker under the component layer)
+- test_collector_startup_guard.CollectorStartupGuardTests.{test_a_connect_timeout_or_other_error_is_refused_and_the_socket_kept, test_a_dead_socket_is_kept_and_refused_when_there_is_no_writer_lock_file_to_hold,
+  test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds, test_a_socket_replaced_between_inspection_and_removal_is_refused_and_left, test_a_socket_with_a_live_listener_is_refused_and_kept,
+  test_a_symlink_to_a_dead_socket_is_refused_and_left_in_place, test_a_symlink_to_a_live_socket_is_refused_and_left_in_place, test_a_writer_that_appears_after_the_probe_is_refused_busy_and_the_socket_kept,
+  test_the_writer_lock_is_held_while_the_dead_socket_is_removed} -> test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.(same names)
+
+Helper digest (not an assertion change): installed_helpers.HELPER_DIGESTS['cli.py'] b95843c2... -> e4316f0c... (cli.py changed in 110-S 1359c6a30); b95843c2... appended to HELPER_DIGEST_HISTORY
+(precedent 133fd56e4); 0.8.108 runtime digest e076da6a... -> 437855d9... (never installed, in-place as d02ca4eff/c449fc26c).

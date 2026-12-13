@@ -2,7 +2,6 @@
 import contextlib
 import json
 import inspect
-import socket
 import stat
 import pwd
 from types import SimpleNamespace
@@ -448,13 +447,6 @@ class MountPlanTests(unittest.TestCase):
                 self.fail('registered project beneath home must plan successfully')
             with self.effective(plan) as (inspection, handles):
                 self.assertIsNone(self.api.validate_effective(plan, self.store, inspection, bound_sources=handles))
-
-    @requirements('U6C-FIX2-F2')
-    def test_project_inside_home_with_real_socket_plans(self):
-        self._project_below_home()
-        with socket.socket(socket.AF_UNIX) as endpoint:
-            endpoint.bind(str(self.owner_home / 'service.sock'))
-            self.assertIsNotNone(self.plan())
 
     @requirements('U6C-FIX2-F2')
     def test_multilink_shared_file_refuses_without_private_inventory_match(self):

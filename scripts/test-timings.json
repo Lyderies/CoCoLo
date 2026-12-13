@@ -4501,5 +4501,9 @@
  "codex:tests.test_golive_recovery": 40.0,
  "codex:tests.test_golive_routing": 2.85,
  "codex:tests.test_s47e_personal_refusal": 2.0,
- "codex:tests.test_s47e_acceptance": 2.0
+ "codex:tests.test_s47e_acceptance": 2.0,
+ "codex:tests.test_golive_scope_process": 1.0,
+ "codex:tests.test_reply_shape_lanes_process": 5.0,
+ "codex:tests.test_golive_mounts_socket": 1.0,
+ "codex:tests.test_collector_startup_guard_socket": 2.0
 }

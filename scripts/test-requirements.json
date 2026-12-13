@@ -4302,9 +4302,9 @@
    "codex:tests.test_golive_owner_cli.OwnerCliTests.test_g2_malformed_billing_record_released_only_after_custody_proof",
    "codex:tests.test_golive_scope.BillingScopeTests.test_g2_all_blockers_project_and_bounded_printable_diagnosis",
    "codex:tests.test_golive_scope.BillingScopeTests.test_g2_private_folder_refusal_supported_repair_then_success",
-   "codex:tests.test_golive_scope.BillingScopeTests.test_g2_release_never_reads_unknown_custody_as_absence",
    "codex:tests.test_golive_scope.BillingScopeTests.test_g2_release_refuses_when_project_custody_cannot_be_looked_up",
-   "codex:tests.test_golive_scope.BillingScopeTests.test_g2_release_with_unresolved_state_is_a_plain_refusal"
+   "codex:tests.test_golive_scope.BillingScopeTests.test_g2_release_with_unresolved_state_is_a_plain_refusal",
+   "codex:tests.test_golive_scope_process.BillingScopeProcessTests.test_g2_release_never_reads_unknown_custody_as_absence"
   ],
   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2-G2",
   "statement": "U17g-FIX-R2.md G2: Bounded printable billing diagnostics identify all blockers and projects, name private-folder ownership and 0700 repair, and offer custody-proven owner-command recovery of malformed records."
@@ -8412,12 +8412,12 @@
    "codex:tests.test_reply_shape_lanes.ReplayBoundaryTests.test_incomplete_proof_invalidates_even_individual_outer_selectors",
    "codex:tests.test_reply_shape_lanes.ReplayBoundaryTests.test_missing_association_or_digest_reuse_with_a_different_operation_is_visible",
    "codex:tests.test_reply_shape_lanes.ReplayBoundaryTests.test_missing_duplicate_and_failed_results_cannot_prove_shared_coverage",
-   "codex:tests.test_reply_shape_lanes.ReplayBoundaryTests.test_nonzero_crash_truncation_and_oversized_output_fail_closed",
-   "codex:tests.test_reply_shape_lanes.ReplayBoundaryTests.test_one_real_module_discovers_and_completes_all_ordered_cases",
    "codex:tests.test_reply_shape_lanes.ReplayBoundaryTests.test_original_recorder_groups_exclusions_and_all_five_checks_are_intact",
-   "codex:tests.test_reply_shape_lanes.ReplayBoundaryTests.test_real_frame_is_separate_from_real_owner_responses",
-   "codex:tests.test_reply_shape_lanes.ReplayBoundaryTests.test_timeout_and_coordinator_exit_reap_owned_children_and_grandchildren",
    "codex:tests.test_reply_shape_lanes.ReplayBoundaryTests.test_wrong_origin_and_changed_source_are_refused",
+   "codex:tests.test_reply_shape_lanes_process.ReplayBoundaryProcessTests.test_nonzero_crash_truncation_and_oversized_output_fail_closed",
+   "codex:tests.test_reply_shape_lanes_process.ReplayBoundaryProcessTests.test_one_real_module_discovers_and_completes_all_ordered_cases",
+   "codex:tests.test_reply_shape_lanes_process.ReplayBoundaryProcessTests.test_real_frame_is_separate_from_real_owner_responses",
+   "codex:tests.test_reply_shape_lanes_process.ReplayBoundaryProcessTests.test_timeout_and_coordinator_exit_reap_owned_children_and_grandchildren",
    "codex:tests.test_reply_shape_live.LiveReplyShapeTests.test_every_operation_in_both_tables_was_produced_live",
    "codex:tests.test_reply_shape_live.LiveReplyShapeTests.test_every_optional_field_was_seen_on_a_real_reply",
    "codex:tests.test_reply_shape_live.LiveReplyShapeTests.test_every_real_reply_matches_the_table",
@@ -9959,23 +9959,23 @@
  },
  "S12T-STARTUP-1": {
   "checks": [
-   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_connect_timeout_or_other_error_is_refused_and_the_socket_kept",
-   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_dead_socket_is_kept_and_refused_when_there_is_no_writer_lock_file_to_hold",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_free_state_yields_the_held_lock_descriptor_and_closes_it",
-   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_lock_held_by_another_starter_is_in_progress",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_present_endpoint_is_refused",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_regular_file_at_the_endpoint_is_refused_and_kept",
-   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_socket_replaced_between_inspection_and_removal_is_refused_and_left",
-   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_socket_with_a_live_listener_is_refused_and_kept",
-   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_symlink_to_a_dead_socket_is_refused_and_left_in_place",
-   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_symlink_to_a_live_socket_is_refused_and_left_in_place",
-   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_writer_that_appears_after_the_probe_is_refused_busy_and_the_socket_kept",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_inherited_descriptor_below_three_is_invalid",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_inherited_lock_that_is_still_held_is_accepted_and_closed",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_inherited_lock_that_was_released_is_refused",
    "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_open_ledger_makes_the_writer_busy",
-   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_the_writer_lock_is_held_while_the_dead_socket_is_removed"
+   "codex:tests.test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.test_a_connect_timeout_or_other_error_is_refused_and_the_socket_kept",
+   "codex:tests.test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.test_a_dead_socket_is_kept_and_refused_when_there_is_no_writer_lock_file_to_hold",
+   "codex:tests.test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.test_a_leftover_socket_with_no_listener_is_removed_and_startup_proceeds",
+   "codex:tests.test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.test_a_socket_replaced_between_inspection_and_removal_is_refused_and_left",
+   "codex:tests.test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.test_a_socket_with_a_live_listener_is_refused_and_kept",
+   "codex:tests.test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.test_a_symlink_to_a_dead_socket_is_refused_and_left_in_place",
+   "codex:tests.test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.test_a_symlink_to_a_live_socket_is_refused_and_left_in_place",
+   "codex:tests.test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.test_a_writer_that_appears_after_the_probe_is_refused_busy_and_the_socket_kept",
+   "codex:tests.test_collector_startup_guard_socket.CollectorStartupGuardSocketTests.test_the_writer_lock_is_held_while_the_dead_socket_is_removed"
   ],
   "source": "tests/requirements/s12t.json#S12T-STARTUP-1",
   "statement": "collector_startup refuses to start a second collector: while another writer owns the ledger (collector writer is busy), while another process holds the startup lock (collector startup is in progress), while the endpoint path is still present and is not a leftover Unix socket with no listener (collector endpoint is still present: a regular file, a symlink, or a socket something accepts connections on; a socket whose connection is refused, left by a collector that was killed, is removed while the startup and writer locks are held and the writer is free, and startup proceeds), for an inherited startup lock that is no longer held (collector startup lock was released) and for an inherited descriptor below 3 (invalid collector startup lock); otherwise it yields the held lock descriptor and closes it afterwards."
@@ -17401,7 +17401,7 @@
    "codex:tests.test_golive_mounts.MountPlanTests.test_home_descendant_guard_is_independent_of_duplicate_identity",
    "codex:tests.test_golive_mounts.MountPlanTests.test_multilink_shared_file_refuses_without_private_inventory_match",
    "codex:tests.test_golive_mounts.MountPlanTests.test_project_inside_home_plans_without_home_inventory",
-   "codex:tests.test_golive_mounts.MountPlanTests.test_project_inside_home_with_real_socket_plans"
+   "codex:tests.test_golive_mounts_socket.MountPlanSocketTests.test_project_inside_home_with_real_socket_plans"
   ],
   "source": "tests/requirements/s26-golive-u6c.json#U6C-FIX2-F2",
   "statement": "Share roots equal to or containing owner home refuse; registered projects beneath home are allowed without home inventory, and multi-linked shared files refuse."
