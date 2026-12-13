@@ -7,6 +7,7 @@ its reference graph are untouched for cited rows. No schema upgrade is needed.
 from __future__ import annotations
 
 import hashlib
+import time
 
 from .learning_contracts import MAX_RECORD_BYTES, parse_bounded_json
 from .installed_catalogue import CatalogueSet
@@ -130,6 +131,13 @@ def _matches(record, signature, check):
     )
 
 
+# D1657 round 2: how long a held admission may defer a supersession publication. Matches the longest a signature
+# worker can run (SignatureWorkerLimits.timeout_ns ceiling, 3600 s): a job still held after that is leaked or
+# stuck, not in flight. Publishing past the cap is safe, not a weakening: an admission that still holds an older
+# capture compares it against the published state, finds the removed rows and is refused (open_preparation_stale
+# or probe_conflict), failing closed. It is never admitted with stale inputs.
+SUPERSESSION_DEFER_MAX_NS = 3600 * 1_000_000_000
+_now_ns = time.monotonic_ns  # replaced by tests: deterministic clock, no sleeps
 
 _ROW_SELECT = (
     'SELECT r.rowid,r.project_id,r.record_id,r.source_sequence,r.observed_at_ms,'
@@ -217,7 +225,16 @@ def sweep(ledger, batch, cited_sql):
         # declared ledger attribute and is called directly: a missing or renamed hook fails loudly.
         intake = ledger._signature_job_intake
         if intake is not None and intake.jobs_held():
-            return 0
+            now = _now_ns()
+            since = ledger._supersession_deferred_since_ns
+            if since is None:
+                ledger._supersession_deferred_since_ns = now
+                return 0
+            if now - since < SUPERSESSION_DEFER_MAX_NS:
+                return 0
+            # Starvation bound: deferred past the cap by a leaked, stuck or continuously overlapping job. Publish
+            # (see SUPERSESSION_DEFER_MAX_NS: the held admission then fails closed) and start a new window.
+        ledger._supersession_deferred_since_ns = None
         if not verdicts and connection.execute(
                 'SELECT 1 FROM temp.attestation_checks WHERE current=1 AND superseded=1 LIMIT 1'
         ).fetchone() is None:

@@ -42,7 +42,36 @@ Evidence: tests/test_p9b_attestation_followups (codex) `test_supersession_waits_
 (red before the fix: OpenError open_preparation_stale from `_fresh_admission`; green after) and the negative control
 `test_a_genuinely_changed_input_is_still_refused_while_supersession_waits` (a newer attestation by another writer is still refused).
 
-Disabled local package 0.8.106: runtime digest `d9cb54b5c949f9351799319de26eb0ec60604d63814b8bdf851a2506ef547f91`; 0.8.105 digest
+Disabled local package 0.8.106 (after round 2: see below): round 1 digest `d9cb54b5...`; 0.8.105 digest
 `456061cf...` stays pinned; earlier records kept.
 Spawn inventory: golive_spawn_inventory.json changed only `module_ast_sha256` of attestation_capture.py, signature_job_intake.py and learning_store.py;
 no spawn call string changed.
+
+## Fix round 2 (D1657 round 2, after CoCoLo run 040-106-sweep-race-run-20261213-201306 rejected round 1)
+1. Starvation bound. `sweep` records when it first deferred (`ledger._supersession_deferred_since_ns`, in memory, declared default None)
+   and publishes anyway once the deferral is `SUPERSESSION_DEFER_MAX_NS` (3600 s = the worker timeout ceiling, so a job still held
+   later is leaked or stuck) old; the window resets when nothing is held or after a past-cap publish. Safe because publishing mid-
+   admission only makes the held admission's own comparison refuse (open_preparation_stale / probe_conflict): fail closed.
+   Clock is the module function `attestation_capture._now_ns` (tests patch it, no sleeps). Tests (p9b):
+   `test_deferral_is_bounded_and_publishing_past_the_cap_fails_the_held_admission_closed` (cap-1 deferred; cap published with the job
+   held; the open's `_fresh_admission` then refuses with the comparator answering False) and
+   `test_deferral_window_resets_when_the_job_is_released`. Red first: attribute errors on the missing cap and clock.
+2. One intake per ledger. Already enforced: `SignatureJobIntake.__init__` refuses a second one on the ledger
+   (signature_job_intake.py:123, `signature_job_unavailable`; also test_signature_job_intake 299/341/343). The worker's concern is closed
+   by that refusal; new test `test_a_second_intake_on_the_same_ledger_is_refused_and_the_first_stays_consulted`.
+3. Locking. The intake and the worker pool have no lock of their own: they are single-owner-thread objects (`_guard`,
+   `SignatureWorkerPool._owner`; only `slot.custody` exists, for worker slots). `jobs_held()` therefore reads atomic copies
+   (`dict.copy()` of `_jobs` and `pool._returned`, one C call under the GIL, no callbacks) and takes no lock, so there is no
+   lock-order inversion with `ledger._held()` (order: ledger._held() -> nothing). Documented in the docstring. A job reserved after
+   the copy captures only after sweep releases the ledger lock. Test `test_jobs_held_is_safe_while_the_owner_thread_reserves_and_releases`
+   (regression guard; not red before, the copy was already effectively atomic).
+4. Open path through the real path. test_account_original_open `test_D1657_a_real_open_holds_its_job_from_capture_to_comparison_and_supersession_waits`
+   drives `AccountClaimJobs.submit_open` / `drive` / `take` with the real signature worker: held after capture, a sweep between capture and
+   finish is deferred (older attestations still captured, returns 0), `_fresh_admission` runs with the job held and not yet discarded
+   (handle still in `pool._returned`), the open is `opened`, the job is released afterwards. Control
+   `test_D1657_negative_control_without_the_deferral_the_real_open_is_refused_fail_closed` (jobs_held forced False): the sweep publishes and the
+   real open is refused `open_preparation_stale`.
+5. `jobs_held` docstring now matches the code (reserved jobs held including plain ones; plain queued/selected jobs without admission are not).
+
+Runtime digest of 0.8.106 refreshed in place (never installed): `d9cb54b5...` -> `c27d78f8...`. Spawn inventory: only `module_ast_sha256`
+of attestation_capture.py, learning_store.py, signature_job_intake.py changed.

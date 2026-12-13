@@ -13,7 +13,8 @@ Same pattern as docs/requirements/106/assertions.md.
 - test_runtime_release.test_current_runtime_is_recorded_for_the_current_version, test_s47d_claude VersionRecordTests,
   test_upd0888_older_install_bytecode VersionBumpTests: version `0.8.106` -> `0.8.107`; release suffix list `[-14:]` ->
   `[-15:]` with `0.8.107` appended; (s47d) current digest lookup `releases['0.8.106']` -> `releases['0.8.107']`.
-  ADDED: previous 0.8.106 digest pinned `d9cb54b5...` and asserted different from current.
+  ADDED: previous 0.8.106 digest pinned and asserted different from current; after merging 0.8.106 round 2 (b4e018f22)
+  the pin is `c27d78f8...` (was `d9cb54b5...`, round 1) in test_runtime_release, test_s47d_claude and test_upd0888, and the 0.8.107 digest is recomputed to `366d5cff...`.
 - test_b4t_native_p69 (floor, assertions, comments, why_not_scenario) and test_b4t_takeover_store: `0.8.106` -> `0.8.107`.
 - golive_spawn_inventory.json: hashes of container_runtime.py (module and two sites; the run_guarded Popen call string gains
   `env=process_environment`) and run_network.py.
