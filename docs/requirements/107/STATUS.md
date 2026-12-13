@@ -39,10 +39,11 @@ Podman 6.1 reports shapes the old rule did not know. Accepted now, each with its
 inspect. PROVEN by the primary's real diagnostic run (reviews/040-107-podman61/d1669-diag2.txt): the real-test service child
 (DEADLINE_SERVICE, `real_probe.patch_in_child`) inherited the FIXTURE HOME of the test process (`pin_helpers` ->
 ServiceLaunchTests.located), so its SubprocessPodman ran `podman version` with no connection config under that HOME and exited
-125. Every call with the real HOME works. Production builds one client per process in the service's own environment: no product
+125. Every real-HOME call not deliberately aimed at an unreachable engine works (the seven real-HOME connection failures are
+the deliberate unreachable-engine tests, d1671-evidence.md section 2). Production builds one client per process in the service's own environment: no product
 change, runtime digest unchanged (9d92bce0...).
-Test-only fix (D1669): `real_probe.child_environment()` hands a child the import-time account Podman environment (put back over
-the fixture's variables, plus a JSON snapshot in COCOLO_TEST_PODMAN_ENVIRONMENT that the child's `real_probe.runner` uses); every
+Test-only fix (D1669): `real_probe.child_environment()` hands a child the import-time account Podman environment (round 2: the
+child's whole Podman variable set is replaced by the snapshot, fixture-only names removed, plus a JSON snapshot in COCOLO_TEST_PODMAN_ENVIRONMENT that the child's `real_probe.runner` uses); every
 spawn site of a real-test service child passes it: test_container_launch_journal.RealContainerLaunchTests deadline service,
 test_container_recovery.RealRecoveryTests.killed_service, test_container_stop.RealContainerStopTests.kill_service_once_armed
 (the product watchdog, container_launch.py:1188, reads the service's environment, so it follows). Unit tests:
