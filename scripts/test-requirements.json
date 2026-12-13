@@ -4452,6 +4452,7 @@
    "codex:tests.test_golive_helper_bodies.ProtectedHelperTests.test_signature_real_body_ignores_project_sentinels",
    "codex:tests.test_golive_helper_bodies.ProtectedHelperTests.test_watchdog_real_body_ignores_project_sentinels",
    "codex:tests.test_golive_helpers.AcceptanceProvenanceTests.test_every_legacy_helper_digest_matches_its_file",
+   "codex:tests.test_golive_helpers.AcceptanceProvenanceTests.test_helper_digest_history_keeps_the_recorded_0896_cli_digest",
    "codex:tests.test_golive_helpers.AcceptanceProvenanceTests.test_unbound_source_watchdog_refuses_with_plain_reason",
    "codex:tests.test_golive_helpers.FixtureSelectionTests.test_fixture_cache_isolates_tampering_and_account_paths",
    "codex:tests.test_golive_helpers.FixtureSelectionTests.test_fixture_keeps_real_selector_and_refusal_controls",

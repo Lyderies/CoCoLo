@@ -106,6 +106,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.104
+  - Record the current command-line helper fingerprint, keeping the earlier 0.8.96 one on file. Containers remain off.
 - Local package 0.8.103
   - Reviews can quote an update command without adding a project path to the saved evidence. Retry advice still includes the project path.
 - Local package 0.8.102

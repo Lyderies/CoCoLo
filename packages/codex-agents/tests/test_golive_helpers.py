@@ -412,6 +412,13 @@ class AcceptanceProvenanceTests(unittest.TestCase):
             with self.subTest(helper=name):
                 self.assertEqual(expected, hashlib.sha256((installed_helpers.RUNTIME_ROOT / name).read_bytes()).hexdigest())
 
+    def test_helper_digest_history_keeps_the_recorded_0896_cli_digest(self):
+        from codex_agents import installed_helpers
+        history = installed_helpers.HELPER_DIGEST_HISTORY
+        self.assertIn('1343ef5a4f5c4e7dc0d97130a3e59fc56289be1c2bfe4c82c2802f336ee9d5d4', history['cli.py'])
+        for name, older in history.items():
+            self.assertNotIn(installed_helpers.HELPER_DIGESTS[name], older)
+
     def test_unbound_source_watchdog_refuses_with_plain_reason(self):
         from codex_agents import bridge, host_commands, installed_helpers
         from tests.support import ORCHESTRATION_ROOT
