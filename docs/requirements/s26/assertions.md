@@ -125,3 +125,14 @@ covered by new tests rather than edited ones: `LoginStore.recover_container` now
 unsafe or vanished lock files instead of raising `ValueError`/`OSError`; `ContainerRuntime.stop` fixes a gone result
 before login custody work and appends a note to its `detail` when that work fails; `network_policy` raises
 `NetworkPolicyBusy` after its bound instead of blocking. No existing test asserted the old raising or blocking.
+
+## D1651 (GL-STORE-12): real container launch tests
+
+- No assertion changed, weakened or removed.
+- Fixture added: `RealContainerLaunchTests.setUp` now calls `tests.helper_pins.pin_helpers(self)` as `fake_launcher`
+  does, so the production watchdog finds a trusted protected runtime copy (without it the bridge aborts with
+  `watchdog_unavailable` caused by `ValueError('no trusted protected runtime copy')`). `setUpClass` skip behaviour is
+  untouched (the class is still skipped before any `setUp` when no real engine is present).
+- Diagnostic print added: `test_real_bridge_launch_runs_in_a_container` and `test_real_bridge_deadline_stops_the_container`
+  call the bridge through `run_child_recorded`, which prints `[D1651 cause] ` plus the `type:str` chain of the exception
+  and its `__cause__`/`__context__` (or the outcome dict on an abort) to stderr, then returns/raises unchanged.

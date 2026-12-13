@@ -748,6 +748,8 @@ class RealContainerLaunchTests(unittest.TestCase):
             os.rmdir(cls.folder)
 
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)  # D1651: the production watchdog needs the pinned protected runtime copy, as fake_launcher has
         self.project = 'cocolo-test-' + secrets.token_hex(4)
         self.addCleanup(self.remove_test_containers)
         self.workspace = private_folder(self)
@@ -787,6 +789,25 @@ class RealContainerLaunchTests(unittest.TestCase):
     def exists(self, name):
         return self.podman('container', 'exists', name).returncode == 0
 
+    @staticmethod
+    def run_child_recorded(*args, **kwargs):
+        """D1651 diagnostic only: run the bridge and print the full cause chain of any abort or escaping exception."""
+        def chain(error):
+            parts, seen = [], set()
+            while error is not None and id(error) not in seen:
+                seen.add(id(error))
+                parts.append(f'{type(error).__name__}:{error}')
+                error = error.__cause__ or error.__context__
+            return ' <- '.join(parts)
+        try:
+            outcome = bridge.run_child(*args, **kwargs)
+        except BaseException as error:
+            print('\n[D1651 cause] ' + chain(error), file=sys.stderr)
+            raise
+        if outcome.get('abort'):
+            print(f'\n[D1651 cause] outcome={outcome!r}', file=sys.stderr)
+        return outcome
+
     def test_real_bridge_launch_runs_in_a_container(self):
         launcher = self.launcher()
         token, registry, ticket = self.registry_ticket(launcher, 60)
@@ -795,9 +816,9 @@ class RealContainerLaunchTests(unittest.TestCase):
                   ' "home": os.environ["HOME"]})); print(json.dumps({"done": True}))')
         received = []
         started = time.monotonic()
-        outcome = bridge.run_child(['python3', '-c', script], environment={'PATH': os.defpath},
-                                   cwd=Path(self.workspace), deadline_seconds=60, on_frame=received.append,
-                                   _execution=ticket)
+        outcome = self.run_child_recorded(['python3', '-c', script], environment={'PATH': os.defpath},
+                                          cwd=Path(self.workspace), deadline_seconds=60, on_frame=received.append,
+                                          _execution=ticket)
         elapsed = time.monotonic() - started
         self.assertEqual({'returncode': 0, 'abort': None}, outcome)
         self.assertEqual([{'uid': 1000, 'input': 'seen', 'home': cr.CONTAINER_HOME}, {'done': True}], received)
@@ -810,8 +831,8 @@ class RealContainerLaunchTests(unittest.TestCase):
     def test_real_bridge_deadline_stops_the_container(self):
         launcher = self.launcher()
         token, registry, ticket = self.registry_ticket(launcher, 60)
-        outcome = bridge.run_child(['sleep', '600'], environment={'PATH': os.defpath}, cwd=Path(self.workspace),
-                                   deadline_seconds=3, on_frame=lambda frame: None, _execution=ticket)
+        outcome = self.run_child_recorded(['sleep', '600'], environment={'PATH': os.defpath}, cwd=Path(self.workspace),
+                                          deadline_seconds=3, on_frame=lambda frame: None, _execution=ticket)
         self.assertEqual('timed_out', outcome['abort'])
         entry = self.journal.entry(token)
         self.assertEqual('gone', entry['state'])
