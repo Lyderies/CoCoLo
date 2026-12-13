@@ -815,6 +815,37 @@ class DispatchTests(unittest.TestCase):
         self.assertNotIn('/forbidden/host/client', ' '.join(self.podman.commands('create')[0]))
 
     @requirements('S26-DISPATCH')
+    def test_d1673_the_attach_child_runs_with_the_runners_podman_environment(self):
+        changed = {'HOME': '/runner/home', 'CONTAINER_HOST': 'unix:///runner/sock', 'XDG_RUNTIME_DIR': '/runner/run'}
+        with mock.patch.dict(os.environ, changed):
+            runner = cr.SubprocessPodman()
+        snapshot = runner.client_environment()
+        self.assertEqual(changed, {name: snapshot[name] for name in changed})
+        snapshot['HOME'] = 'edited'
+        self.assertEqual('/runner/home', runner.client_environment()['HOME'])  # a copy
+        registry = OwnedExecutionRegistry()
+        registry.container_launch = self.launcher
+        ticket = registry.issue(OwnedExecutionKey('prj_' + 'a' * 32, 'b' * 64, 'run:' + 'c' * 64, self.bridge_id),
+                                deadline_ns=time.monotonic_ns() + 60_000_000_000)
+        ticket.prepare_container(CodexAdapter(), {'prompt': 'task'}, self.workspace)
+        self.launcher.attach_arguments = lambda started: ['fake-attach']
+        process = SimpleNamespace(pid=os.getpid())
+        later = {'HOME': '/changed/later', 'CONTAINER_HOST': 'unix:///later/sock', 'XDG_RUNTIME_DIR': '/later/run',
+                 'CONTAINER_SSHKEY': '/later/key', 'D1673_PLAIN_NAME': 'kept'}
+        with mock.patch.dict(os.environ, later), \
+                mock.patch.object(self.launcher, 'runtime_of', return_value=SimpleNamespace(runner=runner)), \
+                mock.patch.object(registry, '_create', return_value=process) as create, \
+                mock.patch('codex_agents.owned_execution.ProcessTree'):
+            ticket.spawn(['/host/forbidden'], start_new_session=True, cwd=self.workspace,
+                         env={'COCOLO_RUN_TAG': 'a' * 32})
+        env = create.call_args.args[2]['env']
+        for name in cr.PODMAN_ENVIRONMENT:
+            self.assertEqual(runner.client_environment().get(name), env.get(name), name)
+        self.assertNotIn('CONTAINER_SSHKEY', env)  # a name the runner never held is absent, not inherited
+        self.assertEqual('kept', env['D1673_PLAIN_NAME'])
+        self.assertEqual('a' * 32, env['COCOLO_RUN_TAG'])
+
+    @requirements('S26-DISPATCH')
     def test_actual_bridge_adapters_bind_plans_and_codex_reads_stdout_result(self):
         from tests.learning_support import assignment
         root = Path(self.workspace)

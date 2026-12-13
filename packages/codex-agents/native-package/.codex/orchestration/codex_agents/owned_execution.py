@@ -763,8 +763,9 @@ class OwnedExecutionRegistry:
                 arguments = launcher.attach_arguments(started)
                 # The container client starts from this process's environment, without CoCoLo's own
                 # credentials or endpoints (A2M1-1).
-                options = {**options, "env": {**without_cocolo_variables(os.environ), RUN_TAG_VARIABLE: run_tag},
-                           "stdin": subprocess.DEVNULL}
+                # D1673: its Podman names are the runner's own snapshot, as for every other podman command.
+                child = launcher.attach_environment(started, without_cocolo_variables(os.environ))
+                options = {**options, "env": {**child, RUN_TAG_VARIABLE: run_tag}, "stdin": subprocess.DEVNULL}
             journal = self.launch_journal
             if journal is not None and launcher is None:
                 # Durably on disk before the child exists: a run whose entry never

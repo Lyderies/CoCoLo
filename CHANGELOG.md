@@ -106,6 +106,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.108
+  - The container attach command now runs with the same Podman client environment as every other Podman command of its runtime (the client's own captured home, temporary folder, runtime folder and connection names, replacing whatever the service process holds when the command starts), so a changed home no longer makes the log stream fail to connect while the container itself ran and finished.
 - Local package 0.8.107
   - The proxy and deadline checks now accept what real Podman 6.1 reports. The egress proxy read-back accepts Podman 6.1's explicit default-capability drop list, its own seccomp option, its tmpfs option string, its private user namespace and an absent cgroup namespace field, and an unassigned address before start; added capabilities, a missing default capability, any other security option or seccomp path, host namespaces, and capabilities held after start are still refused. The deadline version query runs with the same Podman environment as every other command of the client. Containers remain off.
 - Local package 0.8.106

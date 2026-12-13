@@ -1,0 +1,12 @@
+# 108 attach child Podman environment (D1673), 0.8.108
+
+Done. Requirements: REQUIREMENTS.md (ATTACH-ENV-1..3).
+- Red: tests.test_s26_container_dispatch DispatchTests.test_d1673_the_attach_child_runs_with_the_runners_podman_environment
+  failed first with `AttributeError: 'SubprocessPodman' object has no attribute 'client_environment'` (accessor absent; the attach env took
+  Podman names from os.environ). Green after: `SubprocessPodman.client_environment()` (copy), `ContainerLauncher.client_environment(started)`,
+  `ContainerLauncher.attach_environment(started, base)` (Podman names removed, snapshot added; unchanged for an injected non-subprocess
+  engine), used by `owned_execution` for the attach child; `watchdog_config` now reads the same accessor (identical value).
+- Version 0.8.108: VERSION, runtime-releases.json (digest 6713b5ab...fc8b1; 0.8.107 pin 9d92bce0 kept), CHANGELOG, golive_spawn_inventory.json
+  (regenerated module_ast_sha256 for container_runtime/container_launch/owned_execution; format identical), catalogue regenerated (one check added, twice identical).
+- Green: codex s26_container_dispatch, owned_execution*, container_launch*, container_runtime, runtime_release, golive_git_inventory,
+  lifetime_cap_guard, upd0888_older_install_bytecode, s47d_claude, b4t_takeover_store, b4t_native_p69 (365 tests, 57 s); root test_generate_test_metadata; ruff clean.
