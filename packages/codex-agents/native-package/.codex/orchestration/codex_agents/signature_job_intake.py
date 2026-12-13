@@ -399,13 +399,21 @@ class SignatureJobIntake:
     def jobs_held(self) -> bool:
         """Whether a job still holds an admission capture some owner will compare again (D1655, D1657).
 
-        Read-only and callable from the maintenance thread. Not held: a job with no admission capture (plain
-        signature jobs), a cancelled job, a job whose worker result expired or otherwise did not complete (its
-        owner refuses it and never compares the capture), and any released job (it is gone from `_jobs`). A job
-        that is only reserved counts: its capture may be read at any moment."""
+        Called from the maintenance thread inside `ledger._held()`. Not held: a cancelled job, a job whose worker
+        result expired or otherwise did not complete (its owner refuses it and never compares the capture), a
+        queued/selected plain signature job (no admission capture) and any released job (gone from `_jobs`). Held:
+        any job that is only reserved (plain signature jobs included: its admission capture may be read at any
+        moment), and any job with an admission capture otherwise.
+
+        Locking: this intake and its pool are single-owner-thread objects with no lock of their own (`_guard`,
+        `SignatureWorkerPool._owner`), so there is none to take here. The maintenance thread reads atomic copies
+        (`dict.copy()` is one C call under the GIL, no Python callback runs: handles are plain `object`s) and then
+        only reads attributes. Taking no lock also means no lock-order inversion with `ledger._held()`, which the
+        caller already holds (order: ledger._held() -> nothing). A job reserved after the copy captures only
+        after the sweep's ledger lock is released, so it reads the post-publication state."""
         pool = getattr(self, "_signature_worker_pool", None)
-        returned = {} if pool is None else pool._returned
-        for handle, job in tuple(self._jobs.items()):
+        returned = {} if pool is None else pool._returned.copy()
+        for handle, job in self._jobs.copy().items():
             if job.cancel_requested:
                 continue
             if job.state == "reserved":
