@@ -9923,6 +9923,19 @@
   "source": "tests/requirements/s12.json#S12-N3",
   "statement": "After three non-transient record failures a proven-ended probe settles as a denial; transient SQL failures remain retryable and later passes never duplicate settlement."
  },
+ "S12T-STARTUP-1": {
+  "checks": [
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_free_state_yields_the_held_lock_descriptor_and_closes_it",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_lock_held_by_another_starter_is_in_progress",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_a_present_endpoint_is_refused",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_inherited_descriptor_below_three_is_invalid",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_inherited_lock_that_is_still_held_is_accepted_and_closed",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_inherited_lock_that_was_released_is_refused",
+   "codex:tests.test_collector_startup_guard.CollectorStartupGuardTests.test_an_open_ledger_makes_the_writer_busy"
+  ],
+  "source": "tests/requirements/s12t.json#S12T-STARTUP-1",
+  "statement": "collector_startup refuses to start a second collector: while another writer owns the ledger (collector writer is busy), while another process holds the startup lock (collector startup is in progress), while the endpoint file is still present (collector endpoint is still present), for an inherited startup lock that is no longer held (collector startup lock was released) and for an inherited descriptor below 3 (invalid collector startup lock); otherwise it yields the held lock descriptor and closes it afterwards."
+ },
  "S13A-BACKOFF": {
   "checks": [
    "codex:tests.test_s13a_lease_pass.LeaseStartPassTests.test_backoff_doubles_from_one_second_to_300_and_skips_until_due_across_reopen",

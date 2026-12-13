@@ -18,3 +18,13 @@ already owns the writer lock). Cleanups still run through `case.doCleanups()`.
 Evidence: red 52 tests errors=5 (pair), 20 tests errors=5 (alone). Green after: pair 52 tests OK (57 s, 2 lanes);
 RT_LANES=1 single process with test_lifetime_cap_guard and test_golive_activation 73 tests OK (75 s);
 root test_generate_test_metadata 8 tests OK (10 s); ruff check . passes.
+
+## Round 2 (review hold: no test checked the product collector_startup refusals directly)
+Added packages/codex-agents/tests/test_collector_startup_guard.py (7 tests, S12T-STARTUP-1, registered in tests/requirements/s12t.json,
+test-layers/stages/timings, regenerated scripts/test-requirements.json twice byte-identical). Nothing patched: real LearningState,
+real LearningLedger (owns the writer), real flock descriptors, real endpoint file, authorize_collector_runtime for the success path.
+Regression proof (product guard broken locally, one break at a time, reverted, not committed): writer check disabled -> the writer-busy
+test FAILS; in-progress raise removed -> in-progress test FAILS; endpoint raise removed -> endpoint test FAILS; released raise removed ->
+released test FAILS; inherited<3 check disabled -> invalid-lock test ERRORS; final os.close removed -> 3 tests (free state, inherited held,
+writer busy) fail/error. Green: module 7 tests OK; with test_s12_account_lanes, test_account_lane_restart, test_lifetime_cap_guard,
+test_golive_activation 80 tests OK (50 s, 5 lanes); root test_generate_test_metadata 8 tests OK (10 s); ruff check . passes.

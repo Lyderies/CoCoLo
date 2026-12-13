@@ -1178,6 +1178,7 @@
  "codex:tests.test_collector_exit": 32.34,
  "codex:tests.test_collector_exit_b": 21.37,
  "codex:tests.test_collector_first_response": 5.95,
+ "codex:tests.test_collector_startup_guard": 2.0,
  "codex:tests.test_collector_paths": 0.79,
  "codex:tests.test_collector_paths.CollectorPathsTests.test_default_and_legacy_only_paths_preserve_existing_refusal": 0.0,
  "codex:tests.test_collector_paths.CollectorPathsTests.test_key_modes_symlinks_hardlinks_and_special_files_refuse": 0.0,
