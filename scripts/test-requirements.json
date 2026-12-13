@@ -15652,6 +15652,7 @@
  },
  "TF-10": {
   "checks": [
+   "codex:tests.test_golive_identity.NetworkDiscoveryTests.test_importing_the_fake_network_defers_engine_selection_to_the_real_class",
    "codex:tests.test_s13_budgets.WorkerCIPolicyTests.test_ci_factor_uses_only_worker_flag",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_decision_100_allowlist_applies_to_local_and_CI_workers",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_discovery_cannot_run_a_restricted_module_import_side_effect",
