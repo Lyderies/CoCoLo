@@ -265,6 +265,8 @@ class ReviewResultBodyTests(DriverHarness):
                 review_runner.run('worker', spec, work, self.project, cli=invoke, state_root=self.state.root)
                 stopped = None
             except review_runner.ReviewError as exc:
+                if exc.reason_code == 'review_step_unreadable' and exc.__context__ is not None:
+                    raise exc.__context__ from exc
                 stopped = exc.reason_code
         self.assertEqual((1, 1, 1, 1), tuple(map(len, (writes, reads, reports, files))), stopped)
         self.assertTrue(writes[0][0] == reads[0][0])
