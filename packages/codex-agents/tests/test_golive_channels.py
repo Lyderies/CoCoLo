@@ -15,6 +15,11 @@ from codex_agents.child_launch import CodexPersonalInstructionsRefused
 
 
 class CommandCase(RuntimeCase):
+    def setUp(self):
+        super().setUp()
+        self.codex_login = Path(self.root) / 'codex-login'
+        self.codex_login.mkdir(mode=0o700)
+
     def command_for(self, adapter, request):
         if adapter.provider_id != 'codex':
             return adapter.container_command(request)
@@ -22,7 +27,7 @@ class CommandCase(RuntimeCase):
         case = hashlib.sha256(repr(request).replace(self.root, '<root>').encode()).hexdigest()[:20]
         prefix = f'COMMAND_CASE {self._testMethodName} {case}'
         try:
-            value = adapter.container_command(request)
+            value = adapter.container_command(request, container_home=self.codex_login)
         except CodexPersonalInstructionsRefused as exc:
             print(prefix, 'missing' if 'unnamed container login home' in exc.message else 'other', flush=True)
             raise
