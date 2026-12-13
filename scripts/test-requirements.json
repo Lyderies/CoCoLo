@@ -14377,6 +14377,7 @@
  },
  "S47E-1": {
   "checks": [
+   "codex:tests.test_s47e_acceptance.GateHarnessWatchdogTests.test_gate_probe_reaches_client_launch_with_protected_watchdog",
    "codex:tests.test_s47e_codex_instructions.RecordedProbeTests.test_the_probe_failed_under_the_s47c_launch_on_both_builds"
   ],
   "source": "tests/requirements/s47e.json#S47E-1",
@@ -14384,6 +14385,7 @@
  },
  "S47E-2": {
   "checks": [
+   "codex:tests.test_s47e_acceptance.GateHarnessWatchdogTests.test_gate_probe_reaches_client_launch_with_protected_watchdog",
    "codex:tests.test_s47e_codex_instructions.RecordedProbeTests.test_the_probe_passed_on_both_builds_under_the_current_launch"
   ],
   "source": "tests/requirements/s47e.json#S47E-2",
@@ -14391,6 +14393,7 @@
  },
  "S47E-3": {
   "checks": [
+   "codex:tests.test_s47e_acceptance.GateHarnessWatchdogTests.test_gate_probe_reaches_client_launch_with_protected_watchdog",
    "codex:tests.test_s47e_codex_instructions.RecordedProbeTests.test_the_probe_failed_under_the_s47c_launch_on_both_builds",
    "codex:tests.test_s47e_codex_instructions.RecordedProbeTests.test_the_probe_passed_on_both_builds_under_the_current_launch"
   ],

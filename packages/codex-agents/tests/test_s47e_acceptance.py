@@ -394,3 +394,46 @@ class AcceptanceTests(unittest.TestCase):
             self.assertFalse(runner.begin_session('codex', 'gpt-6.1-sol', 'high', 'task'))
             diagnostic.assert_called_once_with()
             self.assertIsNone(runner._stop)
+
+
+@requirements('S47E-1', 'S47E-2', 'S47E-3', why_not_scenario=WHY)
+class GateHarnessWatchdogTests(unittest.TestCase):
+    """The live gate probes run the production bridge with an armed watchdog from a verified protected copy."""
+
+    def gate(self):
+        path = support.ORCHESTRATION_ROOT.parents[4] / 'docs/requirements/s47e/gate_checks.py'
+        spec = importlib.util.spec_from_file_location('gate_checks', path)
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        return gate
+
+    def test_gate_probe_reaches_client_launch_with_protected_watchdog(self):
+        from codex_agents import installed_helpers
+        gate = self.gate()
+        source = support.ORCHESTRATION_ROOT.resolve()
+        seen = {}
+
+        def probe_main():
+            # What the probe's bridge run does first: arm the watchdog, then launch the client.
+            with mock.patch.object(bridge.subprocess, 'Popen', side_effect=BoundaryReached) as spawn:
+                try:
+                    bridge._WatchdogOwner().start(123, 'birth', 1.0)
+                except bridge._Abort as refused:
+                    seen['outcome'] = str(refused)
+                except BoundaryReached:
+                    seen['outcome'] = 'client_launch_reached'
+                seen['argv'] = spawn.call_args.args[0] if spawn.call_args else None
+            seen['runtime'] = installed_helpers.RUNTIME_ROOT
+
+        inherited = SimpleNamespace(main=probe_main)
+        with tempfile.TemporaryDirectory() as location, \
+                mock.patch.dict(os.environ, {'S47E_LIVE_HOMES': location}), \
+                mock.patch.object(sys, 'argv', ['probe', '0.177.3', 'a', '/unused.json']), \
+                mock.patch.object(gate.importlib.util, 'spec_from_file_location'), \
+                mock.patch.object(gate.importlib.util, 'module_from_spec', return_value=inherited):
+            gate.main()
+        self.assertEqual('client_launch_reached', seen['outcome'])
+        helper = Path(next(a for a in seen['argv'] if a.endswith('process_tree.py'))).resolve()
+        self.assertFalse(helper.is_relative_to(source), 'watchdog helper came from the source tree')
+        self.assertTrue(helper.is_relative_to(Path(seen['runtime']).resolve()))
+        self.assertEqual(source, Path(installed_helpers.RUNTIME_ROOT).resolve(), 'fixture selection not restored after the run')

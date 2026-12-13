@@ -7,12 +7,33 @@ paths changed: the private builds of this unit (build/s47e/clis/, sha256 still c
 the disposable sign-in root supplied in S47E_LIVE_HOMES (with its codex child folder), which S47c's
 probes d and e plant markers into and remove (checked absent beforehand: config.toml, rules/, the probe skill).
 """
+import contextlib
 import importlib.util
 import os
 from pathlib import Path
 import sys
 
 W = Path(__file__).resolve().parents[3]
+
+
+@contextlib.contextmanager
+def protected_fixture():
+    """Run the probe's production bridge from a verified protected runtime copy (GL-STORE-12).
+
+    A source tree is not a bound protected copy, so the bridge's watchdog would refuse (watchdog_unavailable) before any
+    client turn. This selects the test suite's fixture copy (tests/helper_pins.py, a disposable owner home under the
+    temp root, real manifest, binding and digest checks; no sign-in) for the duration of the run, then restores.
+    """
+    import unittest
+    sys.path.insert(0, str(W / 'packages/codex-agents'))
+    from tests import support  # noqa: F401 -- bootstraps the native package import path
+    from tests.helper_pins import pin_helper_processes
+    case = unittest.TestCase()
+    try:
+        pin_helper_processes(case)
+        yield
+    finally:
+        case.doCleanups()
 
 
 def main():
@@ -30,7 +51,8 @@ def main():
                                    'aarch64-apple-darwin/bin/codex'}
     module.LIVE = Path(live_home)
     sys.argv = [sys.argv[0], 'codex', *sys.argv[1:]]
-    module.main()
+    with protected_fixture():
+        module.main()
 
 
 if __name__ == '__main__':
