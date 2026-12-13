@@ -385,7 +385,7 @@ class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
             return ticket
         def create(entry, argv, options):
             read, write = os.pipe()
-            frames = [bridge_fixture.init_frame(), bridge_fixture.result_frame()]
+            frames = [bridge_fixture.init_frame(model=route['model']), bridge_fixture.result_frame()]
             os.write(write, ''.join(json.dumps(f) + '\n' for f in frames).encode())
             os.close(write)
             return SimpleNamespace(pid=99999999, stdout=os.fdopen(read, 'rb'), stdin=None, returncode=0)

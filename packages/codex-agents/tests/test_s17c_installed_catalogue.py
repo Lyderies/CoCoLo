@@ -331,7 +331,11 @@ def launch_transcript(module, provider):
             mock.patch.object(providers, '_home', return_value='/trusted/account'), \
             mock.patch.object(providers, 'trusted_search_path', return_value='/trusted/bin'), \
             mock.patch.object(providers.pwd, 'getpwuid', return_value=SimpleNamespace(pw_name='fixture')), \
-            mock.patch.object(child_launch, 'runner_session_active', return_value=None):
+            mock.patch.object(child_launch, 'runner_session_active', return_value=None), \
+            mock.patch.object(child_launch, 'check_codex_personal_instructions', return_value=None), \
+            mock.patch('codex_agents.adapters.codex.check_codex_personal_instructions', return_value=None):
+        # Fixture (D1679, 109-C): the faked account home '/trusted/account' does not exist; S47E-R2 correctly refuses a
+        # Codex home it cannot lstat, so the check is set aside here (it has its own tests, test_s47e_personal_refusal).
         # D1334: no runner session (the U16 launch-time session check reads the owner's home, which this fixture fakes).
         result, report = getattr(module, 'run_' + provider)(**options)
         return {'argv': run.call_args.args[0], 'stdin': run.call_args.kwargs['stdin_data'].decode(), 'environment': run.call_args.kwargs['environment'],

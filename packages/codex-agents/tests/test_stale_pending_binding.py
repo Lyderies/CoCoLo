@@ -24,6 +24,13 @@ class StaleBindingTests(rc.RecordedContextFixture):
     __why_not_scenario__ = 'Real isolated stores and update owner operations; only native enrollment/custody is synthetic.'
 
     def setUp(self):
+        # Fixture (D1679, 109-A): the installed-engine fixture is built once per process, by whichever test needs it first,
+        # and records the package version current at that moment. Built under the 0.8.78 patch below it records 0.8.78
+        # while the validator still reads the real version, so the module failed whenever it ran first in a process.
+        # Build it before the patch; the patched modules and every assertion are unchanged.
+        from tests import helper_pins
+        for slot in range(3):   # nested fixtures take up to three slots
+            helper_pins._fixed_fixture(slot)
         self.old_digest = collector_client.COLLECTOR_RUNTIME_DIGEST
         with ExitStack() as stack:
             for module in (collector_client, learning_store, project_history, project_takeover):
