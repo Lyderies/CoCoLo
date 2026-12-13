@@ -153,19 +153,13 @@ class ProxyFixTests(ProxyTrustCase):
         _, digest = self.networks._proxy_arguments()
         for group in (None, 'HostConfig', 'Config', 'State', 'NetworkSettings'):
             for field in (view if group is None else view[group]):
-                if (group, field) == ('HostConfig', 'CgroupnsMode'):
-                    # D1659: Podman 6.1 omits CgroupnsMode for the default private cgroup namespace; an absent key is
-                    # accepted and every explicit non-private value is still refused (Podman61ReadBackTests).
-                    continue
                 with self.subTest(missing=(group, field)):
                     row = copy.deepcopy(view)
                     del (row if group is None else row[group])[field]
                     self.assertTrue(self.networks._proxy_problems(row, digest, view['Id']),
                                     f'missing {group}.{field} passed read-back')
-        for field in ('NetworkMode', 'PidMode', 'IpcMode', 'UTSMode', 'UsernsMode', 'CgroupnsMode'):
+        for field in ('NetworkMode', 'PidMode', 'IpcMode', 'UTSMode', 'UsernsMode', 'CgroupMode', 'CgroupnsMode'):
             for value in (None, '', 'host', 'surprise', 'container:foreign', 'ns:/foreign'):
-                if field == 'UsernsMode' and value == '':
-                    continue
                 with self.subTest(namespace=field, value=value):
                     row = copy.deepcopy(view)
                     row['HostConfig'][field] = value
@@ -292,9 +286,9 @@ class Podman61ReadBackTests(ProxyTrustCase):
         real = self.observed()
         view['State'] = {'Status': 'created', 'Running': False}
         view['EffectiveCaps'], view['BoundingCaps'] = real['EffectiveCaps'], real['BoundingCaps']
-        for name in ('CapAdd', 'CapDrop', 'SecurityOpt', 'Tmpfs', 'UsernsMode', 'Privileged'):
+        for name in ('CapAdd', 'CapDrop', 'SecurityOpt', 'Tmpfs', 'UsernsMode', 'Privileged', 'CgroupMode'):
             view['HostConfig'][name] = copy.deepcopy(real['HostConfig'][name])
-        view['HostConfig'].pop('CgroupnsMode')  # Podman 6.1 does not report it
+        view['HostConfig'].pop('CgroupnsMode', None)  # Podman 6.1 does not report it (nor does the fake now)
         net, = real['NetworkSettings']['Networks'].values()
         view['NetworkSettings']['Networks'] = {self.networks.egress_name: copy.deepcopy(net)}
         view['HostConfig'].update(host)
@@ -355,7 +349,11 @@ class Podman61ReadBackTests(ProxyTrustCase):
             'host cgroup namespace': dict(CgroupnsMode='host'),
             'null cgroup namespace': dict(CgroupnsMode=None),
             'tmpfs read-only': dict(Tmpfs={'/tmp': 'size=16777216,ro,rprivate,nosuid,nodev,tmpcopyup'}),
-            'tmpfs executable': dict(Tmpfs={'/tmp': 'size=16777216,rprivate,nosuid,tmpcopyup'}),
+            'tmpfs nodev missing': dict(Tmpfs={'/tmp': 'size=16777216,rprivate,nosuid,tmpcopyup'}),
+            'tmpfs nosuid missing': dict(Tmpfs={'/tmp': 'size=16777216,rprivate,nodev,tmpcopyup'}),
+            'tmpfs exec added': dict(Tmpfs={'/tmp': 'size=16777216,rprivate,nosuid,nodev,tmpcopyup,exec'}),
+            'tmpfs noexec added (not the reviewed set)': dict(
+                Tmpfs={'/tmp': 'size=16777216,rprivate,nosuid,nodev,tmpcopyup,noexec'}),
             'tmpfs resized': dict(Tmpfs={'/tmp': 'size=999,rprivate,nosuid,nodev,tmpcopyup'}),
             'tmpfs duplicated option': dict(Tmpfs={'/tmp': 'size=16777216,rw,rw,rprivate,nosuid,nodev,tmpcopyup'}),
         }
@@ -443,6 +441,105 @@ class Podman61ReadBackTests(ProxyTrustCase):
         view = self.created_view()
         view['NetworkSettings']['Networks'] = {'podman': {'IPAddress': ''}}
         self.assertTrue(self.problems(view, before_start=True), 'the egress network was not joined')
+
+    @requirements('GL-CON-2')
+    def test_round1_a_private_cgroup_namespace_must_be_reported_by_cgroupmode(self):
+        """D1667 round 1: Podman 6.1 never reports CgroupnsMode; CgroupMode is the faithful report ('host' or 'private')."""
+        self.assertEqual([], self.problems(self.created_view(CgroupMode='private'), before_start=True))
+        for value in ('host', '', None, 'container:foreign', 'ns:/proc/1/ns/cgroup', 'surprise', 7):
+            with self.subTest(CgroupMode=value):
+                self.assertTrue(self.problems(self.created_view(CgroupMode=value), before_start=True))
+        missing = self.created_view()
+        del missing['HostConfig']['CgroupMode']
+        self.assertTrue(self.problems(missing, before_start=True), 'an unreported cgroup namespace passed')
+        running = self.started_view()
+        self.assertEqual([], self.problems(running, profile=None))
+        running['HostConfig']['CgroupMode'] = 'host'
+        self.assertTrue(self.problems(running, profile=None))
+        # A CgroupnsMode that IS reported must still be private, next to a private CgroupMode.
+        self.assertEqual([], self.problems(self.created_view(CgroupnsMode='private'), before_start=True))
+        for value in ('host', None, '', 'surprise'):
+            with self.subTest(CgroupnsMode=value):
+                self.assertTrue(self.problems(self.created_view(CgroupnsMode=value), before_start=True))
+
+    @requirements('GL-CON-2')
+    def test_round1_the_proxy_user_namespace_is_private_once_running(self):
+        """D1667 round 1: the proxy is created with --userns=keep-id:..., a user namespace of its own. Created: '' or
+        'private'; started: exactly 'private'. Rootless knowledge is not needed (and not used)."""
+        args, _ = self.networks._proxy_arguments()
+        self.assertTrue(any(arg.startswith('--userns=keep-id:') for arg in args))
+        for value in ('', 'private'):
+            with self.subTest(before_start=value):
+                self.assertEqual([], self.problems(self.created_view(UsernsMode=value), before_start=True))
+        self.assertEqual([], self.problems(self.started_view(), profile=None))
+        for value in ('', 'host', 'container:foreign', 'ns:/proc/1/ns/user', 'private ', None, 7):
+            with self.subTest(started=value):
+                view = self.started_view()
+                view['HostConfig']['UsernsMode'] = value
+                self.assertTrue(self.problems(view, profile=None), 'a started proxy outside a private userns passed')
+        for value in ('host', 'container:foreign', 'ns:/proc/1/ns/user', None, 7):
+            with self.subTest(created=value):
+                self.assertTrue(self.problems(self.created_view(UsernsMode=value), before_start=True))
+        view = self.started_view()
+        del view['HostConfig']['UsernsMode']
+        self.assertTrue(self.problems(view, profile=None))
+
+    @requirements('GL-CON-2')
+    def test_round1_list_form_tmpfs_malformations_refuse(self):
+        good = ['size=16777216', 'rprivate', 'nosuid', 'nodev', 'tmpcopyup']
+        cases = {
+            'ro present': good + ['ro'],
+            'duplicate option': good + ['nosuid'],
+            'duplicate rw': good + ['rw', 'rw'],
+            'non-string entry': good + [7],
+            'None entry': good + [None],
+            'nodev missing': [part for part in good if part != 'nodev'],
+            'nosuid missing': [part for part in good if part != 'nosuid'],
+            'rprivate missing': [part for part in good if part != 'rprivate'],
+            'tmpcopyup missing': [part for part in good if part != 'tmpcopyup'],
+            'size missing': good[1:],
+            'size changed': ['size=999'] + good[1:],
+            'exec added': good + ['exec'],
+            'noexec added (not the reviewed set)': good + ['noexec'],
+            'empty list': [],
+            'dict form': {'size': 16777216},
+            'number': 7,
+            'None': None,
+        }
+        for label, value in cases.items():
+            with self.subTest(label):
+                self.assertTrue(self.problems(self.created_view(Tmpfs={'/tmp': value}), before_start=True), label)
+        self.assertEqual([], self.problems(self.created_view(Tmpfs={'/tmp': good + ['rw']}), before_start=True))
+
+    @requirements('GL-CON-2')
+    def test_round1_only_the_state_differs_for_a_proxy_in_the_wrong_lifecycle_state(self):
+        """Isolated state controls: address, profile, caps and everything else are valid for the state read."""
+        running = self.started_view()
+        self.assertEqual([], self.problems(running, profile=None))
+        created_as_running = copy.deepcopy(running)
+        created_as_running['State'] = {'Status': 'created', 'Running': False}
+        self.assertTrue(self.problems(created_as_running, profile=None))
+        self.assertTrue(self.problems(created_as_running, profile=None, before_start=False))
+        for state in ({'Status': 'running', 'Running': False}, {'Status': 'created', 'Running': True},
+                      {'Status': 'exited', 'Running': False}, {'Status': 'running', 'Running': 1}):
+            with self.subTest(state=state):
+                view = copy.deepcopy(running)
+                view['State'] = state
+                self.assertTrue(self.problems(view, profile=None))
+        # A running proxy read as created (valid address only because it is running) must refuse on state alone.
+        self.assertTrue(self.problems(running, before_start=True, profile=self.profile()))
+
+    @requirements('GL-CON-2')
+    def test_round1_null_caps_do_not_excuse_an_incomplete_capdrop_after_start(self):
+        running = self.started_view()
+        running['EffectiveCaps'], running['BoundingCaps'] = None, None
+        self.assertEqual([], self.problems(running, profile=None))
+        dropped = self.observed()['HostConfig']['CapDrop']
+        for missing in dropped:
+            with self.subTest(missing=missing):
+                view = copy.deepcopy(running)
+                view['HostConfig']['CapDrop'] = [c for c in dropped if c != missing]
+                self.assertTrue(self.problems(view, profile=None), 'null caps hid a missing default drop')
 
     @requirements('GL-CON-2')
     def test_the_private_profile_folder_rule_refuses_look_alike_paths(self):

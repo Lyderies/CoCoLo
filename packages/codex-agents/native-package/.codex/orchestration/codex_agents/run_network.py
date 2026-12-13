@@ -112,16 +112,17 @@ _NO_SUCH_CONTAINER = ("no such container", "no container with name or id")
 _IN_USE = ("being used", "associated containers", "in use")
 _CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 # Exact supported inspect representation. Other engine versions fail closed pending U19 evidence.
-_NAMESPACE_MODES = {"NetworkMode": "bridge", "PidMode": "private", "IpcMode": "shareable",
-                    "UTSMode": "private", "UsernsMode": "", "CgroupnsMode": "private"}
-# D1659 (Podman 6.1.0 client / 6.1.4 server, real capture d1658-raw.txt). The reviewed proxy is created with
-# `--userns=keep-id:uid=..,gid=..`, so Podman 6.1 reports UsernsMode "private" (a user namespace of its own, never
-# "host", "container:..." or "ns:..."); earlier engines reported "". Both mean "not the host's user namespace" and are
-# accepted; every other value is refused. Podman 6.1 omits CgroupnsMode from HostConfig altogether when the container
-# has the default (private) cgroup namespace (it names the mode only when it differs: "host" or a path), so an absent
-# key is accepted and an explicit value must still be "private".
-_ACCEPTED_NAMESPACE_MODES = {"UsernsMode": ("", "private")}
-_OPTIONAL_NAMESPACE_MODES = ("CgroupnsMode",)
+_NAMESPACE_MODES = {"NetworkMode": "bridge", "PidMode": "private", "IpcMode": "shareable", "UTSMode": "private"}
+# D1659/D1667 (Podman 6.1.0 client / 6.1.4 server; real controls d1667-controls). Two namespaces need their own rule:
+# - User namespace: the reviewed proxy is created with `--userns=keep-id:uid=..,gid=..`, a user namespace of its own.
+#   Podman 6.1 reports it "private" (earlier engines, and a created container, may report ""); once the proxy is running
+#   only "private" is accepted. host / container: / ns: and every other value are refused in both states. No rootless
+#   engine knowledge is used: "" is never trusted for a started proxy.
+# - Cgroup namespace: Podman 6.1 never reports HostConfig.CgroupnsMode. HostConfig.CgroupMode is the faithful report
+#   ("host" or "private", checked against the kernel namespace inodes in the D1667 controls) and must be exactly
+#   "private". A CgroupnsMode that IS reported must also be "private" (earlier engines).
+_USERNS_BEFORE_START = ("", "private")
+_USERNS_STARTED = ("private",)
 # The capabilities Podman grants a container by default (containers.conf default_capabilities, Podman 6.1). With
 # `--cap-add` empty, dropping all of them leaves the container no capability, exactly what `--cap-drop=ALL` means;
 # Podman 6.1 reports the explicit list in HostConfig.CapDrop instead of "ALL". A reported list is accepted as
@@ -682,9 +683,11 @@ class RunNetworks:
             problems.append("the proxy mounts differ from its records folder")
         if host.get("PortBindings") != {} or host.get("Devices") != []:
             problems.append("the proxy publishes a port or holds a device")
-        if any(not (name in _OPTIONAL_NAMESPACE_MODES and name not in host)
-               and host.get(name) not in _ACCEPTED_NAMESPACE_MODES.get(name, (value,))
-               for name, value in _NAMESPACE_MODES.items()):
+        userns = host.get("UsernsMode")
+        if (any(host.get(name) != value for name, value in _NAMESPACE_MODES.items())
+                or not (type(userns) is str and userns in (_USERNS_BEFORE_START if before_start else _USERNS_STARTED))
+                or host.get("CgroupMode") != "private"
+                or ("CgroupnsMode" in host and host["CgroupnsMode"] != "private")):
             problems.append("the proxy namespace modes differ from the reviewed proxy")
         try:
             networks = self._networks_of(info, allow_unassigned=before_start)

@@ -10,6 +10,7 @@ with a per-test project label, and remove exactly those, by name. They never pru
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import ast
 import contextlib
 import io
 import json
@@ -1386,6 +1387,15 @@ class RealTestClientEnvironmentTests(unittest.TestCase):
         for environment in recorded:
             self.assertIsNotNone(environment, "the command ran in the fixture's environment")
             self.assertEqual(real_home, environment["HOME"])
+
+    def test_round1_the_test_snapshot_names_exactly_the_product_podman_environment(self):
+        """D1667 round 1: real_probe keeps a hand-written copy (it cannot import codex_agents at import time); it must
+        never drift from the product constant PODMAN_ENVIRONMENT."""
+        source = Path(real_probe.__file__).read_text()
+        start = source.index("_IMPORT_PODMAN_ENVIRONMENT = ")
+        names = ast.literal_eval(source[source.index("(", source.index("for name in", start)):
+                                        source.index(")", source.index("for name in", start)) + 1])
+        self.assertEqual(tuple(cr.PODMAN_ENVIRONMENT), tuple(names))
 
 
 class SeccompProfileTests(unittest.TestCase):

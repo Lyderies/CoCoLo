@@ -17,6 +17,7 @@
     "CAP_SETUID",
     "CAP_SYS_CHROOT"
    ],
+   "CgroupMode": "private",
    "CgroupnsMode": "<absent>",
    "IpcMode": "shareable",
    "NetworkMode": "bridge",
@@ -74,5 +75,5 @@
   },
   "State.Status": "created"
  },
- "source": "d1658-raw.txt first [D1658 inspect] line, Podman 6.1.0 client / 6.1.4 server, macOS; the observed fields of a created, not started proxy"
+ "source": "d1658-raw.txt first [D1658 inspect] line, Podman 6.1.0 client / 6.1.4 server, macOS; the observed fields of a created, not started proxy; HostConfig.CgroupMode \"private\" added from the D1667 real Podman 6.1.4 controls (reviews/040-107-podman61/d1667-controls): d1658/d1664 raw captures do not record CgroupMode, so the primary next real run must confirm it for the proxy"
 }

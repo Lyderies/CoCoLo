@@ -2,7 +2,7 @@
 
 Same pattern as docs/requirements/106/assertions.md.
 
-- test_golive_network_fix1.ProxyFixTests.test_missing_fields_namespace_and_tmpfs_drift_refuse: the loop that deletes each
+- [SUPERSEDED by D1667 round 1 below] test_golive_network_fix1.ProxyFixTests.test_missing_fields_namespace_and_tmpfs_drift_refuse: the loop that deletes each
   HostConfig field and expects a read-back problem now skips `HostConfig.CgroupnsMode` (old: deleting it must refuse; new:
   an absent CgroupnsMode is accepted because Podman 6.1 omits it for the default private namespace). Every explicit value
   (None, '', host, surprise, container:, ns:) is still refused by the unchanged loop below it, and
@@ -35,3 +35,26 @@ Same pattern as docs/requirements/106/assertions.md.
 - 0.8.107 runtime digest recomputed: `ecff5931...` -> `4ce268613ccacca2ee6904daf3ade007da65fb27de15be22132b0fa80b7c0ddd`
   (only run_network.py changed in the runtime).
 - golive_spawn_inventory.json: run_network.py module_ast_sha256 `c700bcd5...` -> `8eb6b7d3...` (no spawn site changed).
+
+## D1667 round 1 (cgroup/user namespace, negative controls)
+- test_golive_network_fix1.ProxyFixTests.test_missing_fields_namespace_and_tmpfs_drift_refuse:
+  (a) REMOVED the 0.8.107 skip of `HostConfig.CgroupnsMode` in the delete-every-field loop (old round: skipped; new: not
+  skipped, so the loop is as strict as before 0.8.107). It stays correct because the test fake (test_run_network
+  FakeNetPodman._inspect_view) no longer reports CgroupnsMode, as Podman 6.1 does not; the field the loop now deletes and
+  must refuse is `HostConfig.CgroupMode`.
+  (b) the namespace value loop: fields extended with `CgroupMode`; the exemption `UsernsMode == ''` (old: '' accepted on a
+  started proxy) REMOVED (new: '' refuses on a started proxy; the fake reports "private" for a --userns create).
+  Reason: a started proxy has a private user namespace of its own (keep-id); an absent CgroupnsMode alone was not evidence.
+- tests/test_run_network.py FakeNetPodman._inspect_view (fake): UsernsMode "" -> "private" when the create has --userns;
+  CgroupnsMode "private" removed; CgroupMode "private" added (Podman 6.1 report).
+- test_golive_network_fix1.Podman61ReadBackTests.test_real_shape_refusals_keep_their_security_meaning: case 'tmpfs executable'
+  (old label, but it removed `nodev`) -> relabelled 'tmpfs nodev missing' (same data); ADDED 'tmpfs nosuid missing', 'tmpfs exec
+  added', 'tmpfs noexec added (not the reviewed set)'. Podman61ReadBackTests.created_view overlays CgroupMode too.
+- fixtures/podman61-proxy-created.json: HostConfig.CgroupMode "private" added (source: D1667 controls; absent from d1658).
+- ADDED tests: test_round1_a_private_cgroup_namespace_must_be_reported_by_cgroupmode,
+  test_round1_the_proxy_user_namespace_is_private_once_running, test_round1_list_form_tmpfs_malformations_refuse,
+  test_round1_only_the_state_differs_for_a_proxy_in_the_wrong_lifecycle_state,
+  test_round1_null_caps_do_not_excuse_an_incomplete_capdrop_after_start,
+  test_container_runtime.RealTestClientEnvironmentTests.test_round1_the_test_snapshot_names_exactly_the_product_podman_environment.
+- 0.8.107 runtime digest recomputed: `4ce26861...` -> `9d92bce00985bdaccee77bb3fed3d918850c9587b5d938cd25ebed1e48be8658`.
+  golive_spawn_inventory.json run_network.py module_ast_sha256 `8eb6b7d3...` -> `ba9a6305bf2370a3d337b8f87400f94cd053e25a8b7df64d787a68e45eee7f25`.

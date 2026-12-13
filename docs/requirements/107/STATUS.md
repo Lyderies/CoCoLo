@@ -1,85 +1,60 @@
-# Local package 0.8.107 (D1659, GL-CON-2): proxy read-back and deadline version query on real Podman 6.1
+# Local package 0.8.107 (GL-CON-2): proxy read-back and deadline version query on real Podman 6.1
 
-Evidence: reviews/040-104-real-container/d1658-raw.txt (Podman 6.1.0 client / 6.1.4 server, macOS), owner decisions row 1659.
-Captured created-not-started proxy copied to packages/codex-agents/tests/fixtures/podman61-proxy-created.json.
+State: disabled local package, never installed. Branch fix/107-podman61. Current as of D1667 round 1 (fix round 1 of 2).
+Evidence: reviews/040-104-real-container/d1658-raw.txt, d1664-raw.txt (Podman 6.1.0 client / 6.1.4 server, macOS);
+reviews/040-107-podman61/d1667-controls/ (primary's control containers, rootless machine). Source excerpts for the
+reviewer: REVIEW-EXCERPTS.md. Changed existing assertions: assertions.md.
+Created-proxy capture: packages/codex-agents/tests/fixtures/podman61-proxy-created.json.
 
-## Defect 1 (proxy_unavailable before start): run_network.py `_read_back_problems` (was lines ~598-640)
-The read-back compared against shapes Podman 6.1 does not report. Now accepted, each with its security meaning kept:
-- CapDrop: `["ALL"]` or any list containing every one of `PODMAN_DEFAULT_CAPABILITIES` (the 11 default capabilities of
-  containers.conf, exactly the captured list). Missing even one default capability, non-string entries, `[]`, null: refused.
-  CapAdd must be `[]`, Privileged false (unchanged).
-- EffectiveCaps / BoundingCaps: `null` or `[]` only while `before_start`; after start exactly `[]` (key must exist).
-- SecurityOpt: exactly `no-new-privileges` plus one `seccomp=<path>`. At create (`profile=` passed by `_ensure_proxy_reviewed`)
-  the path must equal the private copy just passed; for an existing proxy (reuse, `_proxy_exec`) the path must be
-  `<state root>/container-profiles/start-*/seccomp.json` (the private copy a previous start made; it changes every start, the digest
-  label already hashes the profile by content). Any other option, a second seccomp option, or another path: refused.
-  The old rule (`== ["no-new-privileges"]`) fitted Podman 5, which did not report the profile.
-- Tmpfs `/tmp`: string or list of options; the set (without "rw") must equal {size=16777216, rprivate, nosuid, nodev, tmpcopyup},
-  no duplicates, no other mount point. "rw" is optional because a tmpfs is writable unless "ro" is given and "ro" is not in the
-  set; Podman 5 listed "rw" explicitly (still accepted).
-- UsernsMode: "" or "private" (proxy is created with `--userns=keep-id:...`; "private" is a user namespace of its own);
-  host / container: / ns: refused. CgroupnsMode: key may be absent (Podman 6.1 omits the default private namespace); any
-  explicit value (including null) must be "private". Both justified in the comment above `_ACCEPTED_NAMESPACE_MODES`.
-  The Podman documentation was not reachable from this build environment: the justification rests on the real capture and on
-  the field being explicit for non-default modes; the reviewer should confirm against Podman 6.1 docs.
-- Network: `_networks_of(allow_unassigned=before_start)` accepts `IPAddress == ""` only before start; the egress network must still
-  be joined; after start a valid IP is required (unchanged). Other malformed values refuse.
-Task container start checks (`container_runtime.effective_start_problems`, `_start_checks`) check Init, environment, mounts and
-cgroup limits, none of these shapes: nothing to change there. (`cr.effective_start_problems` is not involved.)
+## Runtime digest
+0.8.107: `9d92bce00985bdaccee77bb3fed3d918850c9587b5d938cd25ebed1e48be8658` (packages/codex-agents/runtime-releases.json).
+Previous 0.8.106 `c27d78f8...` is pinned as previous in the version tests. Only run_network.py differs from the round-before
+runtime. Method: python3 -I -B -X pycache_prefix=/dev/null over packages/codex-agents/native-package/.codex/orchestration,
+RUNTIME_FILES + runtime_digest. golive_spawn_inventory.json: run_network.py module_ast_sha256 `ba9a6305...` (no spawn site).
 
-## Defect 2 (start_check_failed, podman_unavailable): `podman version --format=json` from `ContainerRuntime._timeout_backstop`
-Cause found in code: the call is built exactly like every other command (`_podman` -> `_call_podman` -> `SubprocessPodman.__call__`
--> `run_guarded`; same argv builder, same `--connection`); `run_guarded` started the command with whatever os.environ the
-process held at that call. Podman derives its machine/API socket from HOME and TMPDIR, so when the process environment had
-changed (capture: env_changed=['HOME'] and a socket path under the test TMPDIR `/private/tmp/pt...`) the client dialled the wrong
-socket for that call. I could not reproduce the real engine (no Podman may be started by this unit); the primary's real
-podman-e2e must confirm. Call 3 of the capture shows an unchanged HOME and still failed, so that run might have another
-cause: if the e2e still shows the failure the next step is to log TMPDIR/connection at that call.
-Fix: `SubprocessPodman` reads the PODMAN_ENVIRONMENT variables once at construction (`MachineBoundPodman` inherits the plain
-client's) and, when the process no longer holds them, hands them to `run_guarded(environment=...)`, which runs the command with
-exactly those variables. Unchanged environments pass no extra argument (existing fakes keep their signature).
+## Defect 1: proxy_unavailable on read-back (run_network.py `_read_back_problems`)
+Podman 6.1 reports shapes the old rule did not know. Accepted now, each with its security meaning kept:
+- CapDrop: ["ALL"] or any list holding every one of PODMAN_DEFAULT_CAPABILITIES (11). Missing one, non-string, [], null: refused.
+  CapAdd must be [], Privileged false.
+- EffectiveCaps / BoundingCaps: key must exist; null or [] both mean none held, in BOTH states (real running proxy reports null,
+  D1664; controls: held caps are non-empty lists, none held is null, checked with /proc CapEff). Any non-empty or other value refuses.
+- SecurityOpt: exactly no-new-privileges plus one seccomp=<path>: the private copy passed at create, or (existing proxy)
+  <state root>/container-profiles/start-*/seccomp.json.
+- Tmpfs /tmp: option set (without "rw") equals {size=16777216, rprivate, nosuid, nodev, tmpcopyup}, no duplicates, string or list.
+  "noexec" is NOT in the reviewed set (the create passes only size=), so an added noexec or exec is refused.
+- Cgroup namespace (round 1): HostConfig.CgroupMode must be exactly "private" (missing or any other value refuses). Podman 6.1
+  never reports CgroupnsMode (D1667 controls: absent for host and private); CgroupMode reports "host" or "private" faithfully
+  (verified against kernel namespace inodes). A CgroupnsMode that is reported must also be "private".
+  CgroupMode in the fixture comes from the D1667 controls: the d1658/d1664 raw proxy captures do NOT record CgroupMode, so the
+  primary's next real run must confirm it for the proxy itself.
+- User namespace (round 1): the proxy is created with `--userns=keep-id:uid=..,gid=..` (run_network.py `_proxy_arguments`), a user
+  namespace of its own. Created: "" or "private" (the d1658 created proxy reports "private"); started: exactly "private".
+  host, container:, ns: and anything else refuse. No rootless-engine knowledge is used or needed (none exists in the runtime:
+  grep Rootless finds nothing). Note: the D1667 control with --userns=auto reports "" while created and "private" once running;
+  the proxy uses keep-id, whose real created capture is "private". The primary's next real run should confirm the started value.
+- Network: empty IPAddress only before start; the egress network must be joined.
 
-## Tests (all red before the fix, green after)
-- test_golive_network_fix1.Podman61ReadBackTests (8 tests: real created and started shape accepted; 19 refusal cases; caps only
-  before start; empty IP only before start; look-alike profile paths; tmpfs forms).
-- test_container_runtime.PodmanEnvironmentPinTests (4 tests: fake runner records the environment of the version query and of an
-  inspect after HOME/TMPDIR changed; machine-bound client keeps it; no override when unchanged; run_guarded really applies it).
+## Defect 2: deadline version query (start_check_failed, podman_unavailable): cause UNPROVEN
+`ContainerRuntime._timeout_backstop` runs `podman version --format=json` through the same SubprocessPodman path as create and
+inspect. What is proven: in the failing 0.8.107 capture (d1664-raw.txt) that call exits 125 with "unable to connect to Podman
+socket ... dial unix /private/tmp/pt..." while `inspect` calls in other lanes succeed, and the call 3 capture of d1658 failed
+with HOME unchanged as well. What is NOT proven: why. A fixture-HOME hypothesis (test fixtures replace HOME after a client is
+built) exists, but the capture records HOME redacted, so it is a hypothesis only. No product change was made for it beyond the
+D1659 environment pin (SubprocessPodman keeps the PODMAN_ENVIRONMENT variables read at construction and hands them to
+run_guarded(environment=...) when the process no longer holds them).
+Test-side change kept (D1665): `real_probe.runner` gives its client the Podman environment this process had at import. This is
+a test fixture decision, not proof of the cause.
+PENDING: the primary's diagnostic run (log argv, TMPDIR, connection variables and a working call side by side) decides the cause.
 
-## Release bookkeeping
-Disabled local package 0.8.107: runtime digest `529311454b33fd271338ee8a7d6b3512db857343b5c20218ffc06b0411812824`;
-0.8.106 digest `d9cb54b5...` pinned as previous in the version tests; earlier records kept.
-golive_spawn_inventory.json: container_runtime.py module hash and its two spawn sites (the `run_guarded` Popen call gains
-`env=process_environment`: a changed call string, intended), plus the run_network.py module hash (no spawn).
+## Tests (red before the change, green after)
+- test_golive_network_fix1.Podman61ReadBackTests: real created and started shapes accepted; refusals; null caps in both states;
+  D1665 running proxy; round 1: cgroup mode, user namespace, list-form tmpfs malformations, isolated state controls, null caps
+  with one default drop missing.
+- test_golive_network_fix1.ProxyFixTests.test_missing_fields_namespace_and_tmpfs_drift_refuse: deletes every field (the
+  CgroupnsMode skip is gone: the fake no longer reports it, CgroupMode is deleted and refuses).
+- test_container_runtime.PodmanEnvironmentPinTests, RealTestClientEnvironmentTests (incl. round 1 drift pin: real_probe's
+  variable list equals the product PODMAN_ENVIRONMENT).
 
-## D1665 (evidence d1664-raw.txt, real Podman 6.1.4)
-### Fix 1: running proxy read-back (run_network.py `_read_back_problems`, `none_held`)
-Real running proxy reports EffectiveCaps and BoundingCaps as null (key present). Now null or [] means none held in both
-states; a missing key or any other value still refuses. Privileged, CapAdd, CapDrop rules unchanged.
-Red -> green: Podman61ReadBackTests.test_d1665_the_real_running_podman_61_proxy_reports_null_caps_and_reads_back_clean
-(red before: 'the proxy holds privileges or capabilities'); negative controls test_d1665_a_started_proxy_that_holds_or_hides_capabilities_is_still_refused.
-
-### Fix 2: deadline version query (`ContainerRuntime._timeout_backstop`, container_runtime.py:1947 `podman version --format=json`)
-(a) The query runs in the TEST process through the `ContainerRuntime.runner` the test builds with `real_probe.runner(...)`
-(tests/real_probe.py:47; test_container_launch_journal.py:770-772 launcher(); test_container_runtime_2.py:51 setUp), the same
-code path as create/inspect (`_podman` -> `SubprocessPodman.__call__`, container_runtime.py:826, env from `_options()` :804).
-The difference is WHEN each client is made: class set-up clients (`cr.SubprocessPodman(REAL_PODMAN)`, container_runtime tests
-:33-38; test_container_launch_journal.py:735-739) are built before the fixture, with the real HOME. `setUp` then calls
-`tests.helper_pins.pin_helpers` (test_container_launch_journal.py:751; helper_pins.py:~226 `owner.located()`), which enters
-`ServiceLaunchTests.located` (test_dupd1_service_launch.py:35-40: `mock.patch.dict(os.environ, {'HOME': str(self.home)})`)
-for the whole test. The launcher's runner is built AFTER that, so its D1659 snapshot (container_runtime.py:797-801) holds the
-FIXTURE home, `pinned_environment_used=False` (snapshot == current), and Podman cannot find its connection configuration under
-$HOME/.config/containers, so it falls back to a socket under the lane TMPDIR (exit 125). The raw file scrubs HOME to `~`
-by comparing with the process's own HOME, so a fake HOME also prints as `~` (explains why only PATH shows the real home).
-I could not run real Podman: the primary's real run must confirm.
-(b) No. Production builds one `SubprocessPodman` per process from the service's own environment and hands the same
-variables to the detached watchdog (container_launch.py:1188-1189, process_tree.py:1158); nothing in production replaces
-HOME between building the client and its calls (the only HOME writers are test fixtures: helper_pins.py:163,
-test_dupd1_service_launch.py:39, test_container_stop.py:951). So the product is unchanged; the D1659 environment pin stays.
-Fix (test fixture): `real_probe.runner` snapshots the Podman environment at import of real_probe (before any fixture) and gives
-the client that snapshot, so every command of a real test client (the version query included) runs in the account's real
-Podman environment. Unreadable versions are still reported as not relied on (no product change).
-Red -> green: test_container_runtime.RealTestClientEnvironmentTests (red: environment None = fixture's environment).
-
-### Bookkeeping
-0.8.107 digest `4ce268613ccacca2ee6904daf3ade007da65fb27de15be22132b0fa80b7c0ddd` (was ecff5931); spawn inventory
-run_network.py hash updated; see assertions.md.
+## Outgoing hand-offs
+- H-107-1: the primary's real Podman 6.1.4 run must confirm CgroupMode "private" and (started) UsernsMode "private" for the real
+  proxy, and the version-query cause. Proof class: live. Receiver: primary, real-engine stage.
