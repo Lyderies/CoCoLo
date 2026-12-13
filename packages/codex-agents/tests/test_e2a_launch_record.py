@@ -43,6 +43,9 @@ class StoreBase(unittest.TestCase):
         self.fixture = store_tests.LearningStoreTests(methodName='runTest')
         with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
             self.fixture.setUp()
+        # The fixture's setUp pins helpers with enterContext on ITS case, which only doCleanups undoes (it is not run by
+        # unittest); registered first so it runs after tearDown. Without it the pins leaked into later modules.
+        self.addCleanup(self.fixture.doCleanups)
         self.addCleanup(self.fixture.tearDown)
         self.ledger = self.fixture.ledger
 
