@@ -21,3 +21,9 @@ R4 (D1677): fixture changes only, assertions unchanged. test_container_stop.Real
 test_container_stop.WATCHED_SERVICE and test_container_launch_journal.DEADLINE_SERVICE child scripts (add `pin_helpers` after the
 real_probe import); test_health_containers.RealPodmanTests.test_real_an_orphan_... (live intent gains `self.journal.admitted(...)`).
 Every assertion unchanged. None removed. New (non-real): RealRunProtectedCopyPinTests (2 tests), RealOrphanFixtureAdmissionTests (1 test).
+
+D1680 (fix round 1): fixture change only. test_s26_container_dispatch.DispatchTests.test_d1673_the_attach_child_runs_with_the_runners_podman_environment:
+the runner-construction patch now also removes CONTAINER_SSHKEY from the ambient environment (`os.environ.pop`); every assertion unchanged. None removed.
+New (non-real): test_d1680_the_watchdog_config_environment_is_the_runners_snapshot_and_a_copy, test_d1680_an_injected_runner_leaves_the_attach_environment_unchanged,
+test_d1680_the_podman_names_never_overlap_the_names_the_child_launch_strips.
+R3 (D1680 F4) covers `test_container_recovery.RealFixtureCustodyTests` (2 tests, registered in test_container_recovery's load_tests list) as well as the three fixtures above.

@@ -18,6 +18,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from test_framework import requirements
 from tests.login_identity_support import PLACEHOLDER, observed_sign_in
+from tests.helper_pins import pin_engine
 from tests.test_container_launch_journal import deadline_ms, fake_launcher
 from tests.test_run_network import FakeNetPodman
 from tests.test_golive_activation import launch_module_definitions, launch_namespace_imports
@@ -818,6 +819,7 @@ class DispatchTests(unittest.TestCase):
     def test_d1673_the_attach_child_runs_with_the_runners_podman_environment(self):
         changed = {'HOME': '/runner/home', 'CONTAINER_HOST': 'unix:///runner/sock', 'XDG_RUNTIME_DIR': '/runner/run'}
         with mock.patch.dict(os.environ, changed):
+            os.environ.pop('CONTAINER_SSHKEY', None)  # F5: the fixture never relies on an ambient key
             runner = cr.SubprocessPodman()
         snapshot = runner.client_environment()
         self.assertEqual(changed, {name: snapshot[name] for name in changed})
@@ -844,6 +846,39 @@ class DispatchTests(unittest.TestCase):
         self.assertNotIn('CONTAINER_SSHKEY', env)  # a name the runner never held is absent, not inherited
         self.assertEqual('kept', env['D1673_PLAIN_NAME'])
         self.assertEqual('a' * 32, env['COCOLO_RUN_TAG'])
+
+    @requirements('S26-DISPATCH')
+    def test_d1680_the_watchdog_config_environment_is_the_runners_snapshot_and_a_copy(self):
+        engine = pin_engine(self)
+        snapshot_names = {'HOME': '/runner/home', 'XDG_RUNTIME_DIR': '/runner/run'}
+        with mock.patch.dict(os.environ, snapshot_names):
+            runner = cr.SubprocessPodman(engine)
+        started = SimpleNamespace(token='lnc_' + '1' * 32, name='cocolo-run-' + '2' * 32, cgroup_path=None)
+        with mock.patch.dict(os.environ, {'HOME': '/changed/later', 'XDG_RUNTIME_DIR': '/later/run'}), \
+                mock.patch.object(self.launcher, 'runtime_of',
+                                  return_value=SimpleNamespace(runner=runner, project_id='prj', name_prefix='p-')):
+            config = self.launcher.watchdog_config(started)
+        self.assertEqual(runner.client_environment(), config['environment'])
+        self.assertEqual('/runner/home', config['environment']['HOME'])
+        self.assertEqual('/runner/run', config['environment']['XDG_RUNTIME_DIR'])
+        config['environment']['HOME'] = 'edited'
+        self.assertEqual('/runner/home', runner.client_environment()['HOME'])  # a copy
+
+    @requirements('S26-DISPATCH')
+    def test_d1680_an_injected_runner_leaves_the_attach_environment_unchanged(self):
+        base = {'HOME': '/base/home', 'PLAIN': 'kept'}
+        with mock.patch.object(self.launcher, 'runtime_of', return_value=SimpleNamespace(runner=object())):
+            self.assertIsNone(self.launcher.client_environment(None))
+            result = self.launcher.attach_environment(None, base)
+        self.assertEqual(base, result)
+        self.assertIsNot(base, result)
+
+    @requirements('S26-DISPATCH')
+    def test_d1680_the_podman_names_never_overlap_the_names_the_child_launch_strips(self):
+        from codex_agents.child_launch import without_cocolo_variables
+        stripped = set(cr.PODMAN_ENVIRONMENT) - set(without_cocolo_variables({name: '1' for name in cr.PODMAN_ENVIRONMENT}))
+        self.assertEqual(set(), stripped)
+        self.assertFalse([name for name in cr.PODMAN_ENVIRONMENT if name.upper().startswith('COCOLO_')])
 
     @requirements('S26-DISPATCH')
     def test_actual_bridge_adapters_bind_plans_and_codex_reads_stdout_result(self):

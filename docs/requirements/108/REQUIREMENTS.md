@@ -40,3 +40,11 @@ Found by the real run of 0.8.108. Test-only; no product change (the product refu
   running; the test now calls `journal.admitted(...)` as the unit fixture (line 114) does. The orphan's own path (no entry -> stop) is unchanged.
 - R4d: non-real guards `test_container_stop.RealRunProtectedCopyPinTests` (R4a, R4b: setUp of both in-process real classes and both child
   scripts, with import order) and `test_health_containers.RealOrphanFixtureAdmissionTests` (R4c). Red before the fix (3 failures), green after.
+
+## D1680 (fix round 1 of review of 0.8.108), tests only
+- F1 (R2): `DispatchTests.test_d1680_the_watchdog_config_environment_is_the_runners_snapshot_and_a_copy` (non-real): `watchdog_config['environment']`
+  equals the runner's construction-time Podman snapshot after os.environ changes, and is a copy. Red with the product line reverted to read os.environ; green restored.
+- F2: `test_d1680_an_injected_runner_leaves_the_attach_environment_unchanged`: injected runner -> `client_environment` is None, `attach_environment` returns an equal copy of base.
+- F3: `test_d1680_the_podman_names_never_overlap_the_names_the_child_launch_strips`: PODMAN_ENVIRONMENT has no COCOLO_ name, so `without_cocolo_variables` strips none of it (disjoint; no product change).
+- F4: R3 entry in assertions.md now names RealFixtureCustodyTests (2 tests, load_tests registration).
+- F5: the R1 test removes CONTAINER_SSHKEY from the ambient environment before building the runner (fixture only).

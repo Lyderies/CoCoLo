@@ -15,3 +15,7 @@ Done. Requirements: REQUIREMENTS.md (ATTACH-ENV-1..3).
 Built, awaiting the primary's real-Podman run of RealContainerStopTests, RealContainerLaunchTests.test_real_deadline_fires_with_the_service_killed
 and health RealPodmanTests (builders do not run real Podman). Red -> green: the three R4 guard tests (see REQUIREMENTS.md R4). If a service
 child still prints nothing, read its stderr: the child's `pin_helpers` is untested live.
+
+## D1680 fix round 1 (F1-F5)
+Done: three new non-real tests in test_s26_container_dispatch (F1 red with watchdog_config line reverted, then green; F2; F3 disjoint, no product change),
+F4 docs, F5 fixture. Catalogue regenerated twice identical (3 checks added).
