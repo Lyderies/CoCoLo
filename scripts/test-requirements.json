@@ -3066,7 +3066,6 @@
    "codex:tests.test_golive_network_fix1.Podman61ReadBackTests.test_the_real_podman_61_created_proxy_reads_back_clean",
    "codex:tests.test_golive_network_fix1.Podman61ReadBackTests.test_the_real_podman_61_started_proxy_reads_back_clean_by_the_private_profile_folder",
    "codex:tests.test_golive_network_fix1.Podman61ReadBackTests.test_tmpfs_options_may_be_a_list_or_carry_rw_explicitly",
-   "codex:tests.test_golive_network_fix1.Podman61ReadBackTests.test_unreported_capability_sets_are_allowed_only_before_start",
    "codex:tests.test_golive_network_fix1.Podman61ReadBackTests.test_unreported_capability_sets_mean_none_held_in_both_states_but_held_ones_refuse",
    "codex:tests.test_golive_network_fix1.ProxyFixTests.test_all_container_effects_use_verified_ids",
    "codex:tests.test_golive_network_fix1.ProxyFixTests.test_competing_create_failure_never_removes_the_winner",

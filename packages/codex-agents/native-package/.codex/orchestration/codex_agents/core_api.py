@@ -549,10 +549,29 @@ def _read_jsonl_cut(path):
     return rows, bad, cut
 
 
+_IMMUTABLE = []
+
+
+def _immutable():
+    """The snapshot module. Run as a script (the setup engine starts the core by file path, isolated, so neither a package
+    nor the script folder is on sys.path) a relative import cannot work: the sibling file is loaded from its path."""
+    if not _IMMUTABLE:
+        try:
+            from . import immutable_import as module
+        except ImportError:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("codex_agents_immutable_import",
+                                                          str(Path(__file__).with_name("immutable_import.py")))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        _IMMUTABLE.append(module)
+    return _IMMUTABLE[0]
+
+
 def _read_jsonl_file(path):
     cut = False
     try:
-        from .immutable_import import snapshot
+        snapshot = _immutable().snapshot
         data, info = snapshot(path, READ_MAX_BYTES, tail=True, with_info=True)
         cut = info.st_size > READ_MAX_BYTES
         text = data.decode("utf-8")
@@ -568,7 +587,7 @@ def _read_jsonl_file(path):
         if not line.strip():
             continue
         try:
-            from .immutable_import import parse_json
+            parse_json = _immutable().parse_json
             row = parse_json(line)
         except (ValueError, RecursionError):
             bad += 1
@@ -583,7 +602,7 @@ def _read_jsonl_file(path):
 def _read_json(path, *, regular=False):
     """Return the parsed object, or None when missing or unreadable."""
     try:
-        from .immutable_import import snapshot, parse_json
+        snapshot, parse_json = _immutable().snapshot, _immutable().parse_json
         data = snapshot(path, READ_MAX_BYTES)
         if len(data) > READ_MAX_BYTES:
             return None
@@ -1708,7 +1727,7 @@ class CoreService:
         from .runner_core_records import touched_path
         unknown = {"agents": "unknown", "note": DIFF_UNAVAILABLE}
         try:
-            from .immutable_import import snapshot, parse_json
+            snapshot, parse_json = _immutable().snapshot, _immutable().parse_json
             raw = snapshot(self.records / "changes.json", CHANGES_MAX_BYTES)
             if len(raw) > CHANGES_MAX_BYTES:
                 return unknown
@@ -2995,24 +3014,34 @@ class CoreService:
         return 0
 
     def _scan_max_id(self, prefix):
-        """The highest id in a complete bounded snapshot; overflow refuses, never truncates. Used only
-        when ids.json has no counter for it yet."""
+        """The highest id with this prefix in its whole record, read in pinned windows that end on line boundaries (no
+        size cap, never truncated): used only when ids.json has no counter for it yet."""
         name, key = ID_SOURCES[prefix]
         best = 0
         try:
-            from .immutable_import import snapshot, parse_json
-            data = snapshot(self.records / name, READ_MAX_BYTES)
-            for n, line in enumerate(data.splitlines()):
-                if n % 5000 == 4999:
-                    self._check_current()
-                if key.encode() not in line:
-                    continue
-                try:
-                    row = parse_json(line)
-                except (ValueError, RecursionError):
-                    continue
-                if isinstance(row, dict):
-                    best = max(best, self._id_number(row.get(key), prefix))
+            immutable = _immutable()
+            path, offset, carry, window, n = self.records / name, 0, b"", min(READ_MAX_BYTES, 1 << 20), 0
+            while True:
+                chunk = immutable.snapshot_region(path, offset, window)
+                offset += len(chunk)
+                if chunk:
+                    *lines, carry = (carry + chunk).split(b"\n")
+                else:  # the end of the record: what is left is the last line, which had no newline
+                    lines, carry = ([carry] if carry else []), b""
+                for line in lines:
+                    n += 1
+                    if n % 5000 == 0:
+                        self._check_current()
+                    if key.encode() not in line:
+                        continue
+                    try:
+                        row = immutable.parse_json(line)
+                    except (ValueError, RecursionError):
+                        continue
+                    if isinstance(row, dict):
+                        best = max(best, self._id_number(row.get(key), prefix))
+                if not chunk:
+                    break
         except FileNotFoundError:
             pass
         except OSError:
