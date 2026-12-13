@@ -258,7 +258,11 @@ class ReviewResultBodyTests(DriverHarness):
         def invoke(command, *args):
             self.assertEqual(tuple(args[-4:]), ('--project-root', str(self.project.resolve()),
                                                '--state-root', str(self.state.root)))
-            code, reply = self.attempt(command, *args[:-4])
+            # Dispatch itself can read the result too. Count only the independent recording read.
+            scope = (mock.patch.object(ResultReadClient, 'read_result', readback)
+                     if command == 'learning-record-host-result' else contextlib.nullcontext())
+            with scope:
+                code, reply = self.attempt(command, *args[:-4])
             if command == 'learning-route' and 'agent_type' not in reply:
                 self.fail((command, code, reply.get('reason_code'), sorted(reply)))
             if command == 'dispatch' and not code:
@@ -268,7 +272,7 @@ class ReviewResultBodyTests(DriverHarness):
             return reply
 
         with mock.patch.object(ProjectHistory, '_write_result_file', stored), \
-                mock.patch.object(ResultReadClient, 'read_result', readback), mock.patch.object(cli, '_json_input', parsed):
+                mock.patch.object(cli, '_json_input', parsed):
             try:
                 review_runner.run('worker', spec, work, self.project, cli=invoke, state_root=self.state.root)
                 stopped = None

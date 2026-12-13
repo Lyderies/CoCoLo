@@ -410,3 +410,9 @@ project argument. Cover the worker runner separately with a valid
 instruction in evidence and an ordinary control. Use synthetic tools,
 real temporary services and the normal in-process CLI. No prior
 assertion or admission change. The installed version remains separate.
+
+The first runner fixture lacked the project role mapping. The revised
+fixture commits the bundled research agent and mapping before the run.
+Watching the entire run also counted the dispatch read. The recording
+observer now runs during the recording command only, as in the direct
+control. The four counts and all equality assertions stay unchanged.
