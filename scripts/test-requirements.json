@@ -6071,6 +6071,7 @@
  },
  "L6.1": {
   "checks": [
+   "root:test_e2e_scripted_first_install.FirstRunControlTests.test_cancel_status_and_run_control_exits",
    "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
   ],
   "lifecycle_checks": [
@@ -6097,6 +6098,7 @@
  },
  "L7.1": {
   "checks": [
+   "root:test_e2e_scripted_first_install.FirstRunControlTests.test_cancel_status_and_run_control_exits",
    "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
   ],
   "lifecycle_checks": [

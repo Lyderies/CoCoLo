@@ -105,3 +105,43 @@ class FirstRunControlTests(unittest.TestCase):
             with self.subTest(check=entry["check"]):
                 print("CURRENT_FLOW", entry["check"], entry["passed"], flush=True)
                 self.assertTrue(entry["passed"], (entry["failure"], entry["reasons"]))
+
+    @requirements("L6.1", "L7.1", why_not_scenario="Check each command exit in the shared installed project.")
+    def test_cancel_status_and_run_control_exits(self):
+        import json
+        import re
+        from unittest.mock import patch
+        import e2e_checks_run_control as control
+
+        self.assertFalse(e2e_core._SCENES)
+        self.addCleanup(e2e_core.close_scenes)
+        original = control.e2e_support.World.cli
+        exits = []
+
+        def label(value):
+            return value if isinstance(value, str) and re.fullmatch("[a-z0-9_-]{1,80}", value) else "unavailable"
+
+        def observed(world, *args, **kwargs):
+            result = original(world, *args, **kwargs)
+            code, reply, _ = result
+            if code and not kwargs.get("refuses"):
+                exits.append([label(args[0]), code, label((reply or {}).get("reason_code"))])
+            return result
+
+        with patch.object(control.e2e_support.World, "cli", observed):
+            scene = control.control_scene()
+        after = scene.cancel_after
+        released = control.released_everywhere(control.project_view(scene.world), scene.cancelled)
+        flags = {name: after.get(name) is True for name in ("ready", "cleanup_confirmed", "terminal_observed")}
+        print("CONTROL_REPORT", json.dumps(dict(
+            exits=exits, status=label(after.get("reason_code")), stop=label(after.get("stop_reason")),
+            service=label(released["service"]), ledger=released["ledger"] is True, **flags)), flush=True)
+        with self.subTest(command="unexpected_exit"):
+            self.assertEqual([], exits)
+        with tempfile.TemporaryDirectory() as scratch:
+            with self.subTest(command="cancel"):
+                control.l7_1_cancel_run_stops_a_running_child_ends_cancelled_capacity_released(
+                    e2e_core.Phase("L7.1", Path(scratch)))
+            with self.subTest(command="prohibited"):
+                control.l6_1_child_calling_a_tool_the_run_does_not_allow_is_stopped_and_result_says_so(
+                    e2e_core.Phase("L6.1", Path(scratch)))
