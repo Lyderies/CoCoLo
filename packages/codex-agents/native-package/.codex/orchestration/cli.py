@@ -331,15 +331,20 @@ class _PRINT_PROJECT:
     root = None
 
 
-def _print(data: object) -> None:
+def _print(data: object, *, dispatch: bool = False) -> None:
     if type(data) is dict and data.get("ready") is False and type(data.get("reason_code")) is str:
         from codex_agents.refusal_steps import next_step
         # Fixed refusal text, with a validated cooldown retry time rendered in the caller's timezone.
         data = {**data, "next_step": next_step(data["reason_code"], data.get("retry_at"))}
     if _PRINT_PROJECT.root is not None:
         from codex_agents.setup_command import qualify_reply
-        # SUW-3b: every bare `./setup.sh --update` this command prints names its project, shell-quoted.
-        data = qualify_reply(data, _PRINT_PROJECT.root)
+        # B2-5: the service compares the entire dispatch result with its stored copy.
+        # SUW-3b applies to the surrounding guidance, including all refusals.
+        if dispatch and type(data) is dict and data.get("ready") is True and "result" in data:
+            data = {key: value if key == "result" else qualify_reply(value, _PRINT_PROJECT.root)
+                    for key, value in data.items()}
+        else:
+            data = qualify_reply(data, _PRINT_PROJECT.root)
     print(json.dumps(data, indent=2, sort_keys=True))
 
 
@@ -366,7 +371,11 @@ def _usage_report(args: argparse.Namespace) -> dict:
 
 
 def _print_command_report(args: argparse.Namespace, report: dict) -> None:
-    _print(command_report(args.command, report, full=getattr(args, "full_report", False)))
+    reply = command_report(args.command, report, full=getattr(args, "full_report", False))
+    if args.command == "dispatch":
+        _print(reply, dispatch=True)
+    else:
+        _print(reply)
 
 
 def _add_assignment_context(

@@ -416,3 +416,11 @@ fixture commits the bundled research agent and mapping before the run.
 Watching the entire run also counted the dispatch read. The recording
 observer now runs during the recording command only, as in the direct
 control. The four counts and all equality assertions stay unchanged.
+
+### B2-5 output correction
+
+Only successful dispatch results retain their complete provider body
+during CLI printing. The surrounding advice still gets the project path.
+The independent comparison, refusal codes, home redaction and service
+startup are unchanged. Local 0.8.103 needs targeted checks and review.
+Keep the separate upgrade recovery and historical handover holds.
