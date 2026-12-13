@@ -236,6 +236,7 @@ class ScopeTests(unittest.TestCase):
     def test_HM_0_4_the_collectors_health_answers_each_project_only_its_own_findings(self):
         store = store_tests.LearningStoreTests(methodName='runTest')
         store.setUp()
+        self.addCleanup(store.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(store.tearDown)
         self.enterContext(mock.patch.object(health_workspaces.WorkspaceCheck, '_container_path', lambda check: None))  # not the machine's real scratch folder
         server = learning_store.CollectorServer(store.ledger)
@@ -333,6 +334,7 @@ class SweepTests(unittest.TestCase):
         self.enterContext(mock.patch.object(health_workspaces.WorkspaceCheck, '_container_path', lambda check: None))  # not the machine's real scratch folder
         self.store = store_tests.LearningStoreTests(methodName='runTest')
         self.store.setUp()
+        self.addCleanup(self.store.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(self.store.tearDown)
         self.ledger = self.store.ledger
 

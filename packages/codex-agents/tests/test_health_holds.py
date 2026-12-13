@@ -48,6 +48,7 @@ class HoldsTests(unittest.TestCase):
         from tests.test_learning_store import LearningStoreTests
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         fixture.ledger._connection.execute(
             "INSERT INTO run_holds(kind,project_id,identity,state,taken_at_ms) "
@@ -61,6 +62,7 @@ class HoldsTests(unittest.TestCase):
         from tests.test_learning_store import LearningStoreTests
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         fixture.ledger._connection.execute(
             'INSERT INTO host_run_bindings(project_id,handle_digest,run_id,assignment_digest,task_digest,'
@@ -79,6 +81,7 @@ class HoldsTests(unittest.TestCase):
         from codex_agents.ledger_owner import LedgerOwner
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         owner = LedgerOwner(ledger=fixture.ledger)
         return fixture, owner
@@ -357,6 +360,7 @@ class HoldsTests(unittest.TestCase):
         from tests.test_learning_store import LearningStoreTests
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         connection = fixture.ledger._connection
         target = 'prj_' + 'f' * 32
@@ -385,6 +389,7 @@ class HoldsTests(unittest.TestCase):
         from tests.test_learning_store import LearningStoreTests
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         from codex_agents.ledger_owner import LedgerOwner
         LedgerOwner(ledger=fixture.ledger)

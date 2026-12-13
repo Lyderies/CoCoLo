@@ -57,3 +57,11 @@ tests/lifetime_caps.json `core_api.py::_scan_max_id` checks 0 -> 1 (the carry ca
   was gone (or not found) before the new collector's first reconcile, and the test's final assertion (a start_timeout failure) only holds when the old child is still alive. Whether the old child really died or
   `_find_child` missed it under load was not established (time box). NOT changed; needs an owner decision (product: should a released stranded claim record a failure/backoff; or test: make the
   child's survival certain).
+
+## test_E2c_6_location_refusals_hold_in_the_product_path (D1689 follow-up)
+Passed on b9901c760, failed on 2148857b1 and here (`launch_target_problem` returned None). Cause: a fixture leak made visible by 110-S (1359c6a30), which changed helper_pins `_located` to
+plain patches (`temp_roots -> set()`, `account_home`, HOME) that are only undone by the owning case's `doCleanups`. `LedgerStartTests.setUp` in the same module ran
+`LearningStoreTests.setUp()` by hand (which pins helpers via `enterContext` on that case) and registered only `tearDown`, so the empty `temp_roots` stayed patched for the later
+TrustBoundaryTests, where `_copy_root` then no longer refused a copy under a temporary root. Product code is unchanged. Fix (test-only, no assertion): `addCleanup(fixture.doCleanups)` before
+`tearDown` in test_project_start_ledger (the leaker) and the same unpaired pattern in test_health_holds (5), test_health_monitor (2), test_learning_source_image (1).
+GREEN: 9 modules (project_start*, ledger, health_holds, health_monitor, learning_source_image, s37_r8b) 234 tests OK, 48 s. E2c_10 is left as described above (no fix).
