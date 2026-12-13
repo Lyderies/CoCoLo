@@ -184,3 +184,39 @@ class FirstRunControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             control.l7_1_cancel_run_stops_a_running_child_ends_cancelled_capacity_released(
                 e2e_core.Phase("L7.1", Path(scratch)))
+
+
+@requirements("L7.1", "CAND1-CANCEL-1", why_not_scenario="Reject incomplete and cross-run cancellation observations.")
+class CancelProofTests(unittest.TestCase):
+    def test_retired_refusal_and_live_view_require_independent_cleanup(self):
+        import e2e_checks_run_control as control
+
+        retired = dict(ready=False, reason_code="control_attempt_not_found", error="run control refused")
+        live = dict(ready=True, stop_reason="cancel_requested", cleanup_confirmed=True, terminal_observed=True)
+        for code, reply in ((2, retired), (0, live)):
+            self.assertTrue(control.cancel_confirmed(code, reply, True))
+            self.assertFalse(control.cancel_confirmed(code, reply, False))
+            self.assertFalse(control.cancel_confirmed(1, reply, True))
+            self.assertFalse(control.cancel_confirmed(2 - code, reply, True))
+        for change in (dict(ready=True), dict(error="other"), dict(reason_code="control_unavailable"),
+                       dict(reason_code="control_not_authorized"), dict(cleanup_confirmed=False)):
+            self.assertFalse(control.cancel_confirmed(2, retired | change, True))
+        for field in live:
+            self.assertFalse(control.cancel_confirmed(0, {k: v for k, v in live.items() if k != field}, True))
+        self.assertFalse(control.cancel_confirmed(0, live | dict(stop_reason="absolute_deadline"), True))
+
+    def test_receipt_must_link_the_same_project_run_and_attempt_to_its_terminal(self):
+        import e2e_checks_run_control as control
+
+        target = dict(project_id="p", orchestration_handle="o", run_handle="h", attempt=1, run_id="r")
+        execution = dict(binding=target | dict(claim_id="c"))
+        receipt = dict(binding=target, grant=execution, delivery=execution, terminal_receipt_digest="a" * 64)
+        self.assertTrue(control.cleanup_matches(receipt, target, "c"))
+        self.assertFalse(control.cleanup_matches({}, target, "c"))
+        self.assertFalse(control.cleanup_matches(receipt, target, "other"))
+        self.assertFalse(control.cleanup_matches(receipt | dict(terminal_receipt_digest=""), target, "c"))
+        for field in target:
+            other = target | {field: 2 if field == "attempt" else "other"}
+            for part in ("binding", "grant", "delivery"):
+                value = other if part == "binding" else dict(binding=other | dict(claim_id="c"))
+                self.assertFalse(control.cleanup_matches(receipt | {part: value}, target, "c"))

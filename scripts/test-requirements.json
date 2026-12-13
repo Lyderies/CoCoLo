@@ -1204,7 +1204,9 @@
  },
  "CAND1-CANCEL-1": {
   "checks": [
-   "codex:tests.test_cand1_cancel_release.ConfirmedCancelReleaseTests.test_CAND1_CANCEL_1_a_confirmed_cancel_frees_its_slot_at_once"
+   "codex:tests.test_cand1_cancel_release.ConfirmedCancelReleaseTests.test_CAND1_CANCEL_1_a_confirmed_cancel_frees_its_slot_at_once",
+   "root:test_e2e_scripted_first_install.CancelProofTests.test_receipt_must_link_the_same_project_run_and_attempt_to_its_terminal",
+   "root:test_e2e_scripted_first_install.CancelProofTests.test_retired_refusal_and_live_view_require_independent_cleanup"
   ],
   "source": "tests/requirements/cand1.json#CAND1-CANCEL-1",
   "statement": "A cancel whose cleanup is confirmed and that has no result to publish frees its project slot at once, not after the 120 second publication hold: the dispatching command that read the cancelled terminal state tells the project service so, and the next submission launches. A run with a result keeps the 120 second hold, and a cancel whose cleanup is not confirmed keeps its slot: the hint only shortens the hold of a run whose capacity was released, which an unconfirmed cancel never reaches."
@@ -6098,6 +6100,8 @@
  },
  "L7.1": {
   "checks": [
+   "root:test_e2e_scripted_first_install.CancelProofTests.test_receipt_must_link_the_same_project_run_and_attempt_to_its_terminal",
+   "root:test_e2e_scripted_first_install.CancelProofTests.test_retired_refusal_and_live_view_require_independent_cleanup",
    "root:test_e2e_scripted_first_install.FirstRunControlTests.test_cancel_before_record_or_another_task",
    "root:test_e2e_scripted_first_install.FirstRunControlTests.test_cancel_status_and_run_control_exits",
    "root:test_e2e_scripted_first_install.FirstRunControlTests.test_fresh_routing_containment_and_stops"
