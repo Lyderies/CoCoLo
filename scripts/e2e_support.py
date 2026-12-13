@@ -98,6 +98,16 @@ if os.path.exists(_patch_file):
                 data = source.replace(item["old"], item["new"]).encode()
         return data
     importlib.machinery.SourceFileLoader.get_data = _patched_get_data
+    # A listed module is compiled from its rewritten source, never loaded from cached bytecode of the unrewritten one.
+    _plain_get_code = importlib.machinery.SourceFileLoader.get_code
+    def _patched_get_code(self, fullname):
+        path = self.get_filename(fullname)
+        for item in _patches:
+            tail = "/" + item["module"].replace(".", "/")
+            if path.endswith(tail + ".py") or path.endswith(tail + "/__init__.py"):
+                return self.source_to_code(self.get_data(path), path)
+        return _plain_get_code(self, fullname)
+    importlib.machinery.SourceFileLoader.get_code = _patched_get_code
 args = sys.argv[1:]
 if args[0] == "-c":
     code = args[1]
