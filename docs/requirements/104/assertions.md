@@ -35,3 +35,6 @@ Precedent: 0.8.93 replaced the s47c codex gate entries (0.174.0 -> 0.177.1). Sam
 - `test_both_pin_formats_follow_the_recorded_gate` boundary rows: 0.175.0 False -> True; added 0.177.3 True, 0.177.9 True, 0.178.0 False.
   Rows 0.163.9 F, 0.164.0/0.169.0/0.174.0/0.174.9 T unchanged.
 - Bridge-comment needle test unchanged (launch digest f8575679 unchanged). No assertion removed.
+- `test_s47c_clients.ShippedPinTests.test_both_pin_formats_follow_the_recorded_gate`: s47c record under its own launch selects
+  `>=0.164.0,<0.175.0` -> `>=0.164.0,<0.178.0`. Reason: the s47c record itself was widened to 0.177.1 in 0.8.93 (this line was stale
+  and only reached after the s47e half of the test passes).

@@ -242,7 +242,7 @@ class ShippedPinTests(unittest.TestCase):
         # S47e: under the launch S47c checked, its Codex record selected the widened range; the shipped Codex pins follow
         # the S47e record, rerun on the current launch (tests.test_s47e_codex_instructions.RecordedGateTests).
         from tests import test_s47e_codex_instructions as s47e
-        self.assertEqual('>=0.164.0,<0.175.0', selected('codex', GATES['codex'], S47C_CODEX_LAUNCH))
+        self.assertEqual('>=0.164.0,<0.178.0', selected('codex', GATES['codex'], S47C_CODEX_LAUNCH))
         for provider in ('codex',):
             with self.subTest(provider=provider):
                 shipped = s47e.selected(s47e.load(s47e.GATE_PATH), current_launch_digest(provider))
