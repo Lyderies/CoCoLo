@@ -3029,6 +3029,7 @@
   "checks": [
    "codex:tests.test_golive_logins.LoginConfidentialityTests.test_child_tool_environment_has_no_login_material_path_or_variable",
    "codex:tests.test_golive_logins.LoginConfidentialityTests.test_proxy_injection_is_bound_to_trusted_connection_and_restricts_authority",
+   "codex:tests.test_golive_logins.LoginConfidentialityTests.test_start_check_accepts_the_expected_mounts_in_any_order_and_refuses_every_other_set",
    "codex:tests.test_golive_probe.AcceptanceStageFTests.test_f3_admin_and_store_network_probes_require_explicit_403",
    "codex:tests.test_golive_probe.FixRoundTests.test_a1_foreign_login_alias_fails_even_outside_state_root",
    "codex:tests.test_golive_probe.FixRoundTests.test_a1_login_alias_and_guest_paths",

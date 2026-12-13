@@ -2162,10 +2162,8 @@ class ContainerRuntime:
                          ("/dev/null", CHILD_CONTAINMENT_FILE, False)]
         extra = [(source, target, False) for source, target in binds] + [("/dev/null", target, False)
                                                                            for target in masks]
-        if not extra:
-            differ = mounts != wanted_mounts
-        else:  # GL-CON-3c: the same mounts, every git one read-only (podman need not keep their order)
-            differ = sorted(mounts, key=repr) != sorted(wanted_mounts + extra, key=repr)
+        # GL-CON-3c / GL-CON-11: the same mounts as a multiset (podman need not keep their order; duplicates still count)
+        differ = sorted(mounts, key=repr) != sorted(wanted_mounts + extra, key=repr)
         if differ:
             problems.append("the mounts differ from the credential-free workspace and read-only git view")
         networks = sorted((info.get("NetworkSettings") or {}).get("Networks") or {})

@@ -262,15 +262,15 @@
   "module_ast_sha256": "beda4124552928a9c773392ea08766a08b801002839912e866be319c10d79edf"
  },
  "codex_agents/container_runtime.py": {
-  "module_ast_sha256": "0763b304e82d4d17be61c71f244bb69b9fb1fc6596a1d7a366acaa363825f1de"
+  "module_ast_sha256": "a288c73cd8839359cb9891a1be55de75b9f01075d751db1382cf6ad221755e6e"
  },
  "codex_agents/container_runtime.py:<python-string-654>.<module>:subprocess.Popen:0": {
   "call": "subprocess.Popen(sys.argv[3:], close_fds=True, pass_fds=())",
-  "module_ast_sha256": "0763b304e82d4d17be61c71f244bb69b9fb1fc6596a1d7a366acaa363825f1de"
+  "module_ast_sha256": "a288c73cd8839359cb9891a1be55de75b9f01075d751db1382cf6ad221755e6e"
  },
  "codex_agents/container_runtime.py:run_guarded:subprocess.Popen:0": {
   "call": "subprocess.Popen([sys.executable, *GUARD_FLAGS, '-c', _GUARD, str(read_end), str(status_write), *argv], stdin=stdin, stdout=out, stderr=err, pass_fds=(read_end, status_write), start_new_session=True, cwd='/')",
-  "module_ast_sha256": "0763b304e82d4d17be61c71f244bb69b9fb1fc6596a1d7a366acaa363825f1de"
+  "module_ast_sha256": "a288c73cd8839359cb9891a1be55de75b9f01075d751db1382cf6ad221755e6e"
  },
  "codex_agents/contracts.py": {
   "module_ast_sha256": "ea41c240c944bc6a7995275d2b728c74b31f3b9c2455a8515e4bd0c29dd93113"

@@ -56,6 +56,42 @@ class LoginConfidentialityTests(unittest.TestCase):
                 lease.finish(gone=True)
 
     @requirements('GL-CON-11')
+    def test_start_check_accepts_the_expected_mounts_in_any_order_and_refuses_every_other_set(self):
+        launcher = fake_launcher(self)
+        adapter = CodexAdapter()
+        store = login_store.LoginStore(launcher.runtime.state_root)
+        selected = store.login(adapter.provider_id, 'primary')
+        plans = []
+        lease = store.start(adapter, 'primary', request={'prompt': 'hello'}, run=plans.append)
+        self.addCleanup(lease.finish, gone=True)
+        plan = plans[0]
+        spec = cr.ContainerSpec(run_id='lnc_' + 'b' * 32, image=launcher.config.image, command=plan.command,
+            workspace=self.workspace, seccomp_profile=self.seccomp, login=plan.login)
+        launched = launcher.runtime.launch(spec, lambda identity: None)
+        self.assertTrue(launched.ok, launched)
+        info = self.podman.inspect_json(self.podman.find(launched.identity.name))
+        mounts = list(info['Mounts'])
+        self.assertEqual(2, len(mounts), mounts)
+        message = 'the mounts differ from the credential-free workspace and read-only git view'
+
+        def problems_for(changed):
+            return launcher.runtime._start_checks(spec, launched.identity, dict(info, Mounts=changed))[1]
+
+        self.assertNotIn(message, problems_for(mounts))
+        self.assertNotIn(message, problems_for(list(reversed(mounts))), 'podman may report the same mounts in another order')
+        flipped = dict(mounts[0], RW=not mounts[0].get('RW'))
+        extra = {'Source': str(selected.path), 'Destination': '/extra', 'RW': False}
+        for label, changed in (('extra', mounts + [extra]), ('missing', mounts[:1]), ('empty', []),
+                               ('duplicate', [mounts[0], mounts[0]]), ('duplicate-extra', mounts + [mounts[1]]),
+                               ('rw-flipped', [flipped, mounts[1]]), ('rw-flipped-reversed', [mounts[1], flipped]),
+                               ('moved', [dict(mounts[0], Destination='/elsewhere'), mounts[1]]),
+                               ('source', [dict(mounts[0], Source='/elsewhere'), mounts[1]])):
+            with self.subTest(label=label):
+                self.assertIn(message, problems_for(changed))
+        self.assertTrue(launcher.runtime.stop(launched.identity.name, grace_seconds=0).gone)
+        lease.finish(gone=True)
+
+    @requirements('GL-CON-11')
     def test_proxy_injection_is_bound_to_trusted_connection_and_restricts_authority(self):
         self.assertIsNotNone(importlib.util.find_spec('codex_agents.login_proxy'),
                              'trusted proxy injection seam must exist')
