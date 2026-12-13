@@ -557,3 +557,11 @@ engine paths, digest checks, launch approval and image policy stay intact.
 The network fixture defers its Podman probe until its real class runs so
 importing the fake network cannot start a process during discovery.
 No existing test assertions changed. Real execution results pending.
+
+The first real run after engine setup exercised all 23 Podman cases.
+Only the two unreachable-engine controls passed. Read-back rejected the
+effective environment and writable launches reported invalid requests.
+Use the bundled engine variable policy with its existing per-value checks
+and the host admission context bound to the test state. Neither the test
+workspace nor any container supplies the authority. Retain exact image
+values, the real digest and every earlier assertion.

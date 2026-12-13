@@ -6,13 +6,9 @@ No import-time work: `codex_agents` is imported inside the functions, so a child
 Product start refuses every image that is not the output digest of the reviewed recipe, and the recipe shipped today has
 output_image null (no image is approved). A real-podman test therefore uses a TEST-ONLY reviewed recipe that pins the
 LOCAL probe image by its real repository digest (`image` is already that exact reference, from
-linux_limits_check.pinned_local_image, never pulled). Its ENV is what podman itself reports for a container of that
-image: the image ENV, the `container=podman` variable podman adds, HOME=/ (podman's value for a user with no passwd entry,
-which the egress proxy shows; a child's own --env=HOME overrides it) and HOSTNAME (podman sets it to the container's own
-random id, so the test's runner pins it with `--hostname` to a fixed name). Product code, the refusal of an
-unreviewed image, the exact environment comparison and the bundled seccomp check are untouched and really exercised;
-S20 LOW-D (an S26 item: podman-added variables vs the exact comparison) is the open product question this does not hide.
-The patch is on `container_runtime.reviewed_recipe` only, removed again when the class ends."""
+linux_limits_check.pinned_local_image, never pulled). Keep the image environment distinct from the engine-added
+names declared in the bundled recipe. The production read-back checks every supplied value. Real tests
+use a private host state root for workspace admission and never approve a production engine or image."""
 from __future__ import annotations
 
 import hashlib
@@ -65,8 +61,9 @@ def runner(path, **kwargs):
 def recipe_for(plain_runner, image):
     rows = json.loads(plain_runner(["image", "inspect", "--format=json", image], 30).stdout)
     environment = dict(entry.split("=", 1) for entry in rows[0]["Config"]["Env"])
-    environment.update(container="podman", HOSTNAME=HOSTNAME, HOME="/")  # HOME: podman sets it for a user with no passwd entry (the proxy)
-    return {"output_image": image, "environment": environment}
+    from codex_agents import container_runtime as cr
+    return {"output_image": image, "environment": environment,
+            "engine_environment": cr.reviewed_recipe()["engine_environment"]}
 
 
 def review(owner, plain_runner, image):
@@ -79,6 +76,8 @@ def review(owner, plain_runner, image):
     owner.addClassCleanup(patch.stop)
     state_root = os.path.realpath(tempfile.mkdtemp(prefix="cocolo-test-state-", dir=SHORT_TMP))
     owner.addClassCleanup(shutil.rmtree, state_root, True)
+    from codex_agents.git_admission import admission_authority
+    owner.enterClassContext(admission_authority(state_root))
     return {"test_engine": owner.test_engine, "recipe": recipe, "workspace_base": os.path.realpath(SHORT_TMP), "state_root": state_root}
 
 
@@ -90,7 +89,12 @@ def patch_in_child(reviewed):
     """For a child process: the same recipe patch, from the dict `review` returned (passed as JSON)."""
     from codex_agents import container_runtime as cr
     from codex_agents import installed_helpers
+    import atexit
+    from codex_agents.git_admission import admission_authority
     path, digest = reviewed["test_engine"]
     mock.patch.dict(installed_helpers.ENGINE_DIGESTS, {path: digest}).start()
     installed_helpers.checked_engine(path, cr.PODMAN_PATHS)
+    authority = admission_authority(reviewed["state_root"])
+    authority.__enter__()
+    atexit.register(authority.__exit__, None, None, None)
     mock.patch.object(cr, "reviewed_recipe", return_value=reviewed["recipe"]).start()
