@@ -10,3 +10,10 @@
   `ContainerLauncher.client_environment(started)`); `watchdog_config` reads the same accessor.
 - Evidence: reviews/040-107-remaining/diag3-lines.txt (control repo) lines ~41-50: attach `podman logs --follow` failed
   ("unable to connect to Podman socket ... no such file", exit 125) under a changed HOME while the container exited 0.
+
+## R2 (D1673, primary): the watchdog gets the same client environment
+`ContainerLauncher.watchdog_config` hands the detached watchdog the podman client's snapshot (`client_environment()`),
+captured when the client was built, not the launching process's environment at launch time. Found by the real run of
+0.8.108: `WatchdogTests.test_the_launcher_gives_the_watchdog_the_container_and_podman_environment` (real-podman only)
+built the runner outside the patched environment. The test now builds it inside the patched environment and launches
+under a different one; its HOME and XDG_RUNTIME_DIR assertions (unchanged values) prove the snapshot, not the launch environment, is used.

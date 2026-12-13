@@ -943,12 +943,15 @@ class WatchdogTests(unittest.TestCase):
     def test_the_launcher_gives_the_watchdog_the_container_and_podman_environment(self):
         launcher = stop_launcher(self, grace_seconds=3)
         engine = pin_engine(self)
-        runner = cr.SubprocessPodman(engine, global_args=('--url', 'unix:///run/x.sock'))
+        # D1673 R2: the watchdog gets the podman client's own environment, captured when the client was built
+        # (as every other podman command of the runtime, D1659), not whatever this process holds when it launches.
+        with mock.patch.dict(os.environ, {'HOME': '/var/empty/cocolo-home', 'XDG_RUNTIME_DIR': '/run/user/501'}):
+            runner = cr.SubprocessPodman(engine, global_args=('--url', 'unix:///run/x.sock'))
         real = container_launch.ContainerLauncher(cr.ContainerRuntime(CONTAINER_PROJECT, runner=runner),
                                                   launcher.journal, launcher.config)
         started = container_launch.StartedContainer('lnc_' + '1' * 32, 'cocolo-run-' + '2' * 32, '3' * 64,
                                                     '/machine.slice/libpod-3.scope')
-        with mock.patch.dict(os.environ, {'HOME': '/var/empty/cocolo-home', 'XDG_RUNTIME_DIR': '/run/user/501'}):
+        with mock.patch.dict(os.environ, {'HOME': '/var/empty/changed-later', 'XDG_RUNTIME_DIR': '/run/user/999'}):
             config = real.watchdog_config(started)
         argument = json.loads(config['argument'])
         self.assertEqual({'project': CONTAINER_PROJECT, 'prefix': cr.DEFAULT_NAME_PREFIX,
