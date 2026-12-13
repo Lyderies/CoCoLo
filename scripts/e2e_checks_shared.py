@@ -24,7 +24,7 @@ from e2e_checks_run import WORK_EVIDENCE, WORK_GRANT, WORK_PATH, trusted_interpr
 from e2e_core import CLAUDE_MODEL, PROBE, ROUTE_TASK  # noqa: E402
 
 INIT = {"type": "system", "subtype": "init", "session_id": "s", "apiKeySource": "none", "model": CLAUDE_MODEL,
-        "plugins": [], "claude_code_version": "2.1.311", "mcp_servers": [], "tools": ["StructuredOutput"]}
+        "plugins": [], "claude_code_version": "2.1.311", "permissionMode": "dontAsk", "mcp_servers": [], "tools": ["StructuredOutput"]}
 
 
 def write_patches(world, patches: list) -> None:

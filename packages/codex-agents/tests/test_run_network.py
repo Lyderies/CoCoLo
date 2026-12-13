@@ -1009,16 +1009,6 @@ def real_podman_reason():
     return path, ""
 
 
-REAL_PODMAN, REAL_SKIP_REASON = (None, "not probed")
-if os.environ.get("COCOLO_SKIP_REAL_PODMAN") == "1":
-    REAL_SKIP_REASON = "COCOLO_SKIP_REAL_PODMAN=1"
-elif real_probe.process_free_worker():
-    # A unit/component module that imports FakeNetPodman (S26: test_s26_container_dispatch) runs no real-podman class,
-    # and its worker refuses any process start, so the probe is not made there.
-    REAL_SKIP_REASON = f"a {real_probe.process_free_worker()} test worker starts no process"
-else:
-    REAL_PODMAN, REAL_SKIP_REASON = real_podman_reason()
-
 # Run inside a child: each probe's outcome goes to /workspace/<name>.json.
 PROBE = r"""
 import json, os, socket, ssl, sys, threading, time
@@ -1070,12 +1060,20 @@ time.sleep(float(sys.argv[4]))
 """
 
 
-@unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealNetworkTests(unittest.TestCase):
     """Real networks, proxy and children in the existing podman machine; names start cocolo-test-."""
 
     @classmethod
     def setUpClass(cls):
+        # Component tests import FakeNetPodman. Probe only when the real class runs.
+        global REAL_PODMAN
+        if os.environ.get("COCOLO_SKIP_REAL_PODMAN") == "1":
+            raise unittest.SkipTest("COCOLO_SKIP_REAL_PODMAN=1")
+        if real_probe.process_free_worker():
+            raise unittest.SkipTest("process-free test worker")
+        REAL_PODMAN, reason = real_podman_reason()
+        if REAL_PODMAN is None:
+            raise unittest.SkipTest(reason)
         runner = cr.SubprocessPodman(REAL_PODMAN)
         cls.host = cr.default_host_files(runner)
         from linux_limits_check import pinned_local_image

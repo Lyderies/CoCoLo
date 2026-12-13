@@ -2,6 +2,7 @@
 import ast
 import os
 import types
+from pathlib import Path
 from unittest import mock
 
 import tests.support  # noqa: F401
@@ -10,10 +11,40 @@ from tests.test_container_runtime import RuntimeCase, option_values
 from codex_agents import container_runtime as cr, login_store
 from codex_agents.adapters.claude import ClaudeAdapter
 from codex_agents.adapters.codex import CodexAdapter
+from codex_agents.child_launch import CodexPersonalInstructionsRefused
 
 
-class SecondChannelTests(RuntimeCase):
+class CommandCase(RuntimeCase):
+    def setUp(self):
+        super().setUp()
+        self.codex_login = Path(self.root) / 'codex-login'
+        self.codex_login.mkdir(mode=0o700)
+
+    def command_for(self, adapter, request):
+        if adapter.provider_id == 'codex':
+            return adapter.container_command(request, container_home=self.codex_login)
+        return adapter.container_command(request)
+
+
+class SecondChannelTests(CommandCase):
     __why_not_scenario__ = 'Real validation and guard spawn evaluated with injected factories only.'
+
+    @requirements('GL-CON-4')
+    def test_codex_command_requires_a_named_clean_login_home(self):
+        adapter = CodexAdapter()
+        request = {'bridge_argv': ('/usr/local/bin/codex', 'exec', '--json', '-'),
+                   'bridge_stdin': b'task', 'workspace': self.workspace}
+        with self.assertRaises(CodexPersonalInstructionsRefused) as missing:
+            adapter.container_command(request)
+        self.assertIn('unnamed container login home', missing.exception.message)
+        mapped = self.command_for(adapter, request)
+        self.assertEqual([], self.runtime._spec_problems(self.spec(command=mapped)))
+        marker = self.codex_login / 'AGENTS.md'
+        marker.write_text('Synthetic refusal control')
+        with self.assertRaises(CodexPersonalInstructionsRefused) as blocked:
+            self.command_for(adapter, request)
+        self.assertIn(str(marker), blocked.exception.message)
+        self.assertEqual([], self.podman.commands('create'))
 
     @requirements('GL-CON-4')
     def test_no_descriptor_beyond_stdio_is_inherited(self):
@@ -57,7 +88,7 @@ class SecondChannelTests(RuntimeCase):
                            'workspace': self.workspace, name: 'forged'}
                 with self.subTest(provider=adapter.provider_id, field=name):
                     with self.assertRaisesRegex(ValueError, 'contained bridge'):
-                        command = adapter.container_command(request)
+                        command = self.command_for(adapter, request)
                         self.launch(self.spec(command=command))
                     self.assertEqual([], self.podman.commands('create'))
 

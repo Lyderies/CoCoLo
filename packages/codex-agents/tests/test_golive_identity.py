@@ -917,3 +917,22 @@ class WriterMountTests(unittest.TestCase):
         for workspace in (store.root.parent, nested):
             self.assertTrue(launcher.runtime._spec_problems(replace(spec, workspace=str(workspace))), str(workspace))
         self.assertEqual([], self.podman.commands('create'))
+
+
+class NetworkDiscoveryTests(unittest.TestCase):
+    @requirements('TF-10', why_not_scenario='A component must import its fake network without probing an engine.')
+    def test_importing_the_fake_network_defers_engine_selection_to_the_real_class(self):
+        import runpy
+        import subprocess
+        from tests import real_probe
+
+        path = Path(__file__).with_name('test_run_network.py')
+        with mock.patch.object(os.environ, 'get', wraps=os.environ.get) as reads, \
+                mock.patch.object(subprocess, 'run', side_effect=AssertionError('process during discovery')):
+            module = runpy.run_path(str(path))
+            self.assertIn('FakeNetPodman', module)
+            self.assertFalse(any(call.args and call.args[0] == 'COCOLO_SKIP_REAL_PODMAN'
+                                 for call in reads.call_args_list))
+            with mock.patch.object(real_probe, 'process_free_worker', return_value='component'):
+                with self.assertRaises(unittest.SkipTest):
+                    module['RealNetworkTests'].setUpClass()

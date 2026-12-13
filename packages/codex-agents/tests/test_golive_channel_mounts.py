@@ -5,13 +5,13 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from test_framework import requirements
-from tests.test_container_runtime import RuntimeCase
+from tests.test_golive_channels import CommandCase
 from codex_agents import container_runtime as cr
 from codex_agents.adapters.claude import ClaudeAdapter
 from codex_agents.adapters.codex import CodexAdapter
 
 
-class SecondChannelMountTests(RuntimeCase):
+class SecondChannelMountTests(CommandCase):
     __why_not_scenario__ = 'Real validation over synthetic files and an injected engine.'
 
     @requirements('GL-CON-4')
@@ -29,7 +29,7 @@ class SecondChannelMountTests(RuntimeCase):
                     request = {'bridge_argv': ('/host/client', *tail), 'bridge_stdin': b'task',
                                'workspace': self.workspace}
                     with self.assertRaisesRegex(ValueError, 'contained bridge'):
-                        command = adapter.container_command(request)
+                        command = self.command_for(adapter, request)
                         self.launch(self.spec(command=command))
                     self.assertEqual([], self.podman.commands('create'))
         link = Path(self.workspace) / 'escape'
@@ -44,7 +44,7 @@ class SecondChannelMountTests(RuntimeCase):
                                   self.workspace + '/control/last-message.json',
                                   '-c', 'developer_instructions="read /etc/example as text"'),
                    'bridge_stdin': b'task', 'workspace': self.workspace}
-        command = CodexAdapter().container_command(request)
+        command = self.command_for(CodexAdapter(), request)
         self.assertIn('/workspace/export', command)
         self.assertIn('/tmp/cocolo-last-message.json', command)
         self.assertIn('developer_instructions="read /etc/example as text"', command)
@@ -106,11 +106,11 @@ class SecondChannelMountTests(RuntimeCase):
     def test_real_adapter_commands_pass_owner_channel_check(self):
         for adapter in (CodexAdapter(), ClaudeAdapter()):
             with self.subTest(provider=adapter.provider_id):
-                command = adapter.container_command({'prompt': 'read the project'})
+                command = self.command_for(adapter, {'prompt': 'read the project'})
                 self.assertEqual([], self.runtime._spec_problems(self.spec(command=command)))
                 request = {'bridge_argv': command, 'bridge_stdin': b'task', 'workspace': self.workspace}
                 try:
-                    bridged = adapter.container_command(request)
+                    bridged = self.command_for(adapter, request)
                 except ValueError as exc:
                     self.fail(f'reviewed adapter command refused: {exc}')
                 self.assertEqual([], self.runtime._spec_problems(self.spec(command=bridged)))
@@ -125,7 +125,7 @@ class SecondChannelMountTests(RuntimeCase):
                     command = (f'/usr/local/bin/{adapter.provider_id}', option, value)
                     self.assertEqual([], self.runtime._spec_problems(self.spec(command=command)))
                     try:
-                        mapped = adapter.container_command({'bridge_argv': command, 'bridge_stdin': b'task',
+                        mapped = self.command_for(adapter, {'bridge_argv': command, 'bridge_stdin': b'task',
                                                             'workspace': self.workspace})
                     except ValueError as exc:
                         self.fail(f'literal option value refused: {exc}')
@@ -179,10 +179,10 @@ class SecondChannelMountTests(RuntimeCase):
                     if not (accepted or literal):
                         self.assertTrue(self.runtime._spec_problems(self.spec(command=command)))
                         with self.assertRaisesRegex(ValueError, 'contained bridge'):
-                            adapter.container_command(request)
+                            self.command_for(adapter, request)
                         continue
                     self.assertEqual([], self.runtime._spec_problems(self.spec(command=command)))
-                    mapped = adapter.container_command(request)
+                    mapped = self.command_for(adapter, request)
                     expected = command if literal else (command[0], '--mcp-config', '{"mcpServers":{}}')
                     self.assertEqual(expected, mapped[4:])
             for option in ('--settings', '--config', '-c'):
@@ -190,11 +190,11 @@ class SecondChannelMountTests(RuntimeCase):
                     request = {'bridge_argv': ('client', option, self.workspace + '/control/settings.json'),
                                'bridge_stdin': b'task', 'workspace': self.workspace}
                     if adapter.provider_id == 'claude' and option in {'--settings', '-c'}:
-                        mapped = adapter.container_command(request)
+                        mapped = self.command_for(adapter, request)
                         expected = ('/workspace/control/settings.json' if option == '--settings'
                                     else self.workspace + '/control/settings.json')
                         self.assertEqual(expected, mapped[-1])
                         self.assertEqual([], self.runtime._spec_problems(self.spec(command=mapped)))
                     else:
                         with self.assertRaisesRegex(ValueError, 'contained bridge'):
-                            adapter.container_command(request)
+                            self.command_for(adapter, request)

@@ -27,7 +27,7 @@ def answer_frames(provider: str, world, result: dict) -> None:
     if provider == "claude":
         world.claude_frames([
             {"type": "system", "subtype": "init", "session_id": "s", "apiKeySource": "none",
-             "model": CLAUDE_MODEL, "plugins": [], "claude_code_version": "2.1.311", "mcp_servers": [],
+             "model": CLAUDE_MODEL, "plugins": [], "claude_code_version": "2.1.311", "permissionMode": "dontAsk", "mcp_servers": [],
              "tools": ["StructuredOutput", "Read", "Glob", "Grep"]},
             {"type": "result", "subtype": "success", "is_error": False, "result": json.dumps(result),
              "structured_output": result, "usage": {"input_tokens": 120, "output_tokens": 30},
@@ -87,9 +87,9 @@ def lifecycle_scene(primary: str, verifier_verdict: str = "pass"):
     scene.setup = world.setup(world.answers(providers={
         "codex": "on", "claude": "on", "claude_models": CLAUDE_MODEL, "bridge": "off"}))
     world.claude_frames(e2e_support.claude_probe_frames())
-    world.cli("provider-observe", "--provider", "codex")
-    world.cli("provider-observe", "--provider", "claude")
-    world.host_cli("claude", *PROBE)  # the billing probe the Claude admission rests on (as L3, L4)
+    scene.steps["initial_codex"] = world.cli("provider-observe", "--provider", "codex")[:2]
+    scene.steps["initial_claude"] = world.cli("provider-observe", "--provider", "claude")[:2]
+    scene.steps["initial_billing"] = world.host_cli("claude", *PROBE)[:2]  # the billing probe the Claude admission rests on (as L3, L4)
     return drive_lifecycle(scene, primary, verifier_verdict)
 
 
