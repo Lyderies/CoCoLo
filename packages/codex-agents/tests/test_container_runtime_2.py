@@ -30,6 +30,7 @@ class RealPodmanTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        real_probe.pin_test_engine(cls, REAL_PODMAN)
         cls.host = cr.default_host_files(cr.SubprocessPodman(REAL_PODMAN))
         from linux_limits_check import pinned_local_image
         global REAL_IMAGE

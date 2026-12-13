@@ -546,3 +546,14 @@ material (scripts/publish-policy.json `forbidden_additions`). They were copied t
 - red-uncertain-create.txt: 15 tests, 0.070 s, fail (failures=1, errors=1)
 - red.txt: 9 tests, 0.008 s, fail (errors=8)
 - test_run_network.txt: 49 tests, 0.482 s, fail (errors=15, skipped=2)
+
+## GL-STORE-12 real Podman test setup
+
+The disabled runtime intentionally ships without an approved engine.
+Real test setup failed before inspecting the image. The test classes
+now capture the fixed local Podman executable for the test lifetime.
+Children verify the parent's expected fingerprint before use. Production
+engine paths, digest checks, launch approval and image policy stay intact.
+The network fixture defers its Podman probe until its real class runs so
+importing the fake network cannot start a process during discovery.
+No existing test assertions changed. Real execution results pending.

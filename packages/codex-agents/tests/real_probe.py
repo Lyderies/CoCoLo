@@ -15,6 +15,7 @@ S20 LOW-D (an S26 item: podman-added variables vs the exact comparison) is the o
 The patch is on `container_runtime.reviewed_recipe` only, removed again when the class ends."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -34,6 +35,18 @@ def process_free_worker():
     refused process start, and such a worker runs no real-podman class, so the probing modules skip the probe."""
     layer = "unit" if os.environ.get("COCOLO_TEST_STAGE") == "unit" else os.environ.get("COCOLO_TEST_LAYER", "scenario")
     return layer if layer in ("unit", "component") else None
+
+def pin_test_engine(owner, path):
+    """Scope one installed engine fingerprint to the real test class and its children."""
+    from codex_agents import container_runtime as cr, installed_helpers
+    from codex_agents.immutable_import import snapshot
+    if path not in cr.PODMAN_PATHS:
+        raise ValueError("real tests require a fixed Podman path")
+    digest = hashlib.sha256(snapshot(path, 64 << 20)).hexdigest()
+    owner.enterClassContext(mock.patch.dict(installed_helpers.ENGINE_DIGESTS, {path: digest}))
+    installed_helpers.checked_engine(path, cr.PODMAN_PATHS)
+    owner.test_engine = (path, digest)
+
 
 def runner(path, **kwargs):
     """A SubprocessPodman whose every container create names the fixed hostname."""
@@ -66,7 +79,7 @@ def review(owner, plain_runner, image):
     owner.addClassCleanup(patch.stop)
     state_root = os.path.realpath(tempfile.mkdtemp(prefix="cocolo-test-state-", dir=SHORT_TMP))
     owner.addClassCleanup(shutil.rmtree, state_root, True)
-    return {"recipe": recipe, "workspace_base": os.path.realpath(SHORT_TMP), "state_root": state_root}
+    return {"test_engine": owner.test_engine, "recipe": recipe, "workspace_base": os.path.realpath(SHORT_TMP), "state_root": state_root}
 
 
 def options(reviewed):
@@ -76,4 +89,8 @@ def options(reviewed):
 def patch_in_child(reviewed):
     """For a child process: the same recipe patch, from the dict `review` returned (passed as JSON)."""
     from codex_agents import container_runtime as cr
+    from codex_agents import installed_helpers
+    path, digest = reviewed["test_engine"]
+    mock.patch.dict(installed_helpers.ENGINE_DIGESTS, {path: digest}).start()
+    installed_helpers.checked_engine(path, cr.PODMAN_PATHS)
     mock.patch.object(cr, "reviewed_recipe", return_value=reviewed["recipe"]).start()

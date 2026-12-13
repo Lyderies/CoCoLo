@@ -509,6 +509,11 @@ class Guarded(cr.SubprocessPodman):
 
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealPodmanTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests import real_probe
+        real_probe.pin_test_engine(cls, REAL_PODMAN)
+
     def podman(self, *args, timeout=60):
         return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
                               stdin=subprocess.DEVNULL)
