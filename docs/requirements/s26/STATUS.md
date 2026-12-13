@@ -8,6 +8,8 @@ Scripted setup and repeat setup passed. Both first tasks reached verification an
 
 Eight of ten checks passed in that selection. The shared project reported an unexpected command exit and lacked cancellation confirmation. In a separate project the only unexpected exit came from the status command after cancellation. History said cancelled, but the service could no longer find the attempt. The service and ledger showed released capacity later. Those reads do not establish cleanup at cancellation. The separate prohibited-tool assertions passed. Keep both original checks open pending a clean group rerun. The focused control and guard selection passed all 81 tests.
 
+A single fresh cancellation before recording or any further task reproduced the missing attempt on the first status request. Both immediate capacity reads showed release. The failed response did not confirm cleanup or terminal observation. The two activation and lifetime guard modules passed all 21 tests. Keep the status failure open.
+
 This evidence covers the installed command with stand-in clients. Real container writes and live provider runs remain separate release checks.
 
 # Raw S26 test logs removed from the tree (2026-12-05, decision 1017, publish gate PG-4/PG-19)
