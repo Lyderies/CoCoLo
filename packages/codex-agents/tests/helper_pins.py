@@ -1,4 +1,5 @@
 """Explicit test-only installed-engine pins; never imported by production."""
+import contextlib
 import hashlib
 import atexit
 import ctypes
@@ -7,7 +8,60 @@ import shutil
 import tempfile
 from unittest import mock
 import tests.support  # noqa: F401 - bootstrap the fixed package before helper imports
-from codex_agents import container_runtime, installed_helpers
+from codex_agents import container_runtime, host_commands as _host_commands, installed_helpers
+
+# The production copy location, kept before any fixture patches it.
+_PRODUCTION_COPY_ROOT = _host_commands._copy_root
+from codex_agents import collector_client as _collector_client  # noqa: E402
+# Computed from the files, never read from the module: this module may first load while a test has patched them.
+_REAL_RUNTIME_DIGEST = _collector_client._collector_runtime_digest()
+_REAL_PACKAGE_VERSION = _collector_client._package_version()
+
+
+def _load_fixture_modules():
+    """Import the fixture modules under the true identity.
+
+    They bind the package version when first imported; a first import inside a
+    test that plays an earlier version would install every fixture as that one.
+    """
+    with contextlib.ExitStack() as identity:
+        for patch in _real_runtime_identity():
+            identity.enter_context(patch)
+        import tests.test_host_commands  # noqa: F401
+
+
+def _located(owner):
+    """The owner's account and temporary-root policy, as plain patches.
+
+    Unlike a generator context, an abandoned stack of patches is never unwound
+    by garbage collection, which would undo these in the middle of another
+    fixture's installation when a test leaves a nested fixture's cleanups unrun.
+    """
+    import os
+    stack = contextlib.ExitStack()
+    stack.enter_context(mock.patch.object(_host_commands, 'account_home', lambda: owner.home))
+    stack.enter_context(mock.patch.object(_host_commands, 'temp_roots', lambda: set()))
+    stack.enter_context(mock.patch.dict(os.environ, {'HOME': str(owner.home)}))
+    os.environ.pop('CODEX_HOME', None)
+    return stack
+
+
+def _real_runtime_identity():
+    """Patches that give every loaded module this package's true runtime digest.
+
+    A fixture is installed lazily, possibly while a test has swapped the digest
+    to play an earlier version; the installation must still be of this package.
+    """
+    import sys
+    patches = []
+    for name, module in list(sys.modules.items()):
+        if module is None or not (name.startswith('codex_agents.') or name in ('cli', 'tests.test_bridge')):
+            continue
+        for attribute, real in (('COLLECTOR_RUNTIME_DIGEST', _REAL_RUNTIME_DIGEST),
+                                ('PACKAGE_VERSION', _REAL_PACKAGE_VERSION)):
+            if getattr(module, attribute, real) != real:
+                patches.append(mock.patch.object(module, attribute, real))
+    return patches
 
 
 _fixture_workspace = None
@@ -34,6 +88,7 @@ def _fixed_fixture(slot):
     global _fixture_workspace
     if slot in _fixture_paths:
         return _fixture_paths[slot]
+    _load_fixture_modules()
     from tests import test_dupd1_service_launch as fixture
     from tests.support import TEMP_ROOT
     from codex_agents import host_commands, host_paths
@@ -49,9 +104,19 @@ def _fixed_fixture(slot):
     owner.home = owner.base / 'home'
     owner.home.mkdir()
     owner.state = LearningState(owner.base / 'state')
+    with contextlib.ExitStack() as identity:
+        for patch in _real_runtime_identity():
+            identity.enter_context(patch)
+        return _install_fixture(slot, slot_root, owner, host_commands, host_paths, LearningState, default_state_root)
+
+
+def _install_fixture(slot, slot_root, owner, host_commands, host_paths, LearningState, default_state_root):
     try:
         project = owner.installed()
-        with owner.located(), mock.patch.object(host_paths, 'account_home', lambda: owner.home):
+        # A fixture built while another pin is active must not install through
+        # that pin's lazy preparation (it would use the outer fixture's home).
+        with owner.located(), mock.patch.object(host_paths, 'account_home', lambda: owner.home), \
+                mock.patch.object(host_commands, '_copy_root', _PRODUCTION_COPY_ROOT):
             LearningState(default_state_root())
             copy = owner.protected(project)  # Full install and verification, once per process.
             # Include the unlocked pin file in the template. On APFS, the first
@@ -112,6 +177,7 @@ def engine_bootstrap(path):
 
 def protected_runtime(test):
     """A real verified copy for tests of otherwise unregistered source workers."""
+    _load_fixture_modules()
     from tests import test_dupd1_service_launch as fixture
     from codex_agents import installed_helpers
     owner = fixture.ServiceLaunchTests()
@@ -119,7 +185,7 @@ def protected_runtime(test):
     test.addCleanup(owner.doCleanups)
     project = owner.installed()
     copy = owner.protected(project)
-    test.enterContext(owner.located())
+    test.enterContext(_located(owner))
     test.enterContext(mock.patch.object(installed_helpers, 'RUNTIME_ROOT', copy / '.codex/orchestration'))
     return copy
 
@@ -140,7 +206,7 @@ def pin_installed_runtime_processes(case, project):
     owner.setUp()
     case.addCleanup(owner.doCleanups)
     copy = owner.protected(project)
-    case.enterContext(owner.located())
+    case.enterContext(_located(owner))
     installed = project / '.codex/orchestration'
     protected = copy / '.codex/orchestration'
     backup = REPOSITORY_ROOT / 'scripts/backup_installed_project.py'
@@ -202,6 +268,7 @@ def pin_helpers(case, *, digests=None, root=None, authority=None):
     import sys
     from tests.support import ORCHESTRATION_ROOT, REPOSITORY_ROOT
     case.enterContext(mock.patch.object(sys, 'path', [*sys.path, str(REPOSITORY_ROOT.parents[1] / 'scripts')]))
+    _load_fixture_modules()
     from tests import test_dupd1_service_launch as fixture
     from tests.test_host_commands import install_package
     from codex_agents import host_commands, host_paths
@@ -222,7 +289,7 @@ def pin_helpers(case, *, digests=None, root=None, authority=None):
         owner.home = Path(authority['home'])
         project = Path(authority['project'])
         copy = owner.protected(project)
-    case.enterContext(owner.located())
+    case.enterContext(_located(owner))
     case.enterContext(mock.patch.object(host_paths, 'account_home', lambda: owner.home))
     from codex_agents.learning_store import LearningState
     from codex_agents.collector_paths import default_state_root
@@ -235,6 +302,9 @@ def pin_helpers(case, *, digests=None, root=None, authority=None):
 
     def prepare(root, digest, environ):
         root = Path(root).resolve()
+        # A test playing an earlier version swaps the recorded digest; the only
+        # copy that exists is this package's own, so its lookup stands for it.
+        digest = _REAL_RUNTIME_DIGEST
         target = original(root, digest, environ)
         if root not in prepared and root not in preparing and not target.exists():
             # Only disposable test projects may acquire fixture authority.

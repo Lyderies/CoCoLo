@@ -3007,8 +3007,11 @@ def _cli_admission_authority(function):
     def call():
         from codex_agents.git_admission import admission_authority
         args = build_parser().parse_args()
-        with admission_authority(getattr(args, 'state_root', None),
-                                 allow_missing=args.command == 'dispatch-preflight'):
+        state_root = getattr(args, 'state_root', None)
+        if (state_root is not None and args.command in PRIMARY_HOST_COMMANDS and os.path.lexists(INSTALL_MANIFEST)
+                and _resolved(state_root) != _resolved(default_state_root())):
+            state_root = None  # An installed CLI refuses this root (_require_own_roots); it may never become the authority.
+        with admission_authority(state_root, allow_missing=args.command == 'dispatch-preflight'):
             return function(args)
     return call
 
