@@ -151,3 +151,17 @@ stay as they were; only the catalogue (scripts/test-requirements.json, regenerat
   Harmless: the command then calls require_authorized_collector_runtime(state) (cli.py:3382-3386, collector_runtime.py:179-194), which
   refuses unless that state root authorized exactly this runtime; the test shows the refusal (gate called once, os.execv never). The collector
   is exec'd as a separate process, so the in-process authority does not carry over.
+
+## D1701 correction (runtime bytes changed)
+- cli.py `_foreign_owner_state_root` no longer limits itself to PRIMARY/owner-root commands: on an installed CLI (manifest present, including the protected
+  copy) a non-default --state-root becomes None before admission_authority for EVERY command (owner-only, learning-serve included). Main's refusals are
+  unchanged (still only for PRIMARY_HOST_COMMANDS via _require_own_roots and OWNER_STATE_ROOT_COMMANDS; the owner-only commands are refused by
+  _require_protected_runtime on the protected copy). main's 'git admission authority is unresolved or unsafe' branch runs inside the wrapper, so it now sees
+  the default authority (authority_root() with None selects default_state_root()).
+- RED before the wrapper change: test_ac_b and test_ac_c got the foreign root (2 failures, 48 tests). GREEN after: 534 codex tests OK (166 s).
+- Re-pins: HELPER_DIGESTS['cli.py'] 8c215cd1... -> ca326098489d1b06... (history kept; 8c215cd1 was never installed); runtime-releases.json 0.8.108
+  ccaeab15... -> 04193752fbd21c514ca5fdddb75dd58a1269cd9a484d68f891b3a1e268ce46d2; spawn inventory regenerated (cli.py, cli.py:main:os.execv:0, installed_helpers.py
+  module hashes); catalogue regenerated twice, byte-identical.
+- Item 3 (flow.py generic message) NOT changed: tests/test_e2e_setup_package_rollback.py:745,748 assert "could not confirm the hand-over record" for the isolation
+  faults, which raise a plain ValueError (not PublicationUnconfirmed) and so reach the generic branch (flow.py:788) and the generic Stop (flow.py:2385). Making them
+  distinct would change that existing assertion, so it is left and reported (alternative: reword docs/troubleshooting.md to attach the phrase to both).

@@ -11,3 +11,10 @@ test_golive_activation.py (RUNNER_OFF constant, lines 25, 475, 766), test_audit_
 None changed or removed. Added tests only (test_runner_check_authority.ProtectedOwnerRootEntryTests, test_golive_activation.DirectLauncherGateTests,
 test_bytecode_update.WizardPublicationMessageTests). install.py text: the hedged non-publication message is new; the definitive message is
 unchanged. The earlier owner decision on RUNNER_OFF "0.8.87" is still open.
+
+## D1701 primary-decided (expectations written in this unit, never accepted; changed old -> new)
+- test_runner_check_authority.ProtectedOwnerRootEntryTests.test_ac_b_*: admission_authority entries `[foreign root]` -> `[None]` (all refusal and no-work assertions kept).
+- test_ac_c_* (renamed ..._gets_none_and_stops_at_the_real_collector_authorization): entries `[foreign root]` -> `[None]`; the mocked LearningState and
+  collector gate are removed: the real LearningState and require_authorized_collector_runtime run on a disposable unauthorized root, rc != 0, os.execv and
+  collector_startup never called.
+No other assertion changed.

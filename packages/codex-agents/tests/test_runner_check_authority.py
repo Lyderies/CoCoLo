@@ -937,22 +937,19 @@ class ProtectedOwnerRootEntryTests(unittest.TestCase):
         self.assertNotEqual(0, rc, text)
         self.resolve.assert_not_called()
         self.session.assert_not_called()
-        self.assertEqual([self.foreign], self.entered, 'recorded: the foreign root is entered, then refused with no work')
+        self.assertEqual([None], self.entered)
 
-    def test_ac_c_learning_serve_with_a_foreign_root_is_entered_with_it_and_stops_at_the_authorization(self):
-        from codex_agents.collector_runtime import CollectorAuthorizationError
-        with mock.patch.object(self.cli, 'LearningState'), \
-                mock.patch.object(self.cli, 'require_authorized_collector_runtime',
-                                  side_effect=CollectorAuthorizationError('runtime unauthorized',
-                                                                          code='runtime_unauthorized')) as gate, \
-                mock.patch('os.execv') as execv:
+    def test_ac_c_learning_serve_with_a_foreign_root_gets_none_and_stops_at_the_real_collector_authorization(self):
+        # The real LearningState and the real require_authorized_collector_runtime, on a disposable unauthorized root.
+        with mock.patch('os.execv') as execv, mock.patch.object(self.cli, 'collector_startup', create=True) as startup:
             try:
-                self.enter('learning-serve', '--state-root', str(self.foreign), '--startup-lock-fd', '9')
-            except CollectorAuthorizationError:
-                pass
-        self.assertEqual([self.foreign], self.entered)
-        gate.assert_called_once()
+                rc, text = self.enter('learning-serve', '--state-root', str(self.foreign), '--startup-lock-fd', '9')
+            except Exception as error:  # the real gate raises its authorization error (or main reports it as rc != 0)
+                rc, text = type(error).__name__, str(error)
+        self.assertEqual([None], self.entered)
+        self.assertNotEqual(0, rc, text)
         execv.assert_not_called()
+        startup.assert_not_called()
 
     def test_the_protected_copy_has_its_own_install_manifest(self):
         # The manifest the foreign-root check keys on is the file beside cli.py: a protected copy only runs when that

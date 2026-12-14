@@ -3006,10 +3006,12 @@ OWNER_STATE_ROOT_COMMANDS = frozenset({"learning-update-check", "git-retrust"})
 
 
 def _foreign_owner_state_root(args: argparse.Namespace) -> bool:
-    """Whether an installed CLI was handed a state root other than its own for a command that takes one."""
+    """Whether an installed CLI was handed a state root other than its own, for any command that takes one.
+
+    The admission wrapper uses it for every command (a foreign root is never the authority); main's refusal of
+    that root applies only to PRIMARY_HOST_COMMANDS and OWNER_STATE_ROOT_COMMANDS, the commands the wrapper refuses."""
     state_root = getattr(args, 'state_root', None)
     return (state_root is not None and os.path.lexists(INSTALL_MANIFEST)
-            and (args.command in PRIMARY_HOST_COMMANDS or args.command in OWNER_STATE_ROOT_COMMANDS)
             and _resolved(state_root) != _resolved(default_state_root()))
 
 
