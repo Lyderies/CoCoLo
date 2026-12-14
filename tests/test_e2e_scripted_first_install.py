@@ -35,9 +35,19 @@ class FirstInstallTests(unittest.TestCase):
             scene = e2e_core._SCENES["fresh"] = SimpleNamespace(world=world)
             state = world.home / ".local/state/codex-agents"
             self.assertFalse(state.exists())
+            # D1711: before the install choice a read-only summary leaves the account untouched and says why.
+            preview = ["/bin/bash", str(setup.e2e_support.SETUP), "--print-uncommitted", str(world.project)]
+            home_before = sorted(str(path) for path in world.home.rglob("*"))
+            before = world.terminal(preview, label="summary_before_install")
+            self.assertIn("CoCoLo is not set up on this account yet", before.text)
+            self.assertEqual(home_before, sorted(str(path) for path in world.home.rglob("*")))
+            self.assertFalse(state.exists())
             scene.run = world.setup(world.answers())
             self.assertTrue(state.is_dir(), setup.e2e_support.diagnostic_tail(scene.run.text, 600))
             self.assertEqual(0o700, state.stat().st_mode & 0o777)
+            # After the install choice the same summary reads Git: it no longer claims the account is not set up.
+            after = world.terminal(preview, label="summary_after_install")
+            self.assertNotIn("not checked", after.text, setup.e2e_support.diagnostic_tail(after.text, 600))
             self.assertEqual(0, scene.run.code, setup.e2e_support.diagnostic_tail(scene.run.text, 600))
             scene.snapshot = world.snapshot()
             phase = e2e_core.Phase("L1.1", Path(scratch))

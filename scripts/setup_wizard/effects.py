@@ -208,8 +208,12 @@ def git_changes(project, paths: list[str], why: list | None = None, *, resume_in
         return None
     install = installer()
     try:
+        # D1711: a read-only summary never prepares owner state; setup prepares it only after the install choice.
+        if install.owner_state_not_set_up():
+            if why is not None:
+                why.append(install.NOT_SET_UP)
+            return None
         changes = install.install_changes if resume_install else install.project_changes
-        install._prepare_owner_state()  # D1710: a fresh machine has no owner state yet; the git read needs the private root
         return changes(Path(project), list(paths))
     except install.InstallRefused as exc:
         if refusal_codes is not None and exc.code in install.INSTALL_REFUSAL_CODES:

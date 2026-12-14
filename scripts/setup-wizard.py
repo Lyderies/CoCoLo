@@ -213,8 +213,12 @@ def hidden(argv: list[str]) -> int | None:
         return 0
     if name == "--print-uncommitted":
         helpers = effects.git_helpers(args[0])
-        print(steps.uncommitted_display(effects.git_changes(args[0], list(flow.MANAGED)) if helpers == [] else None,
-                                        helpers == []))
+        why: list[str] = []
+        records = effects.git_changes(args[0], list(flow.MANAGED), why) if helpers == [] else None
+        if records is None and helpers == [] and why == [effects.installer().NOT_SET_UP]:
+            print(f"(not checked: {why[0]})")  # D1711: a fresh account is left untouched and told so plainly
+            return 0
+        print(steps.uncommitted_display(records, helpers == []))
         return 0
     if name == "--print-changed-paths":
         records = effects.git_changes(args[0], args[1:]) if effects.git_helpers(args[0]) == [] else None

@@ -966,6 +966,80 @@ class RunnerIntegrationTests(unittest.TestCase):
             result = subprocess.run([sys.executable, '-B', '-c', check], env=env, capture_output=True, text=True, timeout=60)
             self.assertIn('PRESENT-OK', result.stdout, result.stderr)
 
+    @requirements('TF-10', why_not_scenario='D1711: the hook is chosen per stage and module; a real worker process shows it hooked or unhooked.')
+    def test_d1711_worker_hook_is_only_for_unit_and_integration_and_never_for_owner_state_modules(self):
+        import test_worker
+        wanted = test_worker.owner_state_hook_wanted
+        self.assertTrue(wanted('unit', 'codex:tests.test_other'))
+        self.assertTrue(wanted('integration', 'root:test_other,codex:tests.test_more'))
+        self.assertFalse(wanted('e2e', 'root:test_other'))
+        self.assertFalse(wanted(None, 'root:test_other'))
+        for module in ('codex:tests.test_golive_fix1', 'codex:tests.test_s1_child_launch', 'codex:tests.test_golive_git_admission',
+                       'root:test_setup_sh', 'root:test_install', 'root:test_install_c', 'root:test_setup_wizard_git',
+                       'root:test_setup_wizard_effects', 'codex:tests.test_state_location'):
+            with self.subTest(module=module):
+                self.assertFalse(wanted('integration', module))
+                self.assertFalse(wanted('unit', 'codex:tests.test_other,' + module))
+        probe = ("import unittest\n"
+                 "from codex_agents import child_launch, git_admission\n"
+                 "class Probe(unittest.TestCase):\n"
+                 "    def test_origin(self):\n"
+                 "        print('SESSIONS', child_launch.runner_sessions_root.__module__)\n"
+                 "        print('AUTHORITY', git_admission.authority_root.__module__)\n")
+        runner = ("import sys\n"
+                  f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+                  f"sys.path.insert(0, {str(ROOT / 'packages' / 'codex-agents' / 'native-package' / '.codex' / 'orchestration')!r})\n"
+                  "import test_worker\n"
+                  "sys.exit(test_worker.main(['probe_d1711']))\n")
+        expected = {('integration', 'codex:tests.test_other'): 'test_worker', ('unit', 'root:test_other'): 'test_worker',
+                    ('e2e', 'codex:tests.test_other'): 'codex_agents',
+                    ('integration', 'codex:tests.test_s1_child_launch'): 'codex_agents',
+                    ('integration', 'root:test_setup_wizard_git'): 'codex_agents'}
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(os.path.realpath(directory))
+            (base / 'probe_d1711.py').write_text(probe)
+            (base / 'tmp').mkdir(mode=0o700)
+            for (stage, module), origin in expected.items():
+                with self.subTest(stage=stage, module=module):
+                    env = {key: value for key, value in os.environ.items() if key not in ('PYTHONPATH',)}
+                    env.update(COCOLO_TEST_STAGE=stage, COCOLO_TEST_MODULE=module, COCOLO_TEST_LAYER='scenario',
+                               TMPDIR=str(base / 'tmp'))
+                    result = subprocess.run([sys.executable, '-B', '-c', runner], env=env, cwd=base,
+                                            capture_output=True, text=True, timeout=90)
+                    self.assertIn(f'SESSIONS {origin}', result.stdout, result.stdout + result.stderr)
+                    self.assertIn(f'AUTHORITY {origin}', result.stdout, result.stdout + result.stderr)
+
+    @requirements('TF-10', why_not_scenario='D1711: a real interpreter shows the session wrapper never replaces a root whose history witness survives.')
+    def test_d1711_session_wrapper_keeps_a_root_whose_git_admission_witness_survives(self):
+        code = (
+            "import os, sys\n"
+            f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+            f"sys.path.insert(0, {str(ROOT / 'packages' / 'codex-agents' / 'native-package' / '.codex' / 'orchestration')!r})\n"
+            "import test_worker\n"
+            "test_worker.install_owner_state_isolation()\n"
+            "from codex_agents import child_launch\n"
+            "root = child_launch.runner_sessions_root()\n"
+            "assert not str(root).startswith(os.path.realpath(os.environ['TMPDIR'])), 'replaced: ' + str(root)\n"
+            "assert 'cannot rule out a session' in child_launch.runner_session_active(), child_launch.runner_session_active()\n"
+            "print('WITNESS-KEPT')\n")
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(os.path.realpath(directory))
+            home = base / 'home'
+            home.mkdir(mode=0o700)
+            (base / 'tmp').mkdir(mode=0o700)
+            state = home / '.local' / 'state'
+            witness = state / '.codex-agents-git-admission-history'
+            witness.mkdir(parents=True, mode=0o700)
+            (witness / 'git-admissions.json').write_text('{"version": 1, "workspaces": {}}\n')
+            (witness / 'git-admissions.json').chmod(0o600)
+            for folder in (home / '.local', state):
+                folder.chmod(0o700)
+            env = {key: value for key, value in os.environ.items() if key not in ('XDG_STATE_HOME', 'PYTHONPATH')}
+            env.update(HOME=str(home), XDG_STATE_HOME=str(state), TMPDIR=str(base / 'tmp'))
+            result = subprocess.run([sys.executable, '-B', '-c', code], env=env, capture_output=True, text=True, timeout=60)
+            self.assertIn('WITNESS-KEPT', result.stdout, result.stderr)
+            self.assertFalse((state / 'codex-agents').exists())
+
     @requirements('TF-10', why_not_scenario='The actual discovery and worker must both receive the explicit CI allowance.')
     def test_phase_a1_ci_flag_reaches_discovery_and_worker(self):
         control = "import os\nassert os.environ.get('COCOLO_TEST_CI') == '1'\nassert 'GITHUB_ACTIONS' not in os.environ\n"

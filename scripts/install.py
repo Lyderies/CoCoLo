@@ -805,6 +805,11 @@ def _write_new(directory: int, name: str, content: bytes, mode: int) -> None:
             os.close(handle)
 
 
+NOT_SET_UP = "CoCoLo is not set up on this account yet"
+_FRESH_PREVIEW_REFUSAL = ("Run ./setup.sh first to create your private folder. "
+                          "The installer needs it to preview changes safely.")
+
+
 def _prepare_owner_state(*, preview: bool = False) -> None:
     """Check the owner location before Git. Only an accepted installation
     can initialize missing private directories. Guided setup owns migration.
@@ -846,8 +851,7 @@ def _prepare_owner_state(*, preview: bool = False) -> None:
         descriptor, _canonical = attest._open_verified_directory(parent)
         os.close(descriptor)
         if preview:
-            raise InstallRefused("Run ./setup.sh first to create your private folder. "
-                                 "The installer needs it to preview changes safely.")
+            raise InstallRefused(_FRESH_PREVIEW_REFUSAL)
         attest.host_paths.prepare_default_state_root()
         descriptor, _canonical = attest._open_verified_directory(base.parent)
         try:
@@ -2450,10 +2454,23 @@ def git_tool(argv: list[str]) -> int:
             signal.signal(number, handler)
 
 
+def owner_state_not_set_up() -> bool:
+    """D1711: read-only. True when this account has never been set up (no owner state, no surviving history).
+    Never creates anything; any other refusal answers False and keeps its ordinary route."""
+    try:
+        _prepare_owner_state(preview=True)
+    except InstallRefused as exc:
+        return str(exc) == _FRESH_PREVIEW_REFUSAL
+    return False
+
+
 def _git_tool(argv: list[str]) -> int:
     try:
         if len(argv) >= 2 and argv[0] == "changes":
-            _prepare_owner_state()  # D1710: a fresh machine has no owner state yet; the git read needs the private root
+            # D1711: a read-only summary never prepares owner state; setup prepares it only after the install choice.
+            if owner_state_not_set_up():
+                print(f"(not checked: {NOT_SET_UP})", file=sys.stderr)
+                return 2
             found = project_changes(Path(argv[1]), argv[2:] or list(MANAGED_PATHS))
             sys.stdout.buffer.write(b"".join(item.encode("utf-8", "surrogateescape") + b"\0" for item in found))
             return 0
