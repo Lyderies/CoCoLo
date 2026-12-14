@@ -25,3 +25,15 @@ The probe therefore uses (and its containers may write to) the account's own pod
 job's own `podman pull` does; the check is meant for the Linux CI runner, not an owner account.
 
 Evidence (registered under S29a-8): `test_linux_limits_check.RealEnvLogicTests.test_LL_3_probe_keeps_the_accounts_podman_image_store_and_config`.
+
+## LL-4 (CI run 5, job 151881192055): the probe's reviewed environment names what the product launcher really produces
+
+The linux-limits probe must reach the memory, pids and disk cap checks through the unchanged product launcher on real
+Linux rootless podman. The product's create names `--hostname=cocolo-contained` after any earlier hostname option, and
+podman keeps the last one, so the container's HOSTNAME is `cocolo-contained`. The probe recipe pinned `cocolo-s29a`
+and the probe prepended its own `--hostname`, which the product's later one overrode: the effective-start check
+correctly reported a differing environment and refused every probe. The probe recipe (`images/ci-limits/recipe.json`)
+and `PROBE_HOSTNAME` now name `cocolo-contained`, and the probe adds a hostname to a create only when the create has
+none. No product code is changed and no product check is weakened or bypassed; a real user's create and check agree.
+
+Evidence (registered under S29a-8): `test_linux_limits_check.RealEnvLogicTests.test_LL_4_effective_hostname_of_the_product_create_matches_the_reviewed_probe_environment`.

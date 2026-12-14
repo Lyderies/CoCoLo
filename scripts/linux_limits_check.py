@@ -688,7 +688,9 @@ def pinned_local_image(runner, image):
 
 
 PROBE_RECIPE = REPOSITORY / "images" / "ci-limits" / "recipe.json"
-PROBE_HOSTNAME = "cocolo-s29a"
+# LL-4: the hostname the unchanged product launcher itself sets (--hostname=cocolo-contained), so the reviewed probe
+# environment names what podman really reports; the probe no longer overrides the product's hostname.
+PROBE_HOSTNAME = "cocolo-contained"
 
 
 def admission_binding(cr, state_root):
@@ -763,7 +765,7 @@ class RealEnv:
 
             class ProbePodman(cr.SubprocessPodman):
                 def __call__(self, args, timeout):
-                    if args[:1] == ["create"]:
+                    if args[:1] == ["create"] and not any(str(a).startswith("--hostname=") for a in args):
                         args = ["create", "--hostname=" + PROBE_HOSTNAME, *args[1:]]
                     return super().__call__(args, timeout)
 

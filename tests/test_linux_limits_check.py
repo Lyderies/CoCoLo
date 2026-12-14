@@ -717,6 +717,46 @@ class RealEnvLogicTests(unittest.TestCase):
         self.assertRegex(recipe["output_image"], r"^docker.io/library/python@sha256:[0-9a-f]{64}$")
         self.assertTrue(runtime.reviewed_start_arguments(recipe["output_image"], runtime.BUNDLED_SECCOMP_PATH))
 
+    @requirements("S29a-8")
+    def test_LL_4_effective_hostname_of_the_product_create_matches_the_reviewed_probe_environment(self):
+        # CI run 5: the product create names --hostname=cocolo-contained after the probe's own hostname, podman keeps the
+        # last one, so HOSTNAME differed from the reviewed probe recipe and every cap probe was refused at its start check.
+        runtime = llc.reviewed_probe_runtime(self.folder)
+        self.addCleanup(llc.unload_probe_runtime, runtime)
+        calls = []
+
+        class Podman:
+            def __init__(self, path):
+                pass
+
+            def __call__(self, args, timeout):
+                calls.append(list(args))
+
+        with mock.patch.object(llc, "reviewed_probe_runtime", return_value=runtime), \
+                mock.patch.object(runtime, "PODMAN_PATHS", (sys.executable,)), \
+                mock.patch.object(runtime, "SubprocessPodman", Podman):
+            env = llc.RealEnv(None)
+        self.addCleanup(env.close)
+        base, state = Path(self.folder) / "workspaces", Path(self.folder) / "state"
+        base.mkdir(mode=0o700)
+        state.mkdir(mode=0o700)
+        workspace = base / "ws"
+        workspace.mkdir()
+        spec = runtime.ContainerSpec(run_id="test", image=env.image, command=("sleep", "1"),
+                                     workspace=str(workspace), seccomp_profile=str(env.seccomp))
+        product = runtime.ContainerRuntime("test", workspace_base=str(base), state_root=str(state))
+        identity = product.identity(spec.run_id)
+        env.runner(product.create_arguments(spec, identity), 30)
+        args = calls[-1]
+        hostnames = [a.split("=", 1)[1] for a in args if a.startswith("--hostname=")]
+        intended = dict(a[len("--env="):].split("=", 1) for a in args if a.startswith("--env="))
+        # image ENV (the reviewed recipe), then the --env values, then podman's hostname: the last --hostname wins
+        effective = {**runtime.reviewed_recipe()["environment"], **intended, "HOSTNAME": hostnames[-1]}
+        problems = runtime.effective_start_problems(
+            {"HostConfig": {"Init": True}, "Config": {"Env": [f"{k}={v}" for k, v in effective.items()]}}, intended)
+        self.assertNotIn("the effective container environment differs from the reviewed environment", problems)
+        self.assertEqual(runtime.reviewed_recipe()["environment"]["HOSTNAME"], hostnames[-1])
+
     @requirements("S29a-8", "S20-1a", "S20-2a", "S20-4a")
     def test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots(self):
         runtime = llc.reviewed_probe_runtime(self.folder)
