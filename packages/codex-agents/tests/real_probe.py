@@ -386,28 +386,40 @@ def end_service_group(process):
         return note + f"the process could not be killed either ({again}); group members may remain"
 
 
-def finish_service(process, wait=SERVICE_REAP_SECONDS):
+def finish_service_checked(process, wait=SERVICE_REAP_SECONDS):
     """The whole cleanup of a real test's service, never raising: end the group, reap with a bounded wait, close the
-    streams. Every failure of any step is recorded in the returned note (D1723)."""
+    streams. Returns (note, failed): every step is recorded in the note (D1723); `failed` is True only when the service
+    could not be reaped within the wait or a stream could not be closed (D1724: a recorded but harmless note is not one)."""
     notes = [_safe("group kill", lambda: end_service_group(process))]
+    failed = False
     try:
         process.wait(wait)
     except subprocess.TimeoutExpired:
         notes.append(f"the service was not reaped within {wait} s")
+        failed = True
     except Exception as error:  # noqa: BLE001
         notes.append(f"waiting for the service failed ({type(error).__name__}: {error})")
+        failed = True
     for stream in (process.stdout, process.stderr):
         try:
             if stream is not None:
                 stream.close()
         except Exception as error:  # noqa: BLE001
             notes.append(f"closing a stream failed ({type(error).__name__}: {error})")
-    return "; ".join(notes)
+            failed = True
+    return "; ".join(notes), failed
+
+
+def finish_service(process, wait=SERVICE_REAP_SECONDS):
+    """The note of `finish_service_checked` (never raises)."""
+    return finish_service_checked(process, wait)[0]
 
 
 class service_cleanup:
     """Context manager around a real test's service: on exit run `finish_service`; the note is kept as `.note` and, when
-    the body failed, added to that failure (the failure itself is never replaced; D1723, R-REAL-4 "reason recorded")."""
+    the body failed, added to that failure (the failure itself is never replaced; D1723, R-REAL-4 "reason recorded").
+    D1724: when the body PASSED but the service could not be reaped or a stream not closed, the test fails with an
+    AssertionError carrying the note (before D1723 the unguarded wait failed it); a harmless note does not."""
 
     def __init__(self, process, wait=SERVICE_REAP_SECONDS):
         self.process, self.wait, self.note = process, wait, ""
@@ -416,7 +428,9 @@ class service_cleanup:
         return self
 
     def __exit__(self, kind, error, trace):
-        self.note = finish_service(self.process, self.wait)
+        self.note, failed = finish_service_checked(self.process, self.wait)
+        if error is None and failed:
+            raise AssertionError(f"[R-REAL-4] service cleanup failed after a passing test body: {self.note}")
         if error is not None:
             try:
                 error.add_note(f"[R-REAL-4] service cleanup: {self.note}")

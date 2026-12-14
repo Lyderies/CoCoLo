@@ -315,6 +315,36 @@ class CleanupNeverReplacesTheFailureTests(unittest.TestCase):
                 pass
         self.assertIn("process group was killed", cleanup.note)
 
+    def test_R_REAL_4_a_passing_body_with_a_service_that_cannot_be_reaped_fails_the_test_with_the_note(self):
+        service = FakeService(waits=subprocess.TimeoutExpired("service", 10))
+        with mock.patch.object(os, "killpg", lambda *a: None):
+            with self.assertRaises(AssertionError) as caught:
+                with real_probe.service_cleanup(service):
+                    pass  # the body passed
+        self.assertIn("not reaped within 10 s", str(caught.exception))
+
+    def test_R_REAL_4_a_passing_body_with_a_stream_that_cannot_close_fails_the_test(self):
+        class Stream:
+            def close(self):
+                raise OSError(9, "bad stream")
+
+        service = FakeService()
+        service.stdout = Stream()
+        with mock.patch.object(os, "killpg", lambda *a: None):
+            with self.assertRaises(AssertionError) as caught:
+                with real_probe.service_cleanup(service):
+                    pass
+        self.assertIn("bad stream", str(caught.exception))
+
+    def test_R_REAL_4_a_passing_body_with_a_harmless_note_still_passes(self):
+        with mock.patch.object(os, "killpg", self.refused_group):  # refused group, fallback kill, clean reap
+            with real_probe.service_cleanup(FakeService()) as cleanup:
+                pass
+        self.assertIn("refused", cleanup.note)
+        with real_probe.service_cleanup(FakeService(exited=0)) as cleanup:  # already reaped: members may remain
+            pass
+        self.assertIn("members may remain", cleanup.note)
+
     @staticmethod
     def refused_group(*args):
         raise PermissionError(1, "Operation not permitted")
@@ -406,6 +436,22 @@ class EvidenceRunnerTests(unittest.TestCase):
             client(["rm", "--force", "cocolo-test-z"], 60)
         self.assertLessEqual(timeouts["container"], 2)  # D1723: was 30 s, before the product's own rm
         self.assertEqual(60, timeouts["rm"])  # the forwarded command keeps its own timeout
+
+    def test_R_REAL_5_a_hanging_inspect_delays_the_forwarded_command_by_at_most_two_seconds(self):
+        from codex_agents import container_runtime as cr
+        forwarded = {}
+
+        def fake(self, args, timeout):
+            if args[0] == "container":  # the engine hangs: the real timeout enforcement ends the wait
+                subprocess.run(["/bin/sleep", "30"], timeout=timeout)
+            forwarded.setdefault(args[0], time.monotonic())
+            return completed(0)
+
+        client = real_probe.runner("/nonexistent/podman", evidence=lambda line: None)
+        with mock.patch.object(cr.SubprocessPodman, "__call__", fake):
+            began = time.monotonic()
+            client(["rm", "--force", "cocolo-test-hang"], 60)
+        self.assertLessEqual(forwarded["rm"] - began, 2.5)  # the 2 s bound plus scheduling; was 30 s
 
     def test_R_REAL_5_an_inspect_that_fails_is_written_down_not_raised(self):
         def answer(args):

@@ -1,5 +1,29 @@
 # 108c STATUS (fix/108-real-tests)
 
+## D1724 (review fix round 2 of 2): implemented, tests only (no product change)
+- NEW MED (passing body + failed cleanup): `real_probe.finish_service_checked` returns (note, failed); `failed` is True only
+  when the reap `wait` timed out or raised, or a stream could not be closed. `service_cleanup.__exit__`: body raised ->
+  original exception kept, note added (as before); body passed and `failed` -> AssertionError "[R-REAL-4] service cleanup
+  failed after a passing test body: <note>"; harmless notes (reaped leader, refused group with fallback kill and clean
+  reap) do not fail. `finish_service` still returns the note only.
+- Tests (test_real_probe_helpers.CleanupNeverReplacesTheFailureTests): passing body + wait TimeoutExpired fails with the note;
+  passing body + stream close OSError fails; passing body + harmless notes passes. RED on a543d062a (2 failures), GREEN now.
+- Inspect elapsed behaviour: `test_R_REAL_5_a_hanging_inspect_delays_the_forwarded_command_by_at_most_two_seconds` (the engine
+  inspect really hangs under a real subprocess timeout; the forwarded rm starts <= 2.5 s later). It passes on a543d062a too
+  (the bound already existed; this pins it as elapsed behaviour, not an argument).
+- No accepted assertion or timing changed (seconds=4 and the s26 pin untouched).
+- Commands (COCOLO_SKIP_REAL_PODMAN=1): `tools/run-tests.sh ~/Code/temp/r108 fix/108-real-tests codex
+  tests.test_real_probe_helpers tests.test_container_stop tests.test_container_launch_journal tests.test_health_containers
+  tests.test_lifetime_cap_guard tests.test_golive_activation` -> Ran 178 tests in 56.963 s, OK. ruff check . clean.
+- Full `_safe` implementation (real_probe.py), for the reviewer:
+```python
+def _safe(what, call):
+    try:
+        return call()
+    except Exception as error:  # noqa: BLE001 - evidence gathering must never mask the failure it describes
+        return f"<{what} unavailable: {type(error).__name__}: {error}>"
+```
+
 ## D1723 (review fix round 1 of 2): implemented, tests only (no product change)
 - M1a: `real_probe.service_cleanup(service)` (context manager) runs `finish_service` and adds the note to the reported failure
   (`add_note`) and keeps it as `.note`; the stop test appends it to the evidence message.
