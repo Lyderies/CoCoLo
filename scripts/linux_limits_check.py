@@ -691,6 +691,20 @@ PROBE_RECIPE = REPOSITORY / "images" / "ci-limits" / "recipe.json"
 PROBE_HOSTNAME = "cocolo-s29a"
 
 
+def admission_binding(cr, state_root):
+    """LL-2 (D1735/D1738): a writable workspace is only accepted when the runtime state root is the host's admission
+    authority (git_admission.require_authority). The probe is its own trusted host, so it binds its private state root
+    exactly as the product host does; no product check is changed. There is no silent fallback: a runtime without
+    package metadata is refused unless a test double supplies its own `admission_authority` context explicitly."""
+    package = getattr(cr, "__package__", None)
+    if package:
+        return importlib.import_module(package + ".git_admission").admission_authority(state_root)
+    supplied = getattr(cr, "admission_authority", None)
+    if supplied is None:
+        raise RuntimeError("the probe runtime has no package metadata: refusing to launch without the git admission authority")
+    return supplied(state_root)
+
+
 def unload_probe_runtime(runtime):
     """Remove only this check's isolated imports, never the product's installed package."""
     prefix = runtime.__package__
@@ -816,6 +830,7 @@ class RealEnv:
         workspace_base.mkdir(mode=0o700, exist_ok=True)
         state_root = self.folder / "state"
         state_root.mkdir(mode=0o700, exist_ok=True)
+        admission = admission_binding(cr, state_root)  # refuses before any launch when it cannot be bound
         workspace = Path(tempfile.mkdtemp(prefix="ws-", dir=workspace_base)).resolve()
         runtime = cr.ContainerRuntime("cocolo-s29a-" + secrets.token_hex(4), name_prefix="cocolo-s29a-",
                                       runner=self.runner, host_files=host_files or self.host,
@@ -824,47 +839,44 @@ class RealEnv:
                                 seccomp_profile=str(self.seccomp), workspace_writable=True, limits=limits,
                                 **({"seccomp_sha256": self.seccomp_sha256} if hasattr(self, "seccomp_sha256") else {}))
         name = runtime.identity(spec.run_id).name
-        try:
-            # D1735 LL-2: a writable workspace is only accepted when the runtime state root is the host's admission
-            # authority (git_admission.require_authority). The probe is its own trusted host for this launch, so it
-            # binds its private state root as the authority, exactly as the product host does; no check is changed.
-            package = getattr(cr, "__package__", None)  # a test double has no package: no authority to bind
-            admission = importlib.import_module(package + ".git_admission") if package else None
-            with admission.admission_authority(state_root) if admission else contextlib.nullcontext():
+        # D1738 LL-2: the authority is bound for the whole lifecycle per run (launch, wait, stop, cleanup), as the
+        # trusted host does (project_service.serve_project holds admission_authority around the whole host run).
+        with admission:
+            try:
                 launched = runtime.launch(spec, lambda identity: None)
-            if isinstance(launched, cr.Refusal):
-                removed = self.runner(["container", "exists", name], 30).returncode == 1
-                if "image" in launched.message.lower():
-                    return Outcome("setup_error", f"image {self.image}: {launched.message}", removed=removed)
-                return Outcome("refused", launched.message, removed=removed)
-            container = getattr(launched, "cgroup_path", "") or ""
-            result = workspace / "result.txt"
-            watch = CgroupWatch(cap, container, workspace) if cap in CgroupWatch.SIGNALS else None
-            deadline, state = time.monotonic() + 120, {}
-            while time.monotonic() < deadline:
-                info = self.runner(["container", "inspect", name], 30)
-                rows = json.loads(info.stdout or "[]") if info.returncode == 0 else []
-                state = (rows[0].get("State") if rows else None) or {}
-                if watch is not None:
-                    watch.step(state.get("Pid"))
-                    # During the load: no idle sleep, sample (and acknowledge each step) every 20 ms between inspects.
-                    # The probe's child waits for each acknowledgement, so the time an inspect takes loses no step.
-                    for _ in range(25 if watch.loading else 0):
-                        time.sleep(0.02)
+                if isinstance(launched, cr.Refusal):
+                    removed = self.runner(["container", "exists", name], 30).returncode == 1
+                    if "image" in launched.message.lower():
+                        return Outcome("setup_error", f"image {self.image}: {launched.message}", removed=removed)
+                    return Outcome("refused", launched.message, removed=removed)
+                container = getattr(launched, "cgroup_path", "") or ""
+                result = workspace / "result.txt"
+                watch = CgroupWatch(cap, container, workspace) if cap in CgroupWatch.SIGNALS else None
+                deadline, state = time.monotonic() + 120, {}
+                while time.monotonic() < deadline:
+                    info = self.runner(["container", "inspect", name], 30)
+                    rows = json.loads(info.stdout or "[]") if info.returncode == 0 else []
+                    state = (rows[0].get("State") if rows else None) or {}
+                    if watch is not None:
                         watch.step(state.get("Pid"))
-                if state.get("Status") in ("exited", "stopped"):
-                    break
-                if watch is None or not watch.loading:
-                    time.sleep(0.2)
-            else:
-                return Outcome("error", "the probe container did not finish within 120 s", cgroup_path=container)
-            return Outcome("launched", result=result.read_text() if result.exists() else "",
-                           exit_code=state.get("ExitCode"), oom_killed=state.get("OOMKilled"), cgroup_path=container,
-                           cgroup=watch.evidence if watch is not None and watch.released else None)
-        finally:
-            runtime.stop(name, grace_seconds=0)
-            self.runner(["rm", "--force", "--time=0", name], 60)
-            shutil.rmtree(workspace, ignore_errors=True)
+                        # During the load: no idle sleep, sample (and acknowledge each step) every 20 ms between inspects.
+                        # The probe's child waits for each acknowledgement, so the time an inspect takes loses no step.
+                        for _ in range(25 if watch.loading else 0):
+                            time.sleep(0.02)
+                            watch.step(state.get("Pid"))
+                    if state.get("Status") in ("exited", "stopped"):
+                        break
+                    if watch is None or not watch.loading:
+                        time.sleep(0.2)
+                else:
+                    return Outcome("error", "the probe container did not finish within 120 s", cgroup_path=container)
+                return Outcome("launched", result=result.read_text() if result.exists() else "",
+                               exit_code=state.get("ExitCode"), oom_killed=state.get("OOMKilled"), cgroup_path=container,
+                               cgroup=watch.evidence if watch is not None and watch.released else None)
+            finally:
+                runtime.stop(name, grace_seconds=0)
+                self.runner(["rm", "--force", "--time=0", name], 60)
+                shutil.rmtree(workspace, ignore_errors=True)
 
     def close(self) -> None:
         import shutil  # noqa: PLC0415
