@@ -639,9 +639,11 @@ class ReusedInodeTests(MarkerCase):
     def setUp(self):
         super().setUp()
         # D1737: a creation time is replacement evidence only where userspace cannot set it (Linux statx btime). These
-        # tests stand in for Linux by supplying the file's real creation time; the platform rule has its own tests.
+        # tests stand in for Linux: the stand-in gives the coherent Linux statx birth of the current lock generation on
+        # every platform; the platform rule has its own tests.
         self.real_birth = ls._birth
-        patcher = mock.patch.object(ls, '_birth', lambda info, target: int(round(info.st_birthtime * 1e9)))
+        self.birth_ns = 1_700_000_000_000_000_000
+        patcher = mock.patch.object(ls, '_birth', lambda info, target: self.birth_ns)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -695,6 +697,7 @@ class ReusedInodeTests(MarkerCase):
         time.sleep(0.05)  # creation times differ by more than any filesystem timestamp granularity
         self.lock.write_text('')
         os.chmod(self.lock, 0o600)
+        self.birth_ns += 1_000_000_000  # the owner's new file is born later
 
     @requirements('GL-ID-4R')
     def test_status_recognises_a_replacement_that_reuses_the_noted_inode(self):
@@ -816,6 +819,8 @@ class ReusedInodeTests(MarkerCase):
     @requirements('GL-ID-4R')
     def test_a_raised_creation_time_off_linux_keeps_the_step_and_refusal(self):
         """D1737 MED-1: macOS can raise a creation time in place (setattrlist), so off Linux it is never evidence."""
+        if sys.platform.startswith('linux'):
+            self.skipTest('on Linux the creation time comes from statx and cannot be raised in place')
         self.skipped_unreadable()
         real_lstat = os.lstat
         lock = self.lock
