@@ -83,10 +83,14 @@ REVIEWED_COMPUTED_ACCESS = [
     ('linux_limits_check.py', 'computed-import',
      "importlib.util.spec_from_file_location(name, target / '__init__.py')"),
     ('linux_limits_check.py', 'computed-import', "importlib.import_module(name + '.container_runtime')"),
+    # D1768 (owner Q1722b; D1727 both reviewers SAFE): D1707 probe-copy helper load and D1710 test worker fixed targets.
+    ('linux_limits_check.py', 'computed-import', "importlib.import_module(cr.__package__ + '.installed_helpers')"),
     ('setup_wizard/effects.py', 'computed-import',
      'importlib.util.spec_from_file_location(name, path, loader=SourceOnly(name, str(path)))'),
     ('setup_wizard/inproc.py', 'computed-import', 'importlib.machinery.PathFinder.find_spec(name, path)'),
     ('setup_wizard/inproc.py', 'computed-import', 'importlib.import_module(name)'),
+    ('test_worker.py', 'computed-import', 'importlib.machinery.PathFinder.find_spec(name, path)'),
+    ('test_worker.py', 'computed-import', 'sys.modules.get(name)'),
 ]
 
 

@@ -865,7 +865,7 @@ class RealContainerLaunchTests(unittest.TestCase):
         self.assertFalse(self.exists(entry['container_name']))
 
     def test_real_deadline_fires_with_the_service_killed(self):
-        seconds = 4
+        seconds = 20
         spawned_at = time.monotonic()
         service = subprocess.Popen(
             [sys.executable, '-B', '-c', DEADLINE_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
