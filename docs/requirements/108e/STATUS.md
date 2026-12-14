@@ -11,7 +11,14 @@
 - Implementation: login_store.py `_birth`/`_statx_birth`/`_same_lock`, used by `_waits_for_owner`, `_reconciled`, `_note_skipped`;
   note field `birth` (ns or None); legacy notes (no `birth`) read as birth None = fail closed.
 - Stored note shape changed: modules run = every test reading login-locks/notes (28 modules, 815 tests) + lifetime_cap_guard,
-  golive_activation, s47d_claude/runtime_release digest pins; 0.8.108 digest re-pinned in runtime-releases.json (7c8c3333...).
+  golive_activation, s47d_claude/runtime_release digest pins; 0.8.108 digest re-pinned in runtime-releases.json (35d25c1e...).
 - Pre-existing, not mine: test_s26_container_dispatch test_r1_production_launcher_call_never_passes_explicit_settings fails on
   REVIEWED_COMPUTED_ACCESS (linux_limits_check.py / setup_wizard files, none touched here).
 - Linux statx path is unit-tested with a fake libc only (no Linux machine here); CI Linux is the live proof.
+- D1732 fix round 1 (security review MEDs), all RED then GREEN in ReusedInodeTests:
+  - MED-1: `_same_lock` counts only a strictly LATER creation time as replacement proof (`now <= then` = same); test
+    test_a_backdated_creation_time_is_not_proof_of_replacement (real os.utime backdate on macOS, plus forced earlier/equal).
+  - MED-2: `_statx_birth(target, info)` verifies statx stx_ino/stx_dev against the checked lstat/fstat result, else None;
+    tests ..._of_another_object_than_the_checked_one_is_refused and ..._open_descriptor_uses_empty_path_and_checks_identity.
+  - MED-3: ImportError caught in `_statx_birth` (no ctypes = unknown birth = fail closed); test_a_python_without_ctypes_fails_closed...
+  - No accepted assertion changed. 0.8.108 digest re-pinned again if the runtime digest moved (see runtime-releases.json).

@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import sys
 import tempfile
 import time
 import unittest
@@ -748,3 +749,67 @@ class ReusedInodeTests(MarkerCase):
             self.assertIsNone(ls._statx_birth(self.lock))
         with mock.patch('ctypes.CDLL', side_effect=OSError('no libc')):
             self.assertIsNone(ls._statx_birth(self.lock))
+
+    @requirements('GL-ID-4R')
+    def test_a_backdated_creation_time_is_not_proof_of_replacement(self):
+        """D1732 MED-1: a creation time that goes back (utimes/setattrlist on the same file) keeps the step and refusal."""
+        self.skipped_unreadable()
+        real = ls._birth
+        later = real(os.lstat(self.lock), self.lock)
+        os.utime(self.lock, (1_000_000_000, 1_000_000_000))  # really backdates the same lock where the OS allows it
+        self.assertEqual(1, len(self.steps(self.status())))
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+        if later is not None:  # and with the creation time forced earlier or equal on any system
+            for forced in (later - 5_000_000_000, later):
+                with mock.patch.object(ls, '_birth', return_value=forced):
+                    self.assertEqual(1, len(self.steps(self.status())))
+                    with self.assertRaises(ls.LoginBusy):
+                        self.store.reserve('claude', 'other')
+
+    def statx_fake(self, ino, dev, record):
+        def call(dirfd, path, flags, want, buffer):
+            record.append((dirfd, path, flags, want))
+            buffer[0:4] = (0x800).to_bytes(4, 'little')
+            buffer[32:40] = ino.to_bytes(8, 'little')
+            buffer[80:88] = (7).to_bytes(8, 'little')
+            buffer[136:140] = os.major(dev).to_bytes(4, 'little')
+            buffer[140:144] = os.minor(dev).to_bytes(4, 'little')
+            return 0
+        return mock.Mock(statx=call)
+
+    @requirements('GL-ID-4R')
+    def test_statx_creation_time_of_another_object_than_the_checked_one_is_refused(self):
+        """D1732 MED-2: the statx result must be for the (device, inode) that was checked, else fail closed."""
+        self.plant()
+        info = os.lstat(self.lock)
+        calls = []
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino, info.st_dev, calls)):
+            self.assertEqual(7_000_000_000, ls._statx_birth(self.lock, info))
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino + 1, info.st_dev, calls)):
+            self.assertIsNone(ls._statx_birth(self.lock, info))
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino, info.st_dev + 1, calls)):
+            self.assertIsNone(ls._statx_birth(self.lock, info))
+
+    @requirements('GL-ID-4R')
+    def test_statx_on_an_open_descriptor_uses_empty_path_and_checks_identity(self):
+        self.plant()
+        info = os.lstat(self.lock)
+        calls = []
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino, info.st_dev, calls)):
+            self.assertEqual(7_000_000_000, ls._statx_birth(5, info))
+        self.assertEqual([(5, b'', 0x1000, 0x800)], calls)
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino + 1, info.st_dev, calls)):
+            self.assertIsNone(ls._statx_birth(5, info))
+
+    @requirements('GL-ID-4R')
+    def test_a_python_without_ctypes_fails_closed_instead_of_crashing(self):
+        """D1732 MED-3: no ctypes gives an unknown creation time, so status and recovery keep the step."""
+        self.skipped_unreadable()
+        with mock.patch.dict(sys.modules, {'ctypes': None}):
+            self.assertIsNone(ls._statx_birth(self.lock))
+            self.assertIsNone(ls._statx_birth(self.lock, os.lstat(self.lock)))
+            with mock.patch.object(ls, '_birth', wraps=lambda info, target: ls._statx_birth(target, info)):
+                self.assertEqual(1, len(self.steps(self.status())))
+                with self.assertRaises(ls.LoginBusy):
+                    self.store.reserve('claude', 'other')

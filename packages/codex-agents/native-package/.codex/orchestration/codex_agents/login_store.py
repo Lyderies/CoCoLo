@@ -1218,11 +1218,13 @@ def _birth(info, target):
     value = getattr(info, 'st_birthtime', None)  # macOS and BSD
     if type(value) is float:
         return int(round(value * 1_000_000_000))
-    return _statx_birth(target)
+    return _statx_birth(target, info)
 
 
-def _statx_birth(target):
-    """Linux: statx(STATX_BTIME) on a path (never following a link) or an open descriptor."""
+def _statx_birth(target, info=None):
+    """Linux: statx(STATX_BTIME) on a path (never following a link) or an open descriptor. With `info` (the lstat or
+    fstat result the caller checked) the statx result must describe the same (device, inode), else None (fail closed:
+    the path may have been swapped between the two calls). A missing ctypes also gives None."""
     try:
         import ctypes
         libc = ctypes.CDLL(None, use_errno=True)
@@ -1236,20 +1238,26 @@ def _statx_birth(target):
         mask = int.from_bytes(buffer.raw[0:4], sys.byteorder)
         if not mask & 0x800:
             return None
+        if info is not None:
+            device = os.makedev(int.from_bytes(buffer.raw[136:140], sys.byteorder),
+                                int.from_bytes(buffer.raw[140:144], sys.byteorder))
+            if (device, int.from_bytes(buffer.raw[32:40], sys.byteorder)) != (info.st_dev, info.st_ino):
+                return None
         seconds = int.from_bytes(buffer.raw[80:88], sys.byteorder, signed=True)
         nanoseconds = int.from_bytes(buffer.raw[88:92], sys.byteorder)
         return seconds * 1_000_000_000 + nanoseconds
-    except (AttributeError, OSError, ValueError, TypeError):
+    except (ImportError, AttributeError, OSError, ValueError, TypeError):
         return None
 
 
 def _same_lock(note, info, target):
-    """The same lock file as the note describes: same (device, inode) and no creation time proving otherwise. When
-    either creation time is unknown the answer is "same" (fail closed: the step and the refusal stay)."""
+    """The same lock file as the note describes: same (device, inode) and no creation time proving otherwise. Only a
+    strictly LATER creation time proves a replacement: the creation time of one file can be lowered in place (macOS
+    utimes/setattrlist), so an earlier or equal one keeps the step. When either is unknown the answer is "same"."""
     if (info.st_dev, info.st_ino) != (note['device'], note['inode']):
         return False
     then, now = note['birth'], _birth(info, target)
-    return then is None or now is None or then == now
+    return then is None or now is None or now <= then
 
 
 def _waits_for_owner(known, info, target):
