@@ -81,8 +81,10 @@ stay as they were; only the catalogue (scripts/test-requirements.json, regenerat
   checkpoint/pause/resume/close/-orchestration-*, learning-review, learning-run-status, learning-cancel-run, learning-orchestration-report,
   learning-bind-host-agent, learning-observe-host-run, learning-classify-host-run-abandoned, learning-record-operational-qa,
   learning-run-operational-checks): handled by `_require_own_roots` (cli.py:1541-1551): a foreign root is refused (OwnRootRefused),
-  the default becomes None. The admission wrapper still passes a foreign root to admission_authority for these, but main refuses before any
-  work (`_foreign_owner_state_root` also covers PRIMARY_HOST_COMMANDS, cli.py:3012). Existing tests cover them; no new case needed.
+  the default becomes None. The admission wrapper (cli.py:3016-3026) replaces a foreign root with None for these too, because
+  `_foreign_owner_state_root` covers PRIMARY_HOST_COMMANDS (cli.py:3008-3013); main then refuses it before any work. Entry tests
+  (cli.main, admission_authority recorded, learning-status): installed CLI and protected copy both give authority [None], refuse, and no
+  work runs; default-root controls give authority [default root] and reach the work (acceptance correction D1699, item 2a).
 - 2 OWNER_STATE_ROOT_COMMANDS (learning-update-check, git-retrust): refusal + replacement with None (round 1), now also proven on the
   protected copy (A).
 - learning-serve (1): allowed on the protected copy and returns early. A foreign root is not an admission authority here: main opens it
@@ -135,3 +137,17 @@ stay as they were; only the catalogue (scripts/test-requirements.json, regenerat
 - root test_generate_test_metadata + 14 test_install* modules: 163 tests OK, 147 s.
 - ruff 0.16.3: All checks passed.
 - Not run (as before, primary): merge-head tree equality, full-suite CI, the 15-minute e2e rollback test.
+
+## Acceptance correction (D1699), tests and docs only, no code change
+- 2a learning-status through cli.main, foreign --state-root: admission_authority received None on an installed CLI
+  (OwnerRootEntryTests.test_ac_a_*) and on the protected copy (ProtectedOwnerRootEntryTests.test_ac_a_*); rc nonzero (2 on protected), the
+  collector start and status_client were never called. Default-root controls: authority received the default root and the work was reached.
+- 2b owner-only learning-backup-project through cli.main on the protected copy with a foreign root: admission_authority IS entered with the
+  FOREIGN root (the wrapper replaces only PRIMARY and owner-root commands), then main refuses in `_require_protected_runtime`
+  ("runs only the primary-host commands") before any work: LearningState, the collector start, resolve_parent_runner and the session check
+  were never called (test_ac_b_*). Harmless: the authority is an in-process context variable set for this refused process only; nothing
+  reads it before the refusal. Not changed (brief: stop on a real gap; none found, no state or file is touched).
+- 2c learning-serve with a foreign root on the protected copy: admission_authority IS entered with the foreign root (test_ac_c_*, asserted).
+  Harmless: the command then calls require_authorized_collector_runtime(state) (cli.py:3382-3386, collector_runtime.py:179-194), which
+  refuses unless that state root authorized exactly this runtime; the test shows the refusal (gate called once, os.execv never). The collector
+  is exec'd as a separate process, so the in-process authority does not carry over.

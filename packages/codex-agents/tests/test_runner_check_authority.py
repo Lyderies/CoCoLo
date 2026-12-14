@@ -768,6 +768,10 @@ class NativeEntryTests(unittest.TestCase):
                     self, owner, project, ledger.fixture.state_root, mode='refuse:record-' + kind))
 
 
+class _Reached(BaseException):
+    """A trap that stops a command at the first piece of work it would do."""
+
+
 @requirements('U20-E4', why_not_scenario='Private disposable records; the CLI entry runs with every later step replaced by a trap.')
 class OwnerRootEntryTests(unittest.TestCase):
     """Batch 0.8.108 fix round 1 (M3, M4): on an installed CLI a foreign --state-root is never the admission
@@ -816,6 +820,26 @@ class OwnerRootEntryTests(unittest.TestCase):
         report.assert_not_called()
         self.assertNotIn(self.foreign, self.entered)
         self.assertNotIn(str(self.foreign), [str(root) for root in self.entered if root is not None])
+
+    def test_ac_a_primary_command_with_a_foreign_root_gets_none_and_refuses_on_an_installed_cli(self):
+        with mock.patch.object(self.cli, '_start_collector_quietly', side_effect=_Reached), \
+                mock.patch.object(self.cli, 'status_client', side_effect=_Reached) as status:
+            rc, text = self.enter('learning-status', '--project-root', str(self.project),
+                                  '--state-root', str(self.foreign))
+        self.assertNotEqual(0, rc, text)
+        self.assertEqual([None], self.entered)
+        status.assert_not_called()
+
+    def test_ac_a_primary_command_with_the_default_root_runs_on_an_installed_cli(self):
+        with mock.patch.object(self.cli, '_start_collector_quietly', side_effect=_Reached), \
+                mock.patch.object(self.cli, 'BUNDLE_ROOT', self.project):
+            try:
+                rc, text = self.enter('learning-status', '--project-root', str(self.project),
+                                      '--state-root', str(self.default))
+            except _Reached:
+                rc, text = 'reached', ''
+        self.assertEqual('reached', rc, text)
+        self.assertEqual([self.default], self.entered)
 
     def test_m3_update_check_keeps_the_default_state_root(self):
         with mock.patch.object(self.cli, '_takeover_check_report', return_value={'ready': True}) as report:
@@ -886,6 +910,49 @@ class ProtectedOwnerRootEntryTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             rc = self.cli.main()
         return rc, out.getvalue()
+
+    # Acceptance correction (D1699) 2: what admission_authority receives through cli.main.
+    def test_ac_a_primary_command_with_a_foreign_root_gets_none_and_refuses_on_the_protected_copy(self):
+        reached = _Reached
+        with mock.patch.object(self.cli, '_start_collector_quietly', side_effect=reached), \
+                mock.patch.object(self.cli, 'status_client', side_effect=reached) as status:
+            rc, text = self.enter('learning-status', '--project-root', str(self.project),
+                                  '--state-root', str(self.foreign))
+        self.assertEqual(2, rc, text)
+        self.assertEqual([None], self.entered)
+        status.assert_not_called()
+        self.session.assert_called()  # the protected entry ran its own session check, then refused at the root check
+
+    def test_ac_a_primary_command_with_the_default_root_runs_on_the_protected_copy(self):
+        with mock.patch.object(self.cli, '_start_collector_quietly', side_effect=_Reached):
+            with self.assertRaises(_Reached):
+                self.enter('learning-status', '--project-root', str(self.project), '--state-root', str(self.default))
+        self.assertEqual([self.default], self.entered)
+
+    def test_ac_b_an_owner_only_command_through_main_on_the_protected_copy_refuses_before_any_work(self):
+        with mock.patch.object(self.cli, '_start_collector_quietly', side_effect=_Reached), \
+                mock.patch.object(self.cli, 'LearningState', side_effect=_Reached):
+            rc, text = self.enter('learning-backup-project', '--project-root', str(self.project),
+                                  '--state-root', str(self.foreign), '--file-id', 'x')
+        self.assertNotEqual(0, rc, text)
+        self.resolve.assert_not_called()
+        self.session.assert_not_called()
+        self.assertEqual([self.foreign], self.entered, 'recorded: the foreign root is entered, then refused with no work')
+
+    def test_ac_c_learning_serve_with_a_foreign_root_is_entered_with_it_and_stops_at_the_authorization(self):
+        from codex_agents.collector_runtime import CollectorAuthorizationError
+        with mock.patch.object(self.cli, 'LearningState'), \
+                mock.patch.object(self.cli, 'require_authorized_collector_runtime',
+                                  side_effect=CollectorAuthorizationError('runtime unauthorized',
+                                                                          code='runtime_unauthorized')) as gate, \
+                mock.patch('os.execv') as execv:
+            try:
+                self.enter('learning-serve', '--state-root', str(self.foreign), '--startup-lock-fd', '9')
+            except CollectorAuthorizationError:
+                pass
+        self.assertEqual([self.foreign], self.entered)
+        gate.assert_called_once()
+        execv.assert_not_called()
 
     def test_the_protected_copy_has_its_own_install_manifest(self):
         # The manifest the foreign-root check keys on is the file beside cli.py: a protected copy only runs when that
