@@ -1,5 +1,6 @@
 """U20 Stage E: runner authority, current permissions and fixed helper contract."""
 import argparse
+import copy
 import fcntl
 import importlib
 import json
@@ -175,10 +176,10 @@ class AuthorityTests(unittest.TestCase):
                 return Forced(info, receipt.device, receipt.inode)
             return info
 
-        with mock.patch.object(a, '_birth_required', return_value=True), \
-                mock.patch.object(a, '_birth', side_effect=lambda info, fd: birth[0]), \
+        with mock.patch.object(a, '_birth_required', return_value=True, create=True), \
+                mock.patch.object(a, '_birth', side_effect=lambda info, fd: birth[0], create=True), \
                 mock.patch.object(a.os, 'fstat', side_effect=fstat):
-            receipt = a.Receipt(receipt.name, receipt.device, receipt.inode, receipt.raw, birth[0])
+            object.__setattr__(receipt, 'birth', birth[0])  # the receipt noted at registration
             path.unlink()
             path.write_bytes(raw)
             path.chmod(0o600)
@@ -192,7 +193,9 @@ class AuthorityTests(unittest.TestCase):
             path.write_bytes(raw)
             path.chmod(0o600)
             birth[0] = None  # unknown birth fails closed
-            a.retire_protected_runner(a.Receipt(receipt.name, receipt.device, receipt.inode, raw, None))
+            unknown = copy.copy(receipt)
+            object.__setattr__(unknown, 'birth', None)
+            a.retire_protected_runner(unknown)
             self.assertTrue(path.exists())
 
     def test_E4_forged_thread_and_child_callers_refuse_before_report(self):
