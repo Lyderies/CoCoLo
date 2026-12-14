@@ -1,6 +1,6 @@
 # D1745C / D1747 / D1748 STATUS: integration group C (CI run 3 shard time and load-sensitive waits)
 
-## Integration shard time (job timeout 30 -> 45 min)
+## Integration shard time (job timeout 30 -> 60 min)
 
 Derivation per run 3 shard: finished units = the first `done` units of the shard's queue (scripts/parallel_tests.py shard + campaigns_first,
 recorded seconds from scripts/test-timings.json); remaining recorded seconds = the rest (running units included); observed CI ratio =
@@ -16,15 +16,15 @@ recorded seconds from scripts/test-timings.json); remaining recorded seconds = t
 | 8968 (151) | 68 at 1681 s | 484 | 2.51 | 2289 s (38.2 min) |
 | 9175 (149) | 97 at 1681 s | 159 | 2.02 | 1841 s (30.7 min) |
 
-Slowest shard (8968): 38.2 min plus about 2 min runner setup before the first progress line = about 40 min. Conservative bound: its remaining
-484 recorded s at the policy's upper factor 3.0 = 1681 + 484 x 3 / 2 = 2407 s = 40.1 min, about 42 min with setup. 45 min fits with 3-5 min of
-margin, which is thin: the shard is dominated by a few units at 5-9x recorded (write_merge_sweeps#1 212 s vs 22.8 s). If CI run 4 shows a shard
-past 42 min, the honest fix is timeout 60 (no job or matrix change), not more lanes.
+Slowest shard (8968): 1681 + 484 x 2.51 / 2 = 2289 s = 38.2 min, about 40 min with about 2 min runner setup. Sensitivity of the remaining
+484 recorded s (2 balanced lanes, 2 min setup): 3x = 42 min, 4x = 46 min, 6x = 54 min; only about 7.4x passes 60 min, and lane imbalance
+lowers that. The 3.0 in `ci_factor` bounds the scaling of waits; it is not a limit on how slow a shard can run (write_merge_sweeps#1 ran 212 s vs
+22.8 s recorded, 9x). 45 min would fail at about 4x, so the timeout is 60 (a hung shard is cancelled 15 min later; no job, matrix or check name
+changes). If CI run 4 shows a shard past 50 min, look at the slow units, not at the lanes.
 
-## Replay driver module deadline (D1748)
-Only the waits' deadline (WORK_END, read by remaining()/wait_for) is 50 s x ci_factor on CI. MODULE_END (50 s) and the thread-completion rule
-(join_seconds: MODULE_END + 10 s; on CI a module whose waits ran longer still gives each thread 10 s from the stop signal) keep the original
-condition locally exactly. Scaling the readiness wait alone is impossible: wait_for is capped by remaining(), and the same remaining() bounds the
-module's other waits, so a scaled readiness wait with an unscaled remaining() fails at the first call after 50 s.
+## Replay driver module deadline (D1751)
+tests/test_publication_replay_driver.py is exactly the df3f65ac9 version: its 50 s work deadline and 60 s completion condition are unchanged.
+CI run 3 failed StoppedInstanceOrderTests there with 'service did not become ready' at 50.17 s of a 50 s deadline; CI run 4 decides whether that is
+load or real slowness (the module recorded 36 s; a local run on a loaded machine took 47-50 s). No scaling was kept.
 
 No accepted assertion's meaning changed.

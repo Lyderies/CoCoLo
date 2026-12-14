@@ -169,10 +169,9 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
-    # D1745C: a shard holds ~1824 s of recorded work on two lanes (~15 min) and scripts/test-budget-policy.json
-    # puts CI at 2.0x recorded (~30 min); run 3 shards were cancelled at 30 min with 45-90% of units done. 45 min
-    # (as the macOS job) keeps the slowest projection (~37 min) inside the limit without changing any job name.
-    timeout-minutes: 45
+    # D1745C: shard 8968 of CI run 3 projects about 40 min including setup at the observed 2.51x recorded time and about
+    # 54 min at 6x with balanced lanes (docs/requirements/d1745c/STATUS.md). Allow 60 min; no job or check name changes.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
