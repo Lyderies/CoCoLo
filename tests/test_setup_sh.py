@@ -970,6 +970,7 @@ class SetupScriptTests(unittest.TestCase):
             env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+            env = self.private_owner_state(directory, env)  # D1716: own prepared state; a runner has none
             (project / ".codex").mkdir()
             (project / ".codex" / "old.txt").write_text("same content for rename detection\n" * 5)
             (project / ".codex" / "kept.txt").write_text("copy source\n" * 5)
