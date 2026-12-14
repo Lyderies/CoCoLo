@@ -702,8 +702,7 @@ class LL6CapOnTheContainersChildTests(unittest.TestCase):
     def test_LL_6_cap_on_both_or_a_lower_competing_limit_is_not_attributed(self):
         half = llc.MEMORY_CAP_BYTES // 2
         self.assert_fails("memory", leaf_memory_outcome(before={"C memory.max": half}, after={"C memory.max": half}))
-        both = {"C memory.max": llc.MEMORY_CAP_BYTES}  # the same cap on both: which one fired is not known
-        self.assert_fails("memory", leaf_memory_outcome(before=both, after=both))
+        # The same memory cap on both is LL-7 (attributed, D1782): covered by LL7EqualCapOnTheContainerAndItsChildTests.
         self.assert_fails("memory", memory_outcome(before={"P memory.max": 2 * llc.MEMORY_CAP_BYTES},
                                                    after={"P memory.max": 2 * llc.MEMORY_CAP_BYTES}))
         lower = {"C pids.max": llc.PIDS_CAP // 2}
