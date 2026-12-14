@@ -59,16 +59,11 @@ class RealPodmanTests(unittest.TestCase):
         return real_probe.options(self.review)
 
     def podman(self, *args, timeout=60):
-        return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return real_probe.podman(REAL_PODMAN, *args, timeout=timeout)  # D1717: the import-time Podman environment
 
     def remove_test_containers(self):
         """Remove exactly this test's containers: those carrying its own cocolo-test- project label."""
-        listing = self.podman("ps", "--all", f"--filter=label={cr.PROJECT_LABEL}={self.project}", "--format=json")
-        for row in json.loads(listing.stdout or "[]"):
-            name = row["Names"][0]
-            if name.startswith("cocolo-test-") and row["Labels"].get(cr.PROJECT_LABEL) == self.project:
-                self.podman("rm", "--force", "--time=0", name)
+        real_probe.remove_labelled_containers(self.podman, cr.PROJECT_LABEL, self.project)  # D1717: fails loudly
 
     def spec(self, run_id, command, **changes):
         values = dict(run_id=run_id, image=REAL_IMAGE, command=command, workspace=self.workspace,

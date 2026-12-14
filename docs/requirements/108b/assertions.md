@@ -18,3 +18,7 @@ unchanged. The earlier owner decision on RUNNER_OFF "0.8.87" is still open.
   collector gate are removed: the real LearningState and require_authorized_collector_runtime run on a disposable unauthorized root, rc != 0, os.execv and
   collector_startup never called.
 No other assertion changed.
+
+# D1717 real-container test helpers (fix/108-real-tests)
+
+No existing assertion changed or removed. Test-side only; no product code touched. New tests: tests.test_real_probe_helpers (unit).

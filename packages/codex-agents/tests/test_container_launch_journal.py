@@ -713,7 +713,9 @@ DEADLINE_SERVICE = textwrap.dedent('''
     import unittest
     from tests.helper_pins import pin_helpers  # D1677: the watchdog needs the pinned protected runtime copy (after real_probe: it
     pin_helpers(unittest.TestCase())  # captures the account's Podman environment at import, before HOME is replaced)
-    runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-", runner=real_probe.runner(sys.argv[4]),
+    # D1721 R-REAL-5: the engine timeout each create carries, and the container's State before the product removes a refused one
+    runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-",
+                                  runner=real_probe.runner(sys.argv[4], evidence=lambda line: print("[R-REAL-5] " + line, file=sys.stderr, flush=True)),
                                   **real_probe.options(review))
     config = container_launch.ContainerLaunchConfig(image=sys.argv[5], seccomp_profile=sys.argv[6],
                                                     name_prefix="cocolo-test-")
@@ -722,8 +724,14 @@ DEADLINE_SERVICE = textwrap.dedent('''
                             identity_digest="e" * 64, claim_request_id="claim-" + "f" * 32,
                             storage_evidence=b"{}", workspace=None)
     journal.admitted(token, "brg_" + "c" * 32, int(time.time() * 1000) + 600000)
-    started = launcher.start("brg_" + "c" * 32, ("sleep", "600"), workspace=sys.argv[7], run_tag="0" * 32,
-                             deadline_ns=time.monotonic_ns() + int(float(sys.argv[8]) * 1e9))
+    begun = time.monotonic()  # D1720 R-REAL-4: the launch timestamps (this clock is shared with the test process)
+    try:
+        started = launcher.start("brg_" + "c" * 32, ("sleep", "600"), workspace=sys.argv[7], run_tag="0" * 32,
+                                 deadline_ns=time.monotonic_ns() + int(float(sys.argv[8]) * 1e9))
+    except BaseException:
+        print(f"[R-REAL-4] launch began at monotonic {begun:.2f}, failed at {time.monotonic():.2f}: "
+              f"{time.monotonic() - begun:.2f} s used of the {float(sys.argv[8]):g} s deadline", file=sys.stderr, flush=True)
+        raise
     print(json.dumps([started.name, time.monotonic()]), flush=True)
     time.sleep(600)
 ''')
@@ -779,16 +787,11 @@ class RealContainerLaunchTests(unittest.TestCase):
         self.directory = Path(private_folder(self)) / 'launches'
 
     def podman(self, *args, timeout=60):
-        return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return real_probe.podman(REAL_PODMAN, *args, timeout=timeout)  # D1717: the import-time Podman environment
 
     def remove_test_containers(self):
         """Remove exactly this test's containers: those carrying its own cocolo-test- project label."""
-        listing = self.podman('ps', '--all', f'--filter=label={cr.PROJECT_LABEL}={self.project}', '--format=json')
-        for row in json.loads(listing.stdout or '[]'):
-            name = row['Names'][0]
-            if name.startswith('cocolo-test-') and row['Labels'].get(cr.PROJECT_LABEL) == self.project:
-                self.podman('rm', '--force', '--time=0', name)
+        real_probe.remove_labelled_containers(self.podman, cr.PROJECT_LABEL, self.project)  # D1717: fails loudly
 
     def launcher(self):
         runtime = cr.ContainerRuntime(self.project, name_prefix='cocolo-test-', runner=real_probe.runner(REAL_PODMAN),
@@ -810,7 +813,7 @@ class RealContainerLaunchTests(unittest.TestCase):
         return token, registry, ticket
 
     def exists(self, name):
-        return self.podman('container', 'exists', name).returncode == 0
+        return real_probe.exists(self.podman, name)  # D1723: exit 125 (cannot connect) raises, never reads as absent
 
     @staticmethod
     def run_child_recorded(*args, **kwargs):
@@ -863,22 +866,21 @@ class RealContainerLaunchTests(unittest.TestCase):
 
     def test_real_deadline_fires_with_the_service_killed(self):
         seconds = 4
+        spawned_at = time.monotonic()
         service = subprocess.Popen(
             [sys.executable, '-B', '-c', DEADLINE_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
              REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, str(seconds), str(REPOSITORY_ROOT),
              json.dumps(self.review)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
             env=real_probe.child_environment())  # D1669: the child runs Podman as the account, not as the fixture HOME
-        try:
+        with real_probe.service_cleanup(service):  # D1723: group kill, bounded reap, close; the note joins any failure
             line = service.stdout.readline().decode()
-            self.assertTrue(line, service.stderr.read(4096).decode() if not line else '')
+            self.assertTrue(line, '' if line else (  # D1720 R-REAL-4: the start failure, with the timestamps
+                f'the service printed no launch line {time.monotonic() - spawned_at:.2f} s after it was spawned '
+                f'(child start-up included; deadline {seconds} s counted from inside the child); its stderr:\n'
+                + service.stderr.read(4096).decode()))
             name, _ = json.loads(line)
             launched_at = time.monotonic()
-        finally:
-            os.killpg(service.pid, signal.SIGKILL)  # the service is gone; only podman can stop it now
-            service.wait(10)
-            service.stdout.close()
-            service.stderr.close()
         self.assertEqual('running', self.podman('inspect', name, '--format', '{{.State.Status}}').stdout.strip())
         deadline = time.monotonic() + seconds + 20
         while time.monotonic() < deadline:
