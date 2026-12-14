@@ -14,6 +14,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from setup_fixture_state import (fixture_spawn_guard_state, guard_state_at, prepared_account_home,  # noqa: E402
+                                 under_fixture_guard_state)
+
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = ROOT / "setup.sh"
 
@@ -1202,6 +1206,14 @@ class WizardTerminalTests(unittest.TestCase):
     })
 
     def setUp(self) -> None:
+        # D1727: the fixture below starts helper processes (getconf, the trusted Python's state check, git). When this
+        # process has imported the runtime's spawn guard, that guard judges them by this process's own owner state,
+        # which a fresh CI account does not have. Only the fixture runs in a private prepared one; the wizard under
+        # test never does (it reads its own HOME and XDG_STATE_HOME, and a fresh account stays fresh).
+        with fixture_spawn_guard_state():
+            self._fixture_set_up()
+
+    def _fixture_set_up(self) -> None:
         if type(self) is WizardTerminalTests and self._testMethodName not in KEPT_TERMINAL_RUNS:
             self.skipTest("runs in-process with the same body (test_setup_wizard_direct)")
         if TRUSTED_PY is None:
@@ -1350,12 +1362,18 @@ class WizardTerminalTests(unittest.TestCase):
         import termios
 
         env = dict(self.env, **(extra_env or {}))
+        # D1727: only the forked child's own exec is judged by a prepared state (the harness plumbing, in this process's
+        # spawn guard); the wizard it becomes reads its own HOME and XDG_STATE_HOME, so a fresh account stays fresh.
+        plumbing = tempfile.TemporaryDirectory()
+        self.addCleanup(plumbing.cleanup)
+        plumbing_home = prepared_account_home(plumbing.name)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(cwd)
-            if direct:
-                os.execve(str(SETUP), [str(SETUP)], env)
-            os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
+            with guard_state_at(plumbing_home):
+                if direct:
+                    os.execve(str(SETUP), [str(SETUP)], env)
+                os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
         self.addCleanup(self._reap)
 
@@ -1487,6 +1505,7 @@ class WizardTerminalTests(unittest.TestCase):
                 return base
         self.skipTest("no folder outside the temporary roots is available")
 
+    @under_fixture_guard_state
     def make_project(self, name: str = "project", base: Path | None = None) -> tuple[Path, Path]:
         project = (base or self.base) / name
         project.mkdir()
@@ -1650,6 +1669,7 @@ class WizardTerminalTests(unittest.TestCase):
         self.assertNotIn("\x7f", self.screen)  # control characters are removed
         self.assertNotIn("/elsewhere", plain)  # the state root itself is never shown
 
+    @under_fixture_guard_state
     def plant_legacy_records(self) -> str:
         """An old-format records folder in the test home, as a session on ~/Library could make."""
 
@@ -2236,13 +2256,14 @@ class WizardTerminalTests(unittest.TestCase):
         project, checks = self.make_project()
         routing_in = self.base / "par.json"
         routing_in.write_text(json.dumps({"version": 1, "roles": {}, "verifiers": {}}))
-        subprocess.run(
-            [TRUSTED_PY, str(ROOT / "scripts" / "install.py"), "install", "--target", str(project),
-             "--project-agent-routing", str(routing_in), "--operational-checks", str(checks), "--apply"],
-            check=True, capture_output=True, env=self.env)
-        subprocess.run(["git", "-C", str(project), "add", "-A"], check=True, env=self.env)
-        subprocess.run(["git", "-C", str(project), "commit", "-qm", "adopt"], check=True, env=self.env)
-        before = self.commit_count(project)
+        with fixture_spawn_guard_state():  # D1727: fixture setup, before the wizard under test starts
+            subprocess.run(
+                [TRUSTED_PY, str(ROOT / "scripts" / "install.py"), "install", "--target", str(project),
+                 "--project-agent-routing", str(routing_in), "--operational-checks", str(checks), "--apply"],
+                check=True, capture_output=True, env=self.env)
+            subprocess.run(["git", "-C", str(project), "add", "-A"], check=True, env=self.env)
+            subprocess.run(["git", "-C", str(project), "commit", "-qm", "adopt"], check=True, env=self.env)
+            before = self.commit_count(project)
         self.start(project)
         self.expect("Everything looks good")
         self.send("\r")
@@ -2262,10 +2283,11 @@ class WizardTerminalTests(unittest.TestCase):
         self.send("\r")
         final = self.finish_after_install()
         self.assertIn("; committed", final)
-        self.assertEqual(self.commit_count(project), before + 1)
-        changed = subprocess.run(
-            ["git", "-C", str(project), "show", "--name-only", "--format=", "HEAD"],
-            capture_output=True, text=True, env=self.env).stdout.split()
+        with fixture_spawn_guard_state():  # D1727: reading the result back, after the wizard ended
+            self.assertEqual(self.commit_count(project), before + 1)
+            changed = subprocess.run(
+                ["git", "-C", str(project), "show", "--name-only", "--format=", "HEAD"],
+                capture_output=True, text=True, env=self.env).stdout.split()
         self.assertEqual(changed, [".codex/orchestration/provider-routing.json"])
 
     def failed_install_to_summary_menu(self, project: Path, checks: Path) -> None:
@@ -2921,8 +2943,9 @@ class WizardTerminalTests(unittest.TestCase):
             for name in ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"):
                 (hooks / name).write_text(f"#!/bin/sh\necho {name} >> '{ran}'\nexit 1\n")
                 (hooks / name).chmod(0o755)
-        subprocess.run(["git", "-C", str(project), "config", "core.hooksPath", "githooks"],
-                       check=True, env=self.env)
+        with fixture_spawn_guard_state():  # D1727: fixture setup, before the wizard under test starts
+            subprocess.run(["git", "-C", str(project), "config", "core.hooksPath", "githooks"],
+                           check=True, env=self.env)
         self.drive_to_commit_menu(project, checks)
         plain = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\(B", "", self.screen)
         self.assertIn("Setup commits with Git's plumbing commands only", re.sub(r"\s+", " ", plain))

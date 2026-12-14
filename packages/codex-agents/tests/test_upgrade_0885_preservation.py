@@ -128,7 +128,6 @@ def sealed_envelope(path: Path):
                                    document['patch_digest'], raw)
 
 
-@requirements('B0886R1-UPGRADE', 'A3-UPGRADE', why_not_scenario=WHY)
 def private_owner_state(test):
     """D1716: the git admission this process runs under needs an existing private owner state folder. Give the test its
     own (a private temporary account home with .local/state/codex-agents, 0700); the product check itself is untouched."""
@@ -155,6 +154,7 @@ def private_owner_state(test):
     return Both()
 
 
+@requirements('B0886R1-UPGRADE', 'A3-UPGRADE', why_not_scenario=WHY)
 class Upgrade0885PreservationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
