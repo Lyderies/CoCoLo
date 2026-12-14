@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib
 import importlib.util
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -751,6 +753,31 @@ class RealEnvLogicTests(unittest.TestCase):
         helpers = sys.modules[runtime.__package__ + ".installed_helpers"]
         self.assertEqual(hashlib.sha256(Path(engine).read_bytes()).hexdigest(),
                          helpers.ENGINE_DIGESTS[engine])
+
+    @requirements("S29a-8")
+    def test_LL_1_probe_runs_with_its_own_private_owner_state_not_the_absent_real_one(self):
+        """D1726: on a CI runner the owner state folder is absent, so the copy's spawn guard cannot rule out a session
+        and refuses. The check must run with its own private 0700 owner state, and give the environment back."""
+        seen = {}
+
+        def make_env():
+            runtime = llc.reviewed_probe_runtime(self.folder)
+            self.addCleanup(llc.unload_probe_runtime, runtime)
+            guard = importlib.import_module(runtime.__package__ + ".child_launch")
+            seen["answer"] = guard.runner_session_active()
+            seen["root"] = guard.runner_sessions_root()
+            raise RuntimeError("stop after the guard answer")
+
+        absent = self.folder / "absent-home"  # a runner's home: no ~/.local/state/codex-agents
+        absent.mkdir(mode=0o700)
+        before = {"HOME": str(absent), "XDG_STATE_HOME": str(absent / ".local" / "state")}
+        with mock.patch.dict(os.environ, before), contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop("CODEX_HOME", None)
+            llc.main([], platform="linux", make_env=make_env)
+            self.assertEqual(before, {key: os.environ.get(key) for key in before})
+        self.assertIsNone(seen["answer"])
+        self.assertFalse(str(seen["root"]).startswith(str(absent)))
+        self.assertFalse(seen["root"].exists())
 
     @requirements("S29a-6", "S29a-8")
     def test_S29a_8_unreviewed_candidate_is_rejected_before_podman_and_cleans_setup(self):
