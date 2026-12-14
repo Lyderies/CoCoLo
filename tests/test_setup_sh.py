@@ -15,8 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from setup_fixture_state import (fixture_spawn_guard_state, guard_state_at, prepared_account_home,  # noqa: E402
-                                 under_fixture_guard_state)
+from setup_fixture_state import fixture_spawn_guard_state, under_fixture_guard_state  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = ROOT / "setup.sh"
@@ -1362,18 +1361,12 @@ class WizardTerminalTests(unittest.TestCase):
         import termios
 
         env = dict(self.env, **(extra_env or {}))
-        # D1727: only the forked child's own exec is judged by a prepared state (the harness plumbing, in this process's
-        # spawn guard); the wizard it becomes reads its own HOME and XDG_STATE_HOME, so a fresh account stays fresh.
-        plumbing = tempfile.TemporaryDirectory()
-        self.addCleanup(plumbing.cleanup)
-        plumbing_home = prepared_account_home(plumbing.name)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(cwd)
-            with guard_state_at(plumbing_home):
-                if direct:
-                    os.execve(str(SETUP), [str(SETUP)], env)
-                os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
+            if direct:
+                os.execve(str(SETUP), [str(SETUP)], env)
+            os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
         self.addCleanup(self._reap)
 
