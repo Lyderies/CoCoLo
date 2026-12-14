@@ -494,6 +494,10 @@ class Guarded(cr.SubprocessPodman):
 
     def __init__(self, path, allowed):
         super().__init__(path)
+        # D1721 R-REAL-1 (missed by D1717): like real_probe.runner, run every command in the import-time Podman environment,
+        # not in whatever this process holds when the client is built (run 4: the sweep listing was refused as
+        # podman_unavailable while the same listing through real_probe.runner answered).
+        self._environment = dict(real_probe._IMPORT_PODMAN_ENVIRONMENT)
         self.allowed = allowed
 
     def __call__(self, args, timeout):
@@ -515,6 +519,10 @@ class RealOrphanFixtureAdmissionTests(unittest.TestCase):
         import inspect
         source = inspect.getsource(RealPodmanTests.test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept)
         self.assertIn('self.journal.admitted(', source)
+
+
+# D1721: seconds of engine timeout of the kept container; inside the 600 s admitted deadline the test records.
+LIVE_ENGINE_TIMEOUT = 300
 
 
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
@@ -540,16 +548,20 @@ class RealPodmanTests(unittest.TestCase):
         self.config = container_launch.ContainerLaunchConfig(image=REAL_IMAGE, seccomp_profile='/nonexistent',
                                                              name_prefix='cocolo-test-', grace_seconds=1)
         self.runtime = cr.ContainerRuntime(self.project, name_prefix='cocolo-test-',
-                                           runner=cr.SubprocessPodman(REAL_PODMAN))
+                                           runner=real_probe.runner(REAL_PODMAN))  # D1721: import-time environment
         self.created = set()
 
-    def container(self, token):
+    def container(self, token, timeout=None):
         identity = self.runtime.identity(token)
         self.assertTrue(identity.name.startswith('cocolo-test-'))
         self.created.add(identity.name)
         self.addCleanup(self.podman, 'rm', '--force', '--time=0', identity.name)
         labels = [f'--label={key}={value}' for key, value in identity.labels.items()]
-        made = self.podman('run', '--detach', '--pull=never', f'--name={identity.name}', *labels, REAL_IMAGE,
+        # D1721 R-REAL-5: a kept (live) container carries the engine timeout the product's create gives every admitted run
+        # (`podman --timeout`, enforced by conmon); without it the sweep's deadline check finds enforcement lost and stops
+        # the live container ("the effective engine timeout is missing", run 4). Shorter than the admitted deadline.
+        limit = [f'--timeout={timeout}'] if timeout is not None else []
+        made = self.podman('run', '--detach', '--pull=never', f'--name={identity.name}', *labels, *limit, REAL_IMAGE,
                            'sleep', '600')
         self.assertEqual(0, made.returncode, made.stderr)
         self.created.add(made.stdout.strip())
@@ -562,7 +574,7 @@ class RealPodmanTests(unittest.TestCase):
         launcher = container_launch.ContainerLauncher(self.runtime, self.journal, self.config)
         token = real_probe.readable_intent(launcher)  # D1674: readable custody
         self.journal.admitted(token, 'brg_' + secrets.token_hex(16), int(time.time() * 1000) + 600_000)  # D1677: deadline recorded
-        live = self.container(token)
+        live = self.container(token, timeout=LIVE_ENGINE_TIMEOUT)
         orphan = self.container('lnc_' + secrets.token_hex(16))
         self.assertEqual('running', self.status(live.name))
         self.assertEqual('running', self.status(orphan.name))
@@ -578,7 +590,7 @@ class RealPodmanTests(unittest.TestCase):
                              [(item.reason_code, item.subject, item.outcome) for item in mine])
         except AssertionError as failure:
             raise AssertionError(f'{failure}\n[R-REAL-4] the sweep found: '
-                                 + '; '.join(f'{item.reason_code}/{item.outcome}/{item.subject}: {item.project_id}'
+                                 + '; '.join(f'{item.reason_code}/{item.outcome}/{item.subject}: {item.project_id} ({item.text})'
                                              for item in findings)
                                  + f'\n[R-REAL-4] the orphan decisions made before the sweep: {decisions}') from None
 

@@ -43,6 +43,54 @@ def pin_test_engine(owner, path):
     owner.enterClassContext(mock.patch.dict(installed_helpers.ENGINE_DIGESTS, {path: digest}))
     installed_helpers.checked_engine(path, cr.PODMAN_PATHS)
     owner.test_engine = (path, digest)
+    owner.enterClassContext(mock.patch.object(subprocess, "Popen", watchdog_pinning_popen(subprocess.Popen, path, digest)))
+
+
+# D1721 R-REAL-5: the product starts its watchdog as a FRESH interpreter (bridge._WatchdogOwner.start: isolation flags,
+# bare environment, the protected copy's process_tree.py), which never sees a patch made in the test process or in the
+# service child. The switched-off build records no engine fingerprint, so that interpreter's checked_engine raised "installed
+# helper has no recorded digest" 0.1 s after start (run 4: watchdog record exit 2). The accepted D1707 pattern: record the
+# fingerprint as a LITERAL in the launched interpreter (helper_pins.engine_bootstrap), never through an environment
+# variable or a product bypass. Only the watchdog launch is rewritten; the protected copy's files were already verified by
+# protected_helper before the command was built, and the rewritten command imports that very copy.
+WATCHDOG_HELPER = "codex_agents/process_tree.py"
+
+
+def watchdog_command(command, path, digest):
+    """`command` with a literal engine fingerprint in the launched watchdog, or `command` unchanged when it is not the
+    container-mode watchdog launch (interpreter, isolation flags, `.../codex_agents/process_tree.py`, `--container`)."""
+    command = list(command)
+    if not command or command[0] != sys.executable or "--container" not in command or "-c" in command:
+        return command
+    index = next((i for i, part in enumerate(command) if str(part).endswith("/" + WATCHDOG_HELPER)), None)
+    if index is None:
+        return command
+    root = os.path.dirname(os.path.dirname(str(command[index])))  # the verified runtime copy's orchestration folder
+    bootstrap = (f"import sys; sys.path.insert(0, {root!r}); "
+                 "from codex_agents import container_runtime as cr, installed_helpers; "
+                 f"cr.PODMAN_PATHS = ({str(path)!r},); "
+                 f"installed_helpers.ENGINE_DIGESTS = {{{str(path)!r}: {digest!r}}}; "
+                 "import runpy; sys.argv = ['process_tree.py', *sys.argv[1:]]; "
+                 "runpy.run_module('codex_agents.process_tree', run_name='__main__')")
+    return [*command[:index], "-c", bootstrap, *command[index + 1:]]
+
+
+def watchdog_pinning_popen(popen, path, digest):
+    """A `subprocess.Popen` replacement that starts the container watchdog with the engine fingerprint (see above). A
+    subclass while `popen` is a class, so isinstance checks and subclassing elsewhere still work."""
+    if isinstance(popen, type):
+        class PinningPopen(popen):
+            def __init__(self, command, *args, **kwargs):
+                if isinstance(command, (list, tuple)):
+                    command = watchdog_command(command, path, digest)
+                super().__init__(command, *args, **kwargs)
+        return PinningPopen
+
+    def start(command, *args, **kwargs):
+        if isinstance(command, (list, tuple)):
+            command = watchdog_command(command, path, digest)
+        return popen(command, *args, **kwargs)
+    return start
 
 
 # D1665: the Podman environment (HOME, TMPDIR, ...) this process had when the test module was imported, before any
@@ -124,9 +172,13 @@ def remove_labelled_networks(call, label, value, prefix="cocolo-test-"):
                 checked(removed, f"network rm {row['name']}")
 
 
-def runner(path, **kwargs):
+def runner(path, *, evidence=None, **kwargs):
     """A SubprocessPodman whose every container create names the fixed hostname, and whose every command runs in the
-    Podman environment the account really has (the one at import), not a fixture's replaced HOME (D1665)."""
+    Podman environment the account really has (the one at import), not a fixture's replaced HOME (D1665).
+
+    D1721 R-REAL-5: with `evidence` (a callable taking one line of text) the client also reports the engine timeout each
+    `create` carries and, before the first `rm`/`stop` of a container (the product removes a refused container), that
+    container's `inspect` State (ExitCode, Error, StartedAt, FinishedAt, OOMKilled). It only reads; it never raises."""
     from codex_agents.container_runtime import SubprocessPodman
 
     class PinnedHostname(SubprocessPodman):
@@ -134,7 +186,25 @@ def runner(path, **kwargs):
             args = list(args)
             if args[:1] == ["create"]:
                 args.insert(1, "--hostname=" + HOSTNAME)
+            if evidence is not None:
+                self._report(args)
             return super().__call__(args, timeout)
+
+        def _report(self, args):
+            try:
+                if args[:1] == ["create"]:
+                    given = [item for item in args if str(item).startswith("--timeout")]
+                    evidence(f"podman create carries {given or 'no --timeout'}")
+                elif args[:1] in (["rm"], ["stop"]) and args[-1:] and not str(args[-1]).startswith("-") \
+                        and args[-1] not in self.__dict__.setdefault("_reported", set()):
+                    self._reported.add(args[-1])
+                    found = super().__call__(["container", "inspect", args[-1], "--format",
+                                              "{{json .State}} timeout={{.Config.Timeout}}"], 30)
+                    evidence(f"before `{args[0]}` of {args[-1]}: "
+                             + (found.stdout.strip() if found.returncode == 0 else
+                                f"inspect exit {found.returncode}: {(found.stderr or '').strip()}"))
+            except Exception as error:  # noqa: BLE001 - evidence must never replace the failure it describes
+                evidence(f"<evidence unavailable: {type(error).__name__}: {error}>")
 
     client = PinnedHostname(path, **kwargs)
     client._environment = dict(_IMPORT_PODMAN_ENVIRONMENT)
@@ -177,6 +247,7 @@ def patch_in_child(reviewed):
     path, digest = reviewed["test_engine"]
     mock.patch.dict(installed_helpers.ENGINE_DIGESTS, {path: digest}).start()
     installed_helpers.checked_engine(path, cr.PODMAN_PATHS)
+    mock.patch.object(subprocess, "Popen", watchdog_pinning_popen(subprocess.Popen, path, digest)).start()  # D1721 R-REAL-5
     authority = admission_authority(reviewed["state_root"])
     authority.__enter__()
     atexit.register(authority.__exit__, None, None, None)

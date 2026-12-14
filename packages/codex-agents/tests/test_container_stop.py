@@ -38,6 +38,7 @@ from types import SimpleNamespace
 from test_framework import requirements
 from tests.login_identity_support import PLACEHOLDER, fixture_bind_identity, install_after_observer
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -63,6 +64,7 @@ from tests.test_container_launch_journal import (BRIDGE, CONTAINER_PROJECT, HAND
 from tests.test_container_runtime import FakeClock, FakeHostFiles, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 
 from codex_agents import bridge, container_launch, launch_journal, process_tree
+from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
 from codex_agents import container_runtime as cr
 from codex_agents.codex_worker import CodexWorkerLimits, CodexWorkerPool
 from codex_agents.launch_journal import JournalError, LaunchJournal
@@ -1077,6 +1079,68 @@ elif args[:1] == ['stop']:
         time.sleep(600)
     open(gone, 'w').close()
 """
+
+
+class WatchdogEngineFingerprintTests(unittest.TestCase):
+    """D1721 R-REAL-5: the watchdog is a FRESH interpreter, so a fingerprint pinned in the test process or its service child
+    never reaches it. Run 4 (real Podman): watchdog record exit 2 "installed helper has no recorded digest" after 0.1 s.
+    Here a fake podman stands in for the engine; the launch command is the product's (isolation flags, bare environment)."""
+
+    RUN = 'lnc_' + '1' * 32
+    LABELS = {cr.PROJECT_LABEL: 'cocolo-test-x', cr.RUN_LABEL: RUN}
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix='cocolo-test-', dir=SHORT_TMP)
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.record = os.path.join(self.folder, 'record.json')
+        self.podman = os.path.join(self.folder, 'podman')
+        Path(self.podman).write_text(FAKE_PODMAN.replace('@PYTHON@', sys.executable)
+                                     .replace('@FOLDER@', repr(self.folder)).replace('@MODE@', repr('ok'))
+                                     .replace('@LABELS@', repr(self.LABELS)))
+        os.chmod(self.podman, 0o700)
+
+    def watch(self, rewrite):
+        child = subprocess.Popen(['/bin/sleep', '600'], start_new_session=True)
+        self.addCleanup(child.wait)
+        self.addCleanup(lambda: child.poll() is None and child.kill())
+        tree = process_tree.ProcessTree(child.pid, None)
+        self.assertTrue(wait_until(lambda: tree.identify(process_tree.process_table()), 5))
+        config = {'project': 'cocolo-test-x', 'prefix': cr.DEFAULT_NAME_PREFIX, 'podman': self.podman, 'global': [],
+                  'name': 'cocolo-run-' + '2' * 32, 'grace': 1, 'cgroup': None, 'parent': 99_999_999,
+                  'run': self.RUN, 'record': self.record}
+        helper = str(ORCHESTRATION_ROOT / 'codex_agents' / 'process_tree.py')
+        command = [sys.executable, *PYTHON_ISOLATION_FLAGS, helper, str(child.pid), tree.root_birth,
+                   repr(time.monotonic() + 600), '--container', json.dumps(config)]
+        if rewrite:
+            digest = hashlib.sha256(Path(self.podman).read_bytes()).hexdigest()
+            command = real_probe.watchdog_command(command, self.podman, digest)
+        else:  # a fresh interpreter that only has the fixed path, as the real engine path is in PODMAN_PATHS
+            index = command.index(helper)
+            command = [*command[:index], '-c',
+                       f'import sys; sys.path.insert(0, {str(ORCHESTRATION_ROOT)!r}); '
+                       'from codex_agents import container_runtime as cr; '
+                       f'cr.PODMAN_PATHS = ({self.podman!r},); '
+                       "import runpy; sys.argv = ['process_tree.py', *sys.argv[1:]]; "
+                       "runpy.run_module('codex_agents.process_tree', run_name='__main__')", *command[index + 1:]]
+        watchdog = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, start_new_session=True, env={'PATH': os.defpath})
+        self.addCleanup(lambda: watchdog.poll() is None and watchdog.kill())
+        status = watchdog.wait(40)
+        return status, json.loads(Path(self.record).read_text()), child
+
+    def test_R_REAL_5_a_watchdog_without_the_fingerprint_fails_as_in_run_4(self):
+        status, record, _ = self.watch(rewrite=False)
+        self.assertEqual(('error', 2), (record['outcome'], record['exit']))
+        self.assertEqual(2, status)
+        self.assertIn('no recorded digest', record['detail'])
+        self.assertFalse(os.path.exists(os.path.join(self.folder, 'gone')))  # it never stopped the container
+
+    def test_R_REAL_5_a_watchdog_given_the_fingerprint_stops_the_container(self):
+        status, record, child = self.watch(rewrite=True)
+        self.assertEqual(process_tree.WATCHDOG_EXIT_GONE, status)
+        self.assertEqual(('gone', 0), (record['outcome'], record['exit']))
+        self.assertTrue(os.path.exists(os.path.join(self.folder, 'gone')))
+        self.assertIsNotNone(child.wait(5))
 
 
 class WatchdogProductionPathTests(unittest.TestCase):

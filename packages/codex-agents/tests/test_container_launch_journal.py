@@ -713,7 +713,9 @@ DEADLINE_SERVICE = textwrap.dedent('''
     import unittest
     from tests.helper_pins import pin_helpers  # D1677: the watchdog needs the pinned protected runtime copy (after real_probe: it
     pin_helpers(unittest.TestCase())  # captures the account's Podman environment at import, before HOME is replaced)
-    runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-", runner=real_probe.runner(sys.argv[4]),
+    # D1721 R-REAL-5: the engine timeout each create carries, and the container's State before the product removes a refused one
+    runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-",
+                                  runner=real_probe.runner(sys.argv[4], evidence=lambda line: print("[R-REAL-5] " + line, file=sys.stderr, flush=True)),
                                   **real_probe.options(review))
     config = container_launch.ContainerLaunchConfig(image=sys.argv[5], seccomp_profile=sys.argv[6],
                                                     name_prefix="cocolo-test-")

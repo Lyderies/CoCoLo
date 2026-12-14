@@ -1,5 +1,28 @@
 # 108c STATUS (fix/108-real-tests)
 
+## D1721 (R-REAL-5, fix round 2 of 2): implemented, tests only; the primary reruns the real podman-e2e
+Causes from run 4 (reviews/040-108-real3b-analysis/run4-evidence.txt):
+1. Watchdog tests: confirmed. The watchdog is a fresh interpreter (bridge._WatchdogOwner.start, bridge.py:707-730, bare env,
+   isolation flags, protected copy's process_tree.py); ENGINE_DIGESTS is empty in the copy (installed_helpers.py:24), so
+   checked_engine raised "no recorded digest" (record exit 2). Fix: real_probe.watchdog_command/watchdog_pinning_popen
+   (literal pins, same pattern as helper_pins.engine_bootstrap). No product change.
+2. Health sweep podman_unavailable: NOT the digest (checked_engine failure is a ValueError, never the Refusal). The sweep's
+   client `Guarded` built a plain SubprocessPodman, which captures os.environ at construction, not the import-time Podman
+   environment (the D1717 R-REAL-1 gap; sweep_decisions used real_probe.runner and listed fine). Fixed. Second cause found
+   in the same test, which would have surfaced next: the "live" container was started by `podman run` with no `--timeout`, so
+   runtime.deadline_problem (container_runtime.py:2003-2004) returns the positive-loss text "effective engine timeout is
+   missing" and health_containers.py:219-221 marks it 'ended' (the sweep would STOP the container the test expects kept).
+   Fixed: `--timeout=300` on the kept container (admitted deadline is 600 s). Findings now print their text.
+3. Launch test (4 s deadline): cause identified, NOT fixable test-side without changing the accepted 4 s timing. The launch
+   gives the engine `--timeout=floor(remaining - min(10, remaining/2))` (container_launch.py:909-914). With ~3.5 s left after
+   the child's start-up that is 1 s, so conmon kills the container 1 s after it starts while the start check (several
+   podman/ssh round trips, ~3 s) still reads cgroups: every check "missing", exec "container state improper" (container not
+   running). The 4 s deadline includes the child's own import/start-up (run 4: refused after 2.97 s). Added evidence for the
+   real rerun: the child prints "[R-REAL-5] podman create carries [--timeout=N]" and the container's State (ExitCode, Error,
+   StartedAt, FinishedAt, OOMKilled) before the product removes it. PRIMARY DECISION: a longer deadline for this test
+   (changes the accepted `seconds = 4`) or accept as budget limit; the product behaviour (short run -> short engine timeout)
+   is by design.
+
 D1717 (R-REAL-1..3) committed d0d83affa. D1720 (R-REAL-4: failure diagnostics, test-side only) implemented; see the commit
 "D1720 ..." on this branch. Resume point: the primary reruns the real podman-e2e to capture the new evidence.
 

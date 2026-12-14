@@ -9,3 +9,9 @@ No assertion was changed, removed or loosened, and no timing changed. Message-on
   message adds the launch timestamps; the finally clause uses `end_service_group` (cleanup only).
 - test_health_containers orphan test: the same three assertions, unchanged, now inside `try/except AssertionError` that
   re-raises with the sweep findings and the pre-sweep orphan decisions appended.
+
+# D1721 (R-REAL-5)
+
+No assertion was changed, removed or loosened, and no timing changed. Fixture changes only: test_health_containers `Guarded`
+uses the import-time Podman environment; the kept container of the orphan test is started with `--timeout=300`; the failure
+message of the sweep findings adds each finding's text; the launch service child's runner reports evidence lines.

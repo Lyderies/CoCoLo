@@ -196,6 +196,108 @@ class StopEvidenceTests(unittest.TestCase):
         self.assertIn("SHORTER than the product's own worst case", text)
 
 
+class WatchdogPinningTests(unittest.TestCase):
+    """D1721 R-REAL-5 (no process, no Podman): the container watchdog launch carries the engine fingerprint as a literal."""
+
+    HELPER = "/copy/.codex/orchestration/codex_agents/process_tree.py"
+
+    def launch(self):
+        import sys
+        return [sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", self.HELPER, "42", "birth", "1.0",
+                "--container", "{}"]
+
+    def test_R_REAL_5_the_watchdog_launch_records_the_engine_digest_as_a_literal(self):
+        command = real_probe.watchdog_command(self.launch(), "/engine/podman", "d" * 64)
+        self.assertIn("-c", command)
+        script = command[command.index("-c") + 1]
+        self.assertIn("installed_helpers.ENGINE_DIGESTS = {'/engine/podman': '" + "d" * 64 + "'}", script)
+        self.assertIn("sys.path.insert(0, '/copy/.codex/orchestration')", script)  # the verified copy, not the source tree
+        self.assertEqual(["--container", "{}"], command[-2:])
+        self.assertEqual(["42", "birth", "1.0"], command[command.index("-c") + 2:command.index("--container")])
+        self.assertNotIn(self.HELPER, command)
+
+    def test_R_REAL_5_no_environment_variable_and_no_other_command_is_touched(self):
+        import sys
+        other = [sys.executable, "-I", self.HELPER, "42"]  # not the container watchdog
+        self.assertEqual(other, real_probe.watchdog_command(other, "/e", "d" * 64))
+        podman = ["/engine/podman", "ps"]
+        self.assertEqual(podman, real_probe.watchdog_command(podman, "/e", "d" * 64))
+        self.assertNotIn("environ", "".join(real_probe.watchdog_command(self.launch(), "/e", "d" * 64)))
+
+    def test_R_REAL_5_the_pinned_popen_rewrites_only_the_watchdog_and_stays_a_popen(self):
+        seen = []
+
+        class Recording:
+            def __init__(self, command, *args, **kwargs):
+                seen.append(command)
+
+        pinned = real_probe.watchdog_pinning_popen(Recording, "/engine/podman", "d" * 64)
+        self.assertTrue(issubclass(pinned, Recording))
+        pinned(self.launch(), env={})
+        pinned(["/bin/echo", "x"])
+        self.assertIn("-c", seen[0])
+        self.assertEqual(["/bin/echo", "x"], seen[1])
+
+    def test_R_REAL_5_every_real_class_and_service_child_pins_the_watchdog_launch(self):
+        import inspect
+        self.assertIn("watchdog_pinning_popen(", inspect.getsource(real_probe.pin_test_engine))
+        self.assertIn("watchdog_pinning_popen(", inspect.getsource(real_probe.patch_in_child))
+
+
+class EvidenceRunnerTests(unittest.TestCase):
+    """D1721 R-REAL-5 (no Podman): the evidence client reports the create's engine timeout and the container's State before a
+    removal, never raises, and passes every command through unchanged."""
+
+    def run_with(self, calls, answer):
+        from codex_agents import container_runtime as cr
+        lines, seen = [], []
+
+        def fake(self, args, timeout):
+            seen.append(list(args))
+            return answer(list(args))
+
+        client = real_probe.runner("/nonexistent/podman", evidence=lines.append)
+        with mock.patch.object(cr.SubprocessPodman, "__call__", fake):
+            for args in calls:
+                client(args, 5)
+        return lines, seen
+
+    def test_R_REAL_5_the_create_timeout_and_the_state_before_the_first_removal_are_reported(self):
+        state = '{"ExitCode":137,"Error":"","FinishedAt":"2026-12-14T00:00:01Z","OOMKilled":false} timeout=1'
+        lines, seen = self.run_with(
+            [["create", "--timeout=1", "image"], ["rm", "--force", "--time=0", "cocolo-test-x"],
+             ["rm", "--force", "--time=0", "cocolo-test-x"]],
+            lambda args: completed(0, state if args[:1] == ["container"] else ""))
+        self.assertEqual("podman create carries ['--timeout=1']", lines[0])
+        self.assertEqual(2, len(lines))  # the second removal of the same container reports nothing more
+        self.assertIn('"ExitCode":137', lines[1])
+        self.assertIn("timeout=1", lines[1])
+        self.assertEqual(["create", "--hostname=" + real_probe.HOSTNAME, "--timeout=1", "image"], seen[0])
+        self.assertEqual(["rm", "--force", "--time=0", "cocolo-test-x"], seen[2])
+
+    def test_R_REAL_5_an_inspect_that_fails_is_written_down_not_raised(self):
+        def answer(args):
+            if args[:1] == ["container"]:
+                raise OSError("boom")
+            return completed(0)
+
+        lines, _ = self.run_with([["rm", "--force", "cocolo-test-y"]], answer)
+        self.assertIn("evidence unavailable: OSError: boom", lines[0])
+
+    def test_R_REAL_5_the_orphan_test_client_runs_in_the_import_time_environment(self):
+        from tests.test_health_containers import Guarded
+        snapshot = {"HOME": "/account/home", "TMPDIR": "/account/tmp"}
+        with mock.patch.object(real_probe, "_IMPORT_PODMAN_ENVIRONMENT", snapshot), \
+                mock.patch.dict(os.environ, {"HOME": "/fixture/home"}):
+            self.assertEqual(snapshot, Guarded("/nonexistent/podman", set())._environment)
+
+    def test_R_REAL_5_the_kept_container_carries_an_engine_timeout_inside_the_admitted_deadline(self):
+        text = (Path(__file__).parent / "test_health_containers.py").read_text()
+        self.assertIn("self.container(token, timeout=LIVE_ENGINE_TIMEOUT)", text)
+        self.assertIn("LIVE_ENGINE_TIMEOUT = 300", text)
+        self.assertIn("+ 600_000)", text)  # the admitted deadline the timeout must fit inside
+
+
 class RealTestsUseTheEvidenceTests(unittest.TestCase):
     """D1720: the real tests are wired to the helpers (real tests are skipped in CI, so pin the source)."""
 
