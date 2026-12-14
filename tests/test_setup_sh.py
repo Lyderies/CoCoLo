@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from setup_fixture_state import fixture_spawn_guard_state, under_fixture_guard_state  # noqa: E402
+from setup_fixture_state import fixture_spawn_guard_state, guard_state_at, prepared_account_home, under_fixture_guard_state  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = ROOT / "setup.sh"
@@ -1362,12 +1362,19 @@ class WizardTerminalTests(unittest.TestCase):
         import termios
 
         env = dict(self.env, **(extra_env or {}))
+        # D1745B: the forked child's own exec is judged by the spawn guard this process imported, against this
+        # process's owner state, which a fresh CI account does not have. Only that exec runs under a prepared one; the
+        # wizard gets the explicit `env` above (its own HOME and XDG_STATE_HOME), so a fresh account stays fresh.
+        guard_home = tempfile.TemporaryDirectory()
+        self.addCleanup(guard_home.cleanup)
+        prepared = prepared_account_home(guard_home.name)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(cwd)
-            if direct:
-                os.execve(str(SETUP), [str(SETUP)], env)
-            os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
+            with guard_state_at(prepared):
+                if direct:
+                    os.execve(str(SETUP), [str(SETUP)], env)
+                os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
         self.addCleanup(self._reap)
 
