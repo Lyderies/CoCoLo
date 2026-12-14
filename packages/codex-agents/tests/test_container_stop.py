@@ -1393,9 +1393,7 @@ class RealContainerStopTests(unittest.TestCase):
         real_probe.remove_labelled_containers(self.podman, cr.PROJECT_LABEL, self.project)  # D1717: fails loudly
 
     def exists(self, name):
-        code = self.podman('container', 'exists', name).returncode
-        self.assertIn(code, (0, 1), f'podman container exists failed (exit {code}): not the same as absent')
-        return code == 0
+        return real_probe.exists(self.podman, name)  # D1723: exit 125 (cannot connect) raises, never reads as absent
 
     def supervised_run(self, command):
         runtime = cr.ContainerRuntime(self.project, name_prefix='cocolo-test-', runner=real_probe.runner(REAL_PODMAN),
@@ -1458,7 +1456,8 @@ class RealContainerStopTests(unittest.TestCase):
              REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, delay, str(REPOSITORY_ROOT), json.dumps(self.review)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
             env=real_probe.child_environment())  # D1669: the account's Podman environment, not the fixture HOME
-        try:
+        cleanup = real_probe.service_cleanup(service)  # D1723: group kill, bounded reap, close; never replaces a failure
+        with cleanup:
             line = service.stdout.readline().decode()
             self.assertTrue(line, service.stderr.read(4096).decode() if not line else '')
             name = json.loads(line)
@@ -1469,15 +1468,10 @@ class RealContainerStopTests(unittest.TestCase):
             # The watchdog is spawned after the container runs (bridge.start): wait until it is armed.
             self.assertTrue(wait_until(lambda: watchdog_armed(name, service.pid), 60),
                             'the watchdog was never armed')
-        finally:
-            real_probe.end_service_group(service)  # D1720: only the service (the attach and watchdog have their own); never masks a failure
-            service.wait(10)
-            service.stdout.close()
-            service.stderr.close()
         killed = time.monotonic()
-        stopped = wait_until(lambda: not self.exists(name), 20)
+        stopped = wait_until(lambda: not self.exists(name), real_probe.STOP_WAIT_SECONDS)
         self.assertTrue(stopped, '' if stopped else real_probe.stop_evidence(  # D1720 R-REAL-4: the evidence, same wait
-            self.podman, name, self.directory, killed, 20))
+            self.podman, name, self.directory, killed, real_probe.STOP_WAIT_SECONDS) + f'\n[R-REAL-4] service cleanup: {cleanup.note}')
         seconds = time.monotonic() - killed
         print(f'\n[C3 real] watchdog removed the container {seconds:.2f} s after its service was killed',
               file=sys.stderr)

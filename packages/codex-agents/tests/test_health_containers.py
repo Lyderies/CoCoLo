@@ -555,7 +555,7 @@ class RealPodmanTests(unittest.TestCase):
         identity = self.runtime.identity(token)
         self.assertTrue(identity.name.startswith('cocolo-test-'))
         self.created.add(identity.name)
-        self.addCleanup(self.podman, 'rm', '--force', '--time=0', identity.name)
+        self.addCleanup(real_probe.remove_container, self.podman, identity.name)  # D1723: checked, only real absence tolerated
         labels = [f'--label={key}={value}' for key, value in identity.labels.items()]
         # D1721 R-REAL-5: a kept (live) container carries the engine timeout the product's create gives every admitted run
         # (`podman --timeout`, enforced by conmon); without it the sweep's deadline check finds enforcement lost and stops

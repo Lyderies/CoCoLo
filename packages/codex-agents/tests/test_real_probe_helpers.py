@@ -86,14 +86,22 @@ class FakeService:
 
     pid = 99999999
 
-    def __init__(self, exited=None):
+    def __init__(self, exited=None, waits=None, kills=None):
         self.exited, self.returncode, self.killed = exited, exited, False
+        self.waits, self.kills, self.stdout, self.stderr = waits, kills, None, None
 
     def poll(self):
         return self.exited
 
     def kill(self):
+        if self.kills is not None:
+            raise self.kills
         self.killed = True
+
+    def wait(self, timeout=None):
+        if self.waits is not None:
+            raise self.waits
+        return 0
 
 
 class EndServiceGroupTests(unittest.TestCase):
@@ -146,6 +154,7 @@ class EndServiceGroupTests(unittest.TestCase):
             self.new_cleanup(never, FakeService(exited=1))
         self.assertIn("original startup failure", str(caught.exception))
         self.assertIn("already exited with status 1", self.note)
+        self.assertIn("members may remain", self.note)  # D1723 M1b: a reaped leader's group is not ours; say so
 
     def test_R_REAL_4_a_live_group_is_killed(self):
         calls = []
@@ -244,6 +253,115 @@ class WatchdogPinningTests(unittest.TestCase):
         self.assertIn("watchdog_pinning_popen(", inspect.getsource(real_probe.patch_in_child))
 
 
+class CleanupNeverReplacesTheFailureTests(unittest.TestCase):
+    """D1723 (M1a, M-cleanup): the whole cleanup sequence (group kill, bounded reap, stream close) records every OSError and
+    TimeoutExpired in a note, and the note joins the failure the test reports."""
+
+    def failing(self, service, killpg):
+        with mock.patch.object(os, "killpg", killpg):
+            with real_probe.service_cleanup(service):
+                raise AssertionError("the original failure")
+
+    def caught(self, service, killpg):
+        with self.assertRaises(AssertionError) as caught:
+            self.failing(service, killpg)
+        return caught.exception
+
+    def test_R_REAL_4_the_cleanup_note_is_added_to_the_reported_failure(self):
+        error = self.caught(FakeService(), lambda *a: None)
+        self.assertEqual("the original failure", str(error))
+        self.assertTrue(any("process group was killed" in note for note in error.__notes__), error.__notes__)
+
+    def test_R_REAL_4_a_reaped_leader_is_not_signalled_and_the_failure_says_members_may_remain(self):
+        def never(*args):
+            raise AssertionError("a reaped leader's pid must never be signalled")
+
+        error = self.caught(FakeService(exited=0), never)
+        self.assertTrue(any("members may remain" in note for note in error.__notes__), error.__notes__)
+
+    def test_R_REAL_4_an_other_oserror_from_the_group_kill_falls_back_and_keeps_the_failure(self):
+        def broken(*args):
+            raise OSError(22, "Invalid argument")
+
+        service = FakeService()
+        error = self.caught(service, broken)
+        self.assertEqual("the original failure", str(error))
+        self.assertTrue(service.killed)
+        self.assertTrue(any("Invalid argument" in note for note in error.__notes__), error.__notes__)
+
+    def test_R_REAL_4_a_service_that_will_not_die_is_a_timeout_note_not_an_exception(self):
+        service = FakeService(waits=subprocess.TimeoutExpired("service", 10), kills=OSError(1, "no"))
+        error = self.caught(service, self.refused_group)
+        self.assertEqual("the original failure", str(error))
+        notes = " ".join(error.__notes__)
+        self.assertIn("not reaped within 10 s", notes)
+        self.assertIn("could not be killed either", notes)
+
+    def test_R_REAL_4_an_oserror_from_the_wait_and_the_stream_close_are_notes_too(self):
+        class Stream:
+            def close(self):
+                raise OSError(9, "bad stream")
+
+        service = FakeService(waits=OSError(10, "no child"))
+        service.stdout = Stream()
+        error = self.caught(service, lambda *a: None)
+        notes = " ".join(error.__notes__)
+        self.assertIn("no child", notes)
+        self.assertIn("bad stream", notes)
+
+    def test_R_REAL_4_a_passing_body_keeps_the_note_and_raises_nothing(self):
+        with mock.patch.object(os, "killpg", lambda *a: None):
+            with real_probe.service_cleanup(FakeService()) as cleanup:
+                pass
+        self.assertIn("process group was killed", cleanup.note)
+
+    @staticmethod
+    def refused_group(*args):
+        raise PermissionError(1, "Operation not permitted")
+
+
+class CheckedCleanupAndExistsTests(unittest.TestCase):
+    """D1723 (M-health, M-exists): a per-container cleanup and an existence check never read a podman failure as absent."""
+
+    def test_R_REAL_2_removing_a_container_raises_on_a_connection_failure_rc_125(self):
+        with self.assertRaises(real_probe.PodmanFailed):
+            real_probe.remove_container(lambda *args: completed(125, "", "Cannot connect to Podman"), "cocolo-test-x")
+
+    def test_R_REAL_2_removing_a_container_tolerates_only_real_absence_and_success(self):
+        real_probe.remove_container(lambda *args: completed(1, "", "Error: no such container cocolo-test-x"), "cocolo-test-x")
+        real_probe.remove_container(lambda *args: completed(0), "cocolo-test-x")
+
+    def test_R_REAL_2_the_health_test_registers_the_checked_cleanup_and_it_raises_on_rc_125(self):
+        from tests.test_health_containers import RealPodmanTests
+        case = RealPodmanTests("test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept")
+        identity = mock.Mock(labels={"a": "b"})
+        identity.name = "cocolo-test-health"
+        case.runtime, case.created = mock.Mock(identity=lambda token: identity), set()
+        case.podman = lambda *args, **kwargs: completed(0, "container-id")
+        with mock.patch.object(case, "addCleanup") as register:
+            case.container("lnc_" + "a" * 32)
+        function, *arguments = register.call_args.args
+        self.assertIs(real_probe.remove_container, function)
+        self.assertEqual("cocolo-test-health", arguments[-1])
+        with self.assertRaises(real_probe.PodmanFailed):  # the registered cleanup, given a dead engine
+            function(lambda *args: completed(125, "", "Cannot connect"), arguments[-1])
+
+    def test_R_REAL_2_exists_raises_on_rc_125_and_reads_only_0_and_1(self):
+        self.assertTrue(real_probe.exists(lambda *args: completed(0), "n"))
+        self.assertFalse(real_probe.exists(lambda *args: completed(1), "n"))
+        with self.assertRaises(real_probe.PodmanFailed):
+            real_probe.exists(lambda *args: completed(125, "", "Cannot connect to Podman"), "n")
+
+    def test_R_REAL_2_both_real_classes_answer_exists_through_the_checked_helper(self):
+        from tests.test_container_launch_journal import RealContainerLaunchTests
+        from tests.test_container_stop import RealContainerStopTests
+        for case in (RealContainerStopTests, RealContainerLaunchTests):
+            instance = case.__new__(case)
+            instance.podman = lambda *args, **kwargs: completed(125, "", "Cannot connect to Podman")
+            with self.assertRaises(real_probe.PodmanFailed, msg=case.__name__):
+                instance.exists("cocolo-test-x")
+
+
 class EvidenceRunnerTests(unittest.TestCase):
     """D1721 R-REAL-5 (no Podman): the evidence client reports the create's engine timeout and the container's State before a
     removal, never raises, and passes every command through unchanged."""
@@ -274,6 +392,20 @@ class EvidenceRunnerTests(unittest.TestCase):
         self.assertIn("timeout=1", lines[1])
         self.assertEqual(["create", "--hostname=" + real_probe.HOSTNAME, "--timeout=1", "image"], seen[0])
         self.assertEqual(["rm", "--force", "--time=0", "cocolo-test-x"], seen[2])
+
+    def test_R_REAL_5_the_evidence_inspect_is_bounded_so_it_cannot_delay_the_products_cleanup(self):
+        from codex_agents import container_runtime as cr
+        timeouts = {}
+
+        def fake(self, args, timeout):
+            timeouts[args[0]] = timeout
+            return completed(0, "{}")
+
+        client = real_probe.runner("/nonexistent/podman", evidence=lambda line: None)
+        with mock.patch.object(cr.SubprocessPodman, "__call__", fake):
+            client(["rm", "--force", "cocolo-test-z"], 60)
+        self.assertLessEqual(timeouts["container"], 2)  # D1723: was 30 s, before the product's own rm
+        self.assertEqual(60, timeouts["rm"])  # the forwarded command keeps its own timeout
 
     def test_R_REAL_5_an_inspect_that_fails_is_written_down_not_raised(self):
         def answer(args):
@@ -307,12 +439,13 @@ class RealTestsUseTheEvidenceTests(unittest.TestCase):
     def test_R_REAL_4_the_stop_tests_report_evidence_and_never_raise_from_cleanup(self):
         text = self.source("test_container_stop.py")
         self.assertIn("real_probe.stop_evidence(", text)
-        self.assertIn("real_probe.end_service_group(service)", text)
+        self.assertIn("real_probe.service_cleanup(service)", text)  # behaviour: CleanupNeverReplacesTheFailureTests
+        self.assertIn("real_probe.STOP_WAIT_SECONDS", text)  # D1723 L6: one wait, shared with the evidence
         self.assertNotIn("os.killpg(service.pid", text)
 
     def test_R_REAL_4_the_launch_test_keeps_its_failure_and_prints_the_timestamps(self):
         text = self.source("test_container_launch_journal.py")
-        self.assertIn("real_probe.end_service_group(service)", text)
+        self.assertIn("real_probe.service_cleanup(service)", text)
         self.assertIn("[R-REAL-4] launch began at monotonic", text)
         self.assertIn("child start-up included", text)
 

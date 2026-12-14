@@ -158,9 +158,7 @@ def remove_labelled_containers(call, label, value, prefix="cocolo-test-"):
     for row in json.loads(listing.stdout or "[]"):
         name = row["Names"][0]
         if name.startswith(prefix) and row["Labels"].get(label) == value:
-            removed = call("rm", "--force", "--time=0", name)
-            if not is_absent(removed):
-                checked(removed, f"rm {name}")
+            remove_container(call, name)
 
 
 def remove_labelled_networks(call, label, value, prefix="cocolo-test-"):
@@ -199,7 +197,8 @@ def runner(path, *, evidence=None, **kwargs):
                         and args[-1] not in self.__dict__.setdefault("_reported", set()):
                     self._reported.add(args[-1])
                     found = super().__call__(["container", "inspect", args[-1], "--format",
-                                              "{{json .State}} timeout={{.Config.Timeout}}"], 30)
+                                              "{{json .State}} timeout={{.Config.Timeout}}"],
+                                             EVIDENCE_INSPECT_SECONDS)
                     evidence(f"before `{args[0]}` of {args[-1]}: "
                              + (found.stdout.strip() if found.returncode == 0 else
                                 f"inspect exit {found.returncode}: {(found.stderr or '').strip()}"))
@@ -343,21 +342,84 @@ def stop_evidence(call, name, directory, killed_at, waited, now=None):
             f"[R-REAL-4] podman State and labels of {name}: {container_state(call, name)}")
 
 
+STOP_WAIT_SECONDS = 20  # the wait the watchdog-stop tests give the product; the evidence reports this same figure
+SERVICE_REAP_SECONDS = 10
+EVIDENCE_INSPECT_SECONDS = 2  # D1723: the evidence runner's own inspect must not delay the product's cleanup
+
+
+def exists(call, name):
+    """True/False for `podman container exists`; any other exit (125 = cannot connect) raises, never reads as absent."""
+    code = call("container", "exists", name).returncode
+    if code not in (0, 1):
+        raise PodmanFailed(f"podman container exists {name} failed (exit {code}): not the same as absent")
+    return code == 0
+
+
+def remove_container(call, name):
+    """Force-remove one named container; only podman's own no-such-container answer is tolerated (D1723, R-REAL-2)."""
+    removed = call("rm", "--force", "--time=0", name)
+    if not is_absent(removed):
+        checked(removed, f"rm {name}")
+
+
 def end_service_group(process):
-    """Kill the service's process group once, WITHOUT ever raising (D1720): a cleanup that raises replaces the failure the
-    test is reporting (the unconditional killpg gave EPERM for a service that had already died). Returns a note saying
-    what happened. A service that has already exited needs nothing (poll reaps it); a group that is gone or not ours to
-    signal is recorded, and the process itself is killed as the fallback."""
+    """Kill the service's process group once, WITHOUT ever raising (D1720, D1723): a cleanup that raises replaces the
+    failure the test is reporting. Returns a note saying what happened.
+
+    The group (pgid == the leader's pid: the service is spawned with start_new_session) is signalled only while the leader
+    is still ours, that is, not yet reaped (`returncode` is None; a reaped pid may be reused by an unrelated process and is
+    never signalled). A leader that was already reaped leaves members that may remain: the note says so. A refused or gone
+    group falls back to killing the leader itself."""
     import signal
-    if process.poll() is not None:
-        return f"the service had already exited with status {process.returncode}; no group to kill"
+    if process.returncode is not None:
+        return (f"the service had already exited with status {process.returncode} and was reaped: its group is not ours to "
+                "signal any more, so group members may remain")
     try:
         os.killpg(process.pid, signal.SIGKILL)
         return "the service's process group was killed"
-    except (ProcessLookupError, PermissionError) as error:
+    except OSError as error:
         note = f"killpg({process.pid}) refused ({type(error).__name__}: {error}); "
+    try:
+        process.kill()
+        return note + "killed the service process itself; group members may remain"
+    except OSError as again:
+        return note + f"the process could not be killed either ({again}); group members may remain"
+
+
+def finish_service(process, wait=SERVICE_REAP_SECONDS):
+    """The whole cleanup of a real test's service, never raising: end the group, reap with a bounded wait, close the
+    streams. Every failure of any step is recorded in the returned note (D1723)."""
+    notes = [_safe("group kill", lambda: end_service_group(process))]
+    try:
+        process.wait(wait)
+    except subprocess.TimeoutExpired:
+        notes.append(f"the service was not reaped within {wait} s")
+    except Exception as error:  # noqa: BLE001
+        notes.append(f"waiting for the service failed ({type(error).__name__}: {error})")
+    for stream in (process.stdout, process.stderr):
         try:
-            process.kill()
-            return note + "killed the service process itself"
-        except OSError as again:
-            return note + f"the process could not be killed either ({again})"
+            if stream is not None:
+                stream.close()
+        except Exception as error:  # noqa: BLE001
+            notes.append(f"closing a stream failed ({type(error).__name__}: {error})")
+    return "; ".join(notes)
+
+
+class service_cleanup:
+    """Context manager around a real test's service: on exit run `finish_service`; the note is kept as `.note` and, when
+    the body failed, added to that failure (the failure itself is never replaced; D1723, R-REAL-4 "reason recorded")."""
+
+    def __init__(self, process, wait=SERVICE_REAP_SECONDS):
+        self.process, self.wait, self.note = process, wait, ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, error, trace):
+        self.note = finish_service(self.process, self.wait)
+        if error is not None:
+            try:
+                error.add_note(f"[R-REAL-4] service cleanup: {self.note}")
+            except Exception:  # noqa: BLE001
+                pass
+        return False

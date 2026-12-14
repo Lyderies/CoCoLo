@@ -813,7 +813,7 @@ class RealContainerLaunchTests(unittest.TestCase):
         return token, registry, ticket
 
     def exists(self, name):
-        return self.podman('container', 'exists', name).returncode == 0
+        return real_probe.exists(self.podman, name)  # D1723: exit 125 (cannot connect) raises, never reads as absent
 
     @staticmethod
     def run_child_recorded(*args, **kwargs):
@@ -873,7 +873,7 @@ class RealContainerLaunchTests(unittest.TestCase):
              json.dumps(self.review)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
             env=real_probe.child_environment())  # D1669: the child runs Podman as the account, not as the fixture HOME
-        try:
+        with real_probe.service_cleanup(service):  # D1723: group kill, bounded reap, close; the note joins any failure
             line = service.stdout.readline().decode()
             self.assertTrue(line, '' if line else (  # D1720 R-REAL-4: the start failure, with the timestamps
                 f'the service printed no launch line {time.monotonic() - spawned_at:.2f} s after it was spawned '
@@ -881,11 +881,6 @@ class RealContainerLaunchTests(unittest.TestCase):
                 + service.stderr.read(4096).decode()))
             name, _ = json.loads(line)
             launched_at = time.monotonic()
-        finally:
-            real_probe.end_service_group(service)  # D1720: never masks the failure above (killpg gave EPERM)
-            service.wait(10)
-            service.stdout.close()
-            service.stderr.close()
         self.assertEqual('running', self.podman('inspect', name, '--format', '{{.State.Status}}').stdout.strip())
         deadline = time.monotonic() + seconds + 20
         while time.monotonic() < deadline:

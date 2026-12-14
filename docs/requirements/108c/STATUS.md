@@ -1,5 +1,22 @@
 # 108c STATUS (fix/108-real-tests)
 
+## D1723 (review fix round 1 of 2): implemented, tests only (no product change)
+- M1a: `real_probe.service_cleanup(service)` (context manager) runs `finish_service` and adds the note to the reported failure
+  (`add_note`) and keeps it as `.note`; the stop test appends it to the evidence message.
+- M1b: `end_service_group` signals the group (pgid = leader pid, start_new_session) only while the leader is unreaped
+  (`returncode is None`); a reaped leader's pid is never signalled and the note says "group members may remain".
+- M-cleanup: group kill (any OSError), `wait(10)` (TimeoutExpired / OSError) and stream close are each recorded, never raised.
+- M-health: `real_probe.remove_container` (checked, only real absence tolerated) is the health test's per-container cleanup.
+- M-inspect: the evidence runner's extra inspect is bounded to `EVIDENCE_INSPECT_SECONDS = 2` (was 30).
+- M-exists: RealContainerStopTests.exists already raised on rc 125 (assertIn (0,1)); RealContainerLaunchTests.exists did NOT
+  (returncode == 0, rc 125 = absent): both now use `real_probe.exists` (raises PodmanFailed outside 0/1).
+- L5/L6: docstring now true; `STOP_WAIT_SECONDS` shared by the wait and the evidence.
+- RED (old real_probe.py, new tests): 2 failures + 11 errors; GREEN after: see the commands below.
+- Commands (COCOLO_SKIP_REAL_PODMAN=1): `tools/run-tests.sh ~/Code/temp/r108 fix/108-real-tests codex
+  tests.test_real_probe_helpers tests.test_container_stop tests.test_container_launch_journal tests.test_health_containers
+  tests.test_lifetime_cap_guard tests.test_golive_activation` -> Ran 174 tests in 57.4 s, OK. ruff check . clean.
+- The primary reruns the real podman-e2e (not run here).
+
 ## D1721 (R-REAL-5, fix round 2 of 2): implemented, tests only; the primary reruns the real podman-e2e
 Causes from run 4 (reviews/040-108-real3b-analysis/run4-evidence.txt):
 1. Watchdog tests: confirmed. The watchdog is a fresh interpreter (bridge._WatchdogOwner.start, bridge.py:707-730, bare env,
