@@ -17,9 +17,11 @@ Exit status: 0 pass, 1 fail, 3 skipped.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib
 import json
+import os
 import re
 import sys
 from dataclasses import asdict, dataclass, field
@@ -913,6 +915,31 @@ def run_checks(env, *, require_enforced: bool, child_image: str | None = None) -
     return verdict
 
 
+@contextlib.contextmanager
+def private_owner_state():
+    """LL-1 (D1726): the probe copy's spawn guard judges every process by the owner state folder, which a CI runner does
+    not have. Build a private 0700 one in a temporary HOME for the whole run (the same pattern the tests use; never the
+    account's, and no check of the product is bypassed or replaced), then restore the environment."""
+    import tempfile  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory(prefix="cocolo-s29a-home-") as directory:
+        home = Path(os.path.realpath(directory)) / "home"
+        state = home / ".local" / "state"
+        home.mkdir(mode=0o700)
+        for folder in (home / ".local", state, state / "codex-agents"):
+            folder.mkdir(mode=0o700)
+        saved = dict(os.environ)
+        for key in ("CODEX_HOME", "XDG_STATE_HOME"):
+            os.environ.pop(key, None)
+        os.environ["HOME"] = str(home)
+        os.environ["XDG_STATE_HOME"] = str(state)
+        try:
+            yield home
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+
 def main(argv=None, *, platform: str | None = None, make_env=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--image", help="candidate probe image (default: the checked-in reviewed digest; never pulled here)")
@@ -930,16 +957,17 @@ def main(argv=None, *, platform: str | None = None, make_env=None) -> int:
         return EXIT_SKIPPED
     print("Linux rootless-limits check (S29a)")
     env = None
-    try:
-        env = make_env() if make_env is not None else RealEnv(args.image)
-        verdict = run_checks(env, require_enforced=args.require_enforced, child_image=args.child_image_git)
-    except Exception as error:
-        image = args.image or "the checked-in reviewed CI image"
-        verdict = Verdict(failures=[f"setup error for image {image}: {type(error).__name__}: {error}"])
-    finally:
-        close = getattr(env, "close", None)
-        if close is not None:
-            close()
+    with private_owner_state():
+        try:
+            env = make_env() if make_env is not None else RealEnv(args.image)
+            verdict = run_checks(env, require_enforced=args.require_enforced, child_image=args.child_image_git)
+        except Exception as error:
+            image = args.image or "the checked-in reviewed CI image"
+            verdict = Verdict(failures=[f"setup error for image {image}: {type(error).__name__}: {error}"])
+        finally:
+            close = getattr(env, "close", None)
+            if close is not None:
+                close()
     status = "pass" if verdict.ok else "fail"
     for failure in verdict.failures:
         print("FAIL: " + failure)
