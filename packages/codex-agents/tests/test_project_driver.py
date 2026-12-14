@@ -26,7 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tests.support import ORCHESTRATION_ROOT
+from tests.support import ORCHESTRATION_ROOT, status_when_ready
 from tests.learning_support import attest_provider
 from tests.service_harness import ServiceHarness
 from tests.test_bridge import (
@@ -608,7 +608,10 @@ class ProjectDriverTests(DriverHarness):
         # Terminal acceptance and capacity release reached the account services.
         self.wait_for(lambda: ('driver', 'retiring', 'released') in self.stopped_runs, seconds=60)
         self.assertTrue(client.learning_migration(self.project)['drained'])
-        lifecycle = self.cli('learning-status')['ingestion']['managed_lifecycle']
+        # status_ledger_busy is the designed "again in a moment" answer; re-read it (bounded), then require exit 0 as cli did.
+        code, status = status_when_ready(lambda: self.attempt('learning-status'))
+        self.assertEqual(0, code, status)
+        lifecycle = status['ingestion']['managed_lifecycle']
         self.assertEqual((1, 1, 0), (lifecycle['host_runs_opened'], lifecycle['host_runs_terminal'],
                                      lifecycle['host_runs_pending']))
 
