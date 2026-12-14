@@ -1018,6 +1018,14 @@ class ProjectDriverTests(DriverHarness):
                 pass  # The harness may already have stopped everything.
 
         self.addCleanup(stop_started_collector)
+        # D1772: the replacement service is a new process that the command waits for at most START_TIMEOUT_SECONDS (8 s, bound
+        # as a default argument, so not patchable). A CI runner running many modules at once took longer, and the
+        # command reported `orchestration_client_unavailable`. The product wait is unchanged; this test waits for the
+        # same start up to a minute, as the project-start tests do.
+        patcher = mock.patch.object(cli, 'ensure_project_host',
+                                    functools.partial(cli.ensure_project_host, timeout=60.0))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         opened = self.cli('learning-open-orchestration')
         self.assertRegex(opened['orchestration_handle'], '^orc_[0-9a-f]{48}$')
         self.assertEqual(COLLECTOR_RUNTIME_DIGEST, json.loads(hint.read_text())['scope']['runtime_digest'])
