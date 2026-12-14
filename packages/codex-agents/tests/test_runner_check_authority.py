@@ -941,13 +941,32 @@ class ProtectedOwnerRootEntryTests(unittest.TestCase):
 
     def test_ac_c_learning_serve_with_a_foreign_root_gets_none_and_stops_at_the_real_collector_authorization(self):
         # The real LearningState and the real require_authorized_collector_runtime, on a disposable unauthorized root.
-        with mock.patch('os.execv') as execv, mock.patch.object(self.cli, 'collector_startup', create=True) as startup:
+        from codex_agents import collector_runtime
+        from codex_agents.collector_contracts import CollectorAuthorizationError
+        from codex_agents.learning_store import LearningLedger, LearningState
+        # A real, safe, initialized state folder that no collector runtime was authorized for, so the refusal comes
+        # from the collector gate and not from the path or ledger checks.
+        os.chmod(self.foreign, 0o700)
+        LearningLedger(LearningState(self.foreign, create=True)).close()
+        real_gate = self.cli.require_authorized_collector_runtime  # the name the serve path calls (imported into cli)
+        raised = []
+
+        def spy(state):
             try:
-                rc, text = self.enter('learning-serve', '--state-root', str(self.foreign), '--startup-lock-fd', '9')
-            except Exception as error:  # the real gate raises its authorization error (or main reports it as rc != 0)
-                rc, text = type(error).__name__, str(error)
+                return real_gate(state)
+            except CollectorAuthorizationError as error:
+                raised.append(error)
+                raise
+        self.assertTrue(hasattr(collector_runtime, 'collector_startup'))
+        with mock.patch('os.execv') as execv, \
+                mock.patch.object(self.cli, 'require_authorized_collector_runtime', side_effect=spy) as gate, \
+                mock.patch.object(collector_runtime, 'collector_startup') as startup:
+            rc, text = self.enter('learning-serve', '--state-root', str(self.foreign), '--startup-lock-fd', '9')
         self.assertEqual([None], self.entered)
-        self.assertNotEqual(0, rc, text)
+        gate.assert_called_once()  # the real gate ran, once, and raised the real authorization refusal
+        self.assertEqual(1, len(raised), text)
+        self.assertEqual('runtime_authorization_missing', raised[0].code)
+        self.assertEqual(2, rc, text)
         execv.assert_not_called()
         startup.assert_not_called()
 
