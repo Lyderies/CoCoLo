@@ -155,10 +155,25 @@ def project_template() -> Path:
         git(project, "init", "-q")
         git(project, "config", "user.email", "tests@example.invalid")
         git(project, "config", "user.name", "Bridge Tests")
+        # No background maintenance, gc or fsmonitor daemon may write into .git after this returns (CI run 8).
+        git(project, "config", "maintenance.auto", "false")
+        git(project, "config", "gc.auto", "0")
+        git(project, "config", "core.fsmonitor", "false")
         git(project, "add", ".")
         git(project, "commit", "-qm", "project")
         _PROJECT_TEMPLATE.append(project)
     return _PROJECT_TEMPLATE[0]
+
+
+class ProjectTemplateQuietTests(unittest.TestCase):
+    def test_the_template_repository_never_runs_background_maintenance_after_its_commit(self) -> None:
+        # CI run 8: newer git detaches maintenance after a commit, and its transient .git/objects/maintenance.lock
+        # vanished while a test copied the template. The template must not run maintenance or gc at all.
+        template = project_template()
+        for key in ("maintenance.auto", "gc.auto"):
+            value = subprocess.run(["git", "-C", str(template), "config", "--local", "--get", key],
+                                   capture_output=True, text=True).stdout.strip()
+            self.assertIn(value, ("false", "0"), key)
 
 
 class BridgeTestCase(unittest.TestCase):
