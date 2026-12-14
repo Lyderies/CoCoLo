@@ -17,6 +17,8 @@ Exit status: 0 pass, 1 fail, 3 skipped.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import importlib
 import json
 import re
 import sys
@@ -737,6 +739,11 @@ class RealEnv:
             if path is None:
                 raise RuntimeError("podman is not installed at any of " + ", ".join(cr.PODMAN_PATHS))
             self.podman_path = path
+            # D1707: the copy's Podman client resolves its engine through checked_engine, which needs a recorded
+            # digest (the product installer records one; the switched-off build pins none). Record this CI
+            # runner's own engine in the isolated copy only; checked_digest itself is unchanged and still verifies it.
+            helpers = importlib.import_module(cr.__package__ + ".installed_helpers")
+            helpers.ENGINE_DIGESTS[path] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
             class ProbePodman(cr.SubprocessPodman):
                 def __call__(self, args, timeout):

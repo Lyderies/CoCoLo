@@ -11586,6 +11586,7 @@
    "codex:tests.test_s20_security.SecurityTests.test_proxy_shares_reviewed_builder_and_refuses_null_before_effects",
    "codex:tests.test_s20_security.SecurityTests.test_recipe_null_wrong_image_and_forged_profile_digest_refuse",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_isolated_recipe_uses_product_review_without_changing_production",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_probe_copy_records_the_engine_digest_every_cap_path_resolves",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots"
   ],
   "source": "tests/requirements/s20.json#S20-1a",
@@ -12491,6 +12492,7 @@
  "S29a-8": {
   "checks": [
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_isolated_recipe_uses_product_review_without_changing_production",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_probe_copy_records_the_engine_digest_every_cap_path_resolves",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_unreviewed_candidate_is_rejected_before_podman_and_cleans_setup",
    "root:test_linux_limits_check.WorkflowTests.test_S29a_8_existing_job_names_are_unchanged_and_the_new_job_is_not_required_yet",

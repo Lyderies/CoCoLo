@@ -6,6 +6,7 @@ Everything here runs on any system with fakes: no podman, no container. The real
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -731,6 +732,25 @@ class RealEnvLogicTests(unittest.TestCase):
         env.close()
         self.assertFalse(env.folder.exists())
         self.assertFalse(any(key == prefix or key.startswith(prefix + ".") for key in sys.modules))
+
+    @requirements("S29a-8", "S20-1a")
+    def test_S29a_8_probe_copy_records_the_engine_digest_every_cap_path_resolves(self):
+        """D1707: the copy's Podman client resolves its engine through checked_engine; the check must record that
+        engine's digest in the copy (as the product installer does) or every cap raises 'no recorded digest'."""
+        runtime = llc.reviewed_probe_runtime(self.folder)
+        self.addCleanup(llc.unload_probe_runtime, runtime)
+        engine = self.folder / "podman"
+        engine.write_text("#!/bin/sh\nexit 99\n")
+        engine.chmod(0o700)
+        engine = str(engine.resolve())
+        with mock.patch.object(llc, "reviewed_probe_runtime", return_value=runtime), \
+                mock.patch.object(runtime, "PODMAN_PATHS", (engine,)):
+            env = llc.RealEnv(None)
+            self.addCleanup(env.close)
+            self.assertEqual(engine, env.runner.path())
+        helpers = sys.modules[runtime.__package__ + ".installed_helpers"]
+        self.assertEqual(hashlib.sha256(Path(engine).read_bytes()).hexdigest(),
+                         helpers.ENGINE_DIGESTS[engine])
 
     @requirements("S29a-6", "S29a-8")
     def test_S29a_8_unreviewed_candidate_is_rejected_before_podman_and_cleans_setup(self):
