@@ -3,10 +3,6 @@
 DESIGN-0.4.0-RS-D.md draft 3 s1, draft 4 s3 (live lanes complete their own publication), shared rule S-3.
 - R4': the real driver `step` order (the lost sweep before the expiry pass, and the reverse) with a post-handoff
   publication of a stopped earlier instance: the body is committed before any `settle_lost_run` call.
-- L1, L2: a live service retries a failure after the directory fsync (the commit transaction fails) and a failure after
-  the terminal commit (the delivery attestation fails): one terminal, outbox and usage record, then the full lifecycle.
-- L3: a replay that commits a claim with a live job is adopted by the lane once (`adopt_delivery`); an unequal delivery
-  is refused; the lifecycle completes.
 Integration stage: a real collector, account and project host in temporary folders (the driver harness of the D4/O10
 publication-retry tests and the lost-run stop tests); the publication is held by patching the writer's commit.
 """

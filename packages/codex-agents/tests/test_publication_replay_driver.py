@@ -1,8 +1,6 @@
 """Slice D4 (RS-D R4', L1-L3 and the production retry), through the real run driver and writer lane.
 
 DESIGN-0.4.0-RS-D.md draft 3 s1, draft 4 s3 (live lanes complete their own publication), shared rule S-3.
-- R4': the real driver `step` order (the lost sweep before the expiry pass, and the reverse) with a post-handoff
-  publication of a stopped earlier instance: the body is committed before any `settle_lost_run` call.
 - L1, L2: a live service retries a failure after the directory fsync (the commit transaction fails) and a failure after
   the terminal commit (the delivery attestation fails): one terminal, outbox and usage record, then the full lifecycle.
 - L3: a replay that commits a claim with a live job is adopted by the lane once (`adopt_delivery`); an unequal delivery
@@ -151,9 +149,11 @@ class LiveRetryLifecycleTests(Observed, DriverHarness):
         # The driver arms its first expiry pass (which also replays stored publications) at host start,
         # EXPIRY_SECONDS ahead. Patch the interval before the host starts: patched later (as test_L3 does around
         # dispatch) it leaves that first pass on the product's 10 s timer, and the replay waits for it.
-        expiry = mock.patch.object(project_driver, 'EXPIRY_SECONDS', 0.2)
-        expiry.start()
-        self.addCleanup(expiry.stop)
+        # Only the L3 replay test needs it; L1 and L2 stay on the product timer so the live retry, not a replay, completes them.
+        if self._testMethodName.startswith('test_L3_a_replay_'):
+            expiry = mock.patch.object(project_driver, 'EXPIRY_SECONDS', 0.2)
+            expiry.start()
+            self.addCleanup(expiry.stop)
         # _run caches bound operation callbacks when the writer starts. Install
         # this observer before the harness starts the host, not around dispatch.
         patcher = mock.patch.object(result_persistence.ResultPersistenceLane, '_publish', publish)
