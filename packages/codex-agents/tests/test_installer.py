@@ -55,6 +55,16 @@ def trust_hook_python(test: unittest.TestCase) -> Path:
     return real or own
 
 
+def private_owner_state(test: unittest.TestCase) -> None:
+    """D1727: these tests run installs and fixture Git in this process, whose spawn guard judges them by this process's
+    owner state; a CI runner has none. Give each test its own prepared (empty, 0700) one in a private account home for
+    its duration. The subject is the installer's file work, never owner-state preparation (the install choice owns that)."""
+    from tests.test_s1_child_launch import isolated_owner_state
+    home = Path(tempfile.mkdtemp(dir=TEMP_ROOT))
+    test.addCleanup(shutil.rmtree, home, True)
+    test.enterContext(isolated_owner_state(home / "account"))
+
+
 def hook_errors(target: Path) -> list[str]:
     errors: list[str] = []
     validation._validate_learning_hooks(target.resolve(), errors)
@@ -64,6 +74,7 @@ def hook_errors(target: Path) -> list[str]:
 class InstallerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.hook_python = trust_hook_python(self)
+        private_owner_state(self)
 
     def test_git_bundle_excludes_untracked_owner_files_from_install_and_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -641,6 +652,7 @@ class WriteReportTests(unittest.TestCase):
 
     def setUp(self) -> None:
         trust_hook_python(self)
+        private_owner_state(self)
         self.directory = tempfile.mkdtemp(dir=TEMP_ROOT)
         self.addCleanup(subprocess.run, ["rm", "-rf", self.directory], check=False)
         self.target = InstallerTests.target(self, self.directory)

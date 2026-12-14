@@ -39,6 +39,7 @@ def isolated_owner_state(home):
     """Give the real session guard private, empty state in a disposable account home."""
     from codex_agents import host_paths
     home = Path(home).resolve()
+    home.mkdir(mode=0o700, exist_ok=True)
     state = home
     for name in ('.local', 'state', 'codex-agents'):
         state = state / name
@@ -194,7 +195,8 @@ def launches(root):
     from codex_agents import providers
     root = Path(root).resolve()
     (root / '.codex').mkdir(exist_ok=True)
-    with isolated_owner_state(root), mock.patch.object(providers, '_home', return_value=str(root)):
+    with isolated_owner_state(root), mock.patch.object(providers, '_home', return_value=str(root)), \
+            mock.patch.dict(os.environ, {'CODEX_HOME': str(root / '.codex')}):  # D1718: no explicit environment reads this
         return _launches(root)
 
 

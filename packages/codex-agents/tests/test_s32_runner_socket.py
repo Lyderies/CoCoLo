@@ -9,7 +9,7 @@ import time
 import unittest
 
 from test_framework import requirements
-from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
+from tests.support import ORCHESTRATION_ROOT, SHORT_TMP, owner_state_environment
 
 
 class RunnerSocketTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class RunnerSocketTests(unittest.TestCase):
             core_code = ('import sys; sys.path.insert(0,sys.argv[1]); from codex_agents.core_api import main; '
                          'sys.exit(main(sys.argv[2:]))')
             log = root / 'fake.jsonl'
-            env = {**os.environ, 'FAKE_LOG': str(log)}
+            env = {**os.environ, **owner_state_environment(self), 'FAKE_LOG': str(log)}
             core = subprocess.Popen([sys.executable, '-I', '-B', '-c', core_code, str(package_root),
                                      '--records', str(records), '--socket', str(address)],
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)

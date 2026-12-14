@@ -17,6 +17,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from codex_agents.bridge import remove_optional_nulls
 from codex_agents.contracts import ResultContractError, validate_result
+from tests import golive_native_paths
 from tests import test_bridge
 from tests import test_contracts
 from codex_agents import bridge
@@ -87,6 +88,10 @@ class ReviewLaunchFieldsTests(unittest.TestCase):
     __why_not_scenario__ = 'Provider launch/schema contracts use a local fake CLI and metadata discovery subprocesses, without a service journey.'
     """R0885: actual fake-client output through the bridge parser and result fence."""
     __why_not_scenario__ = 'Fake Codex and Claude clients with the real schema builder and validator prove the result contract; the live provider probe is recorded separately (LIVE-PROBE-review-verdict.md).'
+
+    def setUp(self):
+        # D1727: the launch's personal-instructions check reads <account home>/.codex; a CI runner has none.
+        golive_native_paths.account_home(self)
 
     def assigned(self, role='codex_agents_security_reviewer'):
         return {**assignment(), 'role': role, 'model': 'gpt-6-astra'}

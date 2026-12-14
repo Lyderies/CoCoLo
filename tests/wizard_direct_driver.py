@@ -29,6 +29,7 @@ if str(ROOT / "scripts") not in sys.path:  # After the standard library, as setu
 
 from setup_wizard import effects, flow, inproc, terminal  # noqa: E402
 from test_setup_sh import KEPT_TERMINAL_RUNS, TOKEN, TRUSTED_PY  # noqa: E402
+from setup_fixture_state import under_fixture_guard_state  # noqa: E402
 
 _EOF = object()
 
@@ -79,6 +80,7 @@ def _status(code: int) -> int:
     return code if code >= 0 else 128 - code
 
 
+@under_fixture_guard_state
 def _bash_version() -> str:
     """BASH_VERSION up to its first "(", as setup.sh passes it on."""
     done = subprocess.run(["/bin/bash", "-c", 'echo "${BASH_VERSION%%(*}"'], capture_output=True, text=True)

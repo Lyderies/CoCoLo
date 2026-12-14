@@ -19,7 +19,7 @@ from unittest import mock
 import tests.support  # noqa: F401  (registers the FAKE_* environment seam)
 from test_framework import requirements
 from tests import test_s32_runner as runner_fixtures
-from tests.support import ORCHESTRATION_ROOT
+from tests.support import ORCHESTRATION_ROOT, owner_state_environment
 
 FIX = Path(__file__).parent / 'fixtures' / 's32'
 
@@ -302,7 +302,7 @@ class RunnerCrash(Base):
             [sys.executable, '-I', '-B', '-c', RUNNER_CODE, str(source), str(scripts), str(ORCHESTRATION_ROOT),
              str(self.project), str(FIX / 'fake_agent.py')],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-            env={**os.environ, 'FAKE_LOG': str(log), **env})
+            env={**os.environ, **owner_state_environment(self), 'FAKE_LOG': str(log), **env})
         return self.own(proc)
 
     def logged(self, log, key):

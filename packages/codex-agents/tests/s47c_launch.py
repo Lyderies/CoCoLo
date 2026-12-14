@@ -9,9 +9,11 @@ and the executable are placeholders too, so one launch has one digest on every m
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
+from unittest import mock
 
 ROUTES = {'codex': {'model': 'gpt-6.1-sol', 'effort': 'high'}, 'claude': {'model': 'claude-opus-5-5', 'effort': 'high'}}
 ROLE_PROMPT = 'Read only marker.txt. No network, writes, helpers, or external effects.'
@@ -41,10 +43,14 @@ def launch(provider):
         export, control, tmp = root / 'export', root / 'control', root / 'tmp'
         for path in (export, control, tmp):
             path.mkdir(mode=0o700)
+        (root / 'codex-home').mkdir(mode=0o700)
         extra = {'max_turns': 3} if provider == 'claude' else {}
-        argv, stdin, _ = provider_adapter(provider).bridge_launch(
-            bridge, route=route, assignment={**ASSIGNMENT, 'model': route['model']}, role_prompt=ROLE_PROMPT,
-            export=export, control=control, schema=schema, executable='<executable>', **extra)
+        # D1718: the Codex personal-instructions check reads this process's CODEX_HOME; a runner has no ~/.codex. The launch
+        # is built against an empty private Codex home (the check stays live; the home is not part of the launch).
+        with mock.patch.dict(os.environ, {'CODEX_HOME': str(root / 'codex-home')}):
+            argv, stdin, _ = provider_adapter(provider).bridge_launch(
+                bridge, route=route, assignment={**ASSIGNMENT, 'model': route['model']}, role_prompt=ROLE_PROMPT,
+                export=export, control=control, schema=schema, executable='<executable>', **extra)
         files = {part.replace(str(root), '<run>'): hashlib.sha256(Path(part).read_bytes()).hexdigest()
                  for part in argv if part.startswith(str(root)) and Path(part).is_file()}
         environment = providers.client_environment({}, tmp)

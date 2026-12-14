@@ -52,7 +52,13 @@ def reasoning(number=1, kind="item.completed"):
 
 
 class CodexActivityExecutionTests(unittest.TestCase):
-    setUp = owner_fixtures.BridgeLivenessTests.setUp
+    def setUp(self):
+        # D1718: a launch built with no explicit environment reads this process's CODEX_HOME for the Codex personal-instructions
+        # check, and a CI runner has no ~/.codex. Give it an empty private Codex home; the check itself stays live.
+        home = tempfile.TemporaryDirectory(dir=SHORT_TMP)
+        self.addCleanup(home.cleanup)
+        self.enterContext(mock.patch.dict(os.environ, {'CODEX_HOME': os.path.realpath(home.name)}))
+        owner_fixtures.BridgeLivenessTests.setUp(self)
     authorize = owner_fixtures.BridgeLivenessTests.authorize
     at = owner_fixtures.BridgeLivenessTests.at
     request = owner_fixtures.BridgeLivenessTests.request

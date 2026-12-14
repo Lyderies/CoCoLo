@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import tests.support  # noqa: F401
+from tests.support import SHORT_TMP
 from test_framework import requirements
 from codex_agents import runner, session_guard as sg
 from tests.test_session_guard import SessionFiles, THREAD, path_entry, special_entry
@@ -604,6 +605,11 @@ class NativeEntryTests(unittest.TestCase):
     def fixture(self):
         from tests.test_dupd1_service_launch import ServiceLaunchTests
         from tests.test_updfix import UpdateCheckTests
+        from tests.test_s1_child_launch import isolated_owner_state
+        # D1718: the fixtures below start processes, and the spawn guard judges every start by the owner state, which a CI
+        # runner lacks: this test holds its own private one (as the S-1 tests do; the guard itself is untouched).
+        owner_home = self.enterContext(tempfile.TemporaryDirectory(dir=SHORT_TMP))
+        self.enterContext(isolated_owner_state(owner_home))
         owner = ServiceLaunchTests()
         owner.setUp()
         self.addCleanup(owner.doCleanups)

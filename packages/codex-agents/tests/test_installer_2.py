@@ -17,6 +17,7 @@ from tests.test_installer import (  # noqa: E402
     REAL_HOOK_INTERPRETER,
     hook_errors,
     installer,
+    private_owner_state,
     trust_hook_python,
 )
 
@@ -26,6 +27,7 @@ class RenderedHookTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.hook_python = trust_hook_python(self)
+        private_owner_state(self)
         self.directory = tempfile.mkdtemp(dir=TEMP_ROOT)
         self.addCleanup(subprocess.run, ["rm", "-rf", self.directory], check=False)
         self.target = InstallerTests.target(self, self.directory)

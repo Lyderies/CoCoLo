@@ -17,6 +17,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from setup_wizard import effects  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from setup_fixture_state import fixture_spawn_guard_state  # noqa: E402
+
 
 class SafeReadTests(unittest.TestCase):
     """The profile and routing are read without following a symlink or opening a FIFO."""
@@ -154,7 +157,8 @@ class OwnerToolTests(unittest.TestCase):
         """W1.6: owner commands run only once the installed copy is this release byte for byte."""
         project = self.base / "project"
         project.mkdir()
-        problem = effects.runtime_problem(project)
+        with fixture_spawn_guard_state():  # D1727: the subject is the project, not a fresh account
+            problem = effects.runtime_problem(project)
         self.assertIn("not an exact copy of this setup's version", problem)
 
 
@@ -338,7 +342,9 @@ class SecondReviewEffectTests(unittest.TestCase):
 
     def test_a_git_that_cannot_run_still_gives_a_reason(self) -> None:
         why = []
-        with mock.patch.object(effects, "git_helpers", lambda project: []), \
+        # D1727: the subject is a git that cannot run on an account that is set up, so it holds a prepared owner state.
+        with fixture_spawn_guard_state(effects.installer().attest.host_paths), \
+                mock.patch.object(effects, "git_helpers", lambda project: []), \
                 mock.patch.object(effects.installer(), "project_changes", side_effect=OSError("boom")):
             self.assertIsNone(effects.git_changes(self.base, [".codex"], why))
         self.assertEqual(["Git could not be run"], why)

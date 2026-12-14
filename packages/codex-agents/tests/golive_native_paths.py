@@ -66,6 +66,29 @@ def sessions_root(test):
     return root
 
 
+def account_home(test):
+    """D1716: a private account home that holds an empty Codex home, so the personal-instructions check passes on a
+    machine (a CI runner) that has no ~/.codex. The check itself stays live; only the account home it reads is private."""
+    from codex_agents import providers
+    home = private_folder(test) / 'account-home'
+    (home / '.codex').mkdir(parents=True, mode=0o700)
+    test.enterContext(mock.patch.object(providers, '_home', return_value=str(home)))
+    codex_home(test, home)
+    return home
+
+
+def codex_home(test, home=None):
+    """D1718: a launch built with no explicit environment reads this process's HOME (CODEX_HOME unset), not the account
+    database: give it a private home holding an empty .codex, as a CI runner (which has no ~/.codex) needs. Nothing else
+    is replaced."""
+    if home is None:
+        home = private_folder(test) / 'codex-home-parent'
+        home.mkdir(mode=0o700)
+        (home / '.codex').mkdir(mode=0o700)
+    test.enterContext(mock.patch.dict(os.environ, {'HOME': str(home)}))
+    return home
+
+
 def process_sentinels(stack):
     """Every process primitive and CoCoLo process factory a host sink could reach, replaced by sentinels for the life
     of `stack` (a contextlib.ExitStack)."""

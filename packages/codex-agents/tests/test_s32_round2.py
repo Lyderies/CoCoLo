@@ -2,12 +2,15 @@
 import json
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from test_framework import requirements
+from tests import golive_native_paths
+from tests.support import SHORT_TMP
 from tests import test_s32_runner as runner_fixtures
 from tests import test_s32_runner_lifetime as lifetime_fixtures
 from codex_agents import core_api as api
@@ -264,6 +267,7 @@ class Corrections(unittest.TestCase):
     @requirements('S32-R2-L2')
     def test_malformed_stream_thread_never_becomes_session_identity(self):
         from codex_agents.adapters.codex_runner import CodexTransport
+        golive_native_paths.codex_home(self)  # D1718: the resume launch is built with the process environment; a runner has no ~/.codex
         t = CodexTransport(self.mod.load_policy())
         proc = SimpleNamespace(stdout=[json.dumps({'type': 'thread.started', 'thread_id': '*'})])
         with mock.patch.object(t, '_reap', return_value=True):
@@ -342,6 +346,11 @@ class LifetimeCorrections(unittest.TestCase):
         import os
         from codex_agents.runner import Runner, load_policy
         from codex_agents.client_runtime import RuntimeOrchestrationError
+        from tests.test_s1_child_launch import isolated_owner_state
+        # D1718: the runner starts the fake agent, and the spawn guard judges every start by the owner state, which a CI
+        # runner lacks: this test holds its own private one (made as the S-1 tests make theirs; the guard itself is untouched).
+        owner_home = self.enterContext(tempfile.TemporaryDirectory(dir=SHORT_TMP))
+        self.enterContext(isolated_owner_state(owner_home))
         life = self.lifetime()
         life.start()
         original, reports = life.endpoint.exchange, life.endpoint.reports

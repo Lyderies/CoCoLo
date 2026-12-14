@@ -9,6 +9,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from test_framework import requirements
 from codex_agents import bridge, runner_records
+from tests import golive_native_paths
 from tests import test_s26_container_dispatch as dispatch_fixture
 from tests.test_bridge import init_frame
 from tests.learning_support import assignment
@@ -28,6 +29,7 @@ class ContainedResultsTests(unittest.TestCase):
         self.records = runner_records.Records(self.root / 'recorded', anchor=self.root)
 
     def run_result(self, provider, text, *, extra_frames=(), observed=None):
+        golive_native_paths.account_home(self)  # D1718: a runner has no ~/.codex for the personal-instructions check
         frames = ([init_frame(), {'type': 'assistant', 'message': {'content': [
             {'type': 'text', 'text': text}, {'type': 'tool_result', 'content': text}]},
             'error': text}, {'type': 'result', 'subtype': 'success', 'is_error': False,

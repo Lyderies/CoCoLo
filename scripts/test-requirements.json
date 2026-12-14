@@ -2055,6 +2055,7 @@
  "E2c-1": {
   "checks": [
    "codex:tests.test_project_start.StartTests.test_E2c_1_a_stopped_project_with_due_holds_starts_without_any_client",
+   "codex:tests.test_project_start.StartTests.test_d1718_the_collector_judges_its_children_by_the_tests_own_prepared_owner_state",
    "codex:tests.test_project_start_drain_2.ProductionIntervalTests.test_E2c_3_1000_due_projects_with_launch_records_drain_within_60_seconds"
   ],
   "source": "tests/requirements/e2c.json#E2c-1",
