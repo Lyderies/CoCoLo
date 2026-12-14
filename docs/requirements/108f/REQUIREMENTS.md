@@ -4,11 +4,15 @@ CI (Linux) failed tests.test_runner_check_authority AuthorityTests.test_E3_repla
 runner_check_authority._unlink_receipt judged "same record file" by (device, inode) plus bytes, and Linux gives a freed
 inode number to the replacement file. Same defect class as 108e (GL-ID-4R). Verdict: product defect.
 
-- GL-RCA-1R (D1749, replaces the birth-time design after the security review HOLD): retire_protected_runner and stale-PID
-  recovery never remove a replacement record file, whatever the platform and even if the replacement reused the receipt's
-  (device, inode). Every registration writes a fresh random nonce (secrets.token_hex(16)) into the record, so a replacement
-  never has the same bytes; removal requires (device, inode, bytes) to match, with no creation time involved (none is
-  needed, so a missing or coarse btime can neither block a runner nor misjudge a file). The check cannot race: the name
-  is first renamed to a private quarantine name in the same directory, the renamed file is verified, then unlinked; if it
-  does not match it is linked back (and left quarantined, never destroyed, if a newer record already owns the name).
-  A record written by an earlier build (no nonce) stays readable and retirable by the same (device, inode, bytes) rule.
+- GL-RCA-1R (D1749 + D1753, after two reviews): retire_protected_runner and stale-PID recovery never remove a replacement
+  record file, whatever the platform and even if the replacement reused the receipt's (device, inode).
+  - Nonce: every registration writes a fresh random nonce (secrets.token_hex(16)) into the record, so a replacement never
+    has the same bytes; removal requires (device, inode, bytes) to match; no creation time is used.
+  - One lock: the private (0700, verified) authority directory is flocked; registration, retirement and stale-PID recovery
+    each hold it for their whole check-and-act (writers wait up to 10 s, readers refuse when busy). No rename-away
+    quarantine: the canonical name always resolves to the live record.
+  - Registration writes the complete record to a private `.register-*` file, fsyncs, then os.link()s it to the canonical
+    name (fails if the name exists) and unlinks the temporary; no half-written record is ever visible and a crash before
+    the link leaves no canonical record.
+  - Legacy residual weakness (accepted): a record from an earlier build (no nonce) is retired by (device, inode, bytes)
+    alone, under the same lock, so an identical-bytes legacy replacement on a reused inode cannot be told apart.

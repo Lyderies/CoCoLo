@@ -182,27 +182,67 @@ class AuthorityTests(unittest.TestCase):
         a.retire_protected_runner(replacement)
         self.assertFalse(path.exists())
 
-    def test_GL_RCA_1R_replacement_created_between_check_and_unlink_survives(self):
+    def test_GL_RCA_1R_retiring_a_stale_receipt_never_displaces_the_live_record(self):
+        """The canonical name resolves to the live record during the whole retirement (no rename-away window)."""
         a, receipt, lock = self.registered()
         path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
-        real_read, swapped = a._read, []
+        path.unlink()
+        _, admission = self.admitted()
+        replacement = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        live, real_read = path.read_bytes(), a._read
+        seen = []
 
-        def read_then_swap(directory, name):
-            result = real_read(directory, name)
-            if not swapped:
-                swapped.append(True)
-                try:
-                    os.unlink(path)  # the old code reads the name itself; the new code reads a quarantined copy
-                except FileNotFoundError:
-                    pass
-                path.write_bytes(b'{"replacement": true}')
-                path.chmod(0o600)
-            return result
+        def watching(directory, name):
+            seen.append(path.exists())
+            return real_read(directory, name)
 
-        with mock.patch.object(a, '_read', side_effect=read_then_swap):
+        with mock.patch.object(a, '_read', side_effect=watching):
             a.retire_protected_runner(receipt)
-        self.assertEqual(b'{"replacement": true}', path.read_bytes())
-        self.assertEqual([], [n for n in os.listdir(path.parent) if n.startswith('.retire-')])
+        self.assertTrue(seen and all(seen), 'the live record vanished from its canonical name during retirement')
+        self.assertEqual(live, path.read_bytes())
+        self.assertEqual([], [n for n in os.listdir(path.parent) if n.startswith('.')])
+        a.retire_protected_runner(replacement)
+        self.assertFalse(path.exists())
+
+    def test_GL_RCA_1R_registration_and_retirement_share_one_private_lock(self):
+        import threading
+        import time
+        a, receipt, lock = self.registered()
+        folder = self.home / '.codex/runner-check-authorities'
+        path = folder / (str(os.getpid()) + '.json')
+        self.assertEqual(0o700, folder.stat().st_mode & 0o777)
+        done = threading.Event()
+        with a._directory(wait=True):
+            worker = threading.Thread(target=lambda: (a.retire_protected_runner(receipt), done.set()))
+            worker.start()
+            time.sleep(0.3)
+            self.assertFalse(done.is_set(), 'retirement must wait for the directory lock')
+            self.assertTrue(path.exists())
+        worker.join(15)
+        self.assertTrue(done.is_set())
+        self.assertFalse(path.exists())
+
+    def test_GL_RCA_1R_a_registration_in_progress_has_no_canonical_record(self):
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        a.retire_protected_runner(receipt)
+        _, admission = self.admitted()
+        real_write, during = a.os.write, []
+
+        def writing(fd, data):
+            during.append(path.exists())
+            return real_write(fd, data)
+
+        with mock.patch.object(a.os, 'write', side_effect=writing):
+            fresh = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        self.assertEqual([False], during, 'a half-written record must never be visible under the canonical name')
+        a.retire_protected_runner(fresh)
+        # a crash before the link leaves no canonical record and no temporary file
+        _, admission = self.admitted()
+        with mock.patch.object(a.os, 'link', side_effect=OSError(5, 'crash')):
+            with self.assertRaises(a.AuthorityRefused):
+                a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        self.assertEqual([], os.listdir(path.parent))
 
     def test_GL_RCA_1R_record_without_a_nonce_is_retired_by_the_old_rule(self):
         a, receipt, lock = self.registered()

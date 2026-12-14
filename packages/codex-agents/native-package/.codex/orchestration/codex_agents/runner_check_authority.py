@@ -12,12 +12,14 @@ import os
 from pathlib import Path
 import secrets
 import stat
+import time
 
 from . import host_commands, launch_journal, session_guard
 from .host_paths import HostPathError, _open_verified_directory, account_home
 
 PURPOSE = 'learning-update-check-v1'
 MAX_RECORD_BYTES = 65536
+LOCK_WAIT_SECONDS = 10
 _ADMISSION_SEAL = object()
 
 
@@ -76,8 +78,10 @@ def admit_protected_runner(runtime, clone, project, state, *, subject=None):
 
 
 @contextmanager
-def _directory(*, create=False):
-    """Account-derived, descriptor-walked, private namespace; one nonblocking flock."""
+def _directory(*, create=False, wait=False):
+    """Account-derived, descriptor-walked, private (0700) namespace; one flock on the directory is the single lock for
+    registration, retirement and stale-PID recovery (GL-RCA-1R). Readers refuse when it is busy; writers (`wait`) wait
+    a bounded time for it."""
     parent = directory = None
     try:
         parent, _ = _open_verified_directory(account_home() / '.codex')
@@ -89,7 +93,15 @@ def _directory(*, create=False):
         directory = os.open('runner-check-authorities', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
         info = os.fstat(directory)
         _require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700)
-        fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        deadline = time.monotonic() + (LOCK_WAIT_SECONDS if wait else 0)
+        while True:
+            try:
+                fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
         yield directory
     except (OSError, HostPathError) as exc:
         raise AuthorityRefused('children check runner authority is unavailable or busy') from exc
@@ -145,30 +157,16 @@ def _lock(path, expected):
 
 
 def _unlink_receipt(directory, receipt):
-    """GL-RCA-1R: remove only the exact file the receipt describes. The name is first renamed to a private quarantine name
-    (atomic, so no replacement can appear between check and removal); the renamed file is then verified by (device, inode,
-    bytes) and only then unlinked, else linked back. Registrations write a random nonce into the bytes, so a replacement
-    never has the same bytes even when it reuses the inode; a record without a nonce (older build) is judged by the same
-    (device, inode, bytes) rule."""
-    quarantine = '.retire-' + secrets.token_hex(8)
+    """GL-RCA-1R: caller holds the directory lock. Remove the canonical name only when its (device, inode, bytes) are exactly
+    the receipt's. Registrations write a random nonce, so a replacement never has the same bytes even with a reused inode;
+    a legacy record without a nonce is judged by (device, inode, bytes) alone (documented residual weakness)."""
     try:
-        os.rename(receipt.name, quarantine, src_dir_fd=directory, dst_dir_fd=directory)
-    except FileNotFoundError:
-        return
-    try:
-        _, current = _read(directory, quarantine)
-        same = (current.device, current.inode, current.raw) == (receipt.device, receipt.inode, receipt.raw)
+        _, current = _read(directory, receipt.name)
     except (FileNotFoundError, AuthorityRefused):
-        same = False
-    if same:
-        os.unlink(quarantine, dir_fd=directory)
-    else:
-        try:
-            os.link(quarantine, receipt.name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
-        except FileExistsError:
-            return  # a newer record owns the name; the foreign file stays quarantined, never destroyed
-        os.unlink(quarantine, dir_fd=directory)
-    os.fsync(directory)
+        return
+    if (current.device, current.inode, current.raw) == (receipt.device, receipt.inode, receipt.raw):
+        os.unlink(receipt.name, dir_fd=directory)
+        os.fsync(directory)
 
 
 def register_protected_runner(admission, lock_fd, lock_path):
@@ -190,7 +188,7 @@ def register_protected_runner(admission, lock_fd, lock_path):
     raw = json.dumps(value, sort_keys=True).encode()
     _require(len(raw) <= MAX_RECORD_BYTES)
     name = str(identity['pid']) + '.json'
-    with _directory(create=True) as directory:
+    with _directory(create=True, wait=True) as directory:
         try:
             old, receipt = _read(directory, name)
         except FileNotFoundError:
@@ -200,21 +198,24 @@ def register_protected_runner(admission, lock_fd, lock_path):
             _require(launch_journal._runner(old.get('runner')) and old['runner']['pid'] == identity['pid'])
             _require(old['runner'] != identity and _identity(identity['pid']) == identity)
             _unlink_receipt(directory, receipt)
-        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
-        info = os.fstat(fd)
-        receipt = Receipt(name, info.st_dev, info.st_ino, raw)
+        # The complete record is written and synced under a private name, then linked into the canonical name (os.link
+        # fails if the name exists): no half-written record is ever visible, and a crash leaves no canonical record.
+        temporary = '.register-' + secrets.token_hex(8)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
         try:
+            info = os.fstat(fd)
             _require(os.write(fd, raw) == len(raw))
             os.fsync(fd)
-            os.fsync(directory)
-        except BaseException:
-            # We still hold the serialization lock and exclusively created this inode.
-            now = os.stat(name, dir_fd=directory, follow_symlinks=False)
-            if (now.st_dev, now.st_ino) == (info.st_dev, info.st_ino):
-                os.unlink(name, dir_fd=directory)
-            raise
+            os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+            receipt = Receipt(name, info.st_dev, info.st_ino, raw)
+            try:
+                os.fsync(directory)
+            except BaseException:
+                os.unlink(name, dir_fd=directory)  # we hold the lock and just linked this inode
+                raise
         finally:
             os.close(fd)
+            os.unlink(temporary, dir_fd=directory)
     return receipt
 
 
@@ -242,5 +243,5 @@ def resolve_parent_runner(project, runtime, state):
 def retire_protected_runner(receipt):
     if receipt is None:
         return
-    with _directory() as directory:
+    with _directory(wait=True) as directory:
         _unlink_receipt(directory, receipt)
