@@ -81,6 +81,7 @@ class CollectorStartupGuardSocketTests(base.CollectorStartupGuardTests):
 
     @requirements('S12T-STARTUP-1')
     def test_a_socket_with_a_live_listener_is_refused_and_kept(self):
+        LearningLedger(self.state).close()  # D1692: the writer lock file a crashed collector leaves behind, so the endpoint branch under test decides
         server = self.bind_socket()
         server.listen(1)
         with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
@@ -90,6 +91,7 @@ class CollectorStartupGuardSocketTests(base.CollectorStartupGuardTests):
 
     @requirements('S12T-STARTUP-1')
     def test_a_symlink_to_a_dead_socket_is_refused_and_left_in_place(self):
+        LearningLedger(self.state).close()  # D1692: the writer lock file a crashed collector leaves behind, so the endpoint branch under test decides
         target = self.dead_socket_at(self.state.root / 'elsewhere.sock')
         self.state.socket.symlink_to(target)
         with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
@@ -100,6 +102,7 @@ class CollectorStartupGuardSocketTests(base.CollectorStartupGuardTests):
 
     @requirements('S12T-STARTUP-1')
     def test_a_symlink_to_a_live_socket_is_refused_and_left_in_place(self):
+        LearningLedger(self.state).close()  # D1692: the writer lock file a crashed collector leaves behind, so the endpoint branch under test decides
         target = self.state.root / 'live.sock'
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.addCleanup(server.close)

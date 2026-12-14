@@ -71,3 +71,19 @@ GREEN: 9 modules (project_start*, ledger, health_holds, health_monitor, learning
   under the component layer and every new module (test_golive_scope_process, test_reply_shape_lanes_process, test_golive_mounts_socket, test_collector_startup_guard_socket) is clean under scenario. Id map: assertions.md "D1690 moves".
 - test_golive_helpers `test_every_legacy_helper_digest_matches_its_file`: HELPER_DIGESTS['cli.py'] is the recorded identity of the installed CLI helper that `checked_helper` verifies before use (a launch-time provenance pin, not a test fixture).
   Refreshed to e4316f0c... exactly as 133fd56e4 did (old digest kept in HELPER_DIGEST_HISTORY); 0.8.108 runtime digest re-pinned 437855d9... in runtime-releases.json (never installed, no version bump).
+
+## D1692 acceptance correction (fix/110-ac from 13efbcedc)
+Primary ruling: every dead-socket test was written in unit 110, never accepted; fixture fixes are primary-decided (assertions.md "D1692 primary-decided", items 9-14). No assertion changed.
+- Item 1: `LearningLedger(self.state).close()` added as the first line of test_a_socket_with_a_live_listener_is_refused_and_kept, test_a_symlink_to_a_dead_socket_is_refused_and_left_in_place,
+  test_a_symlink_to_a_live_socket_is_refused_and_left_in_place (they previously passed through the absent-lock refusal). Local breaks in collector_runtime.py (NOT committed, restored with git checkout), module test_collector_startup_guard_socket:
+  - break 1 (`probe.connect(...)` replaced by `raise ConnectionRefusedError()`): live_listener RED (also connect_timeout x3 and replacement_race RED); restored GREEN 9/9.
+  - break 2 (both `lstat()` in _clear_dead_endpoint -> `stat()`): symlink_to_dead RED; restored GREEN.
+  - break 3 (both breaks together): symlink_to_live RED (also all of the above, 7 failures); restored GREEN 9/9 (0.46 s). The live-symlink test is certified only by the combined break: each single break leaves it green because a live socket and a symlink each independently still refuse.
+- Item 2: assertions.md D1690 moves corrected (14 relocated: 6 + 8; counts of byte-identical, fixture-gained and new tests) and item 9 moved to "D1692 primary-decided" with items 9-14 old -> new.
+
+## Outgoing hand-offs
+- H-110-1: source: packages/codex-agents/tests/test_project_start_stranded_b.py:69 `test_E2c_10_after_the_collector_s_loss_an_unrecorded_child_keeps_its_claim_until_it_is_gone` (final assertion line 79, start_timeout),
+  and packages/codex-agents/native-package/.codex/orchestration/codex_agents/project_start.py:358 `_reconcile_claim` / :666 `_find_child` (diagnosis in "D1689 corrections (c)" above).
+  Obligation: decide whether the old unserved child died or was missed by `_find_child` when its attempt row was replaced under 9-lane load, then fix it or record a disposition.
+  Proof class: native-under-load. Receiver: the primary, road step 2 (the D1631 real-container diagnosis, before any activation gate).
+  Scheduled capture: one 9-lane selection (ac-load-codex.txt module list) with instrumentation of child death versus discovery.
