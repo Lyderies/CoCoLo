@@ -99,7 +99,7 @@ class RealP68LaunchCopyTests(StarterBase):
         from codex_agents.takeover_process import Kernel
         from codex_agents.process_tree import process_gone
         from codex_agents.collector_client import CollectorClient, COLLECTOR_RUNTIME_DIGEST
-        from tests.support import ORCHESTRATION_ROOT
+        from tests.support import ORCHESTRATION_ROOT, run_installed_takeover
         pid = self.service_pid()
         argv = Kernel().identity(pid)['argv']
         entry = self.copy / '.codex/orchestration/project_host.py'
@@ -121,7 +121,9 @@ class RealP68LaunchCopyTests(StarterBase):
                 mock.patch.object(signal, 'pidfd_send_signal', create=True,
                                   side_effect=AssertionError('idle pidfd signal')):
             done = run_owner_takeover(ops)
-        self.assertEqual('account_done', done['phase'])
+            # 0.8.101: the run authorizes; the collector starts only when the installer calls installed().
+            self.assertEqual('authorized', done['phase'])
+            self.assertEqual('installed', run_installed_takeover(self.state, self.project, ops.start_collector)['phase'])
         wait_for(self, lambda: process_gone(pid), 10, 'the 0.8.68 service did not stop')
         self.assertEqual(COLLECTOR_RUNTIME_DIGEST, CollectorClient(self.state.socket).health()['runtime_digest'])
 

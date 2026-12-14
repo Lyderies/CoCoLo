@@ -95,6 +95,13 @@ class SetupPythonStartsTests(WizardTerminalTests):
     """The REAL terminal driver: bash setup.sh in a pty, the stand-in python3 first on PATH logging every real start
     (not the in-process driver, which emulates launches and writes a synthesized launcher log)."""
 
+    # These scenarios start after machine initialization (a project install, not a first-use machine).
+    established_home_tests = WizardTerminalTests.established_home_tests | frozenset({
+        "test_a_full_straight_set_up_starts_python_at_most_twice",
+        "test_an_update_adds_at_most_one_python_start",
+        "test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python",
+    })
+
     to_fresh_choice = SetupStraightSupport.to_fresh_choice
     straight_set_up = SetupStraightSupport.straight_set_up
     plain = SetupUpdateSupport.__dict__["plain"]

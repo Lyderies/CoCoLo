@@ -27,6 +27,17 @@ MARKERS = ('CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'CLAUDE_CODE_SES
 
 
 class RealServiceRestartTests(StarterBase):
+    _pinned = False
+
+    def add(self, name, **options):
+        """The project and its protected copy as the harness makes them, then the real CLI's pinned helper launches."""
+        added = super().add(name, **options)
+        if not self._pinned:
+            from tests.helper_pins import pin_helper_processes
+            pin_helper_processes(self, authority={'home': str(self.home), 'project': str(added[0])})
+            self._pinned = True
+        return added
+
     def restart(self, name, env):
         """The command in its own process, with exactly the host markers `env` gives; (exit code, reply)."""
         import json

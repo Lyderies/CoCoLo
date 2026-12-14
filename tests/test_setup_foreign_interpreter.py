@@ -16,6 +16,10 @@ from test_framework import requirements  # noqa: E402
 
 
 class ForeignInterpreterSetupTests(setup_straight_support.SetupStraightSupport):
+    # A project install on an initialized machine, not a first-use machine.
+    established_home_tests = setup_straight_support.SetupStraightSupport.established_home_tests | frozenset({
+        "test_a_straight_set_up_installs_and_verifies_when_the_test_process_is_not_the_trusted_interpreter",
+    })
 
     def setUp(self):
         super().setUp()

@@ -452,12 +452,15 @@ class HandoverStopTests(DcapHarness):
         # The update, run again (the idle plan now), reaches installed (complete() is not exercised here).
         with self.planned_identities(), self.successor_build(), no_signal_sent():
             code, reply = self.update()
-            self.assertEqual((0, True, 'account_done'), (code, reply['ready'], reply['phase']), reply)
+            # 0.8.101: the hand-over only authorizes; the account side starts when setup's install step calls installed().
+            self.assertEqual((0, True, 'authorized'), (code, reply['ready'], reply['phase']), reply)
             self.assertEqual((0, False), (reply['lost'], reply['killed']), reply)
-            # The hand-over itself started the account side again, then setup's install marks it installed.
-            CollectorClient(self.paths.socket).health()
-            code, reply = self.update('--action', 'installed')
+            # The writer proof goes through the project's protected runtime copy, which this harness does not install.
+            with mock.patch('codex_agents.collector_runtime.verify_account_writer', return_value=None) as writer_proof:
+                code, reply = self.update('--action', 'installed')
+            self.assertEqual(2, writer_proof.call_count, 'installed() did not reach the writer proof')
             self.assertEqual((0, 'installed'), (code, reply['phase']), reply)
+            CollectorClient(self.paths.socket).health()
         self.assertEqual('installed', TakeoverJournal(self.state.root).read()['phase'])
         self.wait_for(lambda: host._closed, seconds=30)
         self.assertFalse(project_host_serving(self.state.root, self.project))
@@ -566,16 +569,26 @@ class HandoverStopTests(DcapHarness):
                 mock.patch.object(project_takeover, 'verified_predecessor', return_value=True):
             result, requests, calls = self.coordinator(retained, service_gone=True)
         self.assertNotIsInstance(result, TakeoverError, getattr(result, 'code', result))
-        self.assertEqual('account_done', result['phase'])
-        self.assertEqual(['adopt_ledger', 'authorize', 'start_collector'], calls)
+        # 0.8.101: the hand-over authorizes; start_collector (account_done) runs only in installed(), below.
+        self.assertEqual('authorized', result['phase'])
+        self.assertEqual(['adopt_ledger', 'authorize'], calls)
         # The hand-over records nothing lost: the child finished under its old service before the stop.
         self.assertEqual(dict(lost=0, lost_held=0), {k: result['outcomes'][k] for k in ('lost', 'lost_held')},
                          result['outcomes'])
         self.assertEqual(0, result['stopped_children'])
         # The rest of the update: installed, then complete (its finish step stubbed: it checks the successor service).
+        # installed()/complete() read the journal the hand-over left (the stub's intent is the earlier one) and prove the
+        # answering writer through the project's protected runtime copy, which this harness does not install.
+        self.operations.read_preflight = lambda: TakeoverJournal(self.state.root).read()
+        verify = self.operations.verify_collector = mock.Mock(return_value=None)
         UpdateTakeover(self.state.root, self.operations).installed()
+        # installed() from `authorized` starts the collector, then proves its writer (after the start, and again as the
+        # retry-safe recheck): the proof step is reached, not skipped.
+        self.assertEqual(2, verify.call_count)
+        self.assertEqual(['adopt_ledger', 'authorize', 'start_collector'], calls)
         UpdateTakeover(self.state.root, self.operations).complete()
         self.assertEqual(['finish'], calls[3:])
+        self.assertEqual(['adopt_ledger', 'authorize', 'start_collector', 'finish'], calls)
         self.assertIsNone(TakeoverJournal(self.state.root).read(), 'the completed hand-over left its journal')
         self.assertFalse(project_host_serving(self.state.root, self.project))
 

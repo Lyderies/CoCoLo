@@ -32,6 +32,7 @@ class LedgerLockLimitTests(unittest.TestCase):
     def setUp(self):
         self.store = store_tests.LearningStoreTests(methodName='runTest')
         self.store.setUp()
+        self.addCleanup(self.store.doCleanups)  # its pins unwind in order, never by garbage collection
         self.addCleanup(self.store.tearDown)
         self.ledger = self.store.ledger
         self.project = self.ledger.project_for_root(self.store.project_a)

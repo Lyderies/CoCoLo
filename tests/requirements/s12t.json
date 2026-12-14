@@ -4,7 +4,7 @@
   {
    "id": "S12T-STARTUP-1",
    "source": "tests/requirements/s12t.json#S12T-STARTUP-1",
-   "statement": "collector_startup refuses to start a second collector: while another writer owns the ledger (collector writer is busy), while another process holds the startup lock (collector startup is in progress), while the endpoint file is still present (collector endpoint is still present), for an inherited startup lock that is no longer held (collector startup lock was released) and for an inherited descriptor below 3 (invalid collector startup lock); otherwise it yields the held lock descriptor and closes it afterwards."
+   "statement": "collector_startup refuses to start a second collector: while another writer owns the ledger (collector writer is busy), while another process holds the startup lock (collector startup is in progress), while the endpoint path is still present and is not a leftover Unix socket with no listener (collector endpoint is still present: a regular file, a symlink, or a socket something accepts connections on; a socket whose connection is refused, left by a collector that was killed, is removed while the startup and writer locks are held and the writer is free, and startup proceeds), for an inherited startup lock that is no longer held (collector startup lock was released) and for an inherited descriptor below 3 (invalid collector startup lock); otherwise it yields the held lock descriptor and closes it afterwards."
   }
  ]
 }

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import secrets
+import socket
 import stat
 import subprocess
 import sys
@@ -484,6 +485,65 @@ def _writer_digest(state):
 
 
 @contextlib.contextmanager
+def _writer_held(state):
+    """Hold the writer flock (non-blocking) while the caller clears the endpoint; refuse if a writer owns it.
+
+    Yields True when the lock is held. The lock file is absent only when no writer has ever run on this state root
+    (a crashed collector leaves it behind): nothing can be held, so this yields False and the caller clears nothing."""
+    path = state.root / "collector.lock"
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        yield False
+        return
+    try:
+        _check_descriptor(path, descriptor)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise CollectorError("collector writer is busy") from None
+        yield True
+    finally:
+        os.close(descriptor)
+
+
+def _clear_dead_endpoint(state):
+    """Called with the startup lock held and the writer lock taken (`_writer_held`): no collector owns the endpoint.
+
+    A leftover Unix socket nobody listens on (connection refused: the previous collector was killed) is removed so the
+    start can bind it. A regular file, a symlink, a live socket, a replaced path, a connect timeout or any other
+    answer stays refused and left in place."""
+    try:
+        status = state.socket.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISSOCK(status.st_mode):
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            probe.settimeout(1.0)
+            probe.connect(str(state.socket))
+        except (ConnectionRefusedError, FileNotFoundError):
+            # Same inode as inspected, so a replacement bound in the meantime is never unlinked.
+            try:
+                current = state.socket.lstat()
+            except FileNotFoundError:
+                return
+            if (current.st_dev, current.st_ino) == (status.st_dev, status.st_ino):
+                try:
+                    state.socket.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    raise CollectorError("collector endpoint is still present") from None
+                return
+        except OSError:
+            pass
+        finally:
+            probe.close()
+    raise CollectorError("collector endpoint is still present")
+
+
+@contextlib.contextmanager
 def collector_startup(state, inherited=None):
     """Keep a single open file description from before detach to ledger ownership."""
     path = state.root / "collector-start.lock"
@@ -514,12 +574,11 @@ def collector_startup(state, inherited=None):
             raise CollectorError("collector startup is in progress") from None
         if _writer_digest(state) is not None:
             raise CollectorError("collector writer is busy")
-        try:
-            state.socket.lstat()
-        except FileNotFoundError:
-            pass
-        else:
-            raise CollectorError("collector endpoint is still present")
+        with _writer_held(state) as held:
+            if held:
+                _clear_dead_endpoint(state)
+            elif os.path.lexists(state.socket):
+                raise CollectorError("collector endpoint is still present")
         _check_descriptor(path, descriptor)
         require_authorized_collector_runtime(state)
         yield descriptor

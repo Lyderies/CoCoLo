@@ -753,10 +753,12 @@ class InstallJournalTests(unittest.TestCase):
                     self.assertEqual('account_done', wizard.takeover_plan['phase'])
                     done = installer.operate('install', self.target, apply=True)
                     self.assertTrue(done['ok'], done)
+                    verify = mock.Mock(return_value=None)
                     takeover = UpdateTakeover(state_root, SimpleNamespace(
                         preflight=lambda: preflight.read_plan(state, self.target)['intent'],
-                        finish=lambda doc: None))
+                        finish=lambda doc: None, verify_collector=verify))
                     takeover.installed()  # J13 is durable only after package completion.
+                    verify.assert_called_once()  # from account_done: the one retry-safe writer recheck
                     self.assertEqual('installed', preflight.read_plan(state, self.target)['report']['phase'])
                     takeover.complete()
                 self.assertIsNone(journal.read())
@@ -843,3 +845,144 @@ class InstallJournalTests(unittest.TestCase):
         manifest = json.loads((self.target / installer.CODEX_MANIFEST).read_bytes())
         for name, digest in manifest['files'].items():
             self.assertEqual(digest, hashlib.sha256((self.target / name).read_bytes()).hexdigest(), name)
+
+
+class FailedUpdateRollbackUnitTests(unittest.TestCase):
+    """The failed-update rollback pieces, each on its own (D1688 correction 4): the folder-mode restore of the installer's
+    rollback, the hand-over record's 'discarded' acceptance and the wizard's cleanup call."""
+
+    __why_not_scenario__ = 'Direct tests of rollback helpers on disposable folders; the end-to-end journey is test_e2e_dupd1_upgrade_journey_rollback.'
+
+    def folders(self, parts, **options):
+        import tempfile
+        base = Path(tempfile.mkdtemp(dir=os.environ.get('TMPDIR')))
+        self.addCleanup(shutil.rmtree, base, True)
+        root = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, root)
+        old = os.umask(0o022)
+        self.addCleanup(os.umask, old)
+        descriptor = installer._open_folder(root, parts, create=True, **options)
+        os.close(descriptor)
+        return base
+
+    @staticmethod
+    def mode(base, relative):
+        return os.stat(base / relative).st_mode & 0o7777
+
+    @requirements('L11.2', why_not_scenario='A rollback helper on a disposable folder.')
+    def test_a_folder_made_again_by_rollback_takes_its_saved_mode(self):
+        base = self.folders(['a', 'b'], modes={'a': 0o700, 'a/b': 0o750})
+        self.assertEqual((0o700, 0o750), (self.mode(base, 'a'), self.mode(base, 'a/b')))
+
+    @requirements('L11.2', why_not_scenario='A rollback helper on a disposable folder.')
+    def test_a_folder_with_no_saved_mode_is_made_0755(self):
+        for options in ({}, {'modes': {}}, {'modes': {'other': 0o700}}):
+            with self.subTest(options=options):
+                base = self.folders(['a', 'b'], **options)
+                self.assertEqual((0o755, 0o755), (self.mode(base, 'a'), self.mode(base, 'a/b')))
+        partial = self.folders(['a', 'b'], modes={'a/b': 0o700})
+        self.assertEqual((0o755, 0o700), (self.mode(partial, 'a'), self.mode(partial, 'a/b')))
+
+    @requirements('L11.2', why_not_scenario='A rollback helper on a disposable folder.')
+    def test_a_saved_mode_is_exact_whatever_the_umask(self):
+        import tempfile
+        base = Path(tempfile.mkdtemp(dir=os.environ.get('TMPDIR')))
+        self.addCleanup(shutil.rmtree, base, True)
+        root = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, root)
+        old = os.umask(0o077)
+        self.addCleanup(os.umask, old)
+        os.close(installer._open_folder(root, ['p'], create=True, modes={'p': 0o755}))
+        self.assertEqual(0o755, self.mode(base, 'p'))
+
+    def preparation(self, *, phase='entered', complete=True, project=None, stage=None, protected='p', record='r',
+                    lifetime='l', protected_stage=None):
+        """handover.preparation over a recorded 'entered' request, with its disk facts given. Returns the exception
+        class raised, or 'reached' when preparation went past the publication check (begin is the sentinel)."""
+        import tempfile
+        from setup_wizard import handover
+
+        class Reached(Exception):
+            pass
+        base = Path(tempfile.mkdtemp(dir=os.environ.get('TMPDIR')))
+        self.addCleanup(shutil.rmtree, base, True)
+        name = '.cocolo-stage-' + 'a' * 32
+        prior = dict(phase=phase, stage=name)
+        identities = {'project_stage': stage, 'protected_stage': protected_stage, 'registration': None}
+
+        def identity(root, parts):
+            return (identities[('project_stage' if parts == (name,) else 'protected_stage'
+                                if parts[-1] == name else 'registration')],)
+
+        def facts(*_):
+            return dict(project=(project,), protected=(protected,), record=(record,), lifetime=(lifetime,))
+        with mock.patch.object(handover, 'locked', lambda *a, **k: contextlib.nullcontext(0)), \
+                mock.patch.object(handover, '_previous', return_value=prior), \
+                mock.patch.object(handover, '_exclude_late_entry'), \
+                mock.patch.object(handover, '_isolation_complete', return_value=False), \
+                mock.patch.object(handover, '_snapshot', side_effect=facts), \
+                mock.patch.object(handover, '_identity', side_effect=identity), \
+                mock.patch.object(handover, '_publication_complete', return_value=complete), \
+                mock.patch.object(handover, 'begin', side_effect=Reached):
+            try:
+                with handover.preparation(base, base, 'a' * 64, 'b' * 64, private=True):
+                    pass
+            except Reached:
+                return 'reached'
+            except handover.PublicationUnconfirmed:
+                return 'unconfirmed'
+            except ValueError:
+                return 'value_error'
+
+    @requirements('L11.2', why_not_scenario='The hand-over record read on disposable facts.')
+    def test_a_published_request_whose_project_candidate_was_discarded_is_prepared_again(self):
+        self.assertEqual('reached', self.preparation())
+
+    @requirements('L11.2', why_not_scenario='The hand-over record read on disposable facts.')
+    def test_a_discarded_candidate_is_accepted_only_for_an_entered_request_with_empty_stages(self):
+        refused = {
+            'a request that is not entered': dict(phase='prepared'),
+            'a project stage still present': dict(stage='s'),
+            'a protected stage still present': dict(protected_stage='s'),
+            'the protected copy missing': dict(protected=None),
+            'the record missing': dict(record=None),
+            'the lifetime pin missing': dict(lifetime=None),
+        }
+        for case, options in refused.items():
+            with self.subTest(case):
+                self.assertEqual('unconfirmed', self.preparation(**options))
+
+    @requirements('L11.2', why_not_scenario='A wizard method with its collaborators stood in.')
+    def test_a_pending_takeover_with_no_account_home_keeps_no_handover_record_and_still_prepares_and_hands_over(self):
+        from setup_wizard import flow
+        wizard = mock.Mock()
+        wizard.takeover_plan = {'takeover': 'planned'}
+        wizard.ledger_upgrade_approved = True
+        wizard.install_exists = True
+        wizard.prepare_bytecode_update.return_value = True
+        wizard._dispatch_takeover.return_value = True
+        for home, expected in ((None, 0), (Path('/home'), 1)):
+            with self.subTest(home=home):
+                wizard.reset_mock()
+                records = mock.Mock()
+                records.record_home.return_value = home
+                with mock.patch.object(flow, 'bytecode_records', return_value=records), \
+                        mock.patch.object(flow.handover, 'preparation') as preparation, \
+                        mock.patch.object(flow.inproc, 'load_cli', return_value=mock.Mock(COLLECTOR_RUNTIME_DIGEST='a' * 64)):
+                    preparation.return_value.__enter__ = mock.Mock(return_value=None)
+                    preparation.return_value.__exit__ = mock.Mock(return_value=False)
+                    self.assertTrue(flow.Wizard.prepare_update_takeover(wizard))
+                self.assertEqual(expected, preparation.call_count)
+                wizard.prepare_bytecode_update.assert_called_once()
+                wizard._dispatch_takeover.assert_called_once()
+                self.assertIsNone(wizard._dispatch_takeover.call_args.args[1], 'no hand-over record, so no ticket')
+
+    @requirements('L11.2', why_not_scenario='A wizard method with its collaborators stood in.')
+    def test_a_failed_cleanup_of_the_prepared_bytecode_is_ignored_and_names_the_native_operation(self):
+        from setup_wizard import flow
+        wizard = mock.Mock()
+        wizard.run_inproc_op.side_effect = RuntimeError('cleanup failed')
+        self.assertIsNone(flow.Wizard.discard_prepared_bytecode(wizard, '/project'))
+        argv = wizard.run_inproc_op.call_args.args[2]
+        self.assertEqual(['discard-candidate-bytecode', '--target', '/project'], argv[1:])
+        self.assertEqual('install.py', Path(argv[0]).name)

@@ -173,8 +173,12 @@ class ResourceOpenTests(DriverHarness):
     def test_run_driver_that_cannot_answer_the_check_refuses_before_admission(self):
         arguments = self.prepare_open()
         before = self.counts()
+        real_exists = client_runtime.Path.exists
+
+        def run_driver_missing(path, **options):  # only the run driver's socket is gone; the host's own file checks still answer
+            return False if path.name == 'run.sock' else real_exists(path, **options)
         for broken in (mock.patch.object(client_runtime, '_run_driver', side_effect=OSError('gone')),
-                       mock.patch.object(client_runtime.Path, 'exists', return_value=False)):
+                       mock.patch.object(client_runtime.Path, 'exists', run_driver_missing)):
             with broken:
                 code, report = self.open(arguments)
             self.assertEqual(2, code, report)

@@ -739,6 +739,18 @@ class Wizard:
         self.t.list_add('fail', steps.get(self.last_reply, 'error') or 'Bytecode preparation failed; the update stopped.')
         return False
 
+    def discard_prepared_bytecode(self, project: str) -> None:
+        """A failed update leaves the project as it was: the installer's rollback put the old files back, so the new
+        release's bytecode that setup prepared before the hand-over goes too (the retry prepares it again). The reply
+        is not needed: a candidate that could not be removed is still judged by the exit proof."""
+        native = CLONE / 'packages' / 'codex-agents' / 'scripts' / 'install.py'
+        try:
+            self.run_inproc_op('Removing the bytecode prepared for the failed update', 'nested',
+                               [str(native), 'discard-candidate-bytecode', '--target', project],
+                               draw=self.t.render, scope='installer')
+        except Exception:  # fail closed: a candidate left behind is proven or removed by the exit proof
+            return
+
     def prepare_update_takeover(self) -> bool:
         """Authorize the successor before installer --apply. Startup follows publication."""
         plan = self.takeover_plan
@@ -753,8 +765,10 @@ class Wizard:
         pending = plan.get('takeover') in {'planned', 'resume'}
         try:
             evidence = contextlib.nullcontext()
-            if pending and self.install_exists is True:
-                records = bytecode_records()
+            records = bytecode_records() if pending and self.install_exists is True else None
+            # With a HOME that is not the account's home no protected copy or launch pin can exist (record_home is
+            # None), so there is no hand-over record to keep: the hand-over runs as it did without one.
+            if records is not None and records.record_home() is not None:
                 evidence = handover.preparation(records.record_home(), self.project,
                                                 inproc.load_cli().COLLECTOR_RUNTIME_DIGEST, records.interpreter_key(),
                                                 private=True)
@@ -1249,6 +1263,8 @@ class Wizard:
         self.remember_accepted()  # the last check that can refuse has passed
         if self.run_installer("Installing", "install", "--target", project, *self.install_opts, "--apply",
                               draw=t.render) != 0:
+            if self.install_exists:
+                self.discard_prepared_bytecode(project)
             t.screen_reset()
             self.begin_step(4)
             self.explain_installer("The install failed", self.manual_installer("install", project, apply=True))

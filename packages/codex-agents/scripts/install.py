@@ -792,8 +792,11 @@ def _plan_install(target: Target, update: bool) -> tuple[dict[str, Path], dict |
     return files, manifest
 
 
-def _bytecode_tree(target: Target):
+def _bytecode_tree(target: Target, only: str | None = None):
+    """Every path and folder below the installed `.cocolo-bytecode` folder, or below its one digest folder `only`."""
     cache = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix()
+    if only is not None:
+        cache += '/' + only
     paths, directories = [], []
     try:
         parent, name = _open_parent_fd(target, cache)
@@ -856,8 +859,8 @@ def _staged_bytecode(target: Target, digest: str, *, refuse_overlap: bool = Fals
     return files, folders
 
 
-def _remove_bytecode(target: Target) -> None:
-    paths, directories = _bytecode_tree(target)
+def _remove_bytecode(target: Target, only: str | None = None) -> None:
+    paths, directories = _bytecode_tree(target, only)
     for relative in paths:
         parent, name = _open_parent_fd(target, relative)
         try:
@@ -1209,6 +1212,31 @@ def verify_bytecode(path: Path) -> dict:
                            + ('' if not stuck else '; NOT removed: ' + ', '.join(stuck)) + '): '
                            + '; '.join(f'{kind}: {reason}' for kind, reason in problems))
     return {'ready': True, 'verified': 'fresh compilation'}
+
+
+def discard_candidate_bytecode(path: Path, writer: int | None = None) -> dict:
+    """A failed update leaves the project as it was: remove the prepared candidate of THIS release's bytecode (setup
+    prepared it before the hand-over) when the installed manifest, which a rollback has put back, does not bind it. The
+    bytecode the manifest binds is never touched."""
+    target = _target_root(path)
+    try:
+        target.claim_write(writer)
+        from codex_agents.runtime_files import RUNTIME_FILES, runtime_digest
+        files = _bundle_files()
+        prefix = MANIFEST_PATH.parent.as_posix() + '/'
+        candidate = runtime_digest({name: files[prefix + name].read_bytes() for name in RUNTIME_FILES})
+        manifest = _load_manifest(target)
+        if manifest is not None:
+            contents = {relative[len(prefix):]: _read_managed_bytes(target, relative)
+                        for relative in manifest['files'] if relative.startswith(prefix)}
+            if _installed_runtime_digest(contents) == candidate:
+                return {'ready': True, 'discarded': False}  # the installed version is the candidate: nothing to discard
+        if not os.path.lexists(target.path / MANIFEST_PATH.parent / bytecode_runtime.FOLDER / candidate):
+            return {'ready': True, 'discarded': False}
+        _remove_bytecode(target, candidate)
+        return {'ready': True, 'discarded': True}
+    finally:
+        target.close()
 
 
 def _write_manifest(target: Target, files: dict[str, Path], bytecode_digest=None) -> None:
@@ -1574,6 +1602,8 @@ def main(*, stage=None, project_writer=None) -> int:
     verify_parser.add_argument("--target", required=True, type=Path)
     proof_parser = subparsers.add_parser("verify-bytecode")
     proof_parser.add_argument("--target", required=True, type=Path)
+    discard_parser = subparsers.add_parser("discard-candidate-bytecode")
+    discard_parser.add_argument("--target", required=True, type=Path)
     args = parser.parse_args()
     _new_ledger()
     try:
@@ -1663,6 +1693,8 @@ def main(*, stage=None, project_writer=None) -> int:
             report = remove(args.target, args.apply, writer=args.project_lock_fd)
         elif args.command == "verify-bytecode":
             report = verify_bytecode(args.target)
+        elif args.command == "discard-candidate-bytecode":
+            report = discard_candidate_bytecode(args.target, project_writer)
         else:
             report = verify(args.target)
     except (InstallError, OSError) as exc:

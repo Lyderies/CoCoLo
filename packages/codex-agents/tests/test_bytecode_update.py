@@ -563,3 +563,66 @@ else: raise AssertionError('newer store was accepted')
             self.assertTrue(installer.verify(project)['package_ready'])
         self.assertFalse(old.exists())
         self.assertIsNone(self.bc.problem(runtime, check_location=False))
+
+    def discard_fixture(self):
+        from tests.test_installer import installer, InstallerTests
+        fixture = InstallerTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        project = fixture.target(str(self.root))
+        return installer, fixture, project
+
+    def changed_candidate(self, installer):
+        files = installer._bundle_files()
+        cli = self.root / 'candidate-cli.py'
+        cli.write_bytes(files['.codex/orchestration/cli.py'].read_bytes() + b'\n# candidate\n')
+        files['.codex/orchestration/cli.py'] = cli
+        return files
+
+    @requirements('S13H-U2', 'S13H-U6')
+    def test_discarding_a_failed_updates_candidate_bytecode_removes_only_the_unbound_candidate(self):
+        # Failed-update rollback: the restored manifest binds the OLD runtime; the candidate prepared for the update goes.
+        installer, fixture, project = self.discard_fixture()
+        installer.install(project, apply=True, **fixture.project_inputs(str(self.root)))
+        runtime = project / '.codex/orchestration'
+        installed = self.bc.folder(runtime)
+        candidate = self.changed_candidate(installer)
+        with mock.patch.object(installer, '_bundle_files', return_value=candidate):
+            installer._write_bytecode(project, candidate)
+            container = installed.parent.parent
+            folders_before = sorted(p.name for p in container.iterdir())
+            self.assertEqual(2, len(folders_before), folders_before)
+            self.assertEqual({'ready': True, 'discarded': True}, installer.discard_candidate_bytecode(project))
+        self.assertEqual([installed.parent.name], sorted(p.name for p in container.iterdir()))
+        self.assertIsNone(self.bc.problem(runtime, check_location=False), 'the bound bytecode was touched')
+        # Nothing left to discard: the same call is a no-op.
+        with mock.patch.object(installer, '_bundle_files', return_value=candidate):
+            self.assertEqual({'ready': True, 'discarded': False}, installer.discard_candidate_bytecode(project))
+
+    @requirements('S13H-U2', 'S13H-U6')
+    def test_discarding_keeps_the_candidate_bytecode_the_restored_manifest_binds(self):
+        installer, fixture, project = self.discard_fixture()
+        installer.install(project, apply=True, **fixture.project_inputs(str(self.root)))
+        runtime = project / '.codex/orchestration'
+        installed = self.bc.folder(runtime)
+        before = self.snapshot(installed)
+        # The candidate IS the installed version (the shipped bundle): the manifest binds it, so it is kept.
+        self.assertEqual({'ready': True, 'discarded': False}, installer.discard_candidate_bytecode(project))
+        self.assertTrue(installed.is_dir())
+        self.assertEqual(before, self.snapshot(installed))
+        self.assertIsNone(self.bc.problem(runtime, check_location=False))
+
+    @requirements('S13H-U2', 'S13H-U6')
+    def test_discarding_with_no_install_manifest_removes_the_candidate_folder_if_present(self):
+        installer, fixture, project = self.discard_fixture()
+        from codex_agents.runtime_files import RUNTIME_FILES, runtime_digest
+        files = installer._bundle_files()
+        prefix = '.codex/orchestration/'
+        digest = runtime_digest({name: files[prefix + name].read_bytes() for name in RUNTIME_FILES})
+        self.assertFalse((project / '.codex/orchestration/install-manifest.json').exists())
+        self.assertEqual({'ready': True, 'discarded': False}, installer.discard_candidate_bytecode(project))
+        folder = project / '.codex/orchestration' / self.bc.FOLDER / digest
+        folder.mkdir(parents=True, mode=0o700)
+        (folder / 'sample.pyc').write_bytes(b'candidate')
+        self.assertEqual({'ready': True, 'discarded': True}, installer.discard_candidate_bytecode(project))
+        self.assertFalse(folder.exists())

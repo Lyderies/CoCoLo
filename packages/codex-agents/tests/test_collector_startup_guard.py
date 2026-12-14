@@ -7,6 +7,7 @@ are the tests that keep each refusal covered.
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP  # noqa: F401  (bootstraps the import path)
 import fcntl
 import os
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -88,6 +89,27 @@ class CollectorStartupGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
             with collector_startup(self.state):
                 self.fail('startup must be refused while the endpoint is present')
+
+    def bind_socket(self):
+        import socket
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(server.close)
+        server.bind(str(self.state.socket))
+        return server
+
+    def dead_socket_at(self, path):
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(path))
+        server.close()
+        return path
+
+    @requirements('S12T-STARTUP-1')
+    def test_a_regular_file_at_the_endpoint_is_refused_and_kept(self):
+        self.state.socket.write_text('not a socket')
+        with self.assertRaisesRegex(CollectorError, 'collector endpoint is still present'):
+            with collector_startup(self.state):
+                self.fail('startup must be refused for a file that is not a socket')
+        self.assertTrue(self.state.socket.is_file())
 
     @requirements('S12T-STARTUP-1')
     def test_an_inherited_lock_that_was_released_is_refused(self):
