@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from tests.support import ORCHESTRATION_ROOT
+from tests import golive_native_paths
 from test_framework import requirements
 from tests.test_s17c_provider_adapters import configuration
 from codex_agents.adapters import installed_adapters
@@ -219,6 +220,9 @@ class InstalledCatalogueTests(unittest.TestCase):
 
 
 class InstalledExecutionTests(unittest.TestCase):
+    def setUp(self):
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
+
     @requirements('PP-2.1', 'PP-3.1')
     def test_real_write_transports_are_declared_but_refused_before_preparation(self):
         from codex_agents.providers import launch_registered
@@ -355,6 +359,9 @@ class ReadOnlyTranscriptTests(unittest.TestCase):
 
 
 class RealObservationTests(unittest.TestCase):
+    def setUp(self):
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
+
     @requirements('PP-4.1', 'PP-4.2')
     def test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates(self):
         from codex_agents.admission_metadata import admit_registered
@@ -428,6 +435,9 @@ def probe_transcript(bridge_module, worker_module):
 
 
 class BillingTranscriptTests(unittest.TestCase):
+    def setUp(self):
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
+
     @requirements('PP-4.1', 'PP-5.1')
     def test_probe_protocol_and_normalized_record_bytes_match_round_one(self):
         from codex_agents import bridge, billing_probe_worker
@@ -436,6 +446,9 @@ class BillingTranscriptTests(unittest.TestCase):
 
 
 class SecurityCorrectionTests(unittest.TestCase):
+    def setUp(self):
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
+
     fixture = InstalledCatalogueTests.fixture
 
     @requirements('PP-1.2', 'PP-8.3')

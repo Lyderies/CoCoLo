@@ -25,6 +25,7 @@ from test_install import (  # noqa: E402
     inventory,
     make_target,
     outside_temporary_folders,
+    own_owner_state,
     sys,
 )
 
@@ -35,6 +36,7 @@ class OwnerCommandsFromThisCheckoutTests(unittest.TestCase):
     project's own copy would, and install-codex-rule copies exactly this checkout's runtime."""
 
     def setUp(self) -> None:
+        self.enterContext(own_owner_state())  # D1712
         outside = outside_temporary_folders()
         if outside is None:
             self.skipTest("no folder outside the temporary roots is available")

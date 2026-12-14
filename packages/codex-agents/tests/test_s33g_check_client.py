@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from tests import support  # noqa: F401 -- bootstrap package path
+from tests import golive_native_paths
 from test_framework import requirements
 
 
@@ -126,6 +127,7 @@ class ClientCheckTests(unittest.TestCase):
 
     @requirements('S33G-CHECK')
     def test_production_probe_uses_real_schema_argv_and_frame_fences_with_fake_process(self):
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
         api = self.api()
         from codex_agents import bridge
         from codex_agents.adapters import installed_adapters

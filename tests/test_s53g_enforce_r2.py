@@ -384,6 +384,9 @@ class R2ForwardingScriptTests(unittest.TestCase):
 @requirements('EN-8', why_not_scenario='write_stdin payloads shaped as Codex sends them are decided in-process and through the real '
                                      'hook process with --host codex.')
 class R2WriteStdinTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(ti.own_owner_state())  # D1712: this process's own state judges the children it starts
+
     def decide(self, chars):
         tool_input = {'session_id': 3} if chars is None else {'session_id': 3, 'chars': chars}
         return guard.decide(payload('write_stdin', tool_input), host='codex', state_dir='/nonexistent-s53g', now_ms=1)[0]

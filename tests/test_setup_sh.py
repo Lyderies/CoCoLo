@@ -403,12 +403,26 @@ class SetupScriptTests(unittest.TestCase):
             os.mkfifo(base / "fifo.json")
             self.assertEqual(primary(base / "fifo.json"), "no")
 
+    def private_owner_state(self, directory: str, env: dict) -> dict:
+        """A test about summary listing, not fresh accounts: give it its own temporary HOME holding a prepared private
+        owner state (made the way the install choice makes it), so it never reads or needs the developer's account."""
+        home = Path(os.path.realpath(directory)) / "listing-home"
+        home.mkdir(mode=0o700)
+        env = dict(env, HOME=str(home), XDG_STATE_HOME=str(home / ".local" / "state"))
+        project = Path(directory) / "state-project"
+        project.mkdir()
+        subprocess.run(["git", "init", "-q", str(project)], check=True, env=env)
+        done = self.wizard(env, project, "choose")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return env
+
     def test_uncommitted_summary_keeps_rename_source_names_whole(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = self.git_project(directory)
             env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+            env = self.private_owner_state(directory, env)
             (project / ".codex").mkdir()
             old = project / ".codex" / "old name .txt"
             old.write_text("same content for rename detection\n" * 5)
@@ -478,6 +492,182 @@ class SetupScriptTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(project), "config", "core.quotePath", str(quote_path).lower()],
                        check=True, env=env)
         return project
+
+    NOT_SET_UP = "(not checked: CoCoLo is not set up on this account yet)"
+    WIZARD_SNIPPET = (
+        "import sys\n"
+        "sys.path.append(sys.argv[1])\n"
+        "from setup_wizard import effects, inproc\n"
+        "if sys.argv[3] == 'choose':\n"
+        "    inproc.prepare_fresh_owner_state()\n"
+        "why = []\n"
+        "found = effects.git_changes(sys.argv[2], ['.codex'], why)\n"
+        "print(repr(found), '|'.join(why))\n")
+
+    def fresh_account(self, directory: str, history_witness: bool = False):
+        """An account with no owner state at all (even ~/.local is absent), a project with one change, and the
+        environment for it. D1711: the read-only summary paths must leave this home untouched."""
+        home = Path(os.path.realpath(directory)) / "home"
+        home.mkdir(mode=0o700)
+        state = home / ".local" / "state"
+        if history_witness:
+            state.mkdir(parents=True, mode=0o700)
+            witness = state / ".codex-agents-git-admission-history"
+            witness.mkdir(mode=0o700)
+            (witness / "git-admissions.json").write_text('{"version": 1, "workspaces": {}}\n')
+            (witness / "git-admissions.json").chmod(0o600)
+            for folder in (home / ".local", state):
+                folder.chmod(0o700)
+        project = self.git_project(directory)
+        (project / ".codex").mkdir()
+        (project / ".codex" / "extra").write_text("x")
+        env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(state),
+                   GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+        return home, project, env
+
+    @staticmethod
+    def home_tree(home: Path) -> dict:
+        return {str(path.relative_to(home)): oct(path.lstat().st_mode & 0o777) for path in sorted(home.rglob("*"))}
+
+    def wizard(self, env: dict, project: Path, step: str):
+        return subprocess.run([sys.executable, "-I", "-B", "-c", self.WIZARD_SNIPPET, str(ROOT / "scripts"),
+                               str(project), step], capture_output=True, text=True, env=env)
+
+    def test_fresh_account_preview_leaves_the_home_unchanged_and_says_why(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            result = subprocess.run(["bash", str(SETUP), "--print-uncommitted", str(project)],
+                                    capture_output=True, text=True, env=env)
+            tree = self.home_tree(home)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [self.NOT_SET_UP])
+        self.assertEqual(tree, {})
+
+    def test_fresh_account_wizard_read_leaves_the_home_unchanged_and_answers_none(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            result = self.wizard(env, project, "preview")
+            tree = self.home_tree(home)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "None " + self.NOT_SET_UP[len("(not checked: "):-1])
+        self.assertEqual(tree, {})
+
+    def test_fresh_account_owner_git_changes_leaves_the_home_unchanged_and_says_why(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            from setup_wizard import effects
+        finally:
+            sys.path.remove(str(ROOT / "scripts"))
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            result = subprocess.run([sys.executable, "-I", "-B", "-c", effects.OWNER_GIT,
+                                     str(ROOT / "scripts" / "install.py"), "changes", str(project)],
+                                    capture_output=True, text=True, env=env)
+            tree = self.home_tree(home)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr.strip(), self.NOT_SET_UP)
+        self.assertEqual(tree, {})
+
+    def test_fresh_account_install_choice_creates_the_private_state_then_changes_are_listed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            result = self.wizard(env, project, "choose")
+            tree = self.home_tree(home)
+            listed = subprocess.run(["bash", str(SETUP), "--print-uncommitted", str(project)],
+                                    capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "['.codex/extra']")
+        self.assertEqual(tree, {".local": "0o700", ".local/state": "0o700", ".local/state/codex-agents": "0o700"})
+        self.assertEqual(listed.stdout.splitlines(), [".codex/extra"])
+
+    ENTRY_SNIPPET = (
+        "import sys\n"
+        "from types import SimpleNamespace\n"
+        "sys.path.append(sys.argv[1])\n"
+        "from setup_wizard import flow\n"
+        "answers = [int(item) for item in sys.argv[2].split(',')]\n"
+        "terminal = SimpleNamespace(step=0, step_log=[], confirms_preview=False, screen_reset=lambda: None,\n"
+        "                           body=lambda *a, **k: None, menu=lambda *a, **k: answers.pop(0))\n"
+        "wizard = flow.Wizard.__new__(flow.Wizard)\n"
+        "wizard.update = False\n"
+        "wizard.answers = None\n"
+        "wizard.straight = False\n"
+        "wizard.t = terminal\n"
+        "wizard.entry_install_intent = wizard.entry_setup = False\n"
+        "try:\n"
+        "    wizard.fresh_entry_choice()\n"
+        "    print('CHOSEN', wizard.entry_install_intent)\n"
+        "except flow.Stop as stop:\n"
+        "    print('STOPPED', stop.code)\n")
+
+    def test_the_wizards_entry_choice_prepares_the_state_only_when_install_is_chosen(self) -> None:
+        private = {".local": "0o700", ".local/state": "0o700", ".local/state/codex-agents": "0o700"}
+        cases = {"quit": ("2", "STOPPED 0", {}), "configure then skip the install": ("1,1", "STOPPED 0", {}),
+                 "set up": ("0", "CHOSEN True", private), "configure then install now": ("1,0", "CHOSEN True", private)}
+        for label, (menu, printed, tree) in cases.items():
+            with self.subTest(choice=label), tempfile.TemporaryDirectory() as directory:
+                home, _project, env = self.fresh_account(directory)
+                result = subprocess.run([sys.executable, "-I", "-B", "-c", self.ENTRY_SNIPPET, str(ROOT / "scripts"), menu],
+                                        capture_output=True, text=True, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), printed)
+                self.assertEqual(self.home_tree(home), tree)
+
+    def test_the_installer_prepares_the_state_only_on_apply(self) -> None:
+        install = str(ROOT / "scripts" / "install.py")
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            preview = subprocess.run([sys.executable, "-I", "-B", install, "install", "--target", str(project)],
+                                     capture_output=True, text=True, env=env)
+            after_preview = self.home_tree(home)
+            subprocess.run([sys.executable, "-I", "-B", install, "install", "--target", str(project), "--apply"],
+                           capture_output=True, text=True, env=env)
+            after_apply = self.home_tree(home)
+        self.assertEqual(after_preview, {})
+        self.assertIn("Run ./setup.sh first to create your private folder", preview.stdout + preview.stderr)
+        for folder in (".local", ".local/state", ".local/state/codex-agents"):
+            self.assertEqual(after_apply.get(folder), "0o700", folder)
+
+    def test_a_refusal_other_than_never_set_up_still_reaches_the_user_from_both_reads(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            from setup_wizard import effects
+        finally:
+            sys.path.remove(str(ROOT / "scripts"))
+        for case in ("lost witness", "unsafe ancestor"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                home, project, env = self.fresh_account(directory, history_witness=case == "lost witness")
+                if case == "unsafe ancestor":
+                    (home / ".local").mkdir(mode=0o700)
+                    (home / ".local").chmod(0o775)
+                before = self.home_tree(home)
+                wizard = self.wizard(env, project, "preview")
+                tool = subprocess.run([sys.executable, "-I", "-B", "-c", effects.OWNER_GIT,
+                                       str(ROOT / "scripts" / "install.py"), "changes", str(project)],
+                                      capture_output=True, text=True, env=env)
+                after = self.home_tree(home)
+            self.assertEqual(wizard.returncode, 0, wizard.stderr)
+            found, _separator, reason = wizard.stdout.strip().partition(" ")
+            self.assertEqual(found, "None")
+            self.assertTrue(reason and "not set up" not in reason, wizard.stdout)
+            self.assertEqual(tool.returncode, 2)
+            self.assertEqual(tool.stdout, "")
+            self.assertTrue(tool.stderr.strip() and "not set up" not in tool.stderr, tool.stderr)
+            self.assertEqual(before, after)
+
+    def test_uncommitted_summary_still_refuses_when_primary_history_was_lost(self) -> None:
+        for step in ("preview", "choose"):
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
+                home, project, env = self.fresh_account(directory, history_witness=True)
+                if step == "preview":
+                    result = subprocess.run(["bash", str(SETUP), "--print-uncommitted", str(project)],
+                                            capture_output=True, text=True, env=env)
+                    self.assertEqual(result.stdout.splitlines(), ["(not checked: Git could not read the project)"])
+                else:
+                    result = self.wizard(env, project, "choose")
+                    self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn(".local/state/codex-agents", self.home_tree(home))
 
     def test_commit_paths_are_literal_and_a_bad_list_fails_closed(self) -> None:
         import json
@@ -715,6 +905,7 @@ class SetupScriptTests(unittest.TestCase):
             env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+            env = self.private_owner_state(directory, env)
             (project / ".codex").mkdir()
             for name in ("a.json", "b c.json", "gone.json", "star*.json"):
                 (project / ".codex" / name).write_text("x\n")

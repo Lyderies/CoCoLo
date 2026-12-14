@@ -4053,7 +4053,12 @@
    "codex:tests.test_golive_profiles.SealedLaunchTests.test_the_runner_write_route_stays_closed_while_any_activation_gate_is_open",
    "codex:tests.test_golive_scope.ScopeTests.test_installed_provider_names_keep_native_dispatch_without_a_runner_session",
    "codex:tests.test_golive_spawn_guard.SpawnGuardTests.test_the_process_wide_guard_refuses_any_provider_spawn_during_a_runner_session",
-   "codex:tests.test_golive_u21_checklist.FixtureGrammarTests.test_u9_fixture_uses_the_accepted_provider_grammar"
+   "codex:tests.test_golive_u21_checklist.FixtureGrammarTests.test_u9_fixture_uses_the_accepted_provider_grammar",
+   "codex:tests.test_s1_child_launch.FreshMachineSessionAbsenceTests.test_b_private_state_root_without_a_sessions_folder_has_no_session",
+   "codex:tests.test_s1_child_launch.FreshMachineSessionAbsenceTests.test_c_a_group_or_world_accessible_state_root_is_refused",
+   "codex:tests.test_s1_child_launch.FreshMachineSessionAbsenceTests.test_d_a_symlinked_state_root_is_refused",
+   "codex:tests.test_s1_child_launch.FreshMachineSessionAbsenceTests.test_e_a_state_root_that_is_a_file_is_refused",
+   "codex:tests.test_s1_child_launch.FreshMachineSessionAbsenceTests.test_f_a_group_writable_ancestor_is_refused"
   ],
   "source": "tests/requirements/s26-golive-u9.json#GL-LAUNCH-2",
   "statement": "Native refusal is structural: a provider starts only through a sealed launch object that ContainerLauncher.start alone consumes. Every model path is covered, including the host codex --version diagnostic, the observation codex app-server path and the gate path. The refusal is terminal, with its own plain reason, and never counts as a failed start. U9-FIX-R1: deny unsealed spawns by default using real paths and file identity; keep issued/consumed seal state private to the issuing process; recheck runner authorization at consumption; reject shared session records and retire only the owning attempt under a lock. U9-FIX-R2: no unsealed git; one exact-event private permit for fixed root-owned hardened plumbing; root-owned native tools and installed-provider inode/size/hash pins captured once at the first required spawn check; independently discriminated activation, image identity and session ownership checks; registration receipts unwind failures without retiring replacements. U9-ACCEPT A1: install the hook at import with no file I/O; lazily initialize executable pins under a lock, publish only the complete snapshot, cache failure and refuse native tools and git if identities cannot be computed. U9-ACCEPT-2 C1-C7: requested native executable paths must equal pinned real paths; loader-controlled environments refuse (hardened Git is scrubbed); unsafe candidate installations are omitted without poisoning safe pins; uncertain starts retain session custody and their original error; ownership tests isolate the pin cache, hardened Git ignores planted repository helpers, and registration cleanup preserves the original fstat failure without retiring replacements. U9-ACCEPT-3 E1-E6: implicit native environments refuse even after os.putenv; ps/getconf callers pass fixed clean environments and resolved pinned real paths on merged-/usr hosts; exact-path Git aliases refuse; loader/Git/helper markers discriminate removed checks; unsafe primary candidates are omitted at snapshot time; the Python backstop does not cover native code or ctypes spawns."
@@ -15742,6 +15747,9 @@
   "checks": [
    "codex:tests.test_golive_identity.NetworkDiscoveryTests.test_importing_the_fake_network_defers_engine_selection_to_the_real_class",
    "codex:tests.test_s13_budgets.WorkerCIPolicyTests.test_ci_factor_uses_only_worker_flag",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_d1710_worker_gives_an_absent_owner_state_a_private_session_folder",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_d1711_session_wrapper_keeps_a_root_whose_git_admission_witness_survives",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_d1711_worker_hook_is_only_for_unit_and_integration_and_never_for_owner_state_modules",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_decision_100_allowlist_applies_to_local_and_CI_workers",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_discovery_cannot_run_a_restricted_module_import_side_effect",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_phase_a1_ci_flag_reaches_discovery_and_worker",
@@ -17127,7 +17135,6 @@
    "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_ac_a_primary_command_with_the_default_root_runs_on_the_protected_copy",
    "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_ac_b_an_owner_only_command_through_main_on_the_protected_copy_refuses_before_any_work",
    "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_ac_c_learning_serve_with_a_foreign_root_gets_none_and_stops_at_the_real_collector_authorization",
-   "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_ac_c_learning_serve_with_a_foreign_root_is_entered_with_it_and_stops_at_the_authorization",
    "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_b_every_owner_only_state_root_command_refuses_on_the_protected_copy",
    "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_b_every_state_root_command_is_classified",
    "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_b_learning_serve_with_a_foreign_root_stops_at_the_collector_authorization",

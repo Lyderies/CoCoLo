@@ -16,11 +16,29 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+@contextlib.contextmanager
+def own_owner_state():
+    """D1712: loading the installer loads the runtime's spawn guard, which judges every process this module starts by
+    the owner state folder. Build a private one in a temporary HOME for the duration (never the account's, and no
+    function of the product is replaced)."""
+
+    with tempfile.TemporaryDirectory() as directory:
+        home = Path(os.path.realpath(directory)) / "home"
+        state = home / ".local" / "state"
+        home.mkdir(mode=0o700)
+        for folder in (home / ".local", state, state / "codex-agents"):
+            folder.mkdir(mode=0o700)
+        environment = {key: value for key, value in os.environ.items() if key not in ("CODEX_HOME", "XDG_STATE_HOME")}
+        with mock.patch.dict(os.environ, {**environment, "HOME": str(home), "XDG_STATE_HOME": str(state)}, clear=True):
+            yield home
+
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "install.py"
 _SPEC = importlib.util.spec_from_file_location("umbrella_install", _SCRIPT)
 installer = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = installer
-_SPEC.loader.exec_module(installer)
+with own_owner_state():
+    _SPEC.loader.exec_module(installer)
 
 GIT_ENV = {
     **os.environ,
@@ -67,7 +85,8 @@ def hook_python() -> str | None:
     return None
 
 
-HOOK_PYTHON = hook_python()
+with own_owner_state():
+    HOOK_PYTHON = hook_python()
 
 
 def outside_temporary_folders() -> Path | None:
@@ -418,6 +437,7 @@ class CodexRuleRemovalTests(unittest.TestCase):
     """Uninstall takes out the Codex commands rule with this repository's own remove-codex-rule."""
 
     def setUp(self) -> None:
+        self.enterContext(own_owner_state())  # D1712: the spawning process judges its own children by its own state
         outside = outside_temporary_folders()
         if outside is None:
             self.skipTest("no folder outside the temporary roots is available")
@@ -721,6 +741,7 @@ class FreshHomeInstallerTests(unittest.TestCase):
     """Exercise the real entry point without the in-process owner-state fixture."""
 
     def setUp(self) -> None:
+        self.enterContext(own_owner_state())  # D1712: the spawning process judges its own children by its own state
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.home = self.base / "B"
         self.home.mkdir(mode=0o700)
@@ -1108,6 +1129,7 @@ class ReadOnlyPreviewTests(unittest.TestCase):
     """Check complete trees independently of results, including paired history cases."""
 
     def setUp(self) -> None:
+        self.enterContext(own_owner_state())  # D1712: the spawning process judges its own children by its own state
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.home = self.base / "B"
         self.home.mkdir(mode=0o700)
