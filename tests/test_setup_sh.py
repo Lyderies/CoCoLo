@@ -991,6 +991,7 @@ class SetupScriptTests(unittest.TestCase):
             (project / ".codex" / "sp ace.json").write_text("x\n")
             candidates = [".codex/ours.json", ".codex/sp ace.json", ".codex/absent.json"]
             env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+            env = self.private_owner_state(directory, env)  # D1716: own prepared state; a runner has none
             changed = subprocess.run(["bash", str(SETUP), "--print-changed-paths", str(project), *candidates],
                                      capture_output=True, env=env)
             ignored = subprocess.run(["bash", str(SETUP), "--print-ignored-paths", str(project), *candidates],

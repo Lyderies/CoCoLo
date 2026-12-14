@@ -129,6 +129,32 @@ def sealed_envelope(path: Path):
 
 
 @requirements('B0886R1-UPGRADE', 'A3-UPGRADE', why_not_scenario=WHY)
+def private_owner_state(test):
+    """D1716: the git admission this process runs under needs an existing private owner state folder. Give the test its
+    own (a private temporary account home with .local/state/codex-agents, 0700); the product check itself is untouched."""
+    from codex_agents import host_paths
+    directory = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
+    test.addCleanup(directory.cleanup)
+    home = Path(os.path.realpath(directory.name)) / 'home'
+    home.mkdir(mode=0o700)
+    state = home
+    for name in ('.local', 'state', 'codex-agents'):
+        state = state / name
+        state.mkdir(mode=0o700)
+    stack = mock.patch.object(host_paths, 'account_home', return_value=home)
+    environment = mock.patch.dict(os.environ, {'XDG_STATE_HOME': ''})
+
+    class Both:
+        def __enter__(self):
+            stack.__enter__()
+            environment.__enter__()
+
+        def __exit__(self, *exc):
+            environment.__exit__(*exc)
+            stack.__exit__(*exc)
+    return Both()
+
+
 class Upgrade0885PreservationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -198,6 +224,7 @@ class Upgrade0885PreservationTests(unittest.TestCase):
         shown = test_receipt.redacted_body(json.loads(raw))  # a review bundle published by 0.8.85, shown now
         self.assertNotIn(SECRET_LINE, json.dumps(shown))
         self.assertNotIn(TOKEN_ARGUMENT, json.dumps(shown))
+        self.enterContext(private_owner_state(self))  # D1716: e2e stage has no worker hook; a runner has no owner state
         case = receipt_tests.Candidate(methodName='runTest')
         case.setUp()
         self.addCleanup(case.doCleanups)

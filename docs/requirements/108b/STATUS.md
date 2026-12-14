@@ -190,3 +190,9 @@ stay as they were; only the catalogue (scripts/test-requirements.json, regenerat
 
 ## D1713 correction (independent decision HOLD)
 - test_s53g_enforce_r2 added to OWNER_STATE_UNHOOKED_MODULES (scripts/test_worker.py) and to the selector cases and real-worker expected map in test_test_framework_guards (RED: 2 failures before the code change, GREEN after). Run with an absent owner state (XDG_STATE_HOME=$HOME/.cocolo-sim/state, nothing there), unhooked, own private state: "Ran 31 tests OK" (35 s). Root test_test_framework_guards + test_s53g_enforce_r2 + test_install + test_generate_test_metadata: 142 OK 69 s.
+
+## D1716 (PR #12 CI run 2, test-side)
+- Cause 1: test_event_shapes bridge test and test_s33g_check_client production probe: the Codex personal-instructions check reads `<account home>/.codex` (account home from the password database, not HOME); a runner has no ~/.codex, so child_launch refused before the run record was written. Fix: tests/golive_native_paths.account_home(test) patches providers._home to a private home holding an empty .codex (check stays live). RED under emulation (pwd home without .codex, scratch), GREEN after.
+- Cause 2: test_upgrade_0885_preservation receipt test is e2e stage (no worker hook) and its Candidate.setUp does a git admission with no owner state: the test now enters its own private owner state (host_paths.account_home patched). RED (repository_unusable) -> GREEN under the same emulation.
+- Cause 3: test_setup_sh test_ignored_untracked_candidates_are_reported_not_called_clean: setup.sh answered "not set up" (all candidates) on an absent state; now uses the module's private_owner_state helper (assertion unchanged). Not reproducible RED here (the setup.sh subprocess reads the real password-database home), GREEN with real home.
+- Sweep of integration-failed.txt under emulation: only wizard/pty modules fail, from the emulation itself (env -i PATH, python3 in a temp folder, no terminal), not owner state.
