@@ -29,6 +29,26 @@ _SEAMS.RUNNER_CHILD_ENV_PREFIXES = ("FAKE_",)
 sys.modules.setdefault("cocolo_test_seams", _SEAMS)
 
 
+def owner_state_environment(test):
+    """D1718: the environment overrides that give a process this test starts (it runs `python -I` and reads the owner
+    state itself) a private home holding an empty prepared owner state (`.local/state/codex-agents`, 0700). Every such
+    process imports the runtime's native-spawn guard, which refuses every process it starts while the owner state folder
+    is unreadable, and a CI runner has none. The product check is untouched; only the account this test's children read
+    is the test's own. One home per test."""
+    cached = getattr(test, '_owner_state_environment', None)
+    if cached is None:
+        folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
+        test.addCleanup(folder.cleanup)
+        home = Path(os.path.realpath(folder.name)) / 'owner-home'
+        home.mkdir(mode=0o700)
+        state = home
+        for name in ('.local', 'state', 'codex-agents'):
+            state = state / name
+            state.mkdir(mode=0o700)
+        cached = test._owner_state_environment = {'HOME': str(home), 'XDG_STATE_HOME': str(home / '.local' / 'state')}
+    return dict(cached)
+
+
 def resolved_codex(version):
     """Routing kwargs for a cached version without a live provider check."""
     from codex_agents.admission_metadata import ProviderStateSnapshot

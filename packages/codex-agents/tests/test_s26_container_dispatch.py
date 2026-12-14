@@ -18,6 +18,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from test_framework import requirements
 from tests.login_identity_support import PLACEHOLDER, observed_sign_in
+from tests import golive_native_paths
 from tests.helper_pins import pin_engine
 from tests.test_container_launch_journal import deadline_ms, fake_launcher
 from tests.test_run_network import FakeNetPodman
@@ -275,6 +276,7 @@ class DispatchTests(unittest.TestCase):
     __why_not_scenario__ = 'Injected engines and process factory exercise actual journal, launch, network and HM-1 code.'
 
     def setUp(self):
+        golive_native_paths.account_home(self)  # D1718: a runner has no ~/.codex for the personal-instructions check
         fixture = fake_launcher(self)
         state = fixture.runtime.state_root
         project = 'prj_' + 'a' * 32

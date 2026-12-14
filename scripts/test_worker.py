@@ -292,6 +292,8 @@ OWNER_STATE_UNHOOKED_MODULES = frozenset({
     'test_s32_round2', 'test_state_location', 'test_runner_check_authority', 'test_setup_sh',
     'test_s53g_enforce_r2'})
 OWNER_STATE_UNHOOKED_PREFIXES = ('test_install', 'test_setup_wizard')
+# D1718: these share a prefix above but test hook rendering, not owner-state initialization, so they get the hook.
+OWNER_STATE_HOOKED_MODULES = frozenset({'test_installer', 'test_installer_2'})
 
 
 def owner_state_hook_wanted(stage, module_names):
@@ -300,6 +302,8 @@ def owner_state_hook_wanted(stage, module_names):
         return False
     for entry in str(module_names or '').split(','):
         base = entry.split(':')[-1].split('#')[0].split('.')[-1]
+        if base in OWNER_STATE_HOOKED_MODULES:
+            continue
         if base in OWNER_STATE_UNHOOKED_MODULES or base.startswith(OWNER_STATE_UNHOOKED_PREFIXES):
             return False
     return True

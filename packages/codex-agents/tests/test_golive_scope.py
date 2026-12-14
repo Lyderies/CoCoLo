@@ -41,6 +41,7 @@ class ScopeTests(unittest.TestCase):
 
     def setUp(self):
         paths.sessions_root(self)
+        paths.account_home(self)  # D1718: a runner has no ~/.codex for the personal-instructions check
 
     @requirements('GL-SCOPE-1', 'GL-LAUNCH-2')
     def test_installed_provider_names_keep_native_dispatch_without_a_runner_session(self):

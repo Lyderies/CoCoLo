@@ -1010,6 +1010,23 @@ class RunnerIntegrationTests(unittest.TestCase):
                     self.assertIn(f'SESSIONS {origin}', result.stdout, result.stdout + result.stderr)
                     self.assertIn(f'AUTHORITY {origin}', result.stdout, result.stdout + result.stderr)
 
+    @requirements('TF-10', why_not_scenario='D1718: the hook choice is a pure function of stage and module names.')
+    def test_d1718_the_installer_hook_rendering_modules_are_hooked_though_they_share_the_install_prefix(self):
+        import test_worker
+        wanted = test_worker.owner_state_hook_wanted
+        # test_installer and test_installer_2 test hook rendering, not owner-state initialization: a runner without an owner
+        # state must give them the same private session folder it gives every other module.
+        for module in ('codex:tests.test_installer', 'codex:tests.test_installer_2', 'codex:tests.test_installer#1'):
+            with self.subTest(module=module):
+                self.assertTrue(wanted('integration', module))
+                self.assertTrue(wanted('unit', module))
+                self.assertFalse(wanted('e2e', module))
+        # Everything else under the prefixes stays unhooked, and a worker listing one of them with an installer module too.
+        for module in ('root:test_install', 'root:test_install_c', 'root:test_setup_wizard_git'):
+            with self.subTest(module=module):
+                self.assertFalse(wanted('integration', module))
+                self.assertFalse(wanted('integration', 'codex:tests.test_installer,' + module))
+
     @requirements('TF-10', why_not_scenario='D1711: a real interpreter shows the session wrapper never replaces a root whose history witness survives.')
     def test_d1711_session_wrapper_keeps_a_root_whose_git_admission_witness_survives(self):
         code = (

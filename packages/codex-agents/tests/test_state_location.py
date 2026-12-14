@@ -21,6 +21,7 @@ from unittest import mock
 
 from tests.support import ORCHESTRATION_ROOT
 from tests.learning_support import generate_test_owner_key
+from tests.test_s1_child_launch import isolated_owner_state
 
 from codex_agents import host_paths, learning_store
 from codex_agents.host_paths import STATE_PARENT_UNSAFE, XDG_STATE_REFUSED
@@ -167,7 +168,9 @@ class HardLinkTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(os.path.realpath(self.temporary.name))
         self.state = LearningState(self.base / "state")
-        _key, public = generate_test_owner_key(self.base)
+        # D1718: ssh-keygen is a started process, and the spawn guard judges it by the owner state, which a CI runner lacks.
+        with isolated_owner_state(self.base / "owner-home"):
+            _key, public = generate_test_owner_key(self.base)
         self.state.install_owner_public_key(public)
 
     def test_a_hard_linked_signer_or_key_is_refused(self) -> None:
@@ -189,7 +192,8 @@ class OversizedSignerTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(os.path.realpath(self.temporary.name))
-        _key, public = generate_test_owner_key(self.base)
+        with isolated_owner_state(self.base / "owner-home"):  # D1718: as in HardLinkTests.setUp
+            _key, public = generate_test_owner_key(self.base)
         self.content = self.oversized(public)
 
     @staticmethod

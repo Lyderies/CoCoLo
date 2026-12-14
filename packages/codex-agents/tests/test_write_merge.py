@@ -62,7 +62,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT
+from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT, owner_state_environment
 
 from codex_agents import atomic_rename
 from codex_agents import git_plumbing
@@ -1108,6 +1108,7 @@ class CrashRecoveryWorkspace(Workspace):
         return subprocess.run(
             [sys.executable, "-I", "-B", str(script), json.dumps(spec), str(ORCHESTRATION_ROOT)],
             capture_output=True, timeout=120, stdin=subprocess.DEVNULL,
+            env={**os.environ, **owner_state_environment(self)},
         )
 
     def candidate_spec(self, candidate: hg.CandidateTree) -> dict:
