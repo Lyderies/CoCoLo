@@ -289,7 +289,8 @@ def isolate_git_admission(git_admission):
 # names any of these base names (or prefixes) runs unhooked.
 OWNER_STATE_UNHOOKED_MODULES = frozenset({
     'test_golive_fix1', 'test_s1_child_launch', 'test_golive_git_admission', 'test_admission_history_growth',
-    'test_s32_round2', 'test_state_location', 'test_runner_check_authority', 'test_setup_sh'})
+    'test_s32_round2', 'test_state_location', 'test_runner_check_authority', 'test_setup_sh',
+    'test_s53g_enforce_r2'})
 OWNER_STATE_UNHOOKED_PREFIXES = ('test_install', 'test_setup_wizard')
 
 

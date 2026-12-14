@@ -976,7 +976,7 @@ class RunnerIntegrationTests(unittest.TestCase):
         self.assertFalse(wanted(None, 'root:test_other'))
         for module in ('codex:tests.test_golive_fix1', 'codex:tests.test_s1_child_launch', 'codex:tests.test_golive_git_admission',
                        'root:test_setup_sh', 'root:test_install', 'root:test_install_c', 'root:test_setup_wizard_git',
-                       'root:test_setup_wizard_effects', 'codex:tests.test_state_location'):
+                       'root:test_setup_wizard_effects', 'codex:tests.test_state_location', 'root:test_s53g_enforce_r2'):
             with self.subTest(module=module):
                 self.assertFalse(wanted('integration', module))
                 self.assertFalse(wanted('unit', 'codex:tests.test_other,' + module))
@@ -994,7 +994,8 @@ class RunnerIntegrationTests(unittest.TestCase):
         expected = {('integration', 'codex:tests.test_other'): 'test_worker', ('unit', 'root:test_other'): 'test_worker',
                     ('e2e', 'codex:tests.test_other'): 'codex_agents',
                     ('integration', 'codex:tests.test_s1_child_launch'): 'codex_agents',
-                    ('integration', 'root:test_setup_wizard_git'): 'codex_agents'}
+                    ('integration', 'root:test_setup_wizard_git'): 'codex_agents',
+                    ('integration', 'root:test_s53g_enforce_r2'): 'codex_agents'}
         with tempfile.TemporaryDirectory() as directory:
             base = Path(os.path.realpath(directory))
             (base / 'probe_d1711.py').write_text(probe)
