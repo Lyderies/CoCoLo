@@ -29,6 +29,17 @@ _SEAMS.RUNNER_CHILD_ENV_PREFIXES = ("FAKE_",)
 sys.modules.setdefault("cocolo_test_seams", _SEAMS)
 
 
+def ci_factor():
+    """D1745C: the budget policy's CI factor (scripts/test-budget-policy.json) when the runner marks this a CI run
+    (COCOLO_TEST_CI=1, set by scripts/parallel_tests.py on GitHub runners), 1.0 elsewhere. A fixed wait or module
+    deadline that a loaded 2-lane shard on a 4-core runner can exceed is multiplied by it, as module budgets are."""
+    import json
+    if os.environ.get('COCOLO_TEST_CI') != '1':
+        return 1.0
+    policy = REPOSITORY_ROOT.parents[1] / 'scripts' / 'test-budget-policy.json'
+    return float(json.loads(policy.read_text(encoding='utf-8'))['ci_factor'])
+
+
 def owner_state_environment(test):
     """D1718: the environment overrides that give a process this test starts (it runs `python -I` and reads the owner
     state itself) a private home holding an empty prepared owner state (`.local/state/codex-agents`, 0700). Every such

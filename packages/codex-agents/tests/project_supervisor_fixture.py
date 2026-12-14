@@ -17,6 +17,7 @@ import time
 from unittest import mock
 
 import tests.support  # noqa: F401
+from tests.support import ci_factor
 from tests.test_bridge import PARENT_GRANT, RESULT_SCHEMA
 
 from codex_agents.bridge_liveness import BridgeLivenessOwner
@@ -209,7 +210,7 @@ def main():
                 allow_local_execution_reference=not data.get('with_provenance', False), **api_options)
 
         def until(predicate, seconds=12):
-            end = time.monotonic() + seconds
+            end = time.monotonic() + seconds * ci_factor()  # D1745C: CI run 3 hit the fixed 12 s on a loaded shard
             while not predicate():
                 if time.monotonic() >= end:
                     raise RuntimeError("fixture_progress_timeout")

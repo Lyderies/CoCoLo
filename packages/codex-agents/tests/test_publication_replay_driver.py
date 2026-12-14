@@ -21,6 +21,7 @@ import unittest
 from unittest import mock
 
 from tests import test_lost_run_settlement as lost
+from tests.support import ci_factor
 from tests import test_publication_retry as retry
 from tests import test_trial_run_driver_bugs as trial
 from tests.test_project_driver import DriverHarness
@@ -34,11 +35,17 @@ WHY = ('D4 drives a real collector, account and project host in temporary folder
 
 
 MODULE_END = None
+CLEANUP_SECONDS = 10.0  # D1745C: both set in setUpModule; scaled by the CI factor on GitHub runners
 
 
 def setUpModule():
-    global MODULE_END
-    MODULE_END = time.monotonic() + 50  # reserve ten seconds of the shared 60 s budget for cleanup
+    global MODULE_END, CLEANUP_SECONDS
+    # Reserve ten seconds of the shared 60 s budget for cleanup. D1745C: on a GitHub runner the module budget is
+    # the policy's CI factor times that (scripts/test-budget-policy.json: CI run 3 used the whole fixed 50 s on a
+    # loaded shard and failed 'service did not become ready' at the deadline); local runs keep 50 s + 10 s.
+    factor = ci_factor()
+    CLEANUP_SECONDS = 10.0 * factor
+    MODULE_END = time.monotonic() + 50 * factor
 
 
 class Observed:
@@ -55,7 +62,7 @@ class Observed:
     def stop_services(self):
         self.stop.set()
         for thread in reversed(self.threads):
-            thread.join(max(0, MODULE_END + 10 - time.monotonic()))
+            thread.join(max(0, MODULE_END + CLEANUP_SECONDS - time.monotonic()))
             self.assertFalse(thread.is_alive(), thread.name + ' exceeded the shared 60 s module budget')
         self.assertEqual([], self.failures)
         workers = {'account-observation', 'signature-fixed-worker', 'codex-agents-collector', 'account-ingress'}
@@ -65,7 +72,7 @@ class Observed:
         """The separately registered cleanup shares teardown's module deadline."""
         stop.set()
         for thread in reversed(self.threads):
-            thread.join(max(0, MODULE_END + 10 - time.monotonic()))
+            thread.join(max(0, MODULE_END + CLEANUP_SECONDS - time.monotonic()))
 
     def dispatch_result(self, context, route_path, run_handle):
         process = self.separate_dispatch(context, route_path, run_handle)

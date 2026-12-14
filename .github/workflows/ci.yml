@@ -169,7 +169,10 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # D1745C: a shard holds ~1824 s of recorded work on two lanes (~15 min) and scripts/test-budget-policy.json
+    # puts CI at 2.0x recorded (~30 min); run 3 shards were cancelled at 30 min with 45-90% of units done. 45 min
+    # (as the macOS job) keeps the slowest projection (~37 min) inside the limit without changing any job name.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
