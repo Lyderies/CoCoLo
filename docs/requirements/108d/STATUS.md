@@ -20,3 +20,9 @@
   workspaces; `git_admission.py:61-74` `authority_root()` falls back to `host_paths.default_state_root()` (host_paths.py:308) when
   nothing is bound, `require_authority` raises ValueError on inequality; `container_runtime.py:1771-1772` maps
   `(ValueError, TypeError, OSError)` to "the workspace or login path is unsafe or unreadable" (the `launch` refusal, ~1878-1880).
+
+## LL-5 (fix/108-ll5 from 265188ccd)
+- Implemented in scripts/linux_limits_check.py (`_through_init`, `_init_in`, `probe_hosts`, `cgroup_of`, `pid_namespace`;
+  `CgroupEvidence.probe_hosts` / `first_cgroup`). Tests added in tests/test_linux_limits_check.py, RED then GREEN;
+  catalogue regenerated twice byte-identical (7 new S29a-1/S29a-2 checks). No product change, no assertion changed.
+- Remaining: CI run 7 linux-limits job is the real proof (primary pushes).

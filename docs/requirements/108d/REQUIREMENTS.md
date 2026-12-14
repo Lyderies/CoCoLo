@@ -37,3 +37,28 @@ and `PROBE_HOSTNAME` now name `cocolo-contained`, and the probe adds a hostname 
 none (the guard matches only the `--hostname=X` form, which is the product's form). No product code is changed and no product check is weakened or bypassed; a real user's create and check agree.
 
 Evidence (registered under S29a-8): also `test_LL_4_probe_adds_exactly_one_product_hostname_to_a_create_without_one` and `test_LL_4_probe_keeps_a_hostname_the_create_already_carries_and_adds_no_second`; and `test_linux_limits_check.RealEnvLogicTests.test_LL_4_effective_hostname_of_the_product_create_matches_the_reviewed_probe_environment`.
+
+## LL-5 (CI run 6, job 151974681127): memory and pids results are attributed through the product's init
+
+After LL-4 the probes start and disk is `enforced`, but memory and pids were `unknown (fails closed)`: "the host's first
+process (NSpid 1) is not the probe that reported pid 2". Cause: the product's `reviewed_start_arguments`
+(container_runtime.py, `--init` in every create, and the effective-start check refuses a missing init) makes podman's
+first process (State.Pid) the init, NSpid 1, and the probe its child, pid 2; `_identity` required the first process to be
+the probe. The product is right; the probe's attribution was too narrow.
+
+The probe attributes memory/pids results to the cap only when the host process whose innermost NSpid equals the probe's
+reported pid is (a) inside the container: a descendant of podman's first process, or a member of the container's cgroup C
+or of C's only child, and in the same pid namespace as the first process (`/proc/<pid>/ns/pid`); and (b) the first process
+is the product's init (NSpid 1), read in C or in the probe's cgroup, when the probe is not itself NSpid 1. Exactly one
+such host process must exist. The probe's cgroup P is then read from that host process. The init is counted where the host
+read it: P's members must be exactly the probe and its children plus the init when the init is in P; C's own processes
+must be exactly the init when it sits in C beside P; the init takes one of the pids cap's tasks. Fail-closed: an unrelated
+process, another pid namespace, an unreadable namespace, no match or an ambiguous match, or a first process that is
+neither the probe nor NSpid 1 stays `unknown`. The direct case (the probe is NSpid 1) is unchanged. No product code
+changed, no product check weakened, no existing assertion changed.
+
+Evidence (registered under S29a-1/S29a-2): `test_linux_limits_check.LL5InitAttributionTests` (init pid 1 + probe pid 2
+attributed, also with the init in C; another pid namespace not attributed; NSpid match outside the container, none or
+ambiguous not attributed; direct case still attributed) and `RealEnvLogicTests.test_LL_5_real_env_*` (fake /proc with the
+host's kthreadd as an outside pid-2 decoy). RED before the change (7 errors: the evidence could not name the probe's host
+process), GREEN after. Real proof: CI run 7, linux-limits job.

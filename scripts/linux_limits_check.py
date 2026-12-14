@@ -195,6 +195,11 @@ class CgroupEvidence:
     usage_peak: int | None = None  # memory: C's memory.peak reset at the baseline, else C's memory.current sampled
     usage_source: str = ""  # "reset memory.peak" or "sampled memory.current"
     children: tuple | None = None  # pids: the held children's pids the probe reported (inside the container)
+    # LL-5: when the first process is not the probe (the product's --init is NSpid 1, the probe its child), the host
+    # processes inside the container (the first process's descendants, or members of C or C's only child) whose
+    # innermost NSpid is the reported pid, each as (host pid, in the first process's pid namespace); None: not searched.
+    probe_hosts: tuple | None = None
+    first_cgroup: str | None = None  # LL-5: the first process's (the init's) cgroup, relative to /sys/fs/cgroup
 
 
 @dataclass(frozen=True)
@@ -259,9 +264,12 @@ def _identity(outcome: Outcome, kind: str, cap: int):
         return None, "podman did not report the container's cgroup"
     if found is None:
         return None, f"the container's cgroup {container} was not read (no handshake with the probe)"
-    if found.reported_pid is None or found.nspid != found.reported_pid:
-        return None, (f"the host's first process (NSpid {found.nspid}) is not the probe that reported pid "
-                      f"{found.reported_pid}")
+    if found.reported_pid is None:
+        return None, "the probe reported no pid"
+    if found.nspid != found.reported_pid:
+        why = _through_init(found, container)
+        if why:
+            return None, why
     own = found.reported_cgroup or ""
     if not own or (own != "/" and not found.probe.endswith(own.rstrip("/"))):
         return None, f"the probe reported cgroup {own!r}, the host read {found.probe}"
@@ -283,12 +291,35 @@ def _identity(outcome: Outcome, kind: str, cap: int):
         expected = (found.probe.rsplit("/", 1)[1],) if nested else ()
         if tuple(children or ()) != expected:
             return None, f"{container} has child cgroups {children} at the {label}, expected only {expected}"
-        if nested and tuple(snap.get("C procs") or ()) != ():
+        if nested and tuple(snap.get("C procs") or ()) != _init_in(found, container):
             return None, f"{container} holds processes of its own at the {label}: {snap.get('C procs')}"
     members = "P procs" if kind == "memory" else "P tasks"
-    if tuple(found.before.get(members) or ()) != (found.reported_pid,):
+    if tuple(found.before.get(members) or ()) != tuple(sorted((*_init_in(found, found.probe), found.reported_pid))):
         return None, f"the probe's cgroup held {found.before.get(members)} at the baseline, not only the probe"
     return found, ""
+
+
+def _through_init(found: CgroupEvidence, container: str) -> str:
+    """LL-5: the first process is not the probe. It must be the product's init (NSpid 1), read in the container's
+    cgroups, and exactly one host process inside the container, in the init's pid namespace, must carry the probe's pid.
+    Empty when that holds; otherwise why not."""
+    claim = f"the host's first process (NSpid {found.nspid}) is not the probe that reported pid {found.reported_pid}"
+    if found.nspid != 1:
+        return claim + " nor the product's init (NSpid 1)"
+    if found.first_cgroup not in (container, found.probe):
+        return claim + f"; the init was read in cgroup {found.first_cgroup!r}, outside the container"
+    hosts = found.probe_hosts or ()
+    if len(hosts) != 1:
+        return claim + (f"; {len(hosts)} processes inside the container carry pid {found.reported_pid}" if hosts else
+                        f"; no process inside the container carries pid {found.reported_pid}")
+    if hosts[0][1] is not True:
+        return claim + f"; host process {hosts[0][0]} is not in the init's pid namespace"
+    return ""
+
+
+def _init_in(found: CgroupEvidence, cgroup: str) -> tuple:
+    """LL-5: (1,) when the probe came through the init and the init was read in `cgroup`, else ()."""
+    return (1,) if found.nspid == 1 != found.reported_pid and found.first_cgroup == cgroup else ()
 
 
 def _rise(found: CgroupEvidence, key: str) -> int:
@@ -317,7 +348,7 @@ def _memory(outcome: Outcome, text: str) -> CapResult:
     evidence, why = _identity(outcome, "memory", cap)
     if evidence is None:
         return CapResult("memory", "unknown", why + "; the kill cannot be attributed to the cap")
-    if tuple(evidence.after["P procs"]) != (evidence.reported_pid,):
+    if tuple(evidence.after["P procs"]) != tuple(sorted((*_init_in(evidence, evidence.probe), evidence.reported_pid))):
         return CapResult("memory", "unknown", f"the probe's cgroup held {evidence.after['P procs']} at the hold, "
                          "not only the probe")
     oom, kill = _rise(evidence, "C memory.events.local oom"), _rise(evidence, "P memory.events.local oom_kill")
@@ -362,14 +393,18 @@ def _pids(outcome: Outcome, text: str) -> CapResult:
     if _rise(evidence, events) <= 0:
         return CapResult("pids", "unknown", f"{events} did not rise: the cap refused no fork")
     children = evidence.children
-    if not children or len(set(children)) != count or evidence.reported_pid in children:
+    init_p, init_c = _init_in(evidence, evidence.probe), _init_in(evidence, outcome.cgroup_path)
+    if (not children or len(set(children)) != count or evidence.reported_pid in children
+            or (init_p or init_c) and 1 in children):
         return CapResult("pids", "unknown", f"the probe reported children {children} for {count} forks")
     held = tuple(sorted(evidence.after["P tasks"]))
-    if held != tuple(sorted((evidence.reported_pid, *children))):
+    if held != tuple(sorted((*init_p, evidence.reported_pid, *children))):
         return CapResult("pids", "unknown", f"the probe's cgroup held {len(held)} tasks that are not exactly the probe "
-                         f"and its {count} children")
-    if len(held) != PIDS_CAP or current != PIDS_CAP:
-        return CapResult("pids", "unknown", f"EAGAIN at {len(held)} tasks ({current} in {outcome.cgroup_path}), cap "
+                         f"and its {count} children" + (" and the init" if init_p else ""))
+    # LL-5: an init in C beside the probe's cgroup takes one of the cap's tasks (C procs is exactly (1,), checked).
+    tasks = len(held) + (len(init_c) if evidence.probe != outcome.cgroup_path else 0)
+    if tasks != PIDS_CAP or current != PIDS_CAP:
+        return CapResult("pids", "unknown", f"EAGAIN at {tasks} tasks ({current} in {outcome.cgroup_path}), cap "
                          f"{PIDS_CAP}: not stopped by the cap")
     return CapResult("pids", "enforced", f"the probe and its {count} children ({len(held)} tasks, by pid) in "
                      f"{evidence.probe}; {outcome.cgroup_path} at pids.max {PIDS_CAP}; {events} "
@@ -502,6 +537,65 @@ def ns_pid(host_id: int) -> int | None:
     return None
 
 
+def _status(host_id: int, key: str) -> list | None:
+    for line in (_text(f"{PROC_ROOT}/{host_id}/status") or "").splitlines():
+        if line.startswith(key + ":"):
+            return line.split()[1:]
+    return None
+
+
+def cgroup_of(host_id: int) -> str:
+    """A host process's cgroup v2 path relative to /sys/fs/cgroup ("" when unreadable or not a single v2 line)."""
+    membership = (_text(f"{PROC_ROOT}/{host_id}/cgroup") or "").strip()
+    return membership[3:] if membership.startswith("0::") and "\n" not in membership else ""
+
+
+def pid_namespace(host_id: int) -> str | None:
+    import os  # noqa: PLC0415
+
+    try:
+        return os.readlink(f"{PROC_ROOT}/{host_id}/ns/pid")
+    except OSError:
+        return None
+
+
+def probe_hosts(first: int, reported: int, container: str) -> tuple:
+    """LL-5: the host processes inside the container whose innermost NSpid is the probe's reported pid, each as (host
+    pid, in the first process's pid namespace). Inside: a descendant of podman's first process, or a member of the
+    container's cgroup C or of C's only child cgroup. A process elsewhere with that NSpid (the host's kthreadd is pid
+    2; another container's) is never a candidate."""
+    import os  # noqa: PLC0415
+
+    try:
+        hosts = [int(name) for name in os.listdir(PROC_ROOT) if name.isdigit()]
+    except OSError:
+        return ()
+    parents = {}
+    for host in hosts:
+        field = _status(host, "PPid")
+        parents[host] = int(field[0]) if field and field[0].isdigit() else None
+    children = child_cgroups(CGROUP_ROOT.rstrip("/") + container) or ()
+    inside_cgroups = {container} | ({container.rstrip("/") + "/" + children[0]} if len(children) == 1 else set())
+
+    def descends(host):
+        seen = set()
+        while host is not None and host not in seen:
+            seen.add(host)
+            host = parents.get(host)
+            if host == first:
+                return True
+        return False
+
+    namespace = pid_namespace(first)
+    found = []
+    for host in sorted(hosts):
+        if host == first or ns_pid(host) != reported:
+            continue
+        if descends(host) or cgroup_of(host) in inside_cgroups:
+            found.append((host, namespace is not None and pid_namespace(host) == namespace))
+    return tuple(found)
+
+
 def members(path: str) -> tuple | None:
     """cgroup.procs / cgroup.threads mapped to pids inside the container, sorted; None if any one is unreadable."""
     text = _text(path)
@@ -552,7 +646,8 @@ class CgroupWatch:
         return CgroupEvidence(probe=self.identity.get("probe", ""), reported_pid=self.identity.get("pid"),
                               reported_cgroup=self.identity.get("cgroup"), nspid=self.identity.get("nspid"),
                               before=self.before, after=self.after, usage_peak=peak, usage_source=source,
-                              children=children)
+                              children=children, probe_hosts=self.identity.get("hosts"),
+                              first_cgroup=self.identity.get("first_cgroup"))
 
     def step(self, host_pid) -> None:
         if self.released or not self.container:
@@ -594,9 +689,13 @@ class CgroupWatch:
         self.identity = {"pid": int(pid) if pid.isdigit() else None, "cgroup": reported.get("cgroup")}
         probe = ""
         if type(host_pid) is int and host_pid > 0:
-            self.identity["nspid"] = ns_pid(host_pid)
-            membership = (_text(f"{PROC_ROOT}/{host_pid}/cgroup") or "").strip()
-            probe = membership[3:] if membership.startswith("0::") and "\n" not in membership else ""
+            self.identity["nspid"] = first = ns_pid(host_pid)
+            probe = cgroup_of(host_pid)
+            if self.identity["pid"] is not None and first != self.identity["pid"]:
+                # LL-5: the product's --init is the first process; the probe is found inside the container by its pid.
+                hosts = probe_hosts(host_pid, self.identity["pid"], self.container)
+                self.identity.update(first_cgroup=probe or None, hosts=hosts)
+                probe = cgroup_of(hosts[0][0]) if len(hosts) == 1 else ""
         self.identity["probe"] = probe
         c, p = self._c, CGROUP_ROOT.rstrip("/") + probe if probe else ""
         if self.cap == "memory":

@@ -548,6 +548,87 @@ class ReviewRound4FalsePassTests(unittest.TestCase):
                                                                             after=alone)).status)
 
 
+# LL-5 (CI run 6): the product always starts containers with --init, so podman's first process is the init (NSpid 1)
+# and the probe is its child (pid 2). The probe's host process is found inside the container by its innermost NSpid.
+INIT_PROBE_HOST = 4243  # the probe's host pid when the init (HOST_PID) is the container's first process
+INIT_CHILDREN = tuple(range(3, llc.PIDS_CAP + 1))  # init 1 + probe 2 + 30 children = the cap
+
+
+def init_memory_outcome(probe=PROBE_CGROUP, first_cgroup=PROBE_CGROUP, procs=(1, 2), c_procs=(), **changes):
+    """The init (NSpid 1, podman's first process) and the probe (pid 2, its child) in the container: by default both
+    in the probe's cgroup P; `first_cgroup` is where the host read the init."""
+    files = {"P procs": procs, "C procs": c_procs}
+    values = {"reported_pid": 2, "nspid": 1, "probe_hosts": ((INIT_PROBE_HOST, True),), "first_cgroup": first_cgroup,
+              "probe": probe, **changes}
+    return memory_outcome(before=files, after=files, **values)
+
+
+def init_pids_outcome(first_cgroup=PROBE_CGROUP, tasks=(1, 2, *INIT_CHILDREN), c_procs=(), **changes):
+    values = {"reported_pid": 2, "nspid": 1, "probe_hosts": ((INIT_PROBE_HOST, True),), "first_cgroup": first_cgroup,
+              "children": INIT_CHILDREN, **changes}
+    return pids_outcome(result=f"count={len(INIT_CHILDREN)} error=EAGAIN",
+                        before={"P tasks": (1, 2) if first_cgroup == PROBE_CGROUP else (2,), "C procs": c_procs},
+                        after={"P tasks": tasks, "C procs": c_procs}, **values)
+
+
+class LL5InitAttributionTests(unittest.TestCase):
+    """LL-5: results are attributed to the cap through the product's init only when the probe's host process is inside
+    the container, in the first process's pid namespace, and the first process is the init (NSpid 1)."""
+
+    assert_fails = ReviewRound3FalsePassTests.assert_fails
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_5_init_as_pid_1_and_probe_pid_2_is_attributed(self):
+        self.assertEqual("enforced", llc.interpret("memory", init_memory_outcome()).status)
+        self.assertEqual("enforced", llc.interpret("pids", init_pids_outcome()).status)
+        # The init in the container's cgroup C, the probe in C's only child P.
+        self.assertEqual("enforced", llc.interpret("memory", init_memory_outcome(
+            first_cgroup=CONTAINER, procs=(2,), c_procs=(1,))).status)
+        self.assertEqual("enforced", llc.interpret("pids", init_pids_outcome(
+            first_cgroup=CONTAINER, tasks=(2, *INIT_CHILDREN), c_procs=(1,))).status)
+        # The init and the probe both directly in C (no child cgroup).
+        alone = {"C cgroups": ()}
+        found = init_memory_outcome(probe=CONTAINER, first_cgroup=CONTAINER)
+        found = outcome(**{**found.__dict__, "cgroup": llc.CgroupEvidence(**{
+            **found.cgroup.__dict__, "before": {**found.cgroup.before, **alone},
+            "after": {**found.cgroup.after, **alone}})})
+        self.assertEqual("enforced", llc.interpret("memory", found).status)
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_5_probe_in_another_pid_namespace_is_not_attributed(self):
+        self.assert_fails("memory", init_memory_outcome(probe_hosts=((INIT_PROBE_HOST, False),)))
+        self.assert_fails("pids", init_pids_outcome(probe_hosts=((INIT_PROBE_HOST, False),)))
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_5_nspid_match_outside_the_container_is_not_attributed(self):
+        # The host searched inside the container only: a pid-2 process elsewhere (kthreadd, another container) is no
+        # match, so nothing was found.
+        self.assert_fails("memory", init_memory_outcome(probe_hosts=()))
+        self.assert_fails("pids", init_pids_outcome(probe_hosts=()))
+        self.assert_fails("memory", init_memory_outcome(probe_hosts=None))  # not searched
+        # Ambiguous: two processes inside the container claim the probe's pid.
+        self.assert_fails("memory", init_memory_outcome(probe_hosts=((INIT_PROBE_HOST, True), (4250, True))))
+        # The first process is neither the probe nor the init.
+        self.assert_fails("memory", init_memory_outcome(nspid=3))
+        self.assert_fails("memory", init_memory_outcome(nspid=None))
+        # The init read outside the container's cgroups.
+        self.assert_fails("memory", init_memory_outcome(first_cgroup="/elsewhere"))
+        self.assert_fails("memory", init_memory_outcome(first_cgroup=None))
+        # The probe's cgroup holds an outsider beside the init and the probe, or not the init the host read there.
+        self.assert_fails("memory", init_memory_outcome(procs=(1, 2, 9)))
+        self.assert_fails("memory", init_memory_outcome(procs=(2,)))
+        self.assert_fails("memory", init_memory_outcome(first_cgroup=CONTAINER, procs=(2,), c_procs=()))
+        # The pids cap: the init takes one of the cap's tasks; an outsider in its place is not attributed.
+        self.assert_fails("pids", init_pids_outcome(tasks=(1, 2, *INIT_CHILDREN[:-1], 99)))
+        self.assert_fails("pids", init_pids_outcome(children=(1, *INIT_CHILDREN[1:])))
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_5_the_direct_case_probe_as_nspid_1_is_still_attributed(self):
+        self.assertEqual("enforced", llc.interpret("memory", memory_outcome()).status)
+        self.assertEqual("enforced", llc.interpret("pids", pids_outcome()).status)
+        self.assertEqual("enforced", llc.interpret("memory", memory_outcome(probe_hosts=None, first_cgroup=None)).status)
+
+
 class FakeRuntimeModule:
     """Stands in for the product's container_runtime module so RealEnv's own logic runs without podman."""
 
@@ -1315,6 +1396,63 @@ class RealEnvLogicTests(unittest.TestCase):
         env.run_refusal_control("pids")
         read = cr.hosts[1].read(["/sys/fs/cgroup/x/memory.max", "/sys/fs/cgroup/x/pids.max"])
         self.assertEqual(["123\n", "max\n"], [read["/sys/fs/cgroup/x/memory.max"], read["/sys/fs/cgroup/x/pids.max"]])
+
+    CONTAINER_PIDNS = "pid:[4026532001]"  # the container's pid namespace as /proc/<pid>/ns/pid names it
+
+    def proc_with(self, host_id, nspid_line, cgroup, ppid, pidns):
+        """A host /proc entry with its parent and pid namespace (LL-5)."""
+        folder = self.folder / "proc" / str(host_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "status").write_text(f"Name:\tpython3\nPid:\t{host_id}\nPPid:\t{ppid}\nNSpid:\t{nspid_line}\n")
+        (folder / "cgroup").write_text(f"0::{cgroup}\n")
+        (folder / "ns").mkdir(exist_ok=True)
+        os.symlink(pidns, folder / "ns" / "pid")
+
+    def init_memory_run(self, probe_pidns=None, probe_cgroup=PROBE_CGROUP, probe_parent=None):
+        """The product's --init: podman's first process (HOST_PID) is the init, NSpid 1; the probe (INIT_PROBE_HOST,
+        pid 2 inside) is its child in the same cgroup. The host's kthreadd (host pid 2, NSpid 2) sits outside."""
+        scope, leaf = self.memory_tree()
+        (leaf / "cgroup.procs").write_text(f"{self.HOST_PID}\n{INIT_PROBE_HOST}\n")
+        import shutil  # noqa: PLC0415
+
+        shutil.rmtree(self.folder / "proc" / str(self.HOST_PID))
+        self.proc_with(self.HOST_PID, f"{self.HOST_PID}\t1", PROBE_CGROUP, 4000, self.CONTAINER_PIDNS)
+        self.proc_with(INIT_PROBE_HOST, f"{INIT_PROBE_HOST}\t2", probe_cgroup,
+                       self.HOST_PID if probe_parent is None else probe_parent, probe_pidns or self.CONTAINER_PIDNS)
+        self.proc_with(2, "2", "/", 0, "pid:[4026531836]")  # kthreadd: NSpid 2, outside the container
+        cr = FakeRuntimeModule()
+        cr.cgroup_path = CONTAINER
+        env = self.env(cr, {"Status": "running", "Pid": self.HOST_PID})
+
+        def run_load():
+            self.cap_kill(scope, leaf)
+            Path(cr.workspace, "result.txt").write_text("killed signal=9 mib=56\n")
+
+        self.simulated(cr, env, "finished", run_load, ready="pid=2 cgroup=/")
+        return self.run_cap(env, "memory")
+
+    @requirements("S29a-1")
+    def test_LL_5_real_env_init_as_pid_1_and_probe_pid_2_is_attributed(self):
+        result = self.init_memory_run()
+        evidence = result.cgroup
+        self.assertEqual((PROBE_CGROUP, 2, 1, ((INIT_PROBE_HOST, True),), PROBE_CGROUP),
+                         (evidence.probe, evidence.reported_pid, evidence.nspid, evidence.probe_hosts,
+                          evidence.first_cgroup))
+        self.assertEqual((1, 2), evidence.before["P procs"])
+        self.assertEqual("enforced", llc.interpret("memory", result).status)
+
+    @requirements("S29a-1")
+    def test_LL_5_real_env_probe_in_another_pid_namespace_is_not_attributed(self):
+        result = self.init_memory_run(probe_pidns="pid:[4026532999]")
+        self.assertEqual(((INIT_PROBE_HOST, False),), result.cgroup.probe_hosts)
+        self.assertEqual("unknown", llc.interpret("memory", result).status)
+
+    @requirements("S29a-1")
+    def test_LL_5_real_env_nspid_match_outside_the_container_is_not_attributed(self):
+        # The pid-2 process is neither the init's descendant nor in the container's cgroups: no match inside.
+        result = self.init_memory_run(probe_cgroup="/user.slice/other.scope", probe_parent=1)
+        self.assertEqual((), result.cgroup.probe_hosts)
+        self.assertEqual("unknown", llc.interpret("memory", result).status)
 
     @requirements("S29a-6")
     def test_S29a_6_a_container_that_never_finishes_is_an_error_not_a_pass(self):
