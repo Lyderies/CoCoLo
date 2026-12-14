@@ -153,6 +153,225 @@ class AuthorityTests(unittest.TestCase):
         a.retire_protected_runner(replacement)
         self.assertFalse(path.exists())
 
+    def forced_inode(self, a, path, receipt):
+        """Every fstat of the file now at `path` reports the receipt's (device, inode): a reused inode, with no birth time."""
+        real_fstat = os.fstat
+        real = os.stat(path).st_ino
+
+        class Forced:
+            def __init__(self, info):
+                self._info, self.st_dev, self.st_ino = info, receipt.device, receipt.inode
+
+            def __getattr__(self, name):
+                return getattr(self._info, name)
+
+        return mock.patch.object(a.os, 'fstat', side_effect=lambda fd: (
+            Forced(real_fstat(fd)) if real_fstat(fd).st_ino == real else real_fstat(fd)))
+
+    def test_GL_RCA_1R_replacement_registration_with_reused_inode_is_never_retired(self):
+        """A second registration (same bytes except its nonce) that got the old (device, inode) survives the old receipt."""
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        path.unlink()
+        _, admission = self.admitted()
+        replacement = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        self.assertNotEqual(receipt.raw, replacement.raw)
+        with self.forced_inode(a, path, receipt):
+            a.retire_protected_runner(receipt)
+        self.assertTrue(path.exists(), 'a replacement that reused the inode must survive retirement')
+        a.retire_protected_runner(replacement)
+        self.assertFalse(path.exists())
+
+    def test_GL_RCA_1R_retiring_a_stale_receipt_never_displaces_the_live_record(self):
+        """The canonical name resolves to the live record during the whole retirement (no rename-away window)."""
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        path.unlink()
+        _, admission = self.admitted()
+        replacement = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        live, real_read = path.read_bytes(), a._read
+        seen = []
+
+        def watching(directory, name):
+            seen.append(path.exists())
+            return real_read(directory, name)
+
+        with mock.patch.object(a, '_read', side_effect=watching):
+            a.retire_protected_runner(receipt)
+        self.assertTrue(seen and all(seen), 'the live record vanished from its canonical name during retirement')
+        self.assertEqual(live, path.read_bytes())
+        self.assertEqual([], [n for n in os.listdir(path.parent) if n.startswith('.')])
+        a.retire_protected_runner(replacement)
+        self.assertFalse(path.exists())
+
+    def test_GL_RCA_1R_registration_and_retirement_share_one_private_lock(self):
+        import threading
+        import time
+        a, receipt, lock = self.registered()
+        folder = self.home / '.codex/runner-check-authorities'
+        path = folder / (str(os.getpid()) + '.json')
+        self.assertEqual(0o700, folder.stat().st_mode & 0o777)
+        done = threading.Event()
+        with a._directory(wait=True):
+            worker = threading.Thread(target=lambda: (a.retire_protected_runner(receipt), done.set()))
+            worker.start()
+            time.sleep(0.3)
+            self.assertFalse(done.is_set(), 'retirement must wait for the directory lock')
+            self.assertTrue(path.exists())
+        worker.join(15)
+        self.assertTrue(done.is_set())
+        self.assertFalse(path.exists())
+
+    def test_GL_RCA_1R_a_registration_in_progress_has_no_canonical_record(self):
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        a.retire_protected_runner(receipt)
+        _, admission = self.admitted()
+        real_write, during = a.os.write, []
+
+        def writing(fd, data):
+            during.append(path.exists())
+            return real_write(fd, data)
+
+        with mock.patch.object(a.os, 'write', side_effect=writing):
+            fresh = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        self.assertEqual([False], during, 'a half-written record must never be visible under the canonical name')
+        a.retire_protected_runner(fresh)
+        # a failure before the link leaves no canonical record and no temporary file
+        _, admission = self.admitted()
+        with mock.patch.object(a.os, 'link', side_effect=OSError(5, 'crash')):
+            with self.assertRaises(a.AuthorityRefused):
+                a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        self.assertEqual([], os.listdir(path.parent))
+
+    def register_with_fault(self, a, fault):
+        """Register once with `fault` injected after the link; return (path, error)."""
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        _, admission = self.admitted()
+        lock = self.enterContext((self.project / ('fault%d.lock' % len(os.listdir(self.project)))).open('w'))
+        os.chmod(lock.name, 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with fault:
+            with self.assertRaises(ValueError) as caught:
+                a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        return path, lock, admission, caught.exception
+
+    def assert_can_register_again(self, a, path, lock, admission):
+        again = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        self.assertTrue(path.exists())
+        a.retire_protected_runner(again)
+        self.assertFalse(path.exists())
+
+    def test_GL_RCA_1R_failure_after_the_link_rolls_back_the_canonical_record(self):
+        import stat as stat_module
+        a = self.authority()
+        real_fsync, real_close, real_unlink, real_open = os.fsync, os.close, os.unlink, os.open
+        writers = []
+
+        def fsync(fd):
+            if stat_module.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(5, 'directory fsync')
+            return real_fsync(fd)
+
+        def opening(*args, **kwargs):
+            fd = real_open(*args, **kwargs)
+            if len(args) > 1 and args[1] & os.O_WRONLY and str(args[0]).startswith('.register-'):
+                writers.append(fd)
+            return fd
+
+        def closing(fd):
+            real_close(fd)
+            if fd in writers:
+                writers.remove(fd)
+                raise OSError(5, 'close')
+
+        def unlinking(name, *args, **kwargs):
+            if str(name).startswith('.register-'):
+                raise OSError(5, 'temporary unlink')
+            return real_unlink(name, *args, **kwargs)
+
+        for label, fault in (('fsync', mock.patch.object(a.os, 'fsync', side_effect=fsync)),
+                             ('close', mock.patch.multiple(a.os, open=opening, close=closing)),
+                             ('unlink', mock.patch.object(a.os, 'unlink', side_effect=unlinking))):
+            with self.subTest(label):
+                writers.clear()
+                path, lock, admission, error = self.register_with_fault(a, fault)
+                self.assertFalse(path.exists(), label + ': a failed registration left a canonical record')
+                for stray in os.listdir(path.parent):  # a stray temporary is allowed only where its unlink failed
+                    if label == 'unlink' and stray.startswith('.register-'):
+                        real_unlink(path.parent / stray)
+                    else:
+                        self.fail('unexpected leftover ' + stray)
+                self.assert_can_register_again(a, path, lock, admission)
+
+    def test_GL_RCA_1R_rollback_preserves_a_replacement_of_the_canonical_name(self):
+        import stat as stat_module
+        a = self.authority()
+        real_fsync = os.fsync
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+
+        def fsync(fd):
+            if stat_module.S_ISDIR(os.fstat(fd).st_mode) and path.exists() and not getattr(fsync, 'done', False):
+                fsync.done = True
+                os.unlink(path)
+                path.write_bytes(b'{"foreign": true}')
+                path.chmod(0o600)
+                raise OSError(5, 'directory fsync')
+            return real_fsync(fd)
+
+        _, lock, admission, error = self.register_with_fault(a, mock.patch.object(a.os, 'fsync', side_effect=fsync))
+        self.assertEqual(b'{"foreign": true}', path.read_bytes(), 'rollback must not remove a replacement')
+
+    def test_GL_RCA_1R_busy_directory_lock_refuses_readers_at_once_and_writers_after_the_wait(self):
+        import time
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        with a._directory(wait=True):
+            started = time.monotonic()
+            with self.assertRaises(a.AuthorityRefused):
+                a.resolve_parent_runner(self.project, self.copy, self.state)
+            self.assertLess(time.monotonic() - started, 2)
+            with mock.patch.object(a, 'LOCK_WAIT_SECONDS', 0.3):
+                started = time.monotonic()
+                with self.assertRaises(a.AuthorityRefused):
+                    a.retire_protected_runner(receipt)
+                self.assertGreaterEqual(time.monotonic() - started, 0.25)
+        self.assertTrue(path.exists(), 'a refused writer must not mutate anything')
+
+    def test_GL_RCA_1R_a_killed_registration_leaves_no_canonical_record_and_does_not_block(self):
+        import signal
+        a, receipt, lock = self.registered()
+        a.retire_protected_runner(receipt)
+        _, admission = self.admitted()
+        folder = self.home / '.codex/runner-check-authorities'
+        with mock.patch.object(a.os, 'link', side_effect=lambda *x, **y: os.kill(os.getpid(), signal.SIGKILL)):
+            child = os.fork()
+            if child == 0:
+                try:
+                    a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+                finally:
+                    os._exit(0)
+        _, status = os.waitpid(child, 0)
+        self.assertTrue(os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL)
+        self.assertEqual([], [n for n in os.listdir(folder) if not n.startswith('.register-')])
+        for stray in os.listdir(folder):  # an abrupt termination may leave a private temporary; it blocks nothing
+            os.unlink(folder / stray)
+        fresh = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        self.assertTrue((folder / (str(os.getpid()) + '.json')).exists())
+        a.retire_protected_runner(fresh)
+
+    def test_GL_RCA_1R_record_without_a_nonce_is_retired_by_the_old_rule(self):
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        value = json.loads(path.read_bytes())
+        del value['nonce']
+        raw = json.dumps(value, sort_keys=True).encode()
+        path.write_bytes(raw)
+        info = os.stat(path)
+        old = a.Receipt(path.name, info.st_dev, info.st_ino, raw)
+        a.retire_protected_runner(old)
+        self.assertFalse(path.exists())
+
     def test_E4_forged_thread_and_child_callers_refuse_before_report(self):
         import cli
         args = argparse.Namespace(command='learning-update-check', project_root=self.project, state_root=self.state, policy=None)

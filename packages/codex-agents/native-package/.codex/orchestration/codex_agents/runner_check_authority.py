@@ -10,13 +10,16 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import secrets
 import stat
+import time
 
 from . import host_commands, launch_journal, session_guard
 from .host_paths import HostPathError, _open_verified_directory, account_home
 
 PURPOSE = 'learning-update-check-v1'
 MAX_RECORD_BYTES = 65536
+LOCK_WAIT_SECONDS = 10
 _ADMISSION_SEAL = object()
 
 
@@ -75,8 +78,10 @@ def admit_protected_runner(runtime, clone, project, state, *, subject=None):
 
 
 @contextmanager
-def _directory(*, create=False):
-    """Account-derived, descriptor-walked, private namespace; one nonblocking flock."""
+def _directory(*, create=False, wait=False):
+    """Account-derived, descriptor-walked, private (0700) namespace; one flock on the directory is the single lock for
+    registration, retirement and stale-PID recovery (GL-RCA-1R). Readers refuse when it is busy; writers (`wait`) wait
+    a bounded time for it."""
     parent = directory = None
     try:
         parent, _ = _open_verified_directory(account_home() / '.codex')
@@ -88,7 +93,15 @@ def _directory(*, create=False):
         directory = os.open('runner-check-authorities', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
         info = os.fstat(directory)
         _require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700)
-        fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        deadline = time.monotonic() + (LOCK_WAIT_SECONDS if wait else 0)
+        while True:
+            try:
+                fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
         yield directory
     except (OSError, HostPathError) as exc:
         raise AuthorityRefused('children check runner authority is unavailable or busy') from exc
@@ -144,13 +157,35 @@ def _lock(path, expected):
 
 
 def _unlink_receipt(directory, receipt):
+    """GL-RCA-1R: caller holds the directory lock. Remove the canonical name only when its (device, inode, bytes) are exactly
+    the receipt's. Registrations write a random nonce, so a replacement never has the same bytes even with a reused inode;
+    a legacy record without a nonce is judged by (device, inode, bytes) alone (documented residual weakness)."""
     try:
         _, current = _read(directory, receipt.name)
     except (FileNotFoundError, AuthorityRefused):
         return
-    if current == receipt:
+    if (current.device, current.inode, current.raw) == (receipt.device, receipt.inode, receipt.raw):
         os.unlink(receipt.name, dir_fd=directory)
         os.fsync(directory)
+
+
+def _unlink_published(directory, receipt):
+    """Registration rollback (lock held): remove the canonical name only while it is still the file just published
+    ((device, inode, bytes) match); a mismatching replacement is preserved. The directory is synced after cleanup."""
+    try:
+        now = os.stat(receipt.name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if (now.st_dev, now.st_ino) != (receipt.device, receipt.inode):
+        return
+    fd = os.open(receipt.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        same = os.read(fd, MAX_RECORD_BYTES + 1) == receipt.raw
+    finally:
+        os.close(fd)
+    if same:
+        os.unlink(receipt.name, dir_fd=directory)
+    os.fsync(directory)
 
 
 def register_protected_runner(admission, lock_fd, lock_path):
@@ -167,11 +202,12 @@ def register_protected_runner(admission, lock_fd, lock_path):
     value = dict(purpose=PURPOSE, runner=identity, thread=admission.subject.record.thread_id,
                  context=admission.subject.context, project=str(admission.project), runtime=str(admission.runtime),
                  clone=str(admission.clone), state=str(admission.state), binding=admission.binding,
-                 lock={'path': str(lock_path), 'identity': [info.st_dev, info.st_ino]})
+                 lock={'path': str(lock_path), 'identity': [info.st_dev, info.st_ino]},
+                 nonce=secrets.token_hex(16))
     raw = json.dumps(value, sort_keys=True).encode()
     _require(len(raw) <= MAX_RECORD_BYTES)
     name = str(identity['pid']) + '.json'
-    with _directory(create=True) as directory:
+    with _directory(create=True, wait=True) as directory:
         try:
             old, receipt = _read(directory, name)
         except FileNotFoundError:
@@ -181,21 +217,45 @@ def register_protected_runner(admission, lock_fd, lock_path):
             _require(launch_journal._runner(old.get('runner')) and old['runner']['pid'] == identity['pid'])
             _require(old['runner'] != identity and _identity(identity['pid']) == identity)
             _unlink_receipt(directory, receipt)
-        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
-        info = os.fstat(fd)
-        receipt = Receipt(name, info.st_dev, info.st_ino, raw)
+        # The complete record is written and synced under a private name, then linked into the canonical name (os.link
+        # fails if the name exists): no half-written record is ever visible. A private `.register-*` file can survive an
+        # abrupt termination before the link, and a complete canonical record one after it; neither blocks later
+        # registrations of another incarnation (stale-PID recovery above handles the record). Needs hard-link support.
+        temporary = '.register-' + secrets.token_hex(8)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+        failure, published, cleanup = None, False, []
+        receipt = None
         try:
+            info = os.fstat(fd)
+            receipt = Receipt(name, info.st_dev, info.st_ino, raw)  # built before publication
             _require(os.write(fd, raw) == len(raw))
             os.fsync(fd)
-            os.fsync(directory)
-        except BaseException:
-            # We still hold the serialization lock and exclusively created this inode.
-            now = os.stat(name, dir_fd=directory, follow_symlinks=False)
-            if (now.st_dev, now.st_ino) == (info.st_dev, info.st_ino):
-                os.unlink(name, dir_fd=directory)
-            raise
-        finally:
-            os.close(fd)
+            os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+            published = True
+        except BaseException as exc:
+            failure = exc
+        for step in (lambda: os.close(fd), lambda: os.unlink(temporary, dir_fd=directory)):  # independently attempted
+            try:
+                step()
+            except Exception as exc:
+                cleanup.append(exc)
+        if failure is None:
+            try:
+                os.fsync(directory)
+            except BaseException as exc:
+                failure = exc
+        if failure is None and cleanup:
+            failure = cleanup[0]  # a canonical record with a stray second link is never returned
+        if failure is not None:
+            if published:
+                try:
+                    _unlink_published(directory, receipt)
+                except Exception as exc:
+                    cleanup.append(exc)
+            for exc in cleanup:
+                if exc is not failure:
+                    failure.add_note('registration cleanup also failed: %r' % (exc,))
+            raise failure
     return receipt
 
 
@@ -223,5 +283,5 @@ def resolve_parent_runner(project, runtime, state):
 def retire_protected_runner(receipt):
     if receipt is None:
         return
-    with _directory() as directory:
+    with _directory(wait=True) as directory:
         _unlink_receipt(directory, receipt)
