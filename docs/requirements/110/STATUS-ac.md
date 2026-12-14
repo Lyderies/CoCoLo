@@ -87,3 +87,29 @@ Primary ruling: every dead-socket test was written in unit 110, never accepted; 
   Obligation: decide whether the old unserved child died or was missed by `_find_child` when its attempt row was replaced under 9-lane load, then fix it or record a disposition.
   Proof class: native-under-load. Receiver: the primary, road step 2 (the D1631 real-container diagnosis, before any activation gate).
   Scheduled capture: one 9-lane selection (ac-load-codex.txt module list) with instrumentation of child death versus discovery.
+
+## H-110-1 disposition (fix/110-e2c10 from fe31a1172): TEST race, closed with a synchronisation-only test change
+- Root cause: the old unserved child DIED; `_find_child` did not miss it. The child is the real project_host.py, whose own startup talks to the collector
+  (`require_authorized_collector_runtime` / `ensure_collector` / the registry lookup). When the collector is killed while the host is still in that startup, the
+  host ends itself with the report `{"ready": false, "reason_code": "runtime_unauthorized"}`. The new collector's first stranded pass then finds no process group
+  of the project's host and releases the claim (by design: "released when no child or a child gone"), and its first claim pass starts a new attempt with a new
+  child, so the test read `('starting', None)` of the NEW attempt (as CI run 6 and the D1689 (c) capture showed). The test's fixed 0.5 s after the pid refusal
+  lands inside that startup window only on a slow runner.
+- Evidence (macOS, a scratch probe module run through tools/run-tests.sh, never committed): a sampler every 20 ms of group liveness, leader liveness and
+  `_find_child`'s answer, plus the host's exit report (`<state>/.project-start-*.json`, left behind by the killed collector).
+  Baseline (kill 0.5 s after the refusal, 3 runs) and under 20 CPU busy loops on 18 cores (8 runs): all passed; the old host lived and `_find_child` found it in
+  every sample until the new collector stopped it at twice the timeout (report `ready: true, stopped: true`). CPU load alone on macOS does not reach the window.
+  Kill delays 0.15-0.3 s after the refusal (forcing the CI timing), 8 runs: 8 of 8 FAILED (7 as `('starting', None)`, 1 read between release and re-claim as
+  `(None, None)`); in every run the host's report was `runtime_unauthorized`, its group was gone before the new collector was ready, and `_find_child` returned
+  None only after the group was gone. Kill delays 0, 0.05 and 0.1 s passed (the host had not reached its collector call yet; the relaunched collector answered it).
+- Not a user-facing stuck start: in every failing run the replacement attempt itself ended `failed` / `start_timeout` 4.2 s later (twice START_TIMEOUT), owned
+  and timed out by the new collector. A real collector crash during a host's startup therefore ends that host, releases its claim and restarts it with its own timeout.
+- Change (test only, no assertion or threshold changed, no product change): in `test_E2c_10_after_the_collector_s_loss_an_unrecorded_child_keeps_its_claim_until_it_is_gone`,
+  before `self.collector.kill()`, wait (up to 20 s) until the host really serves (`self.serving('alpha')`, the real project_host_serving; the `unserved` file
+  only hides serving from the collector). The scenario's premise, a live unrecorded child surviving the collector's loss, is then certain.
+- RED/GREEN (same probe, forced window): without the wait 8 of 8 failed at delays 0.15-0.3 s; with the wait 12 of 12 passed at delays 0-0.3 s, each old host
+  ending `ready: true, stopped: true` and the claim ending `failed` / `start_timeout`.
+- Runs: codex test_project_start_stranded_b, _stranded, test_project_start, _more, _backoff, _backoff_2, _drain, _drain_2, _ledger, test_lifetime_cap_guard,
+  test_golive_activation: 64 tests OK, 40.3 s (11 lanes). ruff check .: clean. No test names changed, so the catalogue is unchanged.
+- Side note for the primary (not changed): the host reports a lost collector during its startup as `runtime_unauthorized`, which reads as a trust failure; a
+  distinct reason code would be clearer in the host's report. No user-visible record carries it today (the report file is read only by the collector that spawned it).

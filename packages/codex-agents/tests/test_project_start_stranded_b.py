@@ -68,6 +68,10 @@ class RecordRefusedTests(StarterBase):
     @requirements('E2c-10', why_not_scenario=SCENARIO)
     def test_E2c_10_after_the_collector_s_loss_an_unrecorded_child_keeps_its_claim_until_it_is_gone(self):
         pid, attempt, unserved = self.spawn_unrecorded()
+        # H-110-1: the host's own startup talks to the collector; a collector lost during it ends the host
+        # (runtime_unauthorized), and a child that is gone is rightly released. The loss comes once the host serves.
+        wait_for(self, lambda: self.serving('alpha'), 20,
+                 lambda: f'the host never served: {self.starts("alpha")} {self.events()[-6:]}')
         self.collector.kill()  # lost: no stop step runs
         self.collector.wait(10)
         self.collector = None
