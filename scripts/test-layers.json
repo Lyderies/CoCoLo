@@ -300,6 +300,7 @@
  "codex:tests.test_providers": "scenario",
  "codex:tests.test_publication_replay": "scenario",
  "codex:tests.test_publication_replay_driver": "scenario",
+ "codex:tests.test_publication_replay_driver_b": "scenario",
  "codex:tests.test_publication_replay_proofs": "scenario",
  "codex:tests.test_publication_retry": "scenario",
  "codex:tests.test_qa_security_diagnostics": "scenario",
