@@ -3923,6 +3923,24 @@
   "source": "tests/requirements/s26-golive-u3.json#GL-ID-4",
   "statement": "A login whose writer marker could not be recovered (skipped and noted since S26 round 1) shows a plain owner reconciliation step in status, and is never guessed away."
  },
+ "GL-ID-4R": {
+  "checks": [
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_a_backdated_creation_time_is_not_proof_of_replacement",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_a_note_without_a_creation_time_fails_closed_on_a_reused_inode",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_a_python_without_ctypes_fails_closed_instead_of_crashing",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_a_raised_creation_time_off_linux_keeps_the_step_and_refusal",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_creation_time_comes_from_statx_only_on_linux",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_linux_creation_time_is_read_through_statx_without_opening_the_lock",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_reservation_recognises_a_replacement_that_reuses_the_noted_inode",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_status_recognises_a_replacement_that_reuses_the_noted_inode",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_statx_creation_time_of_another_object_than_the_checked_one_is_refused",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_statx_on_an_open_descriptor_uses_empty_path_and_checks_identity",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_statx_without_the_inode_validity_bit_is_refused",
+   "codex:tests.test_golive_identity_markers.ReusedInodeTests.test_the_same_lock_keeps_its_step_and_refusal_after_chmod_and_truncation"
+  ],
+  "source": "tests/requirements/108e.json#GL-ID-4R",
+  "statement": "After the owner replaces a skipped or unreadable login lock, status and reservation recognise the replacement even when the operating system reuses the same device and inode; a lock that was not replaced (chmod, in-place truncation) keeps its step and refusal; replacement that cannot be proven fails closed."
+ },
  "GL-ID-5": {
   "checks": [
    "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_denied_claim_without_dispatch_releases_the_login_reservation"

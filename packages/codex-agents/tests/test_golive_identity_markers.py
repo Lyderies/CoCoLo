@@ -14,7 +14,9 @@ import json
 import os
 from pathlib import Path
 import stat
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -629,3 +631,255 @@ class FixRound2Tests(MarkerCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReusedInodeTests(MarkerCase):
+    """GL-ID-4R: a replacement lock that the operating system gives the noted (device, inode) is still a replacement."""
+
+    def setUp(self):
+        super().setUp()
+        # D1737: a creation time is replacement evidence only where userspace cannot set it (Linux statx btime). These
+        # tests stand in for Linux: the stand-in gives the coherent Linux statx birth of the current lock generation on
+        # every platform; the platform rule has its own tests.
+        self.real_birth = ls._birth
+        self.birth_ns = 1_700_000_000_000_000_000
+        patcher = mock.patch.object(ls, '_birth', lambda info, target: self.birth_ns)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def reuse_identity_of(self, noted, lock_path):
+        """Make every stat of `lock_path` report the noted (device, inode), as a reused inode on Linux would."""
+        real_lstat, real_stat, real_fstat = os.lstat, os.stat, os.fstat
+        real_inode = real_lstat(lock_path).st_ino
+        device, inode = noted
+
+        class Forced:
+            def __init__(self, info):
+                self._info = info
+
+            def __getattr__(self, name):
+                if name == 'st_dev':
+                    return device
+                if name == 'st_ino':
+                    return inode
+                return getattr(self._info, name)
+
+        def lstat(path, *args, **kwargs):
+            info = real_lstat(path, *args, **kwargs)
+            return Forced(info) if str(path) == str(lock_path) else info
+
+        def stat_(path, *args, **kwargs):
+            info = real_stat(path, *args, **kwargs)
+            return Forced(info) if str(path) == str(lock_path) else info
+
+        def fstat(fd):
+            info = real_fstat(fd)
+            return Forced(info) if info.st_ino == real_inode and stat.S_ISREG(info.st_mode) else info
+
+        return mock.patch.multiple(ls.os, lstat=lstat, stat=stat_, fstat=fstat)
+
+    def skipped_unreadable(self):
+        self.plant()
+        real_pread = os.pread
+
+        def failing(fd, length, offset):
+            if os.fstat(fd).st_ino == os.stat(self.lock).st_ino:
+                raise OSError(5, 'input/output error')
+            return real_pread(fd, length, offset)
+
+        with mock.patch.object(ls.os, 'pread', side_effect=failing):
+            self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        info = os.lstat(self.lock)
+        return info.st_dev, info.st_ino
+
+    def replace(self):
+        self.lock.unlink()
+        time.sleep(0.05)  # creation times differ by more than any filesystem timestamp granularity
+        self.lock.write_text('')
+        os.chmod(self.lock, 0o600)
+        self.birth_ns += 1_000_000_000  # the owner's new file is born later
+
+    @requirements('GL-ID-4R')
+    def test_status_recognises_a_replacement_that_reuses_the_noted_inode(self):
+        noted = self.skipped_unreadable()
+        self.assertEqual(1, len(self.steps(self.status())))
+        self.replace()
+        before = self.snapshot()
+        with self.reuse_identity_of(noted, self.lock):
+            self.assertEqual([], self.steps(self.status()))
+        self.assertEqual(before, self.snapshot())  # status wrote nothing
+
+    @requirements('GL-ID-4R')
+    def test_reservation_recognises_a_replacement_that_reuses_the_noted_inode(self):
+        noted = self.skipped_unreadable()
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+        self.replace()
+        with self.reuse_identity_of(noted, self.lock):
+            lease = self.store.reserve('claude', 'other').writer
+        lease.finish(gone=True)
+
+    @requirements('GL-ID-4R')
+    def test_the_same_lock_keeps_its_step_and_refusal_after_chmod_and_truncation(self):
+        noted = self.skipped_unreadable()
+        os.chmod(self.lock, 0o600)
+        time.sleep(0.05)
+        os.truncate(self.lock, 0)  # in place: content and ctime change, the file is the same
+        self.assertEqual(noted, (os.lstat(self.lock).st_dev, os.lstat(self.lock).st_ino))
+        self.assertEqual(1, len(self.steps(self.status())))
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+
+    @requirements('GL-ID-4R')
+    def test_a_note_without_a_creation_time_fails_closed_on_a_reused_inode(self):
+        noted = self.skipped_unreadable()
+        [path] = list((self.state / ls.RECONCILE_FOLDER).iterdir())
+        value = json.loads(path.read_text())
+        value.pop('birth', None)  # a note written before this change
+        path.write_text(json.dumps(value, sort_keys=True, separators=(',', ':')))
+        self.replace()
+        with self.reuse_identity_of(noted, self.lock):
+            self.assertEqual(1, len(self.steps(self.status())))
+            with self.assertRaises(ls.LoginBusy):
+                self.store.reserve('claude', 'other')
+
+    @requirements('GL-ID-4R')
+    def test_linux_creation_time_is_read_through_statx_without_opening_the_lock(self):
+        """The Linux reader decodes statx's btime (needs the STATX_BTIME bit) and refuses when it is absent."""
+        def fake_statx(birth_ns, mask):
+            def call(dirfd, path, flags, want, buffer):
+                self.assertEqual((-100, 0x100, 0x900), (dirfd, flags, want))
+                buffer[0:4] = mask.to_bytes(4, 'little')
+                buffer[80:88] = (birth_ns // 1_000_000_000).to_bytes(8, 'little')
+                buffer[88:92] = (birth_ns % 1_000_000_000).to_bytes(4, 'little')
+                return 0
+            return mock.Mock(statx=call)
+
+        with mock.patch('ctypes.CDLL', return_value=fake_statx(1_700_000_000_123_456_789, 0x900)):
+            self.assertEqual(1_700_000_000_123_456_789, ls._statx_birth(self.lock))
+        with mock.patch('ctypes.CDLL', return_value=fake_statx(5, 0)):
+            self.assertIsNone(ls._statx_birth(self.lock))
+        with mock.patch('ctypes.CDLL', return_value=fake_statx(5, 0x800)):  # btime valid, inode not
+            self.assertIsNone(ls._statx_birth(self.lock))
+        with mock.patch('ctypes.CDLL', side_effect=OSError('no libc')):
+            self.assertIsNone(ls._statx_birth(self.lock))
+
+    @requirements('GL-ID-4R')
+    def test_a_backdated_creation_time_is_not_proof_of_replacement(self):
+        """D1732 MED-1: a creation time that goes back (utimes/setattrlist on the same file) keeps the step and refusal."""
+        self.skipped_unreadable()
+        real = ls._birth
+        later = real(os.lstat(self.lock), self.lock)
+        os.utime(self.lock, (1_000_000_000, 1_000_000_000))  # really backdates the same lock where the OS allows it
+        self.assertEqual(1, len(self.steps(self.status())))
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+        if later is not None:  # and with the creation time forced earlier or equal on any system
+            for forced in (later - 5_000_000_000, later):
+                with mock.patch.object(ls, '_birth', return_value=forced):
+                    self.assertEqual(1, len(self.steps(self.status())))
+                    with self.assertRaises(ls.LoginBusy):
+                        self.store.reserve('claude', 'other')
+
+    def statx_fake(self, ino, dev, record, mask=0x900):
+        def call(dirfd, path, flags, want, buffer):
+            record.append((dirfd, path, flags, want))
+            buffer[0:4] = mask.to_bytes(4, 'little')
+            buffer[32:40] = ino.to_bytes(8, 'little')
+            buffer[80:88] = (7).to_bytes(8, 'little')
+            buffer[136:140] = os.major(dev).to_bytes(4, 'little')
+            buffer[140:144] = os.minor(dev).to_bytes(4, 'little')
+            return 0
+        return mock.Mock(statx=call)
+
+    @requirements('GL-ID-4R')
+    def test_statx_creation_time_of_another_object_than_the_checked_one_is_refused(self):
+        """D1732 MED-2: the statx result must be for the (device, inode) that was checked, else fail closed."""
+        self.plant()
+        info = os.lstat(self.lock)
+        calls = []
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino, info.st_dev, calls)):
+            self.assertEqual(7_000_000_000, ls._statx_birth(self.lock, info))
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino + 1, info.st_dev, calls)):
+            self.assertIsNone(ls._statx_birth(self.lock, info))
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino, info.st_dev + 1, calls)):
+            self.assertIsNone(ls._statx_birth(self.lock, info))
+
+    @requirements('GL-ID-4R')
+    def test_statx_without_the_inode_validity_bit_is_refused(self):
+        """D1737 MED-new: STATX_INO and STATX_BTIME must both be returned before inode or birth is trusted."""
+        self.plant()
+        info = os.lstat(self.lock)
+        calls = []
+        for mask in (0x800, 0x100, 0):
+            with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino, info.st_dev, calls, mask)):
+                self.assertIsNone(ls._statx_birth(self.lock, info))
+        self.assertEqual(0x900, calls[0][3])  # both bits are requested
+
+    @requirements('GL-ID-4R')
+    def test_a_raised_creation_time_off_linux_keeps_the_step_and_refusal(self):
+        """D1737 MED-1: macOS can raise a creation time in place (setattrlist), so off Linux it is never evidence."""
+        if sys.platform.startswith('linux'):
+            self.skipTest('on Linux the creation time comes from statx and cannot be raised in place')
+        self.skipped_unreadable()
+        real_lstat = os.lstat
+        lock = self.lock
+
+        class Raised:
+            def __init__(self, info):
+                self._info = info
+
+            def __getattr__(self, name):
+                if name == 'st_birthtime':
+                    return self._info.st_birthtime + 100.0
+                return getattr(self._info, name)
+
+        def lstat(path, *args, **kwargs):
+            info = real_lstat(path, *args, **kwargs)
+            return Raised(info) if str(path) == str(lock) else info
+
+        if not hasattr(os.lstat(self.lock), 'st_birthtime'):
+            self.skipTest('no st_birthtime on this platform')
+        with mock.patch.object(ls, '_birth', self.real_birth), mock.patch.object(ls.sys, 'platform', 'darwin'), \
+                mock.patch.object(ls.os, 'lstat', lstat):
+            self.assertEqual(1, len(self.steps(self.status())))
+        with mock.patch.object(ls, '_birth', self.real_birth), mock.patch.object(ls.sys, 'platform', 'darwin'):
+            with self.assertRaises(ls.LoginBusy):
+                self.store.reserve('claude', 'other')
+
+    @requirements('GL-ID-4R')
+    def test_creation_time_comes_from_statx_only_on_linux(self):
+        """D1737: Linux reads statx; any other platform gives no creation time at all."""
+        self.plant()
+        info = os.lstat(self.lock)
+        with mock.patch.object(ls, '_statx_birth', return_value=42) as statx:
+            with mock.patch.object(ls.sys, 'platform', 'linux'):
+                self.assertEqual(42, self.real_birth(info, self.lock))
+            self.assertEqual(1, statx.call_count)
+            for other in ('darwin', 'freebsd14', 'win32'):
+                with mock.patch.object(ls.sys, 'platform', other):
+                    self.assertIsNone(self.real_birth(info, self.lock))
+            self.assertEqual(1, statx.call_count)
+
+    @requirements('GL-ID-4R')
+    def test_statx_on_an_open_descriptor_uses_empty_path_and_checks_identity(self):
+        self.plant()
+        info = os.lstat(self.lock)
+        calls = []
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino, info.st_dev, calls)):
+            self.assertEqual(7_000_000_000, ls._statx_birth(5, info))
+        self.assertEqual([(5, b'', 0x1000, 0x900)], calls)
+        with mock.patch('ctypes.CDLL', return_value=self.statx_fake(info.st_ino + 1, info.st_dev, calls)):
+            self.assertIsNone(ls._statx_birth(5, info))
+
+    @requirements('GL-ID-4R')
+    def test_a_python_without_ctypes_fails_closed_instead_of_crashing(self):
+        """D1732 MED-3: no ctypes gives an unknown creation time, so status and recovery keep the step."""
+        self.skipped_unreadable()
+        with mock.patch.dict(sys.modules, {'ctypes': None}):
+            self.assertIsNone(ls._statx_birth(self.lock))
+            self.assertIsNone(ls._statx_birth(self.lock, os.lstat(self.lock)))
+            with mock.patch.object(ls, '_birth', wraps=lambda info, target: ls._statx_birth(target, info)):
+                self.assertEqual(1, len(self.steps(self.status())))
+                with self.assertRaises(ls.LoginBusy):
+                    self.store.reserve('claude', 'other')
