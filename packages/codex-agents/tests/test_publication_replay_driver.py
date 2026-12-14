@@ -150,6 +150,12 @@ class LiveRetryLifecycleTests(Observed, DriverHarness):
             self.live_packets.append((pending.selected, pending.observed_at_ms))
             return publish_live(lane, pending)
 
+        # The driver arms its first expiry pass (which also replays stored publications) at host start,
+        # EXPIRY_SECONDS ahead. Patch the interval before the host starts: patched later (as test_L3 does around
+        # dispatch) it leaves that first pass on the product's 10 s timer, and the replay waits for it.
+        expiry = mock.patch.object(project_driver, 'EXPIRY_SECONDS', 0.2)
+        expiry.start()
+        self.addCleanup(expiry.stop)
         # _run caches bound operation callbacks when the writer starts. Install
         # this observer before the harness starts the host, not around dispatch.
         patcher = mock.patch.object(result_persistence.ResultPersistenceLane, '_publish', publish)
