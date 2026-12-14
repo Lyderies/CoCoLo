@@ -29,15 +29,28 @@ _SEAMS.RUNNER_CHILD_ENV_PREFIXES = ("FAKE_",)
 sys.modules.setdefault("cocolo_test_seams", _SEAMS)
 
 
-def ci_factor():
+CI_FACTOR_BOUNDS = (1.0, 3.0)  # D1747: the policy documents ci_factor 2.0 (measured 1.2-2.0); outside 1-3 is a broken policy
+
+
+def ci_factor(policy=None):
     """D1745C: the budget policy's CI factor (scripts/test-budget-policy.json) when the runner marks this a CI run
-    (COCOLO_TEST_CI=1, set by scripts/parallel_tests.py on GitHub runners), 1.0 elsewhere. A fixed wait or module
-    deadline that a loaded 2-lane shard on a 4-core runner can exceed is multiplied by it, as module budgets are."""
+    (COCOLO_TEST_CI=1, set by scripts/parallel_tests.py on GitHub runners), 1.0 elsewhere. A fixed wait that a loaded
+    2-lane shard on a 4-core runner can exceed is multiplied by it, as module budgets are. D1747: the value must be a
+    finite number within CI_FACTOR_BOUNDS; a missing, unreadable or out-of-range policy raises ValueError (never
+    silently infinite, NaN or huge). `policy` names another file, for the test of this check."""
     import json
+    import math
     if os.environ.get('COCOLO_TEST_CI') != '1':
         return 1.0
-    policy = REPOSITORY_ROOT.parents[1] / 'scripts' / 'test-budget-policy.json'
-    return float(json.loads(policy.read_text(encoding='utf-8'))['ci_factor'])
+    path = policy or REPOSITORY_ROOT.parents[1] / 'scripts' / 'test-budget-policy.json'
+    try:
+        value = json.loads(Path(path).read_text(encoding='utf-8'))['ci_factor']
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(f'ci_factor unreadable in {path}: {error!r}') from None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+            or not CI_FACTOR_BOUNDS[0] <= value <= CI_FACTOR_BOUNDS[1]:
+        raise ValueError(f'ci_factor {value!r} in {path} must be a finite number within {CI_FACTOR_BOUNDS}')
+    return float(value)
 
 
 def owner_state_environment(test):

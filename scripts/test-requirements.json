@@ -15772,6 +15772,7 @@
  "TF-10": {
   "checks": [
    "codex:tests.test_golive_identity.NetworkDiscoveryTests.test_importing_the_fake_network_defers_engine_selection_to_the_real_class",
+   "codex:tests.test_s13_budgets.WorkerCIPolicyTests.test_ci_factor_refuses_missing_nonfinite_or_out_of_range_values",
    "codex:tests.test_s13_budgets.WorkerCIPolicyTests.test_ci_factor_uses_only_worker_flag",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_d1710_worker_gives_an_absent_owner_state_a_private_session_folder",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_d1711_session_wrapper_keeps_a_root_whose_git_admission_witness_survives",

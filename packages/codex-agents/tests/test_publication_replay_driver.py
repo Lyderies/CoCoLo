@@ -35,17 +35,15 @@ WHY = ('D4 drives a real collector, account and project host in temporary folder
 
 
 MODULE_END = None
-CLEANUP_SECONDS = 10.0  # D1745C: both set in setUpModule; scaled by the CI factor on GitHub runners
+CLEANUP_SECONDS = 10.0  # D1747: the thread-completion grace after the work deadline is never scaled
 
 
 def setUpModule():
-    global MODULE_END, CLEANUP_SECONDS
-    # Reserve ten seconds of the shared 60 s budget for cleanup. D1745C: on a GitHub runner the module budget is
-    # the policy's CI factor times that (scripts/test-budget-policy.json: CI run 3 used the whole fixed 50 s on a
-    # loaded shard and failed 'service did not become ready' at the deadline); local runs keep 50 s + 10 s.
-    factor = ci_factor()
-    CLEANUP_SECONDS = 10.0 * factor
-    MODULE_END = time.monotonic() + 50 * factor
+    global MODULE_END
+    # Reserve ten seconds of the shared 60 s budget for cleanup. D1745C: only the WORK deadline is the policy's CI
+    # factor times 50 s on a GitHub runner (CI run 3 used the whole fixed 50 s on a loaded shard and failed 'service
+    # did not become ready' at it). D1747: the thread-completion grace after it (CLEANUP_SECONDS, 10 s) is unchanged.
+    MODULE_END = time.monotonic() + 50 * ci_factor()
 
 
 class Observed:
