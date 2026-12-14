@@ -29,7 +29,7 @@ _SEAMS.RUNNER_CHILD_ENV_PREFIXES = ("FAKE_",)
 sys.modules.setdefault("cocolo_test_seams", _SEAMS)
 
 
-CI_FACTOR_BOUNDS = (1.0, 3.0)  # D1747: the policy documents ci_factor 2.0 (measured 1.2-2.0); outside 1-3 is a broken policy
+CI_FACTOR_BOUNDS = (1.0, 3.0)  # D1747: the policy documents ci_factor 3.0 (CI run 8 p90 3.00; was 2.0, measured 1.2-2.0); outside 1-3 is a broken policy
 
 
 def ci_factor(policy=None):
