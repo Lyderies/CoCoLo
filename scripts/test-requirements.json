@@ -15796,6 +15796,7 @@
  },
  "TF-1": {
   "checks": [
+   "codex:tests.test_bridge.ProjectTemplateQuietTests.test_the_template_repository_never_runs_background_maintenance_after_its_commit",
    "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_inactive_and_duplicate_requirements_are_rejected",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_reason_codes_and_golden_diff_are_exact_and_bounded",

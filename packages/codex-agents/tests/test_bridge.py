@@ -166,6 +166,7 @@ def project_template() -> Path:
 
 
 class ProjectTemplateQuietTests(unittest.TestCase):
+    @__import__('test_framework').requirements('TF-1', why_not_scenario='Fixture hygiene: a shared git template must be stable while tests copy it (CI run 8); no scenario exercises it.')
     def test_the_template_repository_never_runs_background_maintenance_after_its_commit(self) -> None:
         # CI run 8: newer git detaches maintenance after a commit, and its transient .git/objects/maintenance.lock
         # vanished while a test copied the template. The template must not run maintenance or gc at all.
