@@ -53,6 +53,23 @@ def ci_factor(policy=None):
     return float(value)
 
 
+def status_when_ready(read, wait=None, poll=0.2, sleep=None, clock=None):
+    """The `(exit code, report)` of `read()` (one learning-status call), re-read while the collector's records are busy:
+    the designed answer (refusal_steps `status_ledger_busy`: "run learning-status again in a moment") is retried for at
+    most `wait` seconds (default 10 x ci_factor). Any other reply, including any other refusal, is returned at once, and
+    exhaustion returns the last busy reply, so the caller's assertion fails exactly as it would without the retry."""
+    import time
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    deadline = clock() + (10.0 * ci_factor() if wait is None else wait)
+    while True:
+        code, report = read()
+        busy = code != 0 and isinstance(report, dict) and report.get('reason_code') == 'status_ledger_busy'
+        if not busy or clock() >= deadline:
+            return code, report
+        sleep(poll)
+
+
 def owner_state_environment(test):
     """D1718: the environment overrides that give a process this test starts (it runs `python -I` and reads the owner
     state itself) a private home holding an empty prepared owner state (`.local/state/codex-agents`, 0700). Every such
