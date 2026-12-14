@@ -76,7 +76,8 @@ class RecordRefusedTests(StarterBase):
         self.launch(constants={'START_TIMEOUT_SECONDS': self.TIMEOUT, 'START_BACKOFF_FIRST_SECONDS': 60.0},
                     unserved=str(unserved), store={'WORKER_RESULT_SWEEP_SECONDS': 1.0})
         row = self.assert_kept_until_gone(pid, attempt, 4 * self.TIMEOUT + 15)
-        self.assertEqual(('failed', 'start_timeout'), (row['outcome'], row['reason']))
+        self.assertEqual(('failed', 'start_timeout'), (row['outcome'], row['reason']),
+                         f'{row} {self.events()[-8:]}')  # D1745C: CI evidence for a released-then-restarted claim
 
 
 class OwnershipTests(StarterBase):

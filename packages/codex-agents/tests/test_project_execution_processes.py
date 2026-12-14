@@ -12,6 +12,7 @@ import time
 import unittest
 
 import tests.support  # noqa: F401
+from tests.support import ci_factor
 from tests import test_account_claim_storage as fixtures
 from tests.learning_support import admit_provider, replace_fake_client
 from tests.test_bridge import CLEAN
@@ -92,7 +93,7 @@ class ProjectExecutionProcessTests(unittest.TestCase):
 
     def read(self, child, expected):
         process = child["process"]
-        if not select.select([process.stdout], [], [], 15)[0]:
+        if not select.select([process.stdout], [], [], 15 * ci_factor())[0]:  # D1745C: longer than the fixture's own until()
             self.fail("supervisor fixture response timed out: " + expected)
         raw = process.stdout.readline(131_073)
         if not raw:
