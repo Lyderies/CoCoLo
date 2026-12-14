@@ -1141,6 +1141,15 @@ KEPT_TERMINAL_RUNS = frozenset({
 })
 
 
+_PLANTS_OWNER_STATE = frozenset({  # their setUp plants old records (the one-time move) before the wizard starts
+    "test_changed_signers_after_display_cannot_be_moved",
+    "test_old_records_that_also_need_the_upgrade_get_both_questions_before_anything_moves",
+    "test_declining_upgrade_after_move_consent_preserves_the_old_store",
+    "test_changing_the_passphrase_hands_over_retries_and_backing_out_runs_nothing",
+    "test_wildcard_named_obsolete_file_is_removed_without_touching_its_neighbour",
+})
+
+
 @unittest.skipUnless(sys.platform != "win32", "needs a pseudo-terminal")
 class WizardTerminalTests(unittest.TestCase):
     # These scenarios start after machine initialization, even when the project is new.
@@ -1376,6 +1385,24 @@ class WizardTerminalTests(unittest.TestCase):
         for name in ("HOME", "XDG_STATE_HOME"):
             self.assertFalse(Path(env[name]).is_relative_to(prepared), (name, env[name], prepared))
         self.assertFalse(any(str(prepared) in str(value) for value in env.values()), "the prepared state reached the wizard env")
+        # D1752: the product's own resolution, in a fresh interpreter started with EXACTLY the env the wizard gets (the
+        # spawn is audited, so it runs in the same scoped harness state as the exec below): the account home and owner
+        # state root it resolves are this test's, never the prepared ones, and a fresh account's state is still absent.
+        if not getattr(self, "_wizard_resolution_checked", False):
+            self._wizard_resolution_checked = True
+            with guard_state_at(prepared):
+                seen = subprocess.run(
+                    [TRUSTED_PY, "-I", "-B", "-S", "-c", "import sys; sys.path.insert(0, sys.argv[1]);"
+                     "from codex_agents.host_paths import account_home, owner_state_root; print(account_home()); print(owner_state_root())",
+                     str(ORCHESTRATION)], env=env, capture_output=True, text=True, check=True).stdout.split("\n")
+            root = Path(seen[1])  # seen[0] is the account home from the passwd entry (never HOME): not this test's home
+            self.assertTrue(root.is_relative_to(self.home), (root, self.home))
+            self.assertFalse(any(str(prepared) in line for line in seen), (seen, prepared))
+            # Tests that plant old records or a prepared state in setUp (the ones that move or hold records) start from
+            # a root that exists by design; every other test starts from a fresh account, whose state is absent.
+            plants = self._testMethodName in self.established_home_tests or self._testMethodName in _PLANTS_OWNER_STATE
+            if root.exists():
+                self.assertTrue(plants, f"a fresh account's owner state exists before the wizard runs: {root}")
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(cwd)
