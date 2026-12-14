@@ -209,7 +209,8 @@ def git_changes(project, paths: list[str], why: list | None = None, *, resume_in
     install = installer()
     try:
         changes = install.install_changes if resume_install else install.project_changes
-        return changes(Path(project), list(paths), preview=True)
+        install._prepare_owner_state()  # D1710: a fresh machine has no owner state yet; the git read needs the private root
+        return changes(Path(project), list(paths))
     except install.InstallRefused as exc:
         if refusal_codes is not None and exc.code in install.INSTALL_REFUSAL_CODES:
             refusal_codes.append(exc.code)

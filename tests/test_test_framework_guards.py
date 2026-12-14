@@ -931,6 +931,41 @@ class RunnerIntegrationTests(unittest.TestCase):
             self.assertEqual(0,code,output)
             self.assertEqual(1,report['workers'][0]['tests'])
 
+    @requirements('TF-10', why_not_scenario='D1710: a real interpreter proves the worker bootstrap answers for an absent owner state.')
+    def test_d1710_worker_gives_an_absent_owner_state_a_private_session_folder(self):
+        code = (
+            "import os, stat, sys\n"
+            f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+            f"sys.path.insert(0, {str(ROOT / 'packages' / 'codex-agents' / 'native-package' / '.codex' / 'orchestration')!r})\n"
+            "import test_worker\n"
+            "test_worker.install_owner_state_isolation()\n"
+            "from codex_agents import child_launch\n"
+            "root = child_launch.runner_sessions_root()\n"
+            "info = os.lstat(root.parent)\n"
+            "assert stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o077 and info.st_uid == os.geteuid(), 'parent not private'\n"
+            "assert str(root).startswith(os.path.realpath(os.environ['TMPDIR'])), root\n"
+            "assert child_launch.runner_session_active() is None, child_launch.runner_session_active()\n"
+            "print('ABSENT-OK')\n")
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(os.path.realpath(directory))
+            home = base / 'home'
+            home.mkdir(mode=0o700)
+            (base / 'tmp').mkdir(mode=0o700)
+            env = {key: value for key, value in os.environ.items() if key not in ('XDG_STATE_HOME', 'PYTHONPATH')}
+            env.update(HOME=str(home), XDG_STATE_HOME=str(home / '.local' / 'state'), TMPDIR=str(base / 'tmp'))
+            result = subprocess.run([sys.executable, '-B', '-c', code], env=env, capture_output=True, text=True, timeout=60)
+            self.assertIn('ABSENT-OK', result.stdout, result.stderr)
+            self.assertFalse((home / '.local').exists(), 'the real owner state must not be created')
+            # An existing owner state is answered as before, never replaced.
+            state = home / '.local' / 'state' / 'codex-agents'
+            state.mkdir(parents=True, mode=0o700)
+            for folder in (home / '.local', home / '.local' / 'state'):
+                folder.chmod(0o700)
+            check = code.replace("assert str(root).startswith(os.path.realpath(os.environ['TMPDIR'])), root\n",
+                                 f"assert str(root) == {str(state / 'runner-sessions')!r}, root\n").replace('ABSENT-OK', 'PRESENT-OK')
+            result = subprocess.run([sys.executable, '-B', '-c', check], env=env, capture_output=True, text=True, timeout=60)
+            self.assertIn('PRESENT-OK', result.stdout, result.stderr)
+
     @requirements('TF-10', why_not_scenario='The actual discovery and worker must both receive the explicit CI allowance.')
     def test_phase_a1_ci_flag_reaches_discovery_and_worker(self):
         control = "import os\nassert os.environ.get('COCOLO_TEST_CI') == '1'\nassert 'GITHUB_ACTIONS' not in os.environ\n"

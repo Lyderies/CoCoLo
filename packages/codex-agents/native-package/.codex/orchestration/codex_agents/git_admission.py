@@ -73,20 +73,6 @@ def require_authority(state_root):
         raise ValueError('git admission authority differs from runtime state root')
 
 
-def _first_tolerated_part(root):
-    """Index in root.parts of the first part a read-only preview may find missing: the part just below the home
-    folder when root lies under it, else only the last part."""
-    from .host_paths import HostPathError, _state_location
-    last = len(root.parts) - 1
-    try:
-        anchor = _state_location(None)[1]
-        if root.parts[:len(anchor.parts)] == anchor.parts and len(root.parts) > len(anchor.parts):
-            return len(anchor.parts)
-    except (HostPathError, OSError, ValueError):
-        pass
-    return last
-
-
 def _read_history(stack):
     from .runner_git import _directory
     root = authority_root()
@@ -98,9 +84,7 @@ def _read_history(stack):
             except FileNotFoundError:
                 # Only an explicit read-only preview may use never-created state.
                 # Check the sibling witness too: lost primary history still refuses.
-                # Below the account home folder any missing part is never-created state (a fresh machine); the
-                # parts above it, and the whole path when the preview flag is off, are refused as before.
-                if _AUTHORITY_ALLOW_MISSING and index >= _first_tolerated_part(root):
+                if _AUTHORITY_ALLOW_MISSING and index == len(root.parts) - 1:
                     return _load(root)
                 raise
         info = os.fstat(fd)

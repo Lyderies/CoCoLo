@@ -475,10 +475,6 @@ def runner_session_active():
         if root is None:
             return 'cannot rule out a session: the owner state root is unresolved'
         _safe_session_parent(root)
-    except FileNotFoundError:
-        # default_state_root already required every existing ancestor to be real, ours and private; a state root
-        # that is absent holds no session (a fresh machine). Anything else stays refused.
-        return None
     except (OSError, ValueError):
         return 'cannot rule out a session: the owner state root is unsafe or unreadable'
     try:

@@ -479,15 +479,16 @@ class SetupScriptTests(unittest.TestCase):
                        check=True, env=env)
         return project
 
-    def fresh_machine_summary(self, history_witness: bool = False) -> list[str]:
-        """--print-uncommitted on an account whose owner state folder does not exist (D1709 part 2)."""
+    def fresh_machine_summary(self, history_witness: bool = False):
+        """--print-uncommitted on an account with no owner state at all: even ~/.local is absent (D1710 A).
+        Returns (stdout lines, home folder listing taken before the temporary folder goes)."""
         with tempfile.TemporaryDirectory() as directory:
             home = Path(os.path.realpath(directory)) / "home"
             home.mkdir(mode=0o700)
             state = home / ".local" / "state"
-            state.mkdir(parents=True, mode=0o700)  # the owner's codex-agents folder inside it does not exist
             if history_witness:
-                witness = state / (".codex-agents-git-admission-history")
+                state.mkdir(parents=True, mode=0o700)
+                witness = state / ".codex-agents-git-admission-history"
                 witness.mkdir(mode=0o700)
                 (witness / "git-admissions.json").write_text('{"version": 1, "workspaces": {}}\n')
                 (witness / "git-admissions.json").chmod(0o600)
@@ -500,30 +501,23 @@ class SetupScriptTests(unittest.TestCase):
                        GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
             result = subprocess.run(["bash", str(SETUP), "--print-uncommitted", str(project)],
                                     capture_output=True, text=True, env=env)
-            self.assertFalse((state / "codex-agents").exists(), "a read-only summary must never create owner state")
+            tree = {str(path.relative_to(home)): oct(path.lstat().st_mode & 0o777)
+                    for path in sorted(home.rglob("*"))}
         self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout.splitlines()
+        return result.stdout.splitlines(), tree
 
     def test_uncommitted_summary_lists_changes_on_a_fresh_machine_without_owner_state(self) -> None:
-        self.assertEqual(self.fresh_machine_summary(), [".codex/extra"])
+        lines, _tree = self.fresh_machine_summary()
+        self.assertEqual(lines, [".codex/extra"])
+
+    def test_fresh_machine_summary_creates_only_the_private_state_root(self) -> None:
+        _lines, tree = self.fresh_machine_summary()
+        self.assertEqual(tree, {".local": "0o700", ".local/state": "0o700", ".local/state/codex-agents": "0o700"})
 
     def test_uncommitted_summary_still_refuses_when_primary_history_was_lost(self) -> None:
-        self.assertEqual(self.fresh_machine_summary(history_witness=True),
-                         ["(not checked: Git could not read the project)"])
-
-    def test_a_write_path_with_absent_owner_state_still_refuses(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            home = Path(os.path.realpath(directory)) / "home"
-            home.mkdir(mode=0o700)
-            (home / ".local" / "state").mkdir(parents=True, mode=0o700)
-            project = self.git_project(directory)
-            code = ("import sys; sys.path.insert(0, sys.argv[1]); import install; from pathlib import Path\n"
-                    "try:\n    install.project_changes(Path(sys.argv[2]), ['.codex'])\n"
-                    "except install.InstallRefused as e:\n    print('REFUSED', e)\n")
-            env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(home / ".local" / "state"))
-            result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(ROOT / "scripts"), str(project)],
-                                    capture_output=True, text=True, env=env)
-        self.assertIn("REFUSED", result.stdout, result.stderr)
+        lines, tree = self.fresh_machine_summary(history_witness=True)
+        self.assertEqual(lines, ["(not checked: Git could not read the project)"])
+        self.assertNotIn(".local/state/codex-agents", tree)
 
     def test_commit_paths_are_literal_and_a_bad_list_fails_closed(self) -> None:
         import json

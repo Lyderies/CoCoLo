@@ -741,8 +741,8 @@ class RunnerPluginTests(unittest.TestCase):
 
 
 class FreshMachineSessionAbsenceTests(unittest.TestCase):
-    """D1709: an owner state root that does not exist yet (fresh machine) establishes absence of a session; every
-    other unsafe or unreadable state stays refused."""
+    """D1710: pins of the refusals (a private root without sessions has none; group/world access, a symlink, a file, a
+    group-writable ancestor stay refused). A missing root stays refused (accepted H3)."""
     __why_not_scenario__ = 'Unit: the session answer read against disposable account homes.'
 
     def setUp(self):
@@ -758,15 +758,6 @@ class FreshMachineSessionAbsenceTests(unittest.TestCase):
         for part in (self.home / '.local', self.home / '.local' / 'state', self.state):
             part.mkdir(mode=mode, exist_ok=True)
             part.chmod(mode)
-
-    @requirements('GL-LAUNCH-2')
-    def test_a_absent_state_root_under_a_private_home_has_no_session(self):
-        self.assertIsNone(self.child_launch.runner_session_active())
-
-    @requirements('GL-LAUNCH-2')
-    def test_a_absent_state_root_with_existing_private_ancestors_has_no_session(self):
-        (self.home / '.local').mkdir(mode=0o700)
-        self.assertIsNone(self.child_launch.runner_session_active())
 
     @requirements('GL-LAUNCH-2')
     def test_b_private_state_root_without_a_sessions_folder_has_no_session(self):
