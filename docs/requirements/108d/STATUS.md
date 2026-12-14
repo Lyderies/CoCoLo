@@ -26,3 +26,14 @@
   `CgroupEvidence.probe_hosts` / `first_cgroup`). Tests added in tests/test_linux_limits_check.py, RED then GREEN;
   catalogue regenerated twice byte-identical (7 new S29a-1/S29a-2 checks). No product change, no assertion changed.
 - Remaining: CI run 7 linux-limits job is the real proof (primary pushes).
+
+## LL-6 (fix/108-ll6 from fe31a1172)
+- Product finding: the effective start check in container_runtime.py takes the tightest limit on every level from C
+  (State.CgroupPath) down to the first process's cgroup, so it already verifies the cap on C's child; no product defect,
+  no product change.
+- Implemented in scripts/linux_limits_check.py (`_holder`, `_identity` returns the capped side and path, `_memory` /
+  `_pids` read that cgroup's own events and counters, `CgroupEvidence.usage_cgroup`; the watch also reads K's
+  `memory.events.local oom`, `pids.current`, `pids.events.local` and measures usage on the capped cgroup). Tests added in
+  tests/test_linux_limits_check.py, RED (3) then GREEN; catalogue regenerated twice byte-identical (8 new S29a-1/S29a-2
+  checks). No assertion changed.
+- Remaining: the next CI linux-limits run is the real proof (primary pushes).

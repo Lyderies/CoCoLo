@@ -62,3 +62,37 @@ attributed, also with the init in C; another pid namespace not attributed; NSpid
 ambiguous not attributed; direct case still attributed) and `RealEnvLogicTests.test_LL_5_real_env_*` (fake /proc with the
 host's kthreadd as an outside pid-2 decoy). RED before the change (7 errors: the evidence could not name the probe's host
 process), GREEN after. Real proof: CI run 7, linux-limits job.
+
+## LL-6 (CI run 7, job 152010293918): the cap may sit on the container cgroup's only child
+
+After LL-5 the attribution through the product's init passes, disk is `enforced` and both refusal controls pass, but
+memory and pids were `unknown (fails closed)`: the probe's cgroup `<C>/container` "has its own memory.max 67108864 at the
+baseline: the cap must be on <C> alone", and "pids.max of <C> is 16666 at the baseline, not the cap 32". Cause: with
+`--init` under the systemd cgroup manager (Ubuntu rootless podman), crun places the container's processes in C's child
+`container` (K) and writes the limits there; C (the libpod scope) has no memory limit and systemd's own, higher pids limit
+(16666). `_identity` required the cap on C and only C.
+
+Product check (the truth): `container_runtime.py` (the effective start check, `_tightest` and the block reading
+`/proc/<State.Pid>/cgroup`) reads `pids.max`, `memory.max`, `memory.swap.max` and `cpu.max` on every level from C
+(State.CgroupPath) down to the cgroup the first process sits in, and requires the tightest value to equal the cap. It
+therefore verifies the cap where the processes are, including on C's child: the product is right and was not changed; the
+probe's attribution was too narrow.
+
+The probe attributes memory/pids results to the cap only when the cap is on exactly one cgroup that contains every
+container process: either C (its child, if any, has no limit of its own: `max`) or C's only child K when C holds no process
+of its own, has no other child, and imposes no lower competing limit (C's value is `max` or higher than the cap). The same
+cgroup must carry the cap at the baseline and at the hold. Events and counters are read from the cgroup that carries the
+cap: `memory.events.local oom`, `pids.current`, `pids.events.local max` (a kernel without `pids.events.local` counts the
+refused fork in the forking cgroup, the probe's `pids.events max`), and the memory usage (`memory.peak` reset or
+`memory.current` sampled) is measured there; usage measured anywhere else is `unknown`. Fail-closed: the cap on both (equal
+or different values), a lower limit on the other cgroup, the cap on neither or on a sibling, a process of C's own beside K
+(the init included), a second child, a missing or unreadable file stays `unknown`. No product code changed, no product
+check weakened, no existing assertion changed.
+
+Evidence (registered under S29a-1/S29a-2): `test_linux_limits_check.LL6CapOnTheContainersChildTests` (cap on K with C
+uncapped or capped higher attributed, also CI run 7's exact layout with the init and the probe in K, and on an older kernel
+without pids.events.local; cap on C still attributed; cap on both, a lower competing limit, a process of C's own, a second
+child, events or usage from the uncapped cgroup, unreadable files all `unknown`) and
+`RealEnvLogicTests.test_LL_6_real_env_{memory,pids}_cap_on_the_containers_child_is_read_there` (the watch reads K's own
+counters and samples K's usage). RED before the change (3: the judgement returned `unknown` for the cap on K; the watch
+measured usage on C and did not read K's pids.events.local), GREEN after. Real proof: the next CI linux-limits run.

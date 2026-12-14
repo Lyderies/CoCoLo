@@ -629,6 +629,134 @@ class LL5InitAttributionTests(unittest.TestCase):
         self.assertEqual("enforced", llc.interpret("memory", memory_outcome(probe_hosts=None, first_cgroup=None)).status)
 
 
+# LL-6 (CI run 7): with --init under the systemd cgroup manager, crun puts the container's processes in C's child
+# "container" (K) and the caps on K, not on C; C (the libpod scope) carries no memory cap and systemd's own, higher pids
+# limit. The probe attributes a result to the cap only when the cap is on exactly one cgroup holding every container
+# process, and reads that cgroup's own events and counters.
+SYSTEMD_TASKS_MAX = 16666  # the scope's own pids.max in CI run 7: higher than the cap, so not a competing limit
+
+
+def leaf_memory_outcome(before=(), after=(), **changes):
+    """The cap on K (the probe's cgroup, C's only child); C has no memory limit and no process of its own. The kill
+    raised K's own oom and oom_kill; K's usage was measured and reached the cap."""
+    files = {"C memory.max": "max", "P memory.max": llc.MEMORY_CAP_BYTES, "C memory.events.local oom": 0,
+             "P memory.events.local oom": 0}
+    risen = {**files, "P memory.events.local oom": 1}
+    changes = {"usage_cgroup": PROBE_CGROUP, **changes}
+    return memory_outcome(before={**files, **dict(before)}, after={**risen, **dict(after)}, **changes)
+
+
+def leaf_pids_outcome(before=(), after=(), **changes):
+    """The pids cap on K; C carries systemd's higher pids.max; the cap's own hits counted in K's pids.events.local."""
+    files = {"C pids.max": SYSTEMD_TASKS_MAX, "P pids.max": llc.PIDS_CAP, "C pids.current": 1, "P pids.current": 1,
+             "C pids.events.local max": 0, "P pids.events.local max": 0, "P pids.events max": 0}
+    risen = {**files, "C pids.current": llc.PIDS_CAP, "P pids.current": llc.PIDS_CAP, "P pids.events.local max": 3,
+             "P pids.events max": 3}
+    return pids_outcome(before={**files, **dict(before)}, after={**risen, "P tasks": (1, *CHILDREN), **dict(after)},
+                        **changes)
+
+
+def init_leaf_memory_outcome(before=(), **changes):
+    """CI run 7's layout: the init (NSpid 1) and the probe (pid 2) both in K, the cap on K."""
+    files = {"P procs": (1, 2)}
+    values = {"reported_pid": 2, "nspid": 1, "probe_hosts": ((INIT_PROBE_HOST, True),), "first_cgroup": PROBE_CGROUP,
+              **changes}
+    return leaf_memory_outcome(before={**files, **dict(before)}, after=files, **values)
+
+
+def init_leaf_pids_outcome(**changes):
+    values = {"reported_pid": 2, "nspid": 1, "probe_hosts": ((INIT_PROBE_HOST, True),), "first_cgroup": PROBE_CGROUP,
+              "children": INIT_CHILDREN, **changes}
+    return leaf_pids_outcome(result=f"count={len(INIT_CHILDREN)} error=EAGAIN", before={"P tasks": (1, 2)},
+                             after={"P tasks": (1, 2, *INIT_CHILDREN)}, **values)
+
+
+class LL6CapOnTheContainersChildTests(unittest.TestCase):
+    """LL-6: the cap may sit on C (no capped child) or on C's only child K (C uncapped or capped higher, no process of
+    its own, no other child); everything else stays unknown. Events and counters come from the cgroup with the cap."""
+
+    assert_fails = ReviewRound3FalsePassTests.assert_fails
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_6_cap_on_the_containers_only_child_with_the_container_uncapped_is_attributed(self):
+        self.assertEqual("enforced", llc.interpret("memory", leaf_memory_outcome()).status)
+        self.assertEqual("enforced", llc.interpret("pids", leaf_pids_outcome()).status)
+        # CI run 7 exactly: the product's init and the probe both in K.
+        self.assertEqual("enforced", llc.interpret("memory", init_leaf_memory_outcome()).status)
+        self.assertEqual("enforced", llc.interpret("pids", init_leaf_pids_outcome()).status)
+        # A kernel without pids.events.local counts the refused fork in the forking cgroup (K).
+        older = leaf_pids_outcome()
+        older = outcome(**{**older.__dict__, "cgroup": llc.CgroupEvidence(**{**older.cgroup.__dict__, **{
+            side: {k: v for k, v in getattr(older.cgroup, side).items() if ".local" not in k}
+            for side in ("before", "after")}})})
+        self.assertEqual("enforced", llc.interpret("pids", older).status)
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_6_cap_on_the_container_with_an_uncapped_child_is_still_attributed(self):
+        self.assertEqual("enforced", llc.interpret("memory", memory_outcome()).status)
+        self.assertEqual("enforced", llc.interpret("pids", pids_outcome()).status)
+        self.assertEqual("enforced", llc.interpret("memory", init_memory_outcome(
+            first_cgroup=CONTAINER, procs=(2,), c_procs=(1,))).status)
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_6_cap_on_both_or_a_lower_competing_limit_is_not_attributed(self):
+        half = llc.MEMORY_CAP_BYTES // 2
+        self.assert_fails("memory", leaf_memory_outcome(before={"C memory.max": half}, after={"C memory.max": half}))
+        both = {"C memory.max": llc.MEMORY_CAP_BYTES}  # the same cap on both: which one fired is not known
+        self.assert_fails("memory", leaf_memory_outcome(before=both, after=both))
+        self.assert_fails("memory", memory_outcome(before={"P memory.max": 2 * llc.MEMORY_CAP_BYTES},
+                                                   after={"P memory.max": 2 * llc.MEMORY_CAP_BYTES}))
+        lower = {"C pids.max": llc.PIDS_CAP // 2}
+        self.assert_fails("pids", leaf_pids_outcome(before=lower, after=lower))
+        same = {"C pids.max": llc.PIDS_CAP}
+        self.assert_fails("pids", leaf_pids_outcome(before=same, after=same))
+        # The cap on neither, or only at one of the two snapshots.
+        self.assert_fails("pids", leaf_pids_outcome(before={"P pids.max": "max"}, after={"P pids.max": "max"}))
+        self.assert_fails("memory", leaf_memory_outcome(after={"P memory.max": "max", "C memory.max":
+                                                               llc.MEMORY_CAP_BYTES}))
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_6_a_process_of_the_containers_own_beside_the_capped_child_is_not_attributed(self):
+        self.assert_fails("memory", leaf_memory_outcome(before={"C procs": (7,)}, after={"C procs": (7,)}))
+        self.assert_fails("pids", leaf_pids_outcome(after={"C procs": (7,)}))
+        # The init in C, outside the capped K: not every container process is under the cap.
+        self.assert_fails("memory", init_leaf_memory_outcome(first_cgroup=CONTAINER, before={"P procs": (2,)}))
+        found = init_memory_outcome(first_cgroup=CONTAINER, procs=(2,), c_procs=(1,))
+        moved = {"C memory.max": "max", "P memory.max": llc.MEMORY_CAP_BYTES, "P memory.events.local oom": 1}
+        found = outcome(**{**found.__dict__, "cgroup": llc.CgroupEvidence(**{
+            **found.cgroup.__dict__, "usage_cgroup": PROBE_CGROUP,
+            "before": {**found.cgroup.before, **moved, "P memory.events.local oom": 0},
+            "after": {**found.cgroup.after, **moved}})})
+        self.assert_fails("memory", found)
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_6_a_second_child_or_a_capped_sibling_is_not_attributed(self):
+        two = {"C cgroups": ("container", "other")}
+        self.assert_fails("memory", leaf_memory_outcome(before=two, after=two))
+        self.assert_fails("pids", leaf_pids_outcome(before=two, after=two))
+        # The probe is not in the capped cgroup (the cap sits on a sibling): K is uncapped, C uncapped.
+        self.assert_fails("memory", leaf_memory_outcome(before={"P memory.max": "max"}, after={"P memory.max": "max"}))
+
+    @requirements("S29a-1", "S29a-2")
+    def test_LL_6_events_and_counters_come_from_the_cgroup_with_the_cap(self):
+        # The cap on K, but only C's own oom rose (K's cap fired nothing).
+        self.assert_fails("memory", leaf_memory_outcome(after={"P memory.events.local oom": 0,
+                                                               "C memory.events.local oom": 1}))
+        # Usage measured on C while the cap is on K, or not said where.
+        self.assert_fails("memory", leaf_memory_outcome(usage_cgroup=CONTAINER))
+        self.assert_fails("memory", leaf_memory_outcome(usage_cgroup=None))
+        # pids: K's own counter at the cap, its own event rise; C's figures do not count.
+        self.assert_fails("pids", leaf_pids_outcome(after={"P pids.current": llc.PIDS_CAP - 1}))
+        self.assert_fails("pids", leaf_pids_outcome(after={"P pids.events.local max": 0, "C pids.events.local max": 3}))
+        # Unreadable cap-side files stay unknown.
+        for key in ("P memory.events.local oom", "C memory.max", "P memory.max"):
+            with self.subTest(key=key):
+                self.assert_fails("memory", leaf_memory_outcome(before={key: None}))
+        for key in ("P pids.current", "P pids.events.local max", "C pids.max"):
+            with self.subTest(key=key):
+                self.assert_fails("pids", leaf_pids_outcome(after={key: None}))
+
+
 class FakeRuntimeModule:
     """Stands in for the product's container_runtime module so RealEnv's own logic runs without podman."""
 
@@ -1453,6 +1581,56 @@ class RealEnvLogicTests(unittest.TestCase):
         result = self.init_memory_run(probe_cgroup="/user.slice/other.scope", probe_parent=1)
         self.assertEqual((), result.cgroup.probe_hosts)
         self.assertEqual("unknown", llc.interpret("memory", result).status)
+
+    @staticmethod
+    def leaf_kill(scope, leaf):
+        """LL-6: what a kill caused by K's cap leaves: K's own oom and oom_kill, K's usage at the cap."""
+        (leaf / "memory.events.local").write_text("low 0\nhigh 0\nmax 17\noom 1\noom_kill 1\n")
+        (leaf / "memory.current").write_text(f"{llc.MEMORY_CAP_BYTES - 4096}\n")
+
+    @requirements("S29a-1")
+    def test_LL_6_real_env_memory_cap_on_the_containers_child_is_read_there(self):
+        # CI run 7's layout: the libpod scope C has no memory cap; crun's "container" child K carries it.
+        result, _, _ = self.memory_run(self.leaf_kill, scope_max="max\n", probe_max=f"{llc.MEMORY_CAP_BYTES}\n")
+        evidence = result.cgroup
+        self.assertEqual(PROBE_CGROUP, evidence.usage_cgroup)
+        self.assertEqual((0, 1), (evidence.before["P memory.events.local oom"],
+                                  evidence.after["P memory.events.local oom"]))
+        self.assertEqual((llc.MEMORY_CAP_BYTES - 4096, "sampled memory.current"), (evidence.usage_peak,
+                                                                                  evidence.usage_source))
+        self.assertEqual("enforced", llc.interpret("memory", result).status)
+
+    @requirements("S29a-2")
+    def test_LL_6_real_env_pids_cap_on_the_containers_child_is_read_there(self):
+        scope = self.cgroup(CONTAINER, pids_max="16666\n", pids_current="1\n", pids_events_local="max 0\n",
+                            cgroup_procs="")
+        leaf = self.cgroup(PROBE_CGROUP, pids_max=f"{llc.PIDS_CAP}\n", pids_current="1\n", pids_events="max 0\n",
+                           pids_events_local="max 0\n", cgroup_procs=f"{self.HOST_PID}\n",
+                           cgroup_threads=f"{self.HOST_PID}\n")
+        self.proc(self.HOST_PID, 1, PROBE_CGROUP)
+        children = range(2, llc.PIDS_CAP + 1)
+        cr = FakeRuntimeModule()
+        cr.cgroup_path = CONTAINER
+        env = self.env(cr, {"Status": "running", "Pid": self.HOST_PID})
+
+        def load():
+            for nspid in children:
+                self.proc(5000 + nspid, nspid)
+            (leaf / "cgroup.threads").write_text("".join(f"{tid}\n" for tid in
+                                                         (self.HOST_PID, *(5000 + n for n in children))))
+            for folder in (scope, leaf):
+                (folder / "pids.current").write_text(f"{llc.PIDS_CAP}\n")
+            (leaf / "pids.events.local").write_text("max 4\n")  # the cap's own hits, counted where the cap is
+            (leaf / "pids.events").write_text("max 4\n")
+            Path(cr.workspace, "children").write_text(" ".join(map(str, children)) + "\n")
+            Path(cr.workspace, "result.txt").write_text(f"count={llc.PIDS_CAP - 1} error=EAGAIN\n")
+
+        self.simulated(cr, env, "saturated", load)
+        result = self.run_cap(env, "pids")
+        evidence = result.cgroup
+        self.assertEqual((0, 4), (evidence.before["P pids.events.local max"], evidence.after["P pids.events.local max"]))
+        self.assertEqual((1, llc.PIDS_CAP), (evidence.before["P pids.current"], evidence.after["P pids.current"]))
+        self.assertEqual("enforced", llc.interpret("pids", result).status)
 
     @requirements("S29a-6")
     def test_S29a_6_a_container_that_never_finishes_is_an_error_not_a_pass(self):

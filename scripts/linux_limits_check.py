@@ -176,8 +176,10 @@ with open(result, "w") as handle:
 @dataclass(frozen=True)
 class CgroupEvidence:
     """What the host read about the probe, by identity. C is the container's own cgroup (podman's CgroupPath, the scope
-    the runtime created, which must carry the cap); P is the probe's own cgroup, read on the host from
-    /proc/<the container's first process>/cgroup, which must be C or C's only child cgroup.
+    the runtime created); P is the probe's own cgroup, read on the host from /proc/<the container's first process>/cgroup,
+    which must be C or C's only child cgroup. The cap must be on exactly one of them (LL-6: on C with P uncapped, or on
+    P = C's only child with C uncapped or capped higher and holding no process of its own); that cgroup's own events
+    and counters are the ones judged.
 
     `before` and `after` are snapshots of the same files (label -> value; None: unreadable), taken when the probe said
     ready and while it held after its load: each cgroup's OWN files only (memory.events.local, never a subtree sum).
@@ -200,6 +202,9 @@ class CgroupEvidence:
     # innermost NSpid is the reported pid, each as (host pid, in the first process's pid namespace); None: not searched.
     probe_hosts: tuple | None = None
     first_cgroup: str | None = None  # LL-5: the first process's (the init's) cgroup, relative to /sys/fs/cgroup
+    # LL-6: the cgroup whose usage was measured (memory.peak reset or memory.current sampled), relative to
+    # /sys/fs/cgroup; it must be the cgroup that carries the cap. None: the container's cgroup C.
+    usage_cgroup: str | None = None
 
 
 @dataclass(frozen=True)
@@ -256,9 +261,25 @@ PAGE = 4096
 MEMORY_PEAK_SLACK = 4 * MIB
 
 
+def _holder(snap: dict, kind: str, cap: int, nested: bool) -> str | None:
+    """LL-6: which cgroup carries the cap: "C" (the container's cgroup; its child, if any, has no limit of its own) or
+    "P" (the probe's cgroup K, C's only child, when C has no limit or only a higher one: no lower competing limit);
+    None for anything else (the cap on neither, on both, or a lower limit beside it)."""
+    c, p = snap.get(f"C {kind}.max"), snap.get(f"P {kind}.max")
+    if not nested:
+        return "C" if c == cap else None
+    if c == cap and p == "max":
+        return "C"
+    if p == cap and (c == "max" or (type(c) is int and c > cap)):
+        return "P"
+    return None
+
+
 def _identity(outcome: Outcome, kind: str, cap: int):
     """The evidence when the probe's identity, its place under the container and complete comparable snapshots are all
-    there and the cap is on C (and only on C); otherwise (None, why)."""
+    there and the cap is on exactly one cgroup that holds every container process: C, or (LL-6) C's only child K (the
+    probe's cgroup) when C has no process of its own; otherwise (None, why). The evidence comes with the side that
+    carries the cap ("C" or "P") and that cgroup's path: its own events and counters are the ones that count."""
     found, container = outcome.cgroup, outcome.cgroup_path
     if not container:
         return None, "podman did not report the container's cgroup"
@@ -278,25 +299,33 @@ def _identity(outcome: Outcome, kind: str, cap: int):
         return None, f"the probe's cgroup {found.probe} is neither the container's cgroup {container} nor its child"
     if found.before is None or found.after is None or set(found.before) != set(found.after):
         return None, "the two snapshots are missing or did not read the same files"
+    sides = set()
     for label, snap in (("baseline", found.before), ("hold", found.after)):
         unread = sorted(key for key, value in snap.items() if value is None)
         if unread:
             return None, f"unreadable at the {label}: {', '.join(unread)}"
-        if snap.get(f"C {kind}.max") != cap:
-            return None, f"{kind}.max of {container} is {snap.get(f'C {kind}.max')} at the {label}, not the cap {cap}"
-        if nested and snap.get(f"P {kind}.max") != "max":
-            return None, (f"the probe's cgroup {found.probe} has its own {kind}.max {snap.get(f'P {kind}.max')} at the "
-                          f"{label}: the cap must be on {container} alone")
+        side = _holder(snap, kind, cap, nested)
+        if side is None:
+            c, p = snap.get(f"C {kind}.max"), snap.get(f"P {kind}.max")
+            if not nested:
+                return None, f"{kind}.max of {container} is {c} at the {label}, not the cap {cap}"
+            return None, (f"{kind}.max of {container} is {c} and of the probe's cgroup {found.probe} is {p} at the "
+                          f"{label}: the cap {cap} must be on exactly one of them with no lower limit on the other")
+        sides.add(side)
         children = snap.get("C cgroups")
         expected = (found.probe.rsplit("/", 1)[1],) if nested else ()
         if tuple(children or ()) != expected:
             return None, f"{container} has child cgroups {children} at the {label}, expected only {expected}"
-        if nested and tuple(snap.get("C procs") or ()) != _init_in(found, container):
+        own = _init_in(found, container) if side == "C" else ()  # LL-6: under K's cap, C holds no process at all
+        if nested and tuple(snap.get("C procs") or ()) != own:
             return None, f"{container} holds processes of its own at the {label}: {snap.get('C procs')}"
+    if len(sides) != 1:
+        return None, f"the cap moved between {container} and {found.probe} from the baseline to the hold"
     members = "P procs" if kind == "memory" else "P tasks"
     if tuple(found.before.get(members) or ()) != tuple(sorted((*_init_in(found, found.probe), found.reported_pid))):
         return None, f"the probe's cgroup held {found.before.get(members)} at the baseline, not only the probe"
-    return found, ""
+    side = sides.pop()
+    return (found, side, container if side == "C" else found.probe), ""
 
 
 def _through_init(found: CgroupEvidence, container: str) -> str:
@@ -345,27 +374,34 @@ def _memory(outcome: Outcome, text: str) -> CapResult:
         return CapResult("memory", "unenforced", f"{progress} MiB were allocated past the {cap_mib} MiB cap before the kill")
     if signal != 9:
         return CapResult("memory", "unknown", f"the allocation ended by signal {signal}, not an out-of-memory SIGKILL")
-    evidence, why = _identity(outcome, "memory", cap)
-    if evidence is None:
+    attributed, why = _identity(outcome, "memory", cap)
+    if attributed is None:
         return CapResult("memory", "unknown", why + "; the kill cannot be attributed to the cap")
+    evidence, side, capped = attributed
+    oom_key = f"{side} memory.events.local oom"
+    if oom_key not in evidence.before:
+        return CapResult("memory", "unknown", f"{capped}'s own memory.events.local was not read")
     if tuple(evidence.after["P procs"]) != tuple(sorted((*_init_in(evidence, evidence.probe), evidence.reported_pid))):
         return CapResult("memory", "unknown", f"the probe's cgroup held {evidence.after['P procs']} at the hold, "
                          "not only the probe")
-    oom, kill = _rise(evidence, "C memory.events.local oom"), _rise(evidence, "P memory.events.local oom_kill")
+    oom, kill = _rise(evidence, oom_key), _rise(evidence, "P memory.events.local oom_kill")
     if oom <= 0:
-        return CapResult("memory", "unknown", f"the scope's own oom event did not rise in {outcome.cgroup_path}: "
+        return CapResult("memory", "unknown", f"the capped cgroup's own oom event did not rise in {capped}: "
                          "its cap caused no out-of-memory kill (a global or another cgroup's OOM)")
     if kill <= 0:
         return CapResult("memory", "unknown", f"oom_kill did not rise in the probe's cgroup {evidence.probe}")
     peak = evidence.usage_peak
     if peak is None or not evidence.usage_source:
-        return CapResult("memory", "unknown", "the scope's usage during the load was not measured")
+        return CapResult("memory", "unknown", "the capped cgroup's usage during the load was not measured")
+    measured = evidence.usage_cgroup or outcome.cgroup_path
+    if measured != capped:
+        return CapResult("memory", "unknown", f"usage was measured in {measured}, not in {capped} that carries the cap")
     if peak > cap + PAGE:
-        return CapResult("memory", "unenforced", f"{outcome.cgroup_path} used {peak} bytes past the cap of {cap}")
+        return CapResult("memory", "unenforced", f"{capped} used {peak} bytes past the cap of {cap}")
     if peak < cap - MEMORY_PEAK_SLACK:
-        return CapResult("memory", "unknown", f"{outcome.cgroup_path} reached {peak} bytes ({evidence.usage_source}), "
+        return CapResult("memory", "unknown", f"{capped} reached {peak} bytes ({evidence.usage_source}), "
                          f"not the cap of {cap}")
-    return CapResult("memory", "enforced", f"SIGKILL after {progress} MiB; {outcome.cgroup_path} (memory.max {cap}) "
+    return CapResult("memory", "enforced", f"SIGKILL after {progress} MiB; {capped} (memory.max {cap}) "
                      f"own oom +{oom}, {evidence.probe} own oom_kill +{kill}, usage {peak} bytes "
                      f"({evidence.usage_source})")
 
@@ -383,13 +419,18 @@ def _pids(outcome: Outcome, text: str) -> CapResult:
     if error == "" or count >= PIDS_CAP:
         return CapResult("pids", "unenforced", f"{count} children were forked{' without error' if not error else ''} "
                          f"(cap {PIDS_CAP})")
-    evidence, why = _identity(outcome, "pids", PIDS_CAP)
-    if evidence is None:
+    attributed, why = _identity(outcome, "pids", PIDS_CAP)
+    if attributed is None:
         return CapResult("pids", "unknown", why + "; the EAGAIN cannot be attributed to the cap")
-    current = evidence.after["C pids.current"]
+    evidence, side, capped = attributed
+    # LL-6: the capped cgroup's own counter and its own pids.events.local; a kernel without pids.events.local counts
+    # the refused fork in the forking cgroup (the probe's), read as P pids.events.
+    events = next((key for key in (f"{side} pids.events.local max", "P pids.events max") if key in evidence.after), None)
+    if f"{side} pids.current" not in evidence.after or events is None:
+        return CapResult("pids", "unknown", f"{capped}'s own pids.current or pids.events was not read")
+    current = evidence.after[f"{side} pids.current"]
     if current > PIDS_CAP:
-        return CapResult("pids", "unenforced", f"{current} tasks ran in {outcome.cgroup_path} past the cap of {PIDS_CAP}")
-    events = next(key for key in evidence.after if key.endswith(" max") and "events" in key)
+        return CapResult("pids", "unenforced", f"{current} tasks ran in {capped} past the cap of {PIDS_CAP}")
     if _rise(evidence, events) <= 0:
         return CapResult("pids", "unknown", f"{events} did not rise: the cap refused no fork")
     children = evidence.children
@@ -404,10 +445,10 @@ def _pids(outcome: Outcome, text: str) -> CapResult:
     # LL-5: an init in C beside the probe's cgroup takes one of the cap's tasks (C procs is exactly (1,), checked).
     tasks = len(held) + (len(init_c) if evidence.probe != outcome.cgroup_path else 0)
     if tasks != PIDS_CAP or current != PIDS_CAP:
-        return CapResult("pids", "unknown", f"EAGAIN at {tasks} tasks ({current} in {outcome.cgroup_path}), cap "
+        return CapResult("pids", "unknown", f"EAGAIN at {tasks} tasks ({current} in {capped}), cap "
                          f"{PIDS_CAP}: not stopped by the cap")
     return CapResult("pids", "enforced", f"the probe and its {count} children ({len(held)} tasks, by pid) in "
-                     f"{evidence.probe}; {outcome.cgroup_path} at pids.max {PIDS_CAP}; {events} "
+                     f"{evidence.probe}; {capped} at pids.max {PIDS_CAP}; {events} "
                      f"+{_rise(evidence, events)}")
 
 
@@ -647,7 +688,8 @@ class CgroupWatch:
                               reported_cgroup=self.identity.get("cgroup"), nspid=self.identity.get("nspid"),
                               before=self.before, after=self.after, usage_peak=peak, usage_source=source,
                               children=children, probe_hosts=self.identity.get("hosts"),
-                              first_cgroup=self.identity.get("first_cgroup"))
+                              first_cgroup=self.identity.get("first_cgroup"),
+                              usage_cgroup=self.identity.get("usage_cgroup"))
 
     def step(self, host_pid) -> None:
         if self.released or not self.container:
@@ -671,7 +713,7 @@ class CgroupWatch:
         if self.cap != "memory" or not self.loading:
             return
         progress = (_text(str(self.workspace / "progress")) or "").strip()
-        current = read_value(self._c + "/memory.current")
+        current = read_value(self._usage + "/memory.current")
         if isinstance(current, int):
             self.sampled = max(self.sampled or 0, current)
         if progress.isdigit() and progress != self.acknowledged and isinstance(current, int):
@@ -681,6 +723,11 @@ class CgroupWatch:
     @property
     def _c(self) -> str:
         return CGROUP_ROOT.rstrip("/") + self.container
+
+    @property
+    def _usage(self) -> str:
+        """LL-6: memory usage is measured in the cgroup that carries the cap (C, or its child K)."""
+        return CGROUP_ROOT.rstrip("/") + (self.identity.get("usage_cgroup") or self.container)
 
     def _baseline(self, host_pid) -> None:
         reported = dict(part.split("=", 1) for part in (_text(str(self.workspace / "ready")) or "").split()
@@ -702,16 +749,20 @@ class CgroupWatch:
             files = {"C memory.max": (read_value, c + "/memory.max"),
                      "P memory.max": (read_value, p + "/memory.max"),
                      "C memory.events.local oom": (read_key, c + "/memory.events.local", "oom"),
+                     "P memory.events.local oom": (read_key, p + "/memory.events.local", "oom"),
                      "P memory.events.local oom_kill": (read_key, p + "/memory.events.local", "oom_kill"),
                      "P procs": (members, p + "/cgroup.procs")}
         else:
             # Kernels before the pids.events.local change count a refused fork in the forking cgroup (the probe's);
-            # newer ones count the cap's own hits in the capped cgroup's pids.events.local.
-            events = (("C pids.events.local max", (read_key, c + "/pids.events.local", "max"))
+            # newer ones count the cap's own hits in the capped cgroup's pids.events.local (LL-6: C's or K's, so
+            # both are read and the judgement takes the one with the cap).
+            events = ({"C pids.events.local max": (read_key, c + "/pids.events.local", "max"),
+                       "P pids.events.local max": (read_key, p + "/pids.events.local", "max")}
                       if Path(c + "/pids.events.local").exists() else
-                      ("P pids.events max", (read_key, p + "/pids.events", "max")))
+                      {"P pids.events max": (read_key, p + "/pids.events", "max")})
             files = {"C pids.max": (read_value, c + "/pids.max"), "P pids.max": (read_value, p + "/pids.max"),
-                     "C pids.current": (read_value, c + "/pids.current"), events[0]: events[1],
+                     "C pids.current": (read_value, c + "/pids.current"),
+                     "P pids.current": (read_value, p + "/pids.current"), **events,
                      "P tasks": (members, p + "/cgroup.threads")}
         files.update({"C cgroups": (child_cgroups, c), "C procs": (members, c + "/cgroup.procs")})
         if not p:  # no probe cgroup: every probe-side file is unreadable, so the verdict is unknown
@@ -719,6 +770,11 @@ class CgroupWatch:
                      for label, spec in files.items()}
         self.files = files
         self.before = self._snapshot()
+        # LL-6: under the systemd cgroup manager crun may put the cap on C's child K (the probe's cgroup): usage is
+        # then measured there. The judgement checks the layout again and refuses usage from any other cgroup.
+        nested = bool(probe) and probe != self.container
+        capped = nested and self.cap == "memory" and self.before.get("P memory.max") == MEMORY_CAP_BYTES
+        self.identity["usage_cgroup"] = probe if capped else self.container
         if self.cap == "memory":
             self._reset_peak()
 
@@ -731,7 +787,7 @@ class CgroupWatch:
         import os  # noqa: PLC0415
 
         try:
-            fd = os.open(self._c + "/memory.peak", os.O_RDWR)
+            fd = os.open(self._usage + "/memory.peak", os.O_RDWR)
         except OSError:
             return
         try:
