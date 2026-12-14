@@ -572,6 +572,17 @@ class FakeRuntimeModule:
         self.stopped, self.specs, self.hosts = [], [], []
         self.refuse, self.state, self.result = refuse, state, result
         self.cgroup_path = ""
+        self.events = []
+
+        @contextlib.contextmanager
+        def admission_authority(root):  # the double supplies the authority context explicitly (D1738)
+            module.events.append(("bind", str(root)))
+            try:
+                yield
+            finally:
+                module.events.append(("release", str(root)))
+
+        self.admission_authority = admission_authority
 
         class ContainerRuntime:
             def __init__(self, project, *, name_prefix, runner, host_files, workspace_base=None, state_root=None):
@@ -583,6 +594,7 @@ class FakeRuntimeModule:
 
             def launch(self, spec, record):
                 module.specs.append(spec)
+                module.events.append(("launch", None))
                 module.workspace = spec.workspace
                 if module.refuse is not None:
                     return module.Refusal(module.refuse)
@@ -591,6 +603,7 @@ class FakeRuntimeModule:
                 return types.SimpleNamespace(cgroup_path=module.cgroup_path)
 
             def stop(self, name, grace_seconds):
+                module.events.append(("stop", None))
                 module.stopped.append(name)
 
         self.ContainerRuntime = ContainerRuntime
@@ -640,6 +653,17 @@ class RealEnvLogicTests(unittest.TestCase):
                 self.assertIn(["rm", "--force", "--time=0", f"cocolo-s29a-s29a-{cap}"], env.runner.calls)
                 self.assertFalse(Path(cr.specs[0].workspace).exists())
                 self.assertTrue(cr.specs[0].workspace_writable)
+
+    @requirements("S29a-8")
+    def test_LL_2_the_authority_spans_launch_stop_and_cleanup_of_every_run(self):
+        """D1738: bound before the launch, still bound at stop, released only after cleanup (also on a refusal)."""
+        for refuse in (None, "start check failed: memory.max is max"):
+            with self.subTest(refuse=refuse):
+                cr = FakeRuntimeModule(state={}, result="mib 8\n", refuse=refuse)
+                env = self.env(cr, {"Status": "exited", "ExitCode": 0, "OOMKilled": False})
+                env.run_cap("memory")
+                root = str(self.folder / "state")
+                self.assertEqual([("bind", root), ("launch", None), ("stop", None), ("release", root)], cr.events)
 
     @requirements("S29a-6")
     def test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image(self):
@@ -778,6 +802,84 @@ class RealEnvLogicTests(unittest.TestCase):
         self.assertIsNone(seen["answer"])
         self.assertFalse(str(seen["root"]).startswith(str(absent)))
         self.assertFalse(seen["root"].exists())
+
+    def ll2_run(self, *, binding=None, package=None):
+        """Run one memory probe through the real probe copy with a recording fake Podman.
+
+        Returns (outcome, calls) where each call is (args, active git admission authority at that moment)."""
+        runtime = llc.reviewed_probe_runtime(self.folder)
+        self.addCleanup(llc.unload_probe_runtime, runtime)
+        admission = importlib.import_module(runtime.__package__ + ".git_admission")
+        calls = []
+
+        class Podman:
+            def __init__(self, path):
+                pass
+
+            def __call__(self, args, timeout):
+                try:
+                    active = admission.authority_root()
+                except ValueError:
+                    active = None
+                calls.append((list(args), active))
+                return types.SimpleNamespace(returncode=1, stdout="", stderr="stop")
+
+        absent = self.folder / "absent-home"
+        absent.mkdir(mode=0o700)
+        before = {"HOME": str(absent), "XDG_STATE_HOME": str(absent / ".local" / "state")}
+        with mock.patch.dict(os.environ, before), llc.private_owner_state(), \
+                mock.patch.object(llc, "reviewed_probe_runtime", return_value=runtime), \
+                mock.patch.object(runtime, "PODMAN_PATHS", (sys.executable,)), \
+                mock.patch.object(runtime, "SubprocessPodman", Podman):
+            env = llc.RealEnv(None)
+            self.addCleanup(env.close)
+            with contextlib.ExitStack() as stack:
+                if binding is not None:
+                    stack.enter_context(mock.patch.object(llc, "admission_binding", binding))
+                if package is not None:
+                    stack.enter_context(mock.patch.object(runtime, "__package__", package))
+                outcome = env._run("memory", ("sleep", "1"), runtime.ContainerLimits())
+            return outcome, calls, env, admission
+
+    @requirements("S29a-8")
+    def test_LL_2_the_probe_launch_passes_the_workspace_and_login_check_with_its_own_state_root(self):
+        """D1735/D1738: the writable-workspace check requires the runtime state root to be the host's admission
+        authority. The probe binds its own state root for the whole run; the start must get past validation to the
+        engine's run call, with that root as the active authority during launch and during stop and cleanup."""
+        outcome, calls, env, admission = self.ll2_run()
+        state_root = env.folder / "state"
+        self.assertNotIn("unsafe or unreadable", outcome.detail)
+        runs = [item for item in calls if "run" in item[0] or "create" in item[0]]
+        self.assertTrue(runs, f"the fake Podman never received the run call: {[c[0] for c in calls]}")
+        self.assertEqual(state_root, runs[0][1])
+        removals = [item for item in calls if item[0][:1] == ["rm"]]
+        self.assertTrue(removals)
+        self.assertEqual(state_root, removals[-1][1], "the authority must still be bound during cleanup")
+        self.assertIsNone(admission._AUTHORITY, "the authority must be released once the run is over")
+
+    @requirements("S29a-8")
+    def test_LL_2_without_the_binding_the_exact_workspace_refusal_returns(self):
+        """D1738 negative case: the same run with no authority bound is refused by the unchanged product check."""
+        outcome, calls, _, _ = self.ll2_run(binding=lambda cr, root: contextlib.nullcontext())
+        self.assertEqual("refused", outcome.start)
+        self.assertIn("the workspace or login path is unsafe or unreadable", outcome.detail)
+        self.assertFalse([c for c in calls if "run" in c[0] or "create" in c[0]])
+
+    @requirements("S29a-8")
+    def test_LL_2_a_runtime_without_package_metadata_refuses_before_any_launch(self):
+        """D1738: no silent fallback. Missing or empty package metadata is refused; no engine call is made."""
+        for package in ("", None):
+            with self.subTest(package=package):
+                runtime = llc.reviewed_probe_runtime(self.folder)
+                self.addCleanup(llc.unload_probe_runtime, runtime)
+                with mock.patch.object(runtime, "__package__", package):
+                    with self.assertRaisesRegex(RuntimeError, "no package metadata"):
+                        llc.admission_binding(runtime, self.folder / "state")
+                outcome_env = self.env(runtime)
+                with mock.patch.object(runtime, "__package__", package), \
+                        self.assertRaisesRegex(RuntimeError, "no package metadata"):
+                    outcome_env._run("memory", ("sleep", "1"), runtime.ContainerLimits())
+                self.assertEqual([], outcome_env.runner.calls)
 
     @requirements("S29a-6", "S29a-8")
     def test_S29a_8_unreviewed_candidate_is_rejected_before_podman_and_cleans_setup(self):
