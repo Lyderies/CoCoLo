@@ -757,6 +757,40 @@ class RealEnvLogicTests(unittest.TestCase):
         self.assertNotIn("the effective container environment differs from the reviewed environment", problems)
         self.assertEqual(runtime.reviewed_recipe()["environment"]["HOSTNAME"], hostnames[-1])
 
+    def _probe_create_calls(self, *creates):
+        runtime = llc.reviewed_probe_runtime(self.folder)
+        self.addCleanup(llc.unload_probe_runtime, runtime)
+        calls = []
+
+        class Podman:
+            def __init__(self, path):
+                pass
+
+            def __call__(self, args, timeout):
+                calls.append(list(args))
+
+        with mock.patch.object(llc, "reviewed_probe_runtime", return_value=runtime), \
+                mock.patch.object(runtime, "PODMAN_PATHS", (sys.executable,)), \
+                mock.patch.object(runtime, "SubprocessPodman", Podman):
+            env = llc.RealEnv(None)
+        self.addCleanup(env.close)
+        for create in creates:
+            env.runner(create, 30)
+        return calls
+
+    @requirements("S29a-8")
+    def test_LL_4_probe_adds_exactly_one_product_hostname_to_a_create_without_one(self):
+        calls = self._probe_create_calls(["create", "--name=test"])
+        self.assertEqual(["create", "--hostname=cocolo-contained", "--name=test"], calls[-1])
+        self.assertEqual(1, sum(a.startswith("--hostname=") for a in calls[-1]))
+
+    @requirements("S29a-8")
+    def test_LL_4_probe_keeps_a_hostname_the_create_already_carries_and_adds_no_second(self):
+        # Restoring the old unconditional prepend would leave two --hostname options (the probe's first, podman keeps the last).
+        calls = self._probe_create_calls(["create", "--name=test", "--hostname=other"])
+        self.assertEqual(["create", "--name=test", "--hostname=other"], calls[-1])
+        self.assertEqual(1, sum(a.startswith("--hostname=") for a in calls[-1]))
+
     @requirements("S29a-8", "S20-1a", "S20-2a", "S20-4a")
     def test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots(self):
         runtime = llc.reviewed_probe_runtime(self.folder)
