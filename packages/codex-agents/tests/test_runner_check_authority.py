@@ -838,3 +838,192 @@ class OwnerRootEntryTests(unittest.TestCase):
                                   '--state-root', str(self.default))
         self.assertEqual(0, rc, text)
         retrust.assert_called_once()
+
+
+@requirements('U20-E4', why_not_scenario='Private disposable records; the CLI entry runs with every later step replaced by a trap.')
+class ProtectedOwnerRootEntryTests(unittest.TestCase):
+    """Batch 0.8.108 fix round 2 (A, B): the PROTECTED copy (PROTECTED_RUNTIME true, as installed) never lets a foreign
+    --state-root become the admission authority or reach `resolve_parent_runner`."""
+
+    def setUp(self):
+        import cli
+        self.cli = cli
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.default = self.base / 'default-state'
+        self.foreign = self.base / 'foreign-state'
+        self.project = self.base / 'project'
+        for folder in (self.default, self.foreign, self.project):
+            folder.mkdir()
+        manifest = self.base / 'install-manifest.json'
+        manifest.write_text('{}')
+        self.entered = []
+        entered = self.entered
+
+        def authority(state_root, allow_missing=False):
+            import contextlib
+            entered.append(state_root)
+            return contextlib.nullcontext()
+        self.enterContext(mock.patch('codex_agents.git_admission.admission_authority', authority))
+        self.enterContext(mock.patch.object(cli, 'INSTALL_MANIFEST', manifest))
+        self.enterContext(mock.patch.object(cli, 'default_state_root', return_value=self.default))
+        self.enterContext(mock.patch.object(cli, 'PROTECTED_RUNTIME', True))
+        self.enterContext(mock.patch.object(cli, '_RUNTIME_BINDING_ERROR', None))
+        self.enterContext(mock.patch.object(cli, 'BUNDLE_ROOT', self.project))
+        self.enterContext(mock.patch.object(cli, '_BINDING', {'clone_root': str(self.base / 'clone')}))
+        self.enterContext(mock.patch.object(cli, '_inside_container', return_value=False))
+        self.enterContext(mock.patch.object(cli, 'runtime_copy_problem', return_value=None))
+        self.enterContext(mock.patch.dict(os.environ, {}))
+        os.environ.pop(cli.CHILD_SESSION_MARKER, None)
+        self.resolve = self.enterContext(mock.patch('codex_agents.runner_check_authority.resolve_parent_runner',
+                                                    return_value=None))
+        self.session = self.enterContext(mock.patch.object(cli, 'check_current_session'))
+
+    def enter(self, *argv):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with mock.patch('sys.argv', ['cli.py', *argv]), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            rc = self.cli.main()
+        return rc, out.getvalue()
+
+    def test_the_protected_copy_has_its_own_install_manifest(self):
+        # The manifest the foreign-root check keys on is the file beside cli.py: a protected copy only runs when that
+        # file lists its tree (cli.py `_copy_holds_only_its_runtime`), so it exists on every protected copy.
+        import importlib
+        import inspect
+        source = inspect.getsource(importlib.import_module('cli'))
+        self.assertIn('INSTALL_MANIFEST = ORCHESTRATION_ROOT / "install-manifest.json"', source)
+        self.assertIn('with open(INSTALL_MANIFEST, "rb") as handle:', source)
+
+    def test_a_update_check_on_the_protected_copy_never_gives_a_foreign_root_to_the_authority(self):
+        with mock.patch.object(self.cli, '_takeover_check_report', return_value={'ready': True}) as report:
+            rc, text = self.enter('learning-update-check', '--project-root', str(self.project),
+                                  '--state-root', str(self.foreign))
+        self.assertEqual(2, rc, text)
+        self.assertEqual([None], self.entered)
+        self.resolve.assert_not_called()
+        self.session.assert_not_called()
+        report.assert_not_called()
+
+    def test_a_update_check_on_the_protected_copy_keeps_the_default_root(self):
+        with mock.patch.object(self.cli, '_takeover_check_report', return_value={'ready': True}) as report:
+            rc, text = self.enter('learning-update-check', '--project-root', str(self.project),
+                                  '--state-root', str(self.default))
+        self.assertEqual(0, rc, text)
+        self.assertEqual([self.default], self.entered)
+        self.resolve.assert_called_once()
+        self.assertEqual(self.default, self.resolve.call_args.args[2])
+        report.assert_called_once()
+
+    def test_a_git_retrust_on_the_protected_copy_never_gives_a_foreign_root_to_the_authority(self):
+        with mock.patch('codex_agents.git_admission.retrust_workspace', return_value={'ok': True}) as retrust:
+            rc, text = self.enter('git-retrust', '--workspace', str(self.project), '--workspace-base', str(self.base),
+                                  '--state-root', str(self.foreign))
+        self.assertEqual(2, rc, text)
+        self.assertEqual([None], self.entered)
+        retrust.assert_not_called()
+
+    def test_a_git_retrust_on_the_protected_copy_is_refused_even_on_the_default_root(self):
+        # git-retrust is not a command a protected copy runs at all (the owner runs it from a terminal).
+        with mock.patch('codex_agents.git_admission.retrust_workspace', return_value={'ok': True}) as retrust:
+            rc, text = self.enter('git-retrust', '--workspace', str(self.project), '--workspace-base', str(self.base),
+                                  '--state-root', str(self.default))
+        self.assertEqual(2, rc, text)
+        retrust.assert_not_called()
+
+    # B: inventory of every command that takes --state-root. The expected sets are pinned, so a new command must be
+    # classified here (a refusal, a replacement, or a stated reason a foreign root is harmless) before this passes.
+    # Protected copy: PROTECTED_RUNTIME_COMMANDS only. Everything else refuses in `_require_protected_runtime`.
+    def state_root_commands(self):
+        import argparse
+        parser = self.cli.build_parser()
+        subparsers = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)][0]
+        return {name for name, sub in subparsers.choices.items()
+                if any('--state-root' in action.option_strings for action in sub._actions)}
+
+    def test_b_every_state_root_command_is_classified(self):
+        taking = self.state_root_commands()
+        primary = taking & set(self.cli.PRIMARY_HOST_COMMANDS)
+        owner = taking & set(self.cli.OWNER_STATE_ROOT_COMMANDS)
+        # learning-serve is the collector entry: it opens its state only after `require_authorized_collector_runtime`,
+        # which refuses a state root that did not authorize this exact runtime. It is not an admission authority.
+        collector = {'learning-serve'}
+        self.assertEqual({'git-retrust', 'learning-update-check'}, owner)
+        self.assertLessEqual(collector, taking)
+        owner_only = taking - primary - owner - collector
+        # Owner-only commands: a protected copy refuses them all (not in PROTECTED_RUNTIME_COMMANDS). A new command
+        # taking --state-root fails this pin until it is classified (docs/requirements/108b/STATUS.md inventory).
+        pinned = {
+            'cleanup-leftover-folders',
+            'kept-receipts',
+            'learning-analyze',
+            'learning-attach-grant-signature',
+            'learning-backup-project',
+            'learning-calibrate-grader',
+            'learning-commit-upgrade-reconciliation',
+            'learning-complete-canary',
+            'learning-configure-owner-key',
+            'learning-confirm-run-slot',
+            'learning-create-evaluation-assignment',
+            'learning-create-grant-request',
+            'learning-delete-project',
+            'learning-evaluate-candidate',
+            'learning-expire',
+            'learning-generate-candidate',
+            'learning-ingest-app',
+            'learning-migrate-project',
+            'learning-mine-case',
+            'learning-normalize-app',
+            'learning-prepare-upgrade-reconciliation',
+            'learning-promote',
+            'learning-record-billing-attestation',
+            'learning-record-comparison',
+            'learning-record-drift',
+            'learning-record-evidence-review',
+            'learning-record-feedback',
+            'learning-record-trial',
+            'learning-record-verified-outcome',
+            'learning-register',
+            'learning-replace-owner-key',
+            'learning-review-case',
+            'learning-rollback',
+            'learning-route-canary',
+            'learning-run-cycle',
+            'learning-start-canary',
+            'learning-start-project-service',
+            'learning-update-takeover',
+            'learning-usage-report',
+            'learning-verify-backup',
+        }
+        self.assertEqual(pinned, owner_only)
+        self.assertEqual(set(), owner_only & set(self.cli.PROTECTED_RUNTIME_COMMANDS))
+
+    def test_b_every_owner_only_state_root_command_refuses_on_the_protected_copy(self):
+        taking = self.state_root_commands()
+        owner_only = (taking - set(self.cli.PRIMARY_HOST_COMMANDS) - set(self.cli.OWNER_STATE_ROOT_COMMANDS)
+                      - {'learning-serve'})
+        self.assertGreater(len(owner_only), 30)
+        for command in sorted(owner_only):
+            with self.subTest(command=command):
+                args = argparse.Namespace(command=command, project_root=self.project, state_root=self.foreign,
+                                          policy=None)
+                with self.assertRaises(self.cli.HostCommandError):
+                    self.cli._require_protected_runtime(args)
+        self.resolve.assert_not_called()
+        self.session.assert_not_called()
+
+    def test_b_learning_serve_with_a_foreign_root_stops_at_the_collector_authorization(self):
+        from codex_agents.collector_runtime import CollectorAuthorizationError
+        with mock.patch.object(self.cli, 'LearningState'), \
+                mock.patch.object(self.cli, 'require_authorized_collector_runtime',
+                                  side_effect=CollectorAuthorizationError('runtime unauthorized',
+                                                                          code='runtime_unauthorized')) as gate, \
+                mock.patch('os.execv') as execv:
+            try:
+                rc, text = self.enter('learning-serve', '--state-root', str(self.foreign), '--startup-lock-fd', '9')
+            except CollectorAuthorizationError:
+                rc = 'raised'
+        gate.assert_called_once()
+        execv.assert_not_called()
+        self.assertNotEqual(0, rc)

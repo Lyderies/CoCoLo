@@ -626,3 +626,105 @@ else: raise AssertionError('newer store was accepted')
         (folder / 'sample.pyc').write_bytes(b'candidate')
         self.assertEqual({'ready': True, 'discarded': True}, installer.discard_candidate_bytecode(project))
         self.assertFalse(folder.exists())
+
+
+class WizardPublicationMessageTests(unittest.TestCase):
+    """Batch 0.8.108 fix round 2 (D): the installer says an earlier update was "interrupted during publication" only
+    when its `.promoting` marker check actually finds an unconfirmed publication; any other failure to read the
+    handover records keeps a hedged "could not be checked" message."""
+    __why_not_scenario__ = 'Disposable account home with hand-written handover records; no install and no service.'
+
+    def setUp(self):
+        import hashlib
+        from tests.test_installer import installer
+        self.installer = installer
+        self.hashlib = hashlib
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name).resolve()
+        self.project = self.home / 'project'
+        self.project.mkdir()
+        self.digest = hashlib.sha256(str(self.project).encode()).hexdigest()
+        self.store = self.home / '.codex' / 'cocolo-setup' / self.digest
+        self.store.mkdir(parents=True, mode=0o700)
+        self.home.chmod(0o700)
+        (self.home / '.codex').chmod(0o700)
+        self.store.parent.chmod(0o700)
+        self.run_id = 'a' * 32
+
+    def write(self, name, data):
+        path = self.store / name
+        path.write_bytes(data)
+        path.chmod(0o600)
+
+    def records(self, published=None, promoting=None):
+        sha = lambda data: self.hashlib.sha256(data).hexdigest()  # noqa: E731
+        record = json.dumps({'format': 1, 'project': self.digest, 'run': self.run_id, 'phase': 'prepared'}).encode()
+        self.write(self.run_id + '.json', record)
+        self.write('active', f'{self.run_id}:{sha(record)}'.encode())
+        start = f'{self.digest}:{self.run_id}:{sha(record)}'.encode() if promoting is None else promoting
+        self.write(self.run_id + '.promoting', start)
+        if published is not False:
+            self.write(self.run_id + '.published', sha(start).encode() if published is None else published)
+
+    def check(self):
+        installer = self.installer
+        with mock.patch.object(installer.bytecode_runtime, '_account_home', return_value=self.home):
+            with self.assertRaises(installer._WriterUnavailable) as caught:
+                installer._check_wizard_publication(self.project)
+        return str(caught.exception)
+
+    def assert_definitive(self, text):
+        self.assertIn('interrupted during publication', text)
+        self.assertNotIn('could not be checked', text)
+
+    def assert_hedged(self, text):
+        self.assertIn('could not be checked', text)
+        self.assertNotIn('interrupted during publication', text)
+
+    @requirements('S13H-U6')
+    def test_a_confirmed_publication_is_accepted(self):
+        self.records()
+        with mock.patch.object(self.installer.bytecode_runtime, '_account_home', return_value=self.home):
+            self.installer._check_wizard_publication(self.project)
+
+    @requirements('S13H-U6')
+    def test_a_promoting_marker_without_its_published_marker_is_the_definitive_message(self):
+        self.records(published=False)
+        self.assert_definitive(self.check())
+
+    @requirements('S13H-U6')
+    def test_a_published_marker_that_does_not_match_its_promoting_marker_is_the_definitive_message(self):
+        self.records(published=b'0' * 64)
+        self.assert_definitive(self.check())
+
+    @requirements('S13H-U6')
+    def test_a_promoting_marker_that_does_not_match_its_decision_is_the_definitive_message(self):
+        self.records(promoting=b'unrelated')
+        self.assert_definitive(self.check())
+
+    @requirements('S13H-U6')
+    def test_an_unsafe_wizard_folder_gets_the_hedged_message(self):
+        self.records()
+        self.store.chmod(0o755)
+        self.assert_hedged(self.check())
+
+    @requirements('S13H-U6')
+    def test_an_unreadable_handover_pointer_gets_the_hedged_message(self):
+        self.records()
+        (self.store / 'active').unlink()
+        self.assert_hedged(self.check())
+
+    @requirements('S13H-U6')
+    def test_an_invalid_run_name_gets_the_hedged_message(self):
+        self.records()
+        self.write('not-a-run-id.promoting', b'x')
+        self.assert_hedged(self.check())
+
+    @requirements('S13H-U6')
+    def test_a_wizard_folder_that_cannot_be_opened_gets_the_hedged_message(self):
+        self.records()
+        with mock.patch.object(self.installer.bytecode_runtime, '_account_home', side_effect=OSError('denied')):
+            with self.assertRaises(self.installer._WriterUnavailable) as caught:
+                self.installer._check_wizard_publication(self.project)
+        self.assert_hedged(str(caught.exception))

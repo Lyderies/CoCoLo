@@ -2945,6 +2945,8 @@
    "codex:tests.test_golive_activation.ActivationGateTests.test_u1k1_gate_scan_reports_namespace_and_star_imports_from_the_launch_module",
    "codex:tests.test_golive_activation.ActivationGateTests.test_u1r2_gate_scan_reports_computed_names_and_namespace_writes",
    "codex:tests.test_golive_activation.ActivationGateTests.test_u1r2_no_computed_name_or_namespace_write_can_close_a_gate",
+   "codex:tests.test_golive_activation.DirectLauncherGateTests.test_c_a_directly_built_launcher_refuses_every_runner_route_while_a_gate_is_open",
+   "codex:tests.test_golive_activation.DirectLauncherGateTests.test_c_a_sealed_runner_write_launch_with_an_authorization_is_refused_by_the_gate",
    "codex:tests.test_golive_activation.ExplicitSettingsAndProtectedEntryTests.test_m1_explicit_settings_are_refused_while_any_gate_is_open",
    "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access"
   ],
@@ -2965,6 +2967,8 @@
  },
  "GL-ACT-3": {
   "checks": [
+   "codex:tests.test_golive_activation.DirectLauncherGateTests.test_c_a_directly_built_launcher_refuses_every_runner_route_while_a_gate_is_open",
+   "codex:tests.test_golive_activation.DirectLauncherGateTests.test_c_a_sealed_runner_write_launch_with_an_authorization_is_refused_by_the_gate",
    "codex:tests.test_golive_activation.ExplicitSettingsAndProtectedEntryTests.test_m2_orch_run_on_the_protected_copy_reaches_runner_refused_before_any_start",
    "codex:tests.test_golive_activation.OrchSubcommandTests.test_u1c1_runner_is_reached_only_through_the_reviewed_sites",
    "codex:tests.test_golive_activation.OrchSubcommandTests.test_u1c1_runner_start_pin_reports_module_imports_and_non_call_references",
@@ -10440,7 +10444,15 @@
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_temporary_project_preparation_keeps_the_existing_copy_location_rules",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_wizard_prepares_bytecode_before_any_takeover"
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_wizard_prepares_bytecode_before_any_takeover",
+   "codex:tests.test_bytecode_update.WizardPublicationMessageTests.test_a_confirmed_publication_is_accepted",
+   "codex:tests.test_bytecode_update.WizardPublicationMessageTests.test_a_promoting_marker_that_does_not_match_its_decision_is_the_definitive_message",
+   "codex:tests.test_bytecode_update.WizardPublicationMessageTests.test_a_promoting_marker_without_its_published_marker_is_the_definitive_message",
+   "codex:tests.test_bytecode_update.WizardPublicationMessageTests.test_a_published_marker_that_does_not_match_its_promoting_marker_is_the_definitive_message",
+   "codex:tests.test_bytecode_update.WizardPublicationMessageTests.test_a_wizard_folder_that_cannot_be_opened_gets_the_hedged_message",
+   "codex:tests.test_bytecode_update.WizardPublicationMessageTests.test_an_invalid_run_name_gets_the_hedged_message",
+   "codex:tests.test_bytecode_update.WizardPublicationMessageTests.test_an_unreadable_handover_pointer_gets_the_hedged_message",
+   "codex:tests.test_bytecode_update.WizardPublicationMessageTests.test_an_unsafe_wizard_folder_gets_the_hedged_message"
   ],
   "source": "tests/requirements/s13h.json#S13H-U6",
   "statement": "## S13H-U6 \u2014 Update evidence\n\nExecutable tests cover idle-predecessor update, active-child B4t-0 takeover, mid-update compilation failure, tampered new artifacts, immutable version folders, and removal only after stop. Native socket/sandbox tests remain executable and are listed for primary rerun when this builder cannot run them."
@@ -17104,7 +17116,15 @@
    "codex:tests.test_runner_check_authority.OwnerRootEntryTests.test_m3_update_check_keeps_the_default_state_root",
    "codex:tests.test_runner_check_authority.OwnerRootEntryTests.test_m3_update_check_refuses_a_foreign_state_root_before_it_is_authority",
    "codex:tests.test_runner_check_authority.OwnerRootEntryTests.test_m4_git_retrust_keeps_the_default_state_root",
-   "codex:tests.test_runner_check_authority.OwnerRootEntryTests.test_m4_git_retrust_refuses_a_foreign_state_root_before_it_is_authority"
+   "codex:tests.test_runner_check_authority.OwnerRootEntryTests.test_m4_git_retrust_refuses_a_foreign_state_root_before_it_is_authority",
+   "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_a_git_retrust_on_the_protected_copy_is_refused_even_on_the_default_root",
+   "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_a_git_retrust_on_the_protected_copy_never_gives_a_foreign_root_to_the_authority",
+   "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_a_update_check_on_the_protected_copy_keeps_the_default_root",
+   "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_a_update_check_on_the_protected_copy_never_gives_a_foreign_root_to_the_authority",
+   "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_b_every_owner_only_state_root_command_refuses_on_the_protected_copy",
+   "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_b_every_state_root_command_is_classified",
+   "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_b_learning_serve_with_a_foreign_root_stops_at_the_collector_authorization",
+   "codex:tests.test_runner_check_authority.ProtectedOwnerRootEntryTests.test_the_protected_copy_has_its_own_install_manifest"
   ],
   "source": "tests/requirements/s26-u20-stage-e.json#U20-E4",
   "statement": "The protected helper authenticates its direct parent and exact project/runtime/state binding; caller-selected sessions and child/container callers refuse."

@@ -1,4 +1,4 @@
-# Batch 0.8.108 fix round 1 (D1695), branch fix/108-batch from 42b7da8d3
+# Batch 0.8.108 fix round 1 (D1695) and round 2 (D1697, last; see the end), branch fix/108-batch from 42b7da8d3
 
 Brief: control repo reviews/040-batch0108-final/fix1-brief.md. Reviews: 040-batch0108-final-run-20261214-143914 (NOT READY).
 0.8.108 was never installed, so its runtime digest is re-pinned in place.
@@ -52,3 +52,86 @@ Brief: control repo reviews/040-batch0108-final/fix1-brief.md. Reviews: 040-batc
 - Messages for a foreign root: learning-update-check on a protected copy keeps the existing refusal text
   ('children check runner authority is unavailable or unsafe', asserted by NativeEntryTests); git-retrust and the unprotected
   installed form use the OwnRootRefused text.
+
+
+# Fix round 2 of 2 (D1697): branch fix/108-batch from 905d0fe4f
+
+Brief: control repo reviews/040-batch0108-final/fix2-brief.md; verifier result reviews/040-batch0108-fix1-confirm-run-20261214-152743/vresult.json.
+Runtime bytes (native-package) are UNCHANGED this round, so the 0.8.108 digest pin (ccaeab15...) and tests/golive_spawn_inventory.json
+stay as they were; only the catalogue (scripts/test-requirements.json, regenerated twice, byte-identical) moved.
+
+## A. M3 on the protected copy (finding: _foreign_owner_state_root keys on INSTALL_MANIFEST)
+- INSTALL_MANIFEST resolves to `ORCHESTRATION_ROOT / "install-manifest.json"` (cli.py:40), the file beside cli.py. A protected copy only
+  runs when that file exists and lists its whole tree: `_copy_holds_only_its_runtime` opens it (cli.py:54) and the manifest name is in
+  the expected set (cli.py:58). So the manifest exists on every protected copy and `os.path.lexists(INSTALL_MANIFEST)` is true there;
+  no code change to `_foreign_owner_state_root` (cli.py:3008) is needed. `_foreign_owner_state_root` + the wrapper (cli.py:3016-3026)
+  replace the foreign root with None before `admission_authority`; `main` refuses it (cli.py:3048-3051) before `_require_protected_runtime`.
+- Tests (test_runner_check_authority.ProtectedOwnerRootEntryTests, PROTECTED_RUNTIME=True, cli.main, admission_authority recorded):
+  test_a_update_check_on_the_protected_copy_never_gives_a_foreign_root_to_the_authority (authority got [None]; resolve_parent_runner,
+  check_current_session and the report never called; rc 2), the default-root control (authority got the default root; resolve_parent_runner
+  called with it), the same two for git-retrust (the protected copy refuses git-retrust even on the default root: it is not a protected
+  command), and test_the_protected_copy_has_its_own_install_manifest (source pin of the two lines above).
+- RED/GREEN: these tests PASSED on first run (42 tests OK, 133 s): the behaviour was already correct on the protected path, the round-1 gap was
+  evidence only. To show they bite, `_foreign_owner_state_root` was mutated to return False: both new protected tests failed, as did the
+  round-1 OwnerRootEntryTests m3/m4 (4 failures, 60 tests, 133 s); the mutation was reverted (git checkout).
+
+## B. Inventory: every cli command that takes --state-root (argparse introspection, 69 commands)
+- 26 PRIMARY_HOST_COMMANDS (learning-route, validate-result, result-preflight, dispatch-preflight, validate-assignment,
+  learning-restart-service, learning-status, learning-record-host-result, learning-open-host-run, dispatch, provider-observe, learning-open/
+  checkpoint/pause/resume/close/-orchestration-*, learning-review, learning-run-status, learning-cancel-run, learning-orchestration-report,
+  learning-bind-host-agent, learning-observe-host-run, learning-classify-host-run-abandoned, learning-record-operational-qa,
+  learning-run-operational-checks): handled by `_require_own_roots` (cli.py:1541-1551): a foreign root is refused (OwnRootRefused),
+  the default becomes None. The admission wrapper still passes a foreign root to admission_authority for these, but main refuses before any
+  work (`_foreign_owner_state_root` also covers PRIMARY_HOST_COMMANDS, cli.py:3012). Existing tests cover them; no new case needed.
+- 2 OWNER_STATE_ROOT_COMMANDS (learning-update-check, git-retrust): refusal + replacement with None (round 1), now also proven on the
+  protected copy (A).
+- learning-serve (1): allowed on the protected copy and returns early. A foreign root is not an admission authority here: main opens it
+  with `LearningState` then `require_authorized_collector_runtime(state)` (cli.py:3382-3386 ; collector_runtime.py:179-194), which refuses
+  unless that state root's owner-authorized runtime is exactly this runtime; the collector then runs as a separate exec. Test:
+  test_b_learning_serve_with_a_foreign_root_stops_at_the_collector_authorization (the authorization gate runs, os.execv never).
+- 40 owner-only commands (cleanup-leftover-folders, kept-receipts, learning-register, learning-start-project-service, learning-backup-project,
+  learning-delete-project, learning-update-takeover, learning-promote, ... the pinned list is in the test): a protected copy refuses all of them
+  in `_require_protected_runtime` ("runs only the primary-host commands", cli.py:1490-1491), so a foreign root never does any work on the
+  protected copy. On an unprotected install they are owner terminal commands where choosing a state root is the point (tests, other
+  state); the owner's Codex rule runs only the protected copy. Tests: test_b_every_owner_only_state_root_command_refuses_on_the_protected_copy
+  (all 40, subTests) and test_b_every_state_root_command_is_classified (exact pin of the 40 names, the two owner-root commands, learning-serve:
+  a new --state-root command fails until it is classified here).
+- Other root arguments used as authority: --project-root/--root on PRIMARY commands are pinned by `_require_own_roots`; --policy refused there;
+  --workspace/--workspace-base (git-retrust) is covered by the git-retrust refusal; --clone-root (codex-session-scan), --store (kept-receipts),
+  --work-dir (learning-review) are owner or primary-host arguments, not an admission authority (admission_authority takes only the state root).
+- No command was found where a foreign root can become authority without a refusal. No code change.
+
+## C. ContainerLauncher built directly
+- scripts/probe_s26_container.py:934 is a repo script, not shipped: `git ls-files` lists it only under scripts/; the installer bundle
+  (`install._bundle_files()`, 347 files) contains no file named probe_s26_container, and native-package has none.
+- Gates in the launcher itself (container_launch.py): reserve_runner_writer :529, reserve_runner_successor :554, the runner-write branch
+  of start :877, start_runner :1027 (own gate, after its reservation). Tests: test_golive_activation.DirectLauncherGateTests (launcher built
+  directly, engine and journal trapped, shipped gates open): each route refused with ITS OWN message (4 routes, subTests), and a sealed
+  runner-write launch WITH an authorization is refused by the gate ('runner launch is not authorized').
+- RED/GREEN: passes on the real code (18 tests OK, 8 s). A mutation removing the four gate checks failed all five subtests/tests (4 + 1)
+  (first mutation attempt only failed 4 routes by KeyError/AssertionError, so the messages and the journal stub were tightened and the
+  mutation was repeated; reverted with git checkout).
+- FINDING (decision for the primary/owner): the READ-ONLY dispatch routes of a directly built launcher (`start` with a plain command,
+  `start_dispatch`, `start_provider`) carry NO gate of their own. A first attempt to gate them failed the new test RED-then-green but
+  would break scripts/probe_s26_container.py (it must launch with the gates open to produce gate evidence) and the many tests that
+  build launchers directly, so it was reverted (no code change). Today these routes are kept off only by `launcher_for` (M1, round 1) and
+  SETTINGS None. The comment above ACTIVATION_BLOCKERS now matches this (container_launch.py not touched; comment text unchanged: it says the
+  launcher checks "again"; only the runner routes do). Round-1 STATUS wording "its launch paths re-check the gates" is true for the runner
+  routes only.
+
+## D. Installer interrupted-publication message (install.py `_check_wizard_publication`)
+- Definitive text ("interrupted during publication") only from a new `_PublicationUnconfirmed`, raised only after the `.promoting` marker and
+  its decision file were read and: the marker does not match the decision, the `.published` marker is missing, or it does not match.
+  Every other failure (unsafe folder, unreadable/invalid `active` pointer, invalid run name, unopenable account home, unreadable marker) keeps
+  the old guard and now says "An earlier handover could not be checked: its records could not be read safely ... " (same remedy text).
+- Tests: test_bytecode_update.WizardPublicationMessageTests (8): confirmed publication accepted; missing .published, mismatching .published,
+  mismatching .promoting -> definitive; unsafe folder, missing active pointer, invalid run name, account home OSError -> hedged.
+  RED: 4 hedged tests failed (they got the definitive text); the other 4 passed first (behaviour already correct). GREEN: 35 OK.
+- docs/troubleshooting.md "An interrupted update publication" now names the hedged phrase.
+
+## Runs (tools/run-tests.sh, COCOLO_SKIP_REAL_PODMAN=1)
+- codex 14 modules (the three changed, lifetime_cap_guard, golive_git_inventory, golive_helpers, runtime_release, golive_helper_bodies, host_commands,
+  audit_a2, b4t_takeover_owner, golive_owner_cli, container_machine_wiring, installer): 393 tests OK, 175 s.
+- root test_generate_test_metadata + 14 test_install* modules: 163 tests OK, 147 s.
+- ruff 0.16.3: All checks passed.
+- Not run (as before, primary): merge-head tree equality, full-suite CI, the 15-minute e2e rollback test.

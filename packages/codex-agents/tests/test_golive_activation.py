@@ -904,5 +904,74 @@ class ExplicitSettingsAndProtectedEntryTests(unittest.TestCase):
             start.assert_not_called()
 
 
+class DirectLauncherGateTests(unittest.TestCase):
+    """Batch 0.8.108 fix round 2 (C): a ContainerLauncher built directly (not through `launcher_for`, as
+    scripts/probe_s26_container.py:934 does) refuses every runner reserve, runner-write and runner start route while
+    any activation gate is open (container_launch.py reserve_runner_writer, reserve_runner_successor, the runner-write
+    branch of `start`, `start_runner`). The read-only dispatch routes carry no gate of their own: only `launcher_for`
+    and SETTINGS keep them off (the probe needs them open to produce gate evidence)."""
+    __why_not_scenario__ = 'The launcher is built with a runtime whose engine and a journal that fail on any use.'
+
+    def setUp(self):
+        from codex_agents import container_runtime as cr
+
+        def engine(argv, timeout=None):
+            raise AssertionError('the engine was used: ' + ' '.join(map(str, argv)))
+
+        class Journal:
+            def container_entry(self, bridge_run_id):
+                return None  # the refusal's own cleanup asks whether a container intent exists; there is none
+
+            def __getattr__(self, name):
+                raise AssertionError('the journal was used: ' + name)
+        self.journal = Journal()
+        runtime = cr.ContainerRuntime('cocolo-test-project', runner=engine)
+        config = container_launch.ContainerLaunchConfig(
+            image='python@sha256:' + 'a' * 64, seccomp_profile='/x/seccomp.json')
+        self.launcher = container_launch.ContainerLauncher(runtime, self.journal, config)
+        self.assertTrue(container_launch.ACTIVATION_BLOCKERS, 'the shipped gates are open')
+
+    # Each route is checked for ITS OWN gate refusal (container_launch.py: reserve_runner_writer ~528, reserve_runner_successor
+    # ~553, the runner-write branch of start ~876, start_runner ~1026), by message, so a route that refused for another
+    # reason (a missing login, an absent authorization) would not pass.
+    @requirements('GL-ACT-1', 'GL-ACT-3')
+    def test_c_a_directly_built_launcher_refuses_every_runner_route_while_a_gate_is_open(self):
+        launcher = self.launcher
+        workspace, kwargs = Path('/nonexistent-workspace'), dict(run_tag='tag', deadline_ns=1)
+        reserved = mock.Mock()
+        reserved.writer.predecessor_active.return_value = False
+        routes = {
+            'reserve_runner_writer': (r'runner gates are closed',
+                                      lambda: launcher.reserve_runner_writer('session', 'codex')),
+            'reserve_runner_successor': (r'successor cannot be reserved',
+                                         lambda: launcher.reserve_runner_successor('session', 'codex', mock.Mock())),
+            'start_runner (own gate, reservation succeeded)': (
+                r'runner-write profile stays closed',
+                lambda: launcher.start_runner('run', 'session', provider='codex', command=['codex'],
+                                              workspace=workspace, **kwargs)),
+            'start_runner (as built)': (
+                r'runner gates are closed',
+                lambda: launcher.start_runner('run2', 'session2', provider='codex', command=['codex'],
+                                              workspace=workspace, **kwargs)),
+        }
+        for name, (message, route) in routes.items():
+            with self.subTest(route=name), contextlib.ExitStack() as stack:
+                if 'own gate' in name:
+                    stack.enter_context(mock.patch.object(launcher, 'reserve_runner_writer', return_value=reserved))
+                    stack.enter_context(mock.patch.dict(launcher._runner_admissions, {'session': reserved}))
+                with self.assertRaisesRegex(container_launch.ContainerLaunchRefused, message):
+                    route()
+
+    @requirements('GL-ACT-1', 'GL-ACT-3')
+    def test_c_a_sealed_runner_write_launch_with_an_authorization_is_refused_by_the_gate(self):
+        sealed = container_launch._seal_launch(
+            container_launch.PROFILE_RUNNER_WRITE, ['codex'], provider='codex', login=None, stdin_data=None)
+        authorization = (self.launcher, 'run', 'session', object(), 'codex', False, mock.Mock())
+        with mock.patch.dict(container_launch._RUNNER_AUTHORIZATIONS, {sealed: authorization}):
+            with self.assertRaisesRegex(container_launch.ContainerLaunchRefused, 'runner launch is not authorized'):
+                self.launcher.start('run', sealed, workspace=Path('/nonexistent-workspace'), run_tag='tag',
+                                    deadline_ns=1)
+
+
 if __name__ == '__main__':
     unittest.main()

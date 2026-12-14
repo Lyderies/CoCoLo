@@ -5,3 +5,9 @@ None changed. Test setup only: test_container_machine_wiring.py LauncherTests.se
 
 Needs an owner decision (not done): removing "0.8.87" from runner.RUNNER_OFF would change the existing assertions in
 test_golive_activation.py (RUNNER_OFF constant, lines 25, 475, 766), test_audit_a4r_runner.py (LINE) and docs/troubleshooting.md.
+
+# Assertions changed in batch 0.8.108 fix round 2
+
+None changed or removed. Added tests only (test_runner_check_authority.ProtectedOwnerRootEntryTests, test_golive_activation.DirectLauncherGateTests,
+test_bytecode_update.WizardPublicationMessageTests). install.py text: the hedged non-publication message is new; the definitive message is
+unchanged. The earlier owner decision on RUNNER_OFF "0.8.87" is still open.
