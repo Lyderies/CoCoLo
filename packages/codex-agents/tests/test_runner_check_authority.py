@@ -176,8 +176,7 @@ class AuthorityTests(unittest.TestCase):
                 return Forced(info, receipt.device, receipt.inode)
             return info
 
-        with mock.patch.object(a, '_birth_required', return_value=True, create=True), \
-                mock.patch.object(a, '_birth', side_effect=lambda info, fd: birth[0], create=True), \
+        with mock.patch.object(a, '_birth', side_effect=lambda info, fd: birth[0], create=True), \
                 mock.patch.object(a.os, 'fstat', side_effect=fstat):
             object.__setattr__(receipt, 'birth', birth[0])  # the receipt noted at registration
             path.unlink()
@@ -192,11 +191,12 @@ class AuthorityTests(unittest.TestCase):
             self.assertFalse(path.exists())
             path.write_bytes(raw)
             path.chmod(0o600)
-            birth[0] = None  # unknown birth fails closed
+            forced['real'] = os.stat(path).st_ino
+            birth[0] = None  # unknown birth: the old (device, inode, bytes) rule applies
             unknown = copy.copy(receipt)
             object.__setattr__(unknown, 'birth', None)
             a.retire_protected_runner(unknown)
-            self.assertTrue(path.exists())
+            self.assertFalse(path.exists())
 
     def test_E4_forged_thread_and_child_callers_refuse_before_report(self):
         import cli

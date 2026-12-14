@@ -5,7 +5,8 @@ runner_check_authority._unlink_receipt judged "same record file" by (device, ino
 inode number to the replacement file. Same defect class as 108e (GL-ID-4R). Verdict: product defect.
 
 - GL-RCA-1R: retire_protected_runner (and stale-PID recovery) never removes a replacement record file, even when the
-  operating system gave it the receipt's (device, inode) and its bytes are identical. Where userspace cannot set a creation
-  time (Linux statx btime, requested with STATX_INO and STATX_BTIME, both mask bits and the inode identity-checked) the
-  receipt records the birth and removal needs both births known and equal; unknown or different means keep the file (fail
-  closed). On other platforms (device, inode, bytes) decide as before; the creation time is never evidence there.
+  operating system gave it the receipt's (device, inode) and its bytes are identical. The receipt records the Linux statx
+  birth (STATX_INO and STATX_BTIME, both mask bits, inode identity-checked). Both births known and different: keep the
+  file (a replacement); known and equal: same file. Either unknown (no btime, other platforms): (device, inode, bytes)
+  decide as before, consistent with 108e. Reason: a missing btime must not block a runner forever (O_EXCL registration
+  would fail until the old record is removed by hand).

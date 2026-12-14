@@ -11,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import stat
-import sys
 
 from . import host_commands, launch_journal, session_guard
 from .host_paths import HostPathError, _open_verified_directory, account_home
@@ -55,17 +54,14 @@ def _birth(info, fd):
     return birth(info, fd)
 
 
-def _birth_required():
-    return sys.platform.startswith('linux')
-
-
 def _same_receipt(current, receipt):
-    """GL-RCA-1R: the same record file, not a replacement that was given the freed (device, inode). Where a creation time
-    cannot be set by userspace (Linux) both must be known and equal, else not the same (never remove)."""
+    """GL-RCA-1R: the same record file, not a replacement that was given the freed (device, inode). When both creation
+    times are known they must be equal; when either is unknown (no btime) the (device, inode, bytes) rule decides, so a
+    missing btime never blocks a runner."""
     if current != receipt:
         return False
-    if _birth_required():
-        return current.birth is not None and current.birth == receipt.birth
+    if current.birth is not None and receipt.birth is not None:
+        return current.birth == receipt.birth
     return True
 
 
