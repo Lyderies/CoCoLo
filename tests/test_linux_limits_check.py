@@ -779,6 +779,34 @@ class RealEnvLogicTests(unittest.TestCase):
         self.assertFalse(str(seen["root"]).startswith(str(absent)))
         self.assertFalse(seen["root"].exists())
 
+    @requirements("S29a-8")
+    def test_LL_2_the_probe_launch_passes_the_workspace_and_login_check_with_its_own_state_root(self):
+        """D1735: the writable-workspace check requires the runtime state root to be the host's admission authority; a
+        probe whose state folder is not that authority was refused as 'workspace or login path is unsafe'. The probe
+        must bind its own state root as the authority for the launch, with the product check unchanged."""
+        runtime = llc.reviewed_probe_runtime(self.folder)
+        self.addCleanup(llc.unload_probe_runtime, runtime)
+
+        class Podman:
+            def __init__(self, path):
+                pass
+
+            def __call__(self, args, timeout):
+                return types.SimpleNamespace(returncode=1, stdout="", stderr="stop")
+
+        absent = self.folder / "absent-home"
+        absent.mkdir(mode=0o700)
+        before = {"HOME": str(absent), "XDG_STATE_HOME": str(absent / ".local" / "state")}
+        messages = []
+        with mock.patch.dict(os.environ, before), llc.private_owner_state(), \
+                mock.patch.object(llc, "reviewed_probe_runtime", return_value=runtime), \
+                mock.patch.object(runtime, "PODMAN_PATHS", (sys.executable,)), \
+                mock.patch.object(runtime, "SubprocessPodman", Podman):
+            env = llc.RealEnv(None)
+            self.addCleanup(env.close)
+            messages.append(env._run("memory", ("sleep", "1"), runtime.ContainerLimits()).detail)
+        self.assertNotIn("unsafe or unreadable", messages[0])
+
     @requirements("S29a-6", "S29a-8")
     def test_S29a_8_unreviewed_candidate_is_rejected_before_podman_and_cleans_setup(self):
         runtime = llc.reviewed_probe_runtime(self.folder)

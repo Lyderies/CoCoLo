@@ -825,7 +825,13 @@ class RealEnv:
                                 **({"seccomp_sha256": self.seccomp_sha256} if hasattr(self, "seccomp_sha256") else {}))
         name = runtime.identity(spec.run_id).name
         try:
-            launched = runtime.launch(spec, lambda identity: None)
+            # D1735 LL-2: a writable workspace is only accepted when the runtime state root is the host's admission
+            # authority (git_admission.require_authority). The probe is its own trusted host for this launch, so it
+            # binds its private state root as the authority, exactly as the product host does; no check is changed.
+            package = getattr(cr, "__package__", None)  # a test double has no package: no authority to bind
+            admission = importlib.import_module(package + ".git_admission") if package else None
+            with admission.admission_authority(state_root) if admission else contextlib.nullcontext():
+                launched = runtime.launch(spec, lambda identity: None)
             if isinstance(launched, cr.Refusal):
                 removed = self.runner(["container", "exists", name], 30).returncode == 1
                 if "image" in launched.message.lower():

@@ -12497,6 +12497,7 @@
  "S29a-8": {
   "checks": [
    "root:test_linux_limits_check.RealEnvLogicTests.test_LL_1_probe_runs_with_its_own_private_owner_state_not_the_absent_real_one",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_LL_2_the_probe_launch_passes_the_workspace_and_login_check_with_its_own_state_root",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_isolated_recipe_uses_product_review_without_changing_production",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_probe_copy_records_the_engine_digest_every_cap_path_resolves",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_8_real_environment_uses_bundled_profile_fixed_hostname_and_private_roots",
