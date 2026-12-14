@@ -16,6 +16,7 @@ import tests.test_bridge as bridge_fixtures
 import tests.test_bridge_liveness as owner_fixtures
 import tests.test_claude_activity as claude_fixtures
 import tests.test_codex_activity_execution as codex_fixtures
+from tests import golive_native_paths
 
 from codex_agents import bridge, claude_activity, codex_activity, event_shapes
 from codex_agents.claude_activity import PARTIAL_ACTIVITY_SECONDS
@@ -92,7 +93,11 @@ class Counted:
 class ActivityPublicationFrequencyTests(unittest.TestCase):
     """The fixed readers on an owned execution, bound to a project monitor with its control owner."""
 
-    setUp = owner_fixtures.BridgeLivenessTests.setUp
+    def setUp(self):
+        # D1761: the Codex launch reads the account's home for its personal-instructions check; a CI runner has no ~/.codex.
+        golive_native_paths.account_home(self)
+        owner_fixtures.BridgeLivenessTests.setUp(self)
+
     authorize = owner_fixtures.BridgeLivenessTests.authorize
     at = owner_fixtures.BridgeLivenessTests.at
     request = owner_fixtures.BridgeLivenessTests.request

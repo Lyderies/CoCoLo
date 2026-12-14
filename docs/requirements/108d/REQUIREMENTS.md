@@ -11,3 +11,17 @@ of a product check (the guard itself runs unchanged and finds a real private roo
 Evidence (registered under S29a-8): `test_linux_limits_check.RealEnvLogicTests.test_LL_1_probe_runs_with_its_own_private_owner_state_not_the_absent_real_one`
 (no podman). RED before the change (guard answer "cannot rule out a session: the owner state root is unsafe or
 unreadable"), GREEN after. The probe's real Linux run happens only in CI.
+
+## LL-3: podman keeps the account's own image store and configuration (D1756)
+CI run 4: `podman pull <reviewed digest>` ran as the runner user, but the check then failed "image ... is not present".
+Rootless podman derives its image store and config from XDG_DATA_HOME and XDG_CONFIG_HOME (defaulting to
+$HOME/.local/share and $HOME/.config), and LL-1 replaced HOME for the whole run, so the product's ContainerRuntime (which
+passes HOME, XDG_CONFIG_HOME, XDG_DATA_HOME through) looked in an empty store.
+While the probe runs with its private owner state, XDG_DATA_HOME and XDG_CONFIG_HOME are pinned to the values the account
+had before the swap (their existing values, or <original HOME>/.local/share and <original HOME>/.config when unset), never
+inside the temporary home. Owner state (HOME, XDG_STATE_HOME, CODEX_HOME) stays private as LL-1 requires; the environment
+is restored afterwards. No product change; no check of the product bypassed.
+The probe therefore uses (and its containers may write to) the account's own podman store and configuration, as the CI
+job's own `podman pull` does; the check is meant for the Linux CI runner, not an owner account.
+
+Evidence (registered under S29a-8): `test_linux_limits_check.RealEnvLogicTests.test_LL_3_probe_keeps_the_accounts_podman_image_store_and_config`.

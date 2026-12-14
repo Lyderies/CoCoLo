@@ -33,6 +33,8 @@ class CliBillingRuntimeTests(unittest.TestCase):
         # TESTSPEED-4: the fresh CLIs share one bytecode cache outside the source tree, so only the first compiles.
         cls.bytecode = tempfile.mkdtemp(prefix='cli-pyc-')
         cls.addClassCleanup(shutil.rmtree, cls.bytecode, ignore_errors=True)
+        from tests.helper_pins import shared_fixture_authority
+        cls.authority = shared_fixture_authority()
 
     def setUp(self):
         fixtures.AccountBillingJobTests.setUp(self)
@@ -87,6 +89,7 @@ class CliBillingRuntimeTests(unittest.TestCase):
             env['CODEX_THREAD_ID'] = 'fixture-billing-primary'
         else:
             env.update(CLAUDECODE='1', CLAUDE_CODE_SESSION_ID='fixture-billing-primary')
+        env['COCOLO_TEST_FIXTURE_AUTHORITY'] = self.authority  # D1758: one installed fixture, not one per fresh CLI
         env['COCOLO_TEST_ENDED_SERVICE_STARTS'] = '1'  # TESTSPEED-3: no collector runs here, so its start ends at once
         env.update(environment or {})
         args = [] if identity is None else ['--request-id', identity]

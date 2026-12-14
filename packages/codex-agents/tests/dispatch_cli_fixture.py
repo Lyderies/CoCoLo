@@ -84,7 +84,10 @@ def main():
     import unittest
     from tests.helper_pins import pin_helper_processes
     fixture_authority = unittest.TestCase()
-    pin_helper_processes(fixture_authority)
+    from tests.helper_pins import FIXTURE_AUTHORITY_ENV
+    import json
+    raw = os.environ.pop(FIXTURE_AUTHORITY_ENV, None)
+    pin_helper_processes(fixture_authority, authority=None if raw is None else json.loads(raw))
     atexit.register(fixture_authority.doCleanups)
     # tests.support selects a default host for in-process tests. This fresh CLI
     # must instead exercise the markers explicitly supplied by its caller.

@@ -65,6 +65,7 @@ def owner_state_environment(test):
         test.addCleanup(folder.cleanup)
         home = Path(os.path.realpath(folder.name)) / 'owner-home'
         home.mkdir(mode=0o700)
+        (home / '.codex').mkdir(mode=0o700)  # D1761: an empty Codex home, as the personal-instructions check needs
         state = home
         for name in ('.local', 'state', 'codex-agents'):
             state = state / name

@@ -193,6 +193,12 @@ def run_one(group, modules, deadline):
         env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'COCOLO_SKIP_REAL_PODMAN')
                if key in os.environ}
         env.update(HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=tmp + '/.cache')
+        # D1761: the replayed modules start helper processes, which the native-spawn guard refuses while the account has no
+        # owner state (a CI runner has none): this lane's own private account (its HOME) holds an empty owner-only one; the
+        # lane process reads it as its account (see capture). The guard is untouched.
+        state = tmp + '/.local/state'
+        for folder in (tmp + '/.local', state, state + '/codex-agents'):
+            os.mkdir(folder, 0o700)
         cmd = [sys.executable, '-I', '-B', '-X', 'pycache_prefix=/dev/null',
                str(Path(__file__).resolve()), token, *modules]
         pid, record = exchange(cmd, deadline, env=env, limit=4 * 1024 * 1024)
@@ -267,8 +273,16 @@ def capture(modules, token):
     if 'test_account_api' in modules and pins['tests.test_account_api'] != FIXTURE_SHA:
         raise ValueError('direct frame test source changed')
     with (track(recorder) as trace, live.driver_context(recorder) as stream,
-          proof.observe_services(recorder)):
+          proof.observe_services(recorder), contextlib.ExitStack() as accounts):
         suite = unittest.defaultTestLoader.loadTestsFromNames([f'tests.{name}' for name in modules])
+        # D1761: this lane's private account home (see run_one), read as the account for the replayed run only and
+        # restored afterwards (capture runs in the one-shot lane child; see the __main__ block).
+        home = os.environ.get('HOME')
+        if not home or not os.path.isabs(home):
+            raise LaneError('lane account home missing: HOME is not an absolute path')
+        for name, module in list(sys.modules.items()):
+            if name.endswith('host_paths') and callable(getattr(module, 'account_home', None)):
+                accounts.enter_context(mock.patch.object(module, 'account_home', return_value=Path(home)))
         ids = list(identities(suite))
         check_modules(modules, ids)
         for key, path in files.items():

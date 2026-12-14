@@ -28,6 +28,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 from tests.helper_pins import pin_engine
+from test_framework import requirements
 
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
@@ -1452,7 +1453,30 @@ class SeccompProfileTests(unittest.TestCase):
 REAL_IMAGE = "python:3.12-slim"
 
 
+@contextlib.contextmanager
+def probe_owner_state():
+    """D1757: the import-time podman probe starts processes, and the runtime's native-spawn guard (loaded with
+    child_launch) refuses them while the account has no owner state, as on a fresh CI runner. The probe runs under a
+    private account home holding a prepared empty owner state; the guard itself is untouched."""
+    from codex_agents import host_paths
+    with tempfile.TemporaryDirectory(dir=SHORT_TMP) as directory:
+        home = Path(os.path.realpath(directory)) / "probe-home"
+        home.mkdir(mode=0o700)
+        state = home
+        for name in (".local", "state", "codex-agents"):
+            state = state / name
+            state.mkdir(mode=0o700)
+        with mock.patch.object(host_paths, "account_home", return_value=home), \
+                mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}):
+            yield
+
+
 def real_podman_reason():
+    with probe_owner_state():
+        return _real_podman_reason()
+
+
+def _real_podman_reason():
     path = next((p for p in cr.PODMAN_PATHS if os.path.isfile(p) and os.access(p, os.X_OK)), None)
     if path is None:
         return None, "podman is not installed"
@@ -1470,6 +1494,25 @@ def real_podman_reason():
     if image.returncode != 0:
         return None, f"{REAL_IMAGE} is not present (these tests never pull)"
     return path, ""
+
+
+class ProbeOwnerStateTests(unittest.TestCase):
+    @requirements('CI-OWNER-STATE-2', why_not_scenario='Import-time probe with a stand-in executable; no container is started.')
+    def test_the_import_time_probe_runs_on_an_account_without_owner_state(self):
+        """D1757: on a fresh runner account the spawn guard refuses every process; the probe carries its own state."""
+        from codex_agents import child_launch, host_paths  # noqa: F401  (importing child_launch installs the spawn guard)
+        with tempfile.TemporaryDirectory(dir=SHORT_TMP) as directory:
+            empty_home = Path(os.path.realpath(directory)) / "fresh"
+            empty_home.mkdir(mode=0o700)
+            podman = Path(directory) / "podman"
+            podman.write_text("#!/bin/sh\necho v1\n")
+            podman.chmod(0o700)
+            with mock.patch.object(host_paths, "account_home", return_value=empty_home), \
+                    mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}), \
+                    mock.patch.object(cr, "PODMAN_PATHS", (str(podman),)):
+                path, reason = real_podman_reason()
+        self.assertIsNone(path)
+        self.assertIn("not v2", reason)
 
 
 REAL_PODMAN, REAL_SKIP_REASON = (None, "not probed")

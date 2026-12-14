@@ -132,6 +132,24 @@ def _install_fixture(slot, slot_root, owner, host_commands, host_paths, Learning
     return _fixture_paths[slot]
 
 
+FIXTURE_AUTHORITY_ENV = 'COCOLO_TEST_FIXTURE_AUTHORITY'
+_SHARED_SLOT = 99  # Never handed out by _reset_fixed_fixture, which takes the lowest free slot.
+
+
+def shared_fixture_authority():
+    """D1758: one installed fixture for the fresh CLI processes of a test class, built once per process.
+
+    Every fresh CLI of dispatch_cli_fixture otherwise installs and verifies its own full runtime (about 3.6 s
+    unloaded on Linux, where no APFS clone exists; the bytecode compile alone is 1.3 s). A test that starts several
+    CLIs passes this authority in FIXTURE_AUTHORITY_ENV; each child then selects the already installed copy through
+    the same `authority` path the nested helper processes use, still verified by production code. Nothing is patched
+    in this process.
+    """
+    import json
+    owner, project, _copy, _template = _fixed_fixture(_SHARED_SLOT)
+    return json.dumps({'home': str(owner.home), 'project': str(project)})
+
+
 def _reset_fixed_fixture(case):
     # Nested unittest fixtures share process-wide patches in stack order, but
     # need independent installations. Reuse only a slot whose owner finished.
@@ -214,6 +232,14 @@ def pin_installed_runtime_processes(case, project):
                for root in (installed, protected)
                for name in ('cli.py', 'collector_host.py', 'project_host.py')}
     entries[str(backup)] = str(installed)
+    # D1758: each installed program runs as a fresh interpreter and sees only the located account (the bootstrap
+    # below), never the in-process patches. Give that account the prepared, empty 0700 owner state the session guard
+    # needs, as a fresh runner account has none; without it the guard refuses the collector start
+    # ("cannot rule out a session"), as it does for any account without state.
+    state = owner.home
+    for folder in ('.local', 'state', 'codex-agents'):
+        state = state / folder
+        state.mkdir(mode=0o700, exist_ok=True)
     bootstrap = owner.base / 'installed-location.py'
     bootstrap.write_text(
         'import os, runpy, subprocess, sys\n'
@@ -226,6 +252,8 @@ def pin_installed_runtime_processes(case, project):
         'from codex_agents import host_commands\n'
         f'host_commands.account_home = lambda: Path({str(owner.home)!r})\n'
         'host_commands.temp_roots = lambda: set()\n'
+        'from codex_agents import host_paths\n'
+        f'host_paths.account_home = lambda: Path({str(owner.home)!r})\n'
         f'os.environ["HOME"] = {str(owner.home)!r}\n'
         'os.environ.pop("CODEX_HOME", None)\n'
         'popen, execv = subprocess.Popen, os.execv\n'

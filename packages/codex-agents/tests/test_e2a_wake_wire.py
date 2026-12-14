@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import sqlite3
@@ -233,7 +234,7 @@ class WakePublisherTests(unittest.TestCase):
         with self.assertRaises(project_wake.WakeRefused):
             publisher.before_due(100)
         base = Path(tempfile.mkdtemp(dir=SHORT_TMP))
-        self.addCleanup(lambda: subprocess.run(['rm', '-rf', str(base)], check=False))
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)  # D1759: no process start (a fresh account's spawn guard refuses it)
         publisher = project_wake.WakePublisher(CollectorPaths(LearningState(base / 'state').root), None,
                                                'prj_' + 'a' * 32, send=sender, start_sender=False)
         self.addCleanup(publisher.close)
@@ -581,7 +582,7 @@ class NeverAnswers:
 
     def __init__(self, case, reply=None):
         self.base = Path(tempfile.mkdtemp(dir=SHORT_TMP))
-        case.addCleanup(lambda: subprocess.run(['rm', '-rf', str(self.base)], check=False))
+        case.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
         self.state = LearningState(self.base / 'state')
         self.paths = CollectorPaths(self.state.root)
         self.root = self.base / 'project'

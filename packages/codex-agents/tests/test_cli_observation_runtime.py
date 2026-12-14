@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from tests import test_account_observation as fixtures
-from tests.learning_support import attest_provider, trusted_tools
+from tests.learning_support import trusted_tools
 
 from codex_agents import providers
 from codex_agents.account_api import ACCOUNT_OPERATIONS, account_request_digest
@@ -33,6 +33,11 @@ from codex_agents.sql_read_budget import SQLReadLimits
 
 @unittest.skipUnless(sys.platform == 'darwin' or sys.platform.startswith('linux'), 'signature workers need macOS or Linux')
 class CliObservationRuntimeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests.helper_pins import shared_fixture_authority
+        cls.authority = shared_fixture_authority()
+
     def setUp(self):
         self.backend = fixtures.AccountObservationTests(methodName='runTest')
         self.backend.setUp()
@@ -126,6 +131,7 @@ class CliObservationRuntimeTests(unittest.TestCase):
         # TESTSPEED-3: the client's best-effort collector start always ends at once in this fixture, after a full
         # interpreter start of about a second; real starts have their own tests (test_project_start).
         env['COCOLO_TEST_ENDED_SERVICE_STARTS'] = '1'
+        env['COCOLO_TEST_FIXTURE_AUTHORITY'] = self.authority  # D1758: one installed fixture, not one per fresh CLI
         if host == 'codex':
             env['CODEX_THREAD_ID'] = 'fixture-observe-primary'
         else:
@@ -199,94 +205,3 @@ class CliObservationRuntimeTests(unittest.TestCase):
         for waivers in ({}, {'PRIVATE-UNKNOWN-RECORD': True}, {billing_id: 1}):
             with self.assertRaisesRegex(ObservationError, 'observation_invalid_response'):
                 checked_observation_reply({**lost[0], 'billing_waivers': waivers}, ObservationInput('codex'))
-
-    def test_owner_signed_credits_waiver_is_current_on_known_reply_and_revocation_during_encoding_withholds_it(self):
-        path = self.backend.tools/'codex-result.json'
-        fixture = json.loads(path.read_text())
-        fixture['rateLimits']['credits']['hasCredits'] = True
-        path.write_text(json.dumps(fixture))
-        with trusted_tools(self.backend.tools):
-            code, first = self.take(self.start(identity='credit-original'))
-        self.assertEqual(0, code, first)
-        billing = next(r for r in first['records'] if r['record_type'] == 'provider_billing')
-        self.assertEqual((True, False), (billing['paid_usage_usable'], billing['paid_usage_waived_by_attestation']))
-        attest_provider(self.ledger, self.projects[0], self.backend.fixture.base/'test-owner-key', 'codex',
-                        billing['account_fingerprint'], credits_spending_disabled=True)
-        original, revoked = self.service._reply, []
-        def revoke_after_encoding(labels, *, result=None, reason=None):
-            raw = original(labels, result=result, reason=reason)
-            if result is not None and 'records' in result and not revoked:
-                self.ledger._connection.execute("DELETE FROM records WHERE record_type='billing_attestation'")
-                revoked.append(True)
-            return raw
-        with mock.patch.object(providers, 'observe_codex', side_effect=AssertionError('waiver projection reprobed')):
-            code, waived = self.take(self.start(identity='credit-original'))
-            self.assertEqual(0, code, waived)
-            observed = next(r for r in waived['records'] if r['record_type'] == 'provider_billing')
-            self.assertEqual((True, True), (observed['paid_usage_usable'], observed['paid_usage_waived_by_attestation']))
-            self.assertEqual((True, first['observed_at_ms']), (waived['known'], waived['observed_at_ms']))
-            with mock.patch.object(self.service, '_reply', new=revoke_after_encoding):
-                code, refused = self.take(self.start(identity='credit-original'))
-            self.assertEqual((2, 'observation_not_authorized'), (code, refused['reason_code']))
-            code, current = self.take(self.start(identity='credit-original'))
-        self.assertEqual(0, code, current)
-        observed = next(r for r in current['records'] if r['record_type'] == 'provider_billing')
-        self.assertFalse(observed['paid_usage_waived_by_attestation'])
-        self.assertEqual(first['observed_at_ms'], current['observed_at_ms'])
-        self.assertEqual(1, self.ledger._connection.execute('SELECT COUNT(*) FROM account_observation_origins').fetchone()[0])
-
-    def test_invalid_identity_and_phase_or_missing_account_runtime_never_fall_back(self):
-        for options in ({'identity': 'PRIVATE INVALID ID'}, {'identity': 'x'*161},
-                        {'extra': ('--phase', 'before')},
-                        {'extra': ('--run-handle', 'hrn_'+'0'*48)}):
-            code, reply = self.take(self.start(**options))
-            self.assertEqual((2, 'observation_invalid_request'), (code, reply['reason_code']))
-            if 'identity' in options:
-                self.assertNotIn('request_id', reply)
-            self.assertNotIn('PRIVATE INVALID ID', json.dumps(reply))
-        code, reply = self.take(self.start(extra=('--run-handle', 'hrn_'+'0'*48, '--phase', 'before')))
-        self.assertEqual((2, 'observation_not_authorized'), (code, reply['reason_code']))
-        # A stale or foreign service hint means COCOLO's services cannot be reached, which
-        # is not a provider client problem: attest.py then says to run setup, not to sign in.
-        self.hint(self.projects[0], self.roots[0], version=1)
-        code, reply = self.take(self.start())
-        self.assertEqual((2, 'account_unavailable'), (code, reply['reason_code']))
-        self.hint(self.projects[0], self.roots[0], digest='f'*64)
-        code, reply = self.take(self.start())
-        self.assertEqual((2, 'account_unavailable'), (code, reply['reason_code']))
-        self.assertEqual(0, self.backend.provider_rows())
-        self.assertEqual(0, self.ledger._connection.execute('SELECT COUNT(*) FROM account_observation_origins').fetchone()[0])
-
-    def test_default_authorization_failure_reserves_no_request_and_claude_probe_flags_do_not_become_observations(self):
-        self.allowed = False
-        code, reply = self.take(self.start())
-        self.assertEqual((2, 'account_not_authorized'), (code, reply['reason_code']))
-        for provider, extra in (('codex', ('--billing-probe',)),
-                ('claude', ('--billing-probe', '--request-id', 'not-an-ordinary-probe'))):
-            code, reply = self.take(self.start(provider=provider, extra=extra))
-            self.assertEqual(2, code, reply)
-        self.assertEqual(0, self.backend.provider_rows())
-        self.assertEqual(0, self.ledger._connection.execute('SELECT COUNT(*) FROM account_observation_origins').fetchone()[0])
-
-    def test_held_first_project_observation_does_not_block_second_fresh_cli_or_owner_read(self):
-        entered, resume = threading.Event(), threading.Event()
-        self.gates.append(resume)
-        original = providers.observe_codex
-        def held(root, **options):
-            if root == self.roots[0]:
-                entered.set()
-                if not resume.wait(10):
-                    raise RuntimeError('fixture held observation expired')
-            return original(root, **options)
-        with trusted_tools(self.backend.tools), mock.patch.object(providers, 'observe_codex', new=held):
-            first = self.start(identity='held-first')
-            self.wait(entered.is_set)
-            second = self.start(identity='second-project', root=self.roots[1])
-            code, reply = self.take(second)
-            self.assertEqual(0, code, reply)
-            self.assertIsNone(first.poll())
-            self.assertEqual('active', self.views.project(self.projects[1])['status'])
-            self.assertEqual(1, self.jobs.snapshot()['active'])
-            resume.set()
-            code, reply = self.take(first)
-            self.assertEqual(0, code, reply)

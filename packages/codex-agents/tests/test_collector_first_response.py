@@ -7,7 +7,7 @@ first answer arrives (the plain health, the project's health, and the account en
 large ledger with a warm file cache; the 1 s bound is the requirement (S1-U9), which leaves two orders of
 magnitude for a loaded machine. The wait for each socket is a wait for the file, bounded, never a fixed sleep.
 """
-from tests.support import ORCHESTRATION_ROOT, SHORT_TMP  # noqa: F401  (bootstraps the import path)
+from tests.support import ORCHESTRATION_ROOT, SHORT_TMP, owner_state_environment  # noqa: F401  (bootstraps the import path)
 import os
 import signal
 import socket
@@ -119,6 +119,9 @@ class CollectorFirstResponseTests(unittest.TestCase):
             self.assertNotEqual(ORCHESTRATION_ROOT / 'cli.py', Path(command[6]))
             self.assertEqual(str(self.state.root), command[command.index('--state-root') + 1])
             kwargs["stderr"] = diagnostic
+            # D1761: the collector re-executes itself, which the native-spawn guard refuses while the account has no owner
+            # state (a CI runner); it reads this test's prepared account. The guard is untouched.
+            kwargs["env"] = {**kwargs["env"], **owner_state_environment(self)}
             process = spawn(command, **kwargs)
             processes.append(process)
             self.addCleanup(self.stop_owned_collector, process)
@@ -175,7 +178,8 @@ class CollectorFirstResponseTests(unittest.TestCase):
             [sys.executable, *PYTHON_ISOLATION_FLAGS, str(ORCHESTRATION_ROOT / 'cli.py'), 'learning-serve',
              '--state-root', str(self.paths.root)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd='/', close_fds=True,
-            env={'PATH': os.defpath, 'xcrun_nocache': '1'}, start_new_session=True)
+            # D1761: plus this test's prepared account (the collector's self re-exec needs an owner state, a CI runner has none).
+            env={'PATH': os.defpath, 'xcrun_nocache': '1', **owner_state_environment(self)}, start_new_session=True)
 
         def stop():
             if process.poll() is None:

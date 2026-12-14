@@ -20,7 +20,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest import mock
 
-from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT
+from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT, owner_state_environment
 from test_framework import requirements
 
 from codex_agents import host_paths, providers
@@ -1128,7 +1128,10 @@ os.kill(os.getpid(), signal.SIGKILL)
                 try:
                     child = subprocess.run([sys.executable, "-B", "-c", script, str(self.state.root), self.project_id, phase],
                                            input=canonical_json(arguments), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                           cwd=Path(__file__).resolve().parent.parent, timeout=15, check=False)
+                                           cwd=Path(__file__).resolve().parent.parent, timeout=15, check=False,
+                                           # D1761: the child verifies the owner's signature with ssh-keygen, which the spawn guard
+                                           # refuses on a fresh CI account (no owner state): it reads this test's prepared account.
+                                           env={**os.environ, **owner_state_environment(self)})
                 finally:
                     self.ledger = LearningLedger(self.state, client_capabilities=self.clients)
                 self.assertEqual(-signal.SIGKILL, child.returncode, child.stderr.decode(errors="replace"))
@@ -1741,7 +1744,10 @@ os.kill(os.getpid(), signal.SIGKILL)
                 try:
                     child = subprocess.run([sys.executable, "-B", "-c", script, str(self.state.root), str(self.project), phase, str(self.clock + 1)],
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                           cwd=Path(__file__).resolve().parent.parent, timeout=15, check=False)
+                                           cwd=Path(__file__).resolve().parent.parent, timeout=15, check=False,
+                                           # D1761: the child verifies the owner's signature with ssh-keygen, which the spawn guard
+                                           # refuses on a fresh CI account (no owner state): it reads this test's prepared account.
+                                           env={**os.environ, **owner_state_environment(self)})
                 finally:
                     self.ledger = LearningLedger(self.state, client_capabilities=self.clients)
                 self.assertEqual(-signal.SIGKILL, child.returncode, child.stderr.decode(errors="replace"))

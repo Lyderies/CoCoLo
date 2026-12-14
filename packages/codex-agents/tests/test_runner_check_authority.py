@@ -10,7 +10,6 @@ import unittest
 from unittest import mock
 
 import tests.support  # noqa: F401
-from tests.support import SHORT_TMP
 from test_framework import requirements
 from codex_agents import runner, session_guard as sg
 from tests.test_session_guard import SessionFiles, THREAD, path_entry, special_entry
@@ -359,6 +358,122 @@ class AuthorityTests(unittest.TestCase):
         fresh = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
         self.assertTrue((folder / (str(os.getpid()) + '.json')).exists())
         a.retire_protected_runner(fresh)
+
+    @staticmethod
+    def open_fds():
+        return len(os.listdir('/dev/fd'))
+
+    def record_path(self):
+        return self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+
+    def test_GL_RCA_2_a_same_bytes_replacement_survives_and_the_receipt_releases_its_inode(self):
+        """The receipt holds an open descriptor to the original inode from registration, so the kernel cannot give that inode
+        number to the replacement (real, no timestamps involved); retirement refuses it and still closes the descriptor."""
+        a, receipt, lock = self.registered()
+        path = self.record_path()
+        raw = path.read_bytes()
+        path.unlink()
+        path.write_bytes(raw)
+        path.chmod(0o600)
+        self.assertNotEqual(receipt.inode, path.stat().st_ino, 'the held inode was reused')
+        held = self.open_fds()
+        a.retire_protected_runner(receipt)
+        self.assertEqual(held - 1, self.open_fds(), 'retirement must close the receipt descriptor')
+        self.assertEqual(raw, path.read_bytes(), 'a replacement with identical bytes must survive')
+
+    def test_GL_RCA_2_genuine_retirement_removes_the_record_and_closes_the_descriptor(self):
+        a, receipt, lock = self.registered()
+        path = self.record_path()
+        path.chmod(0o600)
+        held = self.open_fds()
+        a.retire_protected_runner(receipt)
+        self.assertFalse(path.exists())
+        self.assertEqual(held - 1, self.open_fds())
+        a.retire_protected_runner(receipt)  # idempotent
+
+    def test_GL_RCA_2_a_retired_receipt_never_removes_a_later_identical_record(self):
+        a, receipt, lock = self.registered()
+        path = self.record_path()
+        raw = path.read_bytes()
+        a.retire_protected_runner(receipt)
+        path.write_bytes(raw)
+        path.chmod(0o600)
+        a.retire_protected_runner(receipt)
+        self.assertTrue(path.exists())
+
+    def test_GL_RCA_2_descriptor_is_closed_when_the_record_is_gone_or_the_unlink_fails(self):
+        a, receipt, lock = self.registered()
+        path = self.record_path()
+        held = self.open_fds()
+        with mock.patch.object(a.os, 'unlink', side_effect=OSError('injected')):
+            with self.assertRaises(ValueError):
+                a.retire_protected_runner(receipt)
+        self.assertEqual(held - 1, self.open_fds(), 'an exception must still close the descriptor')
+        self.assertTrue(path.exists())
+        a, receipt2, lock = self.registered_again(a, lock)
+        path.unlink()
+        held = self.open_fds()
+        a.retire_protected_runner(receipt2)
+        self.assertEqual(held - 1, self.open_fds())
+
+    def registered_again(self, a, lock):
+        """A fresh registration after the previous one was refused; the leftover record is stale-PID recovered only for another
+        incarnation, so the leftover is removed first."""
+        self.record_path().unlink()
+        _, admission = self.admitted()
+        return a, a.register_protected_runner(admission, lock.fileno(), Path(lock.name)), lock
+
+    def test_GL_RCA_2_registration_rollback_leaves_no_descriptor_behind(self):
+        a, _ = self.admitted()
+        before = self.open_fds()
+        calls = []
+        real_fsync = os.fsync
+
+        def fsync(fd):
+            calls.append(fd)
+            if len(calls) == 2:  # the directory sync after the link
+                raise OSError('injected')
+            return real_fsync(fd)
+
+        path, lock, admission, error = self.register_with_fault(a, mock.patch.object(a.os, 'fsync', side_effect=fsync))
+        self.assertFalse(path.exists())
+        self.assertEqual(before + 1, self.open_fds(), 'only the test lock descriptor may remain (no pin leaked by rollback)')
+        self.assert_can_register_again(a, path, lock, admission)
+
+    def test_GL_RCA_2_a_failing_pin_close_during_rollback_never_masks_the_original_error(self):
+        a, _ = self.admitted()
+        real_close = a._Pin.close
+
+        def close(pin):
+            real_close(pin)  # the descriptor is released, then the injected error is raised
+            raise OSError('close injected')
+
+        with mock.patch.object(a._Pin, 'close', close):
+            path, lock, admission, error = self.register_with_fault(
+                a, mock.patch.object(a.os, 'fsync', side_effect=OSError('sync injected')))
+        original = error.__cause__  # the directory context wraps the OSError into the refusal
+        self.assertEqual('sync injected', str(original.args[0]))
+        self.assertTrue(any('registration pin close also failed' in n for n in original.__notes__), original.__notes__)
+        self.assertFalse(path.exists())
+        self.assert_can_register_again(a, path, lock, admission)
+
+    def test_GL_RCA_2_a_kept_record_of_another_incarnation_is_recovered_by_the_next_registration(self):
+        """Retirement keeps a replacement it cannot prove is its own. When that record is of another incarnation of this PID it
+        is stale-PID recovered (D1745D/E3); a record of THIS live incarnation is refused by registration (unchanged)."""
+        a, receipt, lock = self.registered()
+        path = self.record_path()
+        value = json.loads(path.read_bytes())
+        path.unlink()
+        value['runner']['birth'] = 'old-incarnation'
+        path.write_text(json.dumps(value))
+        path.chmod(0o600)
+        a.retire_protected_runner(receipt)
+        self.assertTrue(path.exists(), 'a record retirement cannot prove is its own is kept')
+        _, admission = self.admitted()
+        fresh = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        self.assertEqual(THREAD, self.resolve(a).thread_id)
+        a.retire_protected_runner(fresh)
+        self.assertFalse(path.exists())
 
     def test_GL_RCA_1R_record_without_a_nonce_is_retired_by_the_old_rule(self):
         a, receipt, lock = self.registered()
@@ -816,181 +931,6 @@ def protected_runner_check(case, install, project, state, *, mode='gather', call
                                'HOME': str(install.home), 'CODEX_THREAD_ID': THREAD})
     case.assertEqual(0, done.returncode, done.stdout + done.stderr)
     return done.stdout.strip()
-
-
-@requirements('U20-E1', 'U20-E2', 'U20-E3', 'U20-E4', 'GL-STORE-13',
-              why_not_scenario='Real protected admission and helper with fake owner account and disabled model loop.')
-class NativeEntryTests(unittest.TestCase):
-    def fixture(self):
-        from tests.test_dupd1_service_launch import ServiceLaunchTests
-        from tests.test_updfix import UpdateCheckTests
-        from tests.test_s1_child_launch import isolated_owner_state
-        # D1718: the fixtures below start processes, and the spawn guard judges every start by the owner state, which a CI
-        # runner lacks: this test holds its own private one (as the S-1 tests do; the guard itself is untouched).
-        owner_home = self.enterContext(tempfile.TemporaryDirectory(dir=SHORT_TMP))
-        self.enterContext(isolated_owner_state(owner_home))
-        owner = ServiceLaunchTests()
-        owner.setUp()
-        self.addCleanup(owner.doCleanups)
-        project = owner.installed()
-        ledger = UpdateCheckTests()
-        ledger.setUp(pin_runtime=False)
-        self.addCleanup(ledger.doCleanups)
-        return owner, project, ledger
-
-    def test_real_protected_entry_drained_helper_baseline(self):
-        owner, project, ledger = self.fixture()
-        ledger.fixture.ledger.close()
-        self.assertEqual('none open', protected_runner_check(self, owner, project, ledger.fixture.state_root, callsite='handoff'))
-
-    def test_real_protected_entry_populated_window_handoff(self):
-        owner, project, ledger = self.fixture()
-        ledger.claim()
-        ledger.fixture.ledger.close()
-        self.assertEqual('open children may be running', protected_runner_check(
-            self, owner, project, ledger.fixture.state_root, callsite='window'))
-    def test_real_helper_refuses_other_bindings_and_unrelated_caller(self):
-        for action in ('state', 'project', 'child', 'unrelated'):
-            with self.subTest(action=action):
-                owner, project, ledger = self.fixture()
-                ledger.fixture.ledger.close()
-                self.assertEqual('refused', protected_runner_check(
-                    self, owner, project, ledger.fixture.state_root, mode='refuse:' + action))
-
-    def test_real_helper_rereads_changed_registered_session(self):
-        for action in ('unsandboxed', 'writes-copy', 'writes-state', 'writes-ancestor',
-                       'writes-.codex', 'writes-.agents', 'writes-.git'):
-            with self.subTest(action=action):
-                owner, project, ledger = self.fixture()
-                ledger.fixture.ledger.close()
-                self.assertEqual('refused', protected_runner_check(
-                    self, owner, project, ledger.fixture.state_root, mode='refuse:' + action))
-
-    def test_unit_read_plan_refuses_unregistered_root_with_live_hint(self):
-        from codex_agents.learning_store import LearningState
-        from codex_agents.takeover_preflight import read_plan
-        from codex_agents.update_takeover import TakeoverError
-        owner, project, ledger = self.fixture()
-        ledger.fixture.ledger.close()
-        with mock.patch('codex_agents.project_host_client._hinted_host', return_value=(object(), (), True)):
-            with self.assertRaises(TakeoverError) as caught:
-                read_plan(LearningState(ledger.fixture.state_root, create=False), project)
-        self.assertEqual('predecessor_unverified', caught.exception.code)
-
-    def released_host_package(self, owner, project, ledger):
-        import ast
-        import hashlib
-        import io
-        import subprocess
-        import tarfile
-        from tests.support import REPOSITORY_ROOT
-        # Use the shipped catalogue and actual released bytes; never bypass _accepted.
-        packed = subprocess.run(['git', '-C', str(REPOSITORY_ROOT.parents[1]), 'archive', '4e18a350',
-                                 'packages/codex-agents/native-package'], capture_output=True, timeout=30)
-        self.assertEqual(0, packed.returncode, packed.stderr)
-        predecessor = owner.base / 'predecessor'
-        predecessor.mkdir()
-        prefix = 'packages/codex-agents/native-package/'
-        files = {}
-        with tarfile.open(fileobj=io.BytesIO(packed.stdout)) as archive:
-            for member in archive.getmembers():
-                if not member.isfile() or not member.name.startswith(prefix):
-                    continue
-                relative = member.name.removeprefix(prefix)
-                if relative in {'VERSION', '.codex/orchestration/install-manifest.json'}:
-                    continue
-                target = predecessor / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                raw = archive.extractfile(member).read()
-                target.write_bytes(raw)
-                files[relative] = hashlib.sha256(raw).hexdigest()
-        orchestration = predecessor / '.codex/orchestration'
-        tree = ast.parse((orchestration / 'codex_agents/runtime_files.py').read_text())
-        names = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
-                     and any(isinstance(target, ast.Name) and target.id == 'RUNTIME_FILES' for target in node.targets))
-        hasher = hashlib.sha256()
-        for name in names:
-            raw, encoded = (orchestration / name).read_bytes(), name.encode()
-            hasher.update(len(encoded).to_bytes(4, 'big') + encoded)
-            hasher.update(len(raw).to_bytes(8, 'big') + raw)
-        digest = hasher.hexdigest()
-        catalogue = Path(__file__).parents[1] / 'runtime-releases.json'
-        releases = json.loads(catalogue.read_text())
-        self.assertEqual(releases['0.8.59'], digest)
-        (orchestration / 'install-manifest.json').write_text(json.dumps(
-            dict(format=1, version='0.8.59', files=files)))
-        local_catalogue = project / 'packages/codex-agents/runtime-releases.json'
-        local_catalogue.parent.mkdir(parents=True)
-        local_catalogue.write_bytes(catalogue.read_bytes())
-        project_id = ledger.fixture.ledger.register_project(project)
-        # Disposable registry fixture records the matching predecessor tree and digest.
-        ledger.connection.execute('UPDATE projects SET launch_copy=?,launch_digest=? WHERE project_id=?',
-                                  (str(predecessor), digest, project_id))
-        return project_id, digest
-
-    def live_host_hint_fixture(self, *, registered=False):
-        import socket
-        from dataclasses import asdict
-        from codex_agents.collector_paths import CollectorPaths
-        from codex_agents.client_runtime import runtime_hint_path, runtime_directory
-        from codex_agents.control_api import ControlScope
-        from codex_agents.learning_contracts import keyed_digest
-        owner, project, ledger = self.fixture()
-        root = ledger.fixture.state_root
-        project_id, digest = (self.released_host_package(owner, project, ledger) if registered
-                              else (ledger.project, 'f' * 64))
-        ledger.fixture.ledger.close()
-        state = CollectorPaths(root)
-        directory = runtime_directory(state, project)
-        directory.mkdir(parents=True, mode=0o700, exist_ok=True)
-        endpoints = []
-        for name in ('dispatch.sock', 'result.sock'):
-            endpoint = directory / name
-            sock = self.enterContext(socket.socket(socket.AF_UNIX))
-            sock.bind(str(endpoint))
-            endpoint.chmod(0o600)
-            endpoints.append(str(endpoint))
-        lock = self.enterContext((directory / 'host.lock').open('w'))
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        hint = runtime_hint_path(state, project)
-        hint.parent.mkdir(mode=0o700, exist_ok=True)
-        scope = ControlScope(project_id, 'primary', 'supervisor', 1, digest)
-        hint.write_text(json.dumps(dict(schema_version=1,
-            project_root_digest=keyed_digest(state.digest_key(), str(project)), scope=asdict(scope),
-            dispatch_endpoint=endpoints[0], result_endpoint=endpoints[1])))
-        hint.chmod(0o600)
-        return owner, project, root
-
-    def test_real_protected_entry_reads_other_version_host_hint(self):
-        owner, project, root = self.live_host_hint_fixture(registered=True)
-        report = json.loads(protected_runner_check(self, owner, project, root, mode='json'))
-        self.assertIs(report['unreadable'], False)
-        self.assertIs(report['refused'], False, report)
-        self.assertIs(report['would_replace'], True)
-        self.assertEqual('0.8.59', report['takeover']['service_version'])
-
-    def test_real_protected_entry_refuses_live_hint_without_registry_row(self):
-        for mode in ('unregistered-plan', 'json'):
-            with self.subTest(mode=mode):
-                owner, project, root = self.live_host_hint_fixture()
-                result = protected_runner_check(self, owner, project, root, mode=mode)
-                if mode == 'unregistered-plan':
-                    self.assertEqual('predecessor_unverified', result)
-                else:
-                    report = json.loads(result)
-                    self.assertIs(report['unreadable'], False)
-                    self.assertIs(report['refused'], True, report)
-                    self.assertEqual('predecessor_unverified', report['reason'])
-                    self.assertIs(report['would_replace'], True)
-
-
-    def test_real_helper_refuses_unsafe_or_stale_parent_records(self):
-        for kind in ('fifo', 'symlink', 'oversize', 'malformed', 'mode', 'birth', 'boot', 'lock'):
-            with self.subTest(kind=kind):
-                owner, project, ledger = self.fixture()
-                ledger.fixture.ledger.close()
-                self.assertEqual('refused', protected_runner_check(
-                    self, owner, project, ledger.fixture.state_root, mode='refuse:record-' + kind))
 
 
 class _Reached(BaseException):

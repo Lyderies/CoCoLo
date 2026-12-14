@@ -15,7 +15,6 @@
   "codex:tests.test_run_network": 63.28,
   "codex:tests.test_s36b_goal_log_bounds": 33.7,
   "codex:tests.test_s40_conformance_l20": 34.1,
-  "codex:tests.test_session_guard": 7.23,
   "codex:tests.test_trial_run_driver_bugs": 115.5,
   "codex:tests.test_write_merge": 241.24,
   "codex:tests.test_write_merge_sweeps": 134.31,

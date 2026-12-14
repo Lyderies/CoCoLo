@@ -83,6 +83,28 @@ def main():
     root = Path(data["root"])
     key = bytes.fromhex(data["fixture_key"])
     preparation_stack = ExitStack()
+    patched_accounts = set()
+
+    def read_the_test_account():
+        # D1761: the native-spawn guard and the Codex personal-instructions check read the account from the password
+        # database; a CI runner has no owner state and no ~/.codex. This fixture process reads the test's own prepared
+        # account home (owner state and an empty Codex home); both checks stay live. Called again after the imports below,
+        # so a host_paths copy loaded later is patched too.
+        if not data.get('account_home'):
+            return
+        import sys
+        from codex_agents import host_paths, providers
+        home = Path(data['account_home'])
+        if not patched_accounts:
+            preparation_stack.enter_context(mock.patch.object(providers, '_home', return_value=str(home)))
+        copies = [host_paths] + [module for name, module in list(sys.modules.items())
+                                 if name.endswith('host_paths') and callable(getattr(module, 'account_home', None))]
+        for module in copies:
+            if id(module) not in patched_accounts:
+                patched_accounts.add(id(module))
+                preparation_stack.enter_context(mock.patch.object(module, 'account_home', return_value=home))
+
+    read_the_test_account()
     if data.get('actual_preparation', False):
         from codex_agents import bridge
         from tests.learning_support import trusted_tools
@@ -92,6 +114,8 @@ def main():
         preparation_stack.enter_context(mock.patch.object(bridge, 'CODEX_MANAGED_PATHS',
             {'darwin': (str(root/'absent-managed.toml'),), 'linux': (str(root/'absent-managed.toml'),)}))
         preparation_stack.enter_context(mock.patch.object(bridge, 'CODEX_SYSTEM_DIRECTORY', str(root/'absent-system')))
+
+    read_the_test_account()
 
     def open_history():
         managed = data.get('with_provenance', False)

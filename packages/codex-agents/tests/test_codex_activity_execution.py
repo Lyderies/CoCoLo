@@ -15,6 +15,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 import tests.test_bridge as bridge_fixtures
 import tests.test_bridge_liveness as owner_fixtures
+from tests import golive_native_paths
 from tests.test_liveness_clock import SECOND
 
 from codex_agents import bridge, codex_activity, process_tree
@@ -53,11 +54,10 @@ def reasoning(number=1, kind="item.completed"):
 
 class CodexActivityExecutionTests(unittest.TestCase):
     def setUp(self):
-        # D1718: a launch built with no explicit environment reads this process's CODEX_HOME for the Codex personal-instructions
-        # check, and a CI runner has no ~/.codex. Give it an empty private Codex home; the check itself stays live.
-        home = tempfile.TemporaryDirectory(dir=SHORT_TMP)
-        self.addCleanup(home.cleanup)
-        self.enterContext(mock.patch.dict(os.environ, {'CODEX_HOME': os.path.realpath(home.name)}))
+        # D1718/D1761: a launch reads the account's home (password database, not CODEX_HOME or the explicit environment) for
+        # the Codex personal-instructions check, and a CI runner has no ~/.codex. Give it a private account home holding an
+        # empty Codex home; the check itself stays live.
+        golive_native_paths.account_home(self)
         owner_fixtures.BridgeLivenessTests.setUp(self)
     authorize = owner_fixtures.BridgeLivenessTests.authorize
     at = owner_fixtures.BridgeLivenessTests.at

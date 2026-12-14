@@ -10,11 +10,18 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from test_framework import requirements
+from tests import golive_native_paths
 from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT
 
 
 class BridgeContractBoundaryTests(unittest.TestCase):
-    @requirements("CC-1", why_not_scenario="Exercises dispatch with fixed client identity and a simulated launcher.")
+    def setUp(self) -> None:
+        # D1759: never the developer's real owner state or ~/.codex (a fresh CI runner has neither; the product's
+        # session and personal-instructions checks stay live, they read these private places).
+        golive_native_paths.sessions_root(self)
+        golive_native_paths.account_home(self)
+
+    @requirements("CC-1", "D1759-FRESH-ACCOUNT", why_not_scenario="Exercises dispatch with fixed client identity and a simulated launcher.")
     def test_dispatch_checks_resolved_client_before_claiming_or_launching(self) -> None:
         from codex_agents import bridge, providers
         from tests.learning_support import assignment, result

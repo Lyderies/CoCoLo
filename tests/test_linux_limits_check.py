@@ -803,6 +803,33 @@ class RealEnvLogicTests(unittest.TestCase):
         self.assertFalse(str(seen["root"]).startswith(str(absent)))
         self.assertFalse(seen["root"].exists())
 
+    @requirements("S29a-8")
+    def test_LL_3_probe_keeps_the_accounts_podman_image_store_and_config(self):
+        """D1756: rootless podman finds its images through XDG_DATA_HOME/XDG_CONFIG_HOME (default under HOME). The private
+        owner state must not move them: they stay the account's, set or unset, and the environment is restored."""
+        account = self.folder / "account-home"
+        account.mkdir(mode=0o700)
+        explicit = self.folder / "explicit"
+        cases = {
+            "unset": ({"HOME": str(account)}, str(account / ".local" / "share"), str(account / ".config")),
+            "set": ({"HOME": str(account), "XDG_DATA_HOME": str(explicit / "data"),
+                     "XDG_CONFIG_HOME": str(explicit / "config")}, str(explicit / "data"), str(explicit / "config")),
+        }
+        for name, (before, data, config) in cases.items():
+            with self.subTest(name), mock.patch.dict(os.environ, before):
+                for key in ("XDG_DATA_HOME", "XDG_CONFIG_HOME"):
+                    if key not in before:
+                        os.environ.pop(key, None)
+                snapshot = dict(os.environ)
+                with llc.private_owner_state() as home:
+                    self.assertNotEqual(str(account), os.environ["HOME"])
+                    self.assertEqual(str(home), os.environ["HOME"])
+                    self.assertEqual(data, os.environ["XDG_DATA_HOME"])
+                    self.assertEqual(config, os.environ["XDG_CONFIG_HOME"])
+                    self.assertFalse(data.startswith(str(home)))
+                    self.assertTrue(os.environ["XDG_STATE_HOME"].startswith(str(home)))
+                self.assertEqual(snapshot, dict(os.environ))
+
     def ll2_run(self, *, binding=None, package=None):
         """Run one memory probe through the real probe copy with a recording fake Podman.
 

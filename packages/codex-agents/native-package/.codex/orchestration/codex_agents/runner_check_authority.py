@@ -42,12 +42,37 @@ class Admission:
     seal: object
 
 
+class _Pin:
+    """GL-RCA-2: an open read-only descriptor to the registered record's inode. While it is open the kernel can neither
+    free nor reuse that inode number, so a replacement file can never share the receipt's (device, inode). `close` is
+    idempotent; a collected, unretired receipt still releases it."""
+    def __init__(self, fd):
+        self.fd = fd
+
+    def close(self):
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            os.close(fd)
+
+    def identity(self):
+        info = os.fstat(self.fd)
+        return info.st_dev, info.st_ino
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
 @dataclass(frozen=True)
 class Receipt:
+    """Never leaves the process that registered it (the runner keeps it in memory); `pin` is an fd of this process."""
     name: str
     device: int
     inode: int
     raw: bytes
+    pin: object = None  # a receipt without one (legacy or read back) is judged by (device, inode, bytes) alone
 
 
 def _require(ok):
@@ -157,16 +182,24 @@ def _lock(path, expected):
 
 
 def _unlink_receipt(directory, receipt):
-    """GL-RCA-1R: caller holds the directory lock. Remove the canonical name only when its (device, inode, bytes) are exactly
-    the receipt's. Registrations write a random nonce, so a replacement never has the same bytes even with a reused inode;
-    a legacy record without a nonce is judged by (device, inode, bytes) alone (documented residual weakness)."""
+    """GL-RCA-1R + GL-RCA-2: caller holds the directory lock. Remove the canonical name only when its (device, inode, bytes)
+    are exactly the receipt's. A registration receipt holds a descriptor to the original inode, so the current name must be
+    that very inode (a replacement cannot have reused it) and the bytes must match; a receipt whose descriptor is already
+    closed has been retired and does nothing. A receipt without a descriptor (legacy record, read back under the lock) is
+    judged by (device, inode, bytes) alone. Registration receipts are closed by the caller on every path."""
+    pin = receipt.pin
+    if pin is not None and pin.fd is None:
+        return
     try:
         _, current = _read(directory, receipt.name)
     except (FileNotFoundError, AuthorityRefused):
         return
-    if (current.device, current.inode, current.raw) == (receipt.device, receipt.inode, receipt.raw):
-        os.unlink(receipt.name, dir_fd=directory)
-        os.fsync(directory)
+    if pin is not None and (current.device, current.inode) != pin.identity():
+        return
+    if (current.device, current.inode, current.raw) != (receipt.device, receipt.inode, receipt.raw):
+        return
+    os.unlink(receipt.name, dir_fd=directory)
+    os.fsync(directory)
 
 
 def _unlink_published(directory, receipt):
@@ -224,10 +257,12 @@ def register_protected_runner(admission, lock_fd, lock_path):
         temporary = '.register-' + secrets.token_hex(8)
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
         failure, published, cleanup = None, False, []
-        receipt = None
+        receipt = pin = None
         try:
             info = os.fstat(fd)
-            receipt = Receipt(name, info.st_dev, info.st_ino, raw)  # built before publication
+            pin = _Pin(os.open(temporary, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory))
+            _require(pin.identity() == (info.st_dev, info.st_ino))
+            receipt = Receipt(name, info.st_dev, info.st_ino, raw, pin)  # built before publication
             _require(os.write(fd, raw) == len(raw))
             os.fsync(fd)
             os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
@@ -255,6 +290,11 @@ def register_protected_runner(admission, lock_fd, lock_path):
             for exc in cleanup:
                 if exc is not failure:
                     failure.add_note('registration cleanup also failed: %r' % (exc,))
+            if pin is not None:
+                try:
+                    pin.close()  # rollback never keeps the original inode alive
+                except Exception as exc:
+                    failure.add_note('registration pin close also failed: %r' % (exc,))  # never masks the original
             raise failure
     return receipt
 
@@ -283,5 +323,9 @@ def resolve_parent_runner(project, runtime, state):
 def retire_protected_runner(receipt):
     if receipt is None:
         return
-    with _directory(wait=True) as directory:
-        _unlink_receipt(directory, receipt)
+    try:
+        with _directory(wait=True) as directory:
+            _unlink_receipt(directory, receipt)
+    finally:
+        if receipt.pin is not None:
+            receipt.pin.close()  # success, refusal and every exception

@@ -937,7 +937,8 @@ def run_checks(env, *, require_enforced: bool, child_image: str | None = None) -
 def private_owner_state():
     """LL-1 (D1726): the probe copy's spawn guard judges every process by the owner state folder, which a CI runner does
     not have. Build a private 0700 one in a temporary HOME for the whole run (the same pattern the tests use; never the
-    account's, and no check of the product is bypassed or replaced), then restore the environment."""
+    account's, and no check of the product is bypassed or replaced), then restore the environment. LL-3: podman's
+    XDG_DATA_HOME/XDG_CONFIG_HOME stay the account's, so its pulled image is still found."""
     import tempfile  # noqa: PLC0415
 
     with tempfile.TemporaryDirectory(prefix="cocolo-s29a-home-") as directory:
@@ -947,10 +948,16 @@ def private_owner_state():
         for folder in (home / ".local", state, state / "codex-agents"):
             folder.mkdir(mode=0o700)
         saved = dict(os.environ)
+        # LL-3 (D1756): rootless podman finds its image store and config through these; keep the account's own.
+        account = Path(os.environ.get("HOME") or Path.home())
+        data = os.environ.get("XDG_DATA_HOME") or str(account / ".local" / "share")
+        config = os.environ.get("XDG_CONFIG_HOME") or str(account / ".config")
         for key in ("CODEX_HOME", "XDG_STATE_HOME"):
             os.environ.pop(key, None)
         os.environ["HOME"] = str(home)
         os.environ["XDG_STATE_HOME"] = str(state)
+        os.environ["XDG_DATA_HOME"] = data
+        os.environ["XDG_CONFIG_HOME"] = config
         try:
             yield home
         finally:

@@ -13,12 +13,17 @@ from unittest import mock
 from tests.support import ORCHESTRATION_ROOT
 from test_framework import requirements
 from codex_agents import bridge
+from tests import golive_native_paths
 from tests.learning_support import assignment
 from tests.test_container_runtime import RuntimeCase
 
 
 class PromptStdinTests(unittest.TestCase):
     __why_not_scenario__ = "Real stdin pipes with fake providers and mocked custody; no owner services or provider calls."
+
+    def setUp(self):
+        # D1761: a Codex launch reads the account's home for its personal-instructions check; a CI runner has no ~/.codex.
+        golive_native_paths.account_home(self)
 
     def launch(self, provider, *, prompt=None, writer=None, child=None, deadline=3, deliver_stdin=True,
                worker_result_path=None):

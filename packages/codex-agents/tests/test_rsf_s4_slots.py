@@ -16,6 +16,9 @@ class LegacySlotEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.fixture = legacy.LearningStoreTests()
         self.fixture.setUp()
+        # D1758: a nested fixture's own cleanups release its helper_pins slot; unrun, every test of the module paid
+        # a full runtime install (3 s on a Linux runner, 33 times). Registered first, so it runs after tearDown.
+        self.addCleanup(self.fixture.doCleanups)
         self.addCleanup(self.fixture.tearDown)
         self.project = self.fixture.project_a_id
         self.now = time.time_ns() // 1_000_000

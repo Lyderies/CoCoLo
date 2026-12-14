@@ -489,7 +489,7 @@
   "module_ast_sha256": "f218c69aeba641fe4141ed90cd968eaa56f624c2ed1ab5f8465fc555bcebf467"
  },
  "codex_agents/login_store.py": {
-  "module_ast_sha256": "282a1aabc0b663bf70c998666b5d5eb0cd4f051c538fdcdce2e1de5080e74f61"
+  "module_ast_sha256": "d1df7d1702a0eb0f00bfc31a851bef7193722dac86cf9d356e5eb2901a95a297"
  },
  "codex_agents/lost_run_closure.py": {
   "module_ast_sha256": "fae1d346cf08307a35f45953da3edca6c99d9abc25d3fd5ff455c49a4c33911a"
@@ -763,7 +763,7 @@
   "module_ast_sha256": "20c2e10dedc45a37afbf280ed72caaf281adf86d6b06cceeb874e19ed4c3888e"
  },
  "codex_agents/runner_check_authority.py": {
-  "module_ast_sha256": "7ccde1e0d8d8a7483d8f555f51f8fd876fba99e39783916d0999e077797adb48"
+  "module_ast_sha256": "e3a65203455070e26afc65310711c8b307a1dd7ce50399b7673a864325b0c803"
  },
  "codex_agents/runner_core_records.py": {
   "module_ast_sha256": "e8d7b4a0d62f50b471fc33eae0547c20e41532652063c67d86d251b501cbab33"

@@ -248,7 +248,7 @@ Why this is harmless and enough:
   - NativeLaunchRefused ("CoCoLo cannot rule out a session: the owner state root is unsafe or unreadable ..."), raised at child_launch.py:839 in `_native_spawn_guard` from `subprocess.Popen`, reached from `tests/test_setup_sh.py:201 outside_temporary_folders` (the fixture's git/ssh-keygen/bash helpers) in: test_setup_wizard_direct (test_failure_menu_defaults_to_the_main_menu_and_the_summary_can_go_back, test_only_paths_with_changes_are_committed, test_sessions_able_to_write_the_records_or_a_set_up_project_are_warned_about), test_setup_wizard_direct_d (test_another_folder_asks_for_a_path, test_old_records_are_shown_and_moved_only_when_approved, test_path_starting_with_a_dash_is_resolved), _e (test_a_failed_path_helper_stages_and_commits_nothing), _f (test_going_back_does_not_leak_the_last_attempts_choices_into_the_next), _i (test_the_commit_never_runs_project_hooks); test_setup_wizard_effects.OwnerToolTests.test_a_project_without_this_release_installed_is_refused (test_setup_wizard_effects.py:157, same exception).
   - test_setup_wizard_effects.SecondReviewEffectTests.test_a_git_that_cannot_run_still_gives_a_reason (effects.py:344): AssertionError Lists differ: ['Git could not be run'] != ['CoCoLo is not set up on this account yet'] (the guard refused git, so the reason differed).
   - test_setup_w13_starts: test_a_full_straight_set_up_starts_python_at_most_twice, test_an_update_adds_at_most_one_python_start, test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python each fail at the cleanup guard `test_setup_sh.py:1294`: AssertionError: True != False : a test created the real learning state (cause: `install.operate(apply=True)` in a shared account home; fixed by `private_account`).
-  - Run side effect to clean up by the owner (no rm allowed): the first emulated red run left `~/Code/temp/ci3emuhome8/.local` and the w13 red run `~/Code/temp/ci3emuhome10/.local`; emulation homes 9-13 and scratch logs in /private/tmp/pt*, /private/tmp/claude-501/e1-*.
+  - Run side effect to clean up by the owner (no rm allowed): the first emulated red run left `~/Code/temp/ci3emuhome8/.local` and the w13 red run `~/Code/temp/ci3emuhome10/.local`; emulation homes 9-13 and scratch logs in <tmp>/pt*, <scratch>/e1-*.
 
 ## D1746 (supersedes D1728 item (a); test-side only, no product change, no assertion changed)
 CI run 3 refused the pty harness exec on a fresh runner account, so D1728's closure claim (a) ("the exec'd wizard never sees the hook, so no substituted view matters; the plain exec passed under the emulation") is SUPERSEDED: the emulation did not predict CI. The audit hook (`child_launch._native_spawn_guard`, installed by import) is copied into the child by `pty.fork()` and judges the child's own exec event before the image is replaced, against the account view of the test process (pwd home and its owner state). `WizardTerminalTests.start()` therefore runs only that exec under `guard_state_at(prepared_account_home(...))` (a private 0700 chain in its own temp folder, cleaned up by the test).
@@ -265,3 +265,489 @@ Actual probe output (scratch probe with account_home pointed at an empty emulate
 Reproduce (from the worktree, scratch helper emu2.py = unittest runner with `pwd.getpwuid` patched to an empty temp folder): `COCOLO_SKIP_REAL_PODMAN=1 cocolo-tfvenv/bin/python -B emu2.py test_setup_sh.WizardTerminalTests.test_quit_on_the_first_screen_changes_nothing` and `...test_set_up_checks_clients_and_login_after_explicit_preparation`: both OK (2.3 s, 2.7 s) at this head.
 Coverage, stated accurately: two terminal (pty) tests (the two above, which go through `start()` and the probe) and four in-process tests (`test_fresh_account_preview_..`, `_wizard_read_..`, `_owner_git_changes_..`, `_install_choice_creates_the_private_state_..`, which never call `start()`) cover fresh accounts; not six end-to-end tests.
 Wrapper at this head (`tools/run-tests.sh root test_setup_sh test_setup_w13_starts test_engine_session`, COCOLO_SKIP_REAL_PODMAN=1): 171 tests OK, 160 s. Ruff clean.
+
+## D1757 (PR #12 CI run 4; test-side only, no product change, no accepted assertion changed)
+Requirement ids (tests/requirements/ci-owner-state.json): CI-OWNER-STATE-1 (a test whose subject assumes an installed account holds its own private prepared owner state), CI-OWNER-STATE-2 (a module-level probe that starts a process at import time runs under a private prepared owner state). Both: the product's not-set-up answer and spawn guard are unchanged.
+
+### Spawn inventory re-pin (codex:tests.test_golive_git_inventory)
+`tests.golive_spawn_inventory.inventory()` over the runtime files differs from the pin in exactly 2 of 306 entries: `codex_agents/login_store.py` (282a1aab -> d1df7d17) and `codex_agents/runner_check_authority.py` (7ccde1e0 -> 887963f0). Neither module has a spawn-site entry before or after. Provenance: login_store from GL-ID-4R, merge aa85c2fa4 (D1743); runner_check_authority from GL-RCA-1R, merge 3269e9178 (D1755). Routine re-pin like ca484476d.
+
+### root:test_setup_wizard_git (5 failures on the CI fresh account)
+Path, with evidence from the fresh-account emulation (pwd home = empty temp folder, no XDG state; scratch helper, not committed):
+- `effects.git_changes` (scripts/setup_wizard/effects.py:212) calls `install.owner_state_not_set_up()` (scripts/install.py:2463, a read-only `_prepare_owner_state(preview=True)`); on an account with no owner state it is True and `git_changes` appends `install.NOT_SET_UP` and returns None. Printed under the emulation: `owner_state_not_set_up: True NOT_SET_UP = 'CoCoLo is not set up on this account yet'`, `git_changes -> None why: ['CoCoLo is not set up on this account yet']`. That is the `[] != None` of line 58.
+- The other failures are the Git calls run through the runtime's Git plumbing: with no owner state the spawn guard refuses, and `git_plumbing.py` (lines 384/387, `run_git` raising) turns the refusal into "the project repository is unavailable", the `('failed', 'the project repository is unava...')` seen on CI. I did not reproduce that particular assertion locally.
+RED under the emulation with the fixture scope disabled (module at this fix, scope line removed): FAIL test_changes_name_only_changed_candidates_and_both_names_of_a_rename, FAIL test_paths_are_literal (`[] != None`), FAIL the new test (twice, once per inherited class); the 12 ERRORs of that run come only from cleanup of the deliberately unentered scope and are not evidence. The unfixed module itself (checkout of 0b5a4adb8, the CI run 3 base) fails 3 of 12 under the same emulation: those two plus TemporaryFolderTests.test_a_project_in_a_temporary_folder_is_found_with_the_runtimes_own_roots. Counts: CI 5 failures (Linux, plus the Git-plumbing refusals) vs local 2-3 (macOS emulation) vs GREEN after the fix 14 tests (12 existing + 2 copies of the new test through the subclass) OK. The difference between 5 and 3 is not reproduced locally (CI traceback lines not available to me beyond the review excerpt).
+Why run 3 passed: UNVERIFIED. It is not caused by the merged batch: the run 3 base 0b5a4adb8 fails under the same emulation, D1711 (the not-set-up answer) predates run 3, and neither changed module creates or prepares owner state (login_store.py and runner_check_authority.py only mkdir below an existing parent; no `prepare_default_state_root` or `_prepare_owner_state` in either). I cannot derive the run 3 shard plan; the likely explanation is that the module did not run on a fresh account in that shard (run 3 shards were cut or ordered differently) but this is not proven.
+Product behaviour the user sees on a fresh account is the sentence "CoCoLo is not set up on this account yet", pinned by test_setup_sh FreshAccount tests (`test_fresh_account_owner_git_changes_leaves_the_home_unchanged_and_says_why`, `test_fresh_account_wizard_read_leaves_the_home_unchanged_and_answers_none`, the `--print-uncommitted` test); the wizard reaches `git_changes` only through those read-only summaries, and its install choice prepares the state first. LOW follow-up for 0.5.0 (no product change now): a git commit refused by the spawn guard on a not-set-up account surfaces as "the project repository is unavailable", which is misleading; it should say the account is not set up.
+Fix: `GitEffectTests.setUp` enters `guard_state_at(prepared_account_home(...), installer().attest.host_paths)` (D1727 pattern). New test `test_the_effects_run_against_the_tests_own_prepared_owner_state` (CI-OWNER-STATE-1).
+
+### codex:tests.test_golive_fix1 (CI run 4 shard 6: import-time failure)
+Chain: test_golive_fix1 -> test_golive_profiles -> test_container_launch_journal -> tests/test_container_runtime.py module level `real_podman_reason()` -> `subprocess.run([podman, "info", ...])` -> `child_launch._native_spawn_guard` raises NativeLaunchRefused ("CoCoLo cannot rule out a session: the owner state root is unsafe or unreadable ..."). RED under the emulation (without COCOLO_SKIP_REAL_PODMAN): the import of tests.test_golive_fix1 raised that exception at child_launch.py:839. Fix: `real_podman_reason()` now runs under `probe_owner_state()` (private account home with a prepared 0700 `.local/state/codex-agents`, `XDG_STATE_HOME` emptied), the guard untouched. New test `ProbeOwnerStateTests.test_the_import_time_probe_runs_on_an_account_without_owner_state` (CI-OWNER-STATE-2): a stand-in executable named podman answers v1 on an account with no state; RED (probe without the scope): NativeLaunchRefused error; GREEN: probe returns "not v2". GREEN for the import: test_golive_fix1 8 tests OK under the emulation.
+
+### D1757 evidence (fix round 2; verbatim outputs, paths scrubbed to <repo>, <python>)
+
+#### Real-podman path on CI (from code, not run)
+ci.yml jobs unit, integration and full have no podman or image step and no COCOLO_SKIP_REAL_PODMAN line; only linux-limits installs and pulls podman. The probe (tests/test_container_runtime.py, `real_podman_reason`): no podman at any of PODMAN_PATHS returns (None, "podman is not installed"); podman present but the image absent returns (None, "python:3.12-slim is not present (these tests never pull)"). The shard-6 traceback establishes that a podman executable was selected, not that podman was usable or the image absent. If the image is absent, the reported probe logic skips gated classes. Image absence and resulting CI skips remain unverified from these attachments; absence of an explicit pull step alone does not establish image absence (D1762: CI run 5 is the proof; a gated-class failure there reopens this).skipIf(REAL_PODMAN is None, ...) in test_container_recovery, test_container_launch_journal, test_container_stop and others) skips at class level before any setUpClass, so no gated test spawns podman on integration. The probe itself runs under `probe_owner_state()`, so a runner that has podman is probed without refusal. Only a machine WITH podman AND the image present would run the gated classes: here (podman and image present) they pass on this account (codex test_container_recovery + test_container_stop, 93 OK, 58 s) and under the fresh-account emulation without COCOLO_SKIP_REAL_PODMAN they fail (27 errors, 1 failure of 126 across recovery, stop, launch_journal), because those fixtures start podman under the guard with no owner state. That cannot happen on the CI integration or full jobs as configured; LOW follow-up (0.5.0): if a job ever pre-pulls the image on a fresh account, the real-container fixtures need the same private prepared state.
+
+#### Emulation command (scratch helper, not committed: patches pwd.getpwuid to an empty temp folder, HOME there, XDG_STATE_HOME unset, then unittest)
+```
+cd <worktree> && COCOLO_SKIP_REAL_PODMAN=1 <venv>/bin/python -B emu.py test_setup_wizard_git
+```
+The third failure on the two old commits (TemporaryFolderTests) is an artifact of where my scratch worktrees sit (inside the system temp folder); it does not occur in the repository worktree at head and is unrelated.
+Summary (raw output kept in the private control project):
+- RED on 8508c69a1: 12 tests, failed (failures=3), 2.173 s.
+- RED on 0b5a4adb8: 12 tests, failed (failures=3), 2.103 s.
+- GREEN on head: 14 tests, passed, 2.713 s.
+
+#### Product lines (effects.py git_changes, install.py owner_state_not_set_up, git_plumbing.py)
+```
+def git_changes(project, paths: list[str], why: list | None = None, *, resume_install: bool = False,
+                refusal_codes: list | None = None) -> list[str] | None:
+    """W5.1, W5.2: the paths under `paths` with uncommitted changes (a rename's both names), literal
+    paths only; None when Git could not answer or must not run (a helper named, W1.4). `why`, when
+    given, receives the installer's reason (a fixed sentence) for a None."""
+    if git_helpers(project) != []:
+        return None
+    install = installer()
+    try:
+        # D1711: a read-only summary never prepares owner state; setup prepares it only after the install choice.
+        if install.owner_state_not_set_up():
+            if why is not None:
+                why.append(install.NOT_SET_UP)
+            return None
+        changes = install.install_changes if resume_install else install.project_changes
+        return changes(Path(project), list(paths))
+    except install.InstallRefused as exc:
+        if refusal_codes is not None and exc.code in install.INSTALL_REFUSAL_CODES:
+            refusal_codes.append(exc.code)
+        if why is not None:
+            why.append(str(exc))
+        return None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        if why is not None:
+            why.append("Git could not be run")
+        return None
+----- scripts/install.py:2463-2472
+def owner_state_not_set_up() -> bool:
+    """D1711: read-only. True when this account has never been set up (no owner state, no surviving history).
+    Never creates anything; any other refusal answers False and keeps its ordinary route."""
+    try:
+        _prepare_owner_state(preview=True)
+    except OwnerStateNotSetUp:
+        return True
+    except InstallRefused:
+        return False  # any other refusal keeps its ordinary route: project_changes/install_changes refuse again on their own
+    return False
+----- git_plumbing.py:380-390
+            "--show-toplevel", "--git-dir", "--git-common-dir", text=True, timeout=request_timeout(),
+            max_output_bytes=65_536, deadline=deadline,
+        )
+    except (OSError, UnicodeError, ValueError, subprocess.SubprocessError):
+        return "the project repository is unavailable"
+    lines = completed.stdout.splitlines()
+    if completed.returncode != 0 or len(lines) != 3:
+        return "the project repository is unavailable"
+    project = Path(os.path.realpath(root))
+    top, git_directory, common_directory = (Path(os.path.realpath(line)) for line in lines)
+    if top != project:
+```
+
+#### grep in the two re-pinned modules
+- Command: `grep -n "_prepare_owner_state\|prepare_default_state_root" login_store.py runner_check_authority.py`; output: (no output; exit status 1)
+
+#### probe_owner_state RED / GREEN (CI-OWNER-STATE-2 test, fresh-account emulation, COCOLO_SKIP_REAL_PODMAN unset)
+Summary (raw output kept in the private control project):
+- RED (probe without the scope): 1 tests, failed (errors=1), 0.005 s.
+- GREEN: 1 tests, passed, 0.250 s.
+
+
+### D1762 acceptance (independent decision split)
+Claude (b) accept with a wording correction; Codex (c) hold on one evidence MED (the emulation does not by itself establish the cause of the CI 'repository unavailable' failure). Primary decision (D1733 precedent, test-side only, no product change, no HIGH): accepted with the verifier's wording above; CI-conditional: CI run 5 must show test_setup_wizard_git, test_golive_fix1 and test_container_runtime green on the fresh runner account, otherwise the change is reopened.
+## D1759 (CI run 4 integration shard 4, fresh account; test-side only, no product change, no accepted assertion or threshold changed)
+Emulation (local, never committed): a sitecustomize on PYTHONPATH patches `pwd.getpwuid` to a fresh empty folder (no ~/.codex, no owner state) in the test process AND every Python child it starts; unittest via `python -B -m unittest` from packages/codex-agents. Base 8508c69a1 for RED.
+1. test_bridge_contract_boundary (cause 1 class of D1752/D1716, personal-instructions check reads `<account home>/.codex`; locally the runner-session guard refuses first). Fix: `setUp` uses `golive_native_paths.sessions_root` and `account_home` (private places, both checks stay live), requirement D1759-FRESH-ACCOUNT (tests/requirements/ci-d1759.json). RED under emulation at base, verbatim:
+Summary (raw output kept in the private control project):
+- 3 tests, failed (failures=2, errors=2), 0.141 s.
+(Locally the session guard refuses first. With `sessions_root` supplied and `account_home` NOT supplied (scratch subclass, same emulation) the failure is exactly the CI one, verbatim: `codex_agents.child_launch.CodexPersonalInstructionsRefused: codex_personal_instructions_present`, `Ran 1 test in 0.006s FAILED (errors=2)`; so `account_home` is what cures the CI symptom. CI showed the personal-instructions refusal CodexPersonalInstructionsRefused: codex_personal_instructions_present at child_launch.py:189 for the two dispatch subTests that reach the check.) GREEN, same emulation: `Ran 3 tests in 0.109s OK`.
+The class-wide `setUp` only patches in-process account/session lookups (`golive_native_paths.sessions_root`: `child_launch.runner_sessions_root` -> private folder; `account_home`: `providers._home` -> private home with an empty `.codex`, HOME for that test); the other two tests of the class (client-observation callbacks run in a fresh program) passed unchanged in the same runs. Helper bodies: tests/golive_native_paths.py `sessions_root`, `account_home`, `codex_home` (private_folder cleanup registered with addCleanup).
+2. test_lifecycle_cli_runtime test_unconfigured_frontend_and_missing_runtime_have_no_direct_fallback: NOT a fresh-account state cause (passes under the emulation); TIMEOUT of the CLI's 12 s bound (`communicate(timeout=12)`, unchanged). The `absent` call has no service, so the CLI makes its best-effort collector and project-service starts. Fix: only that call sets the fixture opt-in. The flag is read only by the test fixture: `grep -rn COCOLO_TEST_ENDED_SERVICE_STARTS packages/codex-agents/native-package scripts` prints nothing (no product file reads it); tests/ users: dispatch_cli_fixture.py, test_cli_billing_runtime.py, test_cli_open_client_runtime.py (and now this test).
+   Fixture code the opt-in takes, verbatim (tests/dispatch_cli_fixture.py lines 24-60, then lines 125-127):
+```
+NO_SERVICE_SPAWN = 'COCOLO_TEST_ENDED_SERVICE_STARTS'
+# S10 HM-6 (decision 363): a new run's open asks the project host's run driver `run.check` and fails closed without
+# one. A fixture with no run driver opts in (this variable) to a protocol-valid `ready` answer for that one
+# operation; the real `_run_driver` and its reply validation still run, and every other driver call still fails.
+RUN_CHECK_READY = 'COCOLO_TEST_RUN_CHECK_READY'
+
+
+class _EndedProcess:
+    returncode = 2
+
+    def poll(self):
+        return 2
+
+
+def _ended_service_starts(stack):
+    import subprocess
+    from codex_agents import collector_runtime, project_host_client
+    real_popen, real_spawn = subprocess.Popen, os.posix_spawn
+
+    def popen(argv, *args, **kwargs):
+        return _EndedProcess() if 'learning-serve' in argv else real_popen(argv, *args, **kwargs)
+
+    def spawn(path, argv, env, **kwargs):
+        # The host's own start becomes a process that ends at once; its file actions (report file) are kept.
+        return real_spawn(path, [path, '-I', '-S', '-B', '-c', 'pass'], env, **kwargs)
+
+    class Shim(types.ModuleType):
+        def __init__(self, module, **replaced):
+            super().__init__(module.__name__)
+            self._module, self._replaced = module, replaced
+
+        def __getattr__(self, name):
+            return self._replaced[name] if name in self._replaced else getattr(self._module, name)
+
+    stack.enter_context(mock.patch.object(collector_runtime, 'subprocess', new=Shim(subprocess, Popen=popen)))
+    stack.enter_context(mock.patch.object(project_host_client, 'os', new=Shim(os, posix_spawn=spawn)))
+
+```
+```
+        with contextlib.ExitStack() as stack:
+            if os.environ.get(NO_SERVICE_SPAWN) == '1':
+                _ended_service_starts(stack)
+```
+   Only the collector start (`collector_runtime.subprocess.Popen` when argv contains `learning-serve`) and the project host start (`project_host_client.os.posix_spawn`, replaced by an immediately ending `python -c pass`) are substituted; every other Popen goes to the real one. The CLI product code around them (the wait, health counter, reason code) runs unchanged, and the assertion is still exercised with the opt-in (test lines 150-151, verbatim):
+```
+        absent = self.cli('learning-open-orchestration', '--request-id', 'absent', expected=2, no_service=True)
+        self.assertEqual('orchestration_client_unavailable', absent['reason_code'])
+```
+   Run output (emulation, test alone): `Ran 1 test in 8.667s OK` (before the change 11.461s). Per-call duration of the `absent` call alone, same emulation, scratch timing of `self.cli(...)` four times alternating: `no_service=False: 6.69 s`, `no_service=True: 4.08 s`, `no_service=False: 6.24 s`, `no_service=True: 3.92 s`. Local evidence only; no extrapolation to the runner is claimed. The CI call duration was not recorded (CI reports only `timed out after 12 seconds`); CI run 5 decides.
+3. test_cli_open_client_runtime: not reproduced as a fresh-account failure. Clean per-module emulation run of this module alone, verbatim summary: `Ran 4 tests in 175.237s` / `OK`. Disposition: Known risk, owner: primary. If CI run 5 again shows test_cli_open_client_runtime wait_api (12 s, accepted deadline) expiring or the module over its CI limit, the primary raises an owner question with the measurements; no accepted deadline is changed without the owner. (Same CI-limit note: module 136.5 s against the 120 s limit; 44 s in test-timings.json.)
+4. test_e2a_wake_wire: cause undetermined; passed the CI kept rerun and the emulation; recurrence risk recorded. Kept-rerun result (rerun-codex_tests.test_e2a_wake_wire.txt): `"units": 2, "tests": {"codex": 31}, "failed_units": [],`. Both CI failures (E2a_6, E2a_7) were the first CLI `learning-open-orchestration`, which returned `orchestration_client_unavailable` (the client's generic dispatch-error reason, client timeout 10 s); load, a readiness race or another service failure are not distinguished. The emulation run of the module alone found ONE fresh-account error that CI did not list (different test): `WakePublisherTests.test_E2a_7_unreachable_collector_lets_the_write_proceed_flagged` cleanup ran `subprocess.run(['rm','-rf',...])` in-process and the spawn guard refused it (`NativeLaunchRefused: CoCoLo cannot rule out a session: the owner state root is unsafe or unreadable...`), `Ran 31 tests in 94.345s FAILED (errors=1)`. Fixed test-side: both cleanups use `shutil.rmtree(..., ignore_errors=True)` (no process start). GREEN, same emulation: `Ran 31 tests in 89.308s OK`.
+Per-module counts (wrapper, COCOLO_SKIP_REAL_PODMAN=1 tools/run-tests.sh codex): test_bridge_contract_boundary 3, test_lifecycle_cli_runtime 4, test_cli_open_client_runtime 4, test_e2a_wake_wire 31: together `Ran 42 tests in 183.787s OK` (lanes parallel, 183.8 s is the slowest lane). After the e2a change, test_e2a_wake_wire alone: `Ran 31 tests in 152.263s OK`. Layer guard (parallel_tests.py --module) for bridge, lifecycle and e2a: rc=0 each. Root test_generate_test_metadata `Ran 8 tests OK`. Ruff clean; catalogue regenerated twice, byte-identical.
+Round 2 evidence (documentation only; all quoted results are "reported" local runs).
+- Helpers used by the bridge fix, verbatim (tests/golive_native_paths.py lines 56-90; `codex_home` runs inside `account_home`; both product checks stay live, only the folders they read are private, cleanup by addCleanup/enterContext):
+```
+def private_folder(test):
+    folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
+    test.addCleanup(folder.cleanup)
+    return Path(os.path.realpath(folder.name))
+
+
+def sessions_root(test):
+    """Point the runner-session records at a private folder (never the owner's state)."""
+    root = private_folder(test) / child_launch.RUNNER_SESSIONS_FOLDER
+    test.enterContext(mock.patch.object(child_launch, 'runner_sessions_root', return_value=root))
+    return root
+
+
+def account_home(test):
+    """D1716: a private account home that holds an empty Codex home, so the personal-instructions check passes on a
+    machine (a CI runner) that has no ~/.codex. The check itself stays live; only the account home it reads is private."""
+    from codex_agents import providers
+    home = private_folder(test) / 'account-home'
+    (home / '.codex').mkdir(parents=True, mode=0o700)
+    test.enterContext(mock.patch.object(providers, '_home', return_value=str(home)))
+    codex_home(test, home)
+    return home
+
+
+def codex_home(test, home=None):
+    """D1718: a launch built with no explicit environment reads this process's HOME (CODEX_HOME unset), not the account
+    database: give it a private home holding an empty .codex, as a CI runner (which has no ~/.codex) needs. Nothing else
+    is replaced."""
+    if home is None:
+        home = private_folder(test) / 'codex-home-parent'
+        home.mkdir(mode=0o700)
+        (home / '.codex').mkdir(mode=0o700)
+    test.enterContext(mock.patch.dict(os.environ, {'HOME': str(home)}))
+    return home
+
+```
+  Class test output with them in use (reported, `python -B -m unittest -v tests.test_bridge_contract_boundary`, real account): `test_client_observation_callbacks_work_without_loading_persistence ... ok`, `test_dispatch_checks_resolved_client_before_claiming_or_launching ... ok`, `test_owner_exception_reexport_preserves_existing_client_catches ... ok`, `Ran 3 tests in 0.132s OK`; under the emulation `Ran 3 tests in 0.109s OK` (see item 1).
+- e2a cleanup change, verbatim (tests/test_e2a_wake_wire.py; base had `self.addCleanup(lambda: subprocess.run(['rm', '-rf', str(base)], check=False))` at line 236 and `case.addCleanup(lambda: subprocess.run(['rm', '-rf', str(self.base)], check=False))` at line 584; now):
+```
+11:import shutil
+237:        self.addCleanup(shutil.rmtree, base, ignore_errors=True)  # D1759: no process start (a fresh account's spawn guard refuses it)
+585:        case.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+```
+- Opt-in flag readers, command and output (from the worktree root):
+- Command: `grep -rn "COCOLO_TEST_ENDED_SERVICE_STARTS" packages/codex-agents/native-package scripts`; `echo "rc=$?"`; output: rc=1
+  (no match, no output: no product or script file reads it. Test-side readers: `grep -rln COCOLO_TEST_ENDED_SERVICE_STARTS packages/codex-agents/tests` lists dispatch_cli_fixture.py, test_cli_observation_runtime.py, test_cli_billing_runtime.py, test_cli_open_client_runtime.py, test_lifecycle_cli_runtime.py.)
+- What the 120 s limit governs: the module's layer budget (scenario layer, 60 s) times `ci_factor` 2.0 = 120 s (scripts/test-budget-policy.json, quoted): "CI limit = layer budget or debt ceiling x ci_factor; one run fails only above fail_once_over x limit; over the limit in two consecutive CI runs fails (requirements job)" with `"ci_factor": 2.0, "fail_once_over": 1.5`. A single overrun is reported, scripts/parallel_tests.py:749 and 872-873: "OVER CI LIMIT (reported; fails if over again next CI run)"; the second consecutive one prints "OVER CI LIMIT TWICE (fails)". The local emulation runs quoted above (175.237 s for test_cli_open_client_runtime, 152.263 s for test_e2a_wake_wire) are wall times under emulation on a loaded machine, reported, and not comparable with the CI limit or with test-timings.json (44 s for cli_open).
+
+### D1763 acceptance (independent decision split)
+Claude (b) accept with documentation corrections; Codex (c) hold: CI readiness unverified. Primary decision (D1733/D1762 precedent: test-side only, no product change, no HIGH; CI is the only real fresh-account proof): ACCEPTED with the verifier's exact wording, CI-conditional.
+- CI run 4 recorded test_lifecycle_cli_runtime at 134.376 s for four tests. Its applicable CI limit and overrun history are not attached. Local call savings do not establish target-runner compliance; if run 4 counted as an overrun, another consecutive overrun fails under the quoted policy.
+- The reported 136.5 s cli_open module duration is unverified; the attached 134.376 s summary belongs to lifecycle. The reported 44 s catalogue value is also not independently verified.
+- Condition: CI run 5 must show test_bridge_contract_boundary, test_lifecycle_cli_runtime and test_e2a_wake_wire green; test_cli_open_client_runtime and lifecycle timing are known risks owned by the primary (owner question with measurements if they fail again).
+## D1758 (CI run 4 integration shard 6 and shard 3; test-side only, no product change, no accepted assertion or threshold changed)
+Reproduced in a Linux container as the non-root `runner` user with no owner state (the CI account), not only the macOS emulation of D1752/D1754 (which cannot see what a fresh interpreter's own account is).
+1. `test_installer ..._creates_registered_project_partition_backup` (CI runs 3 and 4): cause is a fresh-account refusal, not a trust defect. The installed CLI, its collector and the backup tool run as fresh interpreters through the bootstrap of `helper_pins.pin_installed_runtime_processes`, which located `host_commands.account_home` but not `host_paths.account_home`. The child's own spawn guard (`child_launch.runner_session_active`) therefore read the passwd account (the runner account, no owner state) and refused ("cannot rule out a session"), which `collector_runtime` reports as "no trusted protected collector runtime"; the collector child then ended silently (status 2) and the next error was "collector did not become healthy". On a Mac the passwd account has state, so it passed. Fix: the helper prepares the located account's empty 0700 owner state and the bootstrap locates `host_paths.account_home` too. Requirement: an installed-runtime child must judge the located account, never the runner's.
+2. and 5. `test_cli_billing_runtime` / `test_cli_observation_runtime` bounded waits and the 6 s second-CLI assertion: not an owner-state refusal. Each fresh `dispatch_cli_fixture` process installed and verified its own full runtime (3.6 s unloaded on Linux, no APFS clone; 1.3 s of it the bytecode compile), twice that on CI. Fix: the class builds one installed fixture (`helper_pins.shared_fixture_authority`, slot 99) and hands its authority to every fresh CLI (`COCOLO_TEST_FIXTURE_AUTHORITY`, the same `authority` path nested helper processes already use); the child still verifies the copy with production code. Measured in the container: second-CLI test failed at 6.3 s before (alone, unloaded), passes after at 2 CPUs; at 1 CPU it passed once and failed once (borderline, see owner question).
+4. `test_rsf_s4_slots` 216.7 s vs 120 s: the nested `LearningStoreTests` fixture's cleanups were never run, so its `helper_pins` slot was never released and every one of 33 tests paid a full runtime install. Fix: `addCleanup(self.fixture.doCleanups)`. Container: 96.7 s to 33.7 s.
+6. `test_learning_cli_host` 225 s: split by test into `test_learning_cli_host` (3 tests) and `test_learning_cli_host_2` (2 tests), verbatim, registered in test-layers/test-stages/test-timings.
+3. `test_health_ledger_fix ..._under_process_writer` (hold 1.50 s vs .75): not reproduced (container, 1 or 6 CPUs: longest pass 0.17 s). Treated as CI storage stall; no change made. Owner question below.
+Open owner question (plain): the 6 s limit on a fresh CLI start and the .75 s ledger-hold limit are accepted thresholds; on the slow CI runner the work they time can legitimately take longer. May the owner allow the bounded `ci_factor()` for these two assertions? Until answered they are unchanged.
+
+### D1758 fix round 1 (review HOLD, no HIGH; test-side only, no accepted threshold or assertion changed)
+- Shared fixture (MED-1), what each child still runs: `dispatch_cli_fixture.main` passes the authority to `helper_pins.pin_helpers` (authority branch, tests/helper_pins.py), which calls `ServiceLaunchTests.protected` and so the production `host_commands.install_runtime_copy` (host_commands.py:1019): it reuses the existing copy only when `runtime_copy_problem` (host_commands.py:652; trust of the location, binding, byte-for-byte file set, manifest, external bytecode inventory by `bytecode_runtime.copy_inventory`, project manifest) finds no problem (outcome `unchanged`) and otherwise REBUILDS it (`replaced`). The CLI's own helper selection then runs `installed_helpers.protected_helper` -> `launch_target_problem` (host_commands.py:1520) -> `runtime_copy_problem`. Run output (scratch proof, shared copy built by `shared_fixture_authority`): `install_runtime_copy outcome: unchanged`; `runtime_copy_problem: None`; after appending one line to the copy's cli.py: `runtime_copy_problem: the runtime copy's files differ from its name` and `install_runtime_copy outcome: replaced`. The child profile still shows `runtime_copy_problem` 1.65 s (copy_inventory / verify_bytes recompile), so verification is not skipped; what is saved is the package install and the protected-copy build (about 1.2 s).
+- No test of the two classes asserts about its own install (grep of install, protected, manifest, runtime_copy, .codex in both files: no hit); the held-project scenario is unchanged (each test still has its own state root, ledger, project roots and account service; the shared part is only the installed runtime and the empty account home, keyed per project path, so there is no state to leak between tests). Correction of the earlier wording: the fixture is per PROCESS (slot 99, torn down by `helper_pins._clear_fixed_fixture` at exit), shared by both classes, not per class.
+- Observation CI failure that was not a timeout: `test_held_first_project_observation...` line 289 (before the edit) `assertEqual(1, self.jobs.snapshot()['active'])` -> `1 != 0` (CI run 4 shard 3 log). The fixture's hold `resume.wait(10)` is a safety release; each fresh CLI installed its own runtime (3.6 s unloaded, twice on CI), the 10 s safety release may have expired during second-CLI startup (inferred; the exact CI run 4 ordering was not reproduced). Same cause (per-process install) as the billing waits. The shared fixture shortens the second CLI; the safety release is now 60 s (the test releases the hold itself, `stop()` sets it too). This is a fixture release bound, not an assertion threshold.
+- Timing registration: `scripts/test-timings.json` IS in commit 6baf05640 (7 lines: the module entry for the split, test_learning_cli_host_2 21.3 s, test_learning_cli_host 25.0 s, and the two moved test keys); the review diff omitted it.
+- Out of scope, with owners: `test_runner_check_authority` E3 (replacement inode) and its 284 s budget -> D1760 (another builder). `test_project_service_startup` (153.8 s vs 120), `test_account_original_open` (126.0 vs 120), `test_s40_conformance_l20` (76.1 vs 68.2) are OVER CI LIMIT, reported, failing only if repeated -> watched in CI run 5.
+- Disposition: CI run 5 decides. If the 6 s fresh-CLI assertion or the .75 s ledger-hold assertion trips again, the owner question (bounded ci_factor, D1758 above) is asked; both stay unchanged until then.
+- Post-fix whole-module wall time (unloaded Mac, run-tests.sh, one lane each): test_cli_billing_runtime 161.4 s (13 tests; CI runs it as two units in parallel, parallel_tests 96.4 s for the two fragments on this Mac), test_cli_observation_runtime 66.6 s (7 tests). Linux container at 1 CPU (about CI speed, one process): billing 145.9 s, observation 121.0 s, against the CI limit 124.54 s for billing and 120 s for the enforced budget. Residual risk, stated plainly: billing as one process at CI speed is above 124.54 s; CI run 4 reported it at 146.104 s and 138.255 s against 124.54 s before this change; after it, one process at 1 CPU is 145.9 s and the two planned units are 78 s and 67 s; whether the limit applies per unit or to the aggregate is not established, so billing is MED-open until CI run 5, and the 6 s assertion was borderline at 1 CPU. CI run 5 decides.
+
+### D1758 fix round 2: verbatim evidence (tests/helper_pins.py at this commit; line: text)
+
+```
+87: def _fixed_fixture(slot):
+88:     global _fixture_workspace
+89:     if slot in _fixture_paths:
+90:         return _fixture_paths[slot]
+91:     _load_fixture_modules()
+92:     from tests import test_dupd1_service_launch as fixture
+93:     from tests.support import TEMP_ROOT
+94:     from codex_agents import host_commands, host_paths
+95:     from codex_agents.learning_store import LearningState
+96:     from codex_agents.collector_paths import default_state_root
+97:     if _fixture_workspace is None:
+98:         _fixture_workspace = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
+99:     slot_root = Path(_fixture_workspace.name).resolve() / ('fixture' if slot == 0 else f'fixture-{slot}')
+100:     slot_root.mkdir()
+101:     owner = fixture.ServiceLaunchTests()
+102:     owner.base = slot_root / 'working'
+103:     owner.base.mkdir()
+104:     owner.home = owner.base / 'home'
+105:     owner.home.mkdir()
+106:     owner.state = LearningState(owner.base / 'state')
+107:     with contextlib.ExitStack() as identity:
+108:         for patch in _real_runtime_identity():
+109:             identity.enter_context(patch)
+110:         return _install_fixture(slot, slot_root, owner, host_commands, host_paths, LearningState, default_state_root)
+111: 
+112: 
+...
+139: def shared_fixture_authority():
+140:     """D1758: one installed fixture for the fresh CLI processes of a test class, built once per process.
+141: 
+142:     Every fresh CLI of dispatch_cli_fixture otherwise installs and verifies its own full runtime (about 3.6 s
+143:     unloaded on Linux, where no APFS clone exists; the bytecode compile alone is 1.3 s). A test that starts several
+144:     CLIs passes this authority in FIXTURE_AUTHORITY_ENV; each child then selects the already installed copy through
+145:     the same `authority` path the nested helper processes use, still verified by production code. Nothing is patched
+146:     in this process.
+147:     """
+148:     import json
+149:     owner, project, _copy, _template = _fixed_fixture(_SHARED_SLOT)
+150:     return json.dumps({'home': str(owner.home), 'project': str(project)})
+151: 
+152: 
+...
+167: @atexit.register
+168: def _clear_fixed_fixture():
+169:     if _fixture_workspace is not None:
+170:         _fixture_workspace.cleanup()
+171: 
+...
+311:     if authority is None:
+312:         owner, project, copy = _reset_fixed_fixture(case)
+313:     else:
+314:         owner = fixture.ServiceLaunchTests()
+315:         owner.setUp()
+316:         case.addCleanup(owner.doCleanups)
+317:         owner.home = Path(authority['home'])
+318:         project = Path(authority['project'])
+319:         copy = owner.protected(project)
+320:     case.enterContext(_located(owner))
+321:     case.enterContext(mock.patch.object(host_paths, 'account_home', lambda: owner.home))
+```
+
+Child entry (tests/dispatch_cli_fixture.py):
+```
+82: def main():
+83:     import atexit
+84:     import unittest
+85:     from tests.helper_pins import pin_helper_processes
+86:     fixture_authority = unittest.TestCase()
+87:     from tests.helper_pins import FIXTURE_AUTHORITY_ENV
+88:     import json
+89:     raw = os.environ.pop(FIXTURE_AUTHORITY_ENV, None)
+90:     pin_helper_processes(fixture_authority, authority=None if raw is None else json.loads(raw))
+91:     atexit.register(fixture_authority.doCleanups)
+92:     # tests.support selects a default host for in-process tests. This fresh CLI
+```
+
+Per-test state (tests/test_cli_billing_runtime.py setUp: its own account service, state root `self.state`, listener socket and hint for `self.fixture.project`; the observation class builds the same per test in its setUp from `AccountObservationTests`, with `self.roots`/`self.state` per test):
+```
+32:     def setUpClass(cls):
+33:         # TESTSPEED-4: the fresh CLIs share one bytecode cache outside the source tree, so only the first compiles.
+34:         cls.bytecode = tempfile.mkdtemp(prefix='cli-pyc-')
+35:         cls.addClassCleanup(shutil.rmtree, cls.bytecode, ignore_errors=True)
+36:         from tests.helper_pins import shared_fixture_authority
+37:         cls.authority = shared_fixture_authority()
+38: 
+39:     def setUp(self):
+40:         fixtures.AccountBillingJobTests.setUp(self)
+41:         self.service.close()
+42:         self.runtime = COLLECTOR_RUNTIME_DIGEST
+43:         self.service = AccountService(self.runtime, self.views, authorizer=self.authorize,
+44:                                       claim_jobs=self.claims, observation_jobs=self.observations)
+45:         self.ingress = AccountIngress(self.service, AccountIngressLimits(4, 1, 5, 2, 15_000_000_000, 1_000_000))
+46:         self.ingress.bootstrap()
+47:         self.state = CollectorPaths(self.fixture.state.root)
+48:         self.endpoint = self.state.root/'billing.sock'
+```
+
+No test overrides the authority: the only writers of COCOLO_TEST_FIXTURE_AUTHORITY are test_cli_billing_runtime.py (start(), before `env.update(environment or {})`, which no test feeds that name) and test_cli_observation_runtime.py (start()); grep over tests/*.py found no other.
+
+Scratch tamper run (verbatim):
+```
+existing shared copy, production install_runtime_copy outcome: unchanged
+runtime_copy_problem: None
+after tamper, runtime_copy_problem: the runtime copy's files differ from its name
+after tamper, install_runtime_copy outcome: replaced
+```
+Child call chain correction: `dispatch_cli_fixture.main` calls `pin_helper_processes(case, authority=...)`, which calls `pin_helpers(case, digests=None, authority=authority)` (the authority branch above).
+
+Split of test_cli_observation_runtime (verbatim, by test; subclass pattern of test_installer_2) into test_cli_observation_runtime (3 tests) and test_cli_observation_runtime_2 (4 tests), registered in test-layers, test-stages and test-timings. Linux container, 1 CPU, each alone, plain unittest: observation 57 s (3 tests 55.1 s), observation_2 82 s (4 tests 79.7 s); billing as the two units parallel_tests plans, each alone: unit 0 (7 tests) 78 s, unit 1 (6 tests) 67 s, against 124.54 s; test_learning_cli_host_2 28 s (2 tests 26.1 s); test_learning_cli_host 19 s (3 tests; in this plain container run 2 of them fail on the missing host marker environment that run-tests.sh/CI supply, so only its time counts, as in round 1). Whether the 124.54 s limit applies per fragment or to their aggregate is not defined here: the aggregate of the two units run one after the other is 145 s.
+The 6 s fresh-CLI assertion in the same container run with all 20 tests of observation and billing in one process (1 CPU) measured 8.48 s (FAIL), and 15.9 s test time otherwise passes alone; it stays unchanged and is the owner question.
+
+Observation regression (held first project). Original mechanism: the hold (`resume.wait`) is released by a timer inside the test process while the second fresh CLI is still starting; with a 2 s release and a per-process install (container, 1 CPU) the first observation ended before the second CLI finished: `AssertionError: 2 is not None` (the `first.poll()` assertion, the first CLI had already ended with status 2). The CI run 4 line was the same family one assertion later (`assertEqual(1, jobs.snapshot()['active'])`: `1 != 0`); the exact CI ordering was not reproduced (the original 10 s release with per-process install passed at 1, 0.7 and 0.55 CPU, and failed with the first.poll() symptom at 0.4 CPU for original and current alike), so the 10 s expiry is the inference, not a measured fact. After the change (60 s release, shared fixture) the retained assertions pass: `Ran 1 test ... OK` at 1, 0.7 and 0.55 CPU (14.1 s, 17.3 s, 20.2 s).
+
+### D1765 acceptance (independent decision split)
+Claude (b) accept with corrections; Codex (c) hold: shared-fixture source completeness, timing under CI accounting, learning_cli_host results with host markers. Primary decision (D1733/D1762/D1763 precedent: test-side only, no product change, no accepted assertion or threshold changed, no HIGH; per-unit versus aggregate limit accounting and CI-runner timing are settled only by CI): ACCEPTED CI-conditional with the verifier's causal wording (test comment and above).
+- Billing is MED-open: if CI run 5 reports test_cli_billing_runtime over 124.54 s again, split it by test into three modules (subclass pattern of test_cli_observation_runtime_2) before any limit or ci_factor change.
+- The 10 s expiry as CI cause is inferred; only the fixture safety release (60 s) changed, no assertion; the retained-assertion runs are the reported 1, 0.7 and 0.55 CPU results above. The 0.4 CPU first.poll() failure is unchanged and out of scope.
+- learning_cli_host timing in the plain container included two failures (no host markers); its results with host markers are the run-tests.sh merged-tree run recorded in D1765.
+- Condition: CI run 5 shows the shard 3/6 modules green; the 6 s and .75 s accepted assertions stay owner questions if they trip.
+## D1761 (CI run 4 integration shards 1 and 5; test-side only, no product change, no accepted assertion, threshold or deadline changed)
+Requirement (D1761): a CI runner account has no `~/.codex` and no owner state, and every Python child a test starts (collector, supervisor fixture, replay lane, CLI) reads that account from its own password-database entry, never the test process's patches. A test whose child needs the owner state (the native-spawn guard) or an empty Codex home (the personal-instructions check) gives that child the TEST's own prepared account; the product guards stay live. The existing tests are the evidence (no new test: nothing new is asserted about the product).
+Emulation (scratch, not committed; `emu_pt2.py`): `scripts/parallel_tests.py` with the workers' `pwd.getpwuid` and HOME pointing at a fresh empty folder (no `.codex`, no owner state), AND every `subprocess.Popen` of a Python child rewritten to patch `pwd.getpwuid` the same way before running its target, at any depth (the earlier emulations of D1752/D1754 stopped at the worker and could not see fresh children). Verified against CI: the same counts reproduce (`test_collector_first_response` 5 failures; `test_reply_shape_lanes_process` failures=1 errors=1; `test_prompt_stdin` failures=5 errors=4; `test_providers` failures=3; `test_codex_activity_execution` failures=7).
+Causes (all fresh-account, test-side):
+1. Supervisor fixture (`test_project_execution_processes#0/#1`, `test_dispatch_client_runtime#0/#1`): the fixture process runs `bridge.run_codex`, which reads the account home for the Codex personal-instructions check and starts the inert client through the native-spawn guard; both saw the runner account. Fix: the test passes its prepared account home (`owner_state_environment`, now also holding an empty 0700 `.codex`) in the fixture's input; the fixture patches `providers._home` and every loaded `host_paths.account_home` to it.
+2. `test_codex_activity_execution`, `test_status_write_frequency` (shared fixture), `test_prompt_stdin` (Codex cases): the launch builds its child environment from `providers._home()` (password database), so the D1718 `CODEX_HOME` patch did nothing. Fix: `golive_native_paths.account_home(self)` (private account home with an empty `.codex`; patches `providers._home` and HOME).
+3. `test_collector_first_response` (5 tests): the collector (`learning-serve`) re-executes itself (`cli.py:3393 os.execv`), which the spawn guard refuses while the account has no owner state ("cannot rule out a session"); the child ends with exit 2 and the test sees "collector did not become healthy". Fix: the collector gets the test's prepared account (`owner_state_environment`) on both starts (direct and through the takeover launcher).
+4. `test_providers` AdmissionTests sigkill (3 subtests): the child process verifies the owner's attestation with `ssh-keygen`, refused by the guard in a fresh account, so no attestation verified and `billing_attestation_missing`. Fix: the two child runs get `owner_state_environment`.
+5. `test_reply_shape_lanes_process`: the replay lane replays real test modules in `python -I` children (HOME=tmp); their helper processes were refused by the guard. Fix: `reply_lanes.run_one` creates the lane's own empty owner-only state under its private HOME and the lane process (`capture`) reads that home as its account (`host_paths.account_home` patched in the lane process; modules that pin their own helper home patch over it as before). A first version passed `XDG_STATE_HOME` instead and broke every replayed module that relocates HOME (`test_reply_shape_live` lanes errored); it was dropped. Checked: the process test and `test_reply_shape_lanes` (14 tests OK), and one real replay lane (`test_project_host_open`, 21 cases, 0 issues, 22 s). The full `test_reply_shape_live` replay (about 10.5 min alone) was not re-run.
+Not fresh-account (reported, not changed): `test_service_host` (CLI call to a stopped host exceeds `communicate(timeout=15)` only under CPU load: reproduced with 36 busy loops on 18 CPUs, same test, "Ran 8 tests in 111.282s"; passes unloaded); `test_publication_replay_driver` (fixed 50 s module deadline, 98 s on CI for 2 fragments, 39 s emulated unloaded; the id108 builder owns the replay-driver deadline decision D1748/D1751); `test_project_cold_start_r4` (passed its kept rerun, passes emulated); `test_golive_git_admission` (module import of `test_container_runtime`'s real-podman probe: r108); `test_review_verdict_required` (metadata test: the two renamed names are already gone in the base; passes in the run-tests wrapper below); `test_s26_container_dispatch` excluded (owner question Q1722b).
+Budget: `test_learning_cli_keys_upgrade` split by test into `..._keys_upgrade` (5 tests) and `..._upgrade_paths` (6 tests); `test_learning_cli_records` split into `..._records` (4 tests) and `..._records_l3` (the one `test_installed_l3_l4_commands_persist_closed_records`, which alone runs 60.7 s locally unloaded: about 9 learning CLI children at 6.6 s each, none of it a fresh-account effect: the same 6.6 s per command is measured with and without the emulation). Tests moved verbatim (AST of every method equal before and after: 11 = 5 + 6, 5 = 4 + 1); registered in test-layers, test-stages, test-timings. No ceiling raised. Residual: `..._records_l3` alone is a single test at 60.7 s (CI limit 120 s at ci_factor 2.0): it can only be fixed by cutting the per-command cost or splitting that one test body, which is an owner decision (see the report).
+
+### D1761 evidence (verbatim; scratch emulation `emu_pt2.py`, run on the base 8508c69a1 test files, then at the fixed head)
+RED on base (emulated fresh account; lines kept from the runner output, home paths scrubbed):
+Summary (raw output kept in the private control project):
+- RED test_collector_first_response: 5 tests, failed (failures=5), 5.234 s.
+- RED test_codex_activity_execution: 7 tests, failed (failures=7), 14.282 s.
+- RED test_status_write_frequency: 3 tests, failed (failures=1), 9.658 s.
+- RED test_prompt_stdin: 18 tests, failed (failures=5, errors=4), 0.528 s.
+- RED test_project_execution_processes: 5 tests, failed (failures=2), 49.743 s.
+- RED test_project_execution_processes: 4 tests, failed (failures=3), 58.456 s.
+- RED test_dispatch_client_runtime: 3 tests, failed (failures=1), 26.942 s.
+- RED test_dispatch_client_runtime: 2 tests, failed (failures=2), 28.399 s.
+- RED test_providers: 54 tests, failed (failures=3), 9.553 s.
+- RED test_reply_shape_lanes_process: 4 tests, failed (failures=1, errors=1), 4.076 s.
+GREEN at the fixed head, same emulation, one module per run: `test_collector_first_response`, `test_codex_activity_execution`, `test_status_write_frequency`, `test_prompt_stdin`, `test_project_execution_processes` (units #0/#1), `test_dispatch_client_runtime` (#0/#1), `test_providers`, `test_reply_shape_lanes_process`: no FAILED line, no failures. Layer guard (`parallel_tests.py --module codex:tests.<module>`, real account): all eight and the four split modules `failed_units: []`, `metadata_errors: []`; seconds: collector_first_response 10.7, project_execution_processes 32.5 (report-only 60.9 > 60 over two fragments, CI limit 120), dispatch_client_runtime 28.4, providers 13.9, reply_shape_lanes_process 8.6, prompt_stdin 1.4, learning_cli_keys_upgrade 38.6, learning_cli_upgrade_paths 34.4, learning_cli_records 40.2, learning_cli_records_l3 60.7 (OVER 60, report-only; the single-test residual above).
+
+
+## D1761 fix round 1 (review run 040-108-int8-review-run-20261215-050040; test-side only, no product file, assertion, threshold, deadline or ceiling changed)
+
+### 1. records_l3 split by stage (item 1)
+`test_installed_l3_l4_commands_persist_closed_records` (60.7 s alone, one body) is now four tests; every command moved unchanged and the 8 assertion calls of the base are all present (mechanical check: sorted `ast.dump` of every `assert*` call in base d5d54938b equals the union of both new files, 8 = 8; round 1 had dropped the labels_digest assertion, restored in 1b). The base's end-of-scenario record counts now run in the stage that creates each record, each against a fresh per-test ledger: `grader_calibration` count 1 in the calibration test, `evaluation_case` count 1 in the mined-case test (a count after the whole scenario and a count after the stage that wrote it see the same single record). The setup is repeated per test by the stage that needs it: `test_learning_cli_records_l3` has `..._feedback_is_prepared_signed_and_recorded` (22.8 s) and `..._mined_case_is_reviewed_and_frozen` (20.4 s, ends with the evaluation_case record check); `test_learning_cli_records_l3_b` has `..._analysis_and_candidate_generation` (20.4 s) and `..._grader_calibration_is_prepared_signed_and_recorded` (22.9 s, ends with the grader_calibration record check). Module seconds (local, layer guard): l3 44.3, l3_b 47.3 (was 60.7); both far under the 120 s CI limit. Registered in test-layers, test-stages, test-timings.
+
+### 2. Disposition of every OVER CI LIMIT module in the CI run 4 excerpt (local run-tests/parallel_tests measurement; no Linux container at 1 CPU was available in this session, so the CI value is estimated from the CI/local ratio of about 1.6 seen on the billing modules)
+| Module | CI s | Disposition | Local s after |
+|---|---|---|---|
+| test_account_billing_admission | 152.6 | split by test (25 + 26 tests, verbatim) into test_account_billing_admission and test_account_billing_admission_p2, registered | 17.6 + 33.7 |
+| test_billing_gate_named | 127.5 | split by class (BR21 ledger reuse and BR22 ledger deny moved verbatim to test_billing_gate_named_p2, with LedgerReuseBase) | 26.7 + 4.6 |
+| test_billing_gate | 152.5 | split three ways: BR-20 structural checks and OwnerMatrixHasTeeth to test_billing_gate_p2; the permit_of_a_new_probe generated matrix to test_billing_gate_matrix_b (add_matrix over `PATHS[2:3]`; test_billing_gate keeps `PATHS[:1]`; test_billing_gate_matrix unchanged and still the other four). 59 tests before, 19 + 24 + 16 after | 32.1 (70 summed fragments) + 6.8 + 26.5 |
+| test_learning_migration | 155.3 | split by test class and by test: test_learning_migration (10 tests), _p2 (4 classes, 5 tests), _p3 (command test), _p4 (first start test), verbatim, registered | 5.1 + 3.1 + 50.8 + 25.9 |
+| test_cli_observation_runtime | 172.7 | split by D1758 (ll108 batch, test_learning_cli_host_2 and the shared fixture authority); not touched here | not measured here |
+| test_dispatch_client_runtime | 125.9 | the CI time was the failing supervisor fixture waiting out its timeouts (the fresh-account cause fixed in d5d54938b); 28.4 s local at the fixed head | 28.4: watch CI run 5 |
+| test_project_execution_processes | 124.9 | same cause and same fix | 32.5 (report-only 60.9 over the 60 s layer budget, two fragments): watch CI run 5 |
+
+### 3. Every failure line in the CI run 4 excerpt (shard 1 and shard 5)
+| Excerpt line | Module | Cause | Fix or disposition |
+|---|---|---|---|
+| `AssertionError: -9 != 1` (Ran 54, failures=3) | test_providers#0 | sigkill children verified the attestation with ssh-keygen under the native-spawn guard in an account with no owner state | child runs get owner_state_environment (d5d54938b) |
+| `collector did not become healthy` (Ran 5, failures=5) | test_collector_first_response | collector re-executes itself (execv), refused by the guard | collector env gets owner_state_environment (d5d54938b) |
+| `supervisor fixture exited` (Ran 4 in 123 s, failures=3) and (Ran 5 in 107 s, failures=2) | test_project_execution_processes#1 and #0 | fixture process read the runner account (personal-instructions check and spawn guard) | account_home passed to the fixture, which patches providers._home and every host_paths copy (d5d54938b; round 1 re-runs the patch after the bridge and tools imports) |
+| `supervisor fixture exited` (Ran 2 in 61 s, failures=2) and `'started' != 'writer_stalled'` (Ran 3 in 62 s) | test_dispatch_client_runtime#0 and #1 | same | same |
+| `codex_tool_not_allowed:mcp_tool_call != codex_personal_instructions_present`, `missing_result != ...` (Ran 7, failures=7) | test_codex_activity_execution | the ineffective CODEX_HOME patch; the check reads providers._home() | golive_native_paths.account_home (d5d54938b) |
+| `bounded fixture observation did not arrive` (Ran 3, failures=1) | test_status_write_frequency | shared fixture of test_codex_activity_execution, same cause | account_home in setUp (d5d54938b) |
+| `Lists differ: [] != [{'returncode': 0, 'abort': None}]` (Ran 18, failures=5, errors=4) | test_prompt_stdin | Codex cases read the runner account | account_home in setUp (d5d54938b) |
+| `Lists differ: [['tests.test_project_orchestration...` (Ran 4, failures=1, errors=1) | test_reply_shape_lanes_process | lane child helpers refused by the guard | lane's own empty owner state and account (d5d54938b; round 1 scopes the patch with an ExitStack) |
+| `Ran 8 tests in 100.644s ... errors=1` | test_service_host#0 | CLI call to a stopped host exceeds communicate(timeout=15) under CPU load; reproduced with 36 busy loops on 18 CPUs; passes unloaded | not fresh-account; not changed (a deadline); watch CI run 5 |
+| `NativeLaunchRefused ... owner state root is unsafe` | test_golive_git_admission | fresh account in r108's module | r108 owns it; not touched |
+| `Lists differ: [('co[835 chars]...` (Ran 55, failures=1) | test_s26_container_dispatch | the excluded test_r1 inventory of computed imports (setup_wizard/effects.py vs linux_limits_check.py) | excluded and untouched by this task |
+| `D4 driver module exhausted its shared 50 s work deadline` (Ran 4 in 51 s, failures=2) | test_publication_replay_driver#0 | 50 s module deadline against 98 s on CI; emulated unloaded 39 s | id108 owns the replay-driver deadlines; not changed |
+| `Lists differ: [0, 0] != [0, 2]` (Ran 3, failures=1) | test_project_cold_start_r4 | two CLIs started at once on a cold project; one exit code 2 (service not answering yet) under the CI load; the same test passed its kept rerun (k1-rerun log) and is a smoke test whose interleaving is left to the OS (see its own comment) | not fresh-account; not changed; watch CI run 5 |
+| `U20-E1: missing or unlinked check ...test_GL_RCA_1R_replacement_created_between_check_and_unlink_survives` (Ran 11, failures=1) | test_review_verdict_required | stale GEN-1 names of renamed tests | already removed by 5443fe221 (D1756): `grep -c created_between_check_and_unlink_survives scripts/test-requirements.json` is 0 and the catalogue regenerates with no diff (checksum f77c5bb7 twice); passes in run-tests |
+| `OVER BUDGET ... keys_upgrade 199.9 s / records 194.7 s` | test_learning_cli_keys_upgrade, test_learning_cli_records | scenario budget | split in d5d54938b, records_l3 split again (item 1) |
+The "55-test" list is the test_s26_container_dispatch line above (Ran 55 tests, failures=1).
+
+### 4. reply_lanes capture (item 4)
+`capture` now reads `os.environ.get('HOME')`, raises LaneError ("lane account home missing: HOME is not an absolute path") if unset or not absolute, and enters each `host_paths.account_home` patch into the ExitStack of its own `with`, so the patches are restored when the lane report is built. Call sites (grep): `reply_lanes.py:350: output = capture(tuple(sys.argv[2:]), sys.argv[1])` under `if __name__ == '__main__':` (line 344), run as `[sys.executable, '-I', '-B', '-X', 'pycache_prefix=/dev/null', ...]` at reply_lanes.py:202 by `run_one`; no test module calls `capture` (grep for `reply_lanes.capture` finds none; tests import only `replay`, `exchange`, `LaneError`, `run_one`). It therefore runs only in the one-shot lane child.
+
+### 5. Supervisor fixture (item 5) and the helper it relies on
+The patch is now a function called after the account is read and again after the bridge and tools imports, covering every `*host_paths` module in sys.modules at each call. Source in the fixture:
+```
+    patched_accounts = set()
+
+    def read_the_test_account():
+        # D1761: the native-spawn guard and the Codex personal-instructions check read the account from the password
+        # database; a CI runner has no owner state and no ~/.codex. This fixture process reads the test's own prepared
+        # account home (owner state and an empty Codex home); both checks stay live. Called again after the imports below,
+        # so a host_paths copy loaded later is patched too.
+        if not data.get('account_home'):
+            return
+        import sys
+        from codex_agents import host_paths, providers
+        home = Path(data['account_home'])
+        if not patched_accounts:
+            preparation_stack.enter_context(mock.patch.object(providers, '_home', return_value=str(home)))
+        copies = [host_paths] + [module for name, module in list(sys.modules.items())
+                                 if name.endswith('host_paths') and callable(getattr(module, 'account_home', None))]
+        for module in copies:
+            if id(module) not in patched_accounts:
+                patched_accounts.add(id(module))
+                preparation_stack.enter_context(mock.patch.object(module, 'account_home', return_value=home))
+
+    read_the_test_account()
+    read_the_test_account()
+    ... (bridge and tools imports, trusted_tools, bridge patches) ...
+    read_the_test_account()
+```
+Helper source (tests/support.py), one TemporaryDirectory per test with addCleanup, cached per test:
+```
+def owner_state_environment(test):
+    cached = getattr(test, '_owner_state_environment', None)
+    if cached is None:
+        folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
+        test.addCleanup(folder.cleanup)
+        home = Path(os.path.realpath(folder.name)) / 'owner-home'
+        home.mkdir(mode=0o700)
+        (home / '.codex').mkdir(mode=0o700)  # D1761: an empty Codex home, as the personal-instructions check needs
+        state = home
+        for name in ('.local', 'state', 'codex-agents'):
+            state = state / name
+            state.mkdir(mode=0o700)
+        cached = test._owner_state_environment = {'HOME': str(home), 'XDG_STATE_HOME': str(home / '.local' / 'state')}
+    return dict(cached)
+```
+`golive_native_paths.account_home` sets providers._home to a private home holding an empty `.codex` and also pins HOME (`mock.patch.dict(os.environ, {'HOME': ...})`); the Codex personal-instructions check reads `providers._home()` + `/.codex`, so no CODEX_HOME patch is needed. The verifier already withdrew the CODEX_HOME finding.
+
+### 6. Reruns
+Primary's rerun of test_reply_shape_live on d5d54938b: `Ran 5 tests in 631.348s OK`. After the round-1 edits (item 4 touches the lane path) the whole edited set ran in one run-tests call: 20 modules incl. test_reply_shape_live, test_reply_shape_lanes, test_reply_shape_lanes_process, test_project_execution_processes, test_dispatch_client_runtime, test_collector_first_response, test_providers, test_prompt_stdin, test_status_write_frequency, test_codex_activity_execution and both records_l3 parts: `Ran 353 tests in 715.2s OK`. The billing and migration splits ran in a second call: `Ran 173 tests in 69.4s OK`. Layer guard (parallel_tests per module) clean on every changed module, failed_units empty. Ruff clean. Catalogue regenerated twice, identical (f77c5bb7); root test_generate_test_metadata: 8 OK. Known residual: test_billing_gate sums to 70 s over three fragments (32 s wall), above the 60 s report-only budget, well under the 120 s CI limit; test_learning_migration_p3 50.8 s.
+
+### D1761 fix round 2 (evidence by the primary, merged tree)
+Trial merge of fix/108-int8 at 6197a3af6 into batch/0.8.104 at 65212f1f1 (the head that already contains D1758's observation split, merge 65212f1f1 of fix/108-int6 55e6007b4). Catalogue regenerated twice, byte-identical; ruff clean.
+- run-tests.sh (codex, one module per lane, host markers) on the merged tree: test_reply_shape_live, test_cli_observation_runtime, test_cli_observation_runtime_2, test_learning_cli_records_l3, test_learning_cli_records_l3_b, test_billing_gate, test_billing_gate_p2, test_billing_gate_matrix_b, test_reply_shape_lanes, test_project_execution_processes, test_dispatch_client_runtime: `Ran 99 tests in 653.789s` `OK` (all 11 lanes exit 0). This includes the full test_reply_shape_live replay on the final reviewed head (after the round 1 reply_lanes change).
+- root test_generate_test_metadata on the merged tree: `Ran 8 tests in 9.12s` `OK`.
+- parallel_tests.py --module (layer guard with budgets) on the merged tree for test_cli_observation_runtime, test_cli_observation_runtime_2, test_billing_gate, test_learning_cli_records_l3, test_learning_cli_records_l3_b: `"budget_failures": []`, `"budget_warnings": []`, `"budget_over_limit": []` for each (no module over its local layer budget).
+- Head identity: the runs above used an uncommitted trial merge of 6197a3af6 into batch/0.8.104 at 65212f1f1 (which contains D1758: merge 65212f1f1 of fix/108-int6 55e6007b4). The final reviewed head eccaa47b4 differs from 6197a3af6 only by this STATUS note (git diff --stat 6197a3af6..eccaa47b4: 1 file, docs/requirements/108b/STATUS.md). D1766: the primary reruns the same set on the committed merge of eccaa47b4 and records the outputs, with test_reply_shape_live in its own run (command, tree, count, duration, exit).
+- Timing sources: 57 s and 82 s are D1758's own 1-CPU container measurements; the merged-tree layer guard figures are local, not CI-runner times. billing_gate: about 70 s summed over three fragments, 32 s wall locally; about 112 s at the builder's estimated 1.6 CI/local ratio (an estimate, not a measurement) against the 120 s limit; if CI run 5 reports it over 120 s, split further, no limit change.
+- External modules: these modules remain externally owned or excluded; their CI run 5 outcomes are unverified.
+- Disposition (reported, not established): CI-runner timing is proven only by CI run 5. test_cli_observation_runtime's 172.7 s CI run 4 figure was the unsplit module; the split parts measured 57 s and 82 s at 1 CPU in a Linux container (D1758 round 2). test_billing_gate's summed fragments (about 70 s local) remain an acknowledged residual: if CI run 5 reports it over its limit, it is split further, no limit change. Modules owned elsewhere (publication_replay_driver deadline, golive_git_admission, s26_container_dispatch test_r1) are not changed here; their CI run 5 result is reported as measured, not predicted. movecheck compares test-function bodies and assertion calls, not class context or generated matrix identities.
+
+### D1766 acceptance (independent decision split)
+Claude (b) accept with STATUS corrections; Codex (c) hold on head provenance and replay output. Primary decision (D1762-D1765 precedent: test-side only, no product change, no assertion or deadline changed, no HIGH; the remaining items are evidence the primary supplies on the committed merge): ACCEPTED CI-conditional with the verifier's wording above. Committed-merge evidence is recorded in the batch merge commit message and OWNER-DECISIONS D1766.

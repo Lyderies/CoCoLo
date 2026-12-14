@@ -18,6 +18,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from setup_wizard import effects  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tests"))
+from setup_fixture_state import guard_state_at, prepared_account_home  # noqa: E402
+
 IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
             "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.invalid"}
 
@@ -28,6 +31,13 @@ class GitEffectTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.project = Path(os.path.realpath(directory.name)) / "project"
         self.project.mkdir()
+        # D1757: these tests' subject is the Git effects of an installed account; a fresh runner account has no owner
+        # state, so the installer rightly answers "not set up" and the spawn guard refuses Git. Own private prepared state.
+        state_holder = tempfile.TemporaryDirectory()
+        self.addCleanup(state_holder.cleanup)
+        scope = guard_state_at(prepared_account_home(state_holder.name), effects.installer().attest.host_paths)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
         for name, value in IDENTITY.items():
             previous = os.environ.get(name)
             os.environ[name] = value
@@ -51,6 +61,13 @@ class GitEffectTests(unittest.TestCase):
         found = effects.git_changes(self.project, [".codex"])
         self.assertEqual([".codex/added", ".codex/new", ".codex/old"], found)
         self.assertEqual([], effects.git_changes(self.project, [".claude"]))
+
+    @__import__('test_framework').requirements('CI-OWNER-STATE-1', why_not_scenario='Fixture state of in-process Git effects; the wizard journeys are covered by test_setup_sh.')
+    def test_the_effects_run_against_the_tests_own_prepared_owner_state(self) -> None:
+        """D1757: on a fresh runner account the installer would answer "not set up" (git_changes None); the fixture
+        gives these tests a private prepared owner state, and the product guard is untouched."""
+        self.assertFalse(effects.installer().owner_state_not_set_up())
+        self.assertEqual([], effects.git_changes(self.project, [".codex"]))
 
     def test_paths_are_literal(self) -> None:
         """W5.2: `.codex/k*` names that file only, never a wildcard matching `.codex/kept`."""
