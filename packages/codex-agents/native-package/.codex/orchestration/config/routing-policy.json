@@ -571,7 +571,7 @@
       "bounded_research": [
         {
           "provider": "claude",
-          "model": "claude-haiku-5-5",
+          "model": "claude-sonnet-5-5",
           "effort": "high"
         },
         {

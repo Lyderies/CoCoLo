@@ -27,3 +27,9 @@ variable CLAUDE_CODE_CHILD_SESSION exists, which CoCoLo ignores). The HostComman
   template has no .git. Every later BridgeTestCase-style test in the same process (test_host_slots 4, test_s47d_claude 7)
   copied that project and the product correctly refused it ("project repository cannot be trusted"). test_golive_recovery
   must not leave a template built under its mock; a module-level guard fails if one remains.
+- 109-Q (D1768, owner decision answering Q1731, 15 Dec 2026; product change): the owner model table's Claude first choice for
+  bounded research (review task.type bounded_research, including root-cause analyses; policy cell
+  provider_candidates.research.bounded_research) is claude-sonnet-5-5 at effort high, replacing claude-haiku-5-5 high.
+  Reason: 3 of 4 Haiku bounded-research runs returned an invalid result on 300-700 line packets. The Codex candidate
+  (gpt-6-luna high), the Codex route routes.families.research.bounded_research (gpt-6-luna high, no Claude entry) and every
+  other cell, including research.bounded, are unchanged. This amends the bounded_research row of astra63 AS-6 (D1361).

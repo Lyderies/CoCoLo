@@ -38,3 +38,11 @@ Owner-approved assertion updates (approved by owner, D1681; applied):
 template cache in setUp (fixture only) and a tearDownModule guard (new check).
 
 Coverage note (0.8.108 confirmation review, LOW): 109-B/109-C set aside check_codex_personal_instructions in a few integration-style tests whose placeholder homes cannot exist; the check itself keeps its dedicated S47E-R2 tests.
+
+109-Q (D1768, owner-approved expected-model change; no assertion removed):
+- packages/codex-agents/tests/test_review_task_routing.py test_per_provider_cell_first_choices_for_every_review_type_and_risk,
+  expected['bounded_research']: old ('claude-haiku-5-5', 'high', 'gpt-6-luna', 'high'), new ('claude-sonnet-5-5', 'high',
+  'gpt-6-luna', 'high'). Every other row unchanged.
+- packages/codex-agents/tests/test_learning_engine.py test_claude_route_binds_claude_agent_definition (the installed research
+  task routes through the bounded_research cell): old ('claude', 'claude-haiku-5-5', 'claude_agents_researcher'), new
+  ('claude', 'claude-sonnet-5-5', 'claude_agents_researcher').

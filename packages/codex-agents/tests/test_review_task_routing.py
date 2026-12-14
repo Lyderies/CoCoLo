@@ -327,7 +327,7 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         expected = {
             'lookup': ('claude-haiku-5-5', 'medium', 'gpt-6-luna', 'high'),
             'summary': ('claude-haiku-5-5', 'medium', 'gpt-6-luna', 'high'),
-            'bounded_research': ('claude-haiku-5-5', 'high', 'gpt-6-luna', 'high'),
+            'bounded_research': ('claude-sonnet-5-5', 'high', 'gpt-6-luna', 'high'),
             'open_research': ('claude-sonnet-5-5', 'medium', 'gpt-6.1-sol', 'medium'),
             'confirmation': ('claude-sonnet-5-5', 'medium', 'gpt-6.2-sol', 'medium'),
             'code_review': ('claude-sonnet-5-5', 'high', 'gpt-6.1-sol', 'high'),

@@ -2370,7 +2370,7 @@ class InstalledEvidenceTests(unittest.TestCase):
             }
             route = route_task(task, policy, primary_provider="claude")
             self.assertEqual(
-                ("claude", "claude-haiku-5-5", "claude_agents_researcher"),
+                ("claude", "claude-sonnet-5-5", "claude_agents_researcher"),
                 (route["provider"], route["model"], route["agent_type"]),
             )
 

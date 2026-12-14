@@ -12,3 +12,9 @@ No product code changed. Outgoing hand-offs: none.
 
 109-F (D1682): test_golive_recovery restores test_bridge._PROJECT_TEMPLATE after its mocked-git fixture setUp, plus a
 tearDownModule guard. Fixed by fixture only; cured test_host_slots (4) and test_s47d_claude (7) in the same process.
+
+109-Q (D1768, Q1731; worktree q31, branch fix/108-q1731): routing-policy.json provider_candidates.research.bounded_research
+Claude candidate changed from claude-haiku-5-5 high to claude-sonnet-5-5 high (Sonnet accepts high). With only the two
+expectations changed, the two tests failed against the old table (bounded_research at low, medium and high risk, and the
+installed research route) and passed after the table change. The 0.8.108 runtime digest was re-pinned; the package version
+was not bumped (no test required it).
