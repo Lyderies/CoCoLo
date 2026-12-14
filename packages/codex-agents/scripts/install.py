@@ -127,6 +127,10 @@ def _active_handover(folder, project):
     return None
 
 
+class _PublicationUnconfirmed(Exception):
+    """A `.promoting` marker was found whose publication was never confirmed (no matching `.published` marker)."""
+
+
 def _check_wizard_publication(root):
     """Under the project write lock, refuse a partial handover even after process exit."""
     flags = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
@@ -155,16 +159,29 @@ def _check_wizard_publication(root):
                 if not re.fullmatch("[a-f0-9]{32}", run):
                     raise ValueError("invalid handover run")
                 start = _publication_receipt(folder, run + ".promoting")
-                complete = _publication_receipt(folder, run + ".published")
                 decision = _publication_receipt(folder, run + ".json", 16384)
                 expected = project + ":" + run + ":" + hashlib.sha256(decision).hexdigest()
-                if start != expected.encode() or complete != hashlib.sha256(start).hexdigest().encode():
-                    raise ValueError("incomplete handover")
+                # Only from here is it known that a publication began (its `.promoting` marker was read).
+                if start != expected.encode():
+                    raise _PublicationUnconfirmed
+                try:
+                    complete = _publication_receipt(folder, run + ".published")
+                except FileNotFoundError:
+                    raise _PublicationUnconfirmed from None
+                if complete != hashlib.sha256(start).hexdigest().encode():
+                    raise _PublicationUnconfirmed
         finally:
             os.close(folder)
+    except _PublicationUnconfirmed:
+        raise _WriterUnavailable("An earlier handover could not be confirmed: an earlier update was interrupted during "
+                                 "publication, so CoCoLo stops to protect the project. Keep the installation files "
+                                 "unchanged and contact support, or follow \"An interrupted update publication\" in "
+                                 "docs/troubleshooting.md. Automatic recovery arrives in 0.5.0.") from None
     except (OSError, ValueError, TypeError, RecursionError):
-        raise _WriterUnavailable("An earlier handover could not be confirmed. Keep the installation files "
-                                 "unchanged and check the earlier setup before retrying.") from None
+        raise _WriterUnavailable("An earlier handover could not be checked: its records could not be read safely, so "
+                                 "CoCoLo stops to protect the project. Keep the installation files unchanged and "
+                                 "contact support, or follow \"An interrupted update publication\" in "
+                                 "docs/troubleshooting.md. Automatic recovery arrives in 0.5.0.") from None
 
 
 class TargetRoot:

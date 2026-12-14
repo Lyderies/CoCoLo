@@ -780,8 +780,10 @@ class Wizard:
                 ticket = prepared(self.last_reply) if prepared else None
                 return self._dispatch_takeover(plan, ticket)
         except handover.PublicationUnconfirmed:
-            self.t.list_add('fail', 'Setup could not confirm the hand-over record. File publication may have stopped '
-                            'partway through the earlier update. Keep both copies and check the earlier setup before retrying.')
+            self.t.list_add('fail', 'Setup could not confirm the hand-over record. An earlier update was interrupted during '
+                            'publication of its files, so CoCoLo stops to protect your project. Keep both copies, '
+                            'then contact support or follow "An interrupted update publication" in '
+                            'docs/troubleshooting.md. Automatic recovery arrives in 0.5.0.')
             return False
         except (OSError, ValueError) as error:
             self.t.list_add('fail', 'Setup could not confirm the hand-over record (' + type(error).__name__

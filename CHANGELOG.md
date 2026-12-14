@@ -111,7 +111,7 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 - Local package 0.8.107
   - The proxy and deadline checks now accept what real Podman 6.1 reports. The egress proxy read-back accepts Podman 6.1's explicit default-capability drop list, its own seccomp option, its tmpfs option string, its private user namespace and an absent cgroup namespace field, and an unassigned address before start; added capabilities, a missing default capability, any other security option or seccomp path, host namespaces, and capabilities held after start are still refused. The deadline version query runs with the same Podman environment as every other command of the client. Containers remain off.
 - Local package 0.8.106
-  - Collector maintenance no longer publishes the removal of a replaced billing attestation while an open or a billing probe still holds its admission capture, so a run opened or a probe made right after another no longer refuses with open_preparation_stale or probe_conflict. A genuinely changed input is still refused. Containers remain off.
+  - Collector maintenance no longer publishes the removal of a replaced billing attestation while an open or a billing probe still holds its admission capture, so a run opened or a probe made right after another no longer refuses with open_preparation_stale or probe_conflict. The deferral is capped at 3600 seconds; after that the removal is published and any capture it makes stale fails closed (a retryable refusal), never admitted with stale inputs. A genuinely changed input is still refused. Containers remain off.
 - Local package 0.8.105
   - The container start check accepts the expected workspace and containment-marker mounts in whatever order Podman reports them. Missing, extra, duplicate or changed mounts are still refused. Containers remain off.
 - Local package 0.8.104
@@ -190,7 +190,7 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
   - Review round 1 corrections: a review's check step refuses a spec whose job type or risk changed since its worker
     ran (review_task_changed); the 90% wording of two usage requirements now says 100%; stronger S45e tests.
 
-- S47e, Codex instruction isolation (D1141, D1156; accepted integration D1185, disabled package 0.8.96):
+- Package 0.8.96 (S47e, Codex instruction isolation; D1141, D1156; accepted integration D1185, disabled package 0.8.96; this block belongs to package 0.8.96 and sits here only because it was merged under the 0.8.90 notes):
   - A live probe (owner's throwaway sign-in, CoCoLo's own Codex launch and run path, one turn per build) planted
     AGENTS.md, AGENTS.override.md, a nested AGENTS.md and a project `.codex/` folder (configuration, profile,
     instruction file, prompts, rules) in the folder a Codex child works in, and an AGENTS.md above it. Codex 0.174.0

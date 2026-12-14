@@ -19,3 +19,4 @@ child still prints nothing, read its stderr: the child's `pin_helpers` is untest
 ## D1680 fix round 1 (F1-F5)
 Done: three new non-real tests in test_s26_container_dispatch (F1 red with watchdog_config line reverted, then green; F2; F3 disjoint, no product change),
 F4 docs, F5 fixture. Catalogue regenerated twice identical (3 checks added).
+- D1703 (acceptance correction): test_ac_c now spies the real gate cli.require_authorized_collector_runtime (called once, raises CollectorAuthorizationError code runtime_authorization_missing), asserts rc 2, [None] entry, no execv, collector_startup patched at codex_agents.collector_runtime (no create=True). Test-only; runtime digest unchanged. RED with the gate stubbed (UnboundLocalError in main), GREEN real.
