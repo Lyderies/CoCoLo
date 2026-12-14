@@ -830,5 +830,79 @@ class OrchSubcommandTests(unittest.TestCase):
         self.assertEqual(REVIEWED_RUNNER_SITES, sorted(runner_start_sites(ORCHESTRATION, SCRIPTS), key=str))
 
 
+class ExplicitSettingsAndProtectedEntryTests(unittest.TestCase):
+    """Batch 0.8.108 fix round 1 (M1, M2): the production factory refuses every open gate whatever settings it is
+    handed, and `orch run` through the protected CLI entry reaches runner_refused before any start."""
+    __why_not_scenario__ = 'The factory is called with fakes for the machine and engine; the CLI entry with every start trapped.'
+
+    @requirements('GL-ACT-1')
+    def test_m1_explicit_settings_are_refused_while_any_gate_is_open(self):
+        config = container_launch.ContainerLaunchConfig('image', 'profile')
+        self.assertTrue(container_launch.ACTIVATION_BLOCKERS)
+        for gate, reason in container_launch.ACTIVATION_BLOCKERS:
+            with self.subTest(gate=gate), \
+                    mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ((gate, reason),)), \
+                    mock.patch.object(container_launch, 'journal_state_root') as state, \
+                    mock.patch.object(container_launch, 'machine_for') as machine, \
+                    mock.patch.object(container_launch, 'runtime_for') as runtime, \
+                    mock.patch.object(container_launch, 'ContainerLauncher') as built:
+                with self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
+                    container_launch.launcher_for('project', object(), config)
+                with self.assertRaises(container_launch.ContainerLaunchRefused):
+                    container_launch.launcher_for('project', object(), settings=config)
+                self.assertIn(reason, str(caught.exception))
+                for start in (state, machine, runtime, built):
+                    start.assert_not_called()
+
+    @requirements('GL-ACT-3', 'RUNNER-OFF-1')
+    def test_m2_orch_run_on_the_protected_copy_reaches_runner_refused_before_any_start(self):
+        import cli
+        import subprocess
+        import tempfile
+        from types import SimpleNamespace
+        from codex_agents import runner, runner_check_authority, runner_lifetime
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        project = Path(tmp.name).resolve()
+        state = project / 'state'
+        (project / '.orch').mkdir()
+        config = container_launch.ContainerLaunchConfig('image', 'profile')
+
+        def trap(what):
+            return AssertionError(what + ' was started')
+        admission = SimpleNamespace(project=project, state=state)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.ExitStack() as stack:
+            enter = stack.enter_context
+            enter(mock.patch.object(sys, 'argv', ['cli.py', 'orch', 'run', '--project', str(project), '--message', 'go']))
+            enter(mock.patch.dict(os.environ, {}, clear=False))
+            os.environ.pop(cli.CHILD_SESSION_MARKER, None)
+            enter(mock.patch.object(cli, 'PROTECTED_RUNTIME', True))
+            enter(mock.patch.object(cli, '_RUNTIME_BINDING_ERROR', None))
+            enter(mock.patch.object(cli, 'BUNDLE_ROOT', project))
+            enter(mock.patch.object(cli, '_inside_container', return_value=False))
+            enter(mock.patch.object(cli, 'runtime_copy_problem', return_value=None))
+            enter(mock.patch.object(cli, 'check_current_session', return_value=object()))
+            enter(mock.patch.object(runner_check_authority, 'admit_protected_runner', return_value=admission))
+            enter(mock.patch('codex_agents.git_admission.admission_authority',
+                             lambda state_root, allow_missing=False: contextlib.nullcontext()))
+            enter(mock.patch.object(container_launch, 'SETTINGS', config))
+            self.assertTrue(container_launch.ACTIVATION_BLOCKERS)
+            gate = enter(mock.patch.object(runner, 'runner_refused', wraps=runner.runner_refused))
+            starts = (enter(mock.patch.object(runner, 'Runner', side_effect=trap('a runner'))),
+                      enter(mock.patch.object(runner.orch_proc, 'ProcGroup', side_effect=trap('a child'))),
+                      enter(mock.patch.object(runner_lifetime, 'Lifetime', side_effect=trap('a lifetime'))),
+                      enter(mock.patch.object(container_launch, 'launcher_for', side_effect=trap('a launcher'))),
+                      enter(mock.patch.object(container_launch, 'ContainerLauncher', side_effect=trap('a container'))),
+                      enter(mock.patch.object(subprocess, 'Popen', side_effect=trap('a process'))))
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cli.main()
+        gate.assert_called_once_with()
+        self.assertEqual(2, rc)
+        self.assertEqual([RUNNER_OFF], (out.getvalue() + err.getvalue()).strip().splitlines())
+        for start in starts:
+            start.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

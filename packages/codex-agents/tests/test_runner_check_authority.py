@@ -182,6 +182,29 @@ class AuthorityTests(unittest.TestCase):
             verified.assert_called_once()
             resolve.assert_not_called()
 
+    # M3: `learning-update-check` returns before `check_current_session` by design (the runner's recorded session is the
+    # authority). The replacement is `resolve_parent_runner`, which re-runs `session_guard.check_session` on the
+    # runner's recorded thread, so a session that can now write a guarded folder still refuses the command.
+    def test_m3_update_check_enforces_the_runner_session_through_resolve_parent_runner(self):
+        import cli
+        a, receipt, lock = self.registered()
+        args = argparse.Namespace(command='learning-update-check', project_root=self.project, state_root=self.state,
+                                  policy=None)
+        with mock.patch.object(cli, 'PROTECTED_RUNTIME', True), mock.patch.object(cli, '_RUNTIME_BINDING_ERROR', None), \
+                mock.patch.object(cli, 'BUNDLE_ROOT', self.project), \
+                mock.patch.object(cli, 'ORCHESTRATION_ROOT', self.copy / '.codex' / 'orchestration'), \
+                mock.patch.object(cli, '_BINDING', {'clone_root': str(self.clone)}), \
+                mock.patch.object(cli, '_inside_container', return_value=False), \
+                mock.patch.object(cli, 'runtime_copy_problem', return_value=None), \
+                mock.patch.object(cli, 'check_current_session') as outer, \
+                mock.patch.object(sg, 'check_session', wraps=sg.check_session) as inner:
+            self.assertIsNone(cli._require_protected_runtime(args))
+            inner.assert_called()
+            self.files.write(self.project, entries=[path_entry(self.state)], roots=[])
+            with self.assertRaises(cli.HostCommandError):
+                cli._require_protected_runtime(args)
+        outer.assert_not_called()
+
     def test_E5_refused_report_is_never_clean(self):
         from tests.helper_pins import pin_helpers
         from codex_agents import runner_proc
@@ -743,3 +766,75 @@ class NativeEntryTests(unittest.TestCase):
                 ledger.fixture.ledger.close()
                 self.assertEqual('refused', protected_runner_check(
                     self, owner, project, ledger.fixture.state_root, mode='refuse:record-' + kind))
+
+
+@requirements('U20-E4', why_not_scenario='Private disposable records; the CLI entry runs with every later step replaced by a trap.')
+class OwnerRootEntryTests(unittest.TestCase):
+    """Batch 0.8.108 fix round 1 (M3, M4): on an installed CLI a foreign --state-root is never the admission
+    authority and never reaches `learning-update-check` or `git-retrust`."""
+
+    def setUp(self):
+        import cli
+        self.cli = cli
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.default = self.base / 'default-state'
+        self.foreign = self.base / 'foreign-state'
+        self.project = self.base / 'project'
+        for folder in (self.default, self.foreign, self.project):
+            folder.mkdir()
+        manifest = self.base / 'install-manifest.json'
+        manifest.write_text('{}')
+        self.entered = []
+        entered = self.entered
+
+        def authority(state_root, allow_missing=False):
+            import contextlib
+            entered.append(state_root)
+            return contextlib.nullcontext()
+        self.enterContext(mock.patch('codex_agents.git_admission.admission_authority', authority))
+        self.enterContext(mock.patch.object(cli, 'INSTALL_MANIFEST', manifest))
+        self.enterContext(mock.patch.object(cli, 'default_state_root', return_value=self.default))
+        self.enterContext(mock.patch.object(cli, 'PROTECTED_RUNTIME', False))
+        self.enterContext(mock.patch.object(cli, '_inside_container', return_value=False))
+        self.enterContext(mock.patch.dict(os.environ, {}))
+        os.environ.pop(cli.CHILD_SESSION_MARKER, None)
+
+    def enter(self, *argv):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with mock.patch('sys.argv', ['cli.py', *argv]), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            rc = self.cli.main()
+        return rc, out.getvalue()
+
+    def test_m3_update_check_refuses_a_foreign_state_root_before_it_is_authority(self):
+        with mock.patch.object(self.cli, '_takeover_check_report', return_value={'ready': True}) as report:
+            rc, text = self.enter('learning-update-check', '--project-root', str(self.project),
+                                  '--state-root', str(self.foreign))
+        self.assertNotEqual(0, rc, text)
+        report.assert_not_called()
+        self.assertNotIn(self.foreign, self.entered)
+        self.assertNotIn(str(self.foreign), [str(root) for root in self.entered if root is not None])
+
+    def test_m3_update_check_keeps_the_default_state_root(self):
+        with mock.patch.object(self.cli, '_takeover_check_report', return_value={'ready': True}) as report:
+            rc, text = self.enter('learning-update-check', '--project-root', str(self.project),
+                                  '--state-root', str(self.default))
+        self.assertEqual(0, rc, text)
+        report.assert_called_once()
+
+    def test_m4_git_retrust_refuses_a_foreign_state_root_before_it_is_authority(self):
+        with mock.patch('codex_agents.git_admission.retrust_workspace', return_value={'ok': True}) as retrust:
+            rc, text = self.enter('git-retrust', '--workspace', str(self.project), '--workspace-base', str(self.base),
+                                  '--state-root', str(self.foreign))
+        self.assertNotEqual(0, rc, text)
+        retrust.assert_not_called()
+        self.assertNotIn(str(self.foreign), [str(root) for root in self.entered if root is not None])
+
+    def test_m4_git_retrust_keeps_the_default_state_root(self):
+        with mock.patch('codex_agents.git_admission.retrust_workspace', return_value={'ok': True}) as retrust:
+            rc, text = self.enter('git-retrust', '--workspace', str(self.project), '--workspace-base', str(self.base),
+                                  '--state-root', str(self.default))
+        self.assertEqual(0, rc, text)
+        retrust.assert_called_once()

@@ -199,6 +199,8 @@ class ResolverTests(StateCase):
 class LauncherTests(StateCase):
     def setUp(self):
         super().setUp()
+        # launcher_for refuses explicit settings too while a go-live gate is open (0.8.108 M1): these tests build one.
+        self.enterContext(mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ()))
         self.podman = self.tmp / 'podman'
         self.podman.write_text('#!/bin/sh\nexit 99\n')  # never run
         self.podman.chmod(0o755)
@@ -447,6 +449,7 @@ class MachineLaunchCase(StateCase):
         self.launch_journal = LaunchJournal(self.journal_folder)
         self.addCleanup(self.launch_journal.release)
         self.enterContext(mock.patch.object(container_launch, 'sys', SimpleNamespace(platform='darwin')))
+        self.enterContext(mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ()))  # 0.8.108 M1: see LauncherTests
 
     def launcher(self):
         return container_launch.launcher_for('cocolo-test-project', self.launch_journal, self.config,

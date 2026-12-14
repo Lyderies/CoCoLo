@@ -3001,6 +3001,18 @@ def _refuse_uncommitted_read_paths(project_root: Path, assignment: dict[str, Any
             raise
 
 
+# Owner commands outside PRIMARY_HOST_COMMANDS that still take a --state-root: an installed CLI serves only its default state.
+OWNER_STATE_ROOT_COMMANDS = frozenset({"learning-update-check", "git-retrust"})
+
+
+def _foreign_owner_state_root(args: argparse.Namespace) -> bool:
+    """Whether an installed CLI was handed a state root other than its own for a command that takes one."""
+    state_root = getattr(args, 'state_root', None)
+    return (state_root is not None and os.path.lexists(INSTALL_MANIFEST)
+            and (args.command in PRIMARY_HOST_COMMANDS or args.command in OWNER_STATE_ROOT_COMMANDS)
+            and _resolved(state_root) != _resolved(default_state_root()))
+
+
 def _cli_admission_authority(function):
     from functools import wraps
     @wraps(function)
@@ -3008,8 +3020,7 @@ def _cli_admission_authority(function):
         from codex_agents.git_admission import admission_authority
         args = build_parser().parse_args()
         state_root = getattr(args, 'state_root', None)
-        if (state_root is not None and args.command in PRIMARY_HOST_COMMANDS and os.path.lexists(INSTALL_MANIFEST)
-                and _resolved(state_root) != _resolved(default_state_root())):
+        if _foreign_owner_state_root(args):
             state_root = None  # An installed CLI refuses this root (_require_own_roots); it may never become the authority.
         with admission_authority(state_root, allow_missing=args.command == 'dispatch-preflight'):
             return function(args)
@@ -3034,6 +3045,10 @@ def main(args) -> int:
             except ValueError:
                 _print({'ready': False, 'error': 'git admission authority is unresolved or unsafe'})
                 return 2
+        if args.command in OWNER_STATE_ROOT_COMMANDS and _foreign_owner_state_root(args):
+            if PROTECTED_RUNTIME and args.command == "learning-update-check":
+                raise HostCommandError("children check runner authority is unavailable or unsafe")  # the refusal a foreign root already got
+            raise OwnRootRefused("--state-root is refused: an installed CLI uses only the default learning state")
         runner_admission = _require_protected_runtime(args)
         _require_own_roots(args)
         if args.command == "dispatch-preflight" and args.policy is not None:

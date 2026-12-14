@@ -194,6 +194,19 @@ unfinished version itself can no longer be obtained, retain the saved folders
 and ask for recovery help with the version and refusal text; using another
 version cannot resume its account takeover authority.
 
+## An interrupted update publication
+
+Setup or the installer may stop with "could not confirm the hand-over record" or
+"An earlier handover could not be confirmed". This means an earlier update was
+interrupted while its files were being published (a `.promoting` marker has no
+matching `.published` marker). CoCoLo stops on purpose to protect your project, and
+it changes nothing further until the earlier update is checked.
+
+What to do: keep both copies of the files exactly as they are, do not delete any
+markers or folders, and contact support with the refusal text, or follow the manual
+steps under "Interrupted package update" above. Automatic recovery of an interrupted
+publication arrives in 0.5.0; until then this recovery is manual.
+
 ## Update hand-over
 
 An update can proceed while a child runs. Setup then warns that the project's

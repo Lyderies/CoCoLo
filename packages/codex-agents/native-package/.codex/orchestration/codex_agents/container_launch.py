@@ -203,7 +203,8 @@ def stop_retry_delay(failures):
 SETTINGS: ContainerLaunchConfig | None = None
 
 # S26 activation blockers. Closing each requires reviewed production/native evidence, not a config flag.
-# The isolated fake-client probe constructs a launcher directly; production always uses launcher_for.
+# `launcher_for` refuses while any gate is open whatever settings it is given. A test or the isolated fake-client probe
+# that needs a launcher constructs `ContainerLauncher` itself (its own launch paths check the gates again).
 ACTIVATION_BLOCKERS = (
     ('vm_share_layout', 'VM share layout for bridge scratch, logins and egress has not been verified'),
     ('identity_login_binding', 'admitted identity to login binding has not been verified'),
@@ -336,7 +337,7 @@ def launcher_for(project_id, journal, settings=None, *, machine=None, runtime_op
     config = SETTINGS if settings is None else settings
     if config is None:
         return None
-    if settings is None and ACTIVATION_BLOCKERS:
+    if ACTIVATION_BLOCKERS:  # every caller, explicit settings included: no argument opens a gate
         raise ContainerLaunchRefused('invalid_spec', 'S26 activation refused: ' +
                                      '; '.join(reason for _, reason in ACTIVATION_BLOCKERS))
     if machine is None:

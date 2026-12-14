@@ -2945,6 +2945,7 @@
    "codex:tests.test_golive_activation.ActivationGateTests.test_u1k1_gate_scan_reports_namespace_and_star_imports_from_the_launch_module",
    "codex:tests.test_golive_activation.ActivationGateTests.test_u1r2_gate_scan_reports_computed_names_and_namespace_writes",
    "codex:tests.test_golive_activation.ActivationGateTests.test_u1r2_no_computed_name_or_namespace_write_can_close_a_gate",
+   "codex:tests.test_golive_activation.ExplicitSettingsAndProtectedEntryTests.test_m1_explicit_settings_are_refused_while_any_gate_is_open",
    "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access"
   ],
   "source": "tests/requirements/s26-golive.json#GL-ACT-1",
@@ -2964,6 +2965,7 @@
  },
  "GL-ACT-3": {
   "checks": [
+   "codex:tests.test_golive_activation.ExplicitSettingsAndProtectedEntryTests.test_m2_orch_run_on_the_protected_copy_reaches_runner_refused_before_any_start",
    "codex:tests.test_golive_activation.OrchSubcommandTests.test_u1c1_runner_is_reached_only_through_the_reviewed_sites",
    "codex:tests.test_golive_activation.OrchSubcommandTests.test_u1c1_runner_start_pin_reports_module_imports_and_non_call_references",
    "codex:tests.test_golive_activation.OrchSubcommandTests.test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing",
@@ -9790,6 +9792,7 @@
   "checks": [
    "codex:tests.test_audit_a4r_runner.RunnerOff.test_owner_read_only_commands_keep_working",
    "codex:tests.test_audit_a4r_runner.RunnerOff.test_starting_a_runner_session_is_refused_with_one_plain_line",
+   "codex:tests.test_golive_activation.ExplicitSettingsAndProtectedEntryTests.test_m2_orch_run_on_the_protected_copy_reaches_runner_refused_before_any_start",
    "codex:tests.test_golive_activation.OrchSubcommandTests.test_u1c1_runner_is_reached_only_through_the_reviewed_sites",
    "codex:tests.test_golive_activation.OrchSubcommandTests.test_u1c1_runner_start_pin_reports_module_imports_and_non_call_references",
    "codex:tests.test_golive_activation.OrchSubcommandTests.test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing",
@@ -16981,6 +16984,7 @@
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_stripped_container_marker_and_failed_admission_publish_nothing",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_unit_policy_guard_refuses_before_parent_resolution",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E5_refused_report_is_never_clean",
+   "codex:tests.test_runner_check_authority.AuthorityTests.test_m3_update_check_enforces_the_runner_session_through_resolve_parent_runner",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_refuses_other_bindings_and_unrelated_caller",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_refuses_unsafe_or_stale_parent_records",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_rereads_changed_registered_session",
@@ -17016,6 +17020,7 @@
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_stripped_container_marker_and_failed_admission_publish_nothing",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_unit_policy_guard_refuses_before_parent_resolution",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E5_refused_report_is_never_clean",
+   "codex:tests.test_runner_check_authority.AuthorityTests.test_m3_update_check_enforces_the_runner_session_through_resolve_parent_runner",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_refuses_other_bindings_and_unrelated_caller",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_refuses_unsafe_or_stale_parent_records",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_rereads_changed_registered_session",
@@ -17051,6 +17056,7 @@
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_stripped_container_marker_and_failed_admission_publish_nothing",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_unit_policy_guard_refuses_before_parent_resolution",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E5_refused_report_is_never_clean",
+   "codex:tests.test_runner_check_authority.AuthorityTests.test_m3_update_check_enforces_the_runner_session_through_resolve_parent_runner",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_refuses_other_bindings_and_unrelated_caller",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_refuses_unsafe_or_stale_parent_records",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_rereads_changed_registered_session",
@@ -17086,6 +17092,7 @@
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_stripped_container_marker_and_failed_admission_publish_nothing",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_unit_policy_guard_refuses_before_parent_resolution",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E5_refused_report_is_never_clean",
+   "codex:tests.test_runner_check_authority.AuthorityTests.test_m3_update_check_enforces_the_runner_session_through_resolve_parent_runner",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_refuses_other_bindings_and_unrelated_caller",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_refuses_unsafe_or_stale_parent_records",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_helper_rereads_changed_registered_session",
@@ -17093,7 +17100,11 @@
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_protected_entry_populated_window_handoff",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_protected_entry_reads_other_version_host_hint",
    "codex:tests.test_runner_check_authority.NativeEntryTests.test_real_protected_entry_refuses_live_hint_without_registry_row",
-   "codex:tests.test_runner_check_authority.NativeEntryTests.test_unit_read_plan_refuses_unregistered_root_with_live_hint"
+   "codex:tests.test_runner_check_authority.NativeEntryTests.test_unit_read_plan_refuses_unregistered_root_with_live_hint",
+   "codex:tests.test_runner_check_authority.OwnerRootEntryTests.test_m3_update_check_keeps_the_default_state_root",
+   "codex:tests.test_runner_check_authority.OwnerRootEntryTests.test_m3_update_check_refuses_a_foreign_state_root_before_it_is_authority",
+   "codex:tests.test_runner_check_authority.OwnerRootEntryTests.test_m4_git_retrust_keeps_the_default_state_root",
+   "codex:tests.test_runner_check_authority.OwnerRootEntryTests.test_m4_git_retrust_refuses_a_foreign_state_root_before_it_is_authority"
   ],
   "source": "tests/requirements/s26-u20-stage-e.json#U20-E4",
   "statement": "The protected helper authenticates its direct parent and exact project/runtime/state binding; caller-selected sessions and child/container callers refuse."
@@ -17120,7 +17131,8 @@
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_runner_dispatch_carries_admission_to_owner_command",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_stripped_container_marker_and_failed_admission_publish_nothing",
    "codex:tests.test_runner_check_authority.AuthorityTests.test_E4_unit_policy_guard_refuses_before_parent_resolution",
-   "codex:tests.test_runner_check_authority.AuthorityTests.test_E5_refused_report_is_never_clean"
+   "codex:tests.test_runner_check_authority.AuthorityTests.test_E5_refused_report_is_never_clean",
+   "codex:tests.test_runner_check_authority.AuthorityTests.test_m3_update_check_enforces_the_runner_session_through_resolve_parent_runner"
   ],
   "source": "tests/requirements/s26-u20-stage-e.json#U20-E5",
   "statement": "A refused report never becomes a clean children answer."

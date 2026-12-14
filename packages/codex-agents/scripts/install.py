@@ -163,8 +163,10 @@ def _check_wizard_publication(root):
         finally:
             os.close(folder)
     except (OSError, ValueError, TypeError, RecursionError):
-        raise _WriterUnavailable("An earlier handover could not be confirmed. Keep the installation files "
-                                 "unchanged and check the earlier setup before retrying.") from None
+        raise _WriterUnavailable("An earlier handover could not be confirmed: an earlier update was interrupted during "
+                                 "publication, so CoCoLo stops to protect the project. Keep the installation files "
+                                 "unchanged and contact support, or follow \"An interrupted update publication\" in "
+                                 "docs/troubleshooting.md. Automatic recovery arrives in 0.5.0.") from None
 
 
 class TargetRoot:
