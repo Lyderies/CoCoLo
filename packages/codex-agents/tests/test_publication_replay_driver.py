@@ -34,24 +34,36 @@ WHY = ('D4 drives a real collector, account and project host in temporary folder
        'settlement are observed at their real call sites.')
 
 
-MODULE_END = None
-CLEANUP_SECONDS = 10.0  # D1747: the thread-completion grace after the work deadline is never scaled
+MODULE_END = None  # the original shared 50 s work deadline: the thread-completion bound below is measured from it
+WORK_END = None  # D1748: the readiness/work waits' deadline: MODULE_END, or the policy's CI factor times 50 s on CI
+CLEANUP_SECONDS = 10.0
+SCALED = False
 
 
 def setUpModule():
-    global MODULE_END
-    # Reserve ten seconds of the shared 60 s budget for cleanup. D1745C: only the WORK deadline is the policy's CI
-    # factor times 50 s on a GitHub runner (CI run 3 used the whole fixed 50 s on a loaded shard and failed 'service
-    # did not become ready' at it). D1747: the thread-completion grace after it (CLEANUP_SECONDS, 10 s) is unchanged.
-    MODULE_END = time.monotonic() + 50 * ci_factor()
+    global MODULE_END, WORK_END, SCALED
+    # Reserve ten seconds of the shared 60 s budget for cleanup. D1748: CI run 3 failed 'service did not become ready'
+    # at the fixed 50 s (the readiness wait is capped by remaining()), so the WAITS' deadline WORK_END scales by the
+    # policy's CI factor; MODULE_END and the thread-completion rule (join_seconds) keep the original condition.
+    start, factor = time.monotonic(), ci_factor()
+    MODULE_END, WORK_END = start + 50, start + 50 * factor
+    SCALED = factor > 1.0
+
+
+def join_seconds():
+    """Seconds a stopping thread may still take: until the original 60 s module bound (MODULE_END + 10 s). On CI only,
+    a module whose waits ran past that bound still gives every thread CLEANUP_SECONDS from the stop signal, the
+    shortest completion window that does not turn the scaled wait into a teardown failure."""
+    original = max(0, MODULE_END + CLEANUP_SECONDS - time.monotonic())
+    return original if not SCALED or original > CLEANUP_SECONDS else CLEANUP_SECONDS
 
 
 class Observed:
     """Counts what the store holds, read-only from outside the writer."""
 
     def remaining(self):
-        remaining = MODULE_END - time.monotonic()
-        self.assertGreater(remaining, 0, 'D4 driver module exhausted its shared 50 s work deadline')
+        remaining = WORK_END - time.monotonic()
+        self.assertGreater(remaining, 0, 'D4 driver module exhausted its shared work deadline (50 s, times the CI factor on a GitHub runner)')
         return remaining
 
     def wait_for(self, condition, seconds=20):
@@ -60,8 +72,8 @@ class Observed:
     def stop_services(self):
         self.stop.set()
         for thread in reversed(self.threads):
-            thread.join(max(0, MODULE_END + CLEANUP_SECONDS - time.monotonic()))
-            self.assertFalse(thread.is_alive(), thread.name + ' exceeded the shared 60 s module budget')
+            thread.join(join_seconds())
+            self.assertFalse(thread.is_alive(), thread.name + ' exceeded the shared 60 s module budget (on CI: or 10 s after the stop when the waits ran longer)')
         self.assertEqual([], self.failures)
         workers = {'account-observation', 'signature-fixed-worker', 'codex-agents-collector', 'account-ingress'}
         self.assertEqual([], [t.name for t in threading.enumerate() if t.name in workers and t.is_alive()])
@@ -70,7 +82,7 @@ class Observed:
         """The separately registered cleanup shares teardown's module deadline."""
         stop.set()
         for thread in reversed(self.threads):
-            thread.join(max(0, MODULE_END + CLEANUP_SECONDS - time.monotonic()))
+            thread.join(join_seconds())
 
     def dispatch_result(self, context, route_path, run_handle):
         process = self.separate_dispatch(context, route_path, run_handle)
