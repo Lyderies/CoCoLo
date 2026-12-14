@@ -1110,25 +1110,13 @@ class RealNetworkTests(unittest.TestCase):
         self.addCleanup(self.remove_test_objects)
 
     def podman(self, *args, timeout=60):
-        return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return real_probe.podman(REAL_PODMAN, *args, timeout=timeout)  # D1717: the import-time Podman environment
 
     def remove_test_objects(self):
         """Remove exactly this test's containers and networks, by name, after checking the labels."""
-        listing = self.podman("ps", "--all", f"--filter=label={cr.PROJECT_LABEL}={self.project}", "--format=json")
-        for row in json.loads(listing.stdout or "[]"):
-            name = row["Names"][0]
-            if name.startswith("cocolo-test-") and row["Labels"].get(cr.PROJECT_LABEL) == self.project:
-                self.podman("rm", "--force", "--time=0", name)
-        listing = self.podman("ps", "--all", f"--filter=label={rn.PROXY_LABEL}={self.project}", "--format=json")
-        for row in json.loads(listing.stdout or "[]"):
-            name = row["Names"][0]
-            if name.startswith("cocolo-test-") and row["Labels"].get(rn.PROXY_LABEL) == self.project:
-                self.podman("rm", "--force", "--time=0", name)
-        listing = self.podman("network", "ls", f"--filter=label={cr.PROJECT_LABEL}={self.project}", "--format=json")
-        for row in json.loads(listing.stdout or "[]"):
-            if row["name"].startswith("cocolo-test-") and row.get("labels", {}).get(cr.PROJECT_LABEL) == self.project:
-                self.podman("network", "rm", row["name"])
+        real_probe.remove_labelled_containers(self.podman, cr.PROJECT_LABEL, self.project)  # D1717: fails loudly
+        real_probe.remove_labelled_containers(self.podman, rn.PROXY_LABEL, self.project)
+        real_probe.remove_labelled_networks(self.podman, cr.PROJECT_LABEL, self.project)
 
     def wait_for(self, predicate, timeout):
         deadline = time.monotonic() + timeout

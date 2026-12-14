@@ -36,7 +36,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import subprocess
 import tempfile
 import threading
 import time
@@ -525,8 +524,7 @@ class RealPodmanTests(unittest.TestCase):
         real_probe.pin_test_engine(cls, REAL_PODMAN)
 
     def podman(self, *args, timeout=60):
-        return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return real_probe.podman(REAL_PODMAN, *args, timeout=timeout)  # D1717: the import-time Podman environment
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir=SHORT_TMP, prefix='cocolo-test-')
@@ -558,8 +556,7 @@ class RealPodmanTests(unittest.TestCase):
         return identity
 
     def status(self, name):
-        found = self.podman('container', 'inspect', name, '--format', '{{.State.Status}}')
-        return found.stdout.strip() if found.returncode == 0 else 'absent'
+        return real_probe.container_status(self.podman, name)  # D1717: only podman's no-such-container is absent
 
     def test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept(self):
         launcher = container_launch.ContainerLauncher(self.runtime, self.journal, self.config)

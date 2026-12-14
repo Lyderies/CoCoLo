@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from unittest import mock
@@ -66,6 +67,61 @@ def child_environment():
     environment.update(_IMPORT_PODMAN_ENVIRONMENT)
     environment[SNAPSHOT_VARIABLE] = json.dumps(_IMPORT_PODMAN_ENVIRONMENT)
     return environment
+
+
+class PodmanFailed(RuntimeError):
+    """A raw podman call of a real test failed (D1717): never read as empty or absent."""
+
+
+ABSENT_MARKERS = ("no such container", "no container with name or id", "no such network", "network not found",
+                  "no such object")
+
+
+def podman(path, *args, timeout=60):
+    """D1717 R-REAL-1: a raw podman call of a real test, in the Podman environment of the import (never the
+    current os.environ, which a fixture may have drifted)."""
+    return subprocess.run([path, *args], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                          env=child_environment())
+
+
+def checked(result, what):
+    """D1717 R-REAL-2: the result, or PodmanFailed carrying podman's own stderr."""
+    if result.returncode != 0:
+        raise PodmanFailed(f"podman {what} failed (exit {result.returncode}): {(result.stderr or '').strip()}")
+    return result
+
+
+def is_absent(result):
+    return result.returncode != 0 and any(marker in (result.stderr or "").lower() for marker in ABSENT_MARKERS)
+
+
+def container_status(call, name):
+    """The container's state, 'absent' only for podman's own no-such-container answer; any other failure raises."""
+    found = call("container", "inspect", name, "--format", "{{.State.Status}}")
+    if is_absent(found):
+        return "absent"
+    return checked(found, f"container inspect {name}").stdout.strip()
+
+
+def remove_labelled_containers(call, label, value, prefix="cocolo-test-"):
+    """Remove exactly the containers carrying `label=value` whose name starts with `prefix`; a failed listing or
+    removal raises (a failed listing is not "nothing to remove")."""
+    listing = checked(call("ps", "--all", f"--filter=label={label}={value}", "--format=json"), "ps")
+    for row in json.loads(listing.stdout or "[]"):
+        name = row["Names"][0]
+        if name.startswith(prefix) and row["Labels"].get(label) == value:
+            removed = call("rm", "--force", "--time=0", name)
+            if not is_absent(removed):
+                checked(removed, f"rm {name}")
+
+
+def remove_labelled_networks(call, label, value, prefix="cocolo-test-"):
+    listing = checked(call("network", "ls", f"--filter=label={label}={value}", "--format=json"), "network ls")
+    for row in json.loads(listing.stdout or "[]"):
+        if row["name"].startswith(prefix) and row.get("labels", {}).get(label) == value:
+            removed = call("network", "rm", row["name"])
+            if not is_absent(removed):
+                checked(removed, f"network rm {row['name']}")
 
 
 def runner(path, **kwargs):
