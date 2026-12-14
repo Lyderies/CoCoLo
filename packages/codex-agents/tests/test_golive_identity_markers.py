@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -629,3 +630,121 @@ class FixRound2Tests(MarkerCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReusedInodeTests(MarkerCase):
+    """GL-ID-4R: a replacement lock that the operating system gives the noted (device, inode) is still a replacement."""
+
+    def reuse_identity_of(self, noted, lock_path):
+        """Make every stat of `lock_path` report the noted (device, inode), as a reused inode on Linux would."""
+        real_lstat, real_stat, real_fstat = os.lstat, os.stat, os.fstat
+        real_inode = real_lstat(lock_path).st_ino
+        device, inode = noted
+
+        class Forced:
+            def __init__(self, info):
+                self._info = info
+
+            def __getattr__(self, name):
+                if name == 'st_dev':
+                    return device
+                if name == 'st_ino':
+                    return inode
+                return getattr(self._info, name)
+
+        def lstat(path, *args, **kwargs):
+            info = real_lstat(path, *args, **kwargs)
+            return Forced(info) if str(path) == str(lock_path) else info
+
+        def stat_(path, *args, **kwargs):
+            info = real_stat(path, *args, **kwargs)
+            return Forced(info) if str(path) == str(lock_path) else info
+
+        def fstat(fd):
+            info = real_fstat(fd)
+            return Forced(info) if info.st_ino == real_inode and stat.S_ISREG(info.st_mode) else info
+
+        return mock.patch.multiple(ls.os, lstat=lstat, stat=stat_, fstat=fstat)
+
+    def skipped_unreadable(self):
+        self.plant()
+        real_pread = os.pread
+
+        def failing(fd, length, offset):
+            if os.fstat(fd).st_ino == os.stat(self.lock).st_ino:
+                raise OSError(5, 'input/output error')
+            return real_pread(fd, length, offset)
+
+        with mock.patch.object(ls.os, 'pread', side_effect=failing):
+            self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        info = os.lstat(self.lock)
+        return info.st_dev, info.st_ino
+
+    def replace(self):
+        self.lock.unlink()
+        time.sleep(0.05)  # creation times differ by more than any filesystem timestamp granularity
+        self.lock.write_text('')
+        os.chmod(self.lock, 0o600)
+
+    @requirements('GL-ID-4R')
+    def test_status_recognises_a_replacement_that_reuses_the_noted_inode(self):
+        noted = self.skipped_unreadable()
+        self.assertEqual(1, len(self.steps(self.status())))
+        self.replace()
+        before = self.snapshot()
+        with self.reuse_identity_of(noted, self.lock):
+            self.assertEqual([], self.steps(self.status()))
+        self.assertEqual(before, self.snapshot())  # status wrote nothing
+
+    @requirements('GL-ID-4R')
+    def test_reservation_recognises_a_replacement_that_reuses_the_noted_inode(self):
+        noted = self.skipped_unreadable()
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+        self.replace()
+        with self.reuse_identity_of(noted, self.lock):
+            lease = self.store.reserve('claude', 'other').writer
+        lease.finish(gone=True)
+
+    @requirements('GL-ID-4R')
+    def test_the_same_lock_keeps_its_step_and_refusal_after_chmod_and_truncation(self):
+        noted = self.skipped_unreadable()
+        os.chmod(self.lock, 0o600)
+        time.sleep(0.05)
+        os.truncate(self.lock, 0)  # in place: content and ctime change, the file is the same
+        self.assertEqual(noted, (os.lstat(self.lock).st_dev, os.lstat(self.lock).st_ino))
+        self.assertEqual(1, len(self.steps(self.status())))
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+
+    @requirements('GL-ID-4R')
+    def test_a_note_without_a_creation_time_fails_closed_on_a_reused_inode(self):
+        noted = self.skipped_unreadable()
+        [path] = list((self.state / ls.RECONCILE_FOLDER).iterdir())
+        value = json.loads(path.read_text())
+        value.pop('birth', None)  # a note written before this change
+        path.write_text(json.dumps(value, sort_keys=True, separators=(',', ':')))
+        self.replace()
+        with self.reuse_identity_of(noted, self.lock):
+            self.assertEqual(1, len(self.steps(self.status())))
+            with self.assertRaises(ls.LoginBusy):
+                self.store.reserve('claude', 'other')
+
+    @requirements('GL-ID-4R')
+    def test_linux_creation_time_is_read_through_statx_without_opening_the_lock(self):
+        """The Linux reader decodes statx's btime (needs the STATX_BTIME bit) and refuses when it is absent."""
+        def fake_statx(birth_ns, mask):
+            def call(dirfd, path, flags, want, buffer):
+                self.assertEqual((-100, 0x100, 0x800), (dirfd, flags, want))
+                buffer[0:4] = mask.to_bytes(4, 'little')
+                buffer[80:88] = (birth_ns // 1_000_000_000).to_bytes(8, 'little')
+                buffer[88:92] = (birth_ns % 1_000_000_000).to_bytes(4, 'little')
+                return 0
+            return mock.Mock(statx=call)
+
+        with mock.patch('ctypes.CDLL', return_value=fake_statx(1_700_000_000_123_456_789, 0x800)):
+            self.assertEqual(1_700_000_000_123_456_789, ls._statx_birth(self.lock))
+        with mock.patch('ctypes.CDLL', return_value=fake_statx(5, 0)):
+            self.assertIsNone(ls._statx_birth(self.lock))
+        with mock.patch('ctypes.CDLL', side_effect=OSError('no libc')):
+            self.assertIsNone(ls._statx_birth(self.lock))

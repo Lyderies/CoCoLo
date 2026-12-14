@@ -18,6 +18,7 @@ import re
 import secrets
 import shlex
 import stat
+import sys
 import threading
 import time
 
@@ -833,7 +834,7 @@ class LoginStore:
                 # The owner deleted the noted lock file (their reconciliation): its note is stale, even if this new
                 # file got the old inode number.
                 _unlink_stale_note(folder, lock[:-len('.lock')] + '.json')
-            elif _waits_for_owner(_note_for(folder, lock), info):
+            elif _waits_for_owner(_note_for(folder, lock), info, fd):
                 raise LoginBusy("this CoCoLo login waits for the owner's reconciliation of its lock file (see status)")
         except BaseException:
             os.close(fd)
@@ -1034,7 +1035,7 @@ class LoginStore:
                     skipped[path.name] = 'unsafe'  # unsafe CoCoLo login writer lock: left for the owner
                     continue
                 known = _UNTRUSTED if notes is None else notes.get(path.name)
-                if _waits_for_owner(known, info):
+                if _waits_for_owner(known, info, fd):
                     # Already left for the owner (or its note cannot be read): never read, cleared or reused here.
                     skipped[path.name] = known['reason'] if type(known) is dict else 'unconfirmed'
                     continue
@@ -1071,13 +1072,17 @@ class LoginStore:
             except OSError:
                 info = None
             identity = (None, None) if info is None else (info.st_dev, info.st_ino)
+            birth = None if info is None else _birth(info, lock_root / lock)
             known = None if notes is None else notes.get(lock)
-            if type(known) is dict and (known['device'], known['inode']) == identity:
+            if type(known) is dict and known['device'] is not None and info is not None \
+                    and _same_lock(known, info, lock_root / lock):
+                continue
+            if type(known) is dict and known['device'] is None and identity == (None, None):
                 continue  # the same file is already noted: its first container and reason stay
             note = {'version': 1, 'lock': lock, 'reason': reason,
                     'container': container if isinstance(container, str) and _CONTAINER.fullmatch(container)
                     else 'unknown', 'at_ms': time.time_ns() // 1_000_000, 'device': identity[0],
-                    'inode': identity[1]}
+                    'inode': identity[1], 'birth': birth}
             try:
                 if not writable:
                     raise OSError('the login reconciliation folder is not a private folder')
@@ -1187,7 +1192,8 @@ MAX_RECONCILE_ALERTS = 16
 _LOCK_FILE = re.compile(r'(claude|codex)-([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})\.lock')
 _NOTE_FILE = re.compile(r'((?:claude|codex)-[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})\.json')
 _CONTAINER = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}')
-_NOTE_FIELDS = frozenset({'version', 'lock', 'reason', 'container', 'at_ms', 'device', 'inode'})
+_NOTE_FIELDS = frozenset({'version', 'lock', 'reason', 'container', 'at_ms', 'device', 'inode', 'birth'})
+_LEGACY_NOTE_FIELDS = _NOTE_FIELDS - {'birth'}  # written before GL-ID-4R: no creation time, so fail closed
 _SKIP_WORDS = {
     'unsafe': 'the lock file is no longer a private file owned by you: its permissions, owner or links were changed, '
               'or something else was put in its place',
@@ -1204,14 +1210,56 @@ def _safe_lock(info):
             and not info.st_mode & 0o077)
 
 
-def _waits_for_owner(known, info):
+def _birth(info, target):
+    """GL-ID-4R: the file's creation time in ns, read without opening it (`info` came from lstat or fstat; `target` is
+    its path or an open descriptor), or None when this system cannot tell. A replacement is a new file, so its creation
+    time differs even when the operating system reuses the freed (device, inode). ctime and mtime change on chmod and
+    truncation of the same file, so they are never used."""
+    value = getattr(info, 'st_birthtime', None)  # macOS and BSD
+    if type(value) is float:
+        return int(round(value * 1_000_000_000))
+    return _statx_birth(target)
+
+
+def _statx_birth(target):
+    """Linux: statx(STATX_BTIME) on a path (never following a link) or an open descriptor."""
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        buffer = ctypes.create_string_buffer(256)
+        if type(target) is int:
+            code = libc.statx(target, b'', 0x1000, 0x800, buffer)  # AT_EMPTY_PATH, STATX_BTIME
+        else:
+            code = libc.statx(-100, os.fsencode(target), 0x100, 0x800, buffer)  # AT_FDCWD, AT_SYMLINK_NOFOLLOW
+        if code != 0:
+            return None
+        mask = int.from_bytes(buffer.raw[0:4], sys.byteorder)
+        if not mask & 0x800:
+            return None
+        seconds = int.from_bytes(buffer.raw[80:88], sys.byteorder, signed=True)
+        nanoseconds = int.from_bytes(buffer.raw[88:92], sys.byteorder)
+        return seconds * 1_000_000_000 + nanoseconds
+    except (AttributeError, OSError, ValueError, TypeError):
+        return None
+
+
+def _same_lock(note, info, target):
+    """The same lock file as the note describes: same (device, inode) and no creation time proving otherwise. When
+    either creation time is unknown the answer is "same" (fail closed: the step and the refusal stay)."""
+    if (info.st_dev, info.st_ino) != (note['device'], note['inode']):
+        return False
+    then, now = note['birth'], _birth(info, target)
+    return then is None or now is None or then == now
+
+
+def _waits_for_owner(known, info, target):
     """Fix round 1 (T1 c): this open lock file was already left for the owner (a note about this very file, or a
     note that cannot be read), so recovery and reservation must not read, clear or reuse it."""
     if known is _UNTRUSTED:
         return True
     if type(known) is not dict:
         return False
-    return known['device'] is None or (known['device'], known['inode']) == (info.st_dev, info.st_ino)
+    return known['device'] is None or _same_lock(known, info, target)
 
 
 def _reconciled(lock_path, note):
@@ -1224,7 +1272,7 @@ def _reconciled(lock_path, note):
     except OSError:
         return False
     return (_safe_lock(info) and note['device'] is not None
-            and (info.st_dev, info.st_ino) != (note['device'], note['inode']))
+            and not _same_lock(note, info, lock_path))
 
 
 def _write_note(folder, name, note):
@@ -1283,6 +1331,8 @@ def _read_note(path):
     finally:
         os.close(descriptor)
     # Fix round 1 (M1): every field's type is checked before it is used (a list reason once raised TypeError).
+    if type(value) is dict and value.keys() == _LEGACY_NOTE_FIELDS:
+        value['birth'] = None
     if type(value) is not dict or value.keys() != _NOTE_FIELDS:
         return None
     version, lock, reason, container = value['version'], value['lock'], value['reason'], value['container']
@@ -1292,6 +1342,7 @@ def _read_note(path):
             or type(reason) is not str or reason not in _SKIP_WORDS
             or type(container) is not str or not _CONTAINER.fullmatch(container)
             or type(at_ms) is not int
+            or not (value['birth'] is None or type(value['birth']) is int)
             or not (device is None and inode is None or type(device) is int and type(inode) is int)):
         return None
     return value

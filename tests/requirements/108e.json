@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/108e/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-ID-4R",
+   "source": "tests/requirements/108e.json#GL-ID-4R",
+   "statement": "After the owner replaces a skipped or unreadable login lock, status and reservation recognise the replacement even when the operating system reuses the same device and inode; a lock that was not replaced (chmod, in-place truncation) keeps its step and refusal; replacement that cannot be proven fails closed."
+  }
+ ]
+}
