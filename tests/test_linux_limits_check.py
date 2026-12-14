@@ -757,6 +757,83 @@ class LL6CapOnTheContainersChildTests(unittest.TestCase):
                 self.assert_fails("pids", leaf_pids_outcome(after={key: None}))
 
 
+def equal_memory_outcome(before=(), after=(), **changes):
+    """LL-7 (CI run 8): crun sets the memory cap on BOTH C and its only child K; C holds no process of its own. The kill
+    raised the oom event and oom_kill in K's own memory.events.local; C's stayed 0; usage measured on K."""
+    files = {"C memory.max": llc.MEMORY_CAP_BYTES, "P memory.max": llc.MEMORY_CAP_BYTES,
+             "C memory.events.local oom": 0, "P memory.events.local oom": 0,
+             "C memory.events.local oom_kill": 0, "P memory.events.local oom_kill": 0}
+    risen = {**files, "P memory.events.local oom": 1, "P memory.events.local oom_kill": 1}
+    changes = {"usage_cgroup": PROBE_CGROUP, **changes}
+    return memory_outcome(before={**files, **dict(before)}, after={**risen, **dict(after)}, **changes)
+
+
+class LL7EqualCapOnTheContainerAndItsChildTests(unittest.TestCase):
+    """LL-7: the same memory cap on C and its only child K is attributed when C holds no process of its own; the kill
+    may be counted at either level (the sum of C's and K's own counters), usage measured on K (or C)."""
+
+    assert_fails = ReviewRound3FalsePassTests.assert_fails
+
+    @requirements("S29a-1")
+    def test_LL_7_equal_memory_caps_on_the_container_and_its_only_child_are_attributed(self):
+        self.assertEqual("enforced", llc.interpret("memory", equal_memory_outcome()).status)
+        # CI run 8 exactly: the product's init and the probe both in K.
+        both = {"P procs": (1, 2)}
+        self.assertEqual("enforced", llc.interpret("memory", equal_memory_outcome(
+            before=both, after=both, reported_pid=2, nspid=1, probe_hosts=((INIT_PROBE_HOST, True),),
+            first_cgroup=PROBE_CGROUP)).status)
+        # Usage measured on C (K had no memory.peak): C and K bound the same processes.
+        self.assertEqual("enforced", llc.interpret("memory", equal_memory_outcome(usage_cgroup=CONTAINER)).status)
+
+    @requirements("S29a-1")
+    def test_LL_7_equal_caps_with_the_oom_counted_only_in_the_container_are_attributed(self):
+        only_c = {"P memory.events.local oom": 0, "C memory.events.local oom": 1}
+        self.assertEqual("enforced", llc.interpret("memory", equal_memory_outcome(after=only_c)).status)
+        all_c = {**only_c, "P memory.events.local oom_kill": 0, "C memory.events.local oom_kill": 1}
+        self.assertEqual("enforced", llc.interpret("memory", equal_memory_outcome(after=all_c)).status)
+
+    @requirements("S29a-1")
+    def test_LL_7_equal_caps_with_a_process_of_the_containers_own_or_a_second_child_are_unknown(self):
+        self.assert_fails("memory", equal_memory_outcome(before={"C procs": (7,)}, after={"C procs": (7,)}))
+        # The init in C beside K: not every container process sits in K.
+        self.assert_fails("memory", equal_memory_outcome(
+            before={"P procs": (2,), "C procs": (1,)}, after={"P procs": (2,), "C procs": (1,)}, reported_pid=2,
+            nspid=1, probe_hosts=((INIT_PROBE_HOST, True),), first_cgroup=CONTAINER))
+        two = {"C cgroups": ("container", "other")}
+        self.assert_fails("memory", equal_memory_outcome(before=two, after=two))
+
+    @requirements("S29a-1")
+    def test_LL_7_different_or_lower_limits_stay_unknown(self):
+        cap = llc.MEMORY_CAP_BYTES
+        for c_max, k_max in ((cap, 2 * cap), (cap // 2, cap), (cap, cap // 2), (cap // 2, cap // 2)):
+            with self.subTest(c=c_max, k=k_max):
+                limits = {"C memory.max": c_max, "P memory.max": k_max}
+                self.assert_fails("memory", equal_memory_outcome(before=limits, after=limits))
+        # LL-6 kept: C higher than the cap on K is attributed.
+        higher = {"C memory.max": 2 * cap}
+        self.assertEqual("enforced", llc.interpret("memory", equal_memory_outcome(before=higher, after=higher)).status)
+        # Equal on both only at one snapshot.
+        self.assert_fails("memory", equal_memory_outcome(after={"C memory.max": "max"}))
+        # The pids cap equal on both is not part of LL-7.
+        same = {"C pids.max": llc.PIDS_CAP}
+        self.assert_fails("pids", leaf_pids_outcome(before=same, after=same))
+
+    @requirements("S29a-1")
+    def test_LL_7_equal_caps_need_a_counted_kill_readable_counters_and_usage_near_the_cap(self):
+        self.assert_fails("memory", equal_memory_outcome(after={"P memory.events.local oom": 0}))  # no oom anywhere
+        self.assert_fails("memory", equal_memory_outcome(after={"P memory.events.local oom_kill": 0}))  # no kill
+        for key in ("C memory.events.local oom_kill", "C memory.events.local oom", "P memory.events.local oom"):
+            with self.subTest(key=key):
+                self.assert_fails("memory", equal_memory_outcome(before={key: None}))
+        found = equal_memory_outcome()
+        partial = {k: v for k, v in found.cgroup.before.items() if k != "C memory.events.local oom_kill"}
+        self.assert_fails("memory", outcome(**{**found.__dict__, "cgroup": llc.CgroupEvidence(**{
+            **found.cgroup.__dict__, "before": partial,
+            "after": {k: v for k, v in found.cgroup.after.items() if k != "C memory.events.local oom_kill"}})}))
+        self.assert_fails("memory", equal_memory_outcome(usage_cgroup="/elsewhere"))
+        self.assert_fails("memory", equal_memory_outcome(usage_peak=llc.MEMORY_CAP_BYTES // 2))
+
+
 class FakeRuntimeModule:
     """Stands in for the product's container_runtime module so RealEnv's own logic runs without podman."""
 
@@ -1631,6 +1708,32 @@ class RealEnvLogicTests(unittest.TestCase):
         self.assertEqual((0, 4), (evidence.before["P pids.events.local max"], evidence.after["P pids.events.local max"]))
         self.assertEqual((1, llc.PIDS_CAP), (evidence.before["P pids.current"], evidence.after["P pids.current"]))
         self.assertEqual("enforced", llc.interpret("pids", result).status)
+
+    @requirements("S29a-1")
+    def test_LL_7_real_env_equal_memory_caps_read_both_counters_and_measure_on_the_child(self):
+        cap = f"{llc.MEMORY_CAP_BYTES}\n"
+        result, _, _ = self.memory_run(self.leaf_kill, scope_max=cap, probe_max=cap)
+        evidence = result.cgroup
+        self.assertEqual(PROBE_CGROUP, evidence.usage_cgroup)
+        self.assertEqual((0, 0), (evidence.before["C memory.events.local oom_kill"],
+                                  evidence.after["C memory.events.local oom_kill"]))
+        self.assertEqual((0, 1), (evidence.before["P memory.events.local oom_kill"],
+                                  evidence.after["P memory.events.local oom_kill"]))
+        self.assertEqual("enforced", llc.interpret("memory", result).status)
+
+    @requirements("S29a-1")
+    def test_LL_7_real_env_equal_caps_measure_on_the_container_when_the_child_has_no_memory_peak(self):
+        cap = f"{llc.MEMORY_CAP_BYTES}\n"
+        (self.folder / "sys" / CONTAINER.lstrip("/")).mkdir(parents=True, exist_ok=True)
+        Path(self.folder / "sys" / CONTAINER.lstrip("/") / "memory.peak").write_text("0\n")
+
+        def kill(scope, leaf):
+            self.leaf_kill(scope, leaf)
+            (scope / "memory.current").write_text(f"{llc.MEMORY_CAP_BYTES - 4096}\n")
+
+        result, _, _ = self.memory_run(kill, scope_max=cap, probe_max=cap)
+        self.assertEqual(CONTAINER, result.cgroup.usage_cgroup)
+        self.assertEqual("enforced", llc.interpret("memory", result).status)
 
     @requirements("S29a-6")
     def test_S29a_6_a_container_that_never_finishes_is_an_error_not_a_pass(self):

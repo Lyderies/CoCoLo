@@ -37,3 +37,14 @@
   tests/test_linux_limits_check.py, RED (3) then GREEN; catalogue regenerated twice byte-identical (8 new S29a-1/S29a-2
   checks). No assertion changed.
 - Remaining: the next CI linux-limits run is the real proof (primary pushes).
+
+## LL-7 (fix/108-ll6, after 99b1829c6)
+- Implemented in scripts/linux_limits_check.py (`_holder` returns "both" for equal memory caps, `_equal_caps` sums C's and
+  K's own oom / oom_kill, usage on K or C; the watch reads C's memory.events.local oom_kill and resets memory.peak on K,
+  falling back to C only when C's reset works). Tests added (RED 4, GREEN). No product change.
+- Open for the owner: the LL-6 assertion in `test_LL_6_cap_on_both_or_a_lower_competing_limit_is_not_attributed`
+  (`both = {"C memory.max": MEMORY_CAP_BYTES}` -> unknown, comment "the same cap on both: which one fired is not known")
+  still passes unchanged, but now only because that fixture has no C oom_kill counter. Its intent contradicts LL-7;
+  proposed change (not made, needs approval): drop that memory equal-caps line (LL-7 tests cover equal caps) or add
+  `"C memory.events.local oom_kill": 0` to its fixture and expect `enforced`.
+- Remaining: the next CI linux-limits run is the real proof.

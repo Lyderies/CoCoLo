@@ -96,3 +96,29 @@ child, events or usage from the uncapped cgroup, unreadable files all `unknown`)
 `RealEnvLogicTests.test_LL_6_real_env_{memory,pids}_cap_on_the_containers_child_is_read_there` (the watch reads K's own
 counters and samples K's usage). RED before the change (3: the judgement returned `unknown` for the cap on K; the watch
 measured usage on C and did not read K's pids.events.local), GREEN after. Real proof: the next CI linux-limits run.
+
+## LL-7 (CI run 8, job 152021781962): the same memory cap on the container cgroup and its only child
+
+After LL-6, pids and disk are `enforced` and both refusal controls pass, but memory stayed `unknown`: "memory.max of <C>
+is 67108864 and of the probe's cgroup <C>/container is 67108864 at the baseline". Cause: under the systemd cgroup manager
+crun writes the memory cap on both the libpod scope C and its leaf K; LL-6 accepted the cap on exactly one of them.
+
+The probe also attributes a memory result when the cap is EQUAL on C and K, only when K is C's only child and C holds no
+process of its own (the init included), so C and K bound exactly the container's processes and usage(C) == usage(K). The
+out-of-memory kill may then be counted at either level: the `oom` and the `oom_kill` rises are each the sum of C's and K's
+own `memory.events.local` counters; both sums must be above 0, all four counters readable, none going down. Usage is
+measured on K (`memory.peak` reset on K, else reset on C when K has none, else K's `memory.current` sampled) and the
+existing peak-near-cap rule applies. Still `unknown`: different values on C and K (except C `max` or higher with the cap on
+K, the LL-6 rule, which is kept, as is the cap on C with K `max`), a lower limit on either, C with processes of its own, a
+second child, missing or unreadable files. Equal pids caps are not part of LL-7 and stay `unknown`.
+
+Subset of the product's rule: the product (container_runtime.py effective start check) requires the tightest value from C
+down to the first process's cgroup to equal the cap. Each accepted layout (C = cap and K = max; K = cap and C = max or
+higher; C = K = cap) has tightest value = the cap, so the probe never attributes a layout the product would refuse. No
+product code changed.
+
+Evidence (S29a-1): `test_linux_limits_check.LL7EqualCapOnTheContainerAndItsChildTests` (equal caps attributed, also with
+CI run 8's init + probe in K and with usage measured on C; the oom counted only in C attributed; C with its own process or
+the init, a second child, different or lower values, a missing kill, unreadable or missing counters, usage elsewhere or
+below the cap all `unknown`) and `RealEnvLogicTests.test_LL_7_real_env_*` (the watch reads C's and K's oom_kill; usage on
+K, on C when only C has memory.peak). RED before the change (4), GREEN after. Real proof: the next CI linux-limits run.
