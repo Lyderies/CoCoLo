@@ -1,6 +1,5 @@
 """U20 Stage E: runner authority, current permissions and fixed helper contract."""
 import argparse
-import copy
 import fcntl
 import importlib
 import json
@@ -154,49 +153,68 @@ class AuthorityTests(unittest.TestCase):
         a.retire_protected_runner(replacement)
         self.assertFalse(path.exists())
 
-    def test_GL_RCA_1R_replacement_with_reused_inode_is_never_retired(self):
-        """Linux gives a freed inode number to the replacement: forced here on every platform."""
-        a, receipt, lock = self.registered()
-        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
-        raw = path.read_bytes()
-        birth = [1_700_000_000_000_000_000]
+    def forced_inode(self, a, path, receipt):
+        """Every fstat of the file now at `path` reports the receipt's (device, inode): a reused inode, with no birth time."""
         real_fstat = os.fstat
-        forced = {}
+        real = os.stat(path).st_ino
 
         class Forced:
-            def __init__(self, info, device, inode):
-                self._info, self.st_dev, self.st_ino = info, device, inode
+            def __init__(self, info):
+                self._info, self.st_dev, self.st_ino = info, receipt.device, receipt.inode
 
             def __getattr__(self, name):
                 return getattr(self._info, name)
 
-        def fstat(fd):
-            info = real_fstat(fd)
-            if forced and info.st_ino == forced['real']:
-                return Forced(info, receipt.device, receipt.inode)
-            return info
+        return mock.patch.object(a.os, 'fstat', side_effect=lambda fd: (
+            Forced(real_fstat(fd)) if real_fstat(fd).st_ino == real else real_fstat(fd)))
 
-        with mock.patch.object(a, '_birth', side_effect=lambda info, fd: birth[0], create=True), \
-                mock.patch.object(a.os, 'fstat', side_effect=fstat):
-            object.__setattr__(receipt, 'birth', birth[0])  # the receipt noted at registration
-            path.unlink()
-            path.write_bytes(raw)
-            path.chmod(0o600)
-            forced['real'] = os.stat(path).st_ino
-            birth[0] += 1  # a later file with the same device, inode and bytes
+    def test_GL_RCA_1R_replacement_registration_with_reused_inode_is_never_retired(self):
+        """A second registration (same bytes except its nonce) that got the old (device, inode) survives the old receipt."""
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        path.unlink()
+        _, admission = self.admitted()
+        replacement = a.register_protected_runner(admission, lock.fileno(), Path(lock.name))
+        self.assertNotEqual(receipt.raw, replacement.raw)
+        with self.forced_inode(a, path, receipt):
             a.retire_protected_runner(receipt)
-            self.assertTrue(path.exists(), 'a replacement that reused the inode must survive retirement')
-            birth[0] = receipt.birth  # same file: its own receipt does retire it
+        self.assertTrue(path.exists(), 'a replacement that reused the inode must survive retirement')
+        a.retire_protected_runner(replacement)
+        self.assertFalse(path.exists())
+
+    def test_GL_RCA_1R_replacement_created_between_check_and_unlink_survives(self):
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        real_read, swapped = a._read, []
+
+        def read_then_swap(directory, name):
+            result = real_read(directory, name)
+            if not swapped:
+                swapped.append(True)
+                try:
+                    os.unlink(path)  # the old code reads the name itself; the new code reads a quarantined copy
+                except FileNotFoundError:
+                    pass
+                path.write_bytes(b'{"replacement": true}')
+                path.chmod(0o600)
+            return result
+
+        with mock.patch.object(a, '_read', side_effect=read_then_swap):
             a.retire_protected_runner(receipt)
-            self.assertFalse(path.exists())
-            path.write_bytes(raw)
-            path.chmod(0o600)
-            forced['real'] = os.stat(path).st_ino
-            birth[0] = None  # unknown birth: the old (device, inode, bytes) rule applies
-            unknown = copy.copy(receipt)
-            object.__setattr__(unknown, 'birth', None)
-            a.retire_protected_runner(unknown)
-            self.assertFalse(path.exists())
+        self.assertEqual(b'{"replacement": true}', path.read_bytes())
+        self.assertEqual([], [n for n in os.listdir(path.parent) if n.startswith('.retire-')])
+
+    def test_GL_RCA_1R_record_without_a_nonce_is_retired_by_the_old_rule(self):
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        value = json.loads(path.read_bytes())
+        del value['nonce']
+        raw = json.dumps(value, sort_keys=True).encode()
+        path.write_bytes(raw)
+        info = os.stat(path)
+        old = a.Receipt(path.name, info.st_dev, info.st_ino, raw)
+        a.retire_protected_runner(old)
+        self.assertFalse(path.exists())
 
     def test_E4_forged_thread_and_child_callers_refuse_before_report(self):
         import cli

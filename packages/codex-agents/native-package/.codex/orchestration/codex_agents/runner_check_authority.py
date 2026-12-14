@@ -5,11 +5,12 @@ helper work finishes and its receipt is retired. Contention alone is not authori
 No container-session registration or diagnostic PID file participates here.
 """
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import fcntl
 import json
 import os
 from pathlib import Path
+import secrets
 import stat
 
 from . import host_commands, launch_journal, session_guard
@@ -45,24 +46,6 @@ class Receipt:
     device: int
     inode: int
     raw: bytes
-    birth: object = field(default=None, compare=False)
-
-
-def _birth(info, fd):
-    """GL-RCA-1R: creation time in ns of the open file (Linux statx btime only, identity-checked), else None."""
-    from .login_store import _birth as birth
-    return birth(info, fd)
-
-
-def _same_receipt(current, receipt):
-    """GL-RCA-1R: the same record file, not a replacement that was given the freed (device, inode). When both creation
-    times are known they must be equal; when either is unknown (no btime) the (device, inode, bytes) rule decides, so a
-    missing btime never blocks a runner."""
-    if current != receipt:
-        return False
-    if current.birth is not None and receipt.birth is not None:
-        return current.birth == receipt.birth
-    return True
 
 
 def _require(ok):
@@ -128,7 +111,7 @@ def _read(directory, name):
         _require(len(raw) <= MAX_RECORD_BYTES)
         value = json.loads(raw)
         _require(isinstance(value, dict) and value.get('purpose') == PURPOSE)
-        return value, Receipt(name, info.st_dev, info.st_ino, raw, _birth(info, fd))
+        return value, Receipt(name, info.st_dev, info.st_ino, raw)
     except (ValueError, RecursionError) as exc:
         raise AuthorityRefused('invalid children check runner record') from exc
     finally:
@@ -162,13 +145,30 @@ def _lock(path, expected):
 
 
 def _unlink_receipt(directory, receipt):
+    """GL-RCA-1R: remove only the exact file the receipt describes. The name is first renamed to a private quarantine name
+    (atomic, so no replacement can appear between check and removal); the renamed file is then verified by (device, inode,
+    bytes) and only then unlinked, else linked back. Registrations write a random nonce into the bytes, so a replacement
+    never has the same bytes even when it reuses the inode; a record without a nonce (older build) is judged by the same
+    (device, inode, bytes) rule."""
+    quarantine = '.retire-' + secrets.token_hex(8)
     try:
-        _, current = _read(directory, receipt.name)
-    except (FileNotFoundError, AuthorityRefused):
+        os.rename(receipt.name, quarantine, src_dir_fd=directory, dst_dir_fd=directory)
+    except FileNotFoundError:
         return
-    if _same_receipt(current, receipt):
-        os.unlink(receipt.name, dir_fd=directory)
-        os.fsync(directory)
+    try:
+        _, current = _read(directory, quarantine)
+        same = (current.device, current.inode, current.raw) == (receipt.device, receipt.inode, receipt.raw)
+    except (FileNotFoundError, AuthorityRefused):
+        same = False
+    if same:
+        os.unlink(quarantine, dir_fd=directory)
+    else:
+        try:
+            os.link(quarantine, receipt.name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+        except FileExistsError:
+            return  # a newer record owns the name; the foreign file stays quarantined, never destroyed
+        os.unlink(quarantine, dir_fd=directory)
+    os.fsync(directory)
 
 
 def register_protected_runner(admission, lock_fd, lock_path):
@@ -185,7 +185,8 @@ def register_protected_runner(admission, lock_fd, lock_path):
     value = dict(purpose=PURPOSE, runner=identity, thread=admission.subject.record.thread_id,
                  context=admission.subject.context, project=str(admission.project), runtime=str(admission.runtime),
                  clone=str(admission.clone), state=str(admission.state), binding=admission.binding,
-                 lock={'path': str(lock_path), 'identity': [info.st_dev, info.st_ino]})
+                 lock={'path': str(lock_path), 'identity': [info.st_dev, info.st_ino]},
+                 nonce=secrets.token_hex(16))
     raw = json.dumps(value, sort_keys=True).encode()
     _require(len(raw) <= MAX_RECORD_BYTES)
     name = str(identity['pid']) + '.json'
@@ -201,7 +202,7 @@ def register_protected_runner(admission, lock_fd, lock_path):
             _unlink_receipt(directory, receipt)
         fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
         info = os.fstat(fd)
-        receipt = Receipt(name, info.st_dev, info.st_ino, raw, _birth(info, fd))
+        receipt = Receipt(name, info.st_dev, info.st_ino, raw)
         try:
             _require(os.write(fd, raw) == len(raw))
             os.fsync(fd)

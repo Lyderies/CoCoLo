@@ -4,9 +4,11 @@ CI (Linux) failed tests.test_runner_check_authority AuthorityTests.test_E3_repla
 runner_check_authority._unlink_receipt judged "same record file" by (device, inode) plus bytes, and Linux gives a freed
 inode number to the replacement file. Same defect class as 108e (GL-ID-4R). Verdict: product defect.
 
-- GL-RCA-1R: retire_protected_runner (and stale-PID recovery) never removes a replacement record file, even when the
-  operating system gave it the receipt's (device, inode) and its bytes are identical. The receipt records the Linux statx
-  birth (STATX_INO and STATX_BTIME, both mask bits, inode identity-checked). Both births known and different: keep the
-  file (a replacement); known and equal: same file. Either unknown (no btime, other platforms): (device, inode, bytes)
-  decide as before, consistent with 108e. Reason: a missing btime must not block a runner forever (O_EXCL registration
-  would fail until the old record is removed by hand).
+- GL-RCA-1R (D1749, replaces the birth-time design after the security review HOLD): retire_protected_runner and stale-PID
+  recovery never remove a replacement record file, whatever the platform and even if the replacement reused the receipt's
+  (device, inode). Every registration writes a fresh random nonce (secrets.token_hex(16)) into the record, so a replacement
+  never has the same bytes; removal requires (device, inode, bytes) to match, with no creation time involved (none is
+  needed, so a missing or coarse btime can neither block a runner nor misjudge a file). The check cannot race: the name
+  is first renamed to a private quarantine name in the same directory, the renamed file is verified, then unlinked; if it
+  does not match it is linked back (and left quarantined, never destroyed, if a newer record already owns the name).
+  A record written by an earlier build (no nonce) stays readable and retirable by the same (device, inode, bytes) rule.
