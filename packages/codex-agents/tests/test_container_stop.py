@@ -1406,12 +1406,14 @@ class RealContainerStopTests(unittest.TestCase):
             self.assertTrue(wait_until(lambda: watchdog_armed(name, service.pid), 60),
                             'the watchdog was never armed')
         finally:
-            os.killpg(service.pid, signal.SIGKILL)  # only the service: the attach and watchdog have their own
+            real_probe.end_service_group(service)  # D1720: only the service (the attach and watchdog have their own); never masks a failure
             service.wait(10)
             service.stdout.close()
             service.stderr.close()
         killed = time.monotonic()
-        self.assertTrue(wait_until(lambda: not self.exists(name), 20), 'the watchdog did not stop the container')
+        stopped = wait_until(lambda: not self.exists(name), 20)
+        self.assertTrue(stopped, '' if stopped else real_probe.stop_evidence(  # D1720 R-REAL-4: the evidence, same wait
+            self.podman, name, self.directory, killed, 20))
         seconds = time.monotonic() - killed
         print(f'\n[C3 real] watchdog removed the container {seconds:.2f} s after its service was killed',
               file=sys.stderr)

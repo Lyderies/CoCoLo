@@ -200,3 +200,93 @@ def readable_intent(launcher, *, project_id="prj_" + "a" * 32, run_handle="hrn_"
     if identity_decided:
         launcher.journal.identity_admitted(token)
     return token
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# D1720 R-REAL-4: a failing real test says what happened, so a product stop defect can be told from a fixture or a
+# budget problem. Everything below is evidence gathering only: it never raises, never stops or removes anything.
+# ---------------------------------------------------------------------------------------------------------------------
+def stop_budget():
+    """The watchdog's real worst case from the product's own constants: (seconds, explanation).
+
+    The watchdog polls its parent every WATCHDOG_INTERVAL_SECONDS, then `_stop_and_end` gives the stop plus the tree's end
+    WATCHDOG_STOP_TOTAL_SECONDS in all (the stop gets that less WATCHDOG_TERMINATE_RESERVE_SECONDS)."""
+    from codex_agents import process_tree
+    poll, total = process_tree.WATCHDOG_INTERVAL_SECONDS, process_tree.WATCHDOG_STOP_TOTAL_SECONDS
+    reserve = process_tree.WATCHDOG_TERMINATE_RESERVE_SECONDS
+    return poll + total, (f"detection poll {poll:g} s + stop-and-end total {total:g} s (stop gets {total - reserve:g} s, "
+                          f"tree end the last {reserve:g} s) = {poll + total:g} s")
+
+
+def _safe(what, call):
+    try:
+        return call()
+    except Exception as error:  # noqa: BLE001 - evidence gathering must never mask the failure it describes
+        return f"<{what} unavailable: {type(error).__name__}: {error}>"
+
+
+def watchdog_records(directory):
+    """Every watchdog result record (`<token>.watchdog`) in a launch-journal folder, as text."""
+    from pathlib import Path
+    def read():
+        found = sorted(Path(directory).glob("*.watchdog"))
+        if not found:
+            return "no watchdog result record was written (the watchdog died, never reached its stop, or the journal has no record path)"
+        return "; ".join(f"{path.name}: {path.read_text()[:600]}" for path in found)
+    return _safe("watchdog record", read)
+
+
+def watchdog_processes(name):
+    """The `process_tree.py --container` processes that still name the container (ps), or why that is unknown.
+    A watchdog is detached from the service, so its exit status is not reachable from the test: only its record
+    (`exit` field, see process_tree.WATCHDOG_EXIT_*) and whether it is still running can be shown."""
+    def read():
+        listing = subprocess.run(["/bin/ps", "-axww", "-o", "pid=,ppid=,command="], capture_output=True, text=True,
+                                 env={"PATH": os.defpath, "LC_ALL": "C"}, timeout=10, check=True).stdout
+        mine = [line.strip()[:160] for line in listing.splitlines() if "process_tree.py" in line and name in line]
+        return "; ".join(mine) if mine else "no watchdog process names it (exited)"
+    return _safe("watchdog process list", read)
+
+
+def container_state(call, name):
+    """`podman inspect` State and labels of the container, or podman's own failure words."""
+    def read():
+        found = call("container", "inspect", name, "--format", "{{json .State}} labels={{json .Config.Labels}}")
+        return found.stdout.strip() if found.returncode == 0 else f"inspect exit {found.returncode}: {(found.stderr or '').strip()}"
+    return _safe("inspect", read)
+
+
+def stop_evidence(call, name, directory, killed_at, waited, now=None):
+    """The failure text for a watchdog stop that left the container: record, process, State, labels, and the time from
+    the service's kill versus the product's own worst-case stop time."""
+    import time
+    elapsed = (time.monotonic() if now is None else now) - killed_at
+    budget, how = stop_budget()
+    verdict = ("the test's wait is SHORTER than the product's own worst case: report, do not edit"
+               if waited < budget else f"the test's wait ({waited:g} s) covers the product's worst case ({budget:g} s)")
+    return ("the watchdog did not stop the container\n"
+            f"[R-REAL-4] {elapsed:.1f} s from the service kill to this assertion; wait {waited:g} s; product worst case: "
+            f"{how}; {verdict}\n"
+            f"[R-REAL-4] watchdog record: {watchdog_records(directory)}\n"
+            f"[R-REAL-4] watchdog processes: {watchdog_processes(name)}\n"
+            f"[R-REAL-4] podman State and labels of {name}: {container_state(call, name)}")
+
+
+def end_service_group(process):
+    """Kill the service's process group once, WITHOUT ever raising (D1720): a cleanup that raises replaces the failure the
+    test is reporting (the unconditional killpg gave EPERM for a service that had already died). Returns a note saying
+    what happened. A service that has already exited needs nothing (poll reaps it); a group that is gone or not ours to
+    signal is recorded, and the process itself is killed as the fallback."""
+    import signal
+    if process.poll() is not None:
+        return f"the service had already exited with status {process.returncode}; no group to kill"
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+        return "the service's process group was killed"
+    except (ProcessLookupError, PermissionError) as error:
+        note = f"killpg({process.pid}) refused ({type(error).__name__}: {error}); "
+        try:
+            process.kill()
+            return note + "killed the service process itself"
+        except OSError as again:
+            return note + f"the process could not be killed either ({again})"

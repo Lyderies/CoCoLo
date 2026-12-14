@@ -13,3 +13,13 @@ Evidence: control repo reviews/040-108-diag4-analysis (runs 040-108-diag4-analys
 - Shared helpers live in packages/codex-agents/tests/real_probe.py; the six real test classes (test_container_stop,
   test_health_containers, test_container_recovery, test_container_runtime_2, test_run_network, test_container_launch_journal)
   delegate to them.
+
+# D1720: real-test failure diagnostics (run 3b analysis, reviews/040-108-real3b-analysis)
+
+- R-REAL-4: when a real container test fails, its failure message carries the evidence needed to tell a product stop
+  defect from a fixture or budget problem: for the watchdog stop tests the watchdog result record, its process state, the
+  container's `podman inspect` State and labels, and the time from the service kill versus the product's own worst-case stop
+  time; for the orphan sweep test the sweep's findings and each orphan decision (`orphan_outcome`, `deadline_problem`); for the
+  deadline test the launch timestamps against the deadline. Cleanup never replaces the failure being reported (the service's
+  process group is killed only while it can be, otherwise the reason is recorded). No product change, no accepted assertion
+  or timing changed (the 20 s wait stays). Proof: tests/test_real_probe_helpers.py (R_REAL_4 tests, no Podman).

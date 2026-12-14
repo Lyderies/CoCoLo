@@ -722,8 +722,14 @@ DEADLINE_SERVICE = textwrap.dedent('''
                             identity_digest="e" * 64, claim_request_id="claim-" + "f" * 32,
                             storage_evidence=b"{}", workspace=None)
     journal.admitted(token, "brg_" + "c" * 32, int(time.time() * 1000) + 600000)
-    started = launcher.start("brg_" + "c" * 32, ("sleep", "600"), workspace=sys.argv[7], run_tag="0" * 32,
-                             deadline_ns=time.monotonic_ns() + int(float(sys.argv[8]) * 1e9))
+    begun = time.monotonic()  # D1720 R-REAL-4: the launch timestamps (this clock is shared with the test process)
+    try:
+        started = launcher.start("brg_" + "c" * 32, ("sleep", "600"), workspace=sys.argv[7], run_tag="0" * 32,
+                                 deadline_ns=time.monotonic_ns() + int(float(sys.argv[8]) * 1e9))
+    except BaseException:
+        print(f"[R-REAL-4] launch began at monotonic {begun:.2f}, failed at {time.monotonic():.2f}: "
+              f"{time.monotonic() - begun:.2f} s used of the {float(sys.argv[8]):g} s deadline", file=sys.stderr, flush=True)
+        raise
     print(json.dumps([started.name, time.monotonic()]), flush=True)
     time.sleep(600)
 ''')
@@ -858,6 +864,7 @@ class RealContainerLaunchTests(unittest.TestCase):
 
     def test_real_deadline_fires_with_the_service_killed(self):
         seconds = 4
+        spawned_at = time.monotonic()
         service = subprocess.Popen(
             [sys.executable, '-B', '-c', DEADLINE_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
              REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, str(seconds), str(REPOSITORY_ROOT),
@@ -866,11 +873,14 @@ class RealContainerLaunchTests(unittest.TestCase):
             env=real_probe.child_environment())  # D1669: the child runs Podman as the account, not as the fixture HOME
         try:
             line = service.stdout.readline().decode()
-            self.assertTrue(line, service.stderr.read(4096).decode() if not line else '')
+            self.assertTrue(line, '' if line else (  # D1720 R-REAL-4: the start failure, with the timestamps
+                f'the service printed no launch line {time.monotonic() - spawned_at:.2f} s after it was spawned '
+                f'(child start-up included; deadline {seconds} s counted from inside the child); its stderr:\n'
+                + service.stderr.read(4096).decode()))
             name, _ = json.loads(line)
             launched_at = time.monotonic()
         finally:
-            os.killpg(service.pid, signal.SIGKILL)  # the service is gone; only podman can stop it now
+            real_probe.end_service_group(service)  # D1720: never masks the failure above (killpg gave EPERM)
             service.wait(10)
             service.stdout.close()
             service.stderr.close()
