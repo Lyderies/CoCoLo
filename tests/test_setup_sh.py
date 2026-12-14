@@ -1362,12 +1362,20 @@ class WizardTerminalTests(unittest.TestCase):
         import termios
 
         env = dict(self.env, **(extra_env or {}))
-        # D1745B: the forked child's own exec is judged by the spawn guard this process imported, against this
-        # process's owner state, which a fresh CI account does not have. Only that exec runs under a prepared one; the
-        # wizard gets the explicit `env` above (its own HOME and XDG_STATE_HOME), so a fresh account stays fresh.
+        # D1745B/D1746: pty.fork() copies this process's audit hook (the runtime's spawn guard, imported by these tests)
+        # into the child, and the hook judges the child's own exec event BEFORE the image is replaced, against the
+        # account view this process holds (pwd home and its owner state). On a fresh CI account that view has no
+        # owner state, so the harness exec itself was refused, whatever the wizard would have seen. guard_state_at
+        # changes only this child's Python-level view for that one exec; the exec then discards it, and the wizard
+        # runs with exactly the explicit `env` below (its own fresh HOME and XDG_STATE_HOME, never the prepared one).
+        self.assertEqual(str(self.home), env["HOME"])
+        self.assertEqual(str(self.home / ".local" / "state"), env["XDG_STATE_HOME"])
         guard_home = tempfile.TemporaryDirectory()
         self.addCleanup(guard_home.cleanup)
         prepared = prepared_account_home(guard_home.name)
+        for name in ("HOME", "XDG_STATE_HOME"):
+            self.assertFalse(Path(env[name]).is_relative_to(prepared), (name, env[name], prepared))
+        self.assertFalse(any(str(prepared) in str(value) for value in env.values()), "the prepared state reached the wizard env")
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(cwd)
