@@ -197,6 +197,7 @@
  "codex:tests.test_learning_chunk_membership": "unit",
  "codex:tests.test_learning_chunk_upgrade": "unit",
  "codex:tests.test_learning_cli": "scenario",
+ "codex:tests.test_learning_cli_2": "scenario",
  "codex:tests.test_learning_contracts": "unit",
  "codex:tests.test_learning_cycle_core": "scenario",
  "codex:tests.test_learning_engine": "scenario",

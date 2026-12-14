@@ -197,6 +197,7 @@
  "codex:tests.test_learning_chunk_membership": "unit",
  "codex:tests.test_learning_chunk_upgrade": "unit",
  "codex:tests.test_learning_cli": "integration",
+ "codex:tests.test_learning_cli_2": "integration",
  "codex:tests.test_learning_contracts": "unit",
  "codex:tests.test_learning_cycle_core": "integration",
  "codex:tests.test_learning_engine": "integration",
