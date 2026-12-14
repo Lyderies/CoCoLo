@@ -738,3 +738,69 @@ class RunnerPluginTests(unittest.TestCase):
         command = ClaudeAdapter().container_command(request)
         self.assertIn(CONTAINED_BRIDGE_SETTINGS, command)
         self.assertEqual(list(command), child_launch('claude', list(command), path='container').argv[:len(command)])
+
+
+class FreshMachineSessionAbsenceTests(unittest.TestCase):
+    """D1709: an owner state root that does not exist yet (fresh machine) establishes absence of a session; every
+    other unsafe or unreadable state stays refused."""
+    __why_not_scenario__ = 'Unit: the session answer read against disposable account homes.'
+
+    def setUp(self):
+        from codex_agents import child_launch, host_paths
+        self.child_launch = child_launch
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.home.chmod(0o700)
+        self.enterContext(mock.patch.object(host_paths, 'account_home', return_value=self.home))
+        self.enterContext(mock.patch.dict(os.environ, {'XDG_STATE_HOME': ''}))
+        self.state = self.home / '.local' / 'state' / 'codex-agents'
+
+    def _make(self, mode=0o700):
+        for part in (self.home / '.local', self.home / '.local' / 'state', self.state):
+            part.mkdir(mode=mode, exist_ok=True)
+            part.chmod(mode)
+
+    @requirements('GL-LAUNCH-2')
+    def test_a_absent_state_root_under_a_private_home_has_no_session(self):
+        self.assertIsNone(self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_a_absent_state_root_with_existing_private_ancestors_has_no_session(self):
+        (self.home / '.local').mkdir(mode=0o700)
+        self.assertIsNone(self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_b_private_state_root_without_a_sessions_folder_has_no_session(self):
+        self._make()
+        self.assertIsNone(self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_c_a_group_or_world_accessible_state_root_is_refused(self):
+        self._make()
+        self.state.chmod(0o755)
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_d_a_symlinked_state_root_is_refused(self):
+        self._make()
+        target = self.home / 'elsewhere'
+        target.mkdir(mode=0o700)
+        self.state.rmdir()
+        self.state.symlink_to(target)
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_e_a_state_root_that_is_a_file_is_refused(self):
+        self._make()
+        self.state.rmdir()
+        self.state.write_text('x')
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_f_a_group_writable_ancestor_is_refused(self):
+        self._make()
+        (self.home / '.local').chmod(0o775)
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())
+        (self.home / '.local').chmod(0o700)
+        self.state.rmdir()
+        (self.home / '.local').chmod(0o775)
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())

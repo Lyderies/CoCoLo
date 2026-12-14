@@ -192,7 +192,7 @@
   "module_ast_sha256": "e192384e51e268adaa4ae158606d30c8ee1437c6b7ccf54054ed096511873339"
  },
  "codex_agents/child_launch.py": {
-  "module_ast_sha256": "6ff932e75d0f801bbc1811040acd83088ae3fd36e384bfbf9f92ec30527f3045"
+  "module_ast_sha256": "583eeefe42a626b5423c0ca74bcabc9d119070f51289ea3942372ffef780cba9"
  },
  "codex_agents/claim_admission.py": {
   "module_ast_sha256": "5d047e925f4f3c03310096e55f0542ec46c4cc4e8897b82dfe04ed392feeb557"

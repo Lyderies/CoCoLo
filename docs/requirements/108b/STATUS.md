@@ -165,3 +165,7 @@ stay as they were; only the catalogue (scripts/test-requirements.json, regenerat
 - Item 3 (flow.py generic message) NOT changed: tests/test_e2e_setup_package_rollback.py:745,748 assert "could not confirm the hand-over record" for the isolation
   faults, which raise a plain ValueError (not PublicationUnconfirmed) and so reach the generic branch (flow.py:788) and the generic Stop (flow.py:2385). Making them
   distinct would change that existing assertion, so it is left and reported (alternative: reword docs/troubleshooting.md to attach the phrase to both).
+
+## D1709 (fresh machine, absent owner state root)
+- child_launch.runner_session_active: FileNotFoundError from _safe_session_parent (state root absent; default_state_root already vetted every existing ancestor) -> None. All other cases still refused. Tests: tests/test_s1_child_launch.py FreshMachineSessionAbsenceTests (a RED before, b-f unchanged). Re-pins: runtime-releases.json 0.8.108 04193752... -> 1a6a4e7d...; golive_spawn_inventory child_launch.py module hash 6ff932e7... -> 583eeefe...; catalogue regenerated twice, identical.
+- OPEN (needs primary decision): root test_setup_sh with an absent state root (XDG_STATE_HOME under an empty private HOME) still fails 4 tests: git_admission._read_history (git_admission.py:70-95) raises "git admission authority is missing or unsafe" when the state folder is absent (FileNotFoundError, allow_missing False), so setup's git reads stay refused. Not changed (brief excludes git_admission.py).
