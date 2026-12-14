@@ -1135,9 +1135,11 @@
  "codex:tests.test_cli_observation_runtime.CliObservationRuntimeTests.test_lost_committed_reply_preserves_generated_identity_and_explicit_retry_never_reprobes": 2.94,
  "codex:tests.test_cli_observation_runtime_2.CliObservationRuntimeTests.test_owner_signed_credits_waiver_is_current_on_known_reply_and_revocation_during_encoding_withholds_it": 3.39,
  "codex:tests.test_cli_observation_runtime.CliObservationRuntimeTests.test_same_identity_returns_original_records_and_changed_provider_cannot_reprobe": 3.39,
- "codex:tests.test_cli_open_client_runtime": 22.12,
+ "codex:tests.test_cli_open_client_runtime": 44.24,
  "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_claude_primary_fresh_open_and_dispatch_use_original_apis_without_database_or_collector_takeover": 11.01,
  "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_claude_primary_records_exact_original_codex_terminal_through_project_api": 11.01,
+ "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_codex_primary_fresh_open_and_dispatch_use_original_apis_without_database_or_collector_takeover": 11.11,
+ "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_codex_primary_records_exact_original_terminal_through_project_api": 11.11,
  "codex:tests.test_cli_reports": 0.78,
  "codex:tests.test_cli_reports.CliReportIntegrationTests.test_actual_qa_parser_and_main_preserve_negative_qa_in_both_formats": 0.01,
  "codex:tests.test_cli_reports.CliReportIntegrationTests.test_actual_review_parser_and_main_choose_full_or_compact": 0.01,
@@ -4544,8 +4546,5 @@
  "codex:tests.test_golive_mounts_socket": 1.0,
  "codex:tests.test_collector_startup_guard_socket": 2.0,
  "codex:tests.test_real_probe_process": 2.0,
- "codex:tests.test_real_probe_helpers": 0.1,
- "codex:tests.test_cli_open_client_runtime_2": 22.22,
- "codex:tests.test_cli_open_client_runtime_2.CliOpenClientRuntimeTests.test_codex_primary_fresh_open_and_dispatch_use_original_apis_without_database_or_collector_takeover": 11.11,
- "codex:tests.test_cli_open_client_runtime_2.CliOpenClientRuntimeTests.test_codex_primary_records_exact_original_terminal_through_project_api": 11.11
+ "codex:tests.test_real_probe_helpers": 0.1
 }
