@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from setup_fixture_state import fixture_spawn_guard_state, under_fixture_guard_state  # noqa: E402
+from setup_fixture_state import fixture_spawn_guard_state, guard_state_at, prepared_account_home, under_fixture_guard_state  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = ROOT / "setup.sh"
@@ -1141,6 +1141,15 @@ KEPT_TERMINAL_RUNS = frozenset({
 })
 
 
+_PLANTS_OWNER_STATE = frozenset({  # their setUp plants old records (the one-time move) before the wizard starts
+    "test_changed_signers_after_display_cannot_be_moved",
+    "test_old_records_that_also_need_the_upgrade_get_both_questions_before_anything_moves",
+    "test_declining_upgrade_after_move_consent_preserves_the_old_store",
+    "test_changing_the_passphrase_hands_over_retries_and_backing_out_runs_nothing",
+    "test_wildcard_named_obsolete_file_is_removed_without_touching_its_neighbour",
+})
+
+
 @unittest.skipUnless(sys.platform != "win32", "needs a pseudo-terminal")
 class WizardTerminalTests(unittest.TestCase):
     # These scenarios start after machine initialization, even when the project is new.
@@ -1362,12 +1371,57 @@ class WizardTerminalTests(unittest.TestCase):
         import termios
 
         env = dict(self.env, **(extra_env or {}))
+        # D1745B/D1746: pty.fork() copies this process's audit hook (the runtime's spawn guard, imported by these tests)
+        # into the child, and the hook judges the child's own exec event BEFORE the image is replaced, against the
+        # account view this process holds (pwd home and its owner state). On a fresh CI account that view has no
+        # owner state, so the harness exec itself was refused, whatever the wizard would have seen. guard_state_at
+        # changes only this child's Python-level view for that one exec; the exec then discards it, and the wizard
+        # runs with exactly the explicit `env` below (its own fresh HOME and XDG_STATE_HOME, never the prepared one).
+        self.assertEqual(str(self.home), env["HOME"])
+        self.assertEqual(str(self.home / ".local" / "state"), env["XDG_STATE_HOME"])
+        guard_home = tempfile.TemporaryDirectory()
+        self.addCleanup(guard_home.cleanup)
+        prepared = prepared_account_home(guard_home.name)
+        for name in ("HOME", "XDG_STATE_HOME"):
+            self.assertFalse(Path(env[name]).is_relative_to(prepared), (name, env[name], prepared))
+        self.assertFalse(any(str(prepared) in str(value) for value in env.values()), "the prepared state reached the wizard env")
+        # D1752/D1754: the product's own resolution, in a fresh interpreter started with EXACTLY the env the wizard gets
+        # (the spawn is audited, so it runs in the same scoped harness state as the exec below). Three printed values:
+        # the passwd account home (host_paths never reads HOME, so it is the real or emulated account's, NOT this test's
+        # home, and is not compared with it); the owner state root, which IS test-owned (XDG_STATE_HOME inside this
+        # test's home) and must lie inside it; and native_refusal for the exec path, the guard's own verdict on that
+        # state. Product code (child_launch.runner_session_active): a state folder that does not exist cannot be
+        # lstat-ed, so the guard "cannot rule out a session" and refuses with the unsafe-or-unreadable message; a private
+        # (0700, own uid) state folder with no sessions gives None.
+        if not getattr(self, "_wizard_resolution_checked", False):
+            self._wizard_resolution_checked = True
+            with guard_state_at(prepared):
+                seen = subprocess.run(
+                    [TRUSTED_PY, "-I", "-B", "-S", "-c", "import sys; sys.path.insert(0, sys.argv[1]);"
+                     "from codex_agents.host_paths import account_home, owner_state_root;"
+                     "from codex_agents.child_launch import native_refusal, NATIVE_SPAWN_PATH;"
+                     "print(account_home()); print(owner_state_root()); print(native_refusal('provider', NATIVE_SPAWN_PATH))",
+                     str(ORCHESTRATION)], env=env, capture_output=True, text=True, check=True).stdout.split("\n")
+            root = Path(seen[1])
+            self.assertTrue(root.is_relative_to(self.home), (root, self.home))
+            self.assertFalse(any(str(prepared) in line for line in seen), (seen, prepared))
+            # Tests that plant old records or a prepared state in setUp start from a root that exists by design; every
+            # other test starts from a fresh account, whose state is absent and whose guard verdict is the refusal.
+            plants = self._testMethodName in self.established_home_tests or self._testMethodName in _PLANTS_OWNER_STATE
+            if root.exists():
+                self.assertTrue(plants, f"a fresh account's owner state exists before the wizard runs: {root}")
+            else:
+                self.assertEqual(
+                    "CoCoLo cannot rule out a session: the owner state root is unsafe or unreadable, so provider model children "
+                    "run only inside CoCoLo's containers; this child was not started on this computer. This is not a failed "
+                    "start: it can run once the runner session has ended.", seen[2])
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(cwd)
-            if direct:
-                os.execve(str(SETUP), [str(SETUP)], env)
-            os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
+            with guard_state_at(prepared):
+                if direct:
+                    os.execve(str(SETUP), [str(SETUP)], env)
+                os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
         self.addCleanup(self._reap)
 

@@ -62,7 +62,7 @@ class EngineHarness(unittest.TestCase):
     """bash setup.sh --engine with fds 3/4 and a pty (the real pipes). The stand-in python3 environment of the real set-up
     tests is borrowed method by method (not inherited: a subclass would re-run every one of that class's tests)."""
 
-    skipped = ("setUp", "make_project", "apply_count", "ops_lines", "scratch_entries", "assert_no_working_files_left",
+    skipped = ("setUp", "_fixture_set_up", "make_project", "apply_count", "ops_lines", "scratch_entries", "assert_no_working_files_left",
                "_reap", "_kill_and_wait", "finish")
 
     for _name in skipped:
