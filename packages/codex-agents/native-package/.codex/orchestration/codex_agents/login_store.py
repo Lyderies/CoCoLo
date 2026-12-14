@@ -1212,31 +1212,31 @@ def _safe_lock(info):
 
 def _birth(info, target):
     """GL-ID-4R: the file's creation time in ns, read without opening it (`info` came from lstat or fstat; `target` is
-    its path or an open descriptor), or None when this system cannot tell. A replacement is a new file, so its creation
-    time differs even when the operating system reuses the freed (device, inode). ctime and mtime change on chmod and
+    its path or an open descriptor), or None. Only Linux statx btime counts: no system call can set it, so a later one
+    proves a new file even when the freed (device, inode) is reused. macOS/BSD creation time can be raised or lowered in
+    place (setattrlist), so there it is never evidence: (device, inode) alone decides. ctime and mtime change on chmod and
     truncation of the same file, so they are never used."""
-    value = getattr(info, 'st_birthtime', None)  # macOS and BSD
-    if type(value) is float:
-        return int(round(value * 1_000_000_000))
-    return _statx_birth(target, info)
+    if sys.platform.startswith('linux'):
+        return _statx_birth(target, info)
+    return None
 
 
 def _statx_birth(target, info=None):
-    """Linux: statx(STATX_BTIME) on a path (never following a link) or an open descriptor. With `info` (the lstat or
-    fstat result the caller checked) the statx result must describe the same (device, inode), else None (fail closed:
+    """Linux: statx(STATX_INO|STATX_BTIME) on a path (never following a link) or an open descriptor. With `info` (the lstat or
+    fstat result the caller checked) both mask bits must be returned and the result must describe the same (device, inode), else None (fail closed:
     the path may have been swapped between the two calls). A missing ctypes also gives None."""
     try:
         import ctypes
         libc = ctypes.CDLL(None, use_errno=True)
         buffer = ctypes.create_string_buffer(256)
         if type(target) is int:
-            code = libc.statx(target, b'', 0x1000, 0x800, buffer)  # AT_EMPTY_PATH, STATX_BTIME
+            code = libc.statx(target, b'', 0x1000, 0x900, buffer)  # AT_EMPTY_PATH, STATX_INO|STATX_BTIME
         else:
-            code = libc.statx(-100, os.fsencode(target), 0x100, 0x800, buffer)  # AT_FDCWD, AT_SYMLINK_NOFOLLOW
+            code = libc.statx(-100, os.fsencode(target), 0x100, 0x900, buffer)  # AT_FDCWD, AT_SYMLINK_NOFOLLOW
         if code != 0:
             return None
         mask = int.from_bytes(buffer.raw[0:4], sys.byteorder)
-        if not mask & 0x800:
+        if mask & 0x900 != 0x900:  # both STATX_INO and STATX_BTIME must be valid
             return None
         if info is not None:
             device = os.makedev(int.from_bytes(buffer.raw[136:140], sys.byteorder),

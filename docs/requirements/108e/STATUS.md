@@ -22,3 +22,12 @@
     tests ..._of_another_object_than_the_checked_one_is_refused and ..._open_descriptor_uses_empty_path_and_checks_identity.
   - MED-3: ImportError caught in `_statx_birth` (no ctypes = unknown birth = fail closed); test_a_python_without_ctypes_fails_closed...
   - No accepted assertion changed. 0.8.108 digest re-pinned again if the runtime digest moved (see runtime-releases.json).
+- D1737 fix round 2 (Codex verifier HOLD), RED then GREEN in ReusedInodeTests:
+  - MED-1: `_birth` returns a creation time only on Linux (statx); macOS/BSD st_birthtime is mutable (setattrlist), so off Linux
+    (device, inode) alone decides. Test test_a_raised_creation_time_off_linux_keeps_the_step_and_refusal,
+    test_creation_time_comes_from_statx_only_on_linux.
+  - MED-new: statx requests STATX_INO|STATX_BTIME (0x900) and requires both returned bits; test
+    test_statx_without_the_inode_validity_bit_is_refused.
+  - Changed own D1730/D1732 tests (none accepted): ReusedInodeTests gets a setUp that stands in for Linux birth evidence
+    (patches _birth with st_birthtime) so the replacement tests still run on macOS; the statx fakes now advertise 0x900 and the
+    expected want mask is 0x900 (was 0x800); fake_statx gained an INO-missing case. No accepted assertion changed.

@@ -9,4 +9,7 @@ noted (st_dev, st_ino) (Linux reuses freed inode numbers). Analysis: control rep
   (chmod, in-place truncation, permission recovery) keeps its step and the refusal. Fail closed when replacement cannot be
   proven (a note without a creation time, or a lock whose creation time cannot be read, behaves as before: same device and
   inode means same lock). Status still never opens a lock file; no environment bypass; ctime, mtime, size and mode are never
-  used as proof.
+  used as proof. A creation time is replacement evidence ONLY where userspace cannot set it: Linux statx btime
+  (requested with STATX_INO and STATX_BTIME; both returned mask bits are required before the inode or the birth is used,
+  else unknown). On macOS and other platforms the creation time can be changed in place, so it is never evidence and
+  (device, inode) alone decides. Later-only on Linux; unknown fails closed.
