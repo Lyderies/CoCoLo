@@ -47,7 +47,15 @@ class FirstInstallTests(unittest.TestCase):
             self.assertEqual(0o700, state.stat().st_mode & 0o777)
             # After the install choice the same summary reads Git: it no longer claims the account is not set up.
             after = world.terminal(preview, label="summary_after_install")
+            self.assertEqual(0, after.code, setup.e2e_support.diagnostic_tail(after.text, 600))
             self.assertNotIn("not checked", after.text, setup.e2e_support.diagnostic_tail(after.text, 600))
+            # D1712: the summary's own success and its exact content, not merely the absence of a refusal.
+            status = setup.e2e_support.subprocess.run(
+                ["/usr/bin/git", "-C", str(world.project), "status", "--porcelain=v1", "-uall", "-z", "--",
+                 ".codex", ".agents", ".claude"], capture_output=True, text=True, env=world.env, check=True)
+            expected = sorted(item[3:] for item in status.stdout.split("\0") if item)
+            listed = sorted(line.strip() for line in after.text.splitlines() if line.strip())
+            self.assertEqual(expected, listed, setup.e2e_support.diagnostic_tail(after.text, 600))
             self.assertEqual(0, scene.run.code, setup.e2e_support.diagnostic_tail(scene.run.text, 600))
             scene.snapshot = world.snapshot()
             phase = e2e_core.Phase("L1.1", Path(scratch))

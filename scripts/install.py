@@ -806,6 +806,12 @@ def _write_new(directory: int, name: str, content: bytes, mode: int) -> None:
 
 
 NOT_SET_UP = "CoCoLo is not set up on this account yet"
+
+
+class OwnerStateNotSetUp(InstallRefused):
+    """A read-only preview found no owner state and no history of it: the account was never set up. Nothing was created."""
+
+
 _FRESH_PREVIEW_REFUSAL = ("Run ./setup.sh first to create your private folder. "
                           "The installer needs it to preview changes safely.")
 
@@ -851,7 +857,7 @@ def _prepare_owner_state(*, preview: bool = False) -> None:
         descriptor, _canonical = attest._open_verified_directory(parent)
         os.close(descriptor)
         if preview:
-            raise InstallRefused(_FRESH_PREVIEW_REFUSAL)
+            raise OwnerStateNotSetUp(_FRESH_PREVIEW_REFUSAL)
         attest.host_paths.prepare_default_state_root()
         descriptor, _canonical = attest._open_verified_directory(base.parent)
         try:
@@ -2459,8 +2465,10 @@ def owner_state_not_set_up() -> bool:
     Never creates anything; any other refusal answers False and keeps its ordinary route."""
     try:
         _prepare_owner_state(preview=True)
-    except InstallRefused as exc:
-        return str(exc) == _FRESH_PREVIEW_REFUSAL
+    except OwnerStateNotSetUp:
+        return True
+    except InstallRefused:
+        return False  # any other refusal keeps its ordinary route: project_changes/install_changes refuse again on their own
     return False
 
 

@@ -581,6 +581,81 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual(tree, {".local": "0o700", ".local/state": "0o700", ".local/state/codex-agents": "0o700"})
         self.assertEqual(listed.stdout.splitlines(), [".codex/extra"])
 
+    ENTRY_SNIPPET = (
+        "import sys\n"
+        "from types import SimpleNamespace\n"
+        "sys.path.append(sys.argv[1])\n"
+        "from setup_wizard import flow\n"
+        "answers = [int(item) for item in sys.argv[2].split(',')]\n"
+        "terminal = SimpleNamespace(step=0, step_log=[], confirms_preview=False, screen_reset=lambda: None,\n"
+        "                           body=lambda *a, **k: None, menu=lambda *a, **k: answers.pop(0))\n"
+        "wizard = flow.Wizard.__new__(flow.Wizard)\n"
+        "wizard.update = False\n"
+        "wizard.answers = None\n"
+        "wizard.straight = False\n"
+        "wizard.t = terminal\n"
+        "wizard.entry_install_intent = wizard.entry_setup = False\n"
+        "try:\n"
+        "    wizard.fresh_entry_choice()\n"
+        "    print('CHOSEN', wizard.entry_install_intent)\n"
+        "except flow.Stop as stop:\n"
+        "    print('STOPPED', stop.code)\n")
+
+    def test_the_wizards_entry_choice_prepares_the_state_only_when_install_is_chosen(self) -> None:
+        private = {".local": "0o700", ".local/state": "0o700", ".local/state/codex-agents": "0o700"}
+        cases = {"quit": ("2", "STOPPED 0", {}), "configure then skip the install": ("1,1", "STOPPED 0", {}),
+                 "set up": ("0", "CHOSEN True", private), "configure then install now": ("1,0", "CHOSEN True", private)}
+        for label, (menu, printed, tree) in cases.items():
+            with self.subTest(choice=label), tempfile.TemporaryDirectory() as directory:
+                home, _project, env = self.fresh_account(directory)
+                result = subprocess.run([sys.executable, "-I", "-B", "-c", self.ENTRY_SNIPPET, str(ROOT / "scripts"), menu],
+                                        capture_output=True, text=True, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), printed)
+                self.assertEqual(self.home_tree(home), tree)
+
+    def test_the_installer_prepares_the_state_only_on_apply(self) -> None:
+        install = str(ROOT / "scripts" / "install.py")
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            preview = subprocess.run([sys.executable, "-I", "-B", install, "install", "--target", str(project)],
+                                     capture_output=True, text=True, env=env)
+            after_preview = self.home_tree(home)
+            subprocess.run([sys.executable, "-I", "-B", install, "install", "--target", str(project), "--apply"],
+                           capture_output=True, text=True, env=env)
+            after_apply = self.home_tree(home)
+        self.assertEqual(after_preview, {})
+        self.assertIn("Run ./setup.sh first to create your private folder", preview.stdout + preview.stderr)
+        for folder in (".local", ".local/state", ".local/state/codex-agents"):
+            self.assertEqual(after_apply.get(folder), "0o700", folder)
+
+    def test_a_refusal_other_than_never_set_up_still_reaches_the_user_from_both_reads(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            from setup_wizard import effects
+        finally:
+            sys.path.remove(str(ROOT / "scripts"))
+        for case in ("lost witness", "unsafe ancestor"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                home, project, env = self.fresh_account(directory, history_witness=case == "lost witness")
+                if case == "unsafe ancestor":
+                    (home / ".local").mkdir(mode=0o700)
+                    (home / ".local").chmod(0o775)
+                before = self.home_tree(home)
+                wizard = self.wizard(env, project, "preview")
+                tool = subprocess.run([sys.executable, "-I", "-B", "-c", effects.OWNER_GIT,
+                                       str(ROOT / "scripts" / "install.py"), "changes", str(project)],
+                                      capture_output=True, text=True, env=env)
+                after = self.home_tree(home)
+            self.assertEqual(wizard.returncode, 0, wizard.stderr)
+            found, _separator, reason = wizard.stdout.strip().partition(" ")
+            self.assertEqual(found, "None")
+            self.assertTrue(reason and "not set up" not in reason, wizard.stdout)
+            self.assertEqual(tool.returncode, 2)
+            self.assertEqual(tool.stdout, "")
+            self.assertTrue(tool.stderr.strip() and "not set up" not in tool.stderr, tool.stderr)
+            self.assertEqual(before, after)
+
     def test_uncommitted_summary_still_refuses_when_primary_history_was_lost(self) -> None:
         for step in ("preview", "choose"):
             with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
