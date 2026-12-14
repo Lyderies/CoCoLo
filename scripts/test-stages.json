@@ -760,5 +760,6 @@
  "codex:tests.test_reply_shape_lanes_process": "integration",
  "codex:tests.test_golive_mounts_socket": "integration",
  "codex:tests.test_collector_startup_guard_socket": "integration",
+ "codex:tests.test_real_probe_process": "integration",
  "codex:tests.test_real_probe_helpers": "unit"
 }

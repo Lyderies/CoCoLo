@@ -4506,5 +4506,6 @@
  "codex:tests.test_reply_shape_lanes_process": 5.0,
  "codex:tests.test_golive_mounts_socket": 1.0,
  "codex:tests.test_collector_startup_guard_socket": 2.0,
+ "codex:tests.test_real_probe_process": 2.0,
  "codex:tests.test_real_probe_helpers": 0.1
 }

@@ -164,7 +164,13 @@ class EndServiceGroupTests(unittest.TestCase):
 
 
 class StopEvidenceTests(unittest.TestCase):
-    """D1720 R-REAL-4 (tests 1-2): a failed watchdog stop carries the record, the container state and the budget."""
+    """D1720 R-REAL-4 (tests 1-2): a failed watchdog stop carries the record, the container state and the budget.
+    The process listing (a real `ps`) is faked: this is the unit layer, which starts no process."""
+
+    def setUp(self):
+        patch = mock.patch.object(real_probe, "watchdog_processes", lambda name: "no watchdog process names it (exited)")
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_R_REAL_4_the_budget_is_the_products_own_worst_case(self):
         from codex_agents import process_tree
@@ -436,22 +442,6 @@ class EvidenceRunnerTests(unittest.TestCase):
             client(["rm", "--force", "cocolo-test-z"], 60)
         self.assertLessEqual(timeouts["container"], 2)  # D1723: was 30 s, before the product's own rm
         self.assertEqual(60, timeouts["rm"])  # the forwarded command keeps its own timeout
-
-    def test_R_REAL_5_a_hanging_inspect_delays_the_forwarded_command_by_at_most_two_seconds(self):
-        from codex_agents import container_runtime as cr
-        forwarded = {}
-
-        def fake(self, args, timeout):
-            if args[0] == "container":  # the engine hangs: the real timeout enforcement ends the wait
-                subprocess.run(["/bin/sleep", "30"], timeout=timeout)
-            forwarded.setdefault(args[0], time.monotonic())
-            return completed(0)
-
-        client = real_probe.runner("/nonexistent/podman", evidence=lambda line: None)
-        with mock.patch.object(cr.SubprocessPodman, "__call__", fake):
-            began = time.monotonic()
-            client(["rm", "--force", "cocolo-test-hang"], 60)
-        self.assertLessEqual(forwarded["rm"] - began, 2.5)  # the 2 s bound plus scheduling; was 30 s
 
     def test_R_REAL_5_an_inspect_that_fails_is_written_down_not_raised(self):
         def answer(args):
