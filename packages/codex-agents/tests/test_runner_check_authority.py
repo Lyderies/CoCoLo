@@ -153,6 +153,48 @@ class AuthorityTests(unittest.TestCase):
         a.retire_protected_runner(replacement)
         self.assertFalse(path.exists())
 
+    def test_GL_RCA_1R_replacement_with_reused_inode_is_never_retired(self):
+        """Linux gives a freed inode number to the replacement: forced here on every platform."""
+        a, receipt, lock = self.registered()
+        path = self.home / '.codex/runner-check-authorities' / (str(os.getpid()) + '.json')
+        raw = path.read_bytes()
+        birth = [1_700_000_000_000_000_000]
+        real_fstat = os.fstat
+        forced = {}
+
+        class Forced:
+            def __init__(self, info, device, inode):
+                self._info, self.st_dev, self.st_ino = info, device, inode
+
+            def __getattr__(self, name):
+                return getattr(self._info, name)
+
+        def fstat(fd):
+            info = real_fstat(fd)
+            if forced and info.st_ino == forced['real']:
+                return Forced(info, receipt.device, receipt.inode)
+            return info
+
+        with mock.patch.object(a, '_birth_required', return_value=True), \
+                mock.patch.object(a, '_birth', side_effect=lambda info, fd: birth[0]), \
+                mock.patch.object(a.os, 'fstat', side_effect=fstat):
+            receipt = a.Receipt(receipt.name, receipt.device, receipt.inode, receipt.raw, birth[0])
+            path.unlink()
+            path.write_bytes(raw)
+            path.chmod(0o600)
+            forced['real'] = os.stat(path).st_ino
+            birth[0] += 1  # a later file with the same device, inode and bytes
+            a.retire_protected_runner(receipt)
+            self.assertTrue(path.exists(), 'a replacement that reused the inode must survive retirement')
+            birth[0] = receipt.birth  # same file: its own receipt does retire it
+            a.retire_protected_runner(receipt)
+            self.assertFalse(path.exists())
+            path.write_bytes(raw)
+            path.chmod(0o600)
+            birth[0] = None  # unknown birth fails closed
+            a.retire_protected_runner(a.Receipt(receipt.name, receipt.device, receipt.inode, raw, None))
+            self.assertTrue(path.exists())
+
     def test_E4_forged_thread_and_child_callers_refuse_before_report(self):
         import cli
         args = argparse.Namespace(command='learning-update-check', project_root=self.project, state_root=self.state, policy=None)

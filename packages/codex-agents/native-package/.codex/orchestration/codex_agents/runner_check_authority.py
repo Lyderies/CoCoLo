@@ -5,12 +5,13 @@ helper work finishes and its receipt is retired. Contention alone is not authori
 No container-session registration or diagnostic PID file participates here.
 """
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import fcntl
 import json
 import os
 from pathlib import Path
 import stat
+import sys
 
 from . import host_commands, launch_journal, session_guard
 from .host_paths import HostPathError, _open_verified_directory, account_home
@@ -45,6 +46,27 @@ class Receipt:
     device: int
     inode: int
     raw: bytes
+    birth: object = field(default=None, compare=False)
+
+
+def _birth(info, fd):
+    """GL-RCA-1R: creation time in ns of the open file (Linux statx btime only, identity-checked), else None."""
+    from .login_store import _birth as birth
+    return birth(info, fd)
+
+
+def _birth_required():
+    return sys.platform.startswith('linux')
+
+
+def _same_receipt(current, receipt):
+    """GL-RCA-1R: the same record file, not a replacement that was given the freed (device, inode). Where a creation time
+    cannot be set by userspace (Linux) both must be known and equal, else not the same (never remove)."""
+    if current != receipt:
+        return False
+    if _birth_required():
+        return current.birth is not None and current.birth == receipt.birth
+    return True
 
 
 def _require(ok):
@@ -110,7 +132,7 @@ def _read(directory, name):
         _require(len(raw) <= MAX_RECORD_BYTES)
         value = json.loads(raw)
         _require(isinstance(value, dict) and value.get('purpose') == PURPOSE)
-        return value, Receipt(name, info.st_dev, info.st_ino, raw)
+        return value, Receipt(name, info.st_dev, info.st_ino, raw, _birth(info, fd))
     except (ValueError, RecursionError) as exc:
         raise AuthorityRefused('invalid children check runner record') from exc
     finally:
@@ -148,7 +170,7 @@ def _unlink_receipt(directory, receipt):
         _, current = _read(directory, receipt.name)
     except (FileNotFoundError, AuthorityRefused):
         return
-    if current == receipt:
+    if _same_receipt(current, receipt):
         os.unlink(receipt.name, dir_fd=directory)
         os.fsync(directory)
 
@@ -183,7 +205,7 @@ def register_protected_runner(admission, lock_fd, lock_path):
             _unlink_receipt(directory, receipt)
         fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
         info = os.fstat(fd)
-        receipt = Receipt(name, info.st_dev, info.st_ino, raw)
+        receipt = Receipt(name, info.st_dev, info.st_ino, raw, _birth(info, fd))
         try:
             _require(os.write(fd, raw) == len(raw))
             os.fsync(fd)
