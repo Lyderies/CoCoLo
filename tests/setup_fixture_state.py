@@ -33,7 +33,11 @@ def guard_state_at(home: Path, *more):
     with contextlib.ExitStack() as stack:
         for module in copies:
             stack.enter_context(mock.patch.object(module, "account_home", return_value=home))
-        stack.enter_context(mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}))
+        # A helper process the fixture starts (git_commit's installer tool) cannot see the in-process patches above;
+        # it inherits only the environment, so HOME and XDG_STATE_HOME point it at the same prepared state (CI run 5:
+        # a fresh runner account has no real owner state, so that process judged the repository unavailable).
+        stack.enter_context(mock.patch.dict(os.environ, {"HOME": str(home),
+                                                         "XDG_STATE_HOME": str(home / ".local" / "state")}))
         yield
 
 

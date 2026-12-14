@@ -1349,6 +1349,7 @@
  },
  "CI-OWNER-STATE-1": {
   "checks": [
+   "root:test_setup_wizard_git.GitEffectTests.test_a_commit_process_finds_the_tests_own_prepared_owner_state",
    "root:test_setup_wizard_git.GitEffectTests.test_the_effects_run_against_the_tests_own_prepared_owner_state",
    "root:test_setup_wizard_git.GitQueryTests.test_the_effects_run_against_the_tests_own_prepared_owner_state"
   ],
