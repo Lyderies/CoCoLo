@@ -134,6 +134,11 @@ class Upgrade0885PreservationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         base = Path(os.path.realpath(cls.temp.name))
+        # Never the developer's real owner state: a fresh CI runner has none, and the spawn guard then refuses `git archive`.
+        from codex_agents import child_launch
+        sessions = mock.patch.object(child_launch, 'runner_sessions_root', return_value=base / child_launch.RUNNER_SESSIONS_FOLDER)
+        sessions.start()
+        cls.addClassCleanup(sessions.stop)
         old = archive(base / 'rel-0885')
         out = base / 'made-by-0885'
         out.mkdir()

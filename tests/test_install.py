@@ -16,11 +16,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import owner_state_isolation
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "install.py"
 _SPEC = importlib.util.spec_from_file_location("umbrella_install", _SCRIPT)
 installer = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = installer
 _SPEC.loader.exec_module(installer)
+# D1708: the installer loads the runtime's spawn guard; keep it off the developer's real owner state.
+owner_state_isolation.isolate_owner_state()
 
 GIT_ENV = {
     **os.environ,
