@@ -89,6 +89,8 @@ Primary ruling: every dead-socket test was written in unit 110, never accepted; 
   Scheduled capture: one 9-lane selection (ac-load-codex.txt module list) with instrumentation of child death versus discovery.
 
 ## H-110-1 disposition (fix/110-e2c10 from fe31a1172): TEST race, closed with a synchronisation-only test change
+- Closure basis (review 040-110-e2c10-review, D1781): closed on SUBSTITUTE evidence accepted by the primary: the scheduled 9-lane native-under-load capture
+  is not evidenced; the forced-timing probe below shows the mechanism. Linking CI run 6 to it is an inference from the matching symptom.
 - Root cause: the old unserved child DIED; `_find_child` did not miss it. The child is the real project_host.py, whose own startup talks to the collector
   (`require_authorized_collector_runtime` / `ensure_collector` / the registry lookup). When the collector is killed while the host is still in that startup, the
   host ends itself with the report `{"ready": false, "reason_code": "runtime_unauthorized"}`. The new collector's first stranded pass then finds no process group
@@ -102,7 +104,8 @@ Primary ruling: every dead-socket test was written in unit 110, never accepted; 
   Kill delays 0.15-0.3 s after the refusal (forcing the CI timing), 8 runs: 8 of 8 FAILED (7 as `('starting', None)`, 1 read between release and re-claim as
   `(None, None)`); in every run the host's report was `runtime_unauthorized`, its group was gone before the new collector was ready, and `_find_child` returned
   None only after the group was gone. Kill delays 0, 0.05 and 0.1 s passed (the host had not reached its collector call yet; the relaunched collector answered it).
-- Not a user-facing stuck start: in every failing run the replacement attempt itself ended `failed` / `start_timeout` 4.2 s later (twice START_TIMEOUT), owned
+- Not a stuck start in this scenario (the unserved file hides serving, so it does not show a healthy replacement recovering; a deterministic
+  loss-during-startup-then-healthy-replacement test is deferred to test cleanup C-E): in every failing run the replacement attempt itself ended `failed` / `start_timeout` 4.2 s later (twice START_TIMEOUT), owned
   and timed out by the new collector. A real collector crash during a host's startup therefore ends that host, releases its claim and restarts it with its own timeout.
 - Change (test only, no assertion or threshold changed, no product change): in `test_E2c_10_after_the_collector_s_loss_an_unrecorded_child_keeps_its_claim_until_it_is_gone`,
   before `self.collector.kill()`, wait (up to 20 s) until the host really serves (`self.serving('alpha')`, the real project_host_serving; the `unserved` file
