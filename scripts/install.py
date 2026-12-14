@@ -309,7 +309,21 @@ def _local_only(path: str) -> bool:
     return path in LOCAL_ONLY or path == CLAUDE_LOCAL_SETTINGS or path == cache or path.startswith(cache + '/')
 
 
-def project_changes(target: Path, paths: list[str] | tuple[str, ...]) -> list[str]:
+@contextlib.contextmanager
+def _read_only_preview(preview: bool):
+    """A read-only look at the project may run before the owner state exists (a fresh machine): git admission then
+    answers from never-created state. Lost primary history is still refused, and no write path passes preview."""
+
+    if not preview:
+        yield
+        return
+    from codex_agents.git_admission import admission_authority
+    from codex_agents.host_paths import default_state_root
+    with admission_authority(default_state_root(), allow_missing=True):
+        yield
+
+
+def project_changes(target: Path, paths: list[str] | tuple[str, ...], *, preview: bool = False) -> list[str]:
     """The paths under `paths` with uncommitted changes, found with plumbing only.
 
     A path counts when the index differs from HEAD (staged or conflicted), when the working
@@ -318,7 +332,8 @@ def project_changes(target: Path, paths: list[str] | tuple[str, ...]) -> list[st
     `git status` reports, without running anything the repository's settings name.
     """
 
-    _require_plain_repository(target)
+    with _read_only_preview(preview):
+        _require_plain_repository(target)
     object_format = _git(target, "rev-parse", "--show-object-format") or "sha1"
     filemode = _git_run(target, "config", "--bool", "core.fileMode").stdout.strip() != "false"
     head = _head(target)
@@ -513,9 +528,9 @@ def check_target(target: Path, *, mutating: bool) -> None:
         raise InstallRefused("managed paths (.codex, .agents, .claude) have uncommitted changes")
 
 
-def install_changes(target: Path, paths) -> list[str]:
+def install_changes(target: Path, paths, *, preview: bool = False) -> list[str]:
     """Dirty managed paths, excluding only digest-proven unfinished Codex writes."""
-    changes = project_changes(target, paths)
+    changes = project_changes(target, paths, preview=preview)
     pending = target / CODEX_PENDING
     if not os.path.lexists(pending):
         return changes
@@ -2453,7 +2468,7 @@ def git_tool(argv: list[str]) -> int:
 def _git_tool(argv: list[str]) -> int:
     try:
         if len(argv) >= 2 and argv[0] == "changes":
-            found = project_changes(Path(argv[1]), argv[2:] or list(MANAGED_PATHS))
+            found = project_changes(Path(argv[1]), argv[2:] or list(MANAGED_PATHS), preview=True)
             sys.stdout.buffer.write(b"".join(item.encode("utf-8", "surrogateescape") + b"\0" for item in found))
             return 0
         if len(argv) >= 5 and argv[0] == "commit":
