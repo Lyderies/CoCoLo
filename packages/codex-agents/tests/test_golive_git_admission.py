@@ -899,6 +899,61 @@ class PerCallAdmissionTests(unittest.TestCase):
             self.refused()
         self.assertFalse(missing.exists())
 
+    def preview_home(self, *, local=True, state=True):
+        """An account home whose owner state folder never existed; optionally without ~/.local or ~/.local/state."""
+        from codex_agents import host_paths
+        home = self.root / 'fresh-home'
+        home.mkdir(mode=0o700)
+        if local:
+            (home / '.local').mkdir(mode=0o700)
+            if state:
+                (home / '.local' / 'state').mkdir(mode=0o700)
+        self.enterContext(mock.patch.object(host_paths, 'account_home', return_value=home))
+        self.enterContext(mock.patch.dict(os.environ, {'XDG_STATE_HOME': ''}))
+        return home, home / '.local' / 'state' / 'codex-agents'
+
+    def check_preview_is_empty_history(self, local):
+        api = self.api()
+        home, owner = self.preview_home(local=local, state=False)
+        before = sorted(home.rglob('*'))
+        with api.admission_authority(owner, allow_missing=True):
+            self.assertEqual(str(self.workspace), self.call().stdout.strip())
+        self.assertEqual(before, sorted(home.rglob('*')), 'a read-only preview must create nothing')
+        self.assertFalse(api._anchor_path(owner).exists())
+
+    def test_D1709_preview_with_missing_dot_local_state_is_empty_history(self):
+        self.check_preview_is_empty_history(local=True)
+
+    def test_D1709_preview_with_missing_dot_local_is_empty_history(self):
+        self.check_preview_is_empty_history(local=False)
+
+    def test_D1709_without_preview_a_missing_dot_local_is_refused(self):
+        api = self.api()
+        home, owner = self.preview_home(local=False)
+        with api.admission_authority(owner):
+            self.refused()
+        self.assertFalse((home / '.local').exists())
+
+    def test_D1709_preview_with_lost_primary_and_present_witness_is_refused_under_a_missing_parent(self):
+        api = self.api()
+        home, owner = self.preview_home(state=False)
+        witness = api._anchor_path(owner)
+        witness.parent.mkdir(mode=0o700)
+        witness.mkdir(mode=0o700)
+        (witness / api.ADMISSION_FILE).write_text('{"version": 1, "workspaces": {}}')
+        (witness / api.ADMISSION_FILE).chmod(0o600)
+        with api.admission_authority(owner, allow_missing=True):
+            self.refused()
+
+    def test_D1709_preview_with_a_symlinked_dot_local_is_refused(self):
+        api = self.api()
+        home, owner = self.preview_home(local=False)
+        elsewhere = self.root / 'elsewhere'
+        elsewhere.mkdir(mode=0o700)
+        (home / '.local').symlink_to(elsewhere, target_is_directory=True)
+        with api.admission_authority(owner, allow_missing=True):
+            self.refused()
+
     def test_B2_owner_redirects_into_child_metadata_refuse_before_spawn(self):
         import shutil
         owner = self.root / 'owner'

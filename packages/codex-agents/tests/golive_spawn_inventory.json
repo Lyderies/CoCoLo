@@ -322,7 +322,7 @@
   "module_ast_sha256": "18a792f2a938a9103c45edc1064cfdc45328e489759e9498064b77cbc930ccdf"
  },
  "codex_agents/git_admission.py": {
-  "module_ast_sha256": "a32c574c236834aaf39e3e26ae53bd4aa756cfccf40bf6b68c79bca9f4a92614"
+  "module_ast_sha256": "ea36f521ccc5c2363dc71a262c9e8d338d93376b1ea8d7902a010d9ac4236705"
  },
  "codex_agents/git_plumbing.py": {
   "module_ast_sha256": "5774ece1ea3c5f9b520e71fc568476b77f7a58bf8b681aca3b8f550700d9d2b4"
