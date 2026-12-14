@@ -169,6 +169,25 @@ def _unlink_receipt(directory, receipt):
         os.fsync(directory)
 
 
+def _unlink_published(directory, receipt):
+    """Registration rollback (lock held): remove the canonical name only while it is still the file just published
+    ((device, inode, bytes) match); a mismatching replacement is preserved. The directory is synced after cleanup."""
+    try:
+        now = os.stat(receipt.name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if (now.st_dev, now.st_ino) != (receipt.device, receipt.inode):
+        return
+    fd = os.open(receipt.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        same = os.read(fd, MAX_RECORD_BYTES + 1) == receipt.raw
+    finally:
+        os.close(fd)
+    if same:
+        os.unlink(receipt.name, dir_fd=directory)
+    os.fsync(directory)
+
+
 def register_protected_runner(admission, lock_fd, lock_path):
     _require(isinstance(admission, Admission) and admission.seal is _ADMISSION_SEAL)
     _require(_verified_runtime(admission.runtime, admission.project) == admission.binding)
@@ -199,23 +218,44 @@ def register_protected_runner(admission, lock_fd, lock_path):
             _require(old['runner'] != identity and _identity(identity['pid']) == identity)
             _unlink_receipt(directory, receipt)
         # The complete record is written and synced under a private name, then linked into the canonical name (os.link
-        # fails if the name exists): no half-written record is ever visible, and a crash leaves no canonical record.
+        # fails if the name exists): no half-written record is ever visible. A private `.register-*` file can survive an
+        # abrupt termination before the link, and a complete canonical record one after it; neither blocks later
+        # registrations of another incarnation (stale-PID recovery above handles the record). Needs hard-link support.
         temporary = '.register-' + secrets.token_hex(8)
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+        failure, published, cleanup = None, False, []
+        receipt = None
         try:
             info = os.fstat(fd)
+            receipt = Receipt(name, info.st_dev, info.st_ino, raw)  # built before publication
             _require(os.write(fd, raw) == len(raw))
             os.fsync(fd)
             os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
-            receipt = Receipt(name, info.st_dev, info.st_ino, raw)
+            published = True
+        except BaseException as exc:
+            failure = exc
+        for step in (lambda: os.close(fd), lambda: os.unlink(temporary, dir_fd=directory)):  # independently attempted
+            try:
+                step()
+            except Exception as exc:
+                cleanup.append(exc)
+        if failure is None:
             try:
                 os.fsync(directory)
-            except BaseException:
-                os.unlink(name, dir_fd=directory)  # we hold the lock and just linked this inode
-                raise
-        finally:
-            os.close(fd)
-            os.unlink(temporary, dir_fd=directory)
+            except BaseException as exc:
+                failure = exc
+        if failure is None and cleanup:
+            failure = cleanup[0]  # a canonical record with a stray second link is never returned
+        if failure is not None:
+            if published:
+                try:
+                    _unlink_published(directory, receipt)
+                except Exception as exc:
+                    cleanup.append(exc)
+            for exc in cleanup:
+                if exc is not failure:
+                    failure.add_note('registration cleanup also failed: %r' % (exc,))
+            raise failure
     return receipt
 
 
