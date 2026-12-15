@@ -8112,6 +8112,13 @@
   "source": "tests/requirements/prompt-stdin.json#PROMPT-STDIN-927",
   "statement": "Provider task text is absent from argv and delivered through bounded stdin, closed after complete nonblocking delivery; Codex uses exec -, Claude uses one stream-json user message with stream-json output. Preserve launch fences and supply an adapter-based live probe."
  },
+ "PS-PATH-1": {
+  "checks": [
+   "codex:tests.test_golive_fix1.GuardFixTests.test_H1_unknown_executables_shells_wrappers_and_parse_failures_refuse"
+  ],
+  "source": "tests/requirements/109-ps.json#PS-PATH-1",
+  "statement": "The launch-guard test names the system ps by its real path (os.path.realpath('/bin/ps')), so it holds where /bin is a link to /usr/bin."
+ },
  "PY-MIN": {
   "checks": [
    "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_an_interpreter_older_than_3_14_is_refused_with_the_minimum_and_its_own_version",

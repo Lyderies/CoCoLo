@@ -21,7 +21,7 @@ class GuardFixTests(unittest.TestCase):
     def setUp(self):
         self.root = paths.sessions_root(self)
 
-    @requirements('GL-LAUNCH-2', 'GL-SCOPE-1')
+    @requirements('GL-LAUNCH-2', 'GL-SCOPE-1', 'PS-PATH-1')
     def test_H1_unknown_executables_shells_wrappers_and_parse_failures_refuse(self):
         child_launch.register_runner_session(SESSION, PROJECT)
         folder = self.root.parent
@@ -44,7 +44,8 @@ class GuardFixTests(unittest.TestCase):
             with self.subTest(event=event, args=args), self.assertRaises(providers.NativeLaunchRefused):
                 child_launch._native_spawn_guard(event, args)
         # H1 R2: git always needs the hardened plumbing permit; ps is the minimal native tool.
-        self.assertIsNone(child_launch._native_spawn_guard('subprocess.Popen', ('/bin/ps', ['/bin/ps'], None, {})))
+        ps = os.path.realpath('/bin/ps')
+        self.assertIsNone(child_launch._native_spawn_guard('subprocess.Popen', (ps, [ps], None, {})))
         with self.assertRaises(providers.NativeLaunchRefused):
             child_launch._native_spawn_guard('subprocess.Popen', ('/usr/bin/git', ['/usr/bin/git'], None, {}))
         child_launch.end_runner_session(SESSION)
