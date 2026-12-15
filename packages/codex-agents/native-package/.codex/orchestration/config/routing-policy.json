@@ -511,7 +511,7 @@
       "bounded": [
         {
           "provider": "claude",
-          "model": "claude-haiku-5-5",
+          "model": "claude-sonnet-5-5",
           "effort": "high"
         },
         {
@@ -676,14 +676,14 @@
     "security": {
       "default": [
         {
-          "provider": "codex",
-          "model": "gpt-6.3-astra",
-          "effort": "medium"
-        },
-        {
           "provider": "claude",
           "model": "claude-opus-5-5",
           "effort": "high"
+        },
+        {
+          "provider": "codex",
+          "model": "gpt-6.3-astra",
+          "effort": "medium"
         }
       ]
     },
@@ -828,7 +828,7 @@
           },
           {
             "provider": "claude",
-            "model": "claude-haiku-5-5",
+            "model": "claude-sonnet-5-5",
             "effort": "medium"
           }
         ],

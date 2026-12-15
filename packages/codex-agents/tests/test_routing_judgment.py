@@ -58,7 +58,7 @@ class JudgmentRoutingTests(unittest.TestCase):
         expected = {
             ("coding", "exploratory"): [("claude", "claude-sonnet-5-5", "medium"), ("codex", "gpt-6.2-sol", "medium")],
             ("coding", "judgment"): [("claude", "claude-sonnet-5-5", "high"), ("codex", "gpt-6.1-sol", "high")],
-            ("research", "exploratory", "low"): [("codex", "gpt-6.1-sol", "low"), ("claude", "claude-haiku-5-5", "medium")],
+            ("research", "exploratory", "low"): [("codex", "gpt-6.1-sol", "low"), ("claude", "claude-sonnet-5-5", "medium")],
             ("research", "exploratory", "medium"): [("codex", "gpt-6.1-sol", "medium"), ("claude", "claude-sonnet-5-5", "medium")],
             ("research", "judgment"): [("claude", "claude-sonnet-5-5", "medium"), ("codex", "gpt-6.1-sol", "medium")],
             ("planning", "synthesis"): [("claude", "claude-opus-5-5", "medium"), ("codex", "gpt-6.3-astra", "low")],
@@ -135,8 +135,8 @@ class JudgmentRoutingTests(unittest.TestCase):
     def test_high_security_verifier_stays_opus(self):
         for risk in ("high", "critical"):
             route = self.route(judgment(family="security", risk=risk))
-            self.assertEqual(("codex", "gpt-6.3-astra", "medium"), short(route))
-            self.assertEqual(("claude", "claude-opus-5-5", "high"), short(route["verifier"]))
+            self.assertEqual(("claude", "claude-opus-5-5", "high"), short(route))
+            self.assertEqual(("codex", "gpt-6.3-astra", "medium"), short(route["verifier"]))
 
     @requirements("AS-9", why_not_scenario="Escalation follows a deterministic policy ladder.")
     def test_confirmed_quality_failure_escalates_once_to_next_rung(self):

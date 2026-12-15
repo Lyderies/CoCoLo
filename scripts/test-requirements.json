@@ -8221,6 +8221,29 @@
   "source": "tests/requirements/0886-small.json#R0886-S2",
   "statement": "The identifier scanner's email rule needs a letter or digit in the local part, so unified-diff decorator lines are not emails, while real addresses are still found."
  },
+ "R109R-1": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_security_cell_keeps_one_candidate_of_each_provider",
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_security_review_high_routes_opus_worker_and_astra_63_verifier",
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_security_verifier_falls_back_to_astra_6_on_an_older_codex_client"
+  ],
+  "source": "tests/requirements/109r.json#R109R-1",
+  "statement": "A high-risk security review routes Claude claude-opus-5-5 (high) as the worker and Codex gpt-6.3-astra (medium) as the verifier; the Astra 6.3 verifier still falls back to gpt-6-astra on older Codex clients."
+ },
+ "R109R-2": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_no_research_cell_routes_haiku_as_a_worker"
+  ],
+  "source": "tests/requirements/109r.json#R109R-2",
+  "statement": "No research policy cell routes claude-haiku-5-5 as a worker; those cells route claude-sonnet-5-5 at the same effort."
+ },
+ "R109R-3": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_other_cells_are_unchanged"
+  ],
+  "source": "tests/requirements/109r.json#R109R-3",
+  "statement": "Every other model-table cell is unchanged by the 109r change."
+ },
  "RECOV-1": {
   "checks": [
    "codex:tests.test_recovery_line.RecoveryTests.test_future_and_null_deadlines_and_clean_stop_are_preserved",

@@ -53,8 +53,11 @@ class RouteExhaustedOpenTests(unittest.TestCase):
                 with mock.patch('codex_agents.providers.read_client_version',
                                 side_effect=AssertionError('routing probed the provider')):
                     result = self.recover(task, lambda route: route)
-                self.assertEqual(('codex', model, 'medium'),
+                # R109R-1: the security worker is Claude Opus; the Codex Astra verifier is the model that follows the client.
+                self.assertEqual(('claude', 'claude-opus-5-5', 'high'),
                                  tuple(result['route'][key] for key in ('provider', 'model', 'effort')))
+                self.assertEqual(('codex', model, 'medium'),
+                                 tuple(result['route']['verifier'][key] for key in ('provider', 'model', 'effort')))
                 self.assertEqual(version, result['route']['availability']['providers']['codex']['client_version'])
 
     @requirements('RT-RX-1', 'RT-RX-6', 'RT-RX-7', 'RT-RX-19')

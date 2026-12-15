@@ -106,6 +106,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.109
+  - The owner model table changes in two places, from measured review runs (12 to 15 December: Codex Astra 6.3 as a worker returned no usable result in 11 of 35 runs, and in 6 of 6 high-risk security reviews, but in 0 of 77 as a verifier; Claude Haiku 5.5 as a research worker failed 4 of 6). A high-risk security review now starts on Claude Opus 5.5 (high) as the worker and is verified by Codex Astra 6.3 (medium), which still falls back to Astra 6 on older Codex clients. The research cells that started Claude on Haiku (bounded research and low-risk exploratory research) now start it on Sonnet 5.5 at the same effort. Every other cell is unchanged.
 - Local package 0.8.108
   - The container attach command now runs with the same Podman client environment as every other Podman command of its runtime (the client's own captured home, temporary folder, runtime folder and connection names, replacing whatever the service process holds when the command starts), so a changed home no longer makes the log stream fail to connect while the container itself ran and finished.
 - Local package 0.8.107

@@ -272,11 +272,12 @@ class ShippedVerifierBandTests(unittest.TestCase):
             with self.subTest(risk=risk):
                 worker = route_task(base_task(family="security", risk=risk, operation="review"),
                                     policy, primary_provider="claude", **resolved_codex("0.177.1"))
-                self.assertEqual(("codex", "gpt-6.3-astra", "medium"), short(worker))
-                self.assertEqual(("claude", "claude-opus-5-5", "high"), short(worker["verifier"]))
+                self.assertEqual(("claude", "claude-opus-5-5", "high"), short(worker))
+                self.assertEqual(("codex", "gpt-6.3-astra", "medium"), short(worker["verifier"]))
                 review = route_task(base_task(
                     family="verification", operation="review", risk=risk,
-                    verification_for_family="security", verification_for_provider="codex",
+                    verification_for_family="security", verification_for_shape="default",
+                    verification_for_provider="claude",
                     verification_for_outcome="a" * 64,
                 ), policy, primary_provider="claude", **resolved_codex("0.177.1"))
                 self.assertEqual(short(worker["verifier"]), short(review))
