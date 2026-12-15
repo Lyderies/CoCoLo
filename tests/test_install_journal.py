@@ -423,6 +423,45 @@ with handover.locked(Path(sys.argv[2]), prepared["project"]) as folder:
                 self.assertEqual(".cocolo-stage-" + run, record["stage"])
             self.assertEqual(2, len(list(store.glob("*.json"))))
 
+    @requirements("L11.2", why_not_scenario="Incomplete staged hand-overs of an earlier release on disposable folders.")
+    def test_an_incomplete_staged_handover_of_an_earlier_release_still_blocks_the_next_release(self):
+        """110H-2: an earlier release's publication that is incomplete or ambiguous on disk stays unconfirmed for the
+        next release, and the same release after a complete hand-over still prepares without a new stage."""
+        from setup_wizard import handover
+        import tempfile
+        older, newer, interpreter = "a" * 64, "d" * 64, "b" * 64
+        for problem in ("final marker missing", "lifetime pin missing", "record missing", "project bytecode missing",
+                        "protected copy missing"):
+            with self.subTest(problem=problem), tempfile.TemporaryDirectory() as temp:
+                home = Path(temp).resolve()
+                root = home / "project"
+                root.mkdir()
+                store = self.staged_handover(home, root, older, interpreter, finish=problem != "final marker missing")
+                bucket = home / ".codex/agent-orchestration" / store.name[:12]
+                moved = {
+                    "lifetime pin missing": bucket / ".pins" / (older + ".lifetime"),
+                    "record missing": bucket / ".pins" / f"{older}.{interpreter}.install.json",
+                    "project bytecode missing": root / ".codex/orchestration/.cocolo-bytecode" / older / interpreter,
+                    "protected copy missing": bucket / older,
+                }.get(problem)
+                if moved is not None:
+                    moved.rename(home / "set-aside")
+                before = {p.name: p.read_bytes() for p in store.iterdir() if p.is_file()}
+                with self.assertRaises(handover.PublicationUnconfirmed):
+                    with handover.preparation(home, root, newer, interpreter, private=True):
+                        self.fail("an unconfirmed earlier publication was accepted")
+                self.assertEqual(before, {p.name: p.read_bytes() for p in store.iterdir() if p.is_file()})
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            root = home / "project"
+            root.mkdir()
+            store = self.staged_handover(home, root, older, interpreter)
+            with handover.preparation(home, root, older, interpreter, private=True):
+                run = (store / "active").read_text().split(":")[0]
+                record = json.loads((store / (run + ".json")).read_bytes())
+                self.assertEqual(("preparing", older), (record["phase"], record["runtime"]))
+                self.assertNotIn("stage", record)
+
 
 @requirements('RS-B-B4t-0', 'RS-B-B4t-10', why_not_scenario=(
     'Real disposable installs and wizard step 2 exercise file publication and recovery; '
@@ -961,7 +1000,7 @@ class FailedUpdateRollbackUnitTests(unittest.TestCase):
         self.assertEqual(0o755, self.mode(base, 'p'))
 
     def preparation(self, *, phase='entered', complete=True, project=None, stage=None, protected='p', record='r',
-                    lifetime='l', protected_stage=None):
+                    lifetime='l', protected_stage=None, earlier='a' * 64):
         """handover.preparation over a recorded 'entered' request, with its disk facts given. Returns the exception
         class raised, or 'reached' when preparation went past the publication check (begin is the sentinel)."""
         import tempfile
@@ -972,7 +1011,7 @@ class FailedUpdateRollbackUnitTests(unittest.TestCase):
         base = Path(tempfile.mkdtemp(dir=os.environ.get('TMPDIR')))
         self.addCleanup(shutil.rmtree, base, True)
         name = '.cocolo-stage-' + 'a' * 32
-        prior = dict(phase=phase, stage=name)
+        prior = dict(phase=phase, stage=name, runtime=earlier, interpreter='b' * 64)
         identities = {'project_stage': stage, 'protected_stage': protected_stage, 'registration': None}
 
         def identity(root, parts):
@@ -1016,6 +1055,29 @@ class FailedUpdateRollbackUnitTests(unittest.TestCase):
         for case, options in refused.items():
             with self.subTest(case):
                 self.assertEqual('unconfirmed', self.preparation(**options))
+
+    @requirements('L11.2', why_not_scenario='The hand-over record read on disposable facts.')
+    def test_an_earlier_release_is_accepted_only_when_its_publication_moved_completely(self):
+        """110H-1/110H-2: an earlier record of a different release proceeds only when moved and complete; the
+        same-release 'discarded' acceptance does not extend to an earlier release, and every incomplete or
+        ambiguous publication of an earlier release stays unconfirmed."""
+        earlier = 'e' * 64
+        self.assertEqual('reached', self.preparation(earlier=earlier, project='c'))
+        refused = {
+            'its project candidate discarded': {},
+            'publication markers present but nothing moved': dict(project=None, stage='s', protected_stage='s'),
+            'a request that is not entered': dict(project='c', phase='prepared'),
+            'a project stage still present': dict(project='c', stage='s'),
+            'a protected stage still present': dict(project='c', protected_stage='s'),
+            'the protected copy missing': dict(project='c', protected=None),
+            'the record missing': dict(project='c', record=None),
+            'the lifetime pin missing': dict(project='c', lifetime=None),
+        }
+        for case, options in refused.items():
+            with self.subTest(case):
+                self.assertEqual('unconfirmed', self.preparation(earlier=earlier, **options))
+        # Not published at all and a stage still present: never resumed for a different release.
+        self.assertEqual('value_error', self.preparation(earlier=earlier, project='c', complete=False, stage='s'))
 
     @requirements('L11.2', why_not_scenario='A wizard method with its collaborators stood in.')
     def test_a_pending_takeover_with_no_account_home_keeps_no_handover_record_and_still_prepares_and_hands_over(self):
