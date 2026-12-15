@@ -26,7 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tests.support import ORCHESTRATION_ROOT, status_when_ready
+from tests.support import ORCHESTRATION_ROOT, status_when_ready, test_bound
 from tests.learning_support import attest_provider
 from tests.service_harness import ServiceHarness
 from tests.test_bridge import (
@@ -2762,7 +2762,7 @@ class TwoProjectTests(DriverHarness):
         second_host = self.threads[-1]
         first = self.open_run(self.project)
         second = self.open_run(self.second)
-        self.frames('codex', [{'type': 'thread.started', 'thread_id': 'stalled-child'}, {'sleep': 8},
+        self.frames('codex', [{'type': 'thread.started', 'thread_id': 'stalled-child'}, {'sleep': test_bound(8)},
                               {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
         (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
         processes = [self.separate_dispatch(first[0], first[1], first[3], self.project),
