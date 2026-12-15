@@ -177,6 +177,8 @@ class OriginalAccountOpenPendingTests(unittest.TestCase):
 @unittest.skipUnless((sys.platform.startswith('linux') or (sys.platform == 'darwin' and Path('/usr/bin/sandbox-exec').is_file())), 'fixed macOS signature worker guard')
 class OriginalAccountOpenJobTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.reference = OriginalAccountOpenPendingTests(methodName='runTest')
         self.reference.setUp()
         self.addCleanup(self.reference.doCleanups)
@@ -279,6 +281,61 @@ class OriginalAccountOpenJobTests(unittest.TestCase):
               mock.patch.object(self.jobs._intake, 'capture_admission', side_effect=AssertionError('new signature work'))):
             known = self.jobs.take(self.submit())
         self.assertEqual({**reply.result, 'known': True}, known.result)
+
+    def attested_pairs(self):
+        """An older and a newer billing attestation of one account per provider: verified, the older is superseded."""
+        from tests.learning_support import attest_provider
+        key, project = self.reference.base.bridge.owner_key, self.reference.base.scope.project_id
+        self.older = []
+        for provider in ('codex', 'claude'):
+            for issued in (1, 2):
+                record = attest_provider(self.ledger, project, key, provider, 'b'*64, issued_at=issued)
+                if issued == 1:
+                    self.older.append(record['record_id'])
+
+    def older_attestations_captured(self):
+        return sum(self.ledger._connection.execute(
+            'SELECT COUNT(*) FROM temp.capture_candidates c JOIN records r ON r.rowid=c.record_rowid WHERE r.record_id=?', (record_id,)).fetchone()[0]
+            for record_id in self.older)
+
+    def open_with_a_sweep_between_capture_and_comparison(self, spy_held):
+        from codex_agents import account_original_open
+        self.attested_pairs()
+        real = account_original_open._fresh_admission
+        intake = self.jobs._intake
+
+        def fresh(*args, **kwargs):
+            spy_held.append((intake.jobs_held(), len(self.jobs._pool._returned)))  # the job is still unreleased here
+            return real(*args, **kwargs)
+        ticket = self.submit()  # the real claim-job path captures the admission inputs and reserves the job
+        spy_held.append(('after_capture', intake.jobs_held()))
+        with mock.patch.object(account_original_open, '_fresh_admission', side_effect=fresh):
+            swept = self.ledger.sweep_superseded_attestations(batch=100)  # collector maintenance mid-open
+            between = self.older_attestations_captured()
+            return swept, between, self.pump(ticket)
+
+    def test_D1657_a_real_open_holds_its_job_from_capture_to_comparison_and_supersession_waits(self):
+        held = []
+        swept, between, reply = self.open_with_a_sweep_between_capture_and_comparison(held)
+        self.assertEqual(('after_capture', True), held[0])  # held from the capture (reserved/queued, then returned)
+        self.assertEqual(0, swept)
+        self.assertGreater(between, 0)  # the publish was deferred: the older attestations are still captured
+        comparisons = held[1:]
+        self.assertTrue(comparisons and all(flag for flag, _ in comparisons), comparisons)
+        self.assertTrue(all(returned >= 1 for _, returned in comparisons), comparisons)  # not yet discarded
+        self.assertIsNone(reply.reason)
+        self.assertEqual('opened', reply.result['state'])
+        self.assertFalse(self.jobs._intake.jobs_held())  # released only after the reply is published
+        self.ledger.sweep_superseded_attestations(batch=100)  # idle: the supersession is published as before
+        self.assertEqual(0, self.older_attestations_captured())
+
+    def test_D1657_negative_control_without_the_deferral_the_real_open_is_refused_fail_closed(self):
+        held = []
+        with mock.patch.object(type(self.jobs._intake), 'jobs_held', return_value=False):
+            swept, between, reply = self.open_with_a_sweep_between_capture_and_comparison(held)
+        self.assertEqual(0, between)  # published mid-open: the held capture is now stale
+        self.assertEqual('open_preparation_stale', reply.reason)  # fail closed, never opened on stale inputs
+        self.assertIsNone(reply.result)
 
     def wire_service(self, *, configured=True, authorizer=True, open_context=True):
         self.enabled = True

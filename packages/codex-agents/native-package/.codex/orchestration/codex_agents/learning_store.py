@@ -2386,6 +2386,10 @@ class LearningLedger:
     # (project id, source record id) -> evidence record ids; read at open, kept on write (see
     # _backfill_goal_lineage_locked). None for a ledger object built without __init__.
     _goal_lineage_pending = None
+    # D1657: the signature job intake of this ledger (set by SignatureJobIntake), None until one is built.
+    _signature_job_intake = None
+    # D1657 round 2: monotonic ns when sweep first deferred a supersession for a held job (None: not deferring).
+    _supersession_deferred_since_ns = None
 
     def __init__(
         self,
@@ -15102,6 +15106,11 @@ class CollectorServer:
                     # M4b E1a-3: refused ledger-lock waits by caller, read without the ledger lock.
                     "ledger_waits": self.ledger.lock_refusals(),
                 }
+                if self._ledger_owner is not None:
+                    # Bind health to this owner's original ephemeral writer stamp.
+                    fence = self._ledger_owner.ledger._fence
+                    fence.lock()
+                    response["writer_digest"] = hashlib.sha256(fence.stamp).hexdigest()
                 if self.account_lanes is not None:
                     try:
                         response["account_lanes"] = self.account_lanes()

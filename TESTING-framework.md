@@ -32,7 +32,7 @@ status is unaffected, so local runs may overlap. CI enforces them: every invocat
 
 CI budget policy (`scripts/test-budget-policy.json`, T-FAST 2026-12-03): GitHub runners are slower and
 noisy, so an enforcing run compares each module with its layer budget or debt ceiling times
-`ci_factor` (2.0, measured CI/local seconds of the modules that flapped). One run fails a module only
+`ci_factor` (3.0; recalibrated 2026-12-15 from CI run 8: CI/local seconds of 397 Linux modules with local >= 5 s, median 1.37, p75 1.97, p90 3.00; the earlier 2.0 was measured on the modules that flapped on 2026-12-03). One run fails a module only
 above `fail_once_over` (1.5) times that limit; a module merely over the limit is reported
 (`OVER CI LIMIT (reported ...)`) and recorded. The requirements job judges every enforced record
 (`--budget-records`: both systems, every ci-profile stage; the release-replay job keeps the soak

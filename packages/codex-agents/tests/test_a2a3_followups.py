@@ -29,6 +29,14 @@ WHY = 'Real stores in disposable folders and the real child boundary; each findi
 PRIVATE = 'PRIVATE-runtime-text-marker-41c9'
 
 
+def fixture_codex_home_accepted():
+    """Fixture only (D1679, 109-B): these tests build launch environments around placeholder homes ('/fixture-home',
+    '/isolated/...') that do not exist. S47E-R2 correctly refuses a Codex home it cannot lstat, and that refusal has its
+    own tests (test_s47e_personal_refusal); here the personal-instructions check is set aside so the marker contract
+    is exercised on its own."""
+    return mock.patch('codex_agents.child_launch.check_codex_personal_instructions', new=lambda *a, **k: None)
+
+
 def sr():
     from codex_agents import spiral_records as module
     return module
@@ -52,17 +60,27 @@ class ChildSessionMarkerTests(unittest.TestCase):
         'billing': (['codex', 'exec', '--ignore-user-config', '--ignore-rules', '-'], {}),
     }
 
+    def container_home(self, path):
+        """Fixture (D1679, 109-B): the container path must name its login home (S20); a private empty folder."""
+        if path != 'container':
+            return {}
+        folder = tempfile.mkdtemp(prefix='a2a3-codex-home-')
+        os.chmod(folder, 0o700)
+        return {'container_home': folder}
+
     @requirements('A2M2-1', why_not_scenario=WHY)
+    @fixture_codex_home_accepted()
     def test_every_codex_child_that_is_not_the_primary_carries_the_marker(self):
         module = launch_profile()
         marker = module.CHILD_SESSION_MARKER
         for path, (argv, extra) in self.CHILD_PATHS.items():
             with self.subTest(path=path):
                 given = {'HOME': '/fixture-home', 'PATH': '/usr/bin', **extra}
-                built = module.child_launch('codex', argv, given, path=path)
+                home = self.container_home(path)
+                built = module.child_launch('codex', argv, given, path=path, **home)
                 self.assertEqual('1', built.environment.get(marker))
                 self.assertNotIn(marker, given, 'the caller environment is not changed')
-                self.assertEqual(built, module.child_launch('codex', built.argv, built.environment, path=path))
+                self.assertEqual(built, module.child_launch('codex', built.argv, built.environment, path=path, **home))
         # The runner drives the primary session itself: it is not a child.
         runner = module.child_launch('codex', ['codex', 'exec', '--json', '-'], {'HOME': '/fixture-home'},
                                      path='runner')
@@ -74,6 +92,7 @@ class ChildSessionMarkerTests(unittest.TestCase):
             self.assertEqual({'HOME': '/fixture-home'}, built.environment)
 
     @requirements('A2M2-1', why_not_scenario=WHY)
+    @fixture_codex_home_accepted()
     def test_the_observation_path_builds_only_the_fixed_read_only_listener(self):
         """Fix round A3X3-r1 (verifier MED): the `observation` label never buys an unmarked, unrestricted Codex model
         child. On that path child_launch builds only `codex app-server --listen stdio://` (the session that sends
@@ -86,7 +105,7 @@ class ChildSessionMarkerTests(unittest.TestCase):
                 module.child_launch('codex', argv, {'HOME': '/fixture-home'}, path='observation')
         fixed = module.child_launch('codex', ['/fake/codex', 'app-server', '--listen', 'stdio://'],
                                     {'HOME': '/fixture-home'}, path='observation')
-        self.assertEqual(['/fake/codex', 'app-server', '--listen', 'stdio://'], fixed.argv)
+        self.assertEqual(['/fake/codex', 'app-server', '-c', 'project_doc_max_bytes=0', '--listen', 'stdio://'], fixed.argv)
 
     def protected_cli(self):
         import cli
@@ -120,6 +139,7 @@ class ChildSessionMarkerTests(unittest.TestCase):
                 self.assertIsNone(cli._require_protected_runtime(argparse.Namespace(command=command)))
 
     @requirements('A2M2-1', why_not_scenario=WHY)
+    @fixture_codex_home_accepted()
     def test_app_server_children_never_load_the_owners_rules_or_config(self):
         module = launch_profile()
         app = ['codex', 'app-server', '--listen', 'stdio://']
@@ -140,7 +160,7 @@ class ChildSessionMarkerTests(unittest.TestCase):
                                     {'HOME': '/fixture-home', 'CODEX_HOME': '/isolated'}, path=path)
         # Every exec child off the bridge still gets both switches (the bridge carries them itself).
         for path in ('restricted', 'runner', 'container'):
-            argv = module.child_launch('codex', ['codex', 'exec', '-'], {}, path=path).argv
+            argv = module.child_launch('codex', ['codex', 'exec', '-'], {}, path=path, **self.container_home(path)).argv
             self.assertIn('--ignore-rules', argv)
             self.assertIn('--ignore-user-config', argv)
 
@@ -157,6 +177,10 @@ class SpiralCase(unittest.TestCase):
         self.records = self.root / 'project' / '.orch' / 'records'
         self.state = self.root / 'account-state'
         self.state.mkdir(mode=0o700)
+        self.records.parent.parent.mkdir()
+        # Real-clock record tests need an existing project and isolated account lookup.
+        # Never let the developer's registry or prior U16 admission fixtures decide it.
+        self.enterContext(mock.patch('codex_agents.collector_paths.default_state_root', return_value=self.state))
 
     def note(self, used, observed_ms=NOW, now_ms=NOW, **options):
         sr().note_usage(self.records, PROV, dict(primary=dict(used_percent=used, resets_at=(now_ms + HOUR) / 1000),
@@ -236,6 +260,8 @@ class FutureUsageTests(SpiralCase):
         from codex_agents.runner import main
         snapshot = dict(v=1, steps=[], reviews=[], runs=[], last_merge_ms=None,
                         usage={PROV: dict(used_pct=used, checked_ms=checked_ms, handoff_planned=False)})
+        # S26 U7 (D1215): the runner store needs an existing project folder; the fixture now creates it.
+        self.records.parent.parent.mkdir(parents=True, exist_ok=True)
         with mock.patch('sys.stderr', io.StringIO()):
             return main(['record', 'project ' + json.dumps(snapshot), '--project', str(self.records.parent.parent),
                          *extra])

@@ -51,6 +51,40 @@ class PatchTests(unittest.TestCase):
             self.assertNotEqual(0, done.returncode)
             self.assertIn("does not apply", done.stderr)
 
+    def test_a_listed_rewrite_still_applies_when_cached_bytecode_of_the_module_exists(self):
+        import py_compile
+        import subprocess
+        import tempfile
+        import e2e_support
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            source = base / "mod_under_test.py"
+            source.write_text("VALUE = 1\n")
+            cached = py_compile.compile(str(source), doraise=True)  # a valid cache of the unrewritten module
+            self.assertTrue(Path(cached).is_file())
+            boot = e2e_support.BOOT.replace("%HOME%", repr(str(base))).replace("%SHIM%", repr("/x"))
+            (base / ".e2e-bin").mkdir()
+            (base / "boot.py").write_text(boot)
+            script = base / "run.py"
+            script.write_text("import sys\nsys.path.insert(0, %r)\nimport mod_under_test\nprint(mod_under_test.VALUE)\n" % str(base))
+            patches = base / ".e2e-bin" / "patches.json"
+            patches.write_text(json.dumps([{"module": "mod_under_test", "old": "VALUE = 1", "new": "VALUE = 7"}]))
+            done = subprocess.run([sys.executable, "-B", str(base / "boot.py"), str(script)], capture_output=True, text=True)
+            self.assertEqual("7", done.stdout.strip(), done.stderr)
+            # A rewrite that does not apply is still refused, with the cache present.
+            patches.write_text(json.dumps([{"module": "mod_under_test", "old": "VALUE = 2", "new": "VALUE = 7"}]))
+            done = subprocess.run([sys.executable, "-B", str(base / "boot.py"), str(script)], capture_output=True, text=True)
+            self.assertNotEqual(0, done.returncode)
+            self.assertIn("does not apply", done.stderr)
+            # A module no rewrite names keeps using its cache (the cache is not disabled for everything).
+            other = base / "other_module.py"
+            other.write_text("VALUE = 1\n")
+            py_compile.compile(str(other), doraise=True)
+            patches.write_text(json.dumps([{"module": "mod_under_test", "old": "VALUE = 1", "new": "VALUE = 7"}]))
+            script.write_text("import sys\nsys.path.insert(0, %r)\nimport other_module\nprint(other_module.VALUE)\n" % str(base))
+            done = subprocess.run([sys.executable, "-B", str(base / "boot.py"), str(script)], capture_output=True, text=True)
+            self.assertEqual("1", done.stdout.strip(), done.stderr)
+
 
 
 # ---------------------------------------------------------------------------------------------

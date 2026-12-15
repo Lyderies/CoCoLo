@@ -1,5 +1,7 @@
 """S-1 argv contracts; no provider calls or real-CLI evidence claimed."""
 import importlib
+import os
+from contextlib import contextmanager
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -32,6 +34,21 @@ NON_MODEL_TAILS = {('--version',), ('exec', '--help'), ('auth', 'status', '--jso
                    ('login', '--device-auth'), ('auth', 'login')}
 
 
+@contextmanager
+def isolated_owner_state(home):
+    """Give the real session guard private, empty state in a disposable account home."""
+    from codex_agents import host_paths
+    home = Path(home).resolve()
+    home.mkdir(mode=0o700, exist_ok=True)
+    state = home
+    for name in ('.local', 'state', 'codex-agents'):
+        state = state / name
+        state.mkdir(mode=0o700, exist_ok=True)
+    with mock.patch.object(host_paths, 'account_home', return_value=home), \
+            mock.patch.dict(os.environ, {'XDG_STATE_HOME': ''}):
+        yield
+
+
 def disabled(argv):
     return {argv[i+1] for i, part in enumerate(argv[:-1]) if part == '--disable'}
 
@@ -52,7 +69,7 @@ def phase_b_violations(provider, path, argv, model_child):
     if path == 'observation':
         # Codex account observation runs app-server but may only read rate limits.
         from codex_agents import providers
-        if argv[1:] != ['app-server', '--listen', 'stdio://']:
+        if argv[1:] != ['app-server', '-c', 'project_doc_max_bytes=0', '--listen', 'stdio://']:
             missing.append('observation argv is not the fixed app-server command')
         if set(providers.APP_SERVER_METHODS) != {'initialize', 'account/rateLimits/read'} or \
                 set(providers.APP_SERVER_NOTIFICATIONS) != {'initialized'}:
@@ -174,6 +191,16 @@ def claude_plugin_settings(argv):
 
 
 def launches(root):
+    # S47E-R2-4: the observation builder must inspect a temporary account home, never the owner's.
+    from codex_agents import providers
+    root = Path(root).resolve()
+    (root / '.codex').mkdir(exist_ok=True)
+    with isolated_owner_state(root), mock.patch.object(providers, '_home', return_value=str(root)), \
+            mock.patch.dict(os.environ, {'CODEX_HOME': str(root / '.codex')}):  # D1718: no explicit environment reads this
+        return _launches(root)
+
+
+def _launches(root):
     """Exercise public builders, not copies of their argv construction."""
     rows = []
     for provider, adapter, transport in (('codex', CodexAdapter(), CodexTransport({})),
@@ -185,7 +212,8 @@ def launches(root):
             args['max_turns'] = 1
         rows.append((provider, 'bridge/worker/client-check', adapter.bridge_launch(bridge, **args)[0], True))
         rows.append((provider, 'runner', transport.argv_for('fixture', 'high'), True))
-        rows.append((provider, 'container', adapter.container_command({'prompt': 'fixture'}), True))
+        container_options = {'container_home': root / '.codex'} if provider == 'codex' else {}
+        rows.append((provider, 'container', adapter.container_command({'prompt': 'fixture'}, **container_options), True))
         rows.append((provider, 'container-login', adapter.container_login_command(), False))
     rows.append(('codex', 'runner-resume', CodexTransport({}).argv_for('fixture', 'high',
                  '00000000-0000-4000-8000-000000000001'), True))
@@ -237,6 +265,9 @@ def launches(root):
         except (OSError, providers.ObservationError):
             pass
         rows.append(('codex', path, captured[0], True))
+    from codex_agents.child_launch import child_launch
+    rows.append(('codex', 'billing-profile-on-runner-argv', child_launch('codex', CodexTransport({}).argv_for('fixture', 'high'),
+                 {'CODEX_HOME': str(root / '.codex')}, path='billing').argv, True))
     probe_root = root/'probe'
     (probe_root/'control').mkdir(parents=True)
     with mock.patch.object(bridge, 'private_workspace', return_value=probe_root), \
@@ -286,15 +317,20 @@ def profile_rows(provider, purpose, path):
 
 
 def credential_sweep(profile):
+    with tempfile.TemporaryDirectory() as home:
+        return _credential_sweep(profile, home)
+
+
+def _credential_sweep(profile, home):
     """Every provider x purpose x path profile, fed the synthetic credentials: (row, leaks, kept-markers, caller-intact)."""
     rows = []
     for provider in ('codex', 'claude'):
         for purpose in ('model', 'diagnostic', 'login'):
             for path in PATHS:
                 caller = {'HOME': '/fixture', 'PATH': '/usr/bin:/bin', **CREDENTIALS, **MARKERS,
-                          **(GATE_CODEX_HOME if path == 'gate' else {})}
+                          'CODEX_HOME': home}
                 before = dict(caller)
-                launch = profile(provider, profile_rows(provider, purpose, path), caller, purpose=purpose, path=path)
+                launch = profile(provider, profile_rows(provider, purpose, path), caller, purpose=purpose, path=path, container_home=home)
                 kept = {key: launch.environment.get(key) for key in MARKERS} == MARKERS and \
                     launch.environment.get('HOME') == '/fixture'
                 marked = provider == 'codex' and purpose == 'model' and path in CHILD_SESSION_PATHS
@@ -306,6 +342,13 @@ def credential_sweep(profile):
 def production_child_environments():
     """The process-bound environment of every builder that passes on its caller's environment (not the minimal client
     environment): the Codex and Claude runners, the runner's Codex version diagnostic and the checked Claude gate."""
+    with tempfile.TemporaryDirectory() as directory, isolated_owner_state(directory):
+        directory = str(Path(directory).resolve())
+        with mock.patch.dict(os.environ, {'HOME': directory, 'CODEX_HOME': directory}):
+            return _production_child_environments(directory)
+
+
+def _production_child_environments(directory):
     import hashlib
     import os
     from codex_agents import runner as runner_module
@@ -328,30 +371,38 @@ def production_child_environments():
                 mock.patch.object(runner_module.orch_proc, 'run', side_effect=OSError('unit boundary')) as run:
             runner.codex_unavailable_reason()
             rows.append(('codex', 'runner-version', run.call_args.kwargs['env']))
-    with tempfile.TemporaryDirectory() as directory:
-        captured = []
-        argv = ('/fake/claude', '-p')
-        caller = {'HOME': directory, **CREDENTIALS, **MARKERS}
-        gated = claude_module.GatedLaunch(ClaudeAdapter(), 'fixture', directory, argv, directory, caller,
-                                          hashlib.sha256(b'gate').hexdigest())
-        with mock.patch('codex_agents.hook_config.read_gate_settings', return_value=b'gate'), \
-                mock.patch.object(ClaudeAdapter, 'gated_command', return_value=argv):
-            gated.spawn(popen=lambda argv, **options: captured.append(options['env']))
-        rows.append(('claude', 'gate', captured[0]))
+    captured = []
+    argv = ('/fake/claude', '-p')
+    caller = {'HOME': directory, **CREDENTIALS, **MARKERS}
+    gated = claude_module.GatedLaunch(ClaudeAdapter(), 'fixture', directory, argv, directory, caller,
+                                      hashlib.sha256(b'gate').hexdigest())
+    with mock.patch('codex_agents.hook_config.read_gate_settings', return_value=b'gate'), \
+            mock.patch.object(ClaudeAdapter, 'gated_command', return_value=argv):
+        gated.spawn(popen=lambda argv, **options: captured.append(options['env']))
+    rows.append(('claude', 'gate', captured[0]))
     return rows
 
 
 class ChildLaunchTests(unittest.TestCase):
+    def setUp(self):
+        self.home = str(Path(self.enterContext(tempfile.TemporaryDirectory())).resolve())
+        self.enterContext(isolated_owner_state(self.home))
+        Path(self.home, '.codex').mkdir()
+        self.enterContext(mock.patch.dict(os.environ, {'HOME': self.home, 'CODEX_HOME': self.home}))
+        from codex_agents import child_launch
+        self.enterContext(mock.patch.object(child_launch.pwd, 'getpwuid',
+            return_value=SimpleNamespace(pw_dir=self.home, pw_name='fixture')))
+
     __why_not_scenario__ = 'Pure built-argv contracts and mocked process boundaries, with no services or provider calls.'
 
     def test_existing_launch_contract_preserves_arguments_and_environment(self):
         profile = importlib.import_module('codex_agents.child_launch').child_launch
-        environment = {'HOME': '/fixture', 'CODEX_EFFORT': 'high',
+        environment = {'HOME': '/fixture', 'CODEX_HOME': self.home, 'CODEX_EFFORT': 'high',
                        'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS': '0'}
         for provider, arguments, path in (
                 ('claude', ['claude', '-p', '--settings', '/settings'], 'bridge'),
                 ('claude', ['claude', '-p', '--', 'probe'], 'billing'),
-                ('codex', ['codex', 'app-server', '--listen', 'stdio://'], 'observation')):
+                ('codex', ['codex', 'app-server', '-c', 'project_doc_max_bytes=0', '--listen', 'stdio://'], 'observation')):
             with self.subTest(provider=provider, path=path):
                 launch = profile(provider, arguments, environment, path=path)
                 self.assertEqual(arguments, launch.argv)
@@ -373,7 +424,7 @@ class ChildLaunchTests(unittest.TestCase):
     def test_single_profile_and_environment(self):
         profile = importlib.import_module('codex_agents.child_launch').child_launch
         for provider in ('codex', 'claude'):
-            env = {'HOME': '/fixture', 'CODEX_EFFORT': 'ultra', 'CLAUDE_CODE_EFFORT_LEVEL': 'ultra'}
+            env = {'HOME': '/fixture', 'CODEX_HOME': self.home, 'CODEX_EFFORT': 'ultra', 'CLAUDE_CODE_EFFORT_LEVEL': 'ultra'}
             built = profile(provider, [provider, 'exec', '-'] if provider == 'codex' else [provider, '-p'], env)
             self.assertEqual('/fixture', built.environment['HOME'])
             self.assertNotIn('CODEX_EFFORT', built.environment)
@@ -450,7 +501,7 @@ class ChildLaunchTests(unittest.TestCase):
         # Launches lacking either ignore flag are rejected on every Codex exec path.
         for flag in ('--ignore-user-config', '--ignore-rules'):
             for path, built in (('runner', CodexTransport({}).argv_for('fixture', 'high')),
-                                ('container', list(CodexAdapter().container_command({'prompt': 'fixture'})))):
+                                ('container', list(CodexAdapter().container_command({'prompt': 'fixture'}, container_home=self.home)))):
                 self.assertEqual([], phase_b_violations('codex', path, built, True), (path, flag))
                 self.assertNotEqual([], phase_b_violations('codex', path, [p for p in built if p != flag], True))
         self.assertNotEqual([], phase_b_violations('codex', 'version', ['codex', 'exec', '-'], False))
@@ -564,7 +615,8 @@ class RunnerPluginTests(unittest.TestCase):
         expected = {name: False for name in bridge.CLAUDE_DISABLED_PLUGINS}
         self.assertEqual(expected, self.plugin_settings(self.default_argv()))
         # The process the runner actually starts carries it too.
-        with mock.patch.object(claude_runner.orch_proc, 'ProcGroup') as group, \
+        with tempfile.TemporaryDirectory() as home, isolated_owner_state(home), \
+                mock.patch.object(claude_runner.orch_proc, 'ProcGroup') as group, \
                 mock.patch.object(claude_runner.threading, 'Thread'):
             ClaudeTransport({}).start('fixture', 'high', '/fixture')
         self.assertEqual(expected, self.plugin_settings(group.call_args.args[0]))
@@ -688,3 +740,60 @@ class RunnerPluginTests(unittest.TestCase):
         command = ClaudeAdapter().container_command(request)
         self.assertIn(CONTAINED_BRIDGE_SETTINGS, command)
         self.assertEqual(list(command), child_launch('claude', list(command), path='container').argv[:len(command)])
+
+
+class FreshMachineSessionAbsenceTests(unittest.TestCase):
+    """D1710: pins of the refusals (a private root without sessions has none; group/world access, a symlink, a file, a
+    group-writable ancestor stay refused). A missing root stays refused (accepted H3)."""
+    __why_not_scenario__ = 'Unit: the session answer read against disposable account homes.'
+
+    def setUp(self):
+        from codex_agents import child_launch, host_paths
+        self.child_launch = child_launch
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.home.chmod(0o700)
+        self.enterContext(mock.patch.object(host_paths, 'account_home', return_value=self.home))
+        self.enterContext(mock.patch.dict(os.environ, {'XDG_STATE_HOME': ''}))
+        self.state = self.home / '.local' / 'state' / 'codex-agents'
+
+    def _make(self, mode=0o700):
+        for part in (self.home / '.local', self.home / '.local' / 'state', self.state):
+            part.mkdir(mode=mode, exist_ok=True)
+            part.chmod(mode)
+
+    @requirements('GL-LAUNCH-2')
+    def test_b_private_state_root_without_a_sessions_folder_has_no_session(self):
+        self._make()
+        self.assertIsNone(self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_c_a_group_or_world_accessible_state_root_is_refused(self):
+        self._make()
+        self.state.chmod(0o755)
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_d_a_symlinked_state_root_is_refused(self):
+        self._make()
+        target = self.home / 'elsewhere'
+        target.mkdir(mode=0o700)
+        self.state.rmdir()
+        self.state.symlink_to(target)
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_e_a_state_root_that_is_a_file_is_refused(self):
+        self._make()
+        self.state.rmdir()
+        self.state.write_text('x')
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())
+
+    @requirements('GL-LAUNCH-2')
+    def test_f_a_group_writable_ancestor_is_refused(self):
+        self._make()
+        (self.home / '.local').chmod(0o775)
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())
+        (self.home / '.local').chmod(0o700)
+        self.state.rmdir()
+        (self.home / '.local').chmod(0o775)
+        self.assertIn('cannot rule out a session', self.child_launch.runner_session_active())

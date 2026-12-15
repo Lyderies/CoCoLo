@@ -270,6 +270,8 @@ class PythonLaunchTests(unittest.TestCase):
 
     @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_the_collector_and_the_watchdog_start_without_site_packages(self) -> None:
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.assertEqual(("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"), PYTHON_ISOLATION_FLAGS)
         launched: list[list[str]] = []
 

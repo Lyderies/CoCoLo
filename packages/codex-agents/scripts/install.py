@@ -23,6 +23,7 @@ if __name__ == '__main__':
 
 import argparse
 import errno
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -91,12 +92,125 @@ class PendingInstallError(InstallError):
                          f'docs/troubleshooting.md to recover using this download. (invalid pending install: {reason})')
 
 
+class _WriterUnavailable(InstallError):
+    """No permission to mutate this target, including proof failure cleanup."""
+
+
+def _publication_receipt(folder, name, limit=256):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > limit):
+            raise ValueError("unsafe handover record")
+        data = stream.read(limit + 1)
+        if len(data) != info.st_size:
+            raise ValueError("truncated handover record")
+        return data
+
+
+def _active_handover(folder, project):
+    """An entered private pair needs completion even if both side files were lost."""
+    active = _publication_receipt(folder, "active", 97)
+    if not re.fullmatch(rb"[a-f0-9]{32}:[a-f0-9]{64}", active):
+        raise ValueError("invalid handover pointer")
+    run, digest = active.decode("ascii").split(":")
+    data = _publication_receipt(folder, run + ".json", 16384)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("changed handover record")
+    record = json.loads(data)
+    if (not isinstance(record, dict) or record.get("format") != 1 or record.get("project") != project
+            or record.get("run") != run or record.get("phase") not in {"preparing", "prepared", "entered", "fenced"}):
+        raise ValueError("unrelated handover record")
+    if record["phase"] == "entered" and "stage" in record:
+        return run
+    return None
+
+
+class _PublicationUnconfirmed(Exception):
+    """A `.promoting` marker was found whose publication was never confirmed (no matching `.published` marker)."""
+
+
+def _check_wizard_publication(root):
+    """Under the project write lock, refuse a partial handover even after process exit."""
+    flags = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+    project = hashlib.sha256(str(root).encode()).hexdigest()
+    try:
+        # Use the same account home as the wizard, even with a changed HOME.
+        folder = os.open(bytecode_runtime._account_home(), flags)
+        try:
+            for part in (".codex", "cocolo-setup", project):
+                try:
+                    child = os.open(part, flags, dir_fd=folder)
+                except FileNotFoundError:
+                    return
+                os.close(folder)
+                folder = child
+                info = os.fstat(folder)
+                if info.st_uid != os.geteuid() or info.st_mode & (0o022 if part == ".codex" else 0o077):
+                    raise ValueError("unsafe wizard folder")
+            names = os.listdir(folder)
+            runs = {n.split(".")[0] for n in names if n.endswith((".promoting", ".published"))}
+            if names:
+                active = _active_handover(folder, project)
+                if active is not None:
+                    runs.add(active)
+            for run in runs:
+                if not re.fullmatch("[a-f0-9]{32}", run):
+                    raise ValueError("invalid handover run")
+                start = _publication_receipt(folder, run + ".promoting")
+                decision = _publication_receipt(folder, run + ".json", 16384)
+                expected = project + ":" + run + ":" + hashlib.sha256(decision).hexdigest()
+                # Only from here is it known that a publication began (its `.promoting` marker was read).
+                if start != expected.encode():
+                    raise _PublicationUnconfirmed
+                try:
+                    complete = _publication_receipt(folder, run + ".published")
+                except FileNotFoundError:
+                    raise _PublicationUnconfirmed from None
+                if complete != hashlib.sha256(start).hexdigest().encode():
+                    raise _PublicationUnconfirmed
+        finally:
+            os.close(folder)
+    except _PublicationUnconfirmed:
+        raise _WriterUnavailable("An earlier handover could not be confirmed: an earlier update was interrupted during "
+                                 "publication, so CoCoLo stops to protect the project. Keep the installation files "
+                                 "unchanged and contact support, or follow \"An interrupted update publication\" in "
+                                 "docs/troubleshooting.md. Automatic recovery arrives in 0.5.0.") from None
+    except (OSError, ValueError, TypeError, RecursionError):
+        raise _WriterUnavailable("An earlier handover could not be checked: its records could not be read safely, so "
+                                 "CoCoLo stops to protect the project. Keep the installation files unchanged and "
+                                 "contact support, or follow \"An interrupted update publication\" in "
+                                 "docs/troubleshooting.md. Automatic recovery arrives in 0.5.0.") from None
+
+
 class TargetRoot:
     """One validated target directory pinned by an open no-follow descriptor."""
 
     def __init__(self, path: Path, descriptor: int) -> None:
         self.path = path
         self.descriptor = descriptor
+
+    def claim_write(self, writer: int | None = None) -> None:
+        """Serialize this installer operation on the already opened project.
+
+        Closing the target releases the lock. This does not establish ownership
+        of a previous writer's files or cover the later service handover.
+        """
+        try:
+            # Even an inherited descriptor must lock the actual project.
+            fd = self.descriptor if writer is None else writer
+            if not os.path.samestat(os.fstat(fd), os.fstat(self.descriptor)):
+                raise _WriterUnavailable("The installation lock belongs to another project.")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise _WriterUnavailable("An installation is in progress for this project. Retry when it finishes.") from None
+        except OSError as exc:
+            raise _WriterUnavailable("Cannot lock the project for installation. Retry setup.") from exc
+
+    def claim_package_write(self, writer: int | None = None) -> None:
+        self.claim_write(writer)
+        _check_wizard_publication(self.path)
 
     def close(self) -> None:
         os.close(self.descriptor)
@@ -626,9 +740,7 @@ def orchestration_extras(target: TargetRoot, manifest: dict | None, candidate_fi
         owned.update(relative.removeprefix(ORCHESTRATION_PREFIX)
                      for relative in (pending or {}).get('obsolete_bytecode', {}))
         sources, compiled, digest, bound = _prepare_bytecode(target, candidate_files)
-        # prepare-bytecode can be interrupted before source publication creates
-        # its marker. Private unpublished staging is disposable in either phase.
-        staged, directories = _staged_bytecode(target, digest)
+        staged, directories = _staged_bytecode(target, digest, refuse_overlap=True)
         owned.update(relative.removeprefix(ORCHESTRATION_PREFIX) for relative in staged)
         # The interruption may precede the staging folder's first file.
         owned.update(relative.removeprefix(ORCHESTRATION_PREFIX) + '/' + bytecode_runtime.MANIFEST
@@ -697,8 +809,11 @@ def _plan_install(target: Target, update: bool) -> tuple[dict[str, Path], dict |
     return files, manifest
 
 
-def _bytecode_tree(target: Target):
+def _bytecode_tree(target: Target, only: str | None = None):
+    """Every path and folder below the installed `.cocolo-bytecode` folder, or below its one digest folder `only`."""
     cache = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix()
+    if only is not None:
+        cache += '/' + only
     paths, directories = [], []
     try:
         parent, name = _open_parent_fd(target, cache)
@@ -742,18 +857,27 @@ def _bytecode_paths(target: Target, files: dict[str, Path] | None = None) -> lis
     return sorted(set(paths))
 
 
-def _staged_bytecode(target: Target, digest: str) -> tuple[list[str], list[str]]:
+def _staged_bytecode(target: Target, digest: str, *, refuse_overlap: bool = False) -> tuple[list[str], list[str]]:
     """Interrupted private staging folders, never a published cache or a symlink target."""
     prefix = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER / digest).as_posix() + '/'
     paths, directories = _bytecode_tree(target)
     def staged(relative):
         return relative.startswith(prefix) and re.fullmatch(
             r'\.building-[0-9a-f]{16}', relative[len(prefix):].split('/')[0]) is not None
-    return [p for p in paths if staged(p)], [p for p in directories if staged(p)]
+    files = [p for p in paths if staged(p)]
+    folders = [p for p in directories if staged(p)]
+    # Publication renames a staging directory to the interpreter key. Reuse
+    # never stages again, so a second directory has no established owner.
+    # Use the same descriptor-based inventory for both sides of the check.
+    if refuse_overlap and (files or folders):
+        published = prefix + bytecode_runtime.interpreter_key()
+        if published in directories or published in paths:
+            raise InstallError("unfinished setup files beside an existing bytecode cache")
+    return files, folders
 
 
-def _remove_bytecode(target: Target) -> None:
-    paths, directories = _bytecode_tree(target)
+def _remove_bytecode(target: Target, only: str | None = None) -> None:
+    paths, directories = _bytecode_tree(target, only)
     for relative in paths:
         parent, name = _open_parent_fd(target, relative)
         try:
@@ -816,7 +940,7 @@ def _cache_directory(target, relative):
 
 def _write_bytecode(target: Target, files: dict[str, Path], prepared=None) -> str:
     sources, compiled, digest, bound = prepared or _prepare_bytecode(target, files)
-    staged, directories = _staged_bytecode(target, digest)
+    staged, directories = _staged_bytecode(target, digest, refuse_overlap=True)
     for relative in staged:
         _unlink_managed(target, relative)
     for relative in directories:
@@ -1074,8 +1198,13 @@ def verify_bytecode(path: Path) -> dict:
     try:
         try:
             target = _target_root(path)
+            target.claim_write()
             manifest = _load_manifest(target)
             problems = bytecode_runtime.fresh_problem(check)
+        except _WriterUnavailable:
+            # Proof never started. Do not clear the persisted unproven marker
+            # or run failure cleanup against another operation's active files.
+            raise
         except Exception as error:  # fail closed: whatever could not be proven goes
             stuck = []
             # The installed folder is removed without the manifest (it may be the part that failed to load).
@@ -1100,6 +1229,31 @@ def verify_bytecode(path: Path) -> dict:
                            + ('' if not stuck else '; NOT removed: ' + ', '.join(stuck)) + '): '
                            + '; '.join(f'{kind}: {reason}' for kind, reason in problems))
     return {'ready': True, 'verified': 'fresh compilation'}
+
+
+def discard_candidate_bytecode(path: Path, writer: int | None = None) -> dict:
+    """A failed update leaves the project as it was: remove the prepared candidate of THIS release's bytecode (setup
+    prepared it before the hand-over) when the installed manifest, which a rollback has put back, does not bind it. The
+    bytecode the manifest binds is never touched."""
+    target = _target_root(path)
+    try:
+        target.claim_write(writer)
+        from codex_agents.runtime_files import RUNTIME_FILES, runtime_digest
+        files = _bundle_files()
+        prefix = MANIFEST_PATH.parent.as_posix() + '/'
+        candidate = runtime_digest({name: files[prefix + name].read_bytes() for name in RUNTIME_FILES})
+        manifest = _load_manifest(target)
+        if manifest is not None:
+            contents = {relative[len(prefix):]: _read_managed_bytes(target, relative)
+                        for relative in manifest['files'] if relative.startswith(prefix)}
+            if _installed_runtime_digest(contents) == candidate:
+                return {'ready': True, 'discarded': False}  # the installed version is the candidate: nothing to discard
+        if not os.path.lexists(target.path / MANIFEST_PATH.parent / bytecode_runtime.FOLDER / candidate):
+            return {'ready': True, 'discarded': False}
+        _remove_bytecode(target, candidate)
+        return {'ready': True, 'discarded': True}
+    finally:
+        target.close()
 
 
 def _write_manifest(target: Target, files: dict[str, Path], bytecode_digest=None) -> None:
@@ -1201,9 +1355,12 @@ def install(
     project_agent_routing: Path | None = None,
     operational_checks: Path | None = None,
     replace_project_config: bool = False,
+    writer: int | None = None,
 ) -> dict:
     target = _target_root(target_path)
     try:
+        if apply:
+            target.claim_package_write(writer)
         project_configuration, configuration_actions = _project_configuration_plan(
             target,
             project_agent_routing=project_agent_routing,
@@ -1369,9 +1526,11 @@ def verify(target_path: Path) -> dict:
         target.close()
 
 
-def remove(target_path: Path, apply: bool) -> dict:
+def remove(target_path: Path, apply: bool, *, writer: int | None = None) -> dict:
     target = _target_root(target_path)
     try:
+        if apply:
+            target.claim_package_write(writer)
         manifest = _load_manifest(target)
         if manifest is None:
             raise InstallError("package is not installed")
@@ -1443,13 +1602,15 @@ def remove(target_path: Path, apply: bool) -> dict:
         target.close()
 
 
-def main() -> int:
+def main(*, stage=None, project_writer=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     for command in ("install", "update", "remove", "prepare-bytecode"):
         child = subparsers.add_parser(command)
         child.add_argument("--target", required=True, type=Path)
         child.add_argument("--apply", action="store_true", help="perform the displayed action")
+        if command != "prepare-bytecode":
+            child.add_argument("--project-lock-fd", type=int, help=argparse.SUPPRESS)
         if command in {"install", "update"}:
             child.add_argument("--project-agent-routing", type=Path)
             child.add_argument("--operational-checks", type=Path)
@@ -1458,6 +1619,8 @@ def main() -> int:
     verify_parser.add_argument("--target", required=True, type=Path)
     proof_parser = subparsers.add_parser("verify-bytecode")
     proof_parser.add_argument("--target", required=True, type=Path)
+    discard_parser = subparsers.add_parser("discard-candidate-bytecode")
+    discard_parser.add_argument("--target", required=True, type=Path)
     args = parser.parse_args()
     _new_ledger()
     try:
@@ -1473,6 +1636,7 @@ def main() -> int:
                 raise InstallError('bytecode preparation needs --apply')
             target = _target_root(args.target)
             try:
+                target.claim_package_write(project_writer)
                 files, manifest = _plan_install(target, update=_load_manifest(target) is not None)
                 extras = orchestration_extras(target, manifest, files)
                 if extras:
@@ -1491,6 +1655,17 @@ def main() -> int:
                         eligible = True
                     except HostCommandError:
                         pass  # The existing commands step reports its own refusal.
+                if stage is not None:
+                    from codex_agents.host_paths import HostPathError
+                    if not eligible:
+                        raise InstallError("the private bytecode destination is unavailable")
+                    try:
+                        stage(target, files, prepared)
+                    except (HostCommandError, HostPathError, OSError, SyntaxError, ValueError,
+                            KeyError, TypeError, EOFError):
+                        raise InstallError("Private bytecode preparation failed. Check the earlier setup before retrying.") from None
+                    print(json.dumps({"ready": True, "bytecode_digest": prepared[3], **_LEDGER.report()}))
+                    return 0
                 if eligible:
                     from codex_agents.host_commands import install_runtime_copy
                     from codex_agents.runtime_files import RUNTIME_FILES
@@ -1519,6 +1694,7 @@ def main() -> int:
                 project_agent_routing=args.project_agent_routing,
                 operational_checks=args.operational_checks,
                 replace_project_config=args.replace_project_config,
+                writer=args.project_lock_fd,
             )
         elif args.command == "update":
             report = install(
@@ -1528,11 +1704,14 @@ def main() -> int:
                 project_agent_routing=args.project_agent_routing,
                 operational_checks=args.operational_checks,
                 replace_project_config=args.replace_project_config,
+                writer=args.project_lock_fd,
             )
         elif args.command == "remove":
-            report = remove(args.target, args.apply)
+            report = remove(args.target, args.apply, writer=args.project_lock_fd)
         elif args.command == "verify-bytecode":
             report = verify_bytecode(args.target)
+        elif args.command == "discard-candidate-bytecode":
+            report = discard_candidate_bytecode(args.target, project_writer)
         else:
             report = verify(args.target)
     except (InstallError, OSError) as exc:

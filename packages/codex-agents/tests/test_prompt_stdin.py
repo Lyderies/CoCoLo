@@ -1,5 +1,6 @@
 """Owner 927: exercise adapter launches through the real stdin pump, with fake providers."""
 import json
+import inspect
 import os
 from pathlib import Path
 import subprocess
@@ -12,12 +13,17 @@ from unittest import mock
 from tests.support import ORCHESTRATION_ROOT
 from test_framework import requirements
 from codex_agents import bridge
+from tests import golive_native_paths
 from tests.learning_support import assignment
 from tests.test_container_runtime import RuntimeCase
 
 
 class PromptStdinTests(unittest.TestCase):
     __why_not_scenario__ = "Real stdin pipes with fake providers and mocked custody; no owner services or provider calls."
+
+    def setUp(self):
+        # D1761: a Codex launch reads the account's home for its personal-instructions check; a CI runner has no ~/.codex.
+        golive_native_paths.account_home(self)
 
     def launch(self, provider, *, prompt=None, writer=None, child=None, deadline=3, deliver_stdin=True,
                worker_result_path=None):
@@ -36,7 +42,9 @@ class PromptStdinTests(unittest.TestCase):
             return process
 
         tree = SimpleNamespace(identify=lambda _: True, root_birth='fake',
-            root_exited=lambda: processes[0].poll() is not None, terminate=lambda: None)
+            root_exited=lambda: processes[0].poll() is not None, terminate=lambda *, owned_process=None: None)
+        self.assertIn('owned_process', inspect.signature(tree.terminate).parameters,
+                      'the custody fake must accept the production terminate keyword')
         run_child = bridge.run_child
         outcomes = []
 
@@ -190,9 +198,14 @@ class PromptStdinTests(unittest.TestCase):
     def test_other_adapter_task_commands_do_not_contain_task_text(self):
         from codex_agents.adapters import installed_adapters
         marker = 'OWNER_927_OTHER_LAUNCH_TASK'
+        # Fixture (D1679, 109-B): the Codex adapter names its container login home explicitly (S20/S47E-R2 refuse an
+        # unnamed one); a private empty folder is that home. The assertions are unchanged.
+        home = Path(tempfile.mkdtemp(prefix='p927-codex-home-'))
+        os.chmod(home, 0o700)
         for provider, adapter in installed_adapters().items():
+            extra = {'container_home': home} if adapter.provider_id == 'codex' else {}
             with self.subTest(provider=provider):
-                self.assertNotIn(marker, ' '.join(adapter.container_command({'prompt': marker})))
+                self.assertNotIn(marker, ' '.join(adapter.container_command({'prompt': marker}, **extra)))
                 raw = adapter.container_stdin({'prompt': marker})
                 if adapter.provider_id == 'claude':
                     self.assertEqual(json.loads(raw)['message']['content'], marker)

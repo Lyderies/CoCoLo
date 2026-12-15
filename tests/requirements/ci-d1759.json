@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/108b/STATUS.md",
+ "requirements": [
+  {
+   "id": "D1759-FRESH-ACCOUNT",
+   "source": "tests/requirements/ci-d1759.json#D1759-FRESH-ACCOUNT",
+   "statement": "A test that drives the product's dispatch with the Codex personal-instructions check and the runner-session guard live passes on a fresh account (no Codex home, no owner state): the test supplies a private account home holding an empty Codex home and a private runner-session folder, and no product check is weakened."
+  }
+ ]
+}

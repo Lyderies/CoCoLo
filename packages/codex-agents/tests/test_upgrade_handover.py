@@ -34,6 +34,8 @@ CLI_RELATIVE = "packages/codex-agents/native-package/.codex/orchestration/cli.py
 
 class Fixture:
     def prepare(self):
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
         self.base = Path(tempfile.mkdtemp(prefix="upg", dir=os.environ.get("TMPDIR", "/tmp"))).resolve()
         self.addCleanup(shutil.rmtree, self.base, True)
         self.state = self.base / "s"

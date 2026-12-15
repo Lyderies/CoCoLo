@@ -41,6 +41,9 @@ HISTORY_REASON_CODES = frozenset({
     "resource_low",
     # S26 / S20-6: selected container login missing or already held by a writer, before registration.
     "cocolo_login_unavailable", "cocolo_login_busy",
+    # S26 go-live U2 (GL-ID-1): the selected login is not bound to the admitted account identity.
+    "cocolo_login_identity_mismatch",
+    "cocolo_login_identity_lock_busy",
     # B2 (decision 92 A): a finished run that may no longer be recorded, named for the status (`unrecordable:<reason>`).
     "history_unrecordable_orchestration_closed", "history_unrecordable_other_runtime",
     "history_unrecordable_host_class", "history_unrecordable_context_state", "history_unrecordable_legacy_no_context",

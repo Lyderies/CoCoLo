@@ -128,6 +128,10 @@ class Fixture:
             self.base = (Path(_BASE_TEMPLATE.name) / 'base').read_text()
         else:
             git(self.project, "init", "-q")
+            # Copied as a template right after the commit: no background maintenance may write into .git (CI run 8).
+            git(self.project, "config", "maintenance.auto", "false")
+            git(self.project, "config", "gc.auto", "0")
+            git(self.project, "config", "core.fsmonitor", "false")
             for name, data, mode in (("a.txt", b"one\ntwo\nthree\n", 0o644),
                                      ("z.txt", b"old z\n", 0o644),
                                      ("removed/old.txt", b"deleted\n", 0o644),

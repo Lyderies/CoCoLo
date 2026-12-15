@@ -34,5 +34,10 @@
     "Verify Python tmpfs probe, shell gate, unshare denial and engine --init compatibility.",
     "Record output image content digest and review provenance; configure only exact repository@sha256 reference after owner sign-in tests."
   ],
-  "environment": {}
+  "environment": {},
+  "engine_environment": [
+    "container",
+    "HOSTNAME",
+    "HOME"
+  ]
 }

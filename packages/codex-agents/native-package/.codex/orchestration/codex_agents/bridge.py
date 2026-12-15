@@ -28,6 +28,7 @@ from .child_launch import (
     CODEX_APPROVAL_SETTING as CODEX_APPROVAL_SETTING,
     CLAUDE_DISABLED_PLUGINS as CLAUDE_DISABLED_PLUGINS,
     CLAUDE_NO_SETTING_SOURCES as CLAUDE_NO_SETTING_SOURCES,
+    native_refusal,
 )
 import subprocess
 import sys
@@ -216,6 +217,14 @@ CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 #   or started no MCP dependency, and the planted rules and config had no effect.
 #   Every probe left no processes or catcher connections, removed its markers and left
 #   config.toml unchanged.
+# - S47e: a live probe found that both builds load a project instruction file of the
+#   working folder (the export's AGENTS.override.md, else AGENTS.md; a parent's too when a
+#   `.git` marker lies above the export) under the S47c launch. Every Codex model child
+#   now gets `-c project_doc_max_bytes=0` (child_launch.CODEX_PROJECT_DOCS_SETTING), under
+#   which neither build loads any; the comparison and the five live probes were rerun on
+#   0.174.0 and the five live probes on 0.169.0 under that launch (launch digest
+#   f85756798c989f4cdaeeb9ac1cbf0ea673bf9896e0099612ab32eca583a0b8af), all passed, so the
+#   range stands (tests/fixtures/s47e/codex-gates.json).
 # - Every other build in the range is admitted, unverified (owner 1128 A: range
 #   admission; a live recheck runs before each release), including 0.175.x, 0.176.x
 #   and 0.177.x builds other than 0.177.1.
@@ -679,10 +688,11 @@ class _WatchdogOwner:
     never signals the helper or disables its independent deadline backstop.
     """
 
-    __slots__ = ("_process",)
+    __slots__ = ("_process", "_runtime_pin")
 
     def __init__(self) -> None:
         self._process: subprocess.Popen | None = None
+        self._runtime_pin = contextlib.ExitStack()
 
     def start(self, root: int, birth: str, deadline_monotonic: float, marker: tuple[str, str, str] | None = None,
               container: dict | None = None) -> None:
@@ -694,31 +704,41 @@ class _WatchdogOwner:
         tail = ("--container", container["argument"]) if container is not None else (marker or ())
         environment = {"PATH": os.defpath, **(container["environment"] if container is not None else {})}
         try:
-            self._process = subprocess.Popen(
-                [
-                    sys.executable, *PYTHON_ISOLATION_FLAGS, str(WATCHDOG_SCRIPT),
-                    str(root), birth, repr(deadline_monotonic), *tail,
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-                close_fds=True,
-                env=environment,
-            )
-        except OSError as exc:
+            from .installed_helpers import protected_helper
+            with contextlib.ExitStack() as pins:
+                if container is None:
+                    helper = self._runtime_pin.enter_context(protected_helper('codex_agents/process_tree.py'))
+                else:
+                    helper = pins.enter_context(protected_helper(
+                        'codex_agents/process_tree.py'))
+                self._process = subprocess.Popen(
+                    [
+                        sys.executable, *PYTHON_ISOLATION_FLAGS, str(helper),
+                        str(root), birth, repr(deadline_monotonic), *tail,
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    close_fds=True,
+                    env=environment,
+                )
+                watchdog = self._process
+                try:
+                    ready = await_ready(watchdog.stdout, WATCHDOG_READY_SECONDS)
+                finally:
+                    watchdog.stdout.close()
+                if not ready:
+                    with contextlib.suppress(OSError):
+                        watchdog.kill()
+                    raise _Abort("watchdog_unavailable")
+        except (OSError, ValueError) as exc:
+            if self._process is not None:
+                # A launched helper is owned: preserve its acknowledgement fault
+                # through child cleanup and the later bounded reap.
+                raise
+            self._runtime_pin.close()
             raise _Abort("watchdog_unavailable") from exc
-        watchdog = self._process
-        try:
-            ready = await_ready(watchdog.stdout, WATCHDOG_READY_SECONDS)
-        finally:
-            watchdog.stdout.close()
-        if not ready:
-            # Still unreaped, so this pid is the watchdog's. The enclosing
-            # child cleanup reaps this handle after stopping the child tree.
-            with contextlib.suppress(OSError):
-                watchdog.kill()
-            raise _Abort("watchdog_unavailable")
 
     def pid(self) -> int | None:
         return None if self._process is None else self._process.pid
@@ -728,7 +748,9 @@ class _WatchdogOwner:
         if self._process is None:
             return True
         try:
-            return self._process.wait(timeout=WATCHDOG_REAP_SECONDS) == 0
+            code = self._process.wait(timeout=WATCHDOG_REAP_SECONDS)
+            self._runtime_pin.close()
+            return code == 0
         except Exception:
             # Never replace an earlier abort with a raw cleanup failure or
             # silence it by killing a helper that may still protect the tree.
@@ -775,7 +797,7 @@ def _kill_child(process: Any, tree: ProcessTree | None) -> None:
 
     try:
         if tree is not None:
-            tree.terminate()
+            tree.terminate(owned_process=process)
     except BaseException:
         if tree is not None:
             tree._cleanup_incomplete = True
@@ -852,6 +874,27 @@ def run_child(
             deadline = min(deadline, _execution.deadline_ns() / 1_000_000_000)
         except ExecutionCustodyError:
             return {"returncode": None, "abort": "launch_failed"}
+    scrub = None
+    scrub_refused = False
+    if _execution is not None and _execution.container_enabled():
+        try:
+            scrub = _execution.result_scrubber()
+        except Exception:
+            with contextlib.suppress(ExecutionCustodyError):
+                _execution.enter()
+                _execution.abort_handoff()
+            return {"returncode": None, "abort": "launch_failed",
+                    "launch_refusal": "Login material could not be protected; no child was started."}
+        deliver = on_frame
+        def on_frame(frame):
+            nonlocal scrub_refused
+            try:
+                clean = scrub.feed(frame)
+            except ValueError:
+                scrub_refused = True
+                raise _Abort("unparseable_stream") from None
+            for item in clean:
+                deliver(item)
     watchdog = _WatchdogOwner()
     process = None
     tree = None
@@ -1019,6 +1062,14 @@ def run_child(
             if buffer.strip():
                 check_running()
                 _deliver(buffer, on_frame)
+        if scrub is not None:
+            try:
+                clean = scrub.finish()
+            except ValueError:
+                scrub_refused = True
+                raise _Abort("unparseable_stream") from None
+            for frame in clean:
+                deliver(frame)
         # The output is closed. Wait for the child to exit without reaping it; an
         # exit first seen after the deadline (a snapshot can block) is a timeout.
         while True:
@@ -1030,6 +1081,9 @@ def run_child(
             time.sleep(min(TRACK_INTERVAL_SECONDS, max(deadline - time.monotonic(), 0.0)))
     except _Abort as abort:
         outcome["abort"] = abort.reason
+        if scrub_refused and abort.reason == 'unparseable_stream':
+            outcome['abort'] = 'launch_failed'
+            outcome['launch_refusal'] = 'Login credentials could not be protected.'
     finally:
         original_error = sys.exc_info()[1]
         cleanup_error = None
@@ -1093,7 +1147,8 @@ def _track(tree: ProcessTree) -> Table | None:
 
 def _deliver(line: bytes, on_frame: Callable[[dict[str, Any]], None]) -> None:
     try:
-        frame = json.loads(line)
+        from .immutable_import import parse_json
+        frame = parse_json(line)
     except (ValueError, RecursionError) as exc:
         raise _Abort("unparseable_stream") from exc
     if not isinstance(frame, dict):
@@ -1121,7 +1176,8 @@ def _result_object(text: Any) -> dict[str, Any] | None:
             stripped = stripped[4:]
         stripped = stripped.strip()
     try:
-        value = json.loads(stripped)
+        from .immutable_import import parse_json
+        value = parse_json(stripped)
     except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
@@ -1672,6 +1728,11 @@ def dispatch(
         or any(not item.endswith(":read") for item in permissions.get("filesystem", []))
     ):
         raise BridgeRefused("bridged children are read-only")
+    # S26 go-live U9 (GL-SCOPE-1): while a runner session exists no provider runs on this computer (this dispatch would
+    # also read the provider on the host before its launch). Refused before any intent is written: never a failed start.
+    refusal = native_refusal(provider, 'bridge')
+    if refusal is not None:
+        raise BridgeRefused(refusal)
     validate_assignment(assignment, task=task, route=route, parent_grant=parent_grant)
     # VF-INV-c: a verifier's child is held to the schema the host would accept.
     result_schema = result_schema_for(result_schema, assignment)
@@ -1904,6 +1965,9 @@ def prepare_dispatch_result(assignment, result, report):
                  "provider_rejected": "usage_exhausted", "usage_exhausted": "usage_exhausted",
                  "work_silence": "timed_out", "cancelled": "cancelled"}.get(report["outcome"], "failed")
         result = _fenced_result(assignment, state, report["outcome"])
+        if report['outcome'] == 'codex_personal_instructions_present':
+            from .refusal_steps import EXACT
+            result['summary'] = report.get('launch_refusal') or EXACT[report['outcome']]
         if report['outcome'] == 'launch_failed' and isinstance(report.get('launch_refusal'), str):
             # The fixed worker deliberately strips arbitrary report fields; retain the host's plain
             # container refusal in its existing result summary, without adding a stored reason code.

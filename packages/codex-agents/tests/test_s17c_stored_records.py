@@ -610,7 +610,10 @@ class InstallerPathUpgradeTests(unittest.TestCase):
 
     def setUp(self):
         from tests import learning_cli_support as legacy_cli
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
         self.cli = legacy_cli.LearningCliBase(methodName="runTest")
+        self.addCleanup(self.cli.doCleanups)
         self.cli.setUp()
         self.addCleanup(self.cli.tearDown)
         self.database = LearningState(self.cli.state_root, create=False).database

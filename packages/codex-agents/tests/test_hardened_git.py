@@ -213,11 +213,11 @@ class HardenedRunnerTests(Workspace):
                 mock.patch.object(git_plumbing.subprocess, "run") as run:
             for arguments in refused:
                 with self.subTest(arguments=arguments), self.assertRaises(hg.GitCallRefused):
-                    hg.run_hardened_git("/usr/bin/true", self.base, *arguments, private=private)
+                    hg.run_hardened_git(git_plumbing.git_executable(), self.base, *arguments, private=private)
             # Writing plumbing never runs against a repository other than the private store.
             for arguments in (("read-tree", "HEAD"), ("apply", "--cached", "/tmp/p"), ("write-tree",)):
                 with self.subTest(without_private=arguments), self.assertRaises(hg.GitCallRefused):
-                    hg.run_hardened_git("/usr/bin/true", self.base, *arguments)
+                    hg.run_hardened_git(git_plumbing.git_executable(), self.base, *arguments)
             popen.assert_not_called()
             run.assert_not_called()
 
@@ -249,21 +249,22 @@ class HardenedRunnerTests(Workspace):
         environments = []
 
         def fake_output(argv, **options):
+            self.assertEqual("--git-dir=" + str(self.store), argv[1])
             environments.append(options["env"])
             return subprocess.CompletedProcess(argv, 0, "")
 
-        with mock.patch.object(hg, "_bounded_git_output", fake_output):
+        with mock.patch.object(git_plumbing, "_bounded_git_output", fake_output):
             for arguments in writing:
                 with self.subTest(arguments=arguments), self.assertRaises(hg.GitCallRefused):
-                    hg.run_hardened_git("/usr/bin/true", self.base, *arguments, private=with_owner)
+                    hg.run_hardened_git(git_plumbing.git_executable(), self.base, *arguments, private=with_owner)
             self.assertEqual([], environments)
             for arguments in writing:
-                hg.run_hardened_git("/usr/bin/true", self.base, *arguments, private=alone)
+                hg.run_hardened_git(git_plumbing.git_executable(), self.base, *arguments, private=alone)
             for arguments in reporting:
-                hg.run_hardened_git("/usr/bin/true", self.base, *arguments, private=with_owner)
+                hg.run_hardened_git(git_plumbing.git_executable(), self.base, *arguments, private=with_owner)
         for environment in environments[:len(writing)]:
             self.assertNotIn("GIT_ALTERNATE_OBJECT_DIRECTORIES", environment)
-            self.assertEqual(str(self.store), environment["GIT_DIR"])
+            self.assertNotIn("GIT_DIR", environment)
         for environment in environments[len(writing):]:
             self.assertIn("GIT_ALTERNATE_OBJECT_DIRECTORIES", environment)
         # Other shapes of the writing plumbing stay refused.
@@ -271,9 +272,10 @@ class HardenedRunnerTests(Workspace):
                           ("hash-object", "--stdin"), ("write-tree",), ("apply", "--cached", "--numstat", "p"),
                           ("apply", "--cached", "-R", "/tmp/p"), ("apply", "--cached", "-R", "--check", "/tmp/p")):
             with self.subTest(arguments=arguments), self.assertRaises(hg.GitCallRefused):
-                hg.run_hardened_git("/usr/bin/true", self.base, *arguments, private=alone)
+                hg.run_hardened_git(git_plumbing.git_executable(), self.base, *arguments, private=alone)
 
     def test_the_callers_environment_is_never_inherited(self) -> None:
+        self.make_repository(self.project)
         hostile = {
             "GIT_DIR": "/nonexistent/hostile", "GIT_INDEX_FILE": "/nonexistent/index",
             "GIT_CONFIG_PARAMETERS": "'core.fsmonitor'='/nonexistent/x'",
@@ -288,7 +290,10 @@ class HardenedRunnerTests(Workspace):
         with mock.patch.dict(os.environ, hostile), \
                 mock.patch.object(git_plumbing.subprocess, "Popen", fake_popen), \
                 self.assertRaises(OSError):
-            hg.run_hardened_git("/usr/bin/true", self.base, "rev-parse", "HEAD")
+            try:
+                hg.run_hardened_git(git_plumbing.git_executable(), self.project, "rev-parse", "HEAD")
+            except ValueError as error:
+                self.fail(f"valid plumbing fixture must reach the route: {error}")
         for key in hostile:
             self.assertNotIn(key, captured)
         self.assertEqual("/dev/null", captured["GIT_CONFIG_GLOBAL"])
@@ -299,6 +304,13 @@ class HardenedRunnerTests(Workspace):
 # --------------------------------------------------------------------------------------------
 
 class VersionTests(Workspace):
+    def setUp(self):
+        super().setUp()
+        # Version fixtures are shell scripts, not installations. Preserve real
+        # version output/status tests while isolating the separately tested pin.
+        self.enterContext(mock.patch.object(git_plumbing, '_pinned_executable',
+                                            side_effect=lambda executable: os.stat(executable)))
+
     def test_version_text_is_parsed(self) -> None:
         for text, expected in (
             ("git version 2.54.0 (Apple Git-157)", (2, 54, 0)),

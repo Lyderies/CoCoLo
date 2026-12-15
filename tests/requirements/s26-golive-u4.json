@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-CUS-3",
+   "source": "tests/requirements/s26-golive-u4.json#GL-CUS-3",
+   "statement": "The orphan state table applies to both run and runner containers. A live intent requires a verified runner identity (pid, start time and boot identity), an unexpired admitted deadline and no stop pending. A live intent means leave it running. Uncertain or unreadable identity or deadline evidence, an incomplete or unreadable inventory, or an ambiguous container identity, means hold and alert. A complete inventory plus a positively matched orphan (including a dead or stale runner's entry) means the common labelled stop, with custody kept until death proof. The runner label never creates a cleanup exemption. HM-1 lists runner containers too. U4-FIX-R1 M1 and L1/L2 qualify and test GL-CUS-3."
+  },
+  {
+   "id": "GL-CUS-8",
+   "source": "tests/requirements/s26-golive-u4.json#GL-CUS-8",
+   "statement": "The probe finishes the Claude container's login lease after HM-1 proves the orphan gone. U4-FIX-R1 M2: the runtime keeps the ownership handle until lease.finish succeeds; a finalizer failure leaves the lease owned, and a retry with fresh death proof can finish it."
+  }
+ ]
+}

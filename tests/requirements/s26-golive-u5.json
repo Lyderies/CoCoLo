@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-CUS-2",
+   "source": "tests/requirements/s26-golive-u5.json#GL-CUS-2",
+   "statement": "No task is delivered without a verified independent deadline: applied engine timeout or a configured live independent watchdog; otherwise admission is refused. Unproven death retains login and network custody. U5 chooses verified engine timeout without watchdog fallback, reserves startup time inside the unchanged deadline, measures bounded engine clock skew and refuses an already expired engine timeout."
+  },
+  {
+   "id": "GL-CUS-4",
+   "source": "tests/requirements/s26-golive-u5.json#GL-CUS-4",
+   "statement": "After runner loss and watchdog unavailability or failure, recoverable orphan cleanup ends the positively owned workload once engine control returns; custody holds alone are insufficient. Positive enforcement loss in an established running workload also triggers the common labelled stop with retries and death proof. Live-owned transitional states are preserved; unreadable evidence holds. Interrupted cleanup is recovered without repeating a completed stop or touching live, foreign or unowned controls."
+  }
+ ]
+}

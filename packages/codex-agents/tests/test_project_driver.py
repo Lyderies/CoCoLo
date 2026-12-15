@@ -26,7 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tests.support import ORCHESTRATION_ROOT
+from tests.support import ORCHESTRATION_ROOT, status_when_ready
 from tests.learning_support import attest_provider
 from tests.service_harness import ServiceHarness
 from tests.test_bridge import (
@@ -146,6 +146,23 @@ class DriverHarness(ServiceHarness, CliTestCase):
 
     dispatch_pycache = None  # set per class by setUpClass
 
+    def separate_preview(self, *arguments, expected=0):
+        """A real preview CLI cannot share the serving host's process-wide admission policy."""
+        env = {name: os.environ[name] for name in ('PATH', 'TMPDIR', 'LANG', 'LC_ALL') if name in os.environ}
+        env['HOME'] = str(self.user_settings)
+        if self.primary == 'claude':
+            env.update(CLAUDECODE='1', CLAUDE_CODE_SESSION_ID='claude-primary')
+        else:
+            env['CODEX_THREAD_ID'] = 'driver-primary'
+        run = subprocess.run(
+            [sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+             str(Path(__file__).with_name('driver_preview.py')), str(self.bundle), str(self.tools),
+             '--state-root', str(self.state.root), '--project-root', str(self.project), *arguments],
+            env=env, cwd=self.temporary.name, stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, timeout=60, check=False)
+        self.assertEqual(expected, run.returncode, (run.stdout, run.stderr))
+        return json.loads(run.stdout)
+
     def separate_dispatch(self, context, route_path, run_handle, project=None):
         """A second primary process waits on dispatch while this one inspects the run."""
         env = {k: v for k, v in os.environ.items() if not any(m in k.upper() for m in ('API_KEY', 'ACCESS_TOKEN', 'SECRET'))}
@@ -164,6 +181,217 @@ class DriverHarness(ServiceHarness, CliTestCase):
             '--route', route_path, '--run-handle', run_handle], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.addCleanup(lambda: process.poll() is None and process.kill())
         return process
+
+
+
+class ReviewResultBodyTests(DriverHarness):
+    """Disposable hosts with a synthetic provider. No live review artifacts or provider calls."""
+    __why_not_scenario__ = 'Observe the real store and the CLI result read inside one disposable service fixture.'
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_unchanged_dispatch_body_records_after_the_cli_file_round_trip(self):
+        self.check_body('ordinary')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_changed_summary_still_refuses_the_record(self):
+        self.check_body('changed')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_review_of_an_update_instruction_preserves_the_exact_provider_body(self):
+        self.check_body('instruction')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_review_runner_records_an_ordinary_result_without_rewriting_evidence(self):
+        self.runner_result('ordinary')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_review_runner_records_a_mention_of_the_update_command_as_evidence(self):
+        self.runner_result('instruction')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_replacing_a_bare_quote_with_a_project_command_is_still_a_mismatch(self):
+        self.check_body('substituted')
+
+    @__import__('test_framework').requirements('B2-OUTCOME')
+    def test_redaction_after_dispatch_protects_saved_files_and_stops_recording(self):
+        self.runner_result('redaction')
+
+    def runner_result(self, case):
+        from codex_agents import review_runner
+        from codex_agents.client_runtime import ResultReadClient
+        from codex_agents.project_history import ProjectHistory
+        from codex_agents.learning_contracts import canonical_json
+
+        packet = self.project / 'review-input'
+        packet.mkdir()
+        (packet / 'note.txt').write_text('Fixture for result storage.')
+        agent = '.codex/agents/codex_agents_researcher.toml'
+        mapping = '.codex/orchestration/project-agent-routing.json'
+        (self.project / agent).parent.mkdir(parents=True, exist_ok=True)
+        (self.project / mapping).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(self.bundle / agent, self.project / agent)
+        (self.project / mapping).write_text(json.dumps(dict(version=1, roles=dict(research='codex_agents_researcher'))))
+        git(self.project, 'add', 'review-input/note.txt', agent, mapping)
+        git(self.project, 'commit', '-qm', 'Add synthetic review input')
+        spec = dict(id='trial', summary='Review the test note', packet='review-input',
+                    context=['review-input/note.txt'], objective='Read the marker',
+                    verify_objective='Check the marker', expected_output='Report the marker',
+                    evidence=[dict(id='marker', description='Check the test note')],
+                    task=dict(type='bounded_research', risk='high', reason='Fixture', prior_findings=[]))
+        work = Path(self.temporary.name) / 'review-output'
+        answer = dict(result(), assignment_id='trial-a1', summary='Review evidence.')
+        detail = 'Example: ./setup.sh --update' if case == 'instruction' else 'Example: upgrade guide'
+        synthetic_home = '/fixture/test-owner'
+        if case == 'redaction':
+            detail = synthetic_home + '/note.txt'
+        answer['evidence'][0]['details'] = detail
+        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(answer)))
+        write, read, parse = ProjectHistory._write_result_file, ResultReadClient.read_result, cli._json_input
+        writes, reads, files, reports = [], [], [], []
+
+        def stored(history, binding, body, digest):
+            value = write(history, binding, body, digest)
+            writes.append((binding, json.loads(body)))
+            return value
+
+        def readback(client, binding, digest):
+            body = read(client, binding, digest)
+            reads.append((binding, json.loads(body)))
+            return body
+
+        def parsed(path):
+            value = parse(path)
+            if path == str(work / 'result.json'):
+                files.append(json.loads(canonical_json(value)))
+            return value
+
+        def invoke(command, *args):
+            self.assertEqual(tuple(args[-4:]), ('--project-root', str(self.project.resolve()),
+                                               '--state-root', str(self.state.root)))
+            # Dispatch itself can read the result too. Count only the independent recording read.
+            scope = (mock.patch.object(ResultReadClient, 'read_result', readback)
+                     if command == 'learning-record-host-result' else contextlib.nullcontext())
+            with scope:
+                code, reply = self.attempt(command, *args[:-4])
+            if command == 'learning-route' and 'agent_type' not in reply:
+                self.fail((command, code, reply.get('reason_code'), sorted(reply)))
+            if command == 'dispatch' and not code:
+                reports.append(reply['result'])
+            if code and command != 'learning-record-host-result':
+                self.fail((command, code, reply.get('reason_code')))
+            return reply
+
+        # Simulate a home alias known to the runner but absent when the writer saved the body.
+        redact = review_runner.redact_home
+
+        def runner_redaction(reply):
+            return redact(redact(reply), (synthetic_home,))
+
+        with mock.patch.object(review_runner, 'redact_home', runner_redaction if case == 'redaction' else redact), \
+                mock.patch.object(ProjectHistory, '_write_result_file', stored), \
+                mock.patch.object(cli, '_json_input', parsed):
+            try:
+                review_runner.run('worker', spec, work, self.project, cli=invoke, state_root=self.state.root)
+                stopped = None
+            except review_runner.ReviewError as exc:
+                if exc.reason_code == 'review_step_unreadable' and exc.__context__ is not None:
+                    raise exc.__context__ from exc
+                stopped = exc.reason_code
+        self.assertEqual((1, 1, 1, 1), tuple(map(len, (writes, reads, reports, files))), stopped)
+        self.assertTrue(writes[0][0] == reads[0][0])
+        saved, received = writes[0][1], reads[0][1]
+        values = dict(stored=saved, displayed=reports[0], parsed=files[0], read=received)
+        self.assertTrue(all(len(canonical_json(value)) <= 16384 for value in values.values()))
+        flags = {a + '_' + b: canonical_json(left) == canonical_json(right)
+                 for i, (a, left) in enumerate(values.items()) for b, right in list(values.items())[i+1:]}
+        info = dict(case=case, pairs=flags, stopped=stopped,
+                    evidence_original=saved['evidence'][0]['details'] == detail,
+                    received_marker=(work / 'worker.json').exists())
+        self.assertTrue(info['evidence_original'])
+        for filename in ('dispatch.json', 'result.json'):
+            text = (work / filename).read_text()
+            self.assertNotIn(str(Path.home()), text)
+            if case == 'redaction':
+                self.assertNotIn(synthetic_home, text)
+                self.assertIn('~/note.txt', text)
+        if case == 'redaction':
+            self.assertTrue(flags['stored_read'] and flags['stored_displayed'])
+            self.assertFalse(flags['parsed_read'])
+            self.assertEqual('recheck_result_mismatch', stopped)
+            self.assertFalse(info['received_marker'])
+            self.assertNotIn('host_outcome_digest', json.loads((work / 'record.json').read_text()))
+            return
+        self.assertTrue(all(flags.values()), info)
+        self.assertIsNone(stopped)
+        self.assertTrue(info['received_marker'])
+
+    def check_body(self, case):
+        from codex_agents.client_runtime import ResultReadClient
+        from codex_agents.learning_contracts import canonical_json
+        from codex_agents.project_history import ProjectHistory
+        from codex_agents.setup_command import update_command
+
+        context, route, _, handle = self.open_run()
+        answer = result()
+        answer['summary'] = ('Compare ./setup.sh --update with the documented retry.' if case in ('instruction', 'substituted')
+                             else 'Ordinary result with café and a quoted "label".')
+        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(answer)))
+        writes, reads, parsed = [], [], []
+        store, read, parse = ProjectHistory._write_result_file, ResultReadClient.read_result, cli._json_input
+
+        def stored(history, binding, body, digest):
+            value = store(history, binding, body, digest)
+            writes.append((binding, json.loads(body)))
+            return value
+
+        def readback(client, binding, digest):
+            body = read(client, binding, digest)
+            reads.append((binding, json.loads(body)))
+            return body
+
+        def input_value(path):
+            value = parse(path)
+            if str(path) == submitted:
+                parsed.append(json.loads(canonical_json(value)))
+            return value
+
+        with mock.patch.object(ProjectHistory, '_write_result_file', stored):
+            dispatched = self.cli('dispatch', *context, '--route', route, '--run-handle', handle)
+        self.assertEqual('result', dispatched['bridge_report']['outcome'])
+        self.assertEqual(1, len(writes))
+        display = dispatched['result']
+        handed = {**display, 'summary': 'Deliberately different.'} if case == 'changed' else display
+        if case == 'substituted':
+            named = update_command(self.project.resolve())
+            handed = {**display, 'summary': answer['summary'].replace('./setup.sh --update', named)}
+        submitted = self.write('submitted.json', handed)
+        observation = self.write('observation.json', dict(run_handle=handle, result_attempts=[
+            dict(status='accepted', reason_code=None, receipt_id=None)]))
+        with mock.patch.object(cli, '_json_input', input_value), mock.patch.object(ResultReadClient, 'read_result', readback):
+            code, reply = self.attempt('learning-record-host-result', *context, '--route', route,
+                                       '--result', submitted, '--observation', observation)
+        self.assertEqual((1, 1), (len(parsed), len(reads)))
+        self.assertTrue(writes[0][0] == reads[0][0])
+        saved, received = writes[0][1], reads[0][1]
+        values = dict(stored=saved, displayed=display, parsed=parsed[0], read=received)
+        self.assertTrue(all(len(canonical_json(value)) <= 16384 for value in values.values()))
+        flags = {a + '_' + b: canonical_json(left) == canonical_json(right)
+                 for i, (a, left) in enumerate(values.items()) for b, right in list(values.items())[i+1:]}
+        expanded = answer['summary'].replace('./setup.sh --update', update_command(self.project.resolve()))
+        info = dict(case=case, pairs=flags, code=code, reason=reply.get('reason_code'),
+                    stored_summary_original=saved['summary'] == answer['summary'],
+                    qualified_only=display != saved and display == {**saved, 'summary': expanded})
+        self.assertTrue(info['stored_summary_original'] and flags['stored_read'], info)
+        self.assertTrue(flags['stored_displayed'], info)
+        if case in ('changed', 'substituted'):
+            self.assertFalse(flags['parsed_read'])
+            self.assertEqual((2, 'recheck_result_mismatch'), (code, reply.get('reason_code')))
+        else:
+            self.assertTrue(all(flags.values()), info)
+            self.assertEqual(0, code)
+            self.assertTrue(reply['ready'])
 
 
 class ProjectDriverTests(DriverHarness):
@@ -380,7 +608,10 @@ class ProjectDriverTests(DriverHarness):
         # Terminal acceptance and capacity release reached the account services.
         self.wait_for(lambda: ('driver', 'retiring', 'released') in self.stopped_runs, seconds=60)
         self.assertTrue(client.learning_migration(self.project)['drained'])
-        lifecycle = self.cli('learning-status')['ingestion']['managed_lifecycle']
+        # status_ledger_busy is the designed "again in a moment" answer; re-read it (bounded), then require exit 0 as cli did.
+        code, status = status_when_ready(lambda: self.attempt('learning-status'))
+        self.assertEqual(0, code, status)
+        lifecycle = status['ingestion']['managed_lifecycle']
         self.assertEqual((1, 1, 0), (lifecycle['host_runs_opened'], lifecycle['host_runs_terminal'],
                                      lifecycle['host_runs_pending']))
 
@@ -790,6 +1021,14 @@ class ProjectDriverTests(DriverHarness):
                 pass  # The harness may already have stopped everything.
 
         self.addCleanup(stop_started_collector)
+        # D1772: the replacement service is a new process that the command waits for at most START_TIMEOUT_SECONDS (8 s, bound
+        # as a default argument, so not patchable). A CI runner running many modules at once took longer, and the
+        # command reported `orchestration_client_unavailable`. The product wait is unchanged; this test waits for the
+        # same start up to a minute, as the project-start tests do.
+        patcher = mock.patch.object(cli, 'ensure_project_host',
+                                    functools.partial(cli.ensure_project_host, timeout=60.0))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         opened = self.cli('learning-open-orchestration')
         self.assertRegex(opened['orchestration_handle'], '^orc_[0-9a-f]{48}$')
         self.assertEqual(COLLECTOR_RUNTIME_DIGEST, json.loads(hint.read_text())['scope']['runtime_digest'])
@@ -909,7 +1148,7 @@ class LifecycleBoundaryTests(DriverHarness):
         context = ('--task', task, '--assignment', self.write('assignment.json', self.assignment_for(route)),
                    '--parent-grant', self.write('grant.json', PARENT_GRANT))
         with mock.patch.object(learning_store.LearningLedger, '__init__', side_effect=AssertionError('ledger opened')):
-            preview = self.cli('dispatch-preflight', *context)
+            preview = self.separate_preview(*context)
         self.assertTrue(preview['preflight_only'])
         self.assertFalse(preview['admission_created'])
         route_path = self.write('route.json', route)
@@ -1878,7 +2117,7 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
         route_path = self.write('l6-route.json', route)
         orchestration = self.cli_for(self.project, 'learning-open-orchestration')['orchestration_handle']
         started = []
-        preflight = self.cli_for(self.project, 'dispatch-preflight', *common, expected=2)
+        preflight = self.separate_preview(*common, expected=2)
         with mock.patch.object(cli, '_start_project_host', side_effect=lambda *a, **k: started.append(a)), \
                 mock.patch.object(cli, 'check_backend', side_effect=lambda *a, **k: started.append(a)):
             opened = self.cli_for(self.project, 'learning-open-host-run', *common, '--route', route_path,

@@ -47,6 +47,9 @@ if __name__ == '__main__':
 
 import argparse
 import ast
+import contextlib
+import contextvars
+import fcntl
 import errno
 import hashlib
 import importlib.util
@@ -541,6 +544,7 @@ def _python() -> str:
 # package installer or the owner CLI inside the engine's own process and returns (status, stdout, stderr); DEADLINE_CHECK()
 # says the protected scope's end-to-end deadline has passed. Both stay None when this file runs as its own process.
 RUNNER = None
+_PROJECT_WRITER = contextvars.ContextVar("project_writer", default=None)
 DEADLINE_CHECK = None
 
 
@@ -550,14 +554,18 @@ def _deadline_passed() -> bool:
 
 def _run(installer: Path, operation: str, target: Path, apply: bool, extra: list[str]) -> dict:
     command = [_python(), *attest.PYTHON_FLAGS, str(installer), operation, "--target", str(target), *extra]
+    writer = _PROJECT_WRITER.get() if apply else None
     if apply:
         command.append("--apply")
+        if writer is not None:
+            command.extend(["--project-lock-fd", str(writer)])
     if RUNNER is not None:  # the same trust check ran above; the program itself runs in this process
         status, out, err = RUNNER("nested", command[1 + len(attest.PYTHON_FLAGS):])
         result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"),
                                              err.decode("utf-8", "replace"))
     else:
-        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                pass_fds=() if writer is None else (writer,))
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -797,6 +805,72 @@ def _write_new(directory: int, name: str, content: bytes, mode: int) -> None:
             os.close(handle)
 
 
+NOT_SET_UP = "CoCoLo is not set up on this account yet"
+
+
+class OwnerStateNotSetUp(InstallRefused):
+    """A read-only preview found no owner state and no history of it: the account was never set up. Nothing was created."""
+
+
+_FRESH_PREVIEW_REFUSAL = ("Run ./setup.sh first to create your private folder. "
+                          "The installer needs it to preview changes safely.")
+
+
+def _prepare_owner_state(*, preview: bool = False) -> None:
+    """Check the owner location before Git. Only an accepted installation
+    can initialize missing private directories. Guided setup owns migration.
+    Existing state remains subject to all session and admission checks.
+    """
+
+    def present(path: Path) -> bool:
+        # Only an absent entry proves freshness; unreadability is not absence.
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return False
+        return True
+
+    try:
+        base = attest.default_state_root()
+        default = attest.host_paths.default_state_root()
+        legacy = attest.host_paths.legacy_state_root()
+        older = legacy is not None and present(legacy)
+        if older and present(default):
+            raise InstallRefused("both legacy and default learning state folders exist; "
+                                 "resolve the competing roots before installation")
+        if older or base != default:
+            raise InstallRefused("Older records need your approval to move. Run ./setup.sh for guided setup "
+                                 "and review the signer before you approve the move.")
+        if present(base):
+            return
+        admission = attest.clone_module("git_admission")
+        roots = (default,) if legacy is None else (default, legacy)
+        if any(present(admission._anchor_path(root)) for root in roots):
+            raise InstallRefused("the learning state is missing but its Git admission history survives; "
+                                 "restore the state or use explicit owner recovery")
+        # Check history without recovery or writes, even when the whole parent
+        # chain is absent. A lost primary must never become fresh state.
+        admission._load(base)
+        parent = base.parent
+        while not present(parent):
+            parent = parent.parent
+        descriptor, _canonical = attest._open_verified_directory(parent)
+        os.close(descriptor)
+        if preview:
+            raise OwnerStateNotSetUp(_FRESH_PREVIEW_REFUSAL)
+        attest.host_paths.prepare_default_state_root()
+        descriptor, _canonical = attest._open_verified_directory(base.parent)
+        try:
+            state_fd = attest._private_child(descriptor, base.name, create=True)
+            os.close(state_fd)
+        finally:
+            os.close(descriptor)
+    except (attest.AttestError, attest.host_paths.HostPathError) as exc:
+        raise InstallRefused(str(exc)) from None
+    except (OSError, ValueError) as exc:
+        raise InstallRefused("the owner's learning state folder cannot be prepared safely") from exc
+
+
 class OwnerState:
     """The installer's owner-only folder in the owner's learning state, opened by verified
     descriptors. It holds each project's ownership record (which deny rules the installer
@@ -812,11 +886,15 @@ class OwnerState:
             raise InstallRefused(str(exc)) from None
         try:
             if create:
-                base.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if base == attest.host_paths.default_state_root():
+                    attest.host_paths.prepare_default_state_root()
+                    base.mkdir(mode=0o700, exist_ok=True)
+                else:
+                    base.mkdir(mode=0o700, parents=True, exist_ok=True)
             elif not base.is_dir():
                 return
             base_fd, _canonical = attest._open_verified_directory(base)
-        except (OSError, attest.AttestError) as exc:
+        except (OSError, attest.AttestError, attest.host_paths.HostPathError) as exc:
             raise InstallRefused(f"the owner's learning state folder cannot be used safely: {exc}") from None
         try:
             self.fd = attest._private_child(base_fd, self.FOLDER, create=create)
@@ -1506,7 +1584,9 @@ def _owner_cli(target: Path, args: list[str], *, needs_install: bool = True) -> 
         status, out, err = RUNNER("cli", command[1 + len(attest.PYTHON_FLAGS) + 1:])
         result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"), "")
     else:
-        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        writer = _PROJECT_WRITER.get()
+        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                pass_fds=() if writer is None else (writer,))
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -1550,19 +1630,24 @@ def _open_root(target: Path) -> tuple[int, tuple[int, int]]:
     return descriptor, (info.st_dev, info.st_ino)
 
 
-def _open_folder(root: int, parts: list[str], create: bool = False) -> int:
-    """A descriptor for the folder reached from root through parts, following no symbolic link."""
+def _open_folder(root: int, parts: list[str], create: bool = False, modes: dict | None = None) -> int:
+    """A descriptor for the folder reached from root through parts, following no symbolic link. A folder made here
+    takes the mode `modes` saved for its path (a folder an update removed and rollback makes again keeps its mode,
+    for example a private 0700 bytecode folder), else 0755."""
 
     descriptor = os.dup(root)
     try:
-        for part in parts:
+        for count, part in enumerate(parts, 1):
             try:
                 following = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
             except FileNotFoundError:
                 if not create:
                     raise
-                os.mkdir(part, 0o755, dir_fd=descriptor)
+                saved = (modes or {}).get("/".join(parts[:count]))
+                os.mkdir(part, 0o755 if saved is None else saved, dir_fd=descriptor)
                 following = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+                if saved is not None:
+                    os.fchmod(following, saved)
             os.close(descriptor)
             descriptor = following
         return descriptor
@@ -1692,7 +1777,7 @@ def _snapshot(target: Path, name: str, preview: dict) -> dict:
     try:
         _check_roots(root, name)
         paths = _owned_paths(target, name, preview, root)
-        folders = {}
+        folders, modes = {}, {}
         for path in paths:
             parts = path.split("/")[:-1]
             for count in range(1, len(parts) + 1):
@@ -1707,7 +1792,8 @@ def _snapshot(target: Path, name: str, preview: dict) -> dict:
                     info = os.fstat(descriptor)
                     os.close(descriptor)
                     folders[relative] = (info.st_dev, info.st_ino)
-        return {"identity": identity, "files": _scan(root, paths), "folders": folders}
+                    modes[relative] = stat.S_IMODE(info.st_mode)
+        return {"identity": identity, "files": _scan(root, paths), "folders": folders, "modes": modes}
     finally:
         os.close(root)
 
@@ -1902,7 +1988,8 @@ def _undo(target: Path, name: str, snapshot: dict, journal: dict) -> tuple[bool,
             return False, everything
         pending, lock = CLAUDE_CONTROL if name == "claude" else (None, None)
         for relative in sorted(set(entries) - {pending, lock}):
-            if not _undo_one(root, relative, *entries[relative], expected_mode=journal.get("modes", {}).get(relative)):
+            if not _undo_one(root, relative, *entries[relative], expected_mode=journal.get("modes", {}).get(relative),
+                             folder_modes=snapshot.get("modes")):
                 left.append(relative)
         if lock in entries and (left or not _undo_one(root, lock, *entries[lock])):
             left.append(lock)
@@ -1945,7 +2032,8 @@ def _same_entry(folder: int, name: str, identity: tuple[int, int]) -> bool:
     return stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == identity
 
 
-def _undo_one(root: int, relative: str, prior, after: str | None, expected_mode: int | None = None) -> bool:
+def _undo_one(root: int, relative: str, prior, after: str | None, expected_mode: int | None = None,
+              folder_modes: dict | None = None) -> bool:
     """Put one path back to `prior` when it still holds exactly what the package wrote (`after`, a digest). A file
     is renamed over or unlinked only while it is the same entry (st_dev, st_ino) whose content was checked;
     folders are made again only to put back a file the package removed, never for a file someone else
@@ -1960,7 +2048,7 @@ def _undo_one(root: int, relative: str, prior, after: str | None, expected_mode:
         if after is not None:
             return False  # what the package wrote was removed with its folder by someone else
         try:
-            folder = _open_folder(root, parts[:-1], create=True)
+            folder = _open_folder(root, parts[:-1], create=True, modes=folder_modes)
         except OSError:
             return False
     except OSError:
@@ -2139,9 +2227,64 @@ def _roll_back(applied: list[tuple[str, object]], target: Path, records: dict | 
 
 def operate(operation: str, target: Path, *, apply: bool = False, codex_options: list[str] | None = None) -> dict:
     target = target.absolute()
+    if not apply or operation == "verify":
+        return _operate(operation, target, apply=apply, codex_options=codex_options)
+    if _PROJECT_WRITER.get() is not None:
+        # The wizard owns the transaction until registration. Check the
+        # original directory again before the installer can change it.
+        project_writer_fd(target)
+        return _operate(operation, target, apply=apply, codex_options=codex_options)
+    with project_writer(target):
+        return _operate(operation, target, apply=apply, codex_options=codex_options)
+
+
+def project_writer_fd(target: Path) -> int | None:
+    writer = _PROJECT_WRITER.get()
+    if writer is not None:
+        try:
+            if not os.path.samestat(os.fstat(writer), target.lstat()):
+                raise InstallRefused("The installation project changed. Retry setup.")
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise InstallRefused("Cannot confirm the project lock. Retry setup.") from exc
+    return writer
+
+
+@contextlib.contextmanager
+def project_writer(target: Path):
+    """Always take a fresh lock for an independent installation attempt."""
+    try:
+        writer, _ = _open_root(target)
+    except OSError as exc:
+        raise InstallRefused("Cannot open the project for installation. Check the project folder.") from exc
+    try:
+        try:
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise InstallRefused("An installation is in progress for this project. Retry when it finishes.") from None
+        except OSError as exc:
+            raise InstallRefused("Cannot lock the project for installation. Retry setup.") from exc
+        with _PROJECT_WRITER.set(writer):
+            yield
+    finally:
+        # Never LOCK_UN here. A writing child may outlive this caller and
+        # shares the open file description until its own last close.
+        os.close(writer)
+
+
+def _operate(operation: str, target: Path, *, apply: bool, codex_options: list[str] | None) -> dict:
+    summary: dict = {"operation": operation, "target": str(target), "applied": False}
+    if operation == "install":
+        # Diagnose location errors without creating state or reaching guarded Git.
+        # Recheck each call: a reused interpreter may have a different environment.
+        try:
+            attest.host_paths.default_state_root()
+        except attest.host_paths.HostPathError as exc:
+            summary.update(claude_settings={"error": str(exc)}, ok=False)
+            return summary
+        _prepare_owner_state(preview=not apply)
     check_target(target, mutating=apply and operation != "verify")
     codex_options = codex_options or []
-    summary: dict = {"operation": operation, "target": str(target), "applied": False}
     if operation == "verify":
         codex = _run(CODEX_INSTALLER, "verify", target, False, [])
         claude = _run(CLAUDE_INSTALLER, "verify", target, False, [])
@@ -2317,9 +2460,25 @@ def git_tool(argv: list[str]) -> int:
             signal.signal(number, handler)
 
 
+def owner_state_not_set_up() -> bool:
+    """D1711: read-only. True when this account has never been set up (no owner state, no surviving history).
+    Never creates anything; any other refusal answers False and keeps its ordinary route."""
+    try:
+        _prepare_owner_state(preview=True)
+    except OwnerStateNotSetUp:
+        return True
+    except InstallRefused:
+        return False  # any other refusal keeps its ordinary route: project_changes/install_changes refuse again on their own
+    return False
+
+
 def _git_tool(argv: list[str]) -> int:
     try:
         if len(argv) >= 2 and argv[0] == "changes":
+            # D1711: a read-only summary never prepares owner state; setup prepares it only after the install choice.
+            if owner_state_not_set_up():
+                print(f"(not checked: {NOT_SET_UP})", file=sys.stderr)
+                return 2
             found = project_changes(Path(argv[1]), argv[2:] or list(MANAGED_PATHS))
             sys.stdout.buffer.write(b"".join(item.encode("utf-8", "surrogateescape") + b"\0" for item in found))
             return 0
@@ -2361,6 +2520,10 @@ def main(argv: list[str] | None = None) -> int:
         if exc.code in INSTALL_REFUSAL_CODES:
             report['reason_code'] = exc.code
         print(json.dumps(report, indent=2))
+        return 2
+    except attest.clone_module("providers").NativeLaunchRefused as exc:
+        # Resolve the type only at the reporting boundary; do not move guard imports earlier.
+        print(json.dumps({"operation": args.operation, "refused": str(exc)}, indent=2))
         return 2
     print(json.dumps(summary, indent=2, sort_keys=True))
     if args.operation == "verify":

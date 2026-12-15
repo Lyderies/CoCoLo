@@ -32,7 +32,7 @@ DISPATCH_STATES = frozenset({'queued', 'running', 'publishing', 'published', 'un
 DISPATCH_REASONS = frozenset({'dispatch_invalid_request', 'dispatch_invalid_response', 'dispatch_not_authorized',
     'dispatch_unavailable', 'dispatch_conflict', 'dispatch_full', 'dispatch_not_found'})
 _COMMIT = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})')
-_OUTCOMES = frozenset({'result', 'launch_failed', 'process_tracking_unavailable', 'watchdog_unavailable',
+_OUTCOMES = frozenset({'result', 'codex_personal_instructions_present', 'launch_failed', 'process_tracking_unavailable', 'watchdog_unavailable',
     'unparseable_stream', 'stream_too_large', 'timed_out', 'cancelled', 'startup_silence', 'work_silence',
     'monitor_unavailable', 'codex_activity_invalid', 'child_reported_error', 'missing_result',
     'unparseable_result', 'invalid_result', 'result_too_large', 'usage_exhausted',
@@ -73,6 +73,8 @@ CAUSE_DETAILS = (HISTORY_REASON_CODES | CONTROL_REASON_CODES | TRANSPORT_REASON_
     'run_cleanup_unconfirmed', 'run_client_changed', 'run_closed', 'run_conflict', 'run_dispatch_failed', 'run_failed',
     'run_full', 'run_invalid_request', 'run_lost', 'run_lost_held', 'run_not_found', 'run_settling', 'run_unavailable',
     'usage_exhausted', 'waiting_for_usage', 'resource_low', 'cocolo_login_unavailable', 'cocolo_login_busy',
+    'cocolo_login_identity_mismatch',
+    'cocolo_login_identity_lock_busy',
     # the worker: its packet's error codes and its own refusals
     'worker_input_invalid', 'worker_failed', 'worker_interrupted', 'worker_unavailable', 'worker_result_discarded',
     'worker_busy', 'worker_invalid_handle',

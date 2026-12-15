@@ -80,6 +80,7 @@ class LedgerStartTests(unittest.TestCase):
         self.fixture = store_tests.LearningStoreTests(methodName='runTest')
         with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
             self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(self.fixture.tearDown)
         self.ledger = self.fixture.ledger
         self.project = self.fixture.project_a_id

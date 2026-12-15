@@ -65,11 +65,12 @@ def darwin_directory(name: str) -> str | None:
     """A per-user Darwin directory from getconf, or None."""
 
     try:
-        info = os.lstat(GETCONF)
+        path = os.path.realpath(GETCONF)
+        info = os.lstat(path)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0:
             return None
         completed = subprocess.run(
-            [GETCONF, name], env={"PATH": os.defpath}, stdin=subprocess.DEVNULL,
+            [path, name], env={"PATH": os.defpath}, stdin=subprocess.DEVNULL,
             capture_output=True, text=True, timeout=5, check=False,
         )
     except (OSError, subprocess.SubprocessError):

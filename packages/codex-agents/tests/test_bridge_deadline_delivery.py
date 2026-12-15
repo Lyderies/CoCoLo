@@ -17,6 +17,8 @@ from codex_agents import bridge
 
 class BufferedDeadlineTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)

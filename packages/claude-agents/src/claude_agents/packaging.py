@@ -8,6 +8,7 @@ writers; any observed unknown mutation is preserved and blocks further operation
 from __future__ import annotations
 
 import ast
+import fcntl
 import hashlib
 import json
 import os
@@ -452,7 +453,8 @@ def _plan(root: int, bundle: Bundle, previous: Bundle | tuple[Bundle, ...] | Non
 
 
 def package_operation(source_root: Path, target: Path, operation: str, *,
-                      apply: bool = False, previous_source_root: Path | None = None) -> dict:
+                      apply: bool = False, previous_source_root: Path | None = None,
+                      writer: int | None = None) -> dict:
     """Preview by default. Update/rollback requires exact trusted old bundle bytes.
 
     An applied operation's report, and every failure (PackageError), carries this run's own write report
@@ -466,7 +468,7 @@ def package_operation(source_root: Path, target: Path, operation: str, *,
     ledger, outer = _Ledger(), _LEDGER
     _LEDGER = ledger
     try:
-        report = _operate(source_root, target, operation, apply, previous_source_root)
+        report = _operate(source_root, target, operation, apply, previous_source_root, writer)
     except PackageError as exc:
         exc.writes, exc.folders_created = ledger.report()["writes"], ledger.report()["folders_created"]
         if ledger.left(PENDING):  # its marker is still there: unfinished work the caller must leave alone
@@ -480,7 +482,7 @@ def package_operation(source_root: Path, target: Path, operation: str, *,
 
 
 def _operate(source_root: Path, target: Path, operation: str, apply: bool,
-             previous_source_root: Path | None) -> dict:
+             previous_source_root: Path | None, writer: int | None) -> dict:
     bundle = compile_bundle(source_root)
     previous = ((compile_bundle(previous_source_root),) if previous_source_root else ()) \
         + released_bundles(source_root)
@@ -491,6 +493,18 @@ def _operate(source_root: Path, target: Path, operation: str, apply: bool,
         root = _root(target)
         if not _is_git_target(root, target):
             _fail("git_target_required")
+        if apply and operation != "verify":
+            # The outer installer may already hold this exact open file
+            # description. A descriptor number by itself proves nothing.
+            fd = root if writer is None else writer
+            try:
+                if not os.path.samestat(os.fstat(root), os.fstat(fd)):
+                    _fail("invalid_root")
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                _fail("installation_busy")
+            except OSError:
+                _fail("invalid_root")
         changes = _plan(root, bundle, previous, operation)
         report = {
             "operation": operation, "changed_paths": [p for p, _, _ in changes],

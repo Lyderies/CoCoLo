@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-STORE-2",
+   "source": "tests/requirements/s26-golive-u6b.json#GL-STORE-2",
+   "statement": "OD-1: runner policy lives in registry-resolved protected owner state and changes through CoCoLo; caller-selected and child-writable policy files are refused plainly. Session/daily budgets, handoffs, crash restarts and hard tokens have strict numeric types and fixed product maxima; invalid values are rejected, never clamped. U6b-FIX-R1 M1-M2/L1-L3: the 64 KiB bound includes the stored newline; registry reads ignore local policies, refuse pre-open replacement and unsafe parents, and default for a missing runner folder. Child-marker refusal is defense in depth (U6a/U9 supply containment); run policy and Lifetime/settings share a resolved root; validator type errors refuse plainly. U6b-ACCEPT C1-C6: preserve the explicit read anchor check; owner-folder OS errors refuse plainly through the run route; main uses the explicit resolved root for policy, endpoint and settings; all four owner folders reject public/group permissions; every validator exception refuses without changing bytes; store.write preserves bytes and STATUS matches registered layer/timing."
+  }
+ ]
+}

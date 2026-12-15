@@ -20,6 +20,373 @@ from tests.test_b4t_takeover import PHASES, A, C, run_entry, Operations
 class OwnerIntegrationTests(unittest.TestCase):
     __why_not_scenario__ = 'Read-only owner command boundaries on disposable state and mocked transport.'
 
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_conflicting_endpoint_or_unsafe_lock_never_authorizes_launch(self):
+        from types import SimpleNamespace
+        from codex_agents import collector_runtime as runtime
+
+        for case in ('endpoint', 'startup', 'writer'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(dir='/tmp') as folder:
+                root = Path(folder).resolve()
+                state = SimpleNamespace(root=root, lock=root / 'collector.lock', socket=root / 'collector.sock')
+                path = dict(endpoint=state.socket, startup=root / 'collector-start.lock', writer=state.lock)[case]
+                path.symlink_to(root / 'absent')
+                with (mock.patch.object(runtime, 'require_authorized_collector_runtime'),
+                      mock.patch.object(runtime, 'client_health_increment'),
+                      mock.patch.object(subprocess, 'Popen', side_effect=OSError('launch')) as launch,
+                      self.assertRaises((OSError, runtime.CollectorError, runtime.StateError))):
+                    runtime._start_verified_collector(state, Path(__file__), project_root=root, timeout=0)
+                launch.assert_not_called()
+                self.assertTrue(path.is_symlink())
+                self.assertFalse((root / 'absent').exists())
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_account_loss_after_account_done_blocks_install_without_relaunch(self):
+        from codex_agents.update_takeover import TakeoverError, UpdateTakeover
+        with tempfile.TemporaryDirectory(dir='/tmp') as folder:
+            root = Path(folder).resolve()
+            port = Operations(root)
+            def cut(phase, document):
+                if phase == 'account_done':
+                    port.collector = None
+            command = UpdateTakeover(root, port, checkpoint=cut)
+            command.run()
+            with self.assertRaises(TakeoverError):
+                command.installed()
+            self.assertEqual('account_done', command.journal.read()['phase'])
+            self.assertEqual(1, port.events.count('start_collector'))
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_detached_child_before_writer_ownership_excludes_new_launch_after_owner_exit(self):
+        """Real detached process, substituted helper body. No historical service is touched."""
+        import time
+        from types import SimpleNamespace
+        from codex_agents import collector_runtime as runtime
+        from tests.support import ORCHESTRATION_ROOT
+
+        # Exit the owner immediately after a successful spawn. The child has not
+        # acquired the writer lock or published a socket when another caller tries.
+        with tempfile.TemporaryDirectory(dir='/tmp') as folder:
+            root = Path(folder).resolve()
+            helper = root / 'child.py'
+            helper.write_text("""import sys, time
+from pathlib import Path
+root = Path(sys.argv[sys.argv.index('--state-root') + 1])
+(root / 'alive').touch()
+end = time.monotonic() + 30
+while not (root / 'release').exists() and time.monotonic() < end:
+    time.sleep(0.01)
+(root / 'exiting').touch()
+""")
+            owner = root / 'owner.py'
+            owner.write_text("""import os, sys, subprocess
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from codex_agents import collector_runtime as runtime
+root = Path(__file__).parent
+state = SimpleNamespace(root=root, lock=root / 'collector.lock', socket=root / 'collector.sock')
+runtime.require_authorized_collector_runtime = lambda state: None
+runtime.client_health_increment = lambda *args: None
+spawn = subprocess.Popen
+def detach(*args, **kwargs):
+    spawn(*args, **kwargs)
+    os._exit(0)
+runtime.subprocess.Popen = detach
+runtime._start_verified_collector(state, root / 'child.py', project_root=root, timeout=1)
+raise AssertionError('start returned before launch')
+""")
+
+            def until(condition):
+                deadline = time.monotonic() + 10
+                while not condition():
+                    if time.monotonic() >= deadline:
+                        self.fail('startup barrier was never reached')
+                    time.sleep(0.01)
+
+            state = SimpleNamespace(root=root, lock=root / 'collector.lock', socket=root / 'collector.sock')
+            def retry():
+                try:
+                    runtime._start_verified_collector(state, helper, project_root=root, timeout=0)
+                except (runtime.CollectorError, OSError):
+                    pass
+                return launch.called
+
+            done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+                                   str(owner), str(ORCHESTRATION_ROOT)], cwd=root, capture_output=True, timeout=15)
+            self.assertEqual(0, done.returncode, done.stderr)
+            with (mock.patch.object(runtime, 'require_authorized_collector_runtime'),
+                  mock.patch.object(runtime, 'client_health_increment'),
+                  mock.patch.object(subprocess, 'Popen', side_effect=OSError('stop at launch boundary')) as launch):
+                try:
+                    until((root / 'alive').exists)
+                    self.assertFalse((root / 'exiting').exists())
+                    attempted = retry()
+                    self.assertFalse((root / 'exiting').exists())
+                finally:
+                    (root / 'release').touch()
+                    until((root / 'exiting').exists)
+                launch.reset_mock()
+                until(retry)
+                launch.assert_called_once()
+                self.assertFalse(attempted, 'another collector was launched while the detached child was starting')
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_live_writer_must_answer_for_this_build_and_account_before_advancement(self):
+        """An interrupted setup can leave a writer alive before account_done is durable."""
+        import fcntl
+        import hashlib
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from codex_agents import collector_client as client, collector_runtime as runtime
+        from codex_agents.takeover_journal import TakeoverJournal
+        from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
+        from codex_agents.update_takeover import TakeoverError
+
+        for phase in ('authorized', 'account_done', 'installed'):
+            for status in ('unreachable', 'wrong_build', 'unavailable', 'missing', 'starting', 'running',
+                           'wrong_writer', 'missing_writer', 'changed_writer'):
+                with self.subTest(phase=phase, status=status), ExitStack() as stack:
+                    root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir='/tmp'))).resolve()
+                    state = SimpleNamespace(root=root, runtime_lock=root / 'collector-runtime.lock',
+                                            lock=root / 'collector.lock', socket=root / 'collector.sock')
+                    writer = stack.enter_context(state.lock.open('xb'))
+                    writer_path = state.lock
+                    writer_path.chmod(0o600)
+                    stamp = b'4' * 64
+                    fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    os.pwrite(writer.fileno(), stamp, 0)
+                    port = Operations(root)
+                    intent = port.preflight()
+                    intent['successor'] = dict(version=client.PACKAGE_VERSION, digest=client.COLLECTOR_RUNTIME_DIGEST)
+                    journal = TakeoverJournal(root)
+                    original = journal.phase(journal.create(intent, port.runs), phase)
+                    before = journal.path.read_bytes()
+                    owner = OwnerOperations(state, root / 'cli.py', root, journal.read)
+                    calls = []
+
+                    def answer(request, **kwargs):
+                        calls.append(request['op'])
+                        if status == 'unreachable':
+                            raise client.CollectorTransportError('temporary outage')
+                        reply = dict(schema_version=client.LEDGER_SCHEMA_VERSION, runtime_version=client.PACKAGE_VERSION,
+                                     runtime_digest=A if status == 'wrong_build' else client.COLLECTOR_RUNTIME_DIGEST)
+                        if status != 'missing_writer':
+                            reply['writer_digest'] = A if status == 'wrong_writer' else hashlib.sha256(stamp).hexdigest()
+                        if status == 'changed_writer':
+                            os.pwrite(writer.fileno(), b'5' * 64, 0)
+                        if status != 'missing':
+                            reply['account_services'] = 'unavailable' if status == 'unavailable' else 'running'
+                            if status == 'starting' and len(calls) == 1:
+                                reply['account_services'] = 'starting'
+                        return reply
+
+                    stack.enter_context(mock.patch.object(runtime, 'require_authorized_collector_runtime'))
+                    stack.enter_context(mock.patch.object(runtime, 'client_health_increment'))
+                    stack.enter_context(mock.patch('codex_agents.installed_helpers.protected_helper',
+                                                   side_effect=lambda *args: nullcontext(Path(__file__))))
+                    stack.enter_context(mock.patch.object(client.CollectorClient, '_request', side_effect=answer))
+                    launch = stack.enter_context(mock.patch.object(subprocess, 'Popen',
+                                                 side_effect=AssertionError('duplicate collector launch')))
+                    try:
+                        result = run_owner_takeover(owner, action='installed')
+                    except TakeoverError:
+                        result = None
+                    launch.assert_not_called()
+                    self.assertIn('health', calls)
+                    if status == 'starting':
+                        self.assertGreaterEqual(calls.count('health'), 2)
+                    if status in ('starting', 'running'):
+                        self.assertIsNotNone(result)
+                        self.assertEqual(('installed', original['takeover_id']),
+                                         (result['phase'], result['takeover_id']))
+                    else:
+                        self.assertIsNone(result)
+                        self.assertEqual(before, journal.path.read_bytes())
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_wizard_checkpoints_require_the_original_invocation_and_current_attempt(self):
+        """Separate owner calls must not grant a fresh caller another wizard's checkpoint."""
+        import cli
+        from types import SimpleNamespace
+        from codex_agents.takeover_journal import TakeoverJournal
+
+        for action in ('run', 'installed', 'complete'):
+            for change in ('none', 'replacement', 'missing', 'other_caller'):
+                with self.subTest(action=action, change=change), tempfile.TemporaryDirectory(dir='/tmp') as directory:
+                    root = Path(directory).resolve()
+                    (root / 'learning.sqlite3').touch()
+                    state = SimpleNamespace(root=root, runtime_lock=root / 'maintenance.lock')
+                    port = Operations(root)
+                    journal = TakeoverJournal(root)
+                    intent = port.preflight()
+                    journal.phase(journal.create(intent, port.runs), 'authorized')
+                    calls = []
+
+                    def read(*args, **kwargs):
+                        document = journal.read()
+                        return dict(needed=document is not None, intent=document, report=dict(
+                            records_upgrade=False, takeover='resume' if document else 'none'))
+
+                    def execute(operations, *, action):
+                        calls.append(action)
+                        current = journal.read()
+                        if action == 'installed':
+                            return journal.phase(current, 'installed')
+                        if action == 'complete':
+                            journal.remove()
+                            return None
+                        return current
+
+                    args = SimpleNamespace(state_root=root, project_root=root, upgrade_ledger=False,
+                                           _wizard_update={}, action='run')
+                    with (mock.patch.object(cli, 'LearningState', return_value=state),
+                          mock.patch.object(cli, 'validate_collector_runtime'),
+                          mock.patch.object(cli, '_update_check_report', return_value={'refused': False}),
+                          mock.patch('codex_agents.takeover_preflight.read_plan', side_effect=read),
+                          mock.patch('codex_agents.takeover_owner.run_owner_takeover', side_effect=execute),
+                          mock.patch('codex_agents.client_runtime.account_takeover_report_client', return_value=None)):
+                        self.assertFalse(cli._takeover_check_report(args)['refused'])
+                        if action != 'run':
+                            self.assertTrue(cli._run_update_takeover(args)['ready'])
+                        if action == 'complete':
+                            args.action = 'installed'
+                            self.assertTrue(cli._run_update_takeover(args)['ready'])
+                        args.action = action
+                        if change == 'replacement':
+                            previous = journal.read()
+                            journal.remove()
+                            new = journal.phase(journal.create(intent, port.runs), previous['phase'])
+                            self.assertNotEqual(new['takeover_id'], previous['takeover_id'])
+                        elif change == 'missing':
+                            journal.remove()
+                        elif change == 'other_caller':
+                            args._wizard_update = {}
+                        before, count = journal.read(), len(calls)
+                        result = cli._run_update_takeover(args)
+                        if change == 'none':
+                            self.assertTrue(result['ready'])
+                            self.assertEqual([action], calls[count:])
+                        else:
+                            self.assertFalse(result['ready'])
+                            self.assertEqual('takeover_unfinished', result['reason_code'])
+                            self.assertEqual(before, journal.read())
+                            self.assertEqual([], calls[count:])
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_owner_retains_exclusion_until_start_outcome_is_recorded(self):
+        """Exercise the real maintenance lock, substituting only the service start."""
+        import fcntl
+        from types import SimpleNamespace
+        from codex_agents import collector_runtime, learning_store
+        from codex_agents.takeover_owner import OwnerOperations
+
+        for failure in (False, True):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory(dir='/tmp') as directory:
+                root = Path(directory).resolve()
+                state = SimpleNamespace(root=root, runtime_lock=root / 'runtime.lock')
+                lock = os.open(state.runtime_lock, os.O_RDWR | os.O_CREAT, 0o600)
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                owner = OwnerOperations(state, root / 'cli.py', root, Operations(root).preflight, descriptor=lock)
+                contender = os.open(state.runtime_lock, os.O_RDWR)
+                observed = []
+
+                def attempt():
+                    try:
+                        fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        observed.append('busy')
+                    else:
+                        observed.append('available')
+                        fcntl.flock(contender, fcntl.LOCK_UN)
+
+                def service(*args, **kwargs):
+                    attempt()
+                    if failure:
+                        raise OSError('startup interrupted')
+                    return {'ready': True}
+
+                try:
+                    with (mock.patch.object(learning_store, '_start_collector_locked', service),
+                          mock.patch.object(collector_runtime, '_start_collector_locked', service)):
+                        if failure:
+                            with self.assertRaises(OSError):
+                                owner.start_collector({'phase': 'authorized'})
+                        else:
+                            owner.start_collector({'phase': 'authorized'})
+                    # The coordinator still needs to record the result now.
+                    attempt()
+                    owner.close()
+                    attempt()
+                    self.assertEqual(['busy', 'busy', 'available'], observed)
+                finally:
+                    owner.close()
+                    os.close(contender)
+
+    @requirements('RS-B-B4t-10')
+    def test_caller_waiting_for_the_runtime_lock_cannot_adopt_a_later_attempt(self):
+        """Replace the journal just after the last unlocked observation."""
+        from types import SimpleNamespace
+        from codex_agents.takeover_journal import TakeoverJournal
+        from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
+        from codex_agents.update_takeover import TakeoverError
+
+        for action, phase in (('run', 'installed'), ('installed', 'account_done'), ('complete', 'installed')):
+            with self.subTest(action=action), tempfile.TemporaryDirectory(dir='/tmp') as directory:
+                root = Path(directory).resolve()
+                state = SimpleNamespace(root=root, runtime_lock=root / 'runtime.lock')
+                journal = TakeoverJournal(root)
+                port = Operations(root)
+                intent = port.preflight()
+                first = journal.phase(journal.create(intent, port.runs), phase)
+                replacements = []
+
+                def observe():
+                    observed = journal.read()
+                    if operations.descriptor is None and not replacements:
+                        journal.remove()
+                        replacement = journal.phase(journal.create(intent, port.runs), phase)
+                        self.assertNotEqual(first['takeover_id'], replacement['takeover_id'])
+                        replacements.append(journal.path.read_bytes())
+                    return dict(observed, prior_authorization=intent['prior_authorization'])
+
+                operations = OwnerOperations(state, root / 'cli.py', root, observe)
+                operations.finish = mock.Mock()
+                operations.start_collector = mock.Mock()
+                try:
+                    run_owner_takeover(operations, action=action)
+                except TakeoverError as exc:
+                    result = exc.code
+                else:
+                    result = 'allowed'
+                self.assertIsNone(operations.descriptor)
+                self.assertEqual(1, len(replacements))
+                self.assertEqual(('takeover_unfinished', True, 0, 0),
+                                 (result, journal.path.exists() and journal.path.read_bytes() == replacements[0],
+                                  operations.finish.call_count, operations.start_collector.call_count))
+
+    @requirements('RS-B-B4t-7', 'RS-B-B4t-10')
+    def test_preinstall_report_does_not_request_an_account_start(self):
+        import cli
+        from types import SimpleNamespace
+        args = SimpleNamespace(state_root=Path('/state'), project_root=Path('/project'), action='run', upgrade_ledger=False)
+        intent = dict(predecessor_service=None, predecessor_collector=dict(version='0.8.66', digest=A))
+        document = dict(phase='authorized', runs=[], outcomes=dict(lost=1, finished_kept=2))
+        with (mock.patch.object(cli.os, 'lstat'),
+              mock.patch.object(cli, 'LearningState', return_value=SimpleNamespace(root=args.state_root)),
+              mock.patch.object(cli, 'validate_collector_runtime'),
+              mock.patch('codex_agents.takeover_preflight.read_plan', return_value=dict(
+                  needed=True, intent=intent, report=dict(records_upgrade=False))),
+              mock.patch('codex_agents.takeover_owner.run_owner_takeover', return_value=document),
+              mock.patch('codex_agents.client_runtime.account_takeover_report_client') as read):
+            report = cli._run_update_takeover(args)
+        read.assert_not_called()
+        self.assertIs(report['takeover'], True)
+        self.assertEqual('authorized', report['phase'])
+        self.assertEqual('0.8.66', report['predecessor_version'])
+        self.assertEqual((1, 2), (report['lost'], report['finished_kept']))
+        self.assertIsNone(report.get('other_projects'))
+
     @requirements('RS-B-B4t-7', 'RS-B-B4t-8')
     def test_owner_report_reads_other_projects_after_account_handover_without_a_project_service(self):
         import cli
@@ -683,7 +1050,10 @@ class AccountTakeoverReadTests(unittest.TestCase):
         from codex_agents.account_service import AccountService, AccountOwnerViews, AccountAuthorization
         from codex_agents.account_api import account_request_digest
         from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
+        from tests import helper_pins
+        self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.fixture = LearningStoreTests(methodName='runTest')
+        self.addCleanup(lambda: self.assertTrue(self.fixture.doCleanups()))
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
         self.ledger = self.fixture.ledger
@@ -1352,6 +1722,7 @@ class SetupRerunCommandTests(unittest.TestCase):
             setattr(made, name, mock.Mock())
         made.ask = mock.Mock(return_value=0)
         made.install_exists, made.install_opts, made.update = False, [], False
+        made.entry_install_intent = made.entry_setup = False  # Wizard.__init__ defaults
         for name, value in fields.items():
             setattr(made, name, value)
         return made
@@ -1383,6 +1754,32 @@ class SetupRerunCommandTests(unittest.TestCase):
                                takeover_active=True, takeover_outcome=dict(lost=1, version='0.8.75'))
         self.assertFalse(made.step_install())
         self.suw_assert_printed(made)
+
+    @requirements('SUW-3b', 'B2-OUTCOME', why_not_scenario='Isolate the CLI display rule from the service record check.')
+    def test_only_successful_dispatch_evidence_keeps_quoted_instructions_verbatim(self):
+        import argparse
+        import contextlib
+        import io
+        import shlex
+        import cli
+
+        project = Path("/tmp/my project's files")
+        bare = './setup.sh --update'
+        named = bare + ' ' + shlex.quote(str(project))
+        body = dict(summary=bare, evidence=[dict(details='Run bash setup.sh --update.')])
+        qualified = dict(summary=named, evidence=[dict(details='Run ' + named + '.')])
+        for command, ready in [('dispatch', True), ('dispatch', False), ('learning-route', True)]:
+            with self.subTest(command=command, ready=ready), mock.patch.object(cli._PRINT_PROJECT, 'root', project):
+                report = dict(ready=ready, result=body, advice=[dict(result=bare)], message=bare)
+                before = json.dumps(report)
+                stream = io.StringIO()
+                with contextlib.redirect_stdout(stream):
+                    cli._print_command_report(argparse.Namespace(command=command), report)
+                printed = json.loads(stream.getvalue())
+                self.assertEqual(before, json.dumps(report))
+                self.assertEqual(named, printed['message'])
+                self.assertEqual([dict(result=named)], printed['advice'])
+                self.assertEqual(body if command == 'dispatch' and ready else qualified, printed['result'])
 
     @requirements('SUW-3', 'SUW-3b', why_not_scenario='The CLI prints its JSON reply in-process; the hand-over itself is stubbed.')
     def test_SUW_3b_cli_replies_for_a_project_carry_the_quoted_project(self):

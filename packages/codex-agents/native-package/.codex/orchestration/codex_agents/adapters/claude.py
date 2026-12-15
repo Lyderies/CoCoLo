@@ -1,5 +1,5 @@
 """Claude's existing subscription-only, read-only execution boundary."""
-from ..child_launch import CLAUDE_AUTO_MEMORY_OFF, CLAUDE_NO_SETTING_SOURCES, child_launch, claude_init_reports_memory
+from ..child_launch import CLAUDE_AUTO_MEMORY_OFF, CLAUDE_NO_SETTING_SOURCES, child_launch, claude_init_reports_memory, refuse_native
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
@@ -28,6 +28,7 @@ class GatedLaunch:
 
     def spawn(self, popen=None, **streams):
         """Re-run every check against the same values, then start with exactly the checked cwd and environment."""
+        refuse_native('claude', 'gate')  # GL-SCOPE-1
         if streams.keys() - {'stdin', 'stdout', 'stderr'}:
             raise ValueError('unreviewed gated launch option')
         from ..hook_config import read_gate_settings
@@ -406,6 +407,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         return child_launch('claude', arguments, path='bridge').argv, stdin_data, original_schema
 
     def bridge_run_claude(self, runtime, *, ledger, project_id, run_handle, route, assignment, role_prompt, export, control, environ, deadline_seconds, max_turns, executable, schema, worker_result_path, _execution, raw_answer):
+        refuse_native('claude', 'bridge')  # GL-SCOPE-1 backstop; bridge.dispatch refuses before its intent
         CLAUDE_HELPER_MODELS = runtime.CLAUDE_HELPER_MODELS
         CLAUDE_RUN_TOOLS = runtime.CLAUDE_RUN_TOOLS
         CLIENT_ERROR_CODES = runtime.CLIENT_ERROR_CODES
@@ -692,6 +694,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             current = current.parent
 
     def bridge__run_claude_billing_probe(self, runtime, arguments, *, environment, cwd, deadline_seconds, execution, observed):
+        refuse_native('claude', 'billing')  # GL-SCOPE-2: recheck immediately before execution
         MAX_PROBE_EVENTS = runtime.MAX_PROBE_EVENTS
         from ..installed_catalogue import selected_model
         PROBE_MODEL = selected_model('billing_probe')
@@ -769,6 +772,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         return state["infos"], reason
 
     def bridge_claude_billing_probe(self, runtime, environ, *, project_root, untrusted):
+        refuse_native('claude', 'billing')  # GL-SCOPE-2: before setup or client access
         PROBE_DEADLINE_SECONDS = runtime.PROBE_DEADLINE_SECONDS
         PROBE_EFFORT = runtime.PROBE_EFFORT
         from ..installed_catalogue import selected_model
@@ -879,6 +883,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         return runtime.validate_provider_identity(record)
 
     def providers_observe_claude(self, runtime, *, digest_key, observed_at_ms, tmpdir, environ, popen, timeout, untrusted):
+        refuse_native('claude', 'observation')  # GL-SCOPE-1
         caller = runtime.os.environ if environ is None else environ
         runtime._require_no_api_keys(caller)
         executable, client_sha256 = runtime.resolve_client("claude", untrusted=untrusted)

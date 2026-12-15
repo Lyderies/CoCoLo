@@ -8,6 +8,8 @@ from __future__ import annotations
 DEFAULT = "Run learning-status to see what is held, then try again."
 
 EXACT = {
+    'codex_personal_instructions_present': "Empty or move AGENTS.md and AGENTS.override.md in the child's Codex home, "
+                                           "then try again; CoCoLo helpers must not read personal instructions.",
     'history_canary_paid_usage': 'A canary never spends paid usage: replay only checked stored outcomes with known zero cost.',
     'route_stale': "The installed route has changed: route again, then open the run with that route.",
     'waiting_for_usage': "CoCoLo will resend after the displayed usage reset; use learning-cancel-run to cancel the waiting request.",
@@ -105,6 +107,13 @@ EXACT = {
     'cocolo_login_unavailable': "Check the selected CoCoLo login and its private files, then open the run again.",
     'cocolo_login_busy': "Wait for the selected CoCoLo login writer to finish; if its service stopped, wait for "
                          "recovery to prove its container gone, then open the run again.",
+    # S26 go-live U2 (GL-ID-1).
+    'cocolo_login_identity_mismatch': "The selected CoCoLo login is not signed in as the account that admits "
+                                      "its runs (or a run found it signed in as another account and it is held): "
+                                      "sign in again on that login as the account you want it to use, then open "
+                                      "the run again.",
+    'cocolo_login_identity_lock_busy': "The trusted CoCoLo login identity is being updated: wait a moment, then "
+                                       "open the run again.",
     'claim_busy': "Every run slot is in use: wait for a running child to finish, then try again.",
     'probe_cooldown': "A fresh billing probe is not allowed within five minutes of the last one that passed: wait "
                       "until then, then run provider-observe again.",

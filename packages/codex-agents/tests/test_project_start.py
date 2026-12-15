@@ -82,6 +82,13 @@ def note(**fields):
     with open(log, 'a') as handle:
         handle.write(json.dumps({**fields, 't': time.monotonic()}) + '\n')
 
+# D1718: what the collector (and so every project host it starts) sees as the owner state folder.
+try:
+    from codex_agents import child_launch  # an older runtime has none: nothing to record
+    note(event='owner_state', root=str(child_launch.runner_sessions_root()), active=child_launch.runner_session_active())
+except ImportError:
+    pass
+
 # Fault injection (review round 1, HIGH 2): the first `count` calls of a ledger step are refused, as a busy or
 # failing ledger refuses them.
 refusals = dict(options.get('fail') or {})
@@ -192,7 +199,14 @@ class StarterBase(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.base = Path(os.path.realpath(temporary.name))
         self.home = self.base / 'home'
-        self.home.mkdir()
+        self.home.mkdir(mode=0o700)
+        # D1718: the collector and the project hosts it starts judge every process they start by the owner state folder
+        # (child_launch's spawn guard), which they read from their own environment; a CI runner has none. The collector
+        # gets this private home with an empty prepared state (the product check itself is unchanged).
+        state_folder = self.home
+        for folder in ('.local', 'state', 'codex-agents'):
+            state_folder = state_folder / folder
+            state_folder.mkdir(mode=0o700)
         self.state = LearningState(self.base / 's')
         authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / 'cli.py')
         _, public = generate_test_owner_key(self.base)
@@ -254,7 +268,9 @@ class StarterBase(unittest.TestCase):
         self.addCleanup(errors.close)
         self.collector = subprocess.Popen(
             [sys.executable, *self.python_flags('-I'), '-c', LAUNCHER, str(orchestration), str(self.home), str(self.state.root),
-             json.dumps(options)], env={'PATH': os.defpath, 'TMPDIR': SHORT_TMP, **(env or {})},
+             json.dumps(options)],
+            env={'PATH': os.defpath, 'TMPDIR': SHORT_TMP, 'HOME': str(self.home),
+                 'XDG_STATE_HOME': str(self.home / '.local' / 'state'), **(env or {})},
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True)
         end = time.monotonic() + 30
         while True:
@@ -478,6 +494,16 @@ def overlaps(events):
 
 
 class StartTests(StarterBase):
+    @requirements('E2c-1', why_not_scenario=SCENARIO)
+    def test_d1718_the_collector_judges_its_children_by_the_tests_own_prepared_owner_state(self):
+        # The collector starts project hosts, and its spawn guard judges every start by the owner state folder it reads
+        # from its own environment. It must be this test's private prepared one, never the account's (absent on a runner).
+        self.launch()
+        seen = self.events('owner_state')
+        self.assertEqual(1, len(seen), seen)
+        self.assertEqual(str(self.home / '.local' / 'state' / 'codex-agents' / 'runner-sessions'), seen[0]['root'])
+        self.assertIsNone(seen[0]['active'])
+
     @requirements('E2c-1', 'S13C-2', why_not_scenario=SCENARIO)
     def test_E2c_1_a_stopped_project_with_due_holds_starts_without_any_client(self):
         self.add('never')  # never ran: unknown, so due at collector start

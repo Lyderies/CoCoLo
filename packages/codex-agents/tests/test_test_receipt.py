@@ -1390,6 +1390,8 @@ class RawCaptureTests(RunnerCase):
     @requirements('S24-4c')
     def test_capture_bound_is_enforced_while_reading(self):
         from codex_agents import container_runtime as cr
+        from tests.helper_pins import pin_engine
+        engine = pin_engine(self, Path(sys.executable).resolve())
         script = ('import sys; sys.stdout.buffer.write(b"\\xff" * 200000); sys.stderr.buffer.write(b"\\xfe\\x00")')
         result = cr.run_guarded([sys.executable, '-I', '-S', '-c', script], 30, capture_limit=1000)
         self.assertEqual(0, result.returncode)
@@ -1397,7 +1399,7 @@ class RawCaptureTests(RunnerCase):
         self.assertLessEqual(len(result.stdout), 1001)
         self.assertEqual(b'\xff' * len(result.stdout), result.stdout)
         self.assertEqual(b'\xfe\x00', result.stderr)
-        whole = cr.SubprocessPodman(sys.executable).capture(['-I', '-S', '-c', script], 30, 300000)
+        whole = cr.SubprocessPodman(engine).capture(['-I', '-S', '-c', script], 30, 300000)
         self.assertFalse(whole.truncated)
         self.assertEqual((b'\xff' * 200000, b'\xfe\x00'), (whole.stdout, whole.stderr))
         # The runtime refuses a capture past the bound instead of returning part of it.

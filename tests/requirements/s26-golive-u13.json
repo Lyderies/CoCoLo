@@ -1,0 +1,61 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-STORE-5",
+   "statement": "Closed child-scoped notes, questions, goal proposals, phase hints and read-only dispatch requests bind project/session/request and child provenance; forged owner fields and stale/replayed requests refuse. Dispatch uses normal gates and the sealed contained launcher; owner actions remain host-only."
+  },
+  {
+   "id": "GL-STORE-8",
+   "statement": "Handoff 10000 bytes; helper output 64 KiB and 15 seconds; event line 64 KiB; queue 1 MiB; exchange count and byte quotas release on consumption; owner stop/status remain responsive at exhaustion."
+  },
+  {
+   "id": "GL-U13-R1",
+   "statement": "Built child dispatch requests carry the requested scope and refuse every writable or alternate mount/profile route before consumption and launch."
+  },
+  {
+   "id": "GL-U13-R2",
+   "statement": "Past-limit readers, helper time/output and byte/count queues preserve owner STOP/status and release blocked producers and helper custody."
+  },
+  {
+   "id": "GL-U13-R3",
+   "statement": "Event serialization and assistant aggregation stop at a bounded prefix before constructing oversized output."
+  },
+  {
+   "id": "GL-U13-R4",
+   "statement": "Oversized queue offers refuse distinctly from cancelled/abandoned offers."
+  },
+  {
+   "id": "GL-U13-R5",
+   "statement": "64 KiB lines apply to the contained exchange path; ordinary provider readers retain their 8 MiB limit."
+  },
+  {
+   "id": "GL-U13-R6",
+   "statement": "Rotation clears stale exchanges; STOP discards queued child dispatches; real PAUSE and budget gates withhold dispatch."
+  },
+  {
+   "id": "GL-U13-R7",
+   "statement": "Contained provider answers produce child_exchange events through U10 and reach host-bound exchange dispatch behind closed activation gates."
+  },
+  {
+   "id": "GL-U13-F1",
+   "statement": "Extract child exchanges only for admitted contained transports, in addition to unchanged provider assistant events and accounting metadata."
+  },
+  {
+   "id": "GL-U13-F2",
+   "statement": "Independent helper tests exceed 15 seconds with small output and 64 KiB with fast output; each proves its specific refusal and custody cleanup when its own enforcement is disabled."
+  },
+  {
+   "id": "GL-U13-F3",
+   "statement": "Ordinary provider events and Codex answers retain their previous bounds; only the contained path uses 64 KiB event limits."
+  },
+  {
+   "id": "GL-U13-F4",
+   "statement": "Refused built requests are disposed once with plain alerts; exchange pump errors cannot interrupt regular adapter pumping or owner input."
+  },
+  {
+   "id": "GL-U13-F5",
+   "statement": "Runner rotation invalidates exchanges; non-dispatch rows cannot starve dispatch; closed event queues cannot be reused; lifetime descriptions match enforcement."
+  }
+ ]
+}

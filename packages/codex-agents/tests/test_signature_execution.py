@@ -26,6 +26,8 @@ _require_fork_denial()
 @unittest.skipUnless(SIGNATURE_WORKER, "needs the macOS sandbox-exec policy or Linux")
 class SignatureExecutionTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.fixture = capture_fixture.SignatureInputOwnerTests(
             "test_capture_matches_legacy_inputs_without_crypto_connections_or_writes")
         self.fixture.setUp()

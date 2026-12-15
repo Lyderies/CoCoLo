@@ -59,11 +59,14 @@ class ReviewRunnerTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.guard_real_state()
-        self.root = Path(temporary.name) / 'project'
+        # TMPDIR may spell macOS /private/tmp as /tmp; protected state rejects
+        # symlink components, so use the disposable directory's canonical path.
+        temporary_root = Path(temporary.name).resolve()
+        self.root = temporary_root / 'project'
         (self.root / 'reviews' / 'x').mkdir(parents=True)
-        self.work = Path(temporary.name) / 'work'
+        self.work = temporary_root / 'work'
         # The host's private state: its folder (0700) and the digest key in it (0600, 32 bytes).
-        self.state = Path(temporary.name) / 'state'
+        self.state = temporary_root / 'state'
         self.state.mkdir(mode=0o700)
         key = self.state / 'digest.key'
         key.write_bytes(bytes(range(32)))

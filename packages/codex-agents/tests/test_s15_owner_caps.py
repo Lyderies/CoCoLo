@@ -33,6 +33,9 @@ class OwnerCapTests(unittest.TestCase):
         value = getattr(module, case)('runTest')
         self.addCleanup(value.doCleanups)
         value.setUp()
+        # Nested TestCase fixtures need the same tearDown-before-cleanups order as unittest.
+        # AccountClaimJobTests stops its fixed signature workers in tearDown.
+        self.addCleanup(value.tearDown)
         return value
 
     def byte_cap(self, module, constant, size, operation, error):

@@ -1,0 +1,21 @@
+{
+ "authority": "docs/requirements/s26/U20-SECCOMP.md",
+ "requirements": [
+  {
+   "id": "U20-SECCOMP-1",
+   "statement": "D1294 S1/S4: socket and socketpair have exactly five argument-filtered allow rules; forbidden domains and non-route netlink protocols are denied by the static profile matcher."
+  },
+  {
+   "id": "U20-SECCOMP-2",
+   "statement": "D1294 S2/S4: global sync is absent while fsync, fdatasync, msync and sync_file_range remain allowed."
+  },
+  {
+   "id": "U20-SECCOMP-3",
+   "statement": "D1294 S3/S4: the profile hash equals BUNDLED_SECCOMP_SHA256 and EPERM default, signalfd, clone mask and clone3 ENOSYS remain intact."
+  },
+  {
+   "id": "U20-SECCOMP-4",
+   "statement": "D1294 S5: record the corrected profile digest and review follow-ups without opening choice6_seccomp_review or configuring SETTINGS; this is static record evidence, not new-digest security approval or live acceptance."
+  }
+ ]
+}

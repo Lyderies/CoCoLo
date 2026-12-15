@@ -31,6 +31,8 @@ sys.path.insert(0, str(REPOSITORY_ROOT.parents[1] / 'scripts'))  # test_framewor
 
 class ProjectServiceStartupTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
         temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         self.addCleanup(temporary.cleanup)
         self.base = Path(temporary.name)

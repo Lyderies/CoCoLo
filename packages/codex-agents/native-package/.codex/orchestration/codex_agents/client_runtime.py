@@ -96,6 +96,9 @@ START_REASONS = frozenset({
     'run_cleanup_unconfirmed',
     # D-CAP-1: the run's dispatch ended without a result; its service settles it (its message names the cause).
     'run_dispatch_failed',
+    # S26 go-live U2 (GL-ID-1): the run's before observation is not the account its CoCoLo login is bound to.
+    'cocolo_login_identity_mismatch',
+    'cocolo_login_identity_lock_busy',
 }) | ACCOUNT_REASON_CODES | CLAIM_DENIAL_CODES | PREPARATION_STAGE_REASONS
 # A run whose project service stopped or crashed: ended abandoned with an unknown outcome.
 # Its capacity is released once the next service saw nothing of it still running.
@@ -582,6 +585,9 @@ def status_client(state_root, project_root):
               # C3 (RS-C-12): this project's run containers by state, each one that could not be
               # stopped named with its reason; each of those is also an owner alert (attention).
               'container_holds': None,
+              # GL-ID-4 (S26 go-live U3): each CoCoLo login a skipped writer lock keeps refused, with the owner's
+              # reconciliation step (also an owner alert). [] none; None: not read.
+              'login_reconciliation': None,
               # HM-0: the health monitor's last pass and the findings this project may see (its own and the
               # machine's); each reported one is also an owner alert (attention). None: not reported.
               'health_monitor': None,
@@ -600,6 +606,11 @@ def status_client(state_root, project_root):
                          'account_health': {'state': 'unknown', 'reason_code': 'account_health_unavailable',
                                             'reasons': ['account_health_unavailable'], 'lanes': None,
                                             'slots': None, 'attention': []}}
+    try:
+        from .login_store import reconciliation_steps
+        report['login_reconciliation'] = reconciliation_steps(state.root)  # read only: never opens a lock
+    except (OSError, ValueError):
+        pass  # Unknown here: None.
     collector_ready = False
     try:
         health = CollectorClient(state.socket, timeout=1).health(project_root)
@@ -649,7 +660,9 @@ def status_client(state_root, project_root):
         from .launch_journal import container_holds, unresolved
         if type(project_id) is str and re.fullmatch(r'prj_[0-9a-f]{32}', project_id):
             report['unresolved_launches'] = unresolved(Path(state.root) / 'projects' / project_id / 'launches')
-            report['container_holds'] = container_holds(Path(state.root) / 'projects' / project_id / 'launches')
+            # GL-ID-1: a CoCoLo login held after an identity mismatch is named there for the owner too.
+            report['container_holds'] = container_holds(Path(state.root) / 'projects' / project_id / 'launches',
+                                                        state_root=Path(state.root))
         enroll_clients(state, project_root, None, account=endpoint)
         owner = AccountClient(endpoint, project_id, COLLECTOR_RUNTIME_DIGEST, timeout=1).owner_key()
         # D36: status is read by AI helpers, so it says whether a key is configured, never which one.
@@ -678,6 +691,7 @@ def status_client(state_root, project_root):
     report['ready'] = collector_ready and owner_ready
     report['account_health'] = _account_health(report, this_project)
     _container_attention(report)
+    _login_attention(report)
     _health_attention(report)
     if report['bytecode'] is not None and type(report.get('account_health')) is dict \
             and type(report['account_health'].get('attention')) is list:
@@ -711,6 +725,23 @@ def _container_attention(report):
     lines = [line for line in holds.get('attention') or [] if type(line) is str]
     if lines:
         health['attention'] = [*health['attention'], *lines]
+        if health.get('state') == 'ok':
+            health['state'] = 'degraded'
+
+
+def _login_attention(report):
+    """GL-ID-4: each CoCoLo login a skipped writer lock keeps refused is an owner alert with its reconciliation step."""
+    steps, health = report.get('login_reconciliation'), report.get('account_health')
+    if type(steps) is not list or type(health) is not dict or type(health.get('attention')) is not list:
+        return
+    from .login_store import MAX_RECONCILE_ALERTS
+    lines = [item['step'] for item in steps if type(item) is dict and type(item.get('step')) is str]
+    if lines:
+        shown = lines[:MAX_RECONCILE_ALERTS]
+        if len(lines) > MAX_RECONCILE_ALERTS:
+            shown.append(f'{len(lines) - MAX_RECONCILE_ALERTS} more CoCoLo logins need reconciliation; '
+                         'see login_reconciliation for every step')
+        health['attention'] = [*health['attention'], *shown]
         if health.get('state') == 'ok':
             health['state'] = 'degraded'
 
@@ -1106,11 +1137,21 @@ class RuntimeBillingProbeError(RuntimeError):
 
 def billing_probe_client(state_root, project_root, *, request_id=None):
     """One fixed account probe; retain the ID for explicit lost-reply recovery."""
+    from .child_launch import billing_refusal
+    from .bridge import BridgeRefused
+    refusal = billing_refusal()
+    if refusal is not None:
+        # Existing CLI refusal rendering preserves the plain reason without a new wire/stored code.
+        raise BridgeRefused(refusal)
     identity = 'cli-billing-'+secrets.token_hex(16) if request_id is None else request_id
     if not matches(identity, _ACCOUNT_ID):
         raise RuntimeBillingProbeError('probe_invalid_request')
     if api_keys_present(os.environ):
         raise RuntimeBillingProbeError('provider_api_key_present', request_id=identity)
+    # Identity generation can yield to session registration; do not even open account state then.
+    refusal = billing_refusal()
+    if refusal is not None:
+        raise BridgeRefused(refusal)
     try:
         state = CollectorPaths(state_root)
         try:
@@ -1127,8 +1168,15 @@ def billing_probe_client(state_root, project_root, *, request_id=None):
         if stale is True:
             # The collector's loaded code is older than its files: a live check would run old code.
             raise RuntimeBillingProbeError('collector_code_stale', request_id=identity)
+        refusal = billing_refusal()
+        if refusal is not None:
+            raise BridgeRefused(refusal)
         project_id, endpoint = _account_target(state, project_root, await_start=True)
         enroll_clients(state, project_root, None, account=endpoint)
+        # Health, target resolution and enrollment may wait; recheck at the account probe boundary.
+        refusal = billing_refusal()
+        if refusal is not None:
+            raise BridgeRefused(refusal)
         result = AccountClient(endpoint, project_id, COLLECTOR_RUNTIME_DIGEST, timeout=60).billing_probe(
             request_id=identity)
     except DispatchError:
@@ -1742,7 +1790,8 @@ def _run_driver(contexts, control, operation, run_handle, attempt, inputs_digest
     # S10 / S26: low disk and container admission refusals carry one bounded printable reason.
     plain = (keys == {'protocol', 'state', 'reason_code', 'message'}
              and value['reason_code'] in {'resource_low', 'history_service_unavailable',
-                                          'cocolo_login_unavailable', 'cocolo_login_busy', 'run_dispatch_failed'}
+                                          'cocolo_login_unavailable', 'cocolo_login_busy', 'run_dispatch_failed',
+                                          'cocolo_login_identity_mismatch', 'cocolo_login_identity_lock_busy'}
              and type(value['message']) is str and 1 <= len(value['message']) <= 1_000 and value['message'].isprintable())
     usage = (value.keys() == {'protocol', 'state', 'reason_code', 'run_handle', 'reset_at_ms', 'message', 'resets',
                              'orchestration_handle', 'replacement_run_handle'}
@@ -2171,7 +2220,8 @@ def open_codex_client(state_root, project_root, orchestration_handle, task, rout
             raise RuntimeResourceRefusal(answer['message'], warning)
         if (answer is not None and answer['state'] == 'refused'
                 and answer['reason_code'] in {'history_service_unavailable', 'cocolo_login_unavailable',
-                                               'cocolo_login_busy'} and answer.get('message')):
+                                               'cocolo_login_busy', 'cocolo_login_identity_mismatch',
+                                               'cocolo_login_identity_lock_busy'} and answer.get('message')):
             raise RuntimeOpenError(answer['reason_code'], message=answer['message'])
     # The legacy open report's fields, projected from the account receipt.
     return {'ready': opened, **reply, **({'settings_warning': warning} if warning else {}),

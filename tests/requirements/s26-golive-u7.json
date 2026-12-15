@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-STORE-3",
+   "source": "tests/requirements/s26-golive-u7.json#GL-STORE-3",
+   "statement": "Every owner CLI route resolves the protected runner store through the host registry without requiring --state-root; handwritten legacy controls warn with the command to use, and migration leaves a tombstone README."
+  },
+  {
+   "id": "GL-STORE-10",
+   "source": "tests/requirements/s26-golive-u7.json#GL-STORE-10",
+   "statement": "A child-planted coordination or Git safe-point marker is reported by its exact name, while owner stop and status remain responsive."
+  }
+ ]
+}

@@ -18,6 +18,10 @@ from codex_agents import bridge
 
 
 class WatchdogLifetimeTests(unittest.TestCase):
+    def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
+
     def run_child(self, script: str, deadline: float) -> tuple[dict, list]:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             with warnings.catch_warnings(record=True) as observed:
@@ -41,6 +45,10 @@ class WatchdogLifetimeTests(unittest.TestCase):
 
 
 class WatchdogOwnershipTests(unittest.TestCase):
+    def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
+
     def test_interrupted_ack_retains_handle_until_child_cleanup_then_reaps(self):
         child = mock.Mock(pid=424242, stdout=io.BytesIO(), returncode=None)
         helper = mock.Mock(stdout=io.BytesIO())
@@ -100,13 +108,16 @@ class WatchdogOwnershipTests(unittest.TestCase):
 
     @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_failed_helper_launch_is_unavailable_without_a_process_to_reap(self):
+        from codex_agents import installed_helpers
         owner = bridge._WatchdogOwner()
+        with installed_helpers.protected_helper('codex_agents/process_tree.py') as expected:
+            pass
         with mock.patch.object(bridge.subprocess, "Popen", side_effect=OSError("CANARY-LAUNCH")) as launch:
             with self.assertRaises(bridge._Abort) as caught:
                 owner.start(424242, "fixture-birth", 100)
         launch.assert_called_once_with(
             [sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
-             str(Path(bridge.__file__).resolve().with_name("process_tree.py")),
+             str(expected),
              "424242", "fixture-birth", "100"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             start_new_session=True, close_fds=True, env={"PATH": os.defpath},
@@ -174,6 +185,7 @@ class WatchdogOwnershipTests(unittest.TestCase):
         helper.kill.assert_not_called()
         helper.terminate.assert_not_called()
 
+    @__import__('test_framework').requirements('GL-STORE-12', why_not_scenario='Injected watchdog acknowledgment and reap faults verify original exception and owned cleanup.')
     def test_ack_error_survives_a_later_reap_failure_with_bookkeeping_closed(self):
         child = mock.Mock(pid=424242, stdout=io.BytesIO(), returncode=None)
         helper = mock.Mock(stdout=io.BytesIO())

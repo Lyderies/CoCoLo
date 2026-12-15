@@ -9,6 +9,7 @@ alone. The children are the fake clients; the installed CLI is the only CLI run 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -147,7 +148,7 @@ def control_scene():
     scene.cancel_before = ctl.wait_running(scene.cancelled)
     scene.cancel_reply = ctl.cancel(scene.cancelled)
     ctl.finish(scene.cancelled)
-    scene.cancel_after = ctl.status(scene.cancelled)
+    observe_cancel(scene)
     ctl.record(scene.cancelled)
     # L7.3: a hard timeout (the assignment's own bound, below the route's).
     child_frames(world, {"sleep": 40})
@@ -224,6 +225,74 @@ def stop_event(world, run) -> str | None:
     return rows[-1].get("stop_reason") if rows else None
 
 
+def cleanup_matches(receipt, target, claim):
+    """Correlate the issued cleanup receipt with the same first attempt and terminal delivery."""
+    if not isinstance(receipt, dict) or not claim or not all(target.values()):
+        return False
+    digest = receipt.get("terminal_receipt_digest")
+    if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+        return False
+    for part in ("binding", "grant", "delivery"):
+        binding = receipt.get(part)
+        expected = target
+        if part != "binding":
+            binding = binding.get("binding") if isinstance(binding, dict) else None
+            expected = target | {"claim_id": claim}
+        if (not isinstance(binding, dict) or type(binding.get("attempt")) is not int
+                or any(binding.get(key) != value for key, value in expected.items())):
+            return False
+    return receipt["grant"]["binding"] == receipt["delivery"]["binding"]
+
+
+def cleanup_issued(world, ctl, run):
+    """The writer issues this receipt only after confirming cleanup. Account release checks it independently."""
+    opened = run.opened or {}
+    target = dict(project_id=run.project_id, orchestration_handle=ctl.handle, run_handle=opened.get("run_handle"),
+                  run_id=opened.get("run_id"), attempt=1)
+    path = shared.project_history(world, run.project_id)
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rows = connection.execute(
+            "SELECT c.claim_id, c.evidence FROM project_cleanup_receipts c "
+            "JOIN project_cleanup_reservations r USING(project_id, run_handle, attempt, cleanup_digest) "
+            "WHERE c.project_id=? AND c.run_handle=? AND c.attempt=?",
+            (run.project_id, target["run_handle"], target["attempt"])).fetchall()
+    finally:
+        connection.close()
+    if len(rows) != 1:
+        return False
+    claim, evidence = rows[0]
+    try:
+        return cleanup_matches(json.loads(evidence)["cleanup"], target, claim)
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def cancel_confirmed(code, reply, cleanup):
+    """One post-join view. CAND1-CANCEL-1 permits the service to have retired the cleaned attempt."""
+    if cleanup is not True or not isinstance(reply, dict):
+        return False
+    if code == 0:
+        return (reply.get("ready") is True and reply.get("stop_reason") == "cancel_requested"
+                and reply.get("cleanup_confirmed") is True and reply.get("terminal_observed") is True
+                and not reply.get("reason_code") and not reply.get("error"))
+    return (code == 2 and reply.get("ready") is False and reply.get("error") == "run control refused"
+            and reply.get("reason_code") == "control_attempt_not_found" and not reply.get("stop_reason")
+            and not reply.get("liveness") and not reply.get("health")
+            and all(reply.get(k, False) is False for k in ("cleanup_confirmed", "terminal_observed", "stop_requested")))
+
+
+def observe_cancel(scene):
+    """Capture exactly once, before recording or any other run. No waiting for retirement."""
+    ctl, run = scene.ctl, scene.cancelled
+    scene.cancel_after = ctl.status(run, refuses="control_attempt_not_found")
+    scene.cancel_step = scene.world.steps[-1]
+    scene.cancel_release = released_everywhere(project_view(scene.world), run)
+    scene.cancel_cleanup = cleanup_issued(scene.world, ctl, run)
+    scene.cancel_terminal = terminal_state(scene.world, run)
+    scene.cancel_event = stop_event(scene.world, run)
+
+
 @check("L7.1", group="run_ctl")
 def l7_1_cancel_run_stops_a_running_child_ends_cancelled_capacity_released(phase: Phase) -> None:
     scene = control_scene()
@@ -240,9 +309,16 @@ def l7_1_cancel_run_stops_a_running_child_ends_cancelled_capacity_released(phase
     phase.expect(run.seconds is not None and run.seconds < 30, "the child was stopped, not waited for")
     phase.expect(terminal_state(world, run) == "cancelled", "the project history holds the run's terminal state: cancelled")
     phase.expect(stop_event(world, run) is not None, "the project history holds the run's stop event")
-    phase.expect(scene.cancel_after.get("stop_reason") == "cancel_requested"
-                 and scene.cancel_after.get("cleanup_confirmed") is True and scene.cancel_after.get("terminal_observed") is True,
-                 "the service reports the stop reason and the child's cleanup confirmed")
+    phase.expect(scene.cancel_terminal == "cancelled" and scene.cancel_event is not None,
+                 "the same cancellation already had a terminal and stop event before recording")
+    phase.expect(scene.cancel_step["step"] == "learning-run-status" and scene.cancel_cleanup is True,
+                 "the first status is corroborated by the project's cleanup receipt for this attempt")
+    phase.expect(cancel_confirmed(scene.cancel_step["code"], scene.cancel_after, scene.cancel_cleanup),
+                 "the first status confirms cleanup or reports this confirmed cancellation already retired")
+    phase.expect(scene.cancel_release["service"] == "released" and scene.cancel_release["ledger"] is True,
+                 "both capacity reads showed release before recording or starting any other task")
+    phase.expect(run.recorded is not None and run.recorded[0] == 0,
+                 "the cancelled result can still be recorded after the first status")
     released = released_everywhere(project_view(world), run)
     phase.expect(released["service"] == "released", "the account service's per-run read says the slot is released")
     phase.expect(released["ledger"] is True, "the ledger's capacity table says the slot is released")

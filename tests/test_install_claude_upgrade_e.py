@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from test_install import (  # noqa: E402
-    PROJECT_CONFIG, installer, inventory, isolate_home, make_target,
+    PROJECT_CONFIG, installer, inventory, isolate_home, isolate_initialized_home, make_target,
 )
 
 from setup_wizard import steps  # noqa: E402
@@ -32,8 +32,12 @@ class FreshInstallFailureTests(unittest.TestCase):
         fast_installers(self)
         self.base = Path(tempfile.mkdtemp(dir=os.path.realpath(tempfile.gettempdir())))
         self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
-        isolate_home(self, self.base / "home")
+        # Git builds the repository before the fresh install being tested.
+        # Keep the permanent process guard active and the install home empty.
+        isolate_initialized_home(self, self.base / "fixture-home")
         self.target, self.codex_options = make_target(self.base)
+        isolate_home(self, self.base / "home")
+        self.assertEqual([], list((self.base / "home").iterdir()))
 
     def patch_run(self, reply: dict, damage=None, carry_writes: bool = False) -> None:
         real_run = installer._run

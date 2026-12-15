@@ -48,6 +48,11 @@ import time
 from .container_launch import StartedContainer, stop_retry_delay
 from .container_runtime import RUN_LABEL, Refusal
 from .launch_journal import CONTAINER_OUTCOMES, MAX_STOP_DETAIL, JournalError
+from .claim_storage import MAX_STORAGE_EVIDENCE_BYTES, lease_data
+from .learning_contracts import canonical_json, parse_bounded_json
+from .history_contracts import _DIGEST, matches
+from .result_contracts import ResultLease, ResultLeaseBinding
+from .login_store import identity_holds
 
 RECOVERY_REASON = 'service_lost'
 ORPHAN_SWEEP_SECONDS = 60.0
@@ -59,6 +64,51 @@ def _wall_ms():
     return time.time_ns() // 1_000_000
 
 
+def readable_custody(entry):
+    """Structural preflight before destructive recovery; account settlement still verifies the seals."""
+    try:
+        if entry.get('version') != 2 or entry.get('state') is None:
+            return False
+        encoded = entry['storage_evidence']
+        if type(encoded) is not str or not 0 < len(encoded) <= 2 * MAX_STORAGE_EVIDENCE_BYTES:
+            return False
+        raw = bytes.fromhex(encoded)
+        body = parse_bounded_json(raw, max_bytes=MAX_STORAGE_EVIDENCE_BYTES)
+        if (type(body) is not dict or set(body) != {'protocol_version', 'lease', 'seal'}
+                or type(body['protocol_version']) is not int or body['protocol_version'] != 1
+                or not matches(body['seal'], _DIGEST)):
+            return False
+        fields = dict(body['lease'])
+        fields['binding'] = ResultLeaseBinding(**fields['binding'])
+        proof = ResultLease(**fields)
+        binding = ResultLeaseBinding(**entry['lease'])
+        return (canonical_json(body) == raw and body['lease'] == lease_data(proof)
+                and proof.state == 'claim_pending' and proof.binding == binding
+                and binding.run_handle == entry['run_handle']
+                and binding.attempt == entry['attempt'] and binding.claim_request_id == entry['claim_request_id'])
+    except Exception:
+        return False
+
+
+class IdentityReconciliationPending(Exception):
+    """Local refusal, not a project-history conflict or an account protocol reason."""
+
+
+def identity_reconciliation_pending(entry, state_root):
+    """A durable hold without the journal decision is uncertain, including identity-lock timeouts.
+
+    Never infer a mismatch from an uncertain marker. Keep the run held until trusted reconciliation
+    restores its decision; a recorded mismatch can use the normal outcome-preserving settlement.
+    """
+    if entry.get('identity_outcome') is not None:
+        return False
+    if entry.get('identity_pending') is not None:
+        return True
+    # Upgrade records without either field are also undecided; sign-in is not run evidence.
+    return entry.get('version') == 2 or any(container is None or container == entry.get('container_name')
+                                          for _, _, container in identity_holds(state_root))
+
+
 class ContainerRecovery:
     """One project service's recovery of the container entries earlier instances left (see the module notes).
 
@@ -67,9 +117,11 @@ class ContainerRecovery:
     run on the caller's thread (the driver's sweep thread), never on its foreground account thread.
     """
 
-    def __init__(self, launcher, journal, *, fence, settle, remove_workspace, clock=time.monotonic):
+    def __init__(self, launcher, journal, *, fence, settle, remove_workspace, release_capacity=None, observe_after=None, clock=time.monotonic):
         self.launcher, self.journal = launcher, journal
         self._fence, self._settle, self._remove_workspace = fence, settle, remove_workspace
+        self._observe_after = observe_after
+        self._release_capacity = release_capacity
         self._clock = clock
         self.adopted = set()  # tokens of entries this instance took over and has not settled yet
         self._later = {}  # token -> (failures, when it is tried again)
@@ -87,12 +139,19 @@ class ContainerRecovery:
         {token: outcome} for each run settled now. Nothing is settled unless podman answered."""
         now = self._clock()
         project_id = self.launcher.runtime.project_id
-        pending = [entry for entry in entries
-                   if entry.get('version') == 2 and entry['state'] != 'settled'
-                   and entry['project_id'] == project_id]
-        due = [entry for entry in pending if now >= self._later.get(entry['token'], (0, 0.0))[1]]
+        pending = [entry for entry in entries if entry.get('state') != 'settled'
+                   and entry.get('project_id', project_id) == project_id]
+        refused = [entry for entry in pending if not readable_custody(entry)]
+        identity_waiting = [entry for entry in pending if entry not in refused
+                            and identity_reconciliation_pending(entry, self.launcher.runtime.state_root)]
+        detail = self._refusal_detail()
+        due = [entry for entry in pending if entry not in refused
+               and now >= self._later.get(entry['token'], (0, 0.0))[1]]
         sweep_orphans = orphans and now >= self._orphans_at
         if not due and not sweep_orphans:
+            if refused:
+                self._report('unavailable', detail,
+                             len(pending))
             return {}
         # S19b-2c/2d: each entry is asked of the machine it was launched on (its `machine`), the orphans of the
         # machine set now. Each machine is listed, backed off and reported on its own: one that cannot be listed
@@ -107,6 +166,9 @@ class ContainerRecovery:
         else:
             sweep_orphans = False
         listings, problems, tried = {}, [], False
+        if refused:
+            problems.append(detail)
+            sweep_orphans = False  # An incomplete custody inventory cannot authorize orphan cleanup.
         for machine in wanted:
             if now < self._machine_later.get(machine, (0, 0.0))[1]:
                 problems.append(self._machine_problem.get(machine, 'podman could not be asked'))
@@ -133,6 +195,8 @@ class ContainerRecovery:
             self._machine_problem.pop(machine, None)
             listings[machine] = (rows, listed)
         if not tried:
+            if refused:
+                self._report('unavailable', '; '.join(problems), len(pending))
             return {}  # every machine is waiting for its back-off: nothing asked, nothing written
         settled = {}
         for machine, (rows, listed) in list(listings.items()):
@@ -156,11 +220,52 @@ class ContainerRecovery:
                     self._orphans_at = now + ORPHAN_SWEEP_SECONDS
             except Exception as error:
                 problems.append(self._machine_failed(runtime.machine, self._error_text(runtime.machine, error), now))
+        identity_waiting = [entry for entry in identity_waiting if entry['token'] not in settled]
+        if identity_waiting:
+            problems.append(self._refusal_detail().replace('Orphan cleanup is held', 'Settlement is held')
+                            + ' Reconcile using trusted run identity evidence before settlement.')
         if problems:
             self._report('unavailable', '; '.join(problems), len(pending) - len(settled))
         else:
             self._report('ok', None, len(pending) - len(settled))
         return settled
+
+    def _refusal_detail(self):
+        holds = identity_holds(self.launcher.runtime.state_root)
+        if any(provider is None and name != 'busy, retry' for provider, name, _ in holds):
+            return ('Orphan cleanup is held: cannot inspect login-identities; stop the project service, '
+                    'restore private directory access and retry recovery; do not remove fallback .pending records.')
+        if any(provider is None for provider, _, _ in holds):
+            return 'Orphan cleanup is held: login identity status is busy, retry shortly.'
+        if any(container is None for _, _, container in holds):
+            return ('Orphan cleanup is held: login hold with unreadable record; stop the project service, '
+                    'inspect the held file in login-identities and restore it from a trusted backup; '
+                    're-sign-in alone does not decide an interrupted run identity')
+        return ('Orphan cleanup is held; stop the project service. For unreadable custody, '
+                'restore the affected journal file from a trusted backup. For uncertain identity, '
+                'obtain trusted run identity evidence; run python -B -m codex_agents.container_recovery '
+                'JOURNAL TOKEN admitted (admitted account used) or cocolo_login_identity_mismatch '
+                'to record identity_outcome. Only then remove its matching login-identities .pending '
+                'file and restart recovery. Pending mismatch is replayed automatically; re-sign-in is not reconciliation.')
+
+    def _reconcile_identity(self, entry):
+        """Replay only a trusted durable mismatch intent after cleanup; hold settlement this sweep.
+
+        Re-sign-in never supplies a run decision. An uncertain observation remains held. Adoption
+        serializes recovery against other services, and the decision is re-read after adoption.
+        """
+        if not readable_custody(entry) or entry.get('identity_pending') != 'mismatch':
+            return
+        try:
+            if entry['instance'] != self.journal.instance:
+                entry = self.journal.adopt(entry['token'], entry['instance'])
+                self.adopted.add(entry['token'])
+            else:
+                entry = self.journal.entry(entry['token'])
+            if readable_custody(entry) and entry.get('identity_pending') == 'mismatch':
+                self.journal.identity_mismatch(entry['token'])
+        except JournalError:
+            pass  # A failed decision write leaves the durable pending intent for the next sweep.
 
     def _machine_failed(self, machine, message, now):
         """This machine's listing or recovery failed: it is backed off and its reason kept for status."""
@@ -187,6 +292,11 @@ class ContainerRecovery:
             except JournalError:
                 return None  # Its instance is not provably stopped, or the entry changed: left as it is.
             self.adopted.add(token)
+        if not readable_custody(entry):
+            return None
+        if 'helpers' in entry:
+            self.journal.recover_helpers(token)
+            entry = self.journal.entry(token)
         if entry['state'] != 'gone' or listed:
             started = StartedContainer(token, entry['container_name'], entry['container_id'] or '',
                                        entry['cgroup_path'] or '', machine=entry.get('machine'))
@@ -206,6 +316,30 @@ class ContainerRecovery:
     def _settle_gone(self, entry):
         """The container is gone: the account settles the run (or closes its claim); then the entry."""
         token = entry['token']
+        if 'helpers' in entry and not self.journal.custody_closed(token):
+            return None
+        self.launcher.release_runner_binding(token)
+        if self._observe_after is not None:
+            self._observe_after(entry)
+            entry = self.journal.entry(token) or entry
+        if entry['bridge_run_id'] is None:
+            try:
+                receipt = self._fence(entry)['receipt']
+            except Exception:
+                self._back_off(token)
+                return None
+            if receipt['state'] == 'claimed':
+                # Recover the account's receipt even when identity is unresolved.
+                # The same idempotent fence recovers it again after another crash.
+                entry = {**entry, 'bridge_run_id': receipt['bridge_run_id']}
+        if entry['bridge_run_id'] is not None and identity_reconciliation_pending(entry, self.launcher.runtime.state_root):
+            if self._release_capacity is not None and entry.get('bridge_run_id') is not None:
+                try:
+                    self._release_capacity(entry)
+                except Exception:
+                    self._back_off(token)
+            self._reconcile_identity(entry)
+            return None
         try:
             # S26 review r1: login marker recovery never blocks settlement; an unrecovered marker keeps its login
             # refused (fail closed, an unsettled writer) until the owner reconciles it.
@@ -214,12 +348,7 @@ class ContainerRecovery:
             pass
         try:
             if entry['bridge_run_id'] is None:
-                receipt = self._fence(entry)['receipt']
-                if receipt['state'] == 'claimed':
-                    # Admitted after all (its admission was never recorded): settled as lost with its receipt.
-                    outcome = self._settle({**entry, 'bridge_run_id': receipt['bridge_run_id']})['state']
-                else:
-                    outcome = 'fenced'
+                outcome = 'fenced'
             else:
                 outcome = self._settle(entry)['state']
             if outcome not in CONTAINER_OUTCOMES:
@@ -259,3 +388,44 @@ class ContainerRecovery:
                                          'waiting': max(0, waiting), 'orphans': list(self._orphans)})
         except JournalError:
             pass
+
+
+def reconcile_identity(directory, token, outcome):
+    """Offline owner operation: record the outcome established by trusted run identity evidence.
+
+    This does not infer evidence from sign-in. The stopped-instance lock must be free;
+    adoption and the decision are durable writes, so any interrupted operation stays held.
+    Login fallback markers are retained for the owner's separate exact-file reconciliation.
+    """
+    from .launch_journal import LaunchJournal
+    if outcome not in {'admitted', 'cocolo_login_identity_mismatch'}:
+        raise ValueError('expected admitted or cocolo_login_identity_mismatch')
+    journal = LaunchJournal(directory)
+    try:
+        entry = journal.entry(token)
+        if not readable_custody(entry or {}):
+            raise JournalError('restore readable custody before identity reconciliation')
+        if outcome == 'admitted' and entry.get('identity_pending') == 'mismatch':
+            raise JournalError('a pending mismatch cannot become admitted')
+        if entry.get('identity_outcome') not in (None, outcome):
+            raise JournalError('the recorded identity decision cannot be changed')
+        journal.adopt(token, entry['instance'])
+        if outcome == 'admitted':
+            journal.identity_admitted(token)
+        else:
+            journal.identity_mismatch(token)
+    finally:
+        journal.release()
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description='Offline reconciliation using trusted run identity evidence; stop the project service first.')
+    parser.add_argument('journal')
+    parser.add_argument('token')
+    parser.add_argument('outcome', choices=('admitted', 'cocolo_login_identity_mismatch'))
+    args = parser.parse_args()
+    try:
+        reconcile_identity(args.journal, args.token, args.outcome)
+    except (JournalError, OSError, ValueError) as error:
+        parser.exit(1, f'Identity reconciliation refused; run remains held: {error}\n')

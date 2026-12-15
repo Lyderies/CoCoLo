@@ -143,7 +143,7 @@ class ImageTests(RuntimeCase):
         lease = store.start(CodexAdapter(), "primary", request={"prompt": "x"}, run=run)
         self.assertTrue(lease.handle.ok, lease.handle)
         args = self.podman.commands("create")[-1]
-        self.assertIn(f"--volume={selected.path}:/var/cocolo-home/.codex:rw", args)
+        self.assertFalse(any(str(selected.path) in arg for arg in args))  # GL-CON-11
         self.assertNotIn(str(owner), str(args))
         with self.assertRaises(LoginBusy):
             store.start(CodexAdapter(), "primary", login=True, run=lambda p: None)
@@ -187,7 +187,14 @@ class ImageTests(RuntimeCase):
                 run_tag="s20",
                 deadline_ns=time.monotonic_ns() + 60_000_000_000,
             )
-            expected = adapter.container_command({"prompt": "hello"})
+            if adapter.provider_id == "codex":
+                from codex_agents.child_launch import CodexPersonalInstructionsRefused
+                with self.assertRaises(CodexPersonalInstructionsRefused):
+                    adapter.container_command({"prompt": "hello"})
+                home = store.login("codex", "primary").path
+                expected = adapter.container_command({"prompt": "hello"}, container_home=home)
+            else:
+                expected = adapter.container_command({"prompt": "hello"})
             self.assertEqual(expected, tuple(self.podman.commands("create")[-1][-len(expected) :]))
             self.assertEqual("started", self.journal.entry(token)["state"])
             self.assertTrue(lease.active)

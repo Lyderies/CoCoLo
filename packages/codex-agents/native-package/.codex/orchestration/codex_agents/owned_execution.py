@@ -36,7 +36,7 @@ def _abort_spawn(process, tree):
     """
     try:
         if tree is not None:
-            tree.terminate()
+            tree.terminate(owned_process=process)
     finally:
         try:
             if process.returncode is None:
@@ -86,6 +86,13 @@ class ExecutionTicket:
 
     def spawn(self, arguments, **options):
         return self._registry.spawn(self, arguments, **options)
+
+    def result_scrubber(self):
+        entry = self._registry._entry(self)
+        # Generic contained helpers have no provider login. Provider plans bind
+        # exactly one login; never inspect other configured accounts.
+        provider = None if entry.provider_container is None else entry.provider_container[0].provider_id
+        return self._registry.container_launch.result_scrubber(provider, entry.key.bridge_run_id)
 
     def container_enabled(self):
         return self._registry.container_launch is not None
@@ -706,6 +713,13 @@ class OwnedExecutionRegistry:
         # a Popen-like object or nominate an unrelated already-owned process.
         if options.get("start_new_session") is not True:
             raise ExecutionCustodyError()
+        if self.container_launch is not None:
+            # GL-CON-4: no caller may pass an owner descriptor to an attach client.
+            if options.get('pass_fds') or options.get('close_fds', True) is not True:
+                error = ExecutionCustodyError()
+                error.container_refusal = 'Inherited descriptors beyond standard input, output and error are refused; no child was started.'
+                raise error
+            options = {**options, 'close_fds': True, 'pass_fds': ()}
         stdin_data = options.pop('stdin_data', None)
         entry = self.enter(ticket)
         process = None
@@ -749,8 +763,9 @@ class OwnedExecutionRegistry:
                 arguments = launcher.attach_arguments(started)
                 # The container client starts from this process's environment, without CoCoLo's own
                 # credentials or endpoints (A2M1-1).
-                options = {**options, "env": {**without_cocolo_variables(os.environ), RUN_TAG_VARIABLE: run_tag},
-                           "stdin": subprocess.DEVNULL}
+                # D1673: its Podman names are the runner's own snapshot, as for every other podman command.
+                child = launcher.attach_environment(started, without_cocolo_variables(os.environ))
+                options = {**options, "env": {**child, RUN_TAG_VARIABLE: run_tag}, "stdin": subprocess.DEVNULL}
             journal = self.launch_journal
             if journal is not None and launcher is None:
                 # Durably on disk before the child exists: a run whose entry never

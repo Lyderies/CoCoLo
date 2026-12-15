@@ -268,6 +268,15 @@ def canary_results(
 
 
 class VerifiedQaTests(unittest.TestCase):
+    def setUp(self):
+        # These disposable QA trees stand in for an admitted owner's landed root.
+        # Dedicated U20 tests exercise the unmocked workspace/temporary refusals.
+        from codex_agents import host_paths, git_admission, session_guard
+        from unittest import mock
+        self.enterContext(mock.patch.object(host_paths, 'temp_roots', return_value=set()))
+        self.enterContext(mock.patch.object(session_guard, 'scratch_folders', return_value=[]))
+        self.enterContext(mock.patch.object(git_admission, 'check_outside_workspaces'))
+
     def qa_scratch(self) -> Path:
         """An existing directory to hold each check's private scratch, outside the project."""
 
@@ -477,7 +486,7 @@ class VerifiedQaTests(unittest.TestCase):
                 check=True,
             )
             scratch = self.qa_scratch()
-            report = run_operational_check_suite(root, scratch_root=scratch)
+            report = run_operational_check_suite(root, registered_root=root, scratch_root=scratch)
             self.assertTrue(report["deterministic_checks"][0]["passed"])
             self.assertTrue(report["security_checks"][0]["passed"])
             # Each check ran from a private directory under the given root, removed after.
@@ -1019,7 +1028,7 @@ class VerifiedQaTests(unittest.TestCase):
                 check=True,
             )
             diagnostics = []
-            report = run_operational_check_suite(root, scratch_root=self.qa_scratch(),
+            report = run_operational_check_suite(root, registered_root=root, scratch_root=self.qa_scratch(),
                                                  diagnostics=diagnostics)
         self.assertEqual({"check_id": "security", "status": "failed", "return_code": 1,
                           "reason_code": "nonzero_exit"}, diagnostics[1])
@@ -1095,7 +1104,7 @@ class VerifiedQaTests(unittest.TestCase):
                 "codex_agents.learning_engine._sandboxed_check_argv",
                 side_effect=tamper,
             ):
-                report = run_operational_check_suite(root, scratch_root=self.qa_scratch())
+                report = run_operational_check_suite(root, registered_root=root, scratch_root=self.qa_scratch())
             self.assertFalse(report["deterministic_checks"][0]["passed"])
             self.assertFalse(report["security_checks"][0]["passed"])
 
@@ -1244,7 +1253,7 @@ class VerifiedQaTests(unittest.TestCase):
                 check=True,
             )
 
-            report = run_operational_check_suite(root, scratch_root=self.qa_scratch())
+            report = run_operational_check_suite(root, registered_root=root, scratch_root=self.qa_scratch())
             self.assertTrue(report["deterministic_checks"][0]["passed"])
             self.assertTrue(report["security_checks"][0]["passed"])
             self.assertFalse((root / "forbidden").exists())
@@ -1324,7 +1333,7 @@ class VerifiedQaTests(unittest.TestCase):
                 check=True,
             )
 
-            report = run_operational_check_suite(root, scratch_root=self.qa_scratch())
+            report = run_operational_check_suite(root, registered_root=root, scratch_root=self.qa_scratch())
             self.assertTrue(report["deterministic_checks"][0]["passed"])
             self.assertTrue(report["security_checks"][0]["passed"])
 
@@ -1382,7 +1391,7 @@ class VerifiedQaTests(unittest.TestCase):
 
             diagnostics = []
             with patch("codex_agents.learning_engine.MAX_QA_TEMP_BYTES", 1024):
-                report = run_operational_check_suite(root, scratch_root=self.qa_scratch(),
+                report = run_operational_check_suite(root, registered_root=root, scratch_root=self.qa_scratch(),
                                                      diagnostics=diagnostics)
             self.assertEqual("temporary_storage_limit", diagnostics[0]["reason_code"])
             self.assertFalse(report["deterministic_checks"][0]["passed"])
@@ -2361,7 +2370,7 @@ class InstalledEvidenceTests(unittest.TestCase):
             }
             route = route_task(task, policy, primary_provider="claude")
             self.assertEqual(
-                ("claude", "claude-haiku-5-5", "claude_agents_researcher"),
+                ("claude", "claude-sonnet-5-5", "claude_agents_researcher"),
                 (route["provider"], route["model"], route["agent_type"]),
             )
 

@@ -549,20 +549,31 @@ def _read_jsonl_cut(path):
     return rows, bad, cut
 
 
+_IMMUTABLE = []
+
+
+def _immutable():
+    """The snapshot module. Run as a script (the setup engine starts the core by file path, isolated, so neither a package
+    nor the script folder is on sys.path) a relative import cannot work: the sibling file is loaded from its path."""
+    if not _IMMUTABLE:
+        try:
+            from . import immutable_import as module
+        except ImportError:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("codex_agents_immutable_import",
+                                                          str(Path(__file__).with_name("immutable_import.py")))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        _IMMUTABLE.append(module)
+    return _IMMUTABLE[0]
+
+
 def _read_jsonl_file(path):
     cut = False
     try:
-        fd = _open_nofollow(path, os.O_RDONLY)
-        with os.fdopen(fd, "rb") as handle:
-            size = os.fstat(handle.fileno()).st_size
-            if size > READ_MAX_BYTES:  # read the newest tail only, from the first whole line
-                cut = True
-                handle.seek(size - READ_MAX_BYTES)
-                data = handle.read(READ_MAX_BYTES)
-                newline = data.find(b"\n")
-                data = data[newline + 1:] if newline != -1 else b""
-            else:
-                data = handle.read(READ_MAX_BYTES)
+        snapshot = _immutable().snapshot
+        data, info = snapshot(path, READ_MAX_BYTES, tail=True, with_info=True)
+        cut = info.st_size > READ_MAX_BYTES
         text = data.decode("utf-8")
     except FileNotFoundError:
         return None, 0, False
@@ -576,7 +587,8 @@ def _read_jsonl_file(path):
         if not line.strip():
             continue
         try:
-            row = json.loads(line)
+            parse_json = _immutable().parse_json
+            row = parse_json(line)
         except (ValueError, RecursionError):
             bad += 1
             continue
@@ -590,14 +602,11 @@ def _read_jsonl_file(path):
 def _read_json(path, *, regular=False):
     """Return the parsed object, or None when missing or unreadable."""
     try:
-        flags = os.O_RDONLY | (os.O_NONBLOCK if regular else 0)
-        with os.fdopen(_open_nofollow(path, flags), "rb") as handle:
-            if regular and not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return None
-            data = handle.read(READ_MAX_BYTES + 1)
+        snapshot, parse_json = _immutable().snapshot, _immutable().parse_json
+        data = snapshot(path, READ_MAX_BYTES)
         if len(data) > READ_MAX_BYTES:
             return None
-        return json.loads(data.decode("utf-8"))
+        return parse_json(data)
     except (OSError, ValueError, UnicodeDecodeError, RecursionError):
         return None
 
@@ -1718,11 +1727,11 @@ class CoreService:
         from .runner_core_records import touched_path
         unknown = {"agents": "unknown", "note": DIFF_UNAVAILABLE}
         try:
-            with os.fdopen(_open_nofollow(self.records / "changes.json", os.O_RDONLY | os.O_NONBLOCK), "rb") as handle:
-                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                    return unknown
-                data = handle.read(CHANGES_MAX_BYTES + 1)
-            doc = json.loads(data.decode("utf-8"), parse_constant=_no_constant) if len(data) <= CHANGES_MAX_BYTES else None
+            snapshot, parse_json = _immutable().snapshot, _immutable().parse_json
+            raw = snapshot(self.records / "changes.json", CHANGES_MAX_BYTES)
+            if len(raw) > CHANGES_MAX_BYTES:
+                return unknown
+            doc = parse_json(raw, parse_constant=_no_constant)
         except (OSError, ValueError, UnicodeDecodeError, RecursionError):
             return unknown
         count = (lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0)  # noqa: E731
@@ -3005,25 +3014,43 @@ class CoreService:
         return 0
 
     def _scan_max_id(self, prefix):
-        """The highest id with this prefix in its whole record, streamed line by line (no size cap): used only
-        when ids.json has no counter for it yet."""
+        """The highest id with this prefix in its whole record, read in pinned windows that end on line boundaries (the
+        record has no size cap, but a line longer than READ_MAX_BYTES, completed or not, is refused): used
+        only when ids.json has no counter for it yet. A record that vanishes after its first window is refused, never
+        taken as absent."""
         name, key = ID_SOURCES[prefix]
-        best = 0
+        best = offset = 0
         try:
-            with os.fdopen(_open_nofollow(self.records / name, os.O_RDONLY), "rb") as handle:
-                for n, line in enumerate(handle):
-                    if n % 5000 == 4999:
+            immutable = _immutable()
+            path, offset, carry, window, n = self.records / name, 0, b"", min(READ_MAX_BYTES, 1 << 20), 0
+            while True:
+                chunk = immutable.snapshot_region(path, offset, window)
+                offset += len(chunk)
+                if chunk:
+                    *lines, carry = (carry + chunk).split(b"\n")
+                    if len(carry) > READ_MAX_BYTES:
+                        raise OSError("a line of the %s record is over the read limit" % name)
+                else:  # the end of the record: what is left is the last line, which had no newline
+                    lines, carry = ([carry] if carry else []), b""
+                for line in lines:
+                    if len(line) > READ_MAX_BYTES:  # any line, completed or not, is read whole only up to the limit
+                        raise OSError("a line of the %s record is over the read limit" % name)
+                    n += 1
+                    if n % 5000 == 0:
                         self._check_current()
                     if key.encode() not in line:
                         continue
                     try:
-                        row = json.loads(line)
+                        row = immutable.parse_json(line)
                     except (ValueError, RecursionError):
                         continue
                     if isinstance(row, dict):
                         best = max(best, self._id_number(row.get(key), prefix))
+                if not chunk:
+                    break
         except FileNotFoundError:
-            pass
+            if offset:  # a window was already read: the record was removed meanwhile, which is not "no id used yet"
+                raise ApiError("unavailable", "the %s record cannot be read to number a new id" % name)
         except OSError:
             raise ApiError("unavailable", "the %s record cannot be read to number a new id" % name)
         return best

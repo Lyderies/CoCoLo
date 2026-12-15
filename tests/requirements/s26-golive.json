@@ -1,0 +1,30 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-ACT-1",
+   "source": "tests/requirements/s26-golive.json#GL-ACT-1",
+   "statement": "Every go-live gate is an ACTIVATION_BLOCKERS entry and refuses before any machine, state or engine access; a gate closes only through a reviewed change that carries its evidence, never through a flag. The runner gates runner_write_profile, runner_store, independent_deadline, runner_transport and login_confidentiality are added."
+  },
+  {
+   "id": "GL-ACT-2",
+   "source": "tests/requirements/s26-golive.json#GL-ACT-2",
+   "statement": "The explicit settings= seam of launcher_for (and direct ContainerLauncher construction) cannot be reached from any production or runner route; only tests and the primary probe pass it."
+  },
+  {
+   "id": "GL-ACT-3",
+   "source": "tests/requirements/s26-golive.json#GL-ACT-3",
+   "statement": "The runner stays off (RUNNER-OFF-1) until every go-live gate is closed; turning it on is the same reviewed change that removes the last gate."
+  },
+  {
+   "id": "GL-ID-1",
+   "source": "tests/requirements/s26-golive.json#GL-ID-1",
+   "statement": "The selected CoCoLo login is bound to the admitted account identity, and so are its before and after observations. A mismatch before launch is refused before registration, with no slot or capacity taken. A mismatch in the after observation settles the run as identity-mismatch: it is never counted against the admitted account, and the owner is alerted."
+  },
+  {
+   "id": "GL-ID-5",
+   "source": "tests/requirements/s26-golive.json#GL-ID-5",
+   "statement": "A claim that was sent and then denied, with no dispatch, releases its login admission reservation."
+  }
+ ]
+}

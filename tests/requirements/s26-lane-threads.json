@@ -1,0 +1,33 @@
+{
+ "authority": "docs/requirements/s26/LANE-THREADS.md",
+ "requirements": [
+  {
+   "id": "GL-LANE-THREADS-L1",
+   "statement": "D1297 L1: Run SignatureLaneRestartTests in-process and assert with a bounded wait that no signature-fixed-worker thread they started survives."
+  },
+  {
+   "id": "GL-LANE-THREADS-L2",
+   "statement": "D1297 L2: Test-only cleanup releases abandoned workers after all abandonment assertions, without production or service_harness assertion changes."
+  },
+  {
+   "id": "GL-LANE-THREADS-L3",
+   "statement": "D1297 L3: Signature restart cases leave no worker threads that could contaminate a following settlement driver suite in the same process."
+  },
+  {
+   "id": "GL-LANE-THREADS-L4",
+   "statement": "D1300 L4: Billing restart fixtures release and join every abandoned signature worker after test assertions, including partial bootstrap, using shared test-only cleanup."
+  },
+  {
+   "id": "GL-LANE-THREADS-L5",
+   "statement": "D1302 L5: Shared test-only cleanup releases and joins all four service worker kinds after each lane-restart test, including partial setup and all generations."
+  },
+  {
+   "id": "GL-LANE-THREADS-L6",
+   "statement": "D1302 L6: Discover every test class in the lane-restart module and check all four service worker names after every individual case."
+  },
+  {
+   "id": "GL-LANE-THREADS-L7",
+   "statement": "D1303 L7: Observation fixture cleanups drain in-flight work successfully before final worker release; M4 assertions and all-class zero-survivor checks remain intact."
+  }
+ ]
+}

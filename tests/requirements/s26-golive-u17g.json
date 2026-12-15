@@ -1,0 +1,50 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-SCOPE-2",
+   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2",
+   "statement": "OD-4 (D1124): billing checks are unavailable on host or container while any runner session exists. Stale or unreadable records fail closed. Refusal explains why and when checks return; billing is available again only once no session remains. No S27b billing feature is enabled."
+  },
+  {
+   "id": "GL-SCOPE-2-F1",
+   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2-F1",
+   "statement": "U17g-FIX-R1.md F1: CoCoLo child marker determines billing child identity; hostname collisions and unrelated engine markers consult inventory. Ambiguous child identity fails closed with a diagnosis and supported host-shell retry."
+  },
+  {
+   "id": "GL-SCOPE-2-F2",
+   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2-F2",
+   "statement": "U17g-FIX-R1.md F2: Billing scope fixtures isolate the engine marker even on Podman hosts; an explicit engine-marker test proves inventory is consulted."
+  },
+  {
+   "id": "GL-SCOPE-2-F3",
+   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2-F3",
+   "statement": "U17g-FIX-R1.md F3: Billing refusal names the blocking session or unrecognised/unreadable record and file, explains when billing returns, and names ending the session and the existing release-custody path."
+  },
+  {
+   "id": "GL-SCOPE-2-F4",
+   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2-F4",
+   "statement": "U17g-FIX-R1.md F4: Both host CLI billing callers render refusals plainly without traceback; automatic usage recheck preserves its snapshot. Lost-reply recovery refuses during sessions and resumes after the last session ends."
+  },
+  {
+   "id": "GL-SCOPE-2-F5",
+   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2-F5",
+   "statement": "U17g-FIX-R1.md F5: Billing account client rechecks scope after identity generation and immediately before account access so intervening session registration refuses."
+  },
+  {
+   "id": "GL-SCOPE-2-G1",
+   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2-G1",
+   "statement": "U17g-FIX-R2.md G1: Any CoCoLo containment evidence refuses billing: environment marker, immutable read-only launcher mount, or contained hostname plus engine marker; unrelated hosts and containers consult inventory. Never advise changing markers."
+  },
+  {
+   "id": "GL-SCOPE-2-G2",
+   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2-G2",
+   "statement": "U17g-FIX-R2.md G2: Bounded printable billing diagnostics identify all blockers and projects, name private-folder ownership and 0700 repair, and offer custody-proven owner-command recovery of malformed records."
+  },
+  {
+   "id": "GL-SCOPE-2-G3",
+   "source": "tests/requirements/s26-golive-u17g.json#GL-SCOPE-2-G3",
+   "statement": "U17g-FIX-R2.md G3: Both account-client rechecks inside the try block propagate exactly BridgeRefused to callers."
+  }
+ ]
+}

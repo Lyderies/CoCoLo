@@ -7,9 +7,11 @@ import unittest
 from unittest import mock
 
 from tests.support import ORCHESTRATION_ROOT
+from tests import golive_native_paths
 from test_framework import requirements
 from tests.test_s17c_provider_adapters import configuration
 from codex_agents.adapters import installed_adapters
+from codex_agents import child_launch
 from codex_agents.installed_catalogue import installed_context, load_context
 from codex_agents.model_catalogue import catalogue_schema, load_catalogue
 from codex_agents.provider_registry import ConfigurationError, load_registry
@@ -218,6 +220,9 @@ class InstalledCatalogueTests(unittest.TestCase):
 
 
 class InstalledExecutionTests(unittest.TestCase):
+    def setUp(self):
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
+
     @requirements('PP-2.1', 'PP-3.1')
     def test_real_write_transports_are_declared_but_refused_before_preparation(self):
         from codex_agents.providers import launch_registered
@@ -329,7 +334,13 @@ def launch_transcript(module, provider):
             mock.patch.object(module.time, 'monotonic', return_value=1.0), \
             mock.patch.object(providers, '_home', return_value='/trusted/account'), \
             mock.patch.object(providers, 'trusted_search_path', return_value='/trusted/bin'), \
-            mock.patch.object(providers.pwd, 'getpwuid', return_value=SimpleNamespace(pw_name='fixture')):
+            mock.patch.object(providers.pwd, 'getpwuid', return_value=SimpleNamespace(pw_name='fixture')), \
+            mock.patch.object(child_launch, 'runner_session_active', return_value=None), \
+            mock.patch.object(child_launch, 'check_codex_personal_instructions', return_value=None), \
+            mock.patch('codex_agents.adapters.codex.check_codex_personal_instructions', return_value=None):
+        # Fixture (D1679, 109-C): the faked account home '/trusted/account' does not exist; S47E-R2 correctly refuses a
+        # Codex home it cannot lstat, so the check is set aside here (it has its own tests, test_s47e_personal_refusal).
+        # D1334: no runner session (the U16 launch-time session check reads the owner's home, which this fixture fakes).
         result, report = getattr(module, 'run_' + provider)(**options)
         return {'argv': run.call_args.args[0], 'stdin': run.call_args.kwargs['stdin_data'].decode(), 'environment': run.call_args.kwargs['environment'],
                 'cwd': str(run.call_args.kwargs['cwd']), 'deadline_seconds': run.call_args.kwargs['deadline_seconds'],
@@ -348,6 +359,9 @@ class ReadOnlyTranscriptTests(unittest.TestCase):
 
 
 class RealObservationTests(unittest.TestCase):
+    def setUp(self):
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
+
     @requirements('PP-4.1', 'PP-4.2')
     def test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates(self):
         from codex_agents.admission_metadata import admit_registered
@@ -421,6 +435,9 @@ def probe_transcript(bridge_module, worker_module):
 
 
 class BillingTranscriptTests(unittest.TestCase):
+    def setUp(self):
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
+
     @requirements('PP-4.1', 'PP-5.1')
     def test_probe_protocol_and_normalized_record_bytes_match_round_one(self):
         from codex_agents import bridge, billing_probe_worker
@@ -429,6 +446,9 @@ class BillingTranscriptTests(unittest.TestCase):
 
 
 class SecurityCorrectionTests(unittest.TestCase):
+    def setUp(self):
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
+
     fixture = InstalledCatalogueTests.fixture
 
     @requirements('PP-1.2', 'PP-8.3')

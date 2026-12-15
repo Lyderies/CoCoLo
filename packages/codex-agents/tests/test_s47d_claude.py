@@ -11,13 +11,16 @@ S47D-F1: a managed CLAUDE.md or managed `.claude/rules` folder (loaded whatever 
 Claude child launch with the named reason `managed_instructions_present`, like the managed settings paths.
 """
 # ruff: noqa: I001 -- tests.support bootstraps the native package import path.
+import io
 import json
 import os
 from pathlib import Path
 import posixpath
+import queue
 import re
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -639,6 +642,125 @@ class RunnerProcessStopTests(unittest.TestCase):
         self.assertTrue(transport.close(0, 0, 0.5, 2))
 
 
+class RunnerRefusalDeliveryTests(unittest.TestCase):
+    """The reader's own process stop must not abandon its refusal notification to an active runner."""
+    __why_not_scenario__ = WHY
+    REFUSAL = {'type': '_eof', 'reason': 'init_memory_present'}
+
+    def reader(self, *, full=False, memory=True, closed=False):
+        init = init_frame(plugins=[PRIVACY], **({'memory_paths': {'auto': '/memory'}} if memory else {}))
+
+        class Proc:
+            def __init__(self):
+                self.stdout = io.StringIO(''.join(json.dumps(frame) + '\n' for frame in
+                                                 [init, {'type': 'assistant'}, result_frame()]))
+                self._abandon = threading.Event()
+                self.stops = []
+
+            def end(self, steps):
+                self.stops.append(steps)
+                self._abandon.set()
+                return True
+
+            def close_stdin(self):
+                pass
+
+        proc = Proc()
+
+        class ObservedQueue(queue.Queue):
+            def __init__(self):
+                super().__init__(maxsize=1)
+                self.attempted = threading.Event()
+                self.stopped_at_offer = []
+
+            def put(self, item, block=True, timeout=None):
+                self.stopped_at_offer.append(proc._abandon.is_set())
+                self.attempted.set()
+                return super().put(item, block, timeout)
+
+        transport = ClaudeTransport({})
+        if closed:
+            transport.close(0, 0, 0, 0)
+        transport.proc = proc
+        transport.events = q = ObservedQueue()
+        if full:
+            q.put({'type': 'already_queued'})
+            q.attempted.clear()
+            q.stopped_at_offer.clear()
+        worker = threading.Thread(target=transport._read, args=(proc, q, transport._reader_closed), daemon=True)
+
+        def cleanup():
+            transport.close(0, 0, 0, 0)
+            worker.join(2)
+
+        self.addCleanup(cleanup)
+        worker.start()
+        return transport, worker
+
+    @requirements('S47D-K2', why_not_scenario=WHY)
+    def test_refusal_is_delivered_after_process_abandonment_without_provider_frames(self):
+        transport, worker = self.reader()
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(transport.proc._abandon.is_set())
+        self.assertEqual(1, len(transport.proc.stops))
+        self.assertEqual([True], transport.events.stopped_at_offer)
+        self.assertEqual(self.REFUSAL, transport.poll(0))
+        self.assertIsNone(transport.poll(0))
+
+    @requirements('S47D-K2', why_not_scenario=WHY)
+    def test_refusal_waits_for_space_after_stopping_the_process(self):
+        transport, worker = self.reader(full=True)
+        self.assertTrue(transport.events.attempted.wait(2))
+        self.assertTrue(transport.proc._abandon.is_set())
+        self.assertTrue(worker.is_alive())
+        self.assertEqual(1, transport.events.qsize())
+        self.assertEqual({'type': 'already_queued'}, transport.poll(0))
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(self.REFUSAL, transport.poll(0))
+        self.assertIsNone(transport.poll(0))
+
+    @requirements('S47D-K2', why_not_scenario=WHY)
+    def test_close_cancels_refusal_waiting_on_a_full_queue(self):
+        transport, worker = self.reader(full=True)
+        self.assertTrue(transport.events.attempted.wait(2))
+        self.assertTrue(worker.is_alive())
+
+        def end(steps):
+            # Cancellation must precede close's potentially slow process-group waits.
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+            return True
+
+        with mock.patch.object(transport.proc, 'end', side_effect=end):
+            self.assertTrue(transport.close(0, 0, 0, 0))
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual({'type': 'already_queued'}, transport.poll(0))
+        self.assertIsNone(transport.poll(0))
+
+    @requirements('S47D-K2', why_not_scenario=WHY)
+    def test_close_before_refusal_drops_even_an_empty_queue_notification(self):
+        transport, worker = self.reader(closed=True)
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(transport.proc._abandon.is_set())
+        self.assertEqual([], transport.events.stopped_at_offer)
+        self.assertIsNone(transport.poll(0))
+
+    @requirements('S47D-K2', why_not_scenario=WHY)
+    def test_ordinary_abandonment_still_cancels_provider_and_eof_delivery(self):
+        transport, worker = self.reader(full=True, memory=False)
+        self.assertTrue(transport.events.attempted.wait(2))
+        transport.proc._abandon.set()
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(transport._reader_closed.is_set())
+        self.assertEqual({'type': 'already_queued'}, transport.poll(0))
+        self.assertIsNone(transport.poll(0))
+
+
 class RunnerManagedSourceTests(unittest.TestCase):
     """S47D-A1: the runner session refuses to start a Claude child while a managed CLAUDE.md, a managed .claude/rules
     folder or managed settings exist, BEFORE any process is spawned, like the gated dispatch, the client check and the
@@ -1044,6 +1166,11 @@ PUBLISHED_0889 = '1d745d6d57d6653651eea2e57456925b97ed4e4f194a234441d6ec312ceec3
 PUBLISHED_0890 = '0b8582d3654a74a80899497c144cf9ce110451c22b2ad7ebfdf57717e6669933'
 PUBLISHED_0891 = '9ae116eeee2fbbea9918e46dfc35035ab725eb87d20da9468da4367dd4a7e5b8'
 PUBLISHED_0892 = '4726d9cfbbe1a0f219e84406a86714ca864e864fc48909aa37b009e12aa53de8'
+PUBLISHED_0893 = '2992f9789ef51d782c0cec79927c94d2639c1fc74bd605586ae6b5dcbf9178fe'
+RECORDED_0894 = '4a8599d647a0e2c27910a2e023bfff1dd9dfe2b416133dc7f4ac039a0789dcb7'
+RECORDED_0895 = '72dda5985fadbf4a86c98e6b0fbd0fc073bedc2b502f31e4d346d8d51b8e24fc'
+RECORDED_0896 = 'c5f1d74fe3118bb9bb8a42c2014ea316afc72d19071ed0ada07c24f637c506be'
+RECORDED_0897 = '512759a9d0c4bdb971c9ab5ac37098d7fd6920ec82f086fc901ee7a8d2169057'
 
 
 class VersionRecordTests(unittest.TestCase):
@@ -1056,20 +1183,52 @@ class VersionRecordTests(unittest.TestCase):
         package = ORCHESTRATION_ROOT.parent.parent.parent
         version = (package / 'native-package' / 'VERSION').read_text().strip()
         releases = json.loads((package / 'runtime-releases.json').read_text())
-        # Codex 0.177.1 admission changed the runtime after 0.8.92 was published.
-        self.assertEqual('0.8.93', version)
+        # Retain direct state read compatibility after local 0.8.97.
+        self.assertEqual('0.8.108', version)
         self.assertEqual(PUBLISHED_0888, releases['0.8.88'])
         self.assertEqual(PUBLISHED_0889, releases['0.8.89'])
         self.assertEqual(PUBLISHED_0890, releases['0.8.90'])
         self.assertEqual(PUBLISHED_0891, releases['0.8.91'])
         self.assertEqual(PUBLISHED_0892, releases['0.8.92'])
-        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.93'])
+        self.assertEqual(PUBLISHED_0893, releases['0.8.93'])
+        self.assertEqual(RECORDED_0894, releases['0.8.94'])
+        self.assertNotEqual(RECORDED_0894, COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(RECORDED_0895, releases['0.8.95'])
+        self.assertNotEqual(RECORDED_0895, COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(RECORDED_0896, releases['0.8.96'])
+        self.assertNotEqual(RECORDED_0896, COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(RECORDED_0897, releases['0.8.97'])
+        self.assertNotEqual(RECORDED_0897, COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases['0.8.108'])
         self.assertNotEqual(PUBLISHED_0888, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0889, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0890, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0891, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(PUBLISHED_0892, COLLECTOR_RUNTIME_DIGEST)
-        self.assertEqual(['0.8.92', '0.8.93'], list(releases)[-2:])
+        self.assertNotEqual(PUBLISHED_0893, COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(['0.8.93', '0.8.94', '0.8.95', '0.8.96', '0.8.97', '0.8.98', '0.8.99', '0.8.100', '0.8.101', '0.8.102', '0.8.103', '0.8.104', '0.8.105', '0.8.106', '0.8.107', '0.8.108'], list(releases)[-16:])
+        self.assertEqual('9d92bce00985bdaccee77bb3fed3d918850c9587b5d938cd25ebed1e48be8658', releases['0.8.107'])
+        self.assertNotEqual(releases['0.8.107'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('c27d78f8eb37a2b02ab0ad9adbdfc44e86dd00586945e90ce7d64c07d0421ba6', releases['0.8.106'])
+        self.assertNotEqual(releases['0.8.106'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('456061cf30011ce8c0bc375daacef9bbc42e25863faf38f854bb1b81f296ed8e', releases['0.8.105'])
+        self.assertNotEqual(releases['0.8.105'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('ea6968e378bae5e5bf62e66e120588ab914ef8e732ef64a7034bde61360d72b5', releases['0.8.104'])
+        self.assertNotEqual(releases['0.8.104'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('b457e602684bef43980384cf99f73cb8501e226d6e9568fd1d267fefd4d2c64f', releases['0.8.103'])
+        self.assertNotEqual(releases['0.8.103'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('8a30377d643dfc7cabf4647a13465ed88968dbc06badbfc2acffe532a96067d4', releases['0.8.102'])
+        self.assertNotEqual(releases['0.8.102'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('50c812324c0a54715d4c416aafc7ffe08397ee1a6bbb71723dcf7006bf4060f2', releases['0.8.101'])
+        self.assertNotEqual(releases['0.8.101'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('28b1478c2622cf69d1386dc4dd7614f22538a749969c981b62a79a849b3b936b', releases['0.8.100'])
+        self.assertNotEqual(releases['0.8.100'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('1a742e1103d2c6bdc8cc6c255b590eb1b4b26e28d195767a7bafc24b01e54191', releases['0.8.99'])
+        self.assertNotEqual(releases['0.8.99'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            'c0d15547fe20e3cf96aca84b27aaf8f7bf1b1536f4f3da6a1e1c4775456ecefc', releases['0.8.98'],
+        )
+        self.assertNotEqual(releases['0.8.98'], COLLECTOR_RUNTIME_DIGEST)
 
 
 if __name__ == '__main__':

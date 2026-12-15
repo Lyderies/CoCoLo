@@ -13,6 +13,43 @@ REGISTERED = {"FAKE_REGISTER": '{"ready": true, "state_moved": null}'}
 
 
 class SetupUpdateSupport(DirectDriverMixin, WizardTerminalTests):
+    # Project update / answers contracts on an initialized machine. Invalid answers
+    # remain an empty-home refusal; new tests do not opt in automatically.
+    established_home_tests = WizardTerminalTests.established_home_tests | frozenset({
+        "test_B4t_a_failed_service_stop_is_resumable_before_the_installer_writes",
+        "test_B4t_a_predecessor_that_becomes_unverified_is_refused_before_any_write",
+        "test_B4t_the_busy_takeover_finishes_before_install_and_completes_after_service_start",
+        "test_B4t_unverified_predecessor_is_refused_before_anything_is_installed",
+        "test_SUW_1_configure_update_menu_shows_no_unfinished_notice_for_its_own_hand_over",
+        "test_SUW_1_update_command_shows_no_unfinished_notice_for_its_own_hand_over",
+        "test_SUW_1_update_this_project_menu_shows_no_unfinished_notice_for_its_own_hand_over",
+        "test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command",
+        "test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces",
+        "test_SUW_4_a_stopped_update_command_says_stopped_and_names_the_files",
+        "test_SUW_4_a_stopped_update_from_the_menu_says_stopped_and_names_the_files",
+        "test_U1_a_project_without_an_install_is_refused_before_anything_changes",
+        "test_U1_an_installed_project_is_updated_with_no_menu_and_only_the_attestation_asks",
+        "test_U1_the_update_reuses_the_projects_provider_choices",
+        "test_U2_the_menu_entry_update_this_project_does_the_same",
+        "test_U2_update_from_the_menu_after_continuing_past_a_failed_check_stops",
+        "test_U3_a_fresh_project_is_installed_from_an_answers_file_with_no_menu",
+        "test_U3_commit_false_leaves_the_install_uncommitted",
+        "test_U3_records_that_need_a_choice_follow_the_answer",
+        "test_U6_a_client_that_is_not_signed_in_stops_the_update_and_changes_nothing",
+        "test_U6_a_refused_project_is_not_remembered",
+        "test_U6_a_step_marked_failed_ends_the_update_with_exit_1",
+        "test_U6_records_that_need_the_owners_choice_stop_the_update",
+        "test_U6_the_update_stops_at_the_first_failed_step_and_runs_nothing_after_it",
+        "test_U6_uncommitted_managed_files_stop_the_update_and_change_nothing",
+        "test_U8_a_service_that_cannot_start_stops_the_update_with_its_reason",
+        "test_U8_the_update_starts_the_projects_new_service_once_the_collector_is_ready",
+        "test_UPDFIX_3_a_check_that_cannot_tell_refuses_before_anything_is_installed",
+        "test_UPDFIX_3_a_check_that_does_not_refuse_leaves_the_update_as_it_was",
+        "test_UPDFIX_3_a_refusal_at_the_check_before_the_install_leaves_the_remembered_projects_alone",
+        "test_UPDFIX_3_a_refused_project_is_not_remembered",
+        "test_UPDFIX_3_an_interactive_refused_update_leaves_the_remembered_projects_alone",
+    })
+
     shared_pycache = True  # TESTSPEED-2 (as test_setup_straight): one bytecode cache for the interpreters the wizard starts
 
     def installed(self) -> Path:

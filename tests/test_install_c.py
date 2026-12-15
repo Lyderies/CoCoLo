@@ -25,6 +25,7 @@ from test_install import (  # noqa: E402
     inventory,
     make_target,
     outside_temporary_folders,
+    own_owner_state,
     sys,
 )
 
@@ -35,11 +36,12 @@ class OwnerCommandsFromThisCheckoutTests(unittest.TestCase):
     project's own copy would, and install-codex-rule copies exactly this checkout's runtime."""
 
     def setUp(self) -> None:
+        self.enterContext(own_owner_state())  # D1712
         outside = outside_temporary_folders()
         if outside is None:
             self.skipTest("no folder outside the temporary roots is available")
         self.base, _ = installed_base(self, "installed-packages-owner", self.build_installed,
-                                      prefix="agent-orch-test-", directory=outside)
+                                      prefix="agent-orch-test-", directory=outside, initialized=True)
         self.home = self.base / "home"
         self.target = self.base / "target"
         self.installed_cli = self.target / ".codex" / "orchestration" / "cli.py"

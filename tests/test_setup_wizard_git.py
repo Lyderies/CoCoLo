@@ -18,6 +18,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from setup_wizard import effects  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tests"))
+from setup_fixture_state import guard_state_at, prepared_account_home  # noqa: E402
+
 IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
             "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.invalid"}
 
@@ -28,6 +31,14 @@ class GitEffectTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.project = Path(os.path.realpath(directory.name)) / "project"
         self.project.mkdir()
+        # D1757: these tests' subject is the Git effects of an installed account; a fresh runner account has no owner
+        # state, so the installer rightly answers "not set up" and the spawn guard refuses Git. Own private prepared state.
+        state_holder = tempfile.TemporaryDirectory()
+        self.addCleanup(state_holder.cleanup)
+        self.account_home = prepared_account_home(state_holder.name)
+        scope = guard_state_at(self.account_home, effects.installer().attest.host_paths)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
         for name, value in IDENTITY.items():
             previous = os.environ.get(name)
             os.environ[name] = value
@@ -51,6 +62,26 @@ class GitEffectTests(unittest.TestCase):
         found = effects.git_changes(self.project, [".codex"])
         self.assertEqual([".codex/added", ".codex/new", ".codex/old"], found)
         self.assertEqual([], effects.git_changes(self.project, [".claude"]))
+
+    @__import__('test_framework').requirements('CI-OWNER-STATE-1', why_not_scenario='Fixture state of in-process Git effects; the wizard journeys are covered by test_setup_sh.')
+    def test_the_effects_run_against_the_tests_own_prepared_owner_state(self) -> None:
+        """D1757: on a fresh runner account the installer would answer "not set up" (git_changes None); the fixture
+        gives these tests a private prepared owner state, and the product guard is untouched."""
+        self.assertFalse(effects.installer().owner_state_not_set_up())
+        self.assertEqual([], effects.git_changes(self.project, [".codex"]))
+
+    @__import__('test_framework').requirements('CI-OWNER-STATE-1', why_not_scenario='Fixture state of in-process Git effects; the wizard journeys are covered by test_setup_sh.')
+    def test_a_commit_process_finds_the_tests_own_prepared_owner_state(self) -> None:
+        """CI run 5: git_commit starts the installer's git tool as a separate process, which does not see the
+        in-process account patch. On a fresh runner account the real home has no owner state, so that process judged the
+        repository unavailable. The process must resolve the same prepared state root as this fixture (via HOME and
+        XDG_STATE_HOME, which it inherits)."""
+        module_file = effects.attest().clone_module("host_paths").__file__
+        program = ("import importlib.util, sys; s = importlib.util.spec_from_file_location('hp', sys.argv[1]); "
+                   "m = importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.default_state_root())")
+        done = subprocess.run([sys.executable, "-I", "-B", "-c", program, module_file], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, env=os.environ.copy(), check=True)
+        self.assertEqual(str(self.account_home / ".local" / "state" / "codex-agents"), done.stdout.strip())
 
     def test_paths_are_literal(self) -> None:
         """W5.2: `.codex/k*` names that file only, never a wildcard matching `.codex/kept`."""
@@ -99,6 +130,7 @@ class GitQueryTests(GitEffectTests):
 
     test_changes_name_only_changed_candidates_and_both_names_of_a_rename = None
     test_paths_are_literal = None
+    test_a_commit_process_finds_the_tests_own_prepared_owner_state = None
     test_a_helper_in_the_project_settings_stops_git = None
     test_commit_takes_exactly_the_paths_given_and_runs_no_hook = None
     test_nothing_to_commit_commits_nothing = None

@@ -266,7 +266,7 @@ if _BOUND_PROJECT is not None:
 # Signed release data is not runtime code: a protected copy reads its project's.
 RELEASES_PATH = BUNDLE_ROOT / ".codex" / "orchestration" / RELEASES_FILE
 # The copy runs only what the rule allows, plus the collector it starts.
-PROTECTED_RUNTIME_COMMANDS = frozenset(PRIMARY_HOST_COMMANDS) | {"learning-serve"}
+PROTECTED_RUNTIME_COMMANDS = frozenset(PRIMARY_HOST_COMMANDS) | {"learning-serve", "learning-update-check"}
 
 
 def _bounded_input(path: str) -> bytes:
@@ -331,15 +331,20 @@ class _PRINT_PROJECT:
     root = None
 
 
-def _print(data: object) -> None:
+def _print(data: object, *, dispatch: bool = False) -> None:
     if type(data) is dict and data.get("ready") is False and type(data.get("reason_code")) is str:
         from codex_agents.refusal_steps import next_step
         # Fixed refusal text, with a validated cooldown retry time rendered in the caller's timezone.
         data = {**data, "next_step": next_step(data["reason_code"], data.get("retry_at"))}
     if _PRINT_PROJECT.root is not None:
         from codex_agents.setup_command import qualify_reply
-        # SUW-3b: every bare `./setup.sh --update` this command prints names its project, shell-quoted.
-        data = qualify_reply(data, _PRINT_PROJECT.root)
+        # B2-5: the service compares the entire dispatch result with its stored copy.
+        # SUW-3b applies to the surrounding guidance, including all refusals.
+        if dispatch and type(data) is dict and data.get("ready") is True and "result" in data:
+            data = {key: value if key == "result" else qualify_reply(value, _PRINT_PROJECT.root)
+                    for key, value in data.items()}
+        else:
+            data = qualify_reply(data, _PRINT_PROJECT.root)
     print(json.dumps(data, indent=2, sort_keys=True))
 
 
@@ -366,7 +371,11 @@ def _usage_report(args: argparse.Namespace) -> dict:
 
 
 def _print_command_report(args: argparse.Namespace, report: dict) -> None:
-    _print(command_report(args.command, report, full=getattr(args, "full_report", False)))
+    reply = command_report(args.command, report, full=getattr(args, "full_report", False))
+    if args.command == "dispatch":
+        _print(reply, dispatch=True)
+    else:
+        _print(reply)
 
 
 def _add_assignment_context(
@@ -717,17 +726,26 @@ def _update_check_result(children, replace, *, unreadable):
 def _takeover_check_report(args):
     """Existing write-free UPDFIX evaluation plus B4t's trusted read-only plan."""
     from codex_agents.takeover_preflight import read_plan
-    from codex_agents.update_takeover import TakeoverError
+    from codex_agents.update_takeover import TakeoverError, attempt_state
+    scope = getattr(args, '_wizard_update', None)
     report = _update_check_report(args.state_root, args.project_root)
     if report['refused']:
         return report
     root = Path(args.state_root).expanduser() if args.state_root is not None else default_state_root()
     try:
+        observed = None
         if not (root / 'learning.sqlite3').exists():
             report['takeover'] = {'takeover': 'none', 'records_upgrade': False}
         else:
             plan = read_plan(LearningState(args.state_root, create=False), args.project_root)
             report['takeover'] = plan['report']
+            if scope is not None and plan['needed']:
+                observed = attempt_state(plan['intent'])
+        if scope is not None:
+            if scope and scope.get('expected') != observed:
+                raise TakeoverError('takeover_unfinished')
+            if not scope:
+                scope.update(expected=observed, action='run')
     except TakeoverError as error:
         report.update(refused=True, reason=error.code, message=str(error))
     except (CollectorError, StateError, OSError, ValueError):
@@ -740,11 +758,15 @@ def _run_update_takeover(args):
     from codex_agents.takeover_journal import TakeoverJournal, JournalError
     from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
     from codex_agents.takeover_preflight import consented_intent, read_plan
-    from codex_agents.update_takeover import TakeoverError
+    from codex_agents.update_takeover import TakeoverError, attempt_state
     root = Path(args.state_root).expanduser() if args.state_root is not None else default_state_root()
+    scope = getattr(args, '_wizard_update', None)
     try:
         os.lstat(root / 'learning.sqlite3')
     except FileNotFoundError:
+        if scope is not None:
+            error = TakeoverError('takeover_unfinished')
+            return {'ready': False, 'takeover': False, 'phase': None, 'reason_code': error.code, 'error': str(error)}
         return {'ready': True, 'takeover': False, 'phase': None}
     except OSError:
         return {'ready': False, 'takeover': False, 'phase': None,
@@ -757,6 +779,9 @@ def _run_update_takeover(args):
     try:
         validate_collector_runtime(ORCHESTRATION_ROOT / 'cli.py')
         plan = read_plan(state, args.project_root)
+        if scope is not None and (not plan['needed'] or scope.get('action') != args.action
+                                  or scope.get('expected') != attempt_state(plan['intent'])):
+            raise TakeoverError('takeover_unfinished')
         if not plan['needed']:
             return {'ready': True, 'takeover': False, 'phase': None}
         if plan['report']['records_upgrade'] and not args.upgrade_ledger:
@@ -767,11 +792,19 @@ def _run_update_takeover(args):
                 raise TakeoverError('records_upgrade_declined')
             if not fresh['needed']:
                 raise TakeoverError('predecessor_unverified')
+            if attempt_state(fresh['intent']) != attempt_state(plan['intent']):
+                raise TakeoverError('takeover_unfinished')
             # UPD-0888-11: the loss the owner accepted (the child count setup's warning showed) goes into the intent the
             # journal is created from; a resumed hand-over keeps the consent its journal recorded.
             return consented_intent(fresh['intent'], getattr(args, 'lose_children', 0))
         operations = OwnerOperations(state, ORCHESTRATION_ROOT / 'cli.py', args.project_root, checked)
         document = run_owner_takeover(operations, action=args.action)
+        if scope is not None:
+            if args.action == 'complete':
+                scope.update(expected=None, action=None)
+            else:
+                scope.update(expected=attempt_state(document),
+                             action='installed' if args.action == 'run' else 'complete')
         predecessor = next((identity for identity in (plan['intent']['predecessor_service'],
             plan['intent']['predecessor_collector']) if identity and identity['digest'] != COLLECTOR_RUNTIME_DIGEST), {})
         outcomes = (plan['intent'] if document is None else document).get('outcomes', {})
@@ -779,8 +812,10 @@ def _run_update_takeover(args):
                             outcomes.get('lost', 0) + outcomes.get('lost_held', 0))
         from codex_agents.client_runtime import account_takeover_report_client
         from codex_agents.hosts import OWNER_CLIENT
-        account = account_takeover_report_client(args.state_root, args.project_root, host_client=OWNER_CLIENT,
-                                                 predecessor_version=predecessor.get('version'), await_start=True)
+        account = None
+        if document is None or document['phase'] in ('account_done', 'installed', 'complete'):
+            account = account_takeover_report_client(args.state_root, args.project_root, host_client=OWNER_CLIENT,
+                                                     predecessor_version=predecessor.get('version'), await_start=True)
         return {'ready': True, 'takeover': True, 'phase': args.action if document is None else document['phase'],
                 'predecessor_version': predecessor.get('version'),
                 'successor_version': PACKAGE_VERSION, 'killed': operations.killed,
@@ -1416,7 +1451,19 @@ def _resolved(path: Path) -> Path:
     return Path(os.path.realpath(Path(path).expanduser()))
 
 
-def _require_protected_runtime(args: argparse.Namespace) -> None:
+# S26 go-live U9 (GL-STORE-6): podman writes this file into every container it runs. Read from the engine, never from
+# anything the child's environment names.
+CONTAINER_ENGINE_FILES = ("/run/.containerenv",)
+
+
+def _inside_container() -> bool:
+    # The launcher sets this UTS hostname; cap-drop=ALL and the namespace seccomp policy
+    # prevent the unprivileged child from changing it, even if /run is writable.
+    return (any(os.path.exists(path) for path in CONTAINER_ENGINE_FILES)
+            or os.uname().nodename == 'cocolo-contained')
+
+
+def _require_protected_runtime(args: argparse.Namespace):
     """Refuse what a protected runtime copy must not run, before anything else.
 
     The copy is what the owner's Codex rule runs outside the sandbox. It
@@ -1428,15 +1475,23 @@ def _require_protected_runtime(args: argparse.Namespace) -> None:
     (`session_guard`).
     """
 
+    # GL-STORE-6 (S26 go-live U9): the project's own CLI refuses primary-host commands inside the container too.
+    # A tool can strip its child marker, so the engine's file, not that mutable environment, decides this boundary.
+    # On the host nothing changes (no container file).
+    if (args.command in PRIMARY_HOST_COMMANDS or args.command in {"learning-update-check", "orch"}) and _inside_container():
+        raise HostCommandError(
+            "a CoCoLo child session cannot run the primary-host commands; only the primary session can"
+        )
     if not PROTECTED_RUNTIME:
         return
     if _RUNTIME_BINDING_ERROR is not None:
         raise HostCommandError(_RUNTIME_BINDING_ERROR)
-    if args.command not in PROTECTED_RUNTIME_COMMANDS:
+    runner_entry = args.command == "orch" and getattr(args, "runner_args", [])[:1] == ["run"]
+    if args.command not in PROTECTED_RUNTIME_COMMANDS and not runner_entry:
         raise HostCommandError("a protected runtime copy runs only the primary-host commands")
     # A2M2-1: only the primary session runs the primary-host commands through the owner's rule. Every CoCoLo
     # Codex child carries the child marker (child_launch), and a command the rule runs cannot drop it.
-    if args.command in PRIMARY_HOST_COMMANDS and CHILD_SESSION_MARKER in os.environ:
+    if (args.command in PRIMARY_HOST_COMMANDS or args.command in {"learning-update-check", "orch"}) and CHILD_SESSION_MARKER in os.environ:
         raise HostCommandError(
             "a CoCoLo child session cannot run the primary-host commands; only the primary session can"
         )
@@ -1449,18 +1504,24 @@ def _require_protected_runtime(args: argparse.Namespace) -> None:
             "the project's installed runtime differs from its protected copy; ask the "
             "owner to run ./setup.sh (Codex commands step)"
         )
-    # The calling Codex session may not be able to write anything the rule
-    # depends on: its home folder, ~/.codex, this copy, the clone, tool folders,
-    # the learning state, the private scratch, or a folder that contains the
-    # project (or the project's .codex, .agents or .git as a folder of its own).
+    copy = ORCHESTRATION_ROOT.parent.parent
+    clone = Path(_BINDING["clone_root"]) if _BINDING is not None else None
     try:
-        check_current_session(
-            ORCHESTRATION_ROOT.parent.parent,
-            Path(_BINDING["clone_root"]) if _BINDING is not None else None,
-            BUNDLE_ROOT,
-        )
-    except SessionRefused as exc:
+        if args.command == "learning-update-check":
+            from codex_agents.runner_check_authority import resolve_parent_runner
+            if args.project_root.resolve() != BUNDLE_ROOT.resolve() or getattr(args, "policy", None) is not None:
+                raise HostCommandError("children check roots differ from the protected runtime")
+            state = args.state_root if getattr(args, "state_root", None) is not None else default_state_root()
+            resolve_parent_runner(BUNDLE_ROOT, copy, _resolved(state))
+            args.state_root = _resolved(state)
+            return None
+        subject = check_current_session(copy, clone, BUNDLE_ROOT)
+        if args.command == "orch" and getattr(args, "runner_args", [])[:1] == ["run"]:
+            from codex_agents.runner_check_authority import admit_protected_runner
+            return admit_protected_runner(copy, clone, BUNDLE_ROOT, default_state_root(), subject=subject)
+    except (SessionRefused, ValueError) as exc:
         raise HostCommandError(str(exc)) from None
+    return None
 
 
 def _require_own_roots(args: argparse.Namespace) -> None:
@@ -2184,6 +2245,11 @@ def build_parser() -> argparse.ArgumentParser:
     orch_parser = subparsers.add_parser('orch', help='run or control the independent orchestrator runner')
     orch_parser.add_argument('runner_args', nargs=argparse.REMAINDER)
 
+    retrust_parser = subparsers.add_parser('git-retrust', help='owner-only: replace git admission for an idle workspace')
+    retrust_parser.add_argument('--workspace', type=Path, required=True)
+    retrust_parser.add_argument('--workspace-base', type=Path, required=True)
+    retrust_parser.add_argument('--state-root', type=Path)
+
     validate_parser = subparsers.add_parser("validate", help="validate a native package")
     validate_parser.add_argument("--root", type=Path, default=BUNDLE_ROOT)
     validate_parser.add_argument(
@@ -2283,6 +2349,7 @@ def build_parser() -> argparse.ArgumentParser:
         "learning-serve", help="run the single-writer local collector"
     )
     learning_serve.add_argument("--state-root", type=Path)
+    learning_serve.add_argument("--startup-lock-fd", type=int, help=argparse.SUPPRESS)
 
     learning_start_service = subparsers.add_parser(
         "learning-start-project-service",
@@ -2934,15 +3001,57 @@ def _refuse_uncommitted_read_paths(project_root: Path, assignment: dict[str, Any
             raise
 
 
-def main() -> int:
-    args = build_parser().parse_args()
+# Owner commands outside PRIMARY_HOST_COMMANDS that still take a --state-root: an installed CLI serves only its default state.
+OWNER_STATE_ROOT_COMMANDS = frozenset({"learning-update-check", "git-retrust"})
+
+
+def _foreign_owner_state_root(args: argparse.Namespace) -> bool:
+    """Whether an installed CLI was handed a state root other than its own, for any command that takes one.
+
+    The admission wrapper uses it for every command (a foreign root is never the authority); main's refusal of
+    that root applies only to PRIMARY_HOST_COMMANDS and OWNER_STATE_ROOT_COMMANDS, the commands the wrapper refuses."""
+    state_root = getattr(args, 'state_root', None)
+    return (state_root is not None and os.path.lexists(INSTALL_MANIFEST)
+            and _resolved(state_root) != _resolved(default_state_root()))
+
+
+def _cli_admission_authority(function):
+    from functools import wraps
+    @wraps(function)
+    def call():
+        from codex_agents.git_admission import admission_authority
+        args = build_parser().parse_args()
+        state_root = getattr(args, 'state_root', None)
+        if _foreign_owner_state_root(args):
+            state_root = None  # An installed CLI refuses this root (_require_own_roots); it may never become the authority.
+        with admission_authority(state_root, allow_missing=args.command == 'dispatch-preflight'):
+            return function(args)
+    return call
+
+
+@_cli_admission_authority
+def main(args) -> int:
     global _EXPLICIT_HOST_CLIENT, _COLLECTOR_UNREACHED
     _EXPLICIT_HOST_CLIENT = args.host_client
     project = getattr(args, "project_root", None)
     _PRINT_PROJECT.root = None if project is None else _resolved(project)
     _COLLECTOR_UNREACHED = False
     try:
-        _require_protected_runtime(args)
+        # U16 C2: these installed trust paths must distinguish unresolved owner
+        # authority from valid persisted custody before loading project policy.
+        if args.command in {'validate', 'route', 'learning-route', 'validate-assignment',
+                            'result-preflight', 'validate-result'}:
+            from codex_agents.git_admission import authority_root
+            try:
+                authority_root()
+            except ValueError:
+                _print({'ready': False, 'error': 'git admission authority is unresolved or unsafe'})
+                return 2
+        if args.command in OWNER_STATE_ROOT_COMMANDS and _foreign_owner_state_root(args):
+            if PROTECTED_RUNTIME and args.command == "learning-update-check":
+                raise HostCommandError("children check runner authority is unavailable or unsafe")  # the refusal a foreign root already got
+            raise OwnRootRefused("--state-root is refused: an installed CLI uses only the default learning state")
+        runner_admission = _require_protected_runtime(args)
         _require_own_roots(args)
         if args.command == "dispatch-preflight" and args.policy is not None:
             raise OwnRootRefused("--policy is refused: dispatch preflight uses its installed policy")
@@ -2950,9 +3059,15 @@ def main() -> int:
             args.policy = ORCHESTRATION_ROOT / "config" / (
                 "discovery-policy.json" if args.command == "inventory" else "routing-policy.json"
             )
+        if args.command == 'git-retrust':
+            from codex_agents.git_admission import retrust_workspace
+            report = retrust_workspace(args.state_root or default_state_root(), args.workspace,
+                                       workspace_base=args.workspace_base)
+            _print({'ready': True, 'admission': report})
+            return 0
         if args.command == 'orch':
             from codex_agents.runner import main as runner_main
-            return runner_main(args.runner_args)
+            return runner_main(args.runner_args, admission=runner_admission)
         if args.command == "kept-receipts":   # A3X4-2: plain text for the owner, asks before it moves anything
             from codex_agents.test_receipt import kept_receipts_command
             state_root = args.state_root
@@ -3271,9 +3386,13 @@ def main() -> int:
             # so this client imports none of the account persistence owners.
             state = LearningState(args.state_root, create=False)
             require_authorized_collector_runtime(state)
-            sys.stdout.flush()
-            os.execv(sys.executable, [sys.executable, *PYTHON_ISOLATION_FLAGS,
-                                      str(ORCHESTRATION_ROOT / "collector_host.py"), "--state-root", str(state.root)])
+            from codex_agents.collector_runtime import collector_startup
+            with collector_startup(state, args.startup_lock_fd) as descriptor:
+                sys.stdout.flush()
+                os.set_inheritable(descriptor, True)
+                os.execv(sys.executable, [sys.executable, *PYTHON_ISOLATION_FLAGS,
+                                          str(ORCHESTRATION_ROOT / "collector_host.py"), "--state-root", str(state.root),
+                                          "--startup-lock-fd", str(descriptor)])
         elif args.command == "learning-start-project-service":
             # As every command that needs it: an idle earlier version's service is replaced and a
             # project with history is moved first when nothing runs (S1-U8).
@@ -3803,7 +3922,8 @@ def main() -> int:
                 summary = run_review(args.stage, spec, args.work_dir, args.project_root, status=args.status,
                                      state_root=args.state_root)
             except ReviewError as stopped:
-                _print({'ready': False, 'error': 'review stopped', 'reason_code': stopped.reason_code,
+                _print({'ready': False, 'error': str(stopped) if stopped.reason_code == 'cocolo_login_busy' else 'review stopped',
+                        'reason_code': stopped.reason_code,
                         **({'step': stopped.detail} if stopped.detail else {}), **(stopped.cause or {})})
                 return 2
             _print({'ready': True, 'stage': args.stage, **summary})
@@ -4195,12 +4315,13 @@ def main() -> int:
             # A worker and verifier this project's host recorded: QA through the project API.
             try:
                 if args.command == "learning-run-operational-checks":
+                    qa_root = _resolved(args.project_root)
                     report = operational_checks_client(
-                        args.state_root, args.project_root, args.host_outcome_digest,
+                        args.state_root, qa_root, args.host_outcome_digest,
                         args.verifier_host_outcome_digest,
                         lambda diagnostics: run_operational_check_suite(
-                            args.project_root, scratch_root=CollectorPaths(args.state_root).root,
-                            diagnostics=diagnostics),
+                            qa_root, scratch_root=CollectorPaths(args.state_root).root,
+                            registered_root=qa_root, diagnostics=diagnostics),
                         host_client=_host_client())
                 else:
                     report = record_operational_qa_client(
@@ -4226,7 +4347,8 @@ def main() -> int:
                 )
                 diagnostics: list[dict[str, object]] = []
                 check_report = run_operational_check_suite(
-                    args.project_root, scratch_root=ledger.state.root, diagnostics=diagnostics
+                    args.project_root, scratch_root=ledger.state.root,
+                    registered_root=next(iter(ledger._registered_roots(project_id)), None), diagnostics=diagnostics
                 )
                 receipt = ledger.issue_operational_check_receipt(
                     project_id,
@@ -5114,8 +5236,10 @@ def main() -> int:
                 **({'request_id': exc.request_id} if exc.request_id is not None else {})})
         return 2
     except BridgeRefused as exc:
-        # Refusal messages are fixed strings; they never carry prompts or paths.
-        report = {"ready": False, "error": "dispatch refused", "reason": str(exc)}
+        # Billing scope diagnostics can name the owner's blocking session record, never a prompt.
+        billing = args.command == 'provider-observe' and args.billing_probe
+        report = {"ready": False, "error": "billing probe unavailable" if billing else "dispatch refused",
+                  "reason": str(exc)}
         if str(exc) == UNCOMMITTED_READ_PATH:
             report["reason_code"] = "read_path_not_committed"  # L6.2: open and dispatch-preflight name it
         if args.command == "dispatch-preflight":

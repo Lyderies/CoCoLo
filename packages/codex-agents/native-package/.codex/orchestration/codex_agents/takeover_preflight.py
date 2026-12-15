@@ -261,6 +261,8 @@ def read_plan(state, project_root, *, runtime_locked=False):
                 raise TakeoverError('project_store_busy')
             time.sleep(0.02)
     live = hinted is not None and hinted[2] is True
+    if live and row is None:
+        raise TakeoverError('predecessor_unverified')
     service = None
     if row is not None:
         if row['canonical_root'] != str(root):

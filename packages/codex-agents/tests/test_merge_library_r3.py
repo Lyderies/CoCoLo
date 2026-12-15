@@ -64,24 +64,24 @@ class RoundThree(unittest.TestCase):
         before=tree(f.project)
         trace=Trace()
         fired=[]
-        original=subprocess.run
-        def run(argv,*args,**kwargs):
-            if argv[0]=='git' and command in argv:
+        original=ml.run_git
+        def run(executable, root, *args, **kwargs):
+            if args and args[0] == command:
                 fired.append(command)
-                return subprocess.CompletedProcess(argv,128,b'',b'operational failure')
-            return original(argv,*args,**kwargs)
-        with mock.patch.object(ml.subprocess,'run',run):
+                return subprocess.CompletedProcess(args,128,b'',b'')
+            return original(executable,root,*args,**kwargs)
+        with mock.patch.object(ml,'run_git',run):
             report=f.land(batch,hook=trace)
         self.assertEqual([command],fired)
         self.assertEqual(('refused','io',False),(report.state,report.reason,report.recorded),'p07 V2 failed '+command+' admitted')
         self.assertEqual(before,tree(f.project))
         self.assertFalse(any(c.operation=='sqlite_commit' and c.detail.get('commit')=='A' for c in trace.calls))
 
-    @requirements('ML-12','ML-30')
+    @requirements('ML-12','ML-30','GL-STORE-9')
     def test_p07_V2_failed_ls_files_is_not_empty_success(self):
         self.failed_git('ls-files')
 
-    @requirements('ML-12','ML-30')
+    @requirements('ML-12','ML-30','GL-STORE-9')
     def test_p07_V2_failed_check_attr_is_not_empty_success(self):
         self.failed_git('check-attr')
 

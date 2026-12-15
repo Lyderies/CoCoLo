@@ -14,7 +14,9 @@ import runpy
 import signal
 import stat
 import subprocess
+import threading
 import unittest
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from unittest import mock
 
@@ -30,25 +32,35 @@ SCRIPT_GLOBALS = TOOL["backup_partition"].__globals__
 RECORDS = 16_000  # About 11 MB of records (test_large_project_backups).
 
 
+@contextmanager
 def child_runs(launched=None, after=None, rewrite=None, started=None):
     """Patch the script's child launch: record each argv, act once the child has answered (`after`),
     rewrite its report (`rewrite`), or act just after it has started (`started`, given the process)."""
     real = subprocess.Popen
 
-    class Watched(real):
-        def __init__(self, argv, *args, **kwargs):
-            if launched is not None:
-                launched.append(list(argv))
-            super().__init__(argv, *args, **kwargs)
-            if started is not None:
-                started(self)
+    def watched(argv, *args, **kwargs):
+        if launched is not None:
+            launched.append(list(argv))
+        process = real(argv, *args, **kwargs)
+        communicate = process.communicate
 
-        def communicate(self, *args, **kwargs):
-            out, err = super().communicate(*args, **kwargs)
+        def watched_communicate(*args, **kwargs):
+            out, err = communicate(*args, **kwargs)
             if after is not None:
                 after()
             return (rewrite(out) if rewrite is not None else out), err
-    return mock.patch.object(subprocess, "Popen", Watched)
+
+        if after is not None or rewrite is not None:
+            patches.enter_context(mock.patch.object(process, "communicate", watched_communicate))
+        if started is not None:
+            started(process)
+        return process
+
+    with ExitStack() as patches:
+        patches.enter_context(mock.patch.object(subprocess, "Popen", watched))
+        yield
+
+
 class OwnerBackupStreamedTestsBase(unittest.TestCase):
     setUp = legacy.LearningSourceImageLegacyTests.setUp
 
@@ -315,7 +327,9 @@ class OwnerBackupStreamedTests(OwnerBackupStreamedTestsBase):
     def test_F3_15_a_stop_held_before_the_backup_ends_it_once_the_child_runs(self):
         found = signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
         try:
-            os.kill(os.getpid(), signal.SIGTERM)  # held, as _main holds it from its start
+            # Held, as _main holds it from its start. Sent to the main thread itself: a process-directed signal may be taken
+            # by any thread that does not block it, and threads earlier tests left behind ended whole runs (exit 143, D1322).
+            signal.pthread_kill(threading.main_thread().ident, signal.SIGTERM)
             with self.assertRaisesRegex(RuntimeError, "signal"):
                 self.owner_backup("held_stop")
             self.assertNotIn(signal.SIGTERM, signal.sigpending())  # taken, not left for later
@@ -323,6 +337,17 @@ class OwnerBackupStreamedTests(OwnerBackupStreamedTestsBase):
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, found)
         self.assert_nothing_left("held_stop")
+
+    def test_F3_15b_a_held_stop_stays_held_while_another_thread_runs(self):
+        # D1322: a thread that does not block SIGTERM (as threads earlier tests leave behind) must not take the held stop.
+        release = threading.Event()
+        bystander = threading.Thread(target=release.wait, daemon=True)
+        bystander.start()
+        try:
+            self.test_F3_15_a_stop_held_before_the_backup_ends_it_once_the_child_runs()
+        finally:
+            release.set()
+            bystander.join(5)
 
     def test_F3_17_a_failed_rollback_reports_left_stopped_and_leaves_no_temporary_file(self):
         path = self.authorization()

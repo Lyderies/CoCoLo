@@ -30,8 +30,8 @@ proof of "gone" is handed to whoever asked (`on_gone`). The detached watchdog is
 container (`watchdog_config`) and, once its service has died, calls the same stop ONCE under one hard time limit
 (decision 49: a thin dead man's switch; it writes its result and exits with a status that says what happened,
 and the restarted service finishes whatever is left). Every podman command of the stop tool runs under a guard
-that dies with its caller, and the run's own deadline is also podman's `--timeout` when its version supports it
-(`StartedContainer.timeout_backstop` says which).
+that dies with its caller, and admitted launches require podman's `--timeout`, verified from effective engine and conmon state
+before the task gate opens (GL-CUS-2); unsupported or unverifiable enforcement refuses admission.
 
 THE SWITCH: `SETTINGS` below. While it is None (as shipped) nothing here is used and every child is
 launched as a process, exactly as before. It is flipped by setting it to a `ContainerLaunchConfig`
@@ -59,11 +59,15 @@ import stat
 import sys
 import threading
 import time
+from types import SimpleNamespace
+import weakref
 
 from . import user_settings
-from .container_runtime import (BUNDLED_SECCOMP_SHA256, DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, MAX_TIMEOUT_SECONDS, PODMAN_ENVIRONMENT,
+from .container_runtime import (BUNDLED_SECCOMP_SHA256, DEADLINE_STARTUP_ALLOWANCE_SECONDS, DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, MAX_TIMEOUT_SECONDS, PODMAN_ENVIRONMENT,
                                 PROJECT_LABEL, RUN_LABEL, ContainerLimits, ContainerRuntime, ContainerSpec, MachineSpec,
                                 Refusal, StopResult, SubprocessPodman, bind_to_machine, machine_disk_usage)
+from .child_launch import (CHILD_SESSION_MARKER, register_runner_session,
+                           runner_session_identity, retire_runner_session, runner_session_lock)
 from .launch_journal import CONTAINER_STOP_REASONS, JournalError, new_token
 from .process_tree import RUN_TAG_VARIABLE
 
@@ -89,6 +93,99 @@ def read_only_config(config):
     return config
 
 
+# S26 go-live U9 (GL-LAUNCH-1): the two S26 profiles. `runner-write` is the read-only profile with a writable
+# workspace and nothing else changed; it is reached only through ContainerLauncher.start_runner. Every read-only
+# dispatch guard (read_only_config and its callers) is unchanged.
+PROFILE_READ_ONLY = 'read_only'
+PROFILE_RUNNER_WRITE = 'runner_write'
+PROFILES = (PROFILE_READ_ONLY, PROFILE_RUNNER_WRITE)
+# The contained orchestrator runs the reviewed image's own client, never a host path.
+IN_IMAGE_CLIENTS = {'codex': '/usr/local/bin/codex', 'claude': '/usr/local/bin/claude'}
+
+
+def runner_write_config(config):
+    """GL-LAUNCH-1: the runner-write profile, derived from a read-only configuration (a writable base is refused)."""
+    return replace(read_only_config(config), workspace_writable=True)
+
+
+class SealedLaunch:
+    """GL-LAUNCH-2: one contained provider start. Made only by `_seal_launch` in this module, opened only by
+    ContainerLauncher.start, and used at most once; it cannot be copied, pickled or changed. Its profile decides the
+    workspace mode, so a read-only start can never become a writable one."""
+
+    __slots__ = ('profile', 'provider', '_command', '_login', '_stdin_data', '_state', '__weakref__')
+
+    def __init__(self, key, *, profile, provider, command, login, stdin_data):
+        if key is not _LAUNCH_SEAL:
+            raise TypeError('a sealed launch is made only by container_launch')
+        if profile not in PROFILES:
+            raise ValueError('unknown S26 launch profile')
+        command = tuple(command)
+        if not command or not all(isinstance(part, str) and '\0' not in part for part in command):
+            raise ValueError('a sealed launch needs a command')
+        for name, value in (('profile', profile), ('provider', provider), ('_command', command), ('_login', login),
+                            ('_stdin_data', stdin_data), ('_state', object())):
+            object.__setattr__(self, name, value)
+
+    def __setattr__(self, name, value):
+        raise AttributeError('a sealed launch cannot be changed')
+
+    def __delattr__(self, name):
+        raise AttributeError('a sealed launch cannot be changed')
+
+    def __reduce_ex__(self, protocol):
+        raise TypeError('a sealed launch cannot be copied')
+
+    def __copy__(self):
+        raise TypeError('a sealed launch cannot be copied')
+
+    def __deepcopy__(self, memo):
+        raise TypeError('a sealed launch cannot be copied')
+
+    def __repr__(self):
+        return f'SealedLaunch(profile={self.profile!r}, provider={self.provider!r})'
+
+
+_LAUNCH_SEAL = object()
+_SEAL_LOCK = threading.Lock()
+_ISSUED_SEALS = weakref.WeakKeyDictionary()
+_CONSUMED_SEALS = weakref.WeakSet()
+_RUNNER_AUTHORIZATIONS = weakref.WeakKeyDictionary()
+
+
+def _seal_values(sealed):
+    return sealed.profile, sealed.provider, sealed._command, sealed._login, sealed._stdin_data, sealed._state
+
+
+def _seal_launch(profile, command, *, provider=None, login=None, stdin_data=None):
+    sealed = SealedLaunch(_LAUNCH_SEAL, profile=profile, provider=provider, command=command, login=login,
+                          stdin_data=stdin_data)
+    with _SEAL_LOCK:
+        _ISSUED_SEALS[sealed] = (os.getpid(), _seal_values(sealed))
+    return sealed
+
+
+def _open_sealed(sealed):
+    """Only process-issued, unmodified identities can be consumed, once."""
+    if type(sealed) is not SealedLaunch:
+        raise ContainerLaunchRefused('invalid_spec', 'This sealed launch was not issued here; no child was started.')
+    with _SEAL_LOCK:
+        issued = _ISSUED_SEALS.get(sealed)
+        if issued is None or issued[0] != os.getpid():
+            raise ContainerLaunchRefused('invalid_spec', 'This sealed launch was not issued here; no child was started.')
+        if sealed in _CONSUMED_SEALS:
+            raise ContainerLaunchRefused('invalid_spec', 'This sealed launch was already used; no child was started.')
+        try:
+            unchanged = all(a is b for a, b in zip(issued[1], _seal_values(sealed)))
+        except AttributeError:
+            unchanged = False
+        if not unchanged:
+            raise ContainerLaunchRefused('invalid_spec', 'This sealed launch was changed; no child was started.')
+        _CONSUMED_SEALS.add(sealed)
+        profile, provider, command, login, stdin_data, _state = issued[1]
+        return profile, command, provider, login, stdin_data
+
+
 # C3: a stop whose answer was not "gone" is tried again after this long, doubling up to the cap.
 STOP_RETRY_SECONDS = 1.0
 STOP_RETRY_MAX_SECONDS = 300.0
@@ -106,7 +203,8 @@ def stop_retry_delay(failures):
 SETTINGS: ContainerLaunchConfig | None = None
 
 # S26 activation blockers. Closing each requires reviewed production/native evidence, not a config flag.
-# The isolated fake-client probe constructs a launcher directly; production always uses launcher_for.
+# `launcher_for` refuses while any gate is open whatever settings it is given. A test or the isolated fake-client probe
+# that needs a launcher constructs `ContainerLauncher` itself (its own launch paths check the gates again).
 ACTIVATION_BLOCKERS = (
     ('vm_share_layout', 'VM share layout for bridge scratch, logins and egress has not been verified'),
     ('identity_login_binding', 'admitted identity to login binding has not been verified'),
@@ -117,6 +215,15 @@ ACTIVATION_BLOCKERS = (
     ('choice6_seccomp_review', 'the Choice 6 seccomp profile security review has not been completed'),
     ('reviewed_image', 'the reviewed child image digest has not been approved for production'),
     ('s29a', 'S29a container limits enforcement evidence has not been accepted'),
+    # S26 go-live U1 (GL-ACT-1): the runner gates. They also hold the S32 runner off (GL-ACT-3, `runner.runner_refused`);
+    # each closes only in the reviewed change that carries its evidence (docs/requirements/s26/GO-LIVE-REQUIREMENTS.md).
+    ('runner_write_profile', 'the runner-write profile and sealed contained launch (GL-LAUNCH-1/2, GL-SCOPE-1) '
+                             'have not been reviewed'),
+    ('runner_store', "the runner store out of the child's reach (GL-STORE-1..13) has not been verified"),
+    ('independent_deadline', 'a verified independent container deadline before task delivery (GL-CUS-2, GL-CUS-4) '
+                             'has not been proven'),
+    ('runner_transport', 'the per-turn runner transport and session rotation (GL-LAUNCH-3/4) have not been proven'),
+    ('login_confidentiality', "login confidentiality from the child's tools (GL-CON-11) has not been proven live"),
 )
 # HM-1 and every launcher serialize shared proxy policy edits with the SAME process lock.
 NETWORK_LOCK = threading.RLock()
@@ -230,7 +337,7 @@ def launcher_for(project_id, journal, settings=None, *, machine=None, runtime_op
     config = SETTINGS if settings is None else settings
     if config is None:
         return None
-    if settings is None and ACTIVATION_BLOCKERS:
+    if ACTIVATION_BLOCKERS:  # every caller, explicit settings included: no argument opens a gate
         raise ContainerLaunchRefused('invalid_spec', 'S26 activation refused: ' +
                                      '; '.join(reason for _, reason in ACTIVATION_BLOCKERS))
     if machine is None:
@@ -292,6 +399,40 @@ class StartedContainer:
     machine: str | None = None
 
 
+# S26 go-live U2 (GL-ID-1): the selected CoCoLo login is not (or no longer) bound to the admitted account identity.
+IDENTITY_MISMATCH = 'cocolo_login_identity_mismatch'
+IDENTITY_LOCK_BUSY = 'cocolo_login_identity_lock_busy'
+_HEX = frozenset('0123456789abcdef')
+
+
+def _fingerprint(value):
+    """An account fingerprint: a lowercase SHA-256 hex digest."""
+    return isinstance(value, str) and len(value) == 64 and set(value) <= _HEX
+
+
+def _not_bound(selected, taken):
+    return (f'The selected CoCoLo login {selected.provider}/{selected.name} is not bound to the admitted account (it '
+            f'has no trusted sign-in identity, is held after an identity mismatch, or was signed in as another '
+            f'account); {taken}; no child was started.')
+
+
+@dataclass
+class _Admission:
+    """A run's reserved login writer and, once bound, the account of its before observation."""
+    store: object
+    selected: object
+    account_fingerprint: str
+    observed: str | None = None
+
+
+@dataclass(frozen=True)
+class IdentityObservation:
+    """The after observation's decision: `admitted` (settle against account_fingerprint) or `identity_mismatch`
+    (account_fingerprint None: never counted against the admitted account)."""
+    outcome: str
+    account_fingerprint: str | None
+
+
 @dataclass
 class _Stop:
     """One container's stops: serialized by `lock`; the first reason; proven gone or when to try again."""
@@ -320,37 +461,232 @@ class ContainerLauncher:
         # Tests only: the local command that stands in for the attached container output.
         self._attach = attach
         self._clock = clock
-        self._stops, self._stops_lock = {}, threading.Lock()  # token -> _Stop
+        self._stops, self._stops_lock = {}, threading.RLock()  # token -> _Stop
         self._executor, self._closed = None, False
         self._network_lock = NETWORK_LOCK
         self._networks = {}  # machine -> network manager; shared proxy policy changes are serialized
         self._network_runs = {}  # active/uncertain provider runs; HM-1 owns any failed release after OS death
-        self._admissions = {}  # run handle -> reserved writer; bounded by the driver's registered runs
+        self._admissions = {}  # run handle -> _Admission (reserved writer); bounded by the driver's registered runs
+        # GL-ID-1: launch token -> (store, login, admitted fingerprint, container name) of each contained dispatch, for
+        # its after observation; removed on the first decision. Unknown/decided tokens are refused.
+        self._bound = {}
+        self._runner_starting = set()
+        self._runner_admissions = {}  # one pending writer per session; transferred at start
 
-    def admit_dispatch(self, run_handle, provider):
-        """S20-6: refuse a second writer BEFORE registration/preparation/account slots are taken."""
-        from .login_store import LoginStore, LoginBusy
+    def admit_dispatch(self, run_handle, provider, account_fingerprint=None):
+        """GL-ID-1/S20-6: compare the account's stored identity before reserving a writer or registering a run.
+
+        New admissions require a fingerprint; start_dispatch may reuse an existing admission without repeating it.
+        """
+        from .login_store import LoginStore, LoginBusy, IdentityLockBusy
         with self._stops_lock:
             if self._closed:
                 raise ContainerLaunchRefused('invalid_spec', 'The container launcher is closing; no child was started.')
             if run_handle in self._admissions:
+                admission = self._admissions[run_handle]
+                if (admission.selected.provider != provider or (account_fingerprint is not None
+                        and account_fingerprint != admission.account_fingerprint)):
+                    raise ContainerLaunchRefused(IDENTITY_MISMATCH,
+                        _not_bound(admission.selected, 'no dispatch slot was taken'))
                 return
             name = dict(self.config.login_names).get(provider)
             try:
                 store = LoginStore(self.current_runtime().state_root)
-                selected = store.reserve(provider, name)
-            except (LoginBusy, ValueError, OSError) as error:
+                selected = store.login(provider, name)
+                # A missing, held or different trusted identity refuses before its writer is even asked for
+                # (so the owner is told to sign in, not to wait), and before any slot is taken.
+                bound = store.bound_identity(selected.provider, selected.name)
+                matches = _fingerprint(account_fingerprint) and bound == account_fingerprint
+                if matches:
+                    selected = self._reserve_writer(store, provider, name)
+            except (LoginBusy, IdentityLockBusy, ValueError, OSError) as error:
                 busy = isinstance(error, LoginBusy)
-                reason = ('CoCoLo login already has a writer; retry when it finishes; no child was started.' if busy
+                locked = isinstance(error, IdentityLockBusy)
+                reason = ('The trusted CoCoLo login identity is being updated; retry shortly; '
+                          'no dispatch slot was taken; no child was started.' if locked else
+                          'CoCoLo login already has a writer; retry when it finishes; no child was started.' if busy
                           else 'The selected CoCoLo login is unavailable; no dispatch slot was taken; no child was started.')
-                raise ContainerLaunchRefused('cocolo_login_busy' if busy else 'cocolo_login_unavailable', reason) from None
-            self._admissions[run_handle] = (store, selected)
+                code = IDENTITY_LOCK_BUSY if locked else 'cocolo_login_busy' if busy else 'cocolo_login_unavailable'
+                raise ContainerLaunchRefused(code, reason) from None
+            if not matches:
+                raise ContainerLaunchRefused(IDENTITY_MISMATCH, _not_bound(selected, 'no dispatch slot was taken'))
+            self._admissions[run_handle] = _Admission(store, selected, account_fingerprint)
+
+    @staticmethod
+    def _reserve_writer(store, provider, name):
+        """GL-ID-3: one nonblocking writer path; an admitted route never changes provider."""
+        from .login_store import LoginBusy
+        try:
+            return store.reserve(provider, name)
+        except LoginBusy:
+            raise ContainerLaunchRefused('cocolo_login_busy',
+                'CoCoLo login already has a writer; busy, retry later; '
+                'no capacity was taken and no child was started.') from None
+
+    def reserve_runner_writer(self, session_id, provider):
+        """Host/proxy credential-refresh ownership, without mounting credentials in the runner."""
+        from .login_store import LoginStore
+        if ACTIVATION_BLOCKERS:
+            raise ContainerLaunchRefused('invalid_spec', 'The runner gates are closed; no child was started.')
+        with self._stops_lock:
+            if self._closed:
+                raise ContainerLaunchRefused('invalid_spec', 'The launcher is closing; no child was started.')
+            if session_id in self._runner_starting:
+                raise ContainerLaunchRefused('invalid_spec',
+                    'The runner session is already active; no child was started.')
+            selected = self._runner_admissions.get(session_id)
+            if selected is not None:
+                if selected.provider != provider:
+                    raise ContainerLaunchRefused('invalid_spec', 'The reserved provider cannot be substituted.')
+                return selected
+            try:
+                store = LoginStore(self.current_runtime().state_root)
+                selected = self._reserve_writer(store, provider, dict(self.config.login_names).get(provider))
+            except (ValueError, OSError):
+                raise ContainerLaunchRefused('cocolo_login_unavailable',
+                    'The selected CoCoLo login is unavailable; no capacity was taken and no child was started.') from None
+            self._runner_admissions[session_id] = selected
+            return selected
+
+    def reserve_runner_successor(self, session_id, provider, predecessor):
+        """Reserve the old writer continuously; custody still fences successor create."""
+        with self._stops_lock:
+            if self._closed or ACTIVATION_BLOCKERS or session_id in self._runner_starting:
+                raise ContainerLaunchRefused('invalid_spec', 'The successor cannot be reserved; no capacity was taken.')
+            if session_id in self._runner_admissions:
+                return self.reserve_runner_writer(session_id, provider)
+            runtime = self.runtime_of(predecessor)
+            writer = runtime._login_leases.get(predecessor.name)
+            if writer is None or self.journal.custody_closed(predecessor.token):
+                return self.reserve_runner_writer(session_id, provider)
+            from .login_store import LoginStore
+            try:
+                bound = self._bound.get(predecessor.token)
+                if bound is None:
+                    raise ValueError('the predecessor login binding is unavailable')
+                selected = bound[1]
+                if (selected.provider != provider or selected.writer is not writer
+                        or bound[3] != predecessor.name or selected.state_root != runtime.state_root):
+                    raise ValueError('the predecessor login binding does not match its custody')
+                store = LoginStore(selected.state_root)
+                # Revalidate availability, but never replace the bound selection
+                # with a login named by configuration changed during the run.
+                if store.login(provider, selected.name).path != selected.path:
+                    raise ValueError('the predecessor login path changed')
+                successor = writer.reserve_successor()
+            except (ValueError, OSError) as error:
+                raise ContainerLaunchRefused('cocolo_login_busy', 'Writer busy, retry later; ' + str(error)) from None
+            self._runner_admissions[session_id] = replace(selected, writer=successor)
+
+    def release_runner_writer(self, session_id):
+        with self._stops_lock:
+            selected = self._runner_admissions.pop(session_id, None)
+        if selected is not None:
+            selected.writer.finish(gone=True)  # only an unused admission; started writers belong to runtime custody
+
+    def bind_observation(self, run_handle, fingerprint):
+        """GL-ID-1: bind the run's before observation (the account fingerprint the account admits the run against at
+        its claim) to its reserved login. It must be the login's trusted identity: otherwise the reservation is given
+        back and IDENTITY_MISMATCH is raised, before any lease or claim of the run."""
+        from .login_store import IdentityLockBusy
+        locked = False
+        with self._stops_lock:
+            admission = self._admissions.get(run_handle)
+            try:
+                matches = (admission is not None and _fingerprint(fingerprint)
+                           and admission.account_fingerprint == fingerprint
+                           and admission.store.bound_identity(admission.selected.provider, admission.selected.name)
+                           == fingerprint)
+            except IdentityLockBusy:
+                locked = True
+                matches = False
+            if matches:
+                admission.observed = fingerprint
+                return
+            self._admissions.pop(run_handle, None)
+        if admission is not None:
+            admission.selected.writer.finish(gone=True)
+            if locked:
+                raise ContainerLaunchRefused(IDENTITY_LOCK_BUSY,
+                    'The trusted CoCoLo login identity is being updated; retry shortly; no claim was sent.') from None
+            raise ContainerLaunchRefused(IDENTITY_MISMATCH, _not_bound(admission.selected, 'no claim was sent'))
+        raise ContainerLaunchRefused(IDENTITY_MISMATCH, 'The run holds no CoCoLo login admission; no claim was sent.')
+
+    def restore_observation(self, token):
+        """Recovery only: restore this run's durable before binding after complete death proof."""
+        from .login_store import LoginStore
+        with self._stops_lock:
+            entry = self.journal.entry(token)
+            if (entry is None or entry['instance'] != self.journal.instance
+                    or entry.get('container_id') is None or not self.journal.custody_closed(token)
+                    or entry.get('identity_outcome') is not None
+                    or entry.get('identity_pending') != 'unresolved'):
+                return None
+            binding = entry.get('identity_binding')
+            if binding is None:
+                return None  # Older records require trusted owner reconciliation.
+            selected = SimpleNamespace(provider=binding['provider'], name=binding['login'])
+            self._bound[token] = (LoginStore(self.runtime.state_root), selected,
+                                  binding['fingerprint'], entry['container_name'])
+            return binding['provider']
+
+    def observe_after(self, started, fingerprint):
+        """GL-ID-1: the login's identity observed again (from the trusted side) after the run. The admitted account:
+        the run settles against it. Another account: the run settles as `identity_mismatch` (account_fingerprint None:
+        never counted against the admitted account), the login is held (no admission until the owner signs it in
+        again) and status alerts the owner (`launch_journal.container_holds`). ValueError for an unknown/decided run
+        or a malformed observation (they decide nothing). A failed hold write leaves settlement uncertain and the
+        token consumed, never eligible for a later admitted decision."""
+        if not _fingerprint(fingerprint):
+            raise ValueError('an after observation is a lowercase account fingerprint')
+        with self._stops_lock:
+            token = getattr(started, 'token', None)
+            bound = self._bound.get(token)
+            if bound is None or bound[3] != started.name:
+                raise ValueError('no undecided contained run of this launcher has that container')
+            store, selected, observed, container = bound
+            # Consume before I/O: a failed hold write is uncertain, never permission to retry as admitted.
+            self.journal.consume_identity_observation(token)
+            del self._bound[token]
+        # The token is consumed under the stop lock. Store reads and durable hold writes can wait on I/O,
+        # so they run after the lock is released; a failed write remains an uncertain, consumed decision.
+        from .login_store import IdentityLockBusy
+        def pending(decision):
+            try:
+                self.journal.identity_pending(token, decision)
+            except (JournalError, OSError):
+                # This independent refusal is never cleared by sign-in, including a
+                # concurrent sign-in. No journal decision was durably established.
+                store.hold_identity_uncertain(selected.provider, selected.name,
+                                              container=container, reconciliation=True)
+                raise
+
+        decision = 'uncertain'
+        deadline = time.monotonic() + 0.5
+        while True:
+            try:
+                if fingerprint == observed and store.bound_identity(selected.provider, selected.name) == observed:
+                    self.journal.identity_admitted(token)
+                    return IdentityObservation('admitted', observed)
+                decision = 'mismatch'
+                pending(decision)
+                store.hold_identity_mismatch(selected.provider, selected.name, container=container)
+                break
+            except IdentityLockBusy:
+                if time.monotonic() >= deadline:
+                    pending(decision)
+                    store.hold_identity_uncertain(selected.provider, selected.name, container=container)
+                    raise ContainerLaunchRefused(IDENTITY_LOCK_BUSY,
+                        'The identity status is busy, retry; the run settlement remains uncertain and the login '
+                        'is held until the owner signs in again.') from None
+        self.journal.identity_mismatch(token)
+        return IdentityObservation('identity_mismatch', None)
 
     def release_admission(self, run_handle):
         with self._stops_lock:
-            selected = self._admissions.pop(run_handle, None)
-        if selected is not None:
-            selected[1].writer.finish(gone=True)  # reserved only: dispatch transfers it out of this map
+            admission = self._admissions.pop(run_handle, None)
+        if admission is not None:
+            admission.selected.writer.finish(gone=True)  # reserved only: dispatch transfers it out of this map
 
     # -- S19b-2c: which runtime (and so which machine) each run uses
     def current_runtime(self):
@@ -408,7 +744,9 @@ class ContainerLauncher:
             return manager
 
     def start_dispatch(self, bridge_run_id, adapter, request, *, workspace, run_tag, deadline_ns):
-        """PP-2: the installed adapter owns command/stdin; only CoCoLo's selected login is mounted."""
+        """PP-2: the installed adapter owns command/stdin; the selected login remains on the trusted proxy side."""
+        from .login_store import IdentityLockBusy
+        selected = None
         try:
             read_only_config(self.config)
             entry = self.journal.container_entry(bridge_run_id)
@@ -416,14 +754,33 @@ class ContainerLauncher:
                 raise ContainerLaunchRefused('no_intent', 'No admitted container intent; no child was started.')
             self.admit_dispatch(entry['run_handle'], adapter.provider_id)
             with self._stops_lock:
-                store, selected = self._admissions.pop(entry['run_handle'])
+                admission = self._admissions.pop(entry['run_handle'])
+            store, selected, observed = admission.store, admission.selected, admission.observed
+            # GL-ID-1: the login must still be bound to the account of the run's before observation (the one its claim
+            # was admitted against); checked again here, before any create.
+            if observed is None or store.bound_identity(selected.provider, selected.name) != observed:
+                selected.writer.finish(gone=True)
+                raise ContainerLaunchRefused(IDENTITY_MISMATCH, _not_bound(selected, 'the run was not started'))
         except ContainerLaunchRefused:
             raise
+        except IdentityLockBusy:
+            if selected is not None:
+                selected.writer.finish(gone=True)
+            raise ContainerLaunchRefused(IDENTITY_LOCK_BUSY,
+                'The trusted CoCoLo login identity is being updated; retry shortly; no child was started.') from None
         except Exception:
             raise ContainerLaunchRefused('invalid_spec', 'The CoCoLo login could not be prepared; no child was started.') from None
         try:
-            return self.start_provider(bridge_run_id, adapter, store, selected.name, request=request,
+            self.journal.bind_identity_observation(entry['token'], selected.provider, selected.name, observed)
+        except Exception:
+            selected.writer.finish(gone=True)
+            raise ContainerLaunchRefused('invalid_spec', 'The checked login binding could not be recorded; no child was started.') from None
+        try:
+            started = self.start_provider(bridge_run_id, adapter, store, selected.name, request=request,
                 workspace=workspace, run_tag=run_tag, deadline_ns=deadline_ns, networked=True, _selected=selected).handle
+            with self._stops_lock:
+                self._bound[started.token] = (store, selected, observed, started.name)
+            return started
         except ContainerLaunchRefused:
             raise
         except Exception as error:
@@ -435,9 +792,37 @@ class ContainerLauncher:
             raise ContainerLaunchRefused('invalid_spec', 'The contained provider launch failed; ' +
                 ('cleanup still needs OS death proof.' if may_exist else 'no child was started.'), may_exist=may_exist) from None
 
+    def result_scrubber(self, provider, bridge_run_id=None, *, session_id=None):
+        """Only host-selected login roots supply secrets; nothing is sent to the engine."""
+        from .result_scrubbing import REFUSAL, ResultScrubber
+        entry = self.journal.container_entry(bridge_run_id) if bridge_run_id is not None else None
+        with self._stops_lock:
+            admission = self._admissions.get(entry['run_handle']) if entry is not None else None
+            bound = self._bound.get(entry['token']) if entry is not None else None
+            selected = admission.selected if admission is not None else bound[1] if bound is not None else None
+            if session_id is not None and entry is not None and entry['state'] == 'intent':
+                # A runner's pending session owns its exact selected Login. Never
+                # borrow another session's or a dispatch admission's selection.
+                selected = self._runner_admissions.get(session_id)
+            # C2 (D1246) refuses a provider run with no selected login instead of falling back to configuration. A
+            # generic contained helper (provider None) has no login at all: it gets no login folders, exactly as before
+            # C2, and a helper that somehow holds a selected login is refused (D1259).
+            if provider is None:
+                if selected is not None:
+                    raise ValueError(REFUSAL)
+                folders = []
+            elif selected is None or selected.provider != provider:
+                raise ValueError(REFUSAL)
+            else:
+                folders = [selected.path]
+        return ResultScrubber(folders)
+
     def start_provider(self, bridge_run_id, adapter, login_store, login_name, *, request=None,
                        login=False, workspace, run_tag, deadline_ns, networked=False, _selected=None):
         """S26: adapter-owned in-image command, CoCoLo login and fail-closed per-run network."""
+        if login:
+            raise ContainerLaunchRefused('invalid_spec', 'CoCoLo sign-in happens in the VM controller; '
+                                         'no child was started.')
         if networked:
             read_only_config(self.config)
         entered = False
@@ -464,28 +849,77 @@ class ContainerLauncher:
 
         The child's command runs inside, in the workspace (mounted at /workspace), with only the run's
         marker in its environment. The deadline (monotonic ns) is set on the container in whole
-        seconds, rounded up. Raises ContainerLaunchRefused; a container it created is removed first
+        seconds, rounded down within the persisted admission deadline. Raises ContainerLaunchRefused; a container it created is removed first
         and the journal says whether it is gone.
+
+        S26 go-live U9 (GL-LAUNCH-2): every start opens exactly one sealed launch. `arguments` is either a
+        SealedLaunch (which carries its own login, input and provider) or a plain command, sealed here with the
+        read-only profile. The profile alone decides the workspace mode (GL-LAUNCH-1); a writable launcher
+        configuration is refused. A runner-write start also carries the child marker (GL-STORE-6).
         """
+        if isinstance(arguments, SealedLaunch):
+            if login is not None or stdin_data is not None or provider is not None:
+                raise ContainerLaunchRefused('invalid_spec', 'A sealed launch carries its own login, input and '
+                                             'provider; no child was started.')
+            sealed = arguments
+        else:
+            sealed = _seal_launch(PROFILE_READ_ONLY, arguments, provider=provider, login=login, stdin_data=stdin_data)
+        try:
+            read_only_config(self.config)
+        except ValueError:
+            raise ContainerLaunchRefused('invalid_spec', 'The container launch configuration is not the reviewed '
+                                         'read-only profile; no child was started.') from None
+        launch_profile, arguments, provider, login, stdin_data = _open_sealed(sealed)
+        interactive = False
+        if launch_profile == PROFILE_RUNNER_WRITE:
+            with _SEAL_LOCK:
+                authorization = _RUNNER_AUTHORIZATIONS.pop(sealed, None)
+            if ACTIVATION_BLOCKERS or authorization is None:
+                raise ContainerLaunchRefused('invalid_spec', 'The runner launch is not authorized; no child was started.')
+            owner, run, session_id, identity, client_provider, interactive, writer = authorization
+            try:
+                with runner_session_lock():
+                    valid = (owner is self and run == bridge_run_id
+                             and identity == runner_session_identity(session_id)
+                             and arguments[0] == IN_IMAGE_CLIENTS[client_provider])
+            except (OSError, ValueError, KeyError):
+                valid = False
+            if not valid:
+                raise ContainerLaunchRefused('invalid_spec', 'The runner session authorization changed; no child was started.')
+        profile = runner_write_config(self.config) if launch_profile == PROFILE_RUNNER_WRITE else self.config
+        environment = {RUN_TAG_VARIABLE: run_tag}
+        if launch_profile == PROFILE_RUNNER_WRITE:
+            environment[CHILD_SESSION_MARKER] = '1'  # GL-STORE-6: the contained orchestrator is an untrusted child
         entry = self.journal.container_entry(bridge_run_id)
         if entry is None or entry['state'] != 'intent':
             raise ContainerLaunchRefused('no_intent', 'the run has no admitted container intent; nothing was started')
         token = entry['token']
+        if launch_profile == PROFILE_RUNNER_WRITE:
+            self.journal.runner_custody(token)
+            entry = self.journal.entry(token)
         # S19b-2c: the machine is resolved again for this launch. None usable now, or another machine than the
         # intent recorded: refused before any podman command (never the default machine, never a moved run).
         runtime = self.current_runtime()
         if self._resolve is not None and runtime.unavailable is None and runtime.machine != entry.get('machine'):
             raise ContainerLaunchRefused('machine_changed', "the machine set for CoCoLo changed after this run was "
                                          'prepared, so its container was not started')
-        remaining = (deadline_ns - time.monotonic_ns()) / 1e9
-        if remaining <= 0:
+        wall_ms = time.time_ns() / 1_000_000
+        remaining = min((deadline_ns - time.monotonic_ns()) / 1e9,
+                        (entry['deadline_at_ms'] - wall_ms) / 1000)
+        if remaining < 1:
             raise ContainerLaunchRefused('deadline_passed', 'the run\'s deadline passed before its container started')
+        startup_allowance = min(DEADLINE_STARTUP_ALLOWANCE_SECONDS, remaining / 2)
+        engine_timeout = math.floor(remaining - startup_allowance)
+        if engine_timeout < 1:
+            raise ContainerLaunchRefused('deadline_passed', 'too little time remains to start within the deadline')
         spec = ContainerSpec(run_id=token, image=self.config.image, command=tuple(arguments),
+                             kind=entry['labels']['cocolo.kind'],
                              workspace=os.path.realpath(str(workspace)), seccomp_profile=self.config.seccomp_profile,
-                             workspace_writable=self.config.workspace_writable,
-                             seccomp_sha256=self.config.seccomp_sha256, login=login, stdin_data=stdin_data,
-                             environment={RUN_TAG_VARIABLE: run_tag}, limits=self.config.limits,
-                             timeout_seconds=min(MAX_TIMEOUT_SECONDS, max(1, math.ceil(remaining))))
+                             workspace_writable=profile.workspace_writable,
+                             seccomp_sha256=self.config.seccomp_sha256, login=login, stdin_data=stdin_data, interactive=interactive,
+                             environment=environment, limits=self.config.limits,
+                             timeout_seconds=min(MAX_TIMEOUT_SECONDS, engine_timeout),
+                             deadline_at_ms=min(entry['deadline_at_ms'], math.floor(wall_ms + remaining * 1000)))
 
         create_possible = False
         def record(identity):
@@ -493,8 +927,13 @@ class ContainerLauncher:
             if identity.name != entry['container_name'] or identity.labels != entry['labels']:
                 raise JournalError('the container is not the one the intent names')
             self.journal.check_intent(token, identity.name)
+            if launch_profile == PROFILE_RUNNER_WRITE:
+                writer.claim(identity.name)
+                runtime._login_leases[identity.name] = writer
             create_possible = True
 
+        record.started = lambda container_id, cgroup: self.journal.started(token, container_id, cgroup)
+        runtime.custody_guard = self._custody_release_allowed
         if provider is not None:
             if runtime.unavailable is not None:
                 refusal = runtime.unavailable
@@ -547,14 +986,150 @@ class ContainerLauncher:
         with self._stops_lock:
             self._runtimes[token] = runtime
         try:
-            self.journal.started(token, result.container_id, result.cgroup_path)
+            if self.journal.entry(token)['state'] == 'intent':
+                self.journal.started(token, result.container_id, result.cgroup_path)
         except JournalError as error:
             gone = self.stop(started, 'record_failed')
             raise ContainerLaunchRefused('record_failed', 'the started container could not be recorded; a stop '
                                          'was requested', may_exist=not gone) from error
         return started
 
+    def start_runner(self, bridge_run_id, session_id, *, provider, command, workspace, run_tag, deadline_ns,
+                     login=None, stdin_data=None, networked=True, interactive=False):
+        try:
+            with self._stops_lock:
+                selected = self.reserve_runner_writer(session_id, provider)
+                if selected.writer.predecessor_active():
+                    raise ContainerLaunchRefused('cocolo_login_busy',
+                        'The predecessor still holds custody; busy, retry later; no child was started.')
+                self._runner_starting.add(session_id)
+                self._runner_admissions.pop(session_id)
+        except ContainerLaunchRefused as error:
+            if error.reason == 'cocolo_login_busy':
+                # A duplicate must retain U9's refusal even after the first start has
+                # consumed its admission. Inspect only; never share or retire its record.
+                try:
+                    with runner_session_lock():
+                        runner_session_identity(session_id)
+                except (OSError, ValueError):
+                    pass
+                else:
+                    raise ContainerLaunchRefused('invalid_spec',
+                        'The runner session is already active; no child was started.') from None
+            raise
+        writer = selected.writer
+        try:
+            """S26 go-live U9 (GL-LAUNCH-1/2, GL-SCOPE-1, GL-STORE-6): start the contained orchestrator of runner session
+            `session_id` in the runner-write profile, the only writable route. Refused while any activation gate is open
+            (the runner stays off until go-live, GL-ACT-3). The session is recorded BEFORE its container is created, so
+            from then on no provider child starts on this computer; a refused first start that left no possible container
+            removes that record again. The per-turn transport and rotation around this start are U10's."""
+            if ACTIVATION_BLOCKERS:
+                raise ContainerLaunchRefused('invalid_spec', 'The runner-write profile stays closed until every go-live '
+                                             'gate is closed; no runner child was started.')
+            try:
+                runner_write_config(self.config)
+            except ValueError:
+                raise ContainerLaunchRefused('invalid_spec', 'The runner-write profile needs the reviewed read-only '
+                                             'configuration as its base; no runner child was started.') from None
+            if type(interactive) is not bool or (interactive and (login is not None or stdin_data is not None)):
+                raise ContainerLaunchRefused('invalid_spec', 'Interactive runner transport cannot mount authentication '
+                                             'material or use file-fed stdin; no child was started.')
+            command = tuple(command)
+            if provider not in IN_IMAGE_CLIENTS or not command or command[0] != IN_IMAGE_CLIENTS[provider]:
+                raise ContainerLaunchRefused('invalid_spec', "The contained orchestrator runs only the image's own "
+                                             'provider client; no runner child was started.')
+            sealed = _seal_launch(PROFILE_RUNNER_WRITE, command, provider=provider if networked else None, login=login,
+                           stdin_data=stdin_data)
+            recorded = None
+            try:
+                with runner_session_lock():
+                    recorded = register_runner_session(session_id, self.runtime.project_id)
+                    if not recorded:
+                        raise ContainerLaunchRefused('invalid_spec', 'The runner session is already active; no child was started.')
+                    identity = runner_session_identity(session_id)
+                    with _SEAL_LOCK:
+                        _RUNNER_AUTHORIZATIONS[sealed] = (self, bridge_run_id, session_id, identity, provider, interactive, writer)
+            except BaseException as error:
+                with _SEAL_LOCK:
+                    _RUNNER_AUTHORIZATIONS.pop(sealed, None)
+                if recorded:
+                    retire_runner_session(session_id, recorded)
+                if isinstance(error, (OSError, ValueError)):
+                    raise ContainerLaunchRefused('invalid_spec', 'The runner session could not be recorded; no runner child '
+                                                 'was started.') from None
+                raise
+            try:
+                # Publish before create so uncertain custody retains its selection;
+                # a concurrent stop can remove it without a late start resurrecting it.
+                from .login_store import LoginStore
+                entry = self.journal.container_entry(bridge_run_id)
+                if entry is not None and entry['state'] == 'intent':
+                    with self._stops_lock:
+                        self._bound[entry['token']] = (LoginStore(selected.state_root), selected, None,
+                                                      entry['container_name'])
+                return self.start(bridge_run_id, sealed, workspace=workspace, run_tag=run_tag, deadline_ns=deadline_ns)
+            except ContainerLaunchRefused as error:
+                if not error.may_exist:
+                    retire_runner_session(session_id, recorded)
+                raise
+            finally:
+                # Other failures may follow a create: keep the session and the original error.
+                with _SEAL_LOCK:
+                    _RUNNER_AUTHORIZATIONS.pop(sealed, None)
+
+        except BaseException as error:
+            # Never release a writer after an uncertain create; recovery owns its durable marker.
+            if (writer._container is None
+                    or isinstance(error, ContainerLaunchRefused) and not error.may_exist):
+                with self._stops_lock:
+                    entry = self.journal.container_entry(bridge_run_id)
+                    bound = self._bound.get(entry['token']) if entry is not None else None
+                    if bound is not None and bound[1] is selected:
+                        del self._bound[entry['token']]
+                try:
+                    writer.finish(gone=True)
+                except Exception as cleanup_error:
+                    error.add_note(f'Runner writer cleanup failed: {cleanup_error!r}')
+            raise
+        finally:
+            with self._stops_lock:
+                self._runner_starting.discard(session_id)
+
+    def _custody_release_allowed(self, ref):
+        for entry in self.journal.entries():
+            if entry.get('container_name') == ref or entry.get('container_id') == ref:
+                return 'helpers' not in entry or self.journal.custody_closed(entry['token'])
+        return False
+
+    def release_runner_binding(self, token):
+        """Drop only runner references after durable composite death proof.
+
+        Dispatch bindings still belong to their after-observation decision.
+        """
+        with self._stops_lock:
+            bound = self._bound.get(token)
+            if bound is not None and bound[2] is None and self.journal.custody_closed(token):
+                del self._bound[token]
+
+    def complete_custody(self, started):
+        """Release held runtime resources only after the durable composite death proof."""
+        if not self.journal.custody_closed(started.token):
+            return False
+        self.release_runner_binding(started.token)
+        runtime = self.runtime_of(started)
+        runtime.custody_guard = self._custody_release_allowed
+        runtime.finish_login_lease(started.name, cgroup_path=started.cgroup_path or None)
+        runtime.recover_login(started.name)
+        self._release_network(started.token, runtime)
+        with self._stops_lock:
+            self._runtimes.pop(started.token, None)
+        return True
+
     def _release_network(self, token, runtime=None):
+        entry = self.journal.entry(token)
+        if entry is not None and 'helpers' in entry and not self.journal.custody_closed(token):
+            return False
         wait = NETWORK_RELEASE_WAIT_SECONDS
         if not self._network_lock.acquire(timeout=wait):
             self._network_runs.pop(token, None)
@@ -579,6 +1154,25 @@ class ContainerLauncher:
         if self._attach is not None:
             return list(self._attach(started))
         return self.runtime_of(started).attach_arguments(started.name)
+
+    def interactive_attach_arguments(self, started):
+        if self._attach is not None:
+            return list(self._attach(started))
+        return self.runtime_of(started).interactive_attach_arguments(started.container_id)
+
+    def client_environment(self, started):
+        """D1673: the Podman environment of this run's podman client (a copy), or None when the runtime has no
+        `SubprocessPodman` (an injected engine): the attach child and the watchdog get exactly these names."""
+        runner = self.runtime_of(started).runner
+        return runner.client_environment() if isinstance(runner, SubprocessPodman) else None
+
+    def attach_environment(self, started, base):
+        """D1673: `base` (the attach child's environment) with every Podman name removed and exactly the client's
+        snapshot added, as for every other podman command of this runtime; unchanged without a podman client."""
+        client = self.client_environment(started)
+        if client is None:
+            return dict(base)
+        return {**{name: value for name, value in base.items() if name not in PODMAN_ENVIRONMENT}, **client}
 
     def watchdog_config(self, started):
         """C3: what the detached watchdog needs to stop this container through `ContainerRuntime.stop`
@@ -606,7 +1200,7 @@ class ContainerLauncher:
                     'record': str(record(started.token)) if record is not None else None}
         if machine is not None:
             argument['machine'] = machine  # every podman command and host read of its stop goes to this machine
-        environment = {name: os.environ[name] for name in PODMAN_ENVIRONMENT if name in os.environ}
+        environment = runner.client_environment()
         return {'argument': json.dumps(argument, sort_keys=True, separators=(',', ':')), 'environment': environment}
 
     # -- the one stop action (C3)
@@ -673,6 +1267,14 @@ class ContainerLauncher:
     def _attempt(self, record):
         """One stop (under the record's lock): `stopping`, the primitive's stop, then its answer."""
         token = record.started.token
+        entry = self.journal.entry(token)
+        if entry is not None and 'helpers' in entry:
+            self.runtime_of(record.started).custody_guard = self._custody_release_allowed
+        if entry is not None and entry.get('container_gone'):
+            if self.journal.custody_closed(token):
+                record.gone, record.retry_at = True, None
+                return self.complete_custody(record.started)
+            return False
         try:
             self.journal.stopping(token, record.reason)
         except JournalError:
@@ -682,16 +1284,24 @@ class ContainerLauncher:
             result = self.runtime_of(record.started).stop(
                 record.started.name, grace_seconds=self.config.grace_seconds,
                 cgroup_path=record.started.cgroup_path or None,
-                labels={PROJECT_LABEL: self.runtime.project_id, RUN_LABEL: record.started.token})
+                labels=(entry['labels'] if entry is not None else
+                        {PROJECT_LABEL: self.runtime.project_id, RUN_LABEL: record.started.token}))
             gone, detail = result.gone, result.detail
         except Exception as error:  # A primitive fault is never "gone".
             gone, detail = False, f'the stop failed: {type(error).__name__}; hold its slot and tell the owner'
         record.attempts += 1
         try:
             self.journal.stopped(token, gone, detail)
+            entry = self.journal.entry(token)
+            if 'helpers' in entry:
+                gone = self.journal.custody_closed(token)
         except JournalError:
+            entry = self.journal.entry(token)
+            if entry is None or 'helpers' in entry:
+                gone = False
             pass  # The OS's answer stands; the entry keeps its last recorded state.
         if gone:
+            self.release_runner_binding(token)
             runtime = self.runtime_of(record.started)
             # Review r1: the death proof is booked before the (bounded) network release, never after it.
             record.gone, record.retry_at = True, None
@@ -717,16 +1327,31 @@ class ContainerLauncher:
             self._closed = True
             executor, self._executor = self._executor, None
             admissions = list(self._admissions)
+            runner_admissions = list(self._runner_admissions)
+        errors = []
         if executor is not None:
-            executor.shutdown(wait=False)
-        for handle in admissions:
-            self.release_admission(handle)
+            try:
+                executor.shutdown(wait=False)
+            except Exception as error:
+                errors.append(error)
+        for release, pending in ((self.release_admission, admissions), (self.release_runner_writer, runner_admissions)):
+            for key in pending:
+                try:
+                    release(key)
+                except Exception as error:
+                    error.add_note(f'Pending admission: {key}')
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise ExceptionGroup('Container launcher cleanup failed', errors)
 
     def _record_stop(self, token, reason, gone, detail):
         """A stop the primitive already made (a refused launch's cleanup): its reason and answer."""
         try:
             self.journal.stopping(token, reason)
             self.journal.stopped(token, gone, detail)
+            self.release_runner_binding(token)
         except JournalError:
             return False
         return True

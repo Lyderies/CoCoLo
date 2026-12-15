@@ -17,7 +17,11 @@ Exit status: 0 pass, 1 fail, 3 skipped.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import hashlib
+import importlib
 import json
+import os
 import re
 import sys
 from dataclasses import asdict, dataclass, field
@@ -172,8 +176,10 @@ with open(result, "w") as handle:
 @dataclass(frozen=True)
 class CgroupEvidence:
     """What the host read about the probe, by identity. C is the container's own cgroup (podman's CgroupPath, the scope
-    the runtime created, which must carry the cap); P is the probe's own cgroup, read on the host from
-    /proc/<the container's first process>/cgroup, which must be C or C's only child cgroup.
+    the runtime created); P is the probe's own cgroup, read on the host from /proc/<the container's first process>/cgroup,
+    which must be C or C's only child cgroup. The cap must be on exactly one of them (LL-6: on C with P uncapped, or on
+    P = C's only child with C uncapped or capped higher and holding no process of its own); that cgroup's own events
+    and counters are the ones judged.
 
     `before` and `after` are snapshots of the same files (label -> value; None: unreadable), taken when the probe said
     ready and while it held after its load: each cgroup's OWN files only (memory.events.local, never a subtree sum).
@@ -191,6 +197,14 @@ class CgroupEvidence:
     usage_peak: int | None = None  # memory: C's memory.peak reset at the baseline, else C's memory.current sampled
     usage_source: str = ""  # "reset memory.peak" or "sampled memory.current"
     children: tuple | None = None  # pids: the held children's pids the probe reported (inside the container)
+    # LL-5: when the first process is not the probe (the product's --init is NSpid 1, the probe its child), the host
+    # processes inside the container (the first process's descendants, or members of C or C's only child) whose
+    # innermost NSpid is the reported pid, each as (host pid, in the first process's pid namespace); None: not searched.
+    probe_hosts: tuple | None = None
+    first_cgroup: str | None = None  # LL-5: the first process's (the init's) cgroup, relative to /sys/fs/cgroup
+    # LL-6: the cgroup whose usage was measured (memory.peak reset or memory.current sampled), relative to
+    # /sys/fs/cgroup; it must be the cgroup that carries the cap. None: the container's cgroup C.
+    usage_cgroup: str | None = None
 
 
 @dataclass(frozen=True)
@@ -247,17 +261,39 @@ PAGE = 4096
 MEMORY_PEAK_SLACK = 4 * MIB
 
 
+def _holder(snap: dict, kind: str, cap: int, nested: bool) -> str | None:
+    """LL-6: which cgroup carries the cap: "C" (the container's cgroup; its child, if any, has no limit of its own) or
+    "P" (the probe's cgroup K, C's only child, when C has no limit or only a higher one: no lower competing limit);
+    None for anything else (the cap on neither, a different value on each, or a lower limit beside it).
+    LL-7 (memory only): "both" when crun put the same cap on C and on K, C's only child."""
+    c, p = snap.get(f"C {kind}.max"), snap.get(f"P {kind}.max")
+    if not nested:
+        return "C" if c == cap else None
+    if c == cap and p == "max":
+        return "C"
+    if p == cap and (c == "max" or (type(c) is int and c > cap)):
+        return "P"
+    if kind == "memory" and c == cap and p == cap:
+        return "both"
+    return None
+
+
 def _identity(outcome: Outcome, kind: str, cap: int):
     """The evidence when the probe's identity, its place under the container and complete comparable snapshots are all
-    there and the cap is on C (and only on C); otherwise (None, why)."""
+    there and the cap is on exactly one cgroup that holds every container process: C, or (LL-6) C's only child K (the
+    probe's cgroup) when C has no process of its own; otherwise (None, why). The evidence comes with the side that
+    carries the cap ("C" or "P") and that cgroup's path: its own events and counters are the ones that count."""
     found, container = outcome.cgroup, outcome.cgroup_path
     if not container:
         return None, "podman did not report the container's cgroup"
     if found is None:
         return None, f"the container's cgroup {container} was not read (no handshake with the probe)"
-    if found.reported_pid is None or found.nspid != found.reported_pid:
-        return None, (f"the host's first process (NSpid {found.nspid}) is not the probe that reported pid "
-                      f"{found.reported_pid}")
+    if found.reported_pid is None:
+        return None, "the probe reported no pid"
+    if found.nspid != found.reported_pid:
+        why = _through_init(found, container)
+        if why:
+            return None, why
     own = found.reported_cgroup or ""
     if not own or (own != "/" and not found.probe.endswith(own.rstrip("/"))):
         return None, f"the probe reported cgroup {own!r}, the host read {found.probe}"
@@ -266,25 +302,70 @@ def _identity(outcome: Outcome, kind: str, cap: int):
         return None, f"the probe's cgroup {found.probe} is neither the container's cgroup {container} nor its child"
     if found.before is None or found.after is None or set(found.before) != set(found.after):
         return None, "the two snapshots are missing or did not read the same files"
+    sides = set()
     for label, snap in (("baseline", found.before), ("hold", found.after)):
         unread = sorted(key for key, value in snap.items() if value is None)
         if unread:
             return None, f"unreadable at the {label}: {', '.join(unread)}"
-        if snap.get(f"C {kind}.max") != cap:
-            return None, f"{kind}.max of {container} is {snap.get(f'C {kind}.max')} at the {label}, not the cap {cap}"
-        if nested and snap.get(f"P {kind}.max") != "max":
-            return None, (f"the probe's cgroup {found.probe} has its own {kind}.max {snap.get(f'P {kind}.max')} at the "
-                          f"{label}: the cap must be on {container} alone")
+        side = _holder(snap, kind, cap, nested)
+        if side is None:
+            c, p = snap.get(f"C {kind}.max"), snap.get(f"P {kind}.max")
+            if not nested:
+                return None, f"{kind}.max of {container} is {c} at the {label}, not the cap {cap}"
+            return None, (f"{kind}.max of {container} is {c} and of the probe's cgroup {found.probe} is {p} at the "
+                          f"{label}: the cap {cap} must be on exactly one of them with no lower limit on the other")
+        sides.add(side)
         children = snap.get("C cgroups")
         expected = (found.probe.rsplit("/", 1)[1],) if nested else ()
         if tuple(children or ()) != expected:
             return None, f"{container} has child cgroups {children} at the {label}, expected only {expected}"
-        if nested and tuple(snap.get("C procs") or ()) != ():
+        own = _init_in(found, container) if side == "C" else ()  # LL-6/7: under K's cap, C holds no process at all
+        if nested and tuple(snap.get("C procs") or ()) != own:
             return None, f"{container} holds processes of its own at the {label}: {snap.get('C procs')}"
+    if len(sides) != 1:
+        return None, f"the cap moved between {container} and {found.probe} from the baseline to the hold"
     members = "P procs" if kind == "memory" else "P tasks"
-    if tuple(found.before.get(members) or ()) != (found.reported_pid,):
+    if tuple(found.before.get(members) or ()) != tuple(sorted((*_init_in(found, found.probe), found.reported_pid))):
         return None, f"the probe's cgroup held {found.before.get(members)} at the baseline, not only the probe"
-    return found, ""
+    side = sides.pop()
+    return (found, side, container if side == "C" else found.probe), ""
+
+
+def _equal_caps(evidence: CgroupEvidence) -> tuple:
+    """LL-7: the same memory cap on C and its only child K (C holds no process of its own, checked): usage(C) ==
+    usage(K), so the out-of-memory kill may be counted at either level. (oom rise, oom_kill rise, why) from the sum of
+    C's and K's own memory.events.local; why is non-empty when a counter is missing or went down."""
+    keys = [f"{side} memory.events.local {name}" for name in ("oom", "oom_kill") for side in ("C", "P")]
+    missing = [key for key in keys if key not in evidence.before]
+    if missing:
+        return 0, 0, f"{', '.join(missing)} not read"
+    rises = {key: _rise(evidence, key) for key in keys}
+    if any(value < 0 for value in rises.values()):
+        return 0, 0, f"a counter went down between the snapshots: {rises}"
+    return (rises[keys[0]] + rises[keys[1]], rises[keys[2]] + rises[keys[3]], "")
+
+
+def _through_init(found: CgroupEvidence, container: str) -> str:
+    """LL-5: the first process is not the probe. It must be the product's init (NSpid 1), read in the container's
+    cgroups, and exactly one host process inside the container, in the init's pid namespace, must carry the probe's pid.
+    Empty when that holds; otherwise why not."""
+    claim = f"the host's first process (NSpid {found.nspid}) is not the probe that reported pid {found.reported_pid}"
+    if found.nspid != 1:
+        return claim + " nor the product's init (NSpid 1)"
+    if found.first_cgroup not in (container, found.probe):
+        return claim + f"; the init was read in cgroup {found.first_cgroup!r}, outside the container"
+    hosts = found.probe_hosts or ()
+    if len(hosts) != 1:
+        return claim + (f"; {len(hosts)} processes inside the container carry pid {found.reported_pid}" if hosts else
+                        f"; no process inside the container carries pid {found.reported_pid}")
+    if hosts[0][1] is not True:
+        return claim + f"; host process {hosts[0][0]} is not in the init's pid namespace"
+    return ""
+
+
+def _init_in(found: CgroupEvidence, cgroup: str) -> tuple:
+    """LL-5: (1,) when the probe came through the init and the init was read in `cgroup`, else ()."""
+    return (1,) if found.nspid == 1 != found.reported_pid and found.first_cgroup == cgroup else ()
 
 
 def _rise(found: CgroupEvidence, key: str) -> int:
@@ -310,27 +391,40 @@ def _memory(outcome: Outcome, text: str) -> CapResult:
         return CapResult("memory", "unenforced", f"{progress} MiB were allocated past the {cap_mib} MiB cap before the kill")
     if signal != 9:
         return CapResult("memory", "unknown", f"the allocation ended by signal {signal}, not an out-of-memory SIGKILL")
-    evidence, why = _identity(outcome, "memory", cap)
-    if evidence is None:
+    attributed, why = _identity(outcome, "memory", cap)
+    if attributed is None:
         return CapResult("memory", "unknown", why + "; the kill cannot be attributed to the cap")
-    if tuple(evidence.after["P procs"]) != (evidence.reported_pid,):
+    evidence, side, capped = attributed
+    oom_key = f"{side} memory.events.local oom"
+    if side != "both" and oom_key not in evidence.before:
+        return CapResult("memory", "unknown", f"{capped}'s own memory.events.local was not read")
+    if tuple(evidence.after["P procs"]) != tuple(sorted((*_init_in(evidence, evidence.probe), evidence.reported_pid))):
         return CapResult("memory", "unknown", f"the probe's cgroup held {evidence.after['P procs']} at the hold, "
                          "not only the probe")
-    oom, kill = _rise(evidence, "C memory.events.local oom"), _rise(evidence, "P memory.events.local oom_kill")
+    if side == "both":
+        oom, kill, why = _equal_caps(evidence)
+        if why:
+            return CapResult("memory", "unknown", f"the same cap on {outcome.cgroup_path} and {capped}: {why}")
+    else:
+        oom, kill = _rise(evidence, oom_key), _rise(evidence, "P memory.events.local oom_kill")
     if oom <= 0:
-        return CapResult("memory", "unknown", f"the scope's own oom event did not rise in {outcome.cgroup_path}: "
+        return CapResult("memory", "unknown", f"the capped cgroup's own oom event did not rise in {capped}: "
                          "its cap caused no out-of-memory kill (a global or another cgroup's OOM)")
     if kill <= 0:
         return CapResult("memory", "unknown", f"oom_kill did not rise in the probe's cgroup {evidence.probe}")
     peak = evidence.usage_peak
     if peak is None or not evidence.usage_source:
-        return CapResult("memory", "unknown", "the scope's usage during the load was not measured")
+        return CapResult("memory", "unknown", "the capped cgroup's usage during the load was not measured")
+    measured = evidence.usage_cgroup or outcome.cgroup_path
+    # LL-7: under the same cap on both, C and K bound exactly the same processes: either one's usage counts.
+    if measured != capped and not (side == "both" and measured == outcome.cgroup_path):
+        return CapResult("memory", "unknown", f"usage was measured in {measured}, not in {capped} that carries the cap")
     if peak > cap + PAGE:
-        return CapResult("memory", "unenforced", f"{outcome.cgroup_path} used {peak} bytes past the cap of {cap}")
+        return CapResult("memory", "unenforced", f"{capped} used {peak} bytes past the cap of {cap}")
     if peak < cap - MEMORY_PEAK_SLACK:
-        return CapResult("memory", "unknown", f"{outcome.cgroup_path} reached {peak} bytes ({evidence.usage_source}), "
+        return CapResult("memory", "unknown", f"{capped} reached {peak} bytes ({evidence.usage_source}), "
                          f"not the cap of {cap}")
-    return CapResult("memory", "enforced", f"SIGKILL after {progress} MiB; {outcome.cgroup_path} (memory.max {cap}) "
+    return CapResult("memory", "enforced", f"SIGKILL after {progress} MiB; {capped} (memory.max {cap}) "
                      f"own oom +{oom}, {evidence.probe} own oom_kill +{kill}, usage {peak} bytes "
                      f"({evidence.usage_source})")
 
@@ -348,27 +442,36 @@ def _pids(outcome: Outcome, text: str) -> CapResult:
     if error == "" or count >= PIDS_CAP:
         return CapResult("pids", "unenforced", f"{count} children were forked{' without error' if not error else ''} "
                          f"(cap {PIDS_CAP})")
-    evidence, why = _identity(outcome, "pids", PIDS_CAP)
-    if evidence is None:
+    attributed, why = _identity(outcome, "pids", PIDS_CAP)
+    if attributed is None:
         return CapResult("pids", "unknown", why + "; the EAGAIN cannot be attributed to the cap")
-    current = evidence.after["C pids.current"]
+    evidence, side, capped = attributed
+    # LL-6: the capped cgroup's own counter and its own pids.events.local; a kernel without pids.events.local counts
+    # the refused fork in the forking cgroup (the probe's), read as P pids.events.
+    events = next((key for key in (f"{side} pids.events.local max", "P pids.events max") if key in evidence.after), None)
+    if f"{side} pids.current" not in evidence.after or events is None:
+        return CapResult("pids", "unknown", f"{capped}'s own pids.current or pids.events was not read")
+    current = evidence.after[f"{side} pids.current"]
     if current > PIDS_CAP:
-        return CapResult("pids", "unenforced", f"{current} tasks ran in {outcome.cgroup_path} past the cap of {PIDS_CAP}")
-    events = next(key for key in evidence.after if key.endswith(" max") and "events" in key)
+        return CapResult("pids", "unenforced", f"{current} tasks ran in {capped} past the cap of {PIDS_CAP}")
     if _rise(evidence, events) <= 0:
         return CapResult("pids", "unknown", f"{events} did not rise: the cap refused no fork")
     children = evidence.children
-    if not children or len(set(children)) != count or evidence.reported_pid in children:
+    init_p, init_c = _init_in(evidence, evidence.probe), _init_in(evidence, outcome.cgroup_path)
+    if (not children or len(set(children)) != count or evidence.reported_pid in children
+            or (init_p or init_c) and 1 in children):
         return CapResult("pids", "unknown", f"the probe reported children {children} for {count} forks")
     held = tuple(sorted(evidence.after["P tasks"]))
-    if held != tuple(sorted((evidence.reported_pid, *children))):
+    if held != tuple(sorted((*init_p, evidence.reported_pid, *children))):
         return CapResult("pids", "unknown", f"the probe's cgroup held {len(held)} tasks that are not exactly the probe "
-                         f"and its {count} children")
-    if len(held) != PIDS_CAP or current != PIDS_CAP:
-        return CapResult("pids", "unknown", f"EAGAIN at {len(held)} tasks ({current} in {outcome.cgroup_path}), cap "
+                         f"and its {count} children" + (" and the init" if init_p else ""))
+    # LL-5: an init in C beside the probe's cgroup takes one of the cap's tasks (C procs is exactly (1,), checked).
+    tasks = len(held) + (len(init_c) if evidence.probe != outcome.cgroup_path else 0)
+    if tasks != PIDS_CAP or current != PIDS_CAP:
+        return CapResult("pids", "unknown", f"EAGAIN at {tasks} tasks ({current} in {capped}), cap "
                          f"{PIDS_CAP}: not stopped by the cap")
     return CapResult("pids", "enforced", f"the probe and its {count} children ({len(held)} tasks, by pid) in "
-                     f"{evidence.probe}; {outcome.cgroup_path} at pids.max {PIDS_CAP}; {events} "
+                     f"{evidence.probe}; {capped} at pids.max {PIDS_CAP}; {events} "
                      f"+{_rise(evidence, events)}")
 
 
@@ -498,6 +601,65 @@ def ns_pid(host_id: int) -> int | None:
     return None
 
 
+def _status(host_id: int, key: str) -> list | None:
+    for line in (_text(f"{PROC_ROOT}/{host_id}/status") or "").splitlines():
+        if line.startswith(key + ":"):
+            return line.split()[1:]
+    return None
+
+
+def cgroup_of(host_id: int) -> str:
+    """A host process's cgroup v2 path relative to /sys/fs/cgroup ("" when unreadable or not a single v2 line)."""
+    membership = (_text(f"{PROC_ROOT}/{host_id}/cgroup") or "").strip()
+    return membership[3:] if membership.startswith("0::") and "\n" not in membership else ""
+
+
+def pid_namespace(host_id: int) -> str | None:
+    import os  # noqa: PLC0415
+
+    try:
+        return os.readlink(f"{PROC_ROOT}/{host_id}/ns/pid")
+    except OSError:
+        return None
+
+
+def probe_hosts(first: int, reported: int, container: str) -> tuple:
+    """LL-5: the host processes inside the container whose innermost NSpid is the probe's reported pid, each as (host
+    pid, in the first process's pid namespace). Inside: a descendant of podman's first process, or a member of the
+    container's cgroup C or of C's only child cgroup. A process elsewhere with that NSpid (the host's kthreadd is pid
+    2; another container's) is never a candidate."""
+    import os  # noqa: PLC0415
+
+    try:
+        hosts = [int(name) for name in os.listdir(PROC_ROOT) if name.isdigit()]
+    except OSError:
+        return ()
+    parents = {}
+    for host in hosts:
+        field = _status(host, "PPid")
+        parents[host] = int(field[0]) if field and field[0].isdigit() else None
+    children = child_cgroups(CGROUP_ROOT.rstrip("/") + container) or ()
+    inside_cgroups = {container} | ({container.rstrip("/") + "/" + children[0]} if len(children) == 1 else set())
+
+    def descends(host):
+        seen = set()
+        while host is not None and host not in seen:
+            seen.add(host)
+            host = parents.get(host)
+            if host == first:
+                return True
+        return False
+
+    namespace = pid_namespace(first)
+    found = []
+    for host in sorted(hosts):
+        if host == first or ns_pid(host) != reported:
+            continue
+        if descends(host) or cgroup_of(host) in inside_cgroups:
+            found.append((host, namespace is not None and pid_namespace(host) == namespace))
+    return tuple(found)
+
+
 def members(path: str) -> tuple | None:
     """cgroup.procs / cgroup.threads mapped to pids inside the container, sorted; None if any one is unreadable."""
     text = _text(path)
@@ -548,7 +710,9 @@ class CgroupWatch:
         return CgroupEvidence(probe=self.identity.get("probe", ""), reported_pid=self.identity.get("pid"),
                               reported_cgroup=self.identity.get("cgroup"), nspid=self.identity.get("nspid"),
                               before=self.before, after=self.after, usage_peak=peak, usage_source=source,
-                              children=children)
+                              children=children, probe_hosts=self.identity.get("hosts"),
+                              first_cgroup=self.identity.get("first_cgroup"),
+                              usage_cgroup=self.identity.get("usage_cgroup"))
 
     def step(self, host_pid) -> None:
         if self.released or not self.container:
@@ -572,7 +736,7 @@ class CgroupWatch:
         if self.cap != "memory" or not self.loading:
             return
         progress = (_text(str(self.workspace / "progress")) or "").strip()
-        current = read_value(self._c + "/memory.current")
+        current = read_value(self._usage + "/memory.current")
         if isinstance(current, int):
             self.sampled = max(self.sampled or 0, current)
         if progress.isdigit() and progress != self.acknowledged and isinstance(current, int):
@@ -583,6 +747,11 @@ class CgroupWatch:
     def _c(self) -> str:
         return CGROUP_ROOT.rstrip("/") + self.container
 
+    @property
+    def _usage(self) -> str:
+        """LL-6: memory usage is measured in the cgroup that carries the cap (C, or its child K)."""
+        return CGROUP_ROOT.rstrip("/") + (self.identity.get("usage_cgroup") or self.container)
+
     def _baseline(self, host_pid) -> None:
         reported = dict(part.split("=", 1) for part in (_text(str(self.workspace / "ready")) or "").split()
                         if "=" in part)
@@ -590,25 +759,34 @@ class CgroupWatch:
         self.identity = {"pid": int(pid) if pid.isdigit() else None, "cgroup": reported.get("cgroup")}
         probe = ""
         if type(host_pid) is int and host_pid > 0:
-            self.identity["nspid"] = ns_pid(host_pid)
-            membership = (_text(f"{PROC_ROOT}/{host_pid}/cgroup") or "").strip()
-            probe = membership[3:] if membership.startswith("0::") and "\n" not in membership else ""
+            self.identity["nspid"] = first = ns_pid(host_pid)
+            probe = cgroup_of(host_pid)
+            if self.identity["pid"] is not None and first != self.identity["pid"]:
+                # LL-5: the product's --init is the first process; the probe is found inside the container by its pid.
+                hosts = probe_hosts(host_pid, self.identity["pid"], self.container)
+                self.identity.update(first_cgroup=probe or None, hosts=hosts)
+                probe = cgroup_of(hosts[0][0]) if len(hosts) == 1 else ""
         self.identity["probe"] = probe
         c, p = self._c, CGROUP_ROOT.rstrip("/") + probe if probe else ""
         if self.cap == "memory":
             files = {"C memory.max": (read_value, c + "/memory.max"),
                      "P memory.max": (read_value, p + "/memory.max"),
                      "C memory.events.local oom": (read_key, c + "/memory.events.local", "oom"),
+                     "P memory.events.local oom": (read_key, p + "/memory.events.local", "oom"),
+                     "C memory.events.local oom_kill": (read_key, c + "/memory.events.local", "oom_kill"),
                      "P memory.events.local oom_kill": (read_key, p + "/memory.events.local", "oom_kill"),
                      "P procs": (members, p + "/cgroup.procs")}
         else:
             # Kernels before the pids.events.local change count a refused fork in the forking cgroup (the probe's);
-            # newer ones count the cap's own hits in the capped cgroup's pids.events.local.
-            events = (("C pids.events.local max", (read_key, c + "/pids.events.local", "max"))
+            # newer ones count the cap's own hits in the capped cgroup's pids.events.local (LL-6: C's or K's, so
+            # both are read and the judgement takes the one with the cap).
+            events = ({"C pids.events.local max": (read_key, c + "/pids.events.local", "max"),
+                       "P pids.events.local max": (read_key, p + "/pids.events.local", "max")}
                       if Path(c + "/pids.events.local").exists() else
-                      ("P pids.events max", (read_key, p + "/pids.events", "max")))
+                      {"P pids.events max": (read_key, p + "/pids.events", "max")})
             files = {"C pids.max": (read_value, c + "/pids.max"), "P pids.max": (read_value, p + "/pids.max"),
-                     "C pids.current": (read_value, c + "/pids.current"), events[0]: events[1],
+                     "C pids.current": (read_value, c + "/pids.current"),
+                     "P pids.current": (read_value, p + "/pids.current"), **events,
                      "P tasks": (members, p + "/cgroup.threads")}
         files.update({"C cgroups": (child_cgroups, c), "C procs": (members, c + "/cgroup.procs")})
         if not p:  # no probe cgroup: every probe-side file is unreadable, so the verdict is unknown
@@ -616,27 +794,43 @@ class CgroupWatch:
                      for label, spec in files.items()}
         self.files = files
         self.before = self._snapshot()
+        # LL-6: under the systemd cgroup manager crun may put the cap on C's child K (the probe's cgroup): usage is
+        # then measured there. The judgement checks the layout again and refuses usage from any other cgroup.
+        nested = bool(probe) and probe != self.container
+        capped = nested and self.cap == "memory" and self.before.get("P memory.max") == MEMORY_CAP_BYTES
+        self.identity["usage_cgroup"] = probe if capped else self.container
         if self.cap == "memory":
-            self._reset_peak()
+            # LL-7: the same cap on C and K: K's memory.peak first, C's when K has none (both bound the same processes).
+            both = capped and self.before.get("C memory.max") == MEMORY_CAP_BYTES
+            self._reset_peak(fallback=self.container if both else None)
 
     def _snapshot(self) -> dict:
         return {label: reader(*arguments) for label, (reader, *arguments) in self.files.items()}
 
-    def _reset_peak(self) -> None:
+    def _reset_peak(self, fallback: str | None = None) -> None:
         """memory.peak can be reset for one open file (kernel 6.12+): write to it and read it through the same fd at
         the hold. Older kernels refuse the write (or the file is read-only): memory.current is sampled instead."""
         import os  # noqa: PLC0415
 
         try:
-            fd = os.open(self._c + "/memory.peak", os.O_RDWR)
+            fd = os.open(self._usage + "/memory.peak", os.O_RDWR)
         except OSError:
-            return
-        try:
-            os.write(fd, b"reset\n")
-        except OSError:
-            os.close(fd)
-            return
-        self.peak_fd = fd
+            fd = None
+        if fd is not None:
+            try:
+                os.write(fd, b"reset\n")
+            except OSError:
+                os.close(fd)
+                fd = None
+        if fd is not None:
+            self.peak_fd = fd
+        elif fallback is not None:
+            # Move to C only when C's memory.peak resets; otherwise K's memory.current stays the sampled usage.
+            kept = self.identity.get("usage_cgroup")
+            self.identity["usage_cgroup"] = fallback
+            self._reset_peak()
+            if self.peak_fd is None:
+                self.identity["usage_cgroup"] = kept
 
     def _read_peak(self) -> None:
         import os  # noqa: PLC0415
@@ -684,7 +878,23 @@ def pinned_local_image(runner, image):
 
 
 PROBE_RECIPE = REPOSITORY / "images" / "ci-limits" / "recipe.json"
-PROBE_HOSTNAME = "cocolo-s29a"
+# LL-4: the hostname the unchanged product launcher itself sets (--hostname=cocolo-contained), so the reviewed probe
+# environment names what podman really reports; the probe no longer overrides the product's hostname.
+PROBE_HOSTNAME = "cocolo-contained"
+
+
+def admission_binding(cr, state_root):
+    """LL-2 (D1735/D1738): a writable workspace is only accepted when the runtime state root is the host's admission
+    authority (git_admission.require_authority). The probe is its own trusted host, so it binds its private state root
+    exactly as the product host does; no product check is changed. There is no silent fallback: a runtime without
+    package metadata is refused unless a test double supplies its own `admission_authority` context explicitly."""
+    package = getattr(cr, "__package__", None)
+    if package:
+        return importlib.import_module(package + ".git_admission").admission_authority(state_root)
+    supplied = getattr(cr, "admission_authority", None)
+    if supplied is None:
+        raise RuntimeError("the probe runtime has no package metadata: refusing to launch without the git admission authority")
+    return supplied(state_root)
 
 
 def unload_probe_runtime(runtime):
@@ -737,10 +947,15 @@ class RealEnv:
             if path is None:
                 raise RuntimeError("podman is not installed at any of " + ", ".join(cr.PODMAN_PATHS))
             self.podman_path = path
+            # D1707: the copy's Podman client resolves its engine through checked_engine, which needs a recorded
+            # digest (the product installer records one; the switched-off build pins none). Record this CI
+            # runner's own engine in the isolated copy only; checked_digest itself is unchanged and still verifies it.
+            helpers = importlib.import_module(cr.__package__ + ".installed_helpers")
+            helpers.ENGINE_DIGESTS[path] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
             class ProbePodman(cr.SubprocessPodman):
                 def __call__(self, args, timeout):
-                    if args[:1] == ["create"]:
+                    if args[:1] == ["create"] and not any(str(a).startswith("--hostname=") for a in args):
                         args = ["create", "--hostname=" + PROBE_HOSTNAME, *args[1:]]
                     return super().__call__(args, timeout)
 
@@ -807,6 +1022,7 @@ class RealEnv:
         workspace_base.mkdir(mode=0o700, exist_ok=True)
         state_root = self.folder / "state"
         state_root.mkdir(mode=0o700, exist_ok=True)
+        admission = admission_binding(cr, state_root)  # refuses before any launch when it cannot be bound
         workspace = Path(tempfile.mkdtemp(prefix="ws-", dir=workspace_base)).resolve()
         runtime = cr.ContainerRuntime("cocolo-s29a-" + secrets.token_hex(4), name_prefix="cocolo-s29a-",
                                       runner=self.runner, host_files=host_files or self.host,
@@ -815,41 +1031,44 @@ class RealEnv:
                                 seccomp_profile=str(self.seccomp), workspace_writable=True, limits=limits,
                                 **({"seccomp_sha256": self.seccomp_sha256} if hasattr(self, "seccomp_sha256") else {}))
         name = runtime.identity(spec.run_id).name
-        try:
-            launched = runtime.launch(spec, lambda identity: None)
-            if isinstance(launched, cr.Refusal):
-                removed = self.runner(["container", "exists", name], 30).returncode == 1
-                if "image" in launched.message.lower():
-                    return Outcome("setup_error", f"image {self.image}: {launched.message}", removed=removed)
-                return Outcome("refused", launched.message, removed=removed)
-            container = getattr(launched, "cgroup_path", "") or ""
-            result = workspace / "result.txt"
-            watch = CgroupWatch(cap, container, workspace) if cap in CgroupWatch.SIGNALS else None
-            deadline, state = time.monotonic() + 120, {}
-            while time.monotonic() < deadline:
-                info = self.runner(["container", "inspect", name], 30)
-                rows = json.loads(info.stdout or "[]") if info.returncode == 0 else []
-                state = (rows[0].get("State") if rows else None) or {}
-                if watch is not None:
-                    watch.step(state.get("Pid"))
-                    # During the load: no idle sleep, sample (and acknowledge each step) every 20 ms between inspects.
-                    # The probe's child waits for each acknowledgement, so the time an inspect takes loses no step.
-                    for _ in range(25 if watch.loading else 0):
-                        time.sleep(0.02)
+        # D1738 LL-2: the authority is bound for the whole lifecycle per run (launch, wait, stop, cleanup), as the
+        # trusted host does (project_service.serve_project holds admission_authority around the whole host run).
+        with admission:
+            try:
+                launched = runtime.launch(spec, lambda identity: None)
+                if isinstance(launched, cr.Refusal):
+                    removed = self.runner(["container", "exists", name], 30).returncode == 1
+                    if "image" in launched.message.lower():
+                        return Outcome("setup_error", f"image {self.image}: {launched.message}", removed=removed)
+                    return Outcome("refused", launched.message, removed=removed)
+                container = getattr(launched, "cgroup_path", "") or ""
+                result = workspace / "result.txt"
+                watch = CgroupWatch(cap, container, workspace) if cap in CgroupWatch.SIGNALS else None
+                deadline, state = time.monotonic() + 120, {}
+                while time.monotonic() < deadline:
+                    info = self.runner(["container", "inspect", name], 30)
+                    rows = json.loads(info.stdout or "[]") if info.returncode == 0 else []
+                    state = (rows[0].get("State") if rows else None) or {}
+                    if watch is not None:
                         watch.step(state.get("Pid"))
-                if state.get("Status") in ("exited", "stopped"):
-                    break
-                if watch is None or not watch.loading:
-                    time.sleep(0.2)
-            else:
-                return Outcome("error", "the probe container did not finish within 120 s", cgroup_path=container)
-            return Outcome("launched", result=result.read_text() if result.exists() else "",
-                           exit_code=state.get("ExitCode"), oom_killed=state.get("OOMKilled"), cgroup_path=container,
-                           cgroup=watch.evidence if watch is not None and watch.released else None)
-        finally:
-            runtime.stop(name, grace_seconds=0)
-            self.runner(["rm", "--force", "--time=0", name], 60)
-            shutil.rmtree(workspace, ignore_errors=True)
+                        # During the load: no idle sleep, sample (and acknowledge each step) every 20 ms between inspects.
+                        # The probe's child waits for each acknowledgement, so the time an inspect takes loses no step.
+                        for _ in range(25 if watch.loading else 0):
+                            time.sleep(0.02)
+                            watch.step(state.get("Pid"))
+                    if state.get("Status") in ("exited", "stopped"):
+                        break
+                    if watch is None or not watch.loading:
+                        time.sleep(0.2)
+                else:
+                    return Outcome("error", "the probe container did not finish within 120 s", cgroup_path=container)
+                return Outcome("launched", result=result.read_text() if result.exists() else "",
+                               exit_code=state.get("ExitCode"), oom_killed=state.get("OOMKilled"), cgroup_path=container,
+                               cgroup=watch.evidence if watch is not None and watch.released else None)
+            finally:
+                runtime.stop(name, grace_seconds=0)
+                self.runner(["rm", "--force", "--time=0", name], 60)
+                shutil.rmtree(workspace, ignore_errors=True)
 
     def close(self) -> None:
         import shutil  # noqa: PLC0415
@@ -906,6 +1125,38 @@ def run_checks(env, *, require_enforced: bool, child_image: str | None = None) -
     return verdict
 
 
+@contextlib.contextmanager
+def private_owner_state():
+    """LL-1 (D1726): the probe copy's spawn guard judges every process by the owner state folder, which a CI runner does
+    not have. Build a private 0700 one in a temporary HOME for the whole run (the same pattern the tests use; never the
+    account's, and no check of the product is bypassed or replaced), then restore the environment. LL-3: podman's
+    XDG_DATA_HOME/XDG_CONFIG_HOME stay the account's, so its pulled image is still found."""
+    import tempfile  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory(prefix="cocolo-s29a-home-") as directory:
+        home = Path(os.path.realpath(directory)) / "home"
+        state = home / ".local" / "state"
+        home.mkdir(mode=0o700)
+        for folder in (home / ".local", state, state / "codex-agents"):
+            folder.mkdir(mode=0o700)
+        saved = dict(os.environ)
+        # LL-3 (D1756): rootless podman finds its image store and config through these; keep the account's own.
+        account = Path(os.environ.get("HOME") or Path.home())
+        data = os.environ.get("XDG_DATA_HOME") or str(account / ".local" / "share")
+        config = os.environ.get("XDG_CONFIG_HOME") or str(account / ".config")
+        for key in ("CODEX_HOME", "XDG_STATE_HOME"):
+            os.environ.pop(key, None)
+        os.environ["HOME"] = str(home)
+        os.environ["XDG_STATE_HOME"] = str(state)
+        os.environ["XDG_DATA_HOME"] = data
+        os.environ["XDG_CONFIG_HOME"] = config
+        try:
+            yield home
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+
 def main(argv=None, *, platform: str | None = None, make_env=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--image", help="candidate probe image (default: the checked-in reviewed digest; never pulled here)")
@@ -923,16 +1174,17 @@ def main(argv=None, *, platform: str | None = None, make_env=None) -> int:
         return EXIT_SKIPPED
     print("Linux rootless-limits check (S29a)")
     env = None
-    try:
-        env = make_env() if make_env is not None else RealEnv(args.image)
-        verdict = run_checks(env, require_enforced=args.require_enforced, child_image=args.child_image_git)
-    except Exception as error:
-        image = args.image or "the checked-in reviewed CI image"
-        verdict = Verdict(failures=[f"setup error for image {image}: {type(error).__name__}: {error}"])
-    finally:
-        close = getattr(env, "close", None)
-        if close is not None:
-            close()
+    with private_owner_state():
+        try:
+            env = make_env() if make_env is not None else RealEnv(args.image)
+            verdict = run_checks(env, require_enforced=args.require_enforced, child_image=args.child_image_git)
+        except Exception as error:
+            image = args.image or "the checked-in reviewed CI image"
+            verdict = Verdict(failures=[f"setup error for image {image}: {type(error).__name__}: {error}"])
+        finally:
+            close = getattr(env, "close", None)
+            if close is not None:
+                close()
     status = "pass" if verdict.ok else "fail"
     for failure in verdict.failures:
         print("FAIL: " + failure)

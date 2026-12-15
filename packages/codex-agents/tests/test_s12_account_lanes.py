@@ -334,7 +334,7 @@ class S12CollectorLoopTests(unittest.TestCase):
 
     def billing_fixture(self):
         case = lane_tests.BillingLaneRestartTests('test_M10_the_cooldown_still_applies_after_the_restart')
-        case.setUp()
+        case._callSetUp()
         self.addCleanup(lambda: self.assertTrue(case.doCleanups()))
         return case
 
@@ -366,7 +366,17 @@ class S12CollectorLoopTests(unittest.TestCase):
         self.addCleanup(os.chdir, cwd)
         for sig, handler in handlers.items():
             self.addCleanup(collector_host.signal.signal, sig, handler)
-        with mock.patch.object(collector_host, 'LearningState', return_value=ledger.state), \
+        @contextlib.contextmanager
+        def startup(state, inherited=None):
+            # The fixture already owns the writer lock through its open ledger, so the real startup guard
+            # (0.8.102 writer-busy check) would refuse; hand main a harmless descriptor instead.
+            descriptor = os.open(os.devnull, os.O_RDONLY)
+            try:
+                yield descriptor
+            finally:
+                os.close(descriptor)
+        with mock.patch.object(collector_host, 'collector_startup', startup), \
+                mock.patch.object(collector_host, 'LearningState', return_value=ledger.state), \
                 mock.patch.object(collector_host, 'LearningLedger', return_value=ledger), \
                 mock.patch.object(collector_host, 'require_authorized_collector_runtime'), \
                 mock.patch.object(collector_host, 'CollectorServer', return_value=server), \
@@ -389,7 +399,7 @@ class S12CollectorLoopTests(unittest.TestCase):
     @requirements('M8', 'H1c-1', 'H1c-3', 'S12-B0-6', 'E1b-1')
     def test_M8_signature_tree_clears_once_and_next_claim_succeeds(self):
         case = lane_tests.SignatureLaneRestartTests('test_M8_an_execution_whose_child_cannot_be_proven_gone_holds_the_restart')
-        case.setUp()
+        case._callSetUp()
         self.addCleanup(lambda: self.assertTrue(case.doCleanups()))
         c = case.claims
         state = c.ledger.state

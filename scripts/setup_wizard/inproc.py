@@ -19,7 +19,7 @@ import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import effects
+from . import effects, handover
 from .terminal import Stop
 
 CLONE = effects.CLONE
@@ -318,7 +318,7 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
 
 # Steps of the CLI that change things after an earlier step: each checks for a cancellation first (ONE-9a).
 _CHECKPOINTED = ("_start_collector_quietly", "_unpark_start", "_start_project_host", "_register_project",
-                 "_run_update_takeover", "record_setup_launch", "migrate_legacy_state")
+                 "_takeover_check_report", "_run_update_takeover", "record_setup_launch", "migrate_legacy_state")
 
 
 def checkpointed(step):
@@ -326,6 +326,11 @@ def checkpointed(step):
     def wrapped(*a, **k):
         checkpoint()
         boundary()  # ONE-9b: a later phase of a protected hand-over does not start once the scope's deadline has passed
+        if _CLI and getattr(_CLI[0], "_takeover_check_report", None) is wrapped:
+            a[0]._wizard_update = handover.wizard_update()
+        if _CLI and getattr(_CLI[0], "_run_update_takeover", None) is wrapped:
+            a[0]._wizard_update = handover.wizard_update()
+            handover.publish()
         return step(*a, **k)
     return wrapped
 
@@ -359,6 +364,7 @@ def _cli_main(args):
     check_origins(record=True)
     sys.argv = [str(CLONE_CLI), *args]
     try:
+        handover.receive(args)
         return _CLI[0].main()
     finally:
         check_origins(record=True)
@@ -396,6 +402,12 @@ def run_nested(args):
     path = str(args[0])
     _load_nested(path)
     sys.argv = [path, *args[1:]]
+    pair = handover.preparing()
+    if args[1:2] == ["prepare-bytecode"] and path == str(CLONE / "packages/codex-agents/scripts/install.py"):
+        stage = (lambda *items: pair.prepare(_NESTED[path], *items)) if pair else None
+        return _NESTED[path].main(stage=stage, project_writer=effects.installer()._PROJECT_WRITER.get())
+    if args[1:2] == ["discard-candidate-bytecode"] and path == str(CLONE / "packages/codex-agents/scripts/install.py"):
+        return _NESTED[path].main(project_writer=effects.installer()._PROJECT_WRITER.get())
     return _NESTED[path].main()
 
 
@@ -526,6 +538,23 @@ def _installer_main(args):
     return install.main(list(args))
 
 
+def prepare_fresh_owner_state() -> None:
+    """Trusted ordinary entry only, after explicit installation intent.
+
+    This is directory preparation, not an installer/admission operation or a
+    new owner-tool command. The installer rechecks freshness and history itself.
+    """
+    check_origins()
+    with effects.source_only():
+        if not effects.fresh_default_owner_state():
+            raise effects.EffectRefused("Private state changed after the setup choice; run setup again.")
+        install = effects.installer()
+        try:
+            install._prepare_owner_state()
+        except install.InstallRefused as exc:
+            raise effects.EffectRefused(str(exc)) from exc
+
+
 def _git_main(args):
     return effects.installer()._git_tool(list(args))  # not git_tool: its own signal handlers would replace the engine's
 
@@ -534,9 +563,59 @@ def _handoff_main(args):
     return effects.attest().main(list(args))
 
 
+def _owner_main(args):
+    """Wizard-private move, without registering a project or adding an attest command.
+
+    The runtime owns all copying, locking, collector shutdown and validation. An
+    approved schema upgrade still runs at ordinary registration, with its existing
+    backups; here its separate consent only permits moving those older records.
+    """
+    if args[:1] != ["move-reviewed-state"]:
+        return effects.attest().owner_tool(args)
+    import importlib
+    import json
+    if (len(args) not in (5, 6) or args[1] != "--project-root"
+            or args[3] != "--move-legacy-state"
+            or (len(args) == 6 and args[5] != "--upgrade-ledger")
+            or re.fullmatch(r"[0-9a-f]{64}|none", args[4]) is None):
+        return 2
+    cli = load_cli()
+    check_origins(record=True)
+    try:
+        admission = importlib.import_module("codex_agents.git_admission")
+        with effects.source_only(), admission.admission_authority(None):
+            # Preserve the registration entry's runtime/session/root guards; do
+            # not enter main(), which would also register and start the project.
+            registration = cli.build_parser().parse_args(["learning-register", *args[1:]])
+            cli._require_protected_runtime(registration)
+            cli._require_own_roots(registration)
+            store = importlib.import_module("codex_agents.learning_store")
+            paths = importlib.import_module("codex_agents.host_paths")
+            cli.validate_collector_runtime(CLONE_CLI)
+            legacy = paths.legacy_state_root()
+            if legacy is None or store.legacy_signers_digest(legacy) != args[4]:
+                raise store.StateError(store.LEGACY_CHANGED)
+            # As learning-register: ask before stopping, preparing parents or moving.
+            behind = cli.legacy_ledger_schema_behind()
+            if behind is not None and "--upgrade-ledger" not in args:
+                print(json.dumps({"ready": False, "reason_code": "ledger_upgrade_required",
+                                  "ledger_schema_version": behind, "state_moved": None}))
+                return 2
+            moved = cli.migrate_legacy_state(CLONE_CLI, Path(args[2]), approved_signers=args[4])
+            print(json.dumps({"ready": moved is not None,
+                              "state_moved": str(moved) if moved is not None else None}))
+            return 0 if moved is not None else 2
+    except (cli.StateError, cli.CollectorError, cli.ContractError, cli.HostCommandError,
+            cli.OwnRootRefused, OSError, ValueError) as exc:
+        print(json.dumps({"ready": False, "reason_code": "legacy_state_move_refused", "error": str(exc)}))
+        return 2
+    finally:
+        check_origins(record=True)
+
+
 def _source(kind: str):
     if kind == "tool":
-        return effects.attest().owner_tool
+        return _owner_main
     if kind == "helper":
         return _paths_helper
     if kind == "installer":

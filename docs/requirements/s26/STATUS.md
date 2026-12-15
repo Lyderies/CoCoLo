@@ -1,3 +1,19 @@
+# Container activation status
+
+The package includes the runner controls, login writer, probe and proxy code. Execution stays disabled. See [the pre-activation checklist](U21-CHECKLIST.md) for the separate native, live and owner checks. The activation tests cover direct runner starts, deferred imports and control subcommands.
+
+## First use on a disposable Mac account
+
+Scripted setup and repeat setup passed. Both first tasks reached verification and close with stand-in clients after the positive Claude fixtures supplied the requested permission mode. The four routing checks, both timeouts, client denial and uncommitted input refusal passed in the current-only lifecycle selection.
+
+The original selection passed eight of ten checks. Immediate cancellation had retired the live status by design. The [updated check](../t7/assertions.md) requires a matching cleanup receipt, cancelled history, a stop event, immediate release according to both the service and ledger, and successful recording. The first status returned the exact retirement refusal in a fresh project. All ten current-only checks and the separate control scenario passed on the corrected test branch.
+
+The same revision passed all 47 focused checks. The native selection passed 65 checks including confirmed slot reuse, unconfirmed cleanup retention, subsequent recording and the full ordinary result hold. Two earlier checks for runs with no claim were marked skipped. The affected suite and independent review remain open.
+
+The separate three-project capacity group passed all four checks. Two projects ran three children each. The project limit, machine limit and probe limit each refused excess work. Later submissions succeeded after release. All eight claimed runs showed released slots after close, and the previously refused probe succeeded. The independent guard modules passed 21 checks.
+
+This evidence covers the installed command with stand-in clients. Real container writes and live provider runs remain separate release checks.
+
 # Raw S26 test logs removed from the tree (2026-12-05, decision 1017, publish gate PG-4/PG-19)
 
 The 50 raw unittest logs that the S26 builds wrote here (`test_*.txt`, `r1-*.txt`, `final-*.txt`; first committed
@@ -542,3 +558,59 @@ material (scripts/publish-policy.json `forbidden_additions`). They were copied t
 - red-uncertain-create.txt: 15 tests, 0.070 s, fail (failures=1, errors=1)
 - red.txt: 9 tests, 0.008 s, fail (errors=8)
 - test_run_network.txt: 49 tests, 0.482 s, fail (errors=15, skipped=2)
+
+## First task after installation
+
+L5.1 through L5.3 require a working first task on each primary. A fresh setup completed but the lifecycle missed worker or verifier results. Check the first failing step, then apply the same preflight, record, verification and close requirements in each isolated home. No previous test assertion changed.
+
+The first Claude task stopped on a second billing check during the
+cooldown. Checking the preliminary replies first showed that the initial
+billing check failed on both primaries because the fake client did not
+report its permission mode. The four positive test frames now report
+the same mode as the bridge fixture. No runtime, timeout, billing rule
+or earlier assertion changed. Keep the separate negative tests for
+absent and incorrect modes.
+
+Both first tasks passed with their real preflights, result records,
+verification and close using stand-in clients. The focused 199 checks
+and 34 separate native checks passed. The latter include refusals on
+absent and incorrect permission modes. To recheck routing, containment
+and stopping without running upgrades, the current-only entry invokes
+the registered lifecycle workers and keeps their capture rules.
+The separate write-child containment requirement remains open.
+
+## GL-STORE-12 real Podman test setup
+
+The disabled runtime intentionally ships without an approved engine.
+Real test setup failed before inspecting the image. The test classes
+now capture the fixed local Podman executable for the test lifetime.
+Children verify the parent's expected fingerprint before use. Production
+engine paths, digest checks, launch approval and image policy stay intact.
+The network fixture defers its Podman probe until its real class runs so
+importing the fake network cannot start a process during discovery.
+No existing test assertions changed. Real execution results pending.
+
+The first real run after engine setup exercised all 23 Podman cases.
+Only the two unreachable-engine controls passed. Read-back rejected the
+effective environment and writable launches reported invalid requests.
+Use the bundled engine variable policy with its existing per-value checks
+and the host admission context bound to the test state. Neither the test
+workspace nor any container supplies the authority. Retain exact image
+values, the real digest and every earlier assertion.
+
+## Real Podman results on the disabled runtime
+
+The focused selection ran 267 checks with no skips or metadata errors.
+The earlier run passed 246 including two of the 23 real Podman checks.
+The second passed 254 including ten of those 23. Nine failed and four
+errored. The two runs are separate. The local Python image cannot prove
+that the release image works or either provider can sign in.
+
+The hardened direct launch, init, internal network, selected stop
+cases and rejection of misconfigured launches passed. The bridge
+reported watchdog unavailability. Two service cases reported startup
+refusals and two did not observe an armed watchdog before cleanup errors.
+The process-limit test stopped at mount verification. Network proxy
+verification, recovery and health checks remain unresolved. No third
+fixture repair or activation. Preserve all original assertions and
+require normal cleanup before any later run.

@@ -5,9 +5,10 @@ The owner's real update (2026-12-06, control project on 0.8.85, setup from 0.8.8
 codex_agents/child_launch.py, enforce_guard.py and health_enforce.py), looked for a digest folder the old install never
 used, failed with ENOENT and removed the installed folder; every later run failed the same way.
 
-Here the installed tree is made by real 0.8.85 code (`git archive 7ef0adf5`, its own installer, in its own process),
-then this build's installer entry points run as setup runs them: `prepare-bytecode` (installer main), the
-`verify-bytecode` proof (a real installer process) and the update. Requirements: docs/requirements/upd0888/BRIEF.md.
+Real 0.8.85 code (`git archive 7ef0adf5`, its own installer, in its own process) makes the baseline. Each case uses
+a private copy at the original absolute path and runs this build's installer entry points as setup runs them:
+`prepare-bytecode` (installer main), the `verify-bytecode` proof (a real installer process) and the update.
+Requirements: docs/requirements/upd0888/BRIEF.md.
 """
 from __future__ import annotations
 
@@ -75,27 +76,48 @@ class OlderInstallBytecodeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
-        cls.old = archive(Path(os.path.realpath(cls.temp.name)) / 'rel-0885')
+        temp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
+        cls.addClassCleanup(temp.cleanup)
+        base = Path(os.path.realpath(temp.name))
+        cls.old = archive(base / 'rel-0885')
         cls.old_installer = cls.old / 'packages/codex-agents/scripts/install.py'
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.temp.cleanup()
+        cls.root = base / 'project'
+        cls.baseline = base / 'installed-0885'
 
     def setUp(self):
         from tests.test_installer import InstallerTests, installer, trust_hook_python
         self.installer = installer
         self.bc = installer.bytecode_runtime
-        self.tmp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(os.path.realpath(self.tmp.name))
         self.python = trust_hook_python(self)
-        fixture = InstallerTests()
-        self.target = fixture.target(str(self.root))
-        self.inputs = fixture.project_inputs(str(self.root))
+        cls = type(self)
+        self.addCleanup(self.discard_project)
+        setup_compiled = os.environ.pop(self.bc.RUN_VARIABLE, None)
+        if setup_compiled is not None:
+            self.addCleanup(os.environ.__setitem__, self.bc.RUN_VARIABLE, setup_compiled)
+        if not cls.baseline.is_dir():
+            self.root.mkdir(mode=0o700)
+            fixture = InstallerTests()
+            self.target = fixture.target(str(self.root))
+            self.inputs = fixture.project_inputs(str(self.root))
+            self.install_0885()
+            cls.baseline_inputs = self.inputs
+            self.root.rename(cls.baseline)
+        # Bytecode embeds the absolute source filename. Restore the entire project
+        # and its inputs to the path at which the historical installer compiled it.
+        shutil.copytree(cls.baseline, self.root, symlinks=True)
+        self.target = self.root / 'target'
+        self.inputs = cls.baseline_inputs.copy()
         self.runtime = self.target / RUNTIME
-        self.install_0885()
+
+    def discard_project(self):
+        # A later case uses the same filenames with a fresh in-memory compile memo
+        # for those files. Entries for other projects still belong to their callers.
+        prefix = str(self.root) + os.sep
+        for key in list(self.bc._COMPILED):
+            if key[0].startswith(prefix):
+                del self.bc._COMPILED[key]
+        if self.root.exists():
+            shutil.rmtree(self.root)
 
     # Helpers ---------------------------------------------------------------------------------------------------------
 
@@ -155,6 +177,44 @@ class OlderInstallBytecodeTests(unittest.TestCase):
         self.assertIsNone(self.bc.problem(self.runtime, check_location=False))
 
     # UPD-0888-2: the owner's update, real-shaped --------------------------------------------------------------------
+
+    @requirements('GL-STORE-12', 'UPD-0888-2')
+    def test_prepared_collector_requires_the_matching_project_install(self):
+        from codex_agents import host_commands, installed_helpers
+        from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
+
+        home = self.root / 'home'
+        home.mkdir(mode=0o700)
+        manifest = self.runtime / 'install-manifest.json'
+        with mock.patch.object(host_commands, 'account_home', lambda: home), \
+                mock.patch.object(host_commands, 'temp_roots', lambda: set()), \
+                mock.patch.dict(os.environ, {'HOME': str(home)}):
+            os.environ.pop('CODEX_HOME', None)
+            self.assertTrue(self.prepare()['ready'])
+            copy = host_commands._copy_root(self.target, COLLECTOR_RUNTIME_DIGEST, None)
+            entry = copy / RUNTIME / 'collector_host.py'
+            self.assertTrue(entry.is_file())
+            self.assertEqual(FROM_VERSION, json.loads(manifest.read_bytes())['version'])
+            with self.assertRaisesRegex(ValueError, 'installed version differs'):
+                with installed_helpers.protected_helper('collector_host.py', self.target):
+                    self.fail('preparing the copy alone allowed collector launch')
+            self.assertUpdated()
+            with installed_helpers.protected_helper('collector_host.py', self.target) as selected:
+                self.assertEqual(entry, Path(selected))
+                self.assertEqual((self.runtime / 'collector_host.py').read_bytes(), entry.read_bytes())
+            # Same version and protected copy, but the project changed after installation.
+            installed = self.runtime / 'collector_host.py'
+            original = installed.read_bytes()
+            try:
+                installed.write_bytes(original + b'\n')
+                self.assertEqual(original, entry.read_bytes())
+                with self.assertRaisesRegex(ValueError, "differs from the project's installed files"):
+                    with installed_helpers.protected_helper('collector_host.py', self.target):
+                        self.fail('matching version alone allowed collector launch')
+            finally:
+                installed.write_bytes(original)
+            with installed_helpers.protected_helper('collector_host.py', self.target) as restored:
+                self.assertEqual(entry, Path(restored))
 
     @requirements('UPD-0888-2')
     def test_the_installed_tree_is_0885_shaped(self):
@@ -392,11 +452,52 @@ class VersionBumpTests(unittest.TestCase):
         from codex_agents.learning_store import COLLECTOR_RUNTIME_DIGEST
         version = (REPOSITORY_ROOT / 'native-package/VERSION').read_text().strip()
         releases = json.loads((REPOSITORY_ROOT / 'runtime-releases.json').read_text())
-        self.assertEqual('0.8.93', version)
-        self.assertEqual(['0.8.92', '0.8.93'], list(releases)[-2:])
+        self.assertEqual('0.8.108', version)
+        self.assertEqual(['0.8.93', '0.8.94', '0.8.95', '0.8.96', '0.8.97', '0.8.98', '0.8.99', '0.8.100', '0.8.101', '0.8.102', '0.8.103', '0.8.104', '0.8.105', '0.8.106', '0.8.107', '0.8.108'], list(releases)[-16:])
+        self.assertEqual('9d92bce00985bdaccee77bb3fed3d918850c9587b5d938cd25ebed1e48be8658', releases['0.8.107'])
+        self.assertNotEqual(releases['0.8.107'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('c27d78f8eb37a2b02ab0ad9adbdfc44e86dd00586945e90ce7d64c07d0421ba6', releases['0.8.106'])
+        self.assertNotEqual(releases['0.8.106'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('456061cf30011ce8c0bc375daacef9bbc42e25863faf38f854bb1b81f296ed8e', releases['0.8.105'])
+        self.assertNotEqual(releases['0.8.105'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('ea6968e378bae5e5bf62e66e120588ab914ef8e732ef64a7034bde61360d72b5', releases['0.8.104'])
+        self.assertNotEqual(releases['0.8.104'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('b457e602684bef43980384cf99f73cb8501e226d6e9568fd1d267fefd4d2c64f', releases['0.8.103'])
+        self.assertNotEqual(releases['0.8.103'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('8a30377d643dfc7cabf4647a13465ed88968dbc06badbfc2acffe532a96067d4', releases['0.8.102'])
+        self.assertNotEqual(releases['0.8.102'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('50c812324c0a54715d4c416aafc7ffe08397ee1a6bbb71723dcf7006bf4060f2', releases['0.8.101'])
+        self.assertNotEqual(releases['0.8.101'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('28b1478c2622cf69d1386dc4dd7614f22538a749969c981b62a79a849b3b936b', releases['0.8.100'])
+        self.assertNotEqual(releases['0.8.100'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('1a742e1103d2c6bdc8cc6c255b590eb1b4b26e28d195767a7bafc24b01e54191', releases['0.8.99'])
+        self.assertNotEqual(releases['0.8.99'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            'c0d15547fe20e3cf96aca84b27aaf8f7bf1b1536f4f3da6a1e1c4775456ecefc', releases['0.8.98'],
+        )
+        self.assertNotEqual(releases['0.8.98'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            '512759a9d0c4bdb971c9ab5ac37098d7fd6920ec82f086fc901ee7a8d2169057', releases['0.8.97'],
+        )
+        self.assertNotEqual(releases['0.8.97'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            'c5f1d74fe3118bb9bb8a42c2014ea316afc72d19071ed0ada07c24f637c506be', releases['0.8.96'],
+        )
+        self.assertNotEqual(releases['0.8.96'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            '72dda5985fadbf4a86c98e6b0fbd0fc073bedc2b502f31e4d346d8d51b8e24fc', releases['0.8.95'],
+        )
+        self.assertNotEqual(releases['0.8.95'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            '4a8599d647a0e2c27910a2e023bfff1dd9dfe2b416133dc7f4ac039a0789dcb7', releases['0.8.94'],
+        )
+        self.assertNotEqual(releases['0.8.94'], COLLECTOR_RUNTIME_DIGEST)
         self.assertEqual('4726d9cfbbe1a0f219e84406a86714ca864e864fc48909aa37b009e12aa53de8',
                          releases['0.8.92'])
+        self.assertEqual('2992f9789ef51d782c0cec79927c94d2639c1fc74bd605586ae6b5dcbf9178fe',
+                         releases['0.8.93'])
         self.assertEqual(PUBLISHED_0887, releases['0.8.87'])
         self.assertEqual(COLLECTOR_RUNTIME_DIGEST, releases[version])
         self.assertNotEqual(PUBLISHED_0887, COLLECTOR_RUNTIME_DIGEST)
         self.assertNotEqual(releases['0.8.92'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertNotEqual(releases['0.8.93'], COLLECTOR_RUNTIME_DIGEST)

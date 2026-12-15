@@ -36,11 +36,13 @@ class SpiralTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name).resolve()
+        base = Path(self.tmp.name).resolve()
+        self.root = base / 'project'
+        self.root.mkdir()
         self.records = self.root / '.orch/records'
         self.spiral = importlib.import_module('codex_agents.health_spiral')
         self.store = importlib.import_module('codex_agents.spiral_records')
-        self.state = self.root / 'account-state'
+        self.state = base / 'account-state'
         self.state.mkdir(mode=0o700)
 
     def user_settings(self, **values):

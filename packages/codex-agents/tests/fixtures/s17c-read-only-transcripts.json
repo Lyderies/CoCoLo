@@ -115,6 +115,8 @@
       "-c",
       "web_search=\"disabled\"",
       "-c",
+      "project_doc_max_bytes=0",
+      "-c",
       "approval_policy=\"never\"",
       "-c",
       "developer_instructions=\"fixture instructions\"",

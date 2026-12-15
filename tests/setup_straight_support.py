@@ -8,6 +8,33 @@ from setup_update_support import REGISTERED, SetupUpdateSupport  # noqa: E402
 
 
 class SetupStraightSupport(SetupUpdateSupport):
+    # Fresh project means no project install, not a first-use machine. The real
+    # legacy-records scenario is deliberately absent (competing roots must refuse).
+    established_home_tests = SetupUpdateSupport.established_home_tests | frozenset({
+        "test_S4_1_a_fresh_project_offers_set_up_configure_and_quit_and_quit_changes_nothing",
+        "test_S4_1_an_installed_project_offers_update_configure_and_quit_and_configure_keeps_the_menu",
+        "test_S4_1_quit_on_an_installed_project_changes_nothing_in_it",
+        "test_S4_2_a_failed_step_in_set_up_offers_the_retry_menu_and_going_back_leaves_set_up",
+        "test_S4_2_declining_the_commit_in_set_up_leaves_the_install_uncommitted",
+        "test_S4_2_set_up_asks_only_the_owners_choices_and_installs_everything",
+        "test_S4_2_set_up_asks_the_profile_and_the_commands_rule_and_declining_writes_neither",
+        "test_S4_3_a_bare_enter_on_a_current_signature_keeps_it",
+        "test_S4_3_an_answers_file_skips_a_current_signature_signs_when_not_current_or_when_asked",
+        "test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_and_shows_no_private_value",
+        "test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_part_2",
+        "test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_part_3",
+        "test_S4_3_an_update_without_answers_tells_the_owner_how_to_sign_again",
+        "test_S4_3_choosing_sign_again_on_a_current_signature_signs",
+        "test_S4_3_configure_billing_only_always_runs_the_attestation",
+        "test_S4_3_straight_set_up_keeps_a_current_signature_without_signing",
+        "test_S4_3_straight_set_up_still_signs_when_the_signature_is_not_current",
+        "test_S4_3_the_menus_update_also_skips_billing_when_attested",
+        "test_S4_3_the_menus_update_runs_billing_when_one_is_missing",
+        "test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise",
+        "test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise_part_2",
+        "test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise_part_3",
+    })
+
     shared_pycache = True  # TESTSPEED-2: one bytecode cache for the interpreters the wizard and installer start
 
     def to_fresh_choice(self, **env):

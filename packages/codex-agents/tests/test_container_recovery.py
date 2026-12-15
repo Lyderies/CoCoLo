@@ -57,6 +57,7 @@ from tests.test_container_launch_journal import (BRIDGE, CONTAINER_PROJECT, HAND
 from tests.test_bridge import null_filled, result
 from tests.test_container_runtime import FakeClock, FakeHostFiles, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 from tests.test_lost_run_settlement import LostRunAfterStopTests
+from tests.login_identity_support import observed_sign_in
 
 from codex_agents import container_launch, launch_journal
 from codex_agents import container_runtime as cr
@@ -65,6 +66,23 @@ from codex_agents.project_driver import RunDriver
 
 THIRD_BRIDGE = 'brg_' + 'e' * 32
 OTHER_PROJECT = 'cocolo-test-other'
+
+
+def complete_recovery_intent(launcher, *, identity_decided=True):
+    """A complete synthetic proof for stop/recovery tests; settlement remains their injected boundary."""
+    from codex_agents.claim_storage import encode_storage_evidence
+    from codex_agents.result_contracts import ResultLease, ResultLeaseBinding
+    from tests.test_container_launch_journal import PROJECT, CLAIM, IDENTITY, LEASE_DIGEST
+    binding = ResultLeaseBinding(PROJECT, 'primary', '3' * 64, 'supervisor', 1,
+        'orc_' + '4' * 48, HANDLE, 'run-1', 1, CLAIM, '5' * 64)
+    lease = ResultLease(binding, '6' * 64, 1, 60001, 'claim_pending', LEASE_DIGEST)
+    token = launcher.intent(run_handle=HANDLE, attempt=1, host_client='codex-host-v1',
+        lease=binding.as_data(), identity_digest=IDENTITY, claim_request_id=CLAIM,
+        storage_evidence=encode_storage_evidence(b't' * 32, lease), workspace=None)
+    # This stop/settlement fixture supplies an already verified synthetic identity decision.
+    if identity_decided:
+        launcher.journal.identity_admitted(token)
+    return token
 
 
 def settled_reply(entry):
@@ -114,7 +132,7 @@ class RecoveryCase(unittest.TestCase):
 
     # -- the earlier service's runs, left at each journal state
     def intent(self, *, admitted=None):
-        token = write_intent(self.earlier)
+        token = complete_recovery_intent(self.earlier)
         if admitted is not None:
             self.earlier_journal.admitted(token, admitted, deadline_ms())
         return token
@@ -655,6 +673,11 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
     run's container still running: the next service's recovery stops the container, the account settles
     the run as lost and its slot is free again, once."""
 
+    def admit(self, provider):
+        fingerprint = super().admit(provider)
+        self._login_fingerprint = fingerprint
+        return fingerprint
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
         self.addCleanup(folder.cleanup)
@@ -672,7 +695,11 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
                                           state_root=container_launch.journal_state_root(journal))
             config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
                                                             grace_seconds=1, login_names=(('codex', 'reader'),))
-            return container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
+            launcher = container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
+            # S26 go-live U2 (GL-ID-1): the owner's sign-in stand-in binds the login to the account the fake
+            # provider reports (fixture only, no assertion change; see tests/login_identity_support.py).
+            observed_sign_in(launcher, placeholder=self._login_fingerprint)
+            return launcher
 
         patcher = mock.patch.object(container_launch, 'launcher_for', launcher_for)
         patcher.start()
@@ -764,9 +791,7 @@ EARLIER_SERVICE = textwrap.dedent('''
     config = container_launch.ContainerLaunchConfig(image=sys.argv[5], seccomp_profile=sys.argv[6],
                                                     name_prefix="cocolo-test-", grace_seconds=1)
     launcher = container_launch.ContainerLauncher(runtime, journal, config)
-    token = launcher.intent(run_handle="hrn_" + "b" * 48, attempt=1, host_client="codex-host-v1",
-                            lease={"project_id": "prj_" + "a" * 32}, identity_digest="e" * 64,
-                            claim_request_id="claim-" + "f" * 32, storage_evidence=b"{}", workspace=None)
+    token = real_probe.readable_intent(launcher)  # D1674: custody recovery can read
     journal.admitted(token, "brg_" + "c" * 32, int(time.time() * 1000) + 600000)
     launcher.start("brg_" + "c" * 32, ["sleep", "600"], workspace=sys.argv[7], run_tag="0" * 32,
                    deadline_ns=time.monotonic_ns() + 600 * 10**9)
@@ -775,12 +800,39 @@ EARLIER_SERVICE = textwrap.dedent('''
 ''')
 
 
+class ServiceSpawnEnvironmentTests(unittest.TestCase):
+    """D1669: the real-test service child is spawned with the account Podman environment (behaviour proven in
+    test_container_launch_journal.ServiceChildPodmanEnvironmentTests); this pins that this spawn site passes it."""
+
+    def test_service_spawn_passes_the_account_podman_environment(self):
+        import inspect
+        source = inspect.getsource(RealRecoveryTests.killed_service)
+        self.assertIn('env=real_probe.child_environment()', source)
+
+
+class RealFixtureCustodyTests(RecoveryCase):
+    """D1674 (R3): the intent the real-podman tests write is readable custody, so those tests (skipped in CI)
+    exercise recovery rather than its custody refusal."""
+
+    def test_R3_the_real_test_intent_helper_writes_readable_custody(self):
+        from codex_agents.container_recovery import identity_reconciliation_pending, readable_custody
+        token = real_probe.readable_intent(self.earlier)
+        entry = self.entry(token)
+        self.assertTrue(readable_custody(entry))
+        self.assertFalse(identity_reconciliation_pending(entry, self.runtime().state_root))
+        self.assertFalse(readable_custody({**entry, 'storage_evidence': b'{}'.hex()}))  # the old fixture's shape
+
+    def test_R3_the_real_test_child_script_uses_the_helper(self):
+        self.assertIn('real_probe.readable_intent(launcher)', EARLIER_SERVICE)
+
+
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealRecoveryTests(unittest.TestCase):
     """Real containers in the existing podman machine; names and the project label start cocolo-test-."""
 
     @classmethod
     def setUpClass(cls):
+        real_probe.pin_test_engine(cls, REAL_PODMAN)
         from linux_limits_check import pinned_local_image
         global REAL_IMAGE
         REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
@@ -802,19 +854,14 @@ class RealRecoveryTests(unittest.TestCase):
         self.directory = Path(private_folder(self)) / 'launches'
 
     def podman(self, *args, timeout=60):
-        return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return real_probe.podman(REAL_PODMAN, *args, timeout=timeout)  # D1717: the import-time Podman environment
 
     def remove_test_containers(self):
         """Remove exactly this test's containers: those carrying its own cocolo-test- project label."""
-        listing = self.podman('ps', '--all', f'--filter=label={cr.PROJECT_LABEL}={self.project}', '--format=json')
-        for row in json.loads(listing.stdout or '[]'):
-            name = row['Names'][0]
-            if name.startswith('cocolo-test-') and row['Labels'].get(cr.PROJECT_LABEL) == self.project:
-                self.podman('rm', '--force', '--time=0', name)
+        real_probe.remove_labelled_containers(self.podman, cr.PROJECT_LABEL, self.project)  # D1717: fails loudly
 
     def status(self, name):
-        return self.podman('container', 'inspect', name, '--format', '{{.State.Status}}').stdout.strip()
+        return real_probe.container_status(self.podman, name)  # D1717: fails loudly
 
     def later(self, runner=None, *, fence=None):
         """The next service: a new journal on the folder and a driver whose launcher uses the real podman."""
@@ -841,7 +888,8 @@ class RealRecoveryTests(unittest.TestCase):
         service = subprocess.Popen(
             [sys.executable, '-B', '-c', EARLIER_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
              REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, str(REPOSITORY_ROOT), json.dumps(self.review)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+            env=real_probe.child_environment())  # D1669: the account's Podman environment, not the fixture HOME
         try:
             line = service.stdout.readline().decode()
             self.assertTrue(line, service.stderr.read(4096).decode() if not line else '')
@@ -879,7 +927,7 @@ class RealRecoveryTests(unittest.TestCase):
                                       **real_probe.options(self.review))
         config = container_launch.ContainerLaunchConfig(image=REAL_IMAGE, seccomp_profile=self.seccomp,
                                                         name_prefix='cocolo-test-')
-        token = write_intent(container_launch.ContainerLauncher(runtime, journal, config))
+        token = real_probe.readable_intent(container_launch.ContainerLauncher(runtime, journal, config))
         journal.release()  # killed before its claim was answered
         driver = self.later()
         driver._settle_lost(False)
@@ -936,7 +984,7 @@ def load_tests(loader, tests, pattern):
     for case in (RecoveryByStateTests, StopFailedRecoveryTests, OrphanRecoveryTests, UnreachablePodmanRecoveryTests,
                  NeverTouchedTests, MachineRestartTests, UnverifiedTakeoverRecoveryTests, RecoveryReportBoundTests,
                  StatusTokenTests, NetworkLabelTests,
-                 ContainerRecoveryHoldTests, RealRecoveryTests):
+                 ContainerRecoveryHoldTests, RealFixtureCustodyTests, RealRecoveryTests):
         for name in loader.getTestCaseNames(case):
             if name in case.__dict__:
                 suite.addTest(case(name))

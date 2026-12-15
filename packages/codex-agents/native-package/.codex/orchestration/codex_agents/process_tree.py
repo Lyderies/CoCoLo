@@ -6,10 +6,10 @@ process, read in a single call, that gives its parent, process group and birth
 time together (kinfo_proc on macOS, /proc/<pid>/stat on Linux). A process is
 adopted only when its own record names a tracked parent and that parent's
 record, read afterwards, still has the tracked birth time; its own birth time
-comes from the same record as its parent. A process group never adopts. Every
-signal is preceded by a fresh record read, so a pid that now belongs to another
-process is not signalled, and a group is signalled only through a verified
-tracked leader, which includes the child itself while it is unreaped.
+comes from the same record as its parent. A process group never adopts. Signals
+use pidfds where available, then owned unreaped children. Without either, a fresh
+birth-record match immediately precedes each numeric signal (a residual race on
+macOS). Group signals require an owned, unreaped leader.
 
 Tracking is by polling, so it is conservative rather than complete: a
 descendant whose parent exits before any snapshot has seen it is lost, and it
@@ -49,6 +49,7 @@ if __name__ == '__main__':
 
 
 import contextlib
+import errno
 import json
 import os
 import re
@@ -143,7 +144,7 @@ def process_table(timeout: float | None = None) -> Table | None:
     """This user's pids and their listed parents from a fixed-path `ps`; None when unavailable.
     `timeout` (default SNAPSHOT_TIMEOUT_SECONDS) is how long the listing may take."""
 
-    path = next((candidate for candidate in PS_PATHS if os.path.isfile(candidate)), None)
+    path = next((os.path.realpath(candidate) for candidate in PS_PATHS if os.path.isfile(candidate)), None)
     if path is None:
         return None
     arguments = [path, "-U", str(os.getuid()), "-o", PS_COLUMNS]
@@ -327,11 +328,11 @@ def create_child(factory, arguments, options):
             return factory(arguments, **options), None, True
         except BaseException as error:  # noqa: BLE001 - reported to the caller, which re-raises it
             return None, error, True
+    process = None
     try:
         process = factory.__new__(factory)
         process.__init__(arguments, **options)
     except BaseException as error:  # noqa: BLE001 - reported to the caller, which re-raises it
-        process = locals().get("process")
         created = getattr(process, "_child_created", False) is True
         if created and getattr(process, "returncode", None) is None:
             return process, error, True
@@ -359,8 +360,8 @@ def end_child(process, *, wait_s: float, end_group_after_reap: bool = False) -> 
     Proof: the child is this process's own, reaped by its wait, and no process is left in its group
     (the group it led; any descendant that did not change group is in it). While the child is not
     reaped its pid, and so its group id, cannot belong to anyone else, so the whole group is killed
-    first. `end_group_after_reap` (only right after the child was reaped, where its group cannot yet
-    have been replaced) also kills what is left in the group and waits up to `wait_s` for it to empty.
+    first. `end_group_after_reap` only waits for the group to empty; it never
+    authorizes signalling a numeric group after the leader has been reaped.
     Otherwise the reason it is not proven: `not_reaped` or `group_not_empty`. Never raises.
     """
 
@@ -380,8 +381,6 @@ def end_child(process, *, wait_s: float, end_group_after_reap: bool = False) -> 
             return None
         if not end_group_after_reap:
             return "group_not_empty"
-        with contextlib.suppress(OSError):
-            os.killpg(pid, signal.SIGKILL)
         end = time.monotonic() + wait_s
         while not group_empty(pid):
             if time.monotonic() >= end:
@@ -944,16 +943,70 @@ class ProcessTree:
                 return table
         return None
 
-    def terminate(self, deadline: float | None = None) -> bool:
-        """Kill every tracked process in rounds, each verified just before its signal.
+    def _signal_bound(self, pid: int, *, owned_process=None) -> bool:
+        """Use pidfd custody first; otherwise an owned leader or a fresh birth read.
 
-        A group is killed only through a verified leader whose record shows it
-        leads that group: the root, whose group is its own for life, or another
-        tracked process. Nothing is stopped, so nothing is ever left stopped.
+        The caller supplying owned_process retains its unreaped Popen through
+        this call. A detached watchdog has no wait handle: on platforms without
+        pidfds its last birth read and numeric signal have a residual race.
+        ENOSYS/EPERM mean the platform cannot provide pidfd custody.
+        """
+        before = self._record(pid)
+        if before is None:
+            return self._signal_failure(pid)
+        descriptor = None
+        try:
+            try:
+                descriptor = os.pidfd_open(pid)
+                sender = signal.pidfd_send_signal
+            except (AttributeError, OSError) as error:
+                if descriptor is not None or (isinstance(error, OSError)
+                                             and error.errno not in (errno.ENOSYS, errno.EPERM)):
+                    raise OSError('pidfd binding unavailable') from error
+                current = self._record(pid)
+                if current is None or current[2] != before[2]:
+                    return self._signal_failure(pid)
+                if owned_process is not None and pid == owned_process.pid:
+                    if owned_process.returncode is not None or current[0] != os.getpid():
+                        self._cleanup_incomplete = True
+                        return False
+                    if current[1] == pid and not _excluded_group(pid):
+                        os.killpg(pid, signal.SIGKILL)
+                        return True
+                if not current[3]:
+                    os.kill(pid, signal.SIGKILL)
+                return True
+            # pidfd_open can race with reuse; reread AFTER binding. Later reuse
+            # cannot retarget the descriptor.
+            current = self._record(pid)
+            if current is None or current[2] != before[2]:
+                return self._signal_failure(pid)
+            sender(descriptor, signal.SIGKILL)
+            return True
+        except OSError:
+            return self._signal_failure(pid)
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
 
-        True only when a round after the first signals found nothing alive from a listing that
-        succeeded; a failed listing, rounds used up, or a `deadline` (monotonic) reached first
-        is False, never "tree empty".
+    def _signal_failure(self, pid: int) -> bool:
+        # A reaped process needs no signal. An unreadable or reused identity
+        # cannot stop cleanup of the other tracked processes or prove success.
+        if process_gone(pid):
+            birth = self.tracked.get(pid)
+            if birth is not None:
+                self._mark_stopped((pid, birth))
+            return True
+        self._cleanup_incomplete = True
+        return False
+
+    def terminate(self, deadline: float | None = None, *, owned_process=None) -> bool:
+        """Signal bound individual identities; uncertainty never proves cleanup.
+
+        The caller may retain its actual unreaped child through this call.
+        Only that child's group can be signalled. A detached watchdog instead
+        rechecks each recorded birth immediately before a numeric signal on
+        platforms without pidfds; cleanup still requires positive evidence.
         """
 
         if not self.identified:
@@ -974,21 +1027,10 @@ class ProcessTree:
             records = {pid: self._record(pid) for pid in sorted(self.tracked)}
             running = [pid for pid, record in records.items() if record and not record[3]]
             if round_number and not running:
-                return table is not None
-            for group, record in records.items():
-                if record is None or record[1] != group or _excluded_group(group):
-                    continue
-                leader = self._record(group)
-                if leader is not None and leader[1] == group:
-                    with contextlib.suppress(OSError):
-                        os.killpg(group, signal.SIGKILL)
+                return table is not None and not self._cleanup_incomplete
             for pid in running:
-                if self._record(pid) is not None:
-                    with contextlib.suppress(OSError):
-                        os.kill(pid, signal.SIGKILL)
-            # Without a snapshot nothing new can be adopted.
-            if table is None:
-                return False
+                if not self._signal_bound(pid, owned_process=owned_process):
+                    self._cleanup_incomplete = True
         return False
 
 
@@ -1101,7 +1143,11 @@ def container_watcher(argument: str) -> _ContainerWatch:
         raise ValueError("the container argument is invalid")
     import importlib.util
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "container_runtime.py")
-    spec = importlib.util.spec_from_file_location("cocolo_watchdog_container_runtime", path)
+    if not __package__:
+        # Isolated script mode: import only the package beside this installed helper.
+        sys.path.insert(0, os.path.dirname(os.path.dirname(path)))
+    import codex_agents  # noqa: F401 - establishes the installed package for relative imports
+    spec = importlib.util.spec_from_file_location("codex_agents.container_runtime", path)
     if spec is None or spec.loader is None:
         raise ValueError("the container primitive is missing")
     module = sys.modules.get(spec.name)
@@ -1185,7 +1231,8 @@ def watch(root: int, birth: str, deadline: float, announce, marker: str | None =
             if orphaned:
                 status = _stop_and_end(container, tree)
             else:
-                tree.terminate()
+                if not tree.terminate():
+                    status = WATCHDOG_EXIT_TREE_UNCONFIRMED
             if marker is not None and bridge_run_id is not None and tree.cleanup_confirmed():
                 write_cleanup_marker(marker, bridge_run_id, root, tree.root_birth)
             return status
@@ -1207,8 +1254,14 @@ if __name__ == "__main__":
     if len(sys.argv) == 6 and sys.argv[4] == "--container":
         # A container it cannot take on is never left unguarded quietly: it exits without
         # acknowledging, so the bridge refuses the run. Otherwise the exit status is `watch`'s.
-        sys.exit(watch(int(sys.argv[1]), sys.argv[2], float(sys.argv[3]), _announce,
-                       container=container_watcher(sys.argv[5])))
+        # The launching bridge verified the complete protected copy and holds
+        # its pin until our acknowledgement. Take over before deferred imports.
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from codex_agents.host_commands import running_runtime_copy
+        with running_runtime_copy(Path(__file__).resolve().parent.parent):
+            sys.exit(watch(int(sys.argv[1]), sys.argv[2], float(sys.argv[3]), _announce,
+                           container=container_watcher(sys.argv[5])))
     else:
-        watch(int(sys.argv[1]), sys.argv[2], float(sys.argv[3]), _announce,
-              *(sys.argv[4:7] if len(sys.argv) in (6, 7) else ()))
+        sys.exit(watch(int(sys.argv[1]), sys.argv[2], float(sys.argv[3]), _announce,
+                       *(sys.argv[4:7] if len(sys.argv) in (6, 7) else ())))

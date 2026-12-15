@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import sqlite3
@@ -54,6 +55,7 @@ def wake_payload(epoch=None, seq=1, state='exact', due=None):
 class StoreBase(unittest.TestCase):
     def setUp(self):
         self.fixture = store_tests.LearningStoreTests(methodName='runTest')
+        self.addCleanup(self.fixture.doCleanups)
         with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
             self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
@@ -232,7 +234,7 @@ class WakePublisherTests(unittest.TestCase):
         with self.assertRaises(project_wake.WakeRefused):
             publisher.before_due(100)
         base = Path(tempfile.mkdtemp(dir=SHORT_TMP))
-        self.addCleanup(lambda: subprocess.run(['rm', '-rf', str(base)], check=False))
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)  # D1759: no process start (a fresh account's spawn guard refuses it)
         publisher = project_wake.WakePublisher(CollectorPaths(LearningState(base / 'state').root), None,
                                                'prj_' + 'a' * 32, send=sender, start_sender=False)
         self.addCleanup(publisher.close)
@@ -250,8 +252,7 @@ class WakePublisherTests(unittest.TestCase):
 
     @requirements('E2a-8', why_not_scenario='The publisher ordering rules with a recording sender; the wire is WakeServiceTests.')
     def test_E2a_8_clean_stop_is_bounded_and_a_writer_fault_publishes_nothing(self):
-        base = Path(tempfile.mkdtemp(dir=SHORT_TMP))
-        self.addCleanup(lambda: subprocess.run(['rm', '-rf', str(base)], check=False))
+        base = Path(self.enterContext(tempfile.TemporaryDirectory(dir=SHORT_TMP)))
         state = LearningState(base / 'state')
         paths = CollectorPaths(state.root)
         root = base / 'project'
@@ -264,14 +265,42 @@ class WakePublisherTests(unittest.TestCase):
         listener.bind(str(endpoint))
         listener.listen(4)
         self.addCleanup(listener.close)
-        held = []
-        threading.Thread(target=lambda: held.append(listener.accept()), daemon=True).start()  # never answers
-        self.addCleanup(lambda: [pair[0].close() for pair in held])
+        held, errors = [], []
+
+        def hold_open():
+            try:
+                connection, _ = listener.accept()
+                held.append(connection)  # deliberately never answer
+            except OSError as exc:
+                errors.append(type(exc).__name__)
+
+        waiter = threading.Thread(target=hold_open)
+        self.addCleanup(lambda: [connection.close() for connection in held])
         publisher = project_wake.WakePublisher(paths, root, 'prj_' + 'b' * 32, start_sender=False)
         self.addCleanup(publisher.close)
         began = time.monotonic()
         self.assertFalse(publisher.finish(faulted=False, deadline=2.0))
         self.assertLess(time.monotonic() - began, 3.0)
+        # The no-final-read path above must not contact the collector.
+        listener.setblocking(False)
+        with self.assertRaises(BlockingIOError):
+            listener.accept()
+        listener.settimeout(3)
+        settled = project_wake.WakePublisher(paths, root, 'prj_' + 'b' * 32, start_sender=False)
+        self.addCleanup(settled.close)
+        waiter.start()
+        self.addCleanup(waiter.join, 4)
+        began = time.monotonic()
+        self.assertFalse(settled.finish(faulted=False, deadline=2.0, final_due=lambda: None))
+        self.assertLess(time.monotonic() - began, 3.0)
+        waiter.join(4)
+        self.assertFalse(waiter.is_alive())
+        self.assertEqual([], errors)
+        self.assertEqual(1, len(held), 'the unresponsive collector must accept the stop request')
+        held[0].settimeout(1)
+        with held[0].makefile('rb') as connection:
+            self.assertTrue(connection.readline(65536))
+            self.assertIn(b'clean_stop', connection.readline(65536))
         sender = FakeSender()
         faulted = self.publisher(sender, start_sender=False)
         faulted.after_settle(5)
@@ -282,6 +311,8 @@ class WakePublisherTests(unittest.TestCase):
 @unittest.skipUnless(SANDBOXED, 'account signature workers need the reviewed macOS sandbox')
 class WireBase(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
         temporary = tempfile.TemporaryDirectory(dir=SHORT_TMP)
         self.addCleanup(temporary.cleanup)
         self.base = Path(temporary.name)
@@ -551,7 +582,7 @@ class NeverAnswers:
 
     def __init__(self, case, reply=None):
         self.base = Path(tempfile.mkdtemp(dir=SHORT_TMP))
-        case.addCleanup(lambda: subprocess.run(['rm', '-rf', str(self.base)], check=False))
+        case.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
         self.state = LearningState(self.base / 'state')
         self.paths = CollectorPaths(self.state.root)
         self.root = self.base / 'project'

@@ -22,6 +22,7 @@ def index_count(path):
 class UpgradeCreatesRetentionIndexesTests(unittest.TestCase):
     def setUp(self):
         self.cli = legacy_cli.LearningCliBase(methodName='runTest')
+        self.addCleanup(self.cli.doCleanups)
         self.cli.setUp()
         self.addCleanup(self.cli.tearDown)
         self.state_root = self.cli.state_root

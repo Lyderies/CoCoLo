@@ -100,7 +100,8 @@ The lifecycle commands call `project_host_client.ensure_project_host` first. A
 published hint counts as a service only while its host still holds the host lock,
 which the kernel releases when a host dies, so no probe connection is made. With no
 live host it starts one detached `project_host.py`, with no inherited environment,
-and stops waiting as soon as that process serves or exits. A dead host's leftover
+and stops waiting as soon as that process serves or exits; a host that is still alive and has not failed is waited
+for up to `START_TIMEOUT_SECONDS` (60 s, 108g: 3x CPU load took 9.6 s), one that exited is refused at once (except the CI2 wait for another live host and the 3 s R4 grace described below). A dead host's leftover
 hint, sockets and capability are replaced by the next start. Endpoints published
 without a host lock, as the older process fixtures do, are used as hinted.
 

@@ -30,9 +30,10 @@ def sha(path: Path) -> str:
 
 
 class UpdateCheckTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, pin_runtime=True):
         self.fixture = store.LearningStoreTests()
-        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp(pin_runtime=pin_runtime)
         self.addCleanup(self.fixture.tearDown)
         self.project = self.fixture.project_a_id
         self.connection = self.fixture.ledger._connection

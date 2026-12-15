@@ -270,11 +270,15 @@ class StepBoundaryTests(SettlementHarness):
         from codex_agents.container_recovery import ContainerRecovery
         order = []
         journal = mock.Mock(settled=lambda token, outcome: order.append('journal'))
-        recovery = ContainerRecovery(mock.Mock(), journal, fence=None,
+        import tempfile
+        state = self.enterContext(tempfile.TemporaryDirectory())
+        launcher = mock.Mock(runtime=mock.Mock(state_root=Path(state)))
+        recovery = ContainerRecovery(launcher, journal, fence=None,
                                      settle=lambda entry: (order.append('settled'), {'state': 'settled'})[1],
                                      remove_workspace=lambda workspace: (order.append('workspace'), True)[1])
         # S26 MED-2: every recorded container entry names its container (the gone container's login is recovered first).
         self.assertEqual('settled', recovery._settle_gone({'token': 't', 'bridge_run_id': 'brg_' + '0' * 32,
+                                                          'version': 2, 'identity_outcome': 'admitted',
                                                           'workspace': None, 'container_name': 'cocolo-run-' + '1' * 32}))
         self.assertEqual(['settled', 'workspace', 'journal'], order)
 
@@ -469,6 +473,17 @@ class ConfirmFixSweepTests(unittest.TestCase):
             self.assertFalse(project_driver.RunDriver._remove_workspace(str(container / 'prepare-other')))
         self.assertTrue((container / 'prepare-other').is_dir())
         self.assertTrue(project_driver.RunDriver._remove_workspace(str(container / 'prepare-gone')))
+
+
+@requirements('U18-I1', 'U18-I4', 'RS-B-B4')
+class StageIBoundaryTests(unittest.TestCase):
+    """The original boundary assertions need no running service or socket."""
+
+    def test_I1_recovery_journal_order(self):
+        StepBoundaryTests.test_B4_4_the_container_recovery_writes_its_journal_only_after_the_settlement_returned(self)
+
+    def test_I4_one_account_settlement_sequence(self):
+        StepBoundaryTests.test_B4_4_every_caller_reaches_the_account_only_through_the_one_settlement_sequence(self)
 
 
 if __name__ == '__main__':

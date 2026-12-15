@@ -6,6 +6,7 @@ import contextlib
 import os
 import subprocess
 import sys
+import tempfile
 
 from codex_agents.learning_adapters import empty_usage
 from codex_agents.learning_contracts import candidate_base_digest, content_digest
@@ -610,10 +611,10 @@ def _launcher() -> str:
             handle.write(f"#!/bin/sh\nexec {sys.executable} \"${{0%/*}}/fake_child.py\" "
                          "\"${0%/*}\" \"${0##*/}\" \"$@\"\n")
         os.chmod(path, 0o555)  # Read-only: every test's link shares this one file.
-        _LAUNCHER_CONTENT = open(path).read()
+        _LAUNCHER_CONTENT = Path(path).read_text()
     path = os.path.join(_LAUNCHER_FOLDER, "launcher")
     # Guard: a write or chmod through any link changes them all, so fail loudly instead of leaking.
-    if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+    if (os.stat(path).st_mode & 0o777) != 0o555 or Path(path).read_text() != _LAUNCHER_CONTENT:
         raise RuntimeError("the shared fake-client launcher was modified by a test; "
                            "copy it to an independent file before changing it")
     return path
@@ -660,12 +661,16 @@ def trusted_tools(tools: Path):
     trusted installation folder; the project root still does not.
     """
 
-    with mock.patch.object(providers, "TRUSTED_SEARCH_DIRECTORIES", (str(tools),)), \
+    # S47E-R2-4: fake clients must never inspect the owner's personal Codex home.
+    with tempfile.TemporaryDirectory(prefix="s47e-provider-home-") as home, \
+            mock.patch.object(providers, "_home", return_value=home), \
+            mock.patch.object(providers, "TRUSTED_SEARCH_DIRECTORIES", (str(tools),)), \
             mock.patch.object(providers, "temp_roots", lambda: set()), \
             mock.patch.object(
                 host_paths, "TRUSTED_INSTALL_ROOTS",
                 (*host_paths.TRUSTED_INSTALL_ROOTS, os.path.realpath(tools)),
             ):
+        Path(home, ".codex").mkdir()
         yield
 
 

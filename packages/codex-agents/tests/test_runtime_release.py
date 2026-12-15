@@ -29,10 +29,51 @@ class RuntimeReleaseTests(unittest.TestCase):
     def test_current_runtime_is_recorded_for_the_current_version(self) -> None:
         releases = json.loads(RELEASES.read_text(encoding="utf-8"))
         version = (BUNDLE_ROOT / "VERSION").read_text(encoding="ascii").strip()
-        self.assertEqual("0.8.93", version)
-        self.assertEqual(["0.8.92", "0.8.93"], list(releases)[-2:])
+        self.assertEqual("0.8.108", version)
+        self.assertEqual(["0.8.93", "0.8.94", "0.8.95", "0.8.96", "0.8.97", "0.8.98", "0.8.99", "0.8.100", "0.8.101", "0.8.102", "0.8.103", "0.8.104", "0.8.105", "0.8.106", "0.8.107", "0.8.108"], list(releases)[-16:])
+        self.assertEqual('9d92bce00985bdaccee77bb3fed3d918850c9587b5d938cd25ebed1e48be8658', releases['0.8.107'])
+        self.assertNotEqual(releases['0.8.107'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('c27d78f8eb37a2b02ab0ad9adbdfc44e86dd00586945e90ce7d64c07d0421ba6', releases['0.8.106'])
+        self.assertNotEqual(releases['0.8.106'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('456061cf30011ce8c0bc375daacef9bbc42e25863faf38f854bb1b81f296ed8e', releases['0.8.105'])
+        self.assertNotEqual(releases['0.8.105'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('ea6968e378bae5e5bf62e66e120588ab914ef8e732ef64a7034bde61360d72b5', releases['0.8.104'])
+        self.assertNotEqual(releases['0.8.104'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('b457e602684bef43980384cf99f73cb8501e226d6e9568fd1d267fefd4d2c64f', releases['0.8.103'])
+        self.assertNotEqual(releases['0.8.103'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('8a30377d643dfc7cabf4647a13465ed88968dbc06badbfc2acffe532a96067d4', releases['0.8.102'])
+        self.assertNotEqual(releases['0.8.102'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('50c812324c0a54715d4c416aafc7ffe08397ee1a6bbb71723dcf7006bf4060f2', releases['0.8.101'])
+        self.assertNotEqual(releases['0.8.101'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('28b1478c2622cf69d1386dc4dd7614f22538a749969c981b62a79a849b3b936b', releases['0.8.100'])
+        self.assertNotEqual(releases['0.8.100'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual('1a742e1103d2c6bdc8cc6c255b590eb1b4b26e28d195767a7bafc24b01e54191', releases['0.8.99'])
+        self.assertNotEqual(releases['0.8.99'], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            "c0d15547fe20e3cf96aca84b27aaf8f7bf1b1536f4f3da6a1e1c4775456ecefc", releases["0.8.98"],
+        )
+        self.assertNotEqual(releases["0.8.98"], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            "512759a9d0c4bdb971c9ab5ac37098d7fd6920ec82f086fc901ee7a8d2169057", releases["0.8.97"],
+        )
+        self.assertNotEqual(releases["0.8.97"], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            "c5f1d74fe3118bb9bb8a42c2014ea316afc72d19071ed0ada07c24f637c506be", releases["0.8.96"],
+        )
+        self.assertNotEqual(releases["0.8.96"], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            "72dda5985fadbf4a86c98e6b0fbd0fc073bedc2b502f31e4d346d8d51b8e24fc", releases["0.8.95"],
+        )
+        self.assertNotEqual(releases["0.8.95"], COLLECTOR_RUNTIME_DIGEST)
+        self.assertEqual(
+            "4a8599d647a0e2c27910a2e023bfff1dd9dfe2b416133dc7f4ac039a0789dcb7", releases["0.8.94"],
+        )
+        self.assertNotEqual(releases["0.8.94"], COLLECTOR_RUNTIME_DIGEST)
         self.assertEqual(
             "4726d9cfbbe1a0f219e84406a86714ca864e864fc48909aa37b009e12aa53de8", releases["0.8.92"],
+        )
+        self.assertEqual(
+            "2992f9789ef51d782c0cec79927c94d2639c1fc74bd605586ae6b5dcbf9178fe", releases["0.8.93"],
         )
         self.assertIn(
             version, releases,

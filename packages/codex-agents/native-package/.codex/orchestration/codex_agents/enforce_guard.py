@@ -3582,8 +3582,8 @@ def default_ancestry(start_pid=None):
         if pid <= 1:
             break
         try:
-            result = subprocess.run(['/bin/ps', '-o', 'ppid=', '-o', 'args=', '-p', str(pid)], capture_output=True,
-                                    timeout=1, text=True, stdin=subprocess.DEVNULL)
+            result = subprocess.run([os.path.realpath('/bin/ps'), '-o', 'ppid=', '-o', 'args=', '-p', str(pid)], capture_output=True,
+                                    timeout=1, text=True, stdin=subprocess.DEVNULL, env={'PATH': os.defpath, 'LC_ALL': 'C'})
         except (OSError, subprocess.SubprocessError, ValueError):
             break
         line = result.stdout.strip()

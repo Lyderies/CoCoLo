@@ -106,6 +106,45 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.108
+  - The container attach command now runs with the same Podman client environment as every other Podman command of its runtime (the client's own captured home, temporary folder, runtime folder and connection names, replacing whatever the service process holds when the command starts), so a changed home no longer makes the log stream fail to connect while the container itself ran and finished.
+- Local package 0.8.107
+  - The proxy and deadline checks now accept what real Podman 6.1 reports. The egress proxy read-back accepts Podman 6.1's explicit default-capability drop list, its own seccomp option, its tmpfs option string, its private user namespace and an absent cgroup namespace field, and an unassigned address before start; added capabilities, a missing default capability, any other security option or seccomp path, host namespaces, and capabilities held after start are still refused. The deadline version query runs with the same Podman environment as every other command of the client. Containers remain off.
+- Local package 0.8.106
+  - Collector maintenance no longer publishes the removal of a replaced billing attestation while an open or a billing probe still holds its admission capture, so a run opened or a probe made right after another no longer refuses with open_preparation_stale or probe_conflict. The deferral is capped at 3600 seconds; after that the removal is published and any capture it makes stale fails closed (a retryable refusal), never admitted with stale inputs. A genuinely changed input is still refused. Containers remain off.
+- Local package 0.8.105
+  - The container start check accepts the expected workspace and containment-marker mounts in whatever order Podman reports them. Missing, extra, duplicate or changed mounts are still refused. Containers remain off.
+- Local package 0.8.104
+  - Record the current command-line helper fingerprint, keeping the earlier 0.8.96 one on file. Containers remain off.
+- Local package 0.8.103
+  - Reviews can quote an update command without adding a project path to the saved evidence. Retry advice still includes the project path.
+- Local package 0.8.102
+  - A detached collector keeps startup exclusive through writer acquisition even if setup exits. An update checks that the current writer answers and that account services are running before acknowledging installation.
+- Local package 0.8.101
+  - Setup keeps the project locked through registration. It checks the same update attempt before continuing and waits for installation before starting the new collector. If installation fails while the collector is paused, rerun the update to resume.
+- Local package 0.8.100
+  - An older update request stops if another attempt has replaced its recovery record. Both package installers share a project lock through writes and rollback. Container activation remains off.
+
+- Local package 0.8.99
+  - Update preparation stops if a protected copy is missing but its installation record remains. Setup preserves the record for recovery. Containers remain off.
+
+- Local package 0.8.98
+  - Reviews report a busy login and advise retrying. The runner stops if it cannot check the accounting hold and leaves prior accounting intact. Containers remain off.
+
+- Local package 0.8.97
+  - Local runner and busy-message checks. Withheld after a direct state-read regression. Containers remain off.
+
+- Local package 0.8.96
+  - Record the merged command-line helper fingerprint, preserving earlier runtime records. Containers remain off.
+
+- Local package 0.8.95
+  - Record a distinct runtime after further integration. Preserve the local 0.8.94 record and every earlier digest.
+    Containers remain off. Installation and live verification are pending.
+
+- Package 0.8.94 (D126):
+  - Record the exact runtime digest after S26 integration; preserve every prior release digest. Containers remain off.
+    This bookkeeping update makes no live or install claim.
+
 - Package 0.8.93 (S47C-3):
   - Codex CLI admission uses `>=0.164.0,<0.178.0`. The darwin-arm64 0.177.1
     executable (SHA-256 `fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989`)
@@ -151,6 +190,33 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
   - Review round 1 corrections: a review's check step refuses a spec whose job type or risk changed since its worker
     ran (review_task_changed); the 90% wording of two usage requirements now says 100%; stronger S45e tests.
 
+- Package 0.8.96 (S47e, Codex instruction isolation; D1141, D1156; accepted integration D1185, disabled package 0.8.96; this block belongs to package 0.8.96 and sits here only because it was merged under the 0.8.90 notes):
+  - A live probe (owner's throwaway sign-in, CoCoLo's own Codex launch and run path, one turn per build) planted
+    AGENTS.md, AGENTS.override.md, a nested AGENTS.md and a project `.codex/` folder (configuration, profile,
+    instruction file, prompts, rules) in the folder a Codex child works in, and an AGENTS.md above it. Codex 0.174.0
+    (sha256 `5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7`) and 0.169.0 (sha256
+    `739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002`) both loaded the export's AGENTS.override.md
+    (or AGENTS.md) as instructions, and a parent AGENTS.md too when a `.git` marker lies above the export. The export
+    can carry a project's AGENTS.md, so this was a real path, not only a planted one.
+  - Every Codex model child (bridge/worker/client-check, restricted, gate app-server, runner start/resume,
+    in-image command, observation and billing) is now launched with
+    `-c project_doc_max_bytes=0`; a caller cannot set another value. Under it neither build loads any project
+    instruction file (live and against a local mock, which shows the exact request). The project `.codex/` folder was
+    never loaded, before or after.
+  - Because the launch changed, the S47c comparison (0.174.0 vs 0.169.0) and the five live containment probes (both
+    builds) were rerun on the new launch and passed with the same results as before. The accepted S47e branch kept
+    `>=0.164.0,<0.175.0`; this integration preserves the current `>=0.164.0,<0.178.0` pin and its history above.
+    S47e's live instruction-isolation evidence covers only 0.169.0 and 0.174.0; it provides no such proof for newer clients.
+  - S47e fix2 (D1156): personal Codex instructions are enforced by refusal. Every Codex model launch,
+    including runner resume, observation and billing, checks AGENTS.md and AGENTS.override.md in its effective
+    CODEX_HOME; content, unreadable files, links and non-regular files stop it before spawn with
+    `codex_personal_instructions_present` and a message naming the file to empty or move. Empty readable regular
+    files and missing files remain allowed. No instruction bytes are read, no files changed, no automatic retry.
+    Separate helper home in 0.5.0; the bridge argv/digest are unchanged; observation and billing now also receive the zero budget.
+    Fixed version/help/auth-status/login commands are exempt from the personal-file check (security model).
+    Homes must exist as real user-owned directories. Containers check the named login mount or refuse when unnamed.
+    Local package 0.8.96 keeps S26 disabled. Every activation gate, runner and container remains off.
+    This integration makes no new install or live-validation claim.
 - Package 0.8.87:
   - S26 (switch stays off): read-only children can run in labelled containers with a per-run proxy network, the task on stdin and OS custody; the selected CoCoLo login is reserved at admission (one writer per login, plain `cocolo_login_unavailable` / `cocolo_login_busy` refusals) and recovered only after its container is proven gone; process mode is unchanged.
   - Audit A4-D: a clean stop needs a complete journal sweep with nothing pending; a cut-off resend waits for the stored, confirmed retirement of the cut-off run's preparation; one usage entry's failure never stops the others; the review record is written in `finish`, after both stage bindings verified.

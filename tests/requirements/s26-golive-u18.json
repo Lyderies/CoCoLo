@@ -1,0 +1,35 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-CUS-6",
+   "source": "tests/requirements/s26-golive-u18.json#GL-CUS-6",
+   "statement": "Real-ledger recovery through RunDriver._settle_lost covers crash, durable identity-mismatch outcome and run-local pending identity reconciliation surviving re-sign-in/restart, idempotent replay including older evidence-free tombstones, migrated complete custody, malformed-proof refusal before stop/cleanup, and owner-visible legacy/unreadable custody and login holds without history-conflict takeover, and live/unproven legacy process isolation from orphan recovery. First pending-write JournalError/OSError failures retain an independent login refusal through restart and re-sign-in; lock timeout preserves a known mismatch; uncertain holds name manual owner reconciliation; transient busy reads say busy, retry. Native C3/C4 selections remain required. Stage C: initial container custody atomically includes identity unresolved before any claim; double refusal-write failure remains held across restart and re-sign-in; a durable matched observation permits ordinary settlement. Unsafe or failed login-directory inspection refuses even for fallback-only legacy custody. Offline owner reconciliation accepts trusted admitted or mismatch outcomes under stopped-instance custody. Real directory lock contention reports busy, retry. Stage D: complete custody permits stop and process_gone capacity release while unresolved or legacy identity holds settlement and usage; orphan cleanup continues. Trusted reconciliation preserves mismatch, settles once after capacity release, and recovery adoption adds the unresolved guard atomically. Stage E: C4 records its matching fake login observation through ContainerLauncher.observe_after without changing its assertions; the crash-before-observation twin holds only settlement. Recovery fences an unjournalled claim receipt with readable custody, frees capacity while identity is unresolved, and settles once after trusted reconciliation; incomplete custody prevents fencing and cleanup. Stage F: the real driver observes the contained run after child completion, with phase after, the same run handle and a distinct request ID, before terminal attribution or own settlement; a matched identity settles once, a mismatch holds the login and settles without admitted-account charges, and failed/refused observations or lost before bindings hold settlement while proven capacity can be freed. Orderly shutdown records the observation even when settlement is disabled (C4); restart replay keeps exactly one capacity release and the identical register receipt. Stage H (D1323): shutdown stops and proves container/helper custody gone before observing identity, including settle=False; a surviving or unproven stop consumes no observation and retains unresolved identity. Ordinary committed results wait for complete journal death proof and the original tracked worker to be cleaned and returned before observing; missing proof remains retryable. Driver-path tests cover surviving stop, proven shutdown followed by exactly-once real-ledger settlement, delayed proof, unavailable proof and unconfirmed tracked cleanup. Stage F matching, mismatch and failed-observation cases now prove gone first. Stage H4 (D1326): the next service restores the original checked before identity binding persisted before container creation, observes through the production account observer with the same run handle and its own request ID only after complete container/helper death proof, and settles exactly once. Matching identity admits; mismatch holds the original login and settles with mismatch evidence without admitted-account charges; failed observation or unproven death holds settlement. Failed binding persistence starts no container. Consumed comparisons cannot be restored after decision/hold write failures; older records without a binding require trusted reconciliation. C4 assertions and H1-H2 guards remain unchanged; native C4 proof belongs to primary H3."
+  },
+  {
+   "id": "U18-H4",
+   "source": "tests/requirements/s26-golive-u18.json#U18-H4",
+   "statement": "Stage H4 (D1326): the next service restores the original checked before identity binding persisted before container creation, observes through the production account observer with the same run handle and its own request ID only after complete container/helper death proof, and settles exactly once. Matching identity admits; mismatch holds the original login and settles with mismatch evidence without admitted-account charges; failed observation or unproven death holds settlement. Failed binding persistence starts no container. Consumed comparisons cannot be restored after decision/hold write failures; older records without a binding require trusted reconciliation. C4 assertions and H1-H2 guards remain unchanged; native C4 proof belongs to primary H3."
+  },
+  {
+   "id": "U18-I1",
+   "source": "tests/requirements/s26-golive-u18.json#U18-I1",
+   "statement": "Stage I: recovery journal/workspace boundary stand-ins include the reviewed decided-identity precondition; original order and workspace-refusal assertions are unchanged and replayed without socket setup."
+  },
+  {
+   "id": "U18-I2",
+   "source": "tests/requirements/s26-golive-u18.json#U18-I2",
+   "statement": "Stage I: own-ended failed runs observe identity through the production driver after death proof, settle once and retry refused settlement; undecided identity and unproven death remain held."
+  },
+  {
+   "id": "U18-I3",
+   "source": "tests/requirements/s26-golive-u18.json#U18-I3",
+   "statement": "Stage I: dispatch recovery restores its durable before binding and invokes the production recovery observer only after death proof; original login unlock and marker-failure settlement assertions remain unchanged."
+  },
+  {
+   "id": "U18-I4",
+   "source": "tests/requirements/s26-golive-u18.json#U18-I4",
+   "statement": "Stage I: full settlement retains exactly open_account_settlement, settle_lost_run, lost_run_closure, record_account_settlement order with one account-call site. Capacity-only death-proof release uses that call without outbox, closure or journal settlement."
+  }
+ ]
+}

@@ -52,6 +52,8 @@ class CollectorCodeStaleTests(unittest.TestCase):
 class CollectorStaleReportTests(unittest.TestCase):
     def setUp(self):
         self.store = store_tests.LearningStoreTests(methodName='runTest')
+        # Manual setup leaves the nested case's helper-pin cleanups to this case.
+        self.addCleanup(self.store.doCleanups)
         self.store.setUp()
         self.addCleanup(self.store.tearDown)
 

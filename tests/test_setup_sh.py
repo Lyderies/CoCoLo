@@ -14,6 +14,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from setup_fixture_state import fixture_spawn_guard_state, guard_state_at, prepared_account_home, under_fixture_guard_state  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = ROOT / "setup.sh"
 
@@ -403,12 +406,26 @@ class SetupScriptTests(unittest.TestCase):
             os.mkfifo(base / "fifo.json")
             self.assertEqual(primary(base / "fifo.json"), "no")
 
+    def private_owner_state(self, directory: str, env: dict) -> dict:
+        """A test about summary listing, not fresh accounts: give it its own temporary HOME holding a prepared private
+        owner state (made the way the install choice makes it), so it never reads or needs the developer's account."""
+        home = Path(os.path.realpath(directory)) / "listing-home"
+        home.mkdir(mode=0o700)
+        env = dict(env, HOME=str(home), XDG_STATE_HOME=str(home / ".local" / "state"))
+        project = Path(directory) / "state-project"
+        project.mkdir()
+        subprocess.run(["git", "init", "-q", str(project)], check=True, env=env)
+        done = self.wizard(env, project, "choose")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return env
+
     def test_uncommitted_summary_keeps_rename_source_names_whole(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = self.git_project(directory)
             env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+            env = self.private_owner_state(directory, env)
             (project / ".codex").mkdir()
             old = project / ".codex" / "old name .txt"
             old.write_text("same content for rename detection\n" * 5)
@@ -478,6 +495,182 @@ class SetupScriptTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(project), "config", "core.quotePath", str(quote_path).lower()],
                        check=True, env=env)
         return project
+
+    NOT_SET_UP = "(not checked: CoCoLo is not set up on this account yet)"
+    WIZARD_SNIPPET = (
+        "import sys\n"
+        "sys.path.append(sys.argv[1])\n"
+        "from setup_wizard import effects, inproc\n"
+        "if sys.argv[3] == 'choose':\n"
+        "    inproc.prepare_fresh_owner_state()\n"
+        "why = []\n"
+        "found = effects.git_changes(sys.argv[2], ['.codex'], why)\n"
+        "print(repr(found), '|'.join(why))\n")
+
+    def fresh_account(self, directory: str, history_witness: bool = False):
+        """An account with no owner state at all (even ~/.local is absent), a project with one change, and the
+        environment for it. D1711: the read-only summary paths must leave this home untouched."""
+        home = Path(os.path.realpath(directory)) / "home"
+        home.mkdir(mode=0o700)
+        state = home / ".local" / "state"
+        if history_witness:
+            state.mkdir(parents=True, mode=0o700)
+            witness = state / ".codex-agents-git-admission-history"
+            witness.mkdir(mode=0o700)
+            (witness / "git-admissions.json").write_text('{"version": 1, "workspaces": {}}\n')
+            (witness / "git-admissions.json").chmod(0o600)
+            for folder in (home / ".local", state):
+                folder.chmod(0o700)
+        project = self.git_project(directory)
+        (project / ".codex").mkdir()
+        (project / ".codex" / "extra").write_text("x")
+        env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(state),
+                   GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+        return home, project, env
+
+    @staticmethod
+    def home_tree(home: Path) -> dict:
+        return {str(path.relative_to(home)): oct(path.lstat().st_mode & 0o777) for path in sorted(home.rglob("*"))}
+
+    def wizard(self, env: dict, project: Path, step: str):
+        return subprocess.run([sys.executable, "-I", "-B", "-c", self.WIZARD_SNIPPET, str(ROOT / "scripts"),
+                               str(project), step], capture_output=True, text=True, env=env)
+
+    def test_fresh_account_preview_leaves_the_home_unchanged_and_says_why(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            result = subprocess.run(["bash", str(SETUP), "--print-uncommitted", str(project)],
+                                    capture_output=True, text=True, env=env)
+            tree = self.home_tree(home)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [self.NOT_SET_UP])
+        self.assertEqual(tree, {})
+
+    def test_fresh_account_wizard_read_leaves_the_home_unchanged_and_answers_none(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            result = self.wizard(env, project, "preview")
+            tree = self.home_tree(home)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "None " + self.NOT_SET_UP[len("(not checked: "):-1])
+        self.assertEqual(tree, {})
+
+    def test_fresh_account_owner_git_changes_leaves_the_home_unchanged_and_says_why(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            from setup_wizard import effects
+        finally:
+            sys.path.remove(str(ROOT / "scripts"))
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            result = subprocess.run([sys.executable, "-I", "-B", "-c", effects.OWNER_GIT,
+                                     str(ROOT / "scripts" / "install.py"), "changes", str(project)],
+                                    capture_output=True, text=True, env=env)
+            tree = self.home_tree(home)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr.strip(), self.NOT_SET_UP)
+        self.assertEqual(tree, {})
+
+    def test_fresh_account_install_choice_creates_the_private_state_then_changes_are_listed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            result = self.wizard(env, project, "choose")
+            tree = self.home_tree(home)
+            listed = subprocess.run(["bash", str(SETUP), "--print-uncommitted", str(project)],
+                                    capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "['.codex/extra']")
+        self.assertEqual(tree, {".local": "0o700", ".local/state": "0o700", ".local/state/codex-agents": "0o700"})
+        self.assertEqual(listed.stdout.splitlines(), [".codex/extra"])
+
+    ENTRY_SNIPPET = (
+        "import sys\n"
+        "from types import SimpleNamespace\n"
+        "sys.path.append(sys.argv[1])\n"
+        "from setup_wizard import flow\n"
+        "answers = [int(item) for item in sys.argv[2].split(',')]\n"
+        "terminal = SimpleNamespace(step=0, step_log=[], confirms_preview=False, screen_reset=lambda: None,\n"
+        "                           body=lambda *a, **k: None, menu=lambda *a, **k: answers.pop(0))\n"
+        "wizard = flow.Wizard.__new__(flow.Wizard)\n"
+        "wizard.update = False\n"
+        "wizard.answers = None\n"
+        "wizard.straight = False\n"
+        "wizard.t = terminal\n"
+        "wizard.entry_install_intent = wizard.entry_setup = False\n"
+        "try:\n"
+        "    wizard.fresh_entry_choice()\n"
+        "    print('CHOSEN', wizard.entry_install_intent)\n"
+        "except flow.Stop as stop:\n"
+        "    print('STOPPED', stop.code)\n")
+
+    def test_the_wizards_entry_choice_prepares_the_state_only_when_install_is_chosen(self) -> None:
+        private = {".local": "0o700", ".local/state": "0o700", ".local/state/codex-agents": "0o700"}
+        cases = {"quit": ("2", "STOPPED 0", {}), "configure then skip the install": ("1,1", "STOPPED 0", {}),
+                 "set up": ("0", "CHOSEN True", private), "configure then install now": ("1,0", "CHOSEN True", private)}
+        for label, (menu, printed, tree) in cases.items():
+            with self.subTest(choice=label), tempfile.TemporaryDirectory() as directory:
+                home, _project, env = self.fresh_account(directory)
+                result = subprocess.run([sys.executable, "-I", "-B", "-c", self.ENTRY_SNIPPET, str(ROOT / "scripts"), menu],
+                                        capture_output=True, text=True, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), printed)
+                self.assertEqual(self.home_tree(home), tree)
+
+    def test_the_installer_prepares_the_state_only_on_apply(self) -> None:
+        install = str(ROOT / "scripts" / "install.py")
+        with tempfile.TemporaryDirectory() as directory:
+            home, project, env = self.fresh_account(directory)
+            preview = subprocess.run([sys.executable, "-I", "-B", install, "install", "--target", str(project)],
+                                     capture_output=True, text=True, env=env)
+            after_preview = self.home_tree(home)
+            subprocess.run([sys.executable, "-I", "-B", install, "install", "--target", str(project), "--apply"],
+                           capture_output=True, text=True, env=env)
+            after_apply = self.home_tree(home)
+        self.assertEqual(after_preview, {})
+        self.assertIn("Run ./setup.sh first to create your private folder", preview.stdout + preview.stderr)
+        for folder in (".local", ".local/state", ".local/state/codex-agents"):
+            self.assertEqual(after_apply.get(folder), "0o700", folder)
+
+    def test_a_refusal_other_than_never_set_up_still_reaches_the_user_from_both_reads(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            from setup_wizard import effects
+        finally:
+            sys.path.remove(str(ROOT / "scripts"))
+        for case in ("lost witness", "unsafe ancestor"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                home, project, env = self.fresh_account(directory, history_witness=case == "lost witness")
+                if case == "unsafe ancestor":
+                    (home / ".local").mkdir(mode=0o700)
+                    (home / ".local").chmod(0o775)
+                before = self.home_tree(home)
+                wizard = self.wizard(env, project, "preview")
+                tool = subprocess.run([sys.executable, "-I", "-B", "-c", effects.OWNER_GIT,
+                                       str(ROOT / "scripts" / "install.py"), "changes", str(project)],
+                                      capture_output=True, text=True, env=env)
+                after = self.home_tree(home)
+            self.assertEqual(wizard.returncode, 0, wizard.stderr)
+            found, _separator, reason = wizard.stdout.strip().partition(" ")
+            self.assertEqual(found, "None")
+            self.assertTrue(reason and "not set up" not in reason, wizard.stdout)
+            self.assertEqual(tool.returncode, 2)
+            self.assertEqual(tool.stdout, "")
+            self.assertTrue(tool.stderr.strip() and "not set up" not in tool.stderr, tool.stderr)
+            self.assertEqual(before, after)
+
+    def test_uncommitted_summary_still_refuses_when_primary_history_was_lost(self) -> None:
+        for step in ("preview", "choose"):
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
+                home, project, env = self.fresh_account(directory, history_witness=True)
+                if step == "preview":
+                    result = subprocess.run(["bash", str(SETUP), "--print-uncommitted", str(project)],
+                                            capture_output=True, text=True, env=env)
+                    self.assertEqual(result.stdout.splitlines(), ["(not checked: Git could not read the project)"])
+                else:
+                    result = self.wizard(env, project, "choose")
+                    self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn(".local/state/codex-agents", self.home_tree(home))
 
     def test_commit_paths_are_literal_and_a_bad_list_fails_closed(self) -> None:
         import json
@@ -715,6 +908,7 @@ class SetupScriptTests(unittest.TestCase):
             env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+            env = self.private_owner_state(directory, env)
             (project / ".codex").mkdir()
             for name in ("a.json", "b c.json", "gone.json", "star*.json"):
                 (project / ".codex" / name).write_text("x\n")
@@ -776,6 +970,7 @@ class SetupScriptTests(unittest.TestCase):
             env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+            env = self.private_owner_state(directory, env)  # D1716: own prepared state; a runner has none
             (project / ".codex").mkdir()
             (project / ".codex" / "old.txt").write_text("same content for rename detection\n" * 5)
             (project / ".codex" / "kept.txt").write_text("copy source\n" * 5)
@@ -800,6 +995,7 @@ class SetupScriptTests(unittest.TestCase):
             (project / ".codex" / "sp ace.json").write_text("x\n")
             candidates = [".codex/ours.json", ".codex/sp ace.json", ".codex/absent.json"]
             env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+            env = self.private_owner_state(directory, env)  # D1716: own prepared state; a runner has none
             changed = subprocess.run(["bash", str(SETUP), "--print-changed-paths", str(project), *candidates],
                                      capture_output=True, env=env)
             ignored = subprocess.run(["bash", str(SETUP), "--print-ignored-paths", str(project), *candidates],
@@ -928,6 +1124,7 @@ KEPT_TERMINAL_RUNS = frozenset({
     "test_full_run_leaves_no_bytecode_quotes_commands_and_cleans_up",
     "test_planted_clients_and_tools_earlier_on_path_never_run",
     "test_quit_on_the_first_screen_changes_nothing",
+    "test_set_up_checks_clients_and_login_after_explicit_preparation",
     "test_sigterm_during_a_slow_command_leaves_no_child",
     "test_summary_path_with_a_control_character_is_refused",
     "test_a_helper_planted_during_the_run_stops_git_and_the_commit",
@@ -937,19 +1134,109 @@ KEPT_TERMINAL_RUNS = frozenset({
     "test_a_file_planted_in_the_orchestration_folder_stops_the_install",
     "test_C6_setup_waits_for_a_collector_that_is_still_starting",
     "test_old_records_that_also_need_the_upgrade_get_both_questions_before_anything_moves",
+    "test_declining_upgrade_after_move_consent_preserves_the_old_store",
+    "test_changed_signers_after_display_cannot_be_moved",
     "test_back_to_the_main_menu_after_a_failure_then_another_option_works",
     "test_a_lost_tilde_is_reported_exactly_and_offered_back",
 })
 
 
+_PLANTS_OWNER_STATE = frozenset({  # their setUp plants old records (the one-time move) before the wizard starts
+    "test_changed_signers_after_display_cannot_be_moved",
+    "test_old_records_that_also_need_the_upgrade_get_both_questions_before_anything_moves",
+    "test_declining_upgrade_after_move_consent_preserves_the_old_store",
+    "test_changing_the_passphrase_hands_over_retries_and_backing_out_runs_nothing",
+    "test_wildcard_named_obsolete_file_is_removed_without_touching_its_neighbour",
+})
+
+
 @unittest.skipUnless(sys.platform != "win32", "needs a pseudo-terminal")
 class WizardTerminalTests(unittest.TestCase):
+    # These scenarios start after machine initialization, even when the project is new.
+    # Explicit names keep new first-use, cancellation and legacy tests empty by default.
+    # See docs/requirements/094/wizard-homes.md for the excluded contracts.
+    established_home_tests = frozenset({
+        "test_C6_any_other_reason_still_fails_at_once",
+        "test_C6_setup_waits_for_a_collector_that_is_still_starting",
+        "test_H1a_6c_setup_waits_for_a_collector_whose_ledger_is_busy",
+        "test_a_codex_session_able_to_write_this_clone_is_warned_about",
+        "test_a_collector_that_did_not_start_after_registration_is_not_called_an_unfinished_registration",
+        "test_a_failed_attestation_offers_try_again_and_succeeds_on_retry",
+        "test_a_failed_path_helper_stages_and_commits_nothing",
+        "test_a_failure_after_the_upgrade_is_never_described_as_records_left_unchanged",
+        "test_a_file_planted_in_the_orchestration_folder_stops_the_install",
+        "test_a_helper_planted_during_the_run_stops_git_and_the_commit",
+        "test_a_lost_tilde_is_reported_exactly_and_offered_back",
+        "test_a_modified_orchestrator_is_never_run",
+        "test_a_project_codex_session_is_not_warned_about",
+        "test_a_stale_rule_left_unchanged_keeps_its_undo_instruction",
+        "test_an_earlier_versions_records_are_upgraded_only_when_approved",
+        "test_an_unsupported_codex_home_is_explained_with_its_fix",
+        "test_an_untrusted_python_is_explained_and_nothing_is_written",
+        "test_an_update_that_changes_nothing_offers_no_commit",
+        "test_an_upgrade_that_failed_before_changing_anything_says_so",
+        "test_an_upgrade_whose_outcome_cannot_be_read_tells_the_owner_to_keep_everything",
+        "test_another_folder_asks_for_a_path",
+        "test_back_to_the_main_menu_after_a_failure_then_another_option_works",
+        "test_cannot_open_without_a_home_match_offers_no_guess",
+        "test_changing_the_passphrase_hands_over_retries_and_backing_out_runs_nothing",
+        "test_clients_outside_the_runtimes_folders_are_refused_and_never_run",
+        "test_commit_stages_updated_files_and_provider_routing",
+        "test_declining_the_upgrade_changes_nothing",
+        "test_failure_menu_defaults_to_the_main_menu_and_the_summary_can_go_back",
+        "test_failure_summary_is_an_allowlist_and_never_echoes_output",
+        "test_full_run_leaves_no_bytecode_quotes_commands_and_cleans_up",
+        "test_going_back_does_not_leak_the_last_attempts_choices_into_the_next",
+        "test_helpers_in_the_project_settings_stop_setup_before_any_git_porcelain",
+        "test_home_markers_in_the_project_path_are_expanded",
+        "test_linux_warns_that_operational_checks_need_macos",
+        "test_no_move_no_records_sentence",
+        "test_only_paths_with_changes_are_committed",
+        "test_path_starting_with_a_dash_is_resolved",
+        "test_planted_clients_and_tools_earlier_on_path_never_run",
+        "test_projects_set_up_before_are_offered_in_a_list",
+        "test_question_mark_shows_what_ran_in_the_step",
+        "test_replace_a_lost_owner_key_is_offered_and_can_be_backed_out_of",
+        "test_sessions_able_to_write_the_records_or_a_set_up_project_are_warned_about",
+        "test_sigterm_during_a_slow_command_leaves_no_child",
+        "test_started_from_the_orchestrator_it_suggests_no_project_and_refuses_itself",
+        "test_summary_defaults_to_the_home_folder",
+        "test_summary_inside_a_git_working_tree_asks_first",
+        "test_summary_path_with_a_control_character_is_refused",
+        "test_summary_says_commit_failed_when_git_refuses",
+        "test_summary_says_not_committed_and_lists_what_is_left",
+        "test_the_commit_never_runs_project_hooks",
+        "test_the_hooks_are_offered_for_trust_only_after_the_runtime_check",
+        "test_the_one_time_move_of_the_records_is_explained",
+        "test_the_wizard_only_ends_on_quit_after_failures",
+        "test_verify_reports_the_codex_commands_rule_without_writing_it",
+        "test_verify_retry_back_and_the_summary_return_to_the_menu",
+        "test_wildcard_named_obsolete_file_is_removed_without_touching_its_neighbour",
+    })
+
     def setUp(self) -> None:
+        # D1727: the fixture below starts helper processes (getconf, the trusted Python's state check, git). When this
+        # process has imported the runtime's spawn guard, that guard judges them by this process's own owner state,
+        # which a fresh CI account does not have. Only the fixture runs in a private prepared one; the wizard under
+        # test never does (it reads its own HOME and XDG_STATE_HOME, and a fresh account stays fresh).
+        with fixture_spawn_guard_state():
+            self._fixture_set_up()
+
+    def _fixture_set_up(self) -> None:
         if type(self) is WizardTerminalTests and self._testMethodName not in KEPT_TERMINAL_RUNS:
             self.skipTest("runs in-process with the same body (test_setup_wizard_direct)")
         if TRUSTED_PY is None:
             self.skipTest("no Python in a trusted installation folder")
-        self._tmp = tempfile.TemporaryDirectory()
+        # A normal wrapper path puts the real legacy socket past macOS's
+        # AF_UNIX path limit. Only these cases reach old-store maintenance.
+        moving = self._testMethodName in {
+            "test_old_records_that_also_need_the_upgrade_get_both_questions_before_anything_moves",
+            "test_declining_upgrade_after_move_consent_preserves_the_old_store",
+            "test_changed_signers_after_display_cannot_be_moved",
+            "test_old_records_are_shown_and_moved_only_when_approved",
+            "test_declining_the_move_registers_nothing",
+        }
+        self._tmp = tempfile.TemporaryDirectory(dir=os.path.realpath("/tmp") if moving else None)
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(os.path.realpath(self._tmp.name))
         # The fake python3 and the private working folder may not sit in a temporary folder.
@@ -1016,6 +1303,15 @@ class WizardTerminalTests(unittest.TestCase):
              "from codex_agents.host_paths import owner_state_root; print(owner_state_root())",
              str(ORCHESTRATION)], env=self.env, capture_output=True, text=True, check=True).stdout.strip()
         self.assertTrue(Path(os.path.realpath(state)).is_relative_to(self.home), state)
+        if self._testMethodName in self.established_home_tests:
+            # Fixture state, before the test body takes any no-writes baseline. Only
+            # new directories in this disposable HOME; no records or admission state.
+            expected = self.home / ".local" / "state" / "codex-agents"
+            self.assertEqual(expected, Path(state))
+            current = self.home
+            for part in expected.relative_to(self.home).parts:
+                current = current / part
+                current.mkdir(mode=0o700)
         self.addCleanup(lambda: self.assertEqual(os.path.lexists(REAL_STATE), REAL_STATE_EXISTED,
                                                  "a test created the real learning state"))
         if sys.platform == "darwin":  # the per-user cache folder, from getconf
@@ -1075,12 +1371,57 @@ class WizardTerminalTests(unittest.TestCase):
         import termios
 
         env = dict(self.env, **(extra_env or {}))
+        # D1745B/D1746: pty.fork() copies this process's audit hook (the runtime's spawn guard, imported by these tests)
+        # into the child, and the hook judges the child's own exec event BEFORE the image is replaced, against the
+        # account view this process holds (pwd home and its owner state). On a fresh CI account that view has no
+        # owner state, so the harness exec itself was refused, whatever the wizard would have seen. guard_state_at
+        # changes only this child's Python-level view for that one exec; the exec then discards it, and the wizard
+        # runs with exactly the explicit `env` below (its own fresh HOME and XDG_STATE_HOME, never the prepared one).
+        self.assertEqual(str(self.home), env["HOME"])
+        self.assertEqual(str(self.home / ".local" / "state"), env["XDG_STATE_HOME"])
+        guard_home = tempfile.TemporaryDirectory()
+        self.addCleanup(guard_home.cleanup)
+        prepared = prepared_account_home(guard_home.name)
+        for name in ("HOME", "XDG_STATE_HOME"):
+            self.assertFalse(Path(env[name]).is_relative_to(prepared), (name, env[name], prepared))
+        self.assertFalse(any(str(prepared) in str(value) for value in env.values()), "the prepared state reached the wizard env")
+        # D1752/D1754: the product's own resolution, in a fresh interpreter started with EXACTLY the env the wizard gets
+        # (the spawn is audited, so it runs in the same scoped harness state as the exec below). Three printed values:
+        # the passwd account home (host_paths never reads HOME, so it is the real or emulated account's, NOT this test's
+        # home, and is not compared with it); the owner state root, which IS test-owned (XDG_STATE_HOME inside this
+        # test's home) and must lie inside it; and native_refusal for the exec path, the guard's own verdict on that
+        # state. Product code (child_launch.runner_session_active): a state folder that does not exist cannot be
+        # lstat-ed, so the guard "cannot rule out a session" and refuses with the unsafe-or-unreadable message; a private
+        # (0700, own uid) state folder with no sessions gives None.
+        if not getattr(self, "_wizard_resolution_checked", False):
+            self._wizard_resolution_checked = True
+            with guard_state_at(prepared):
+                seen = subprocess.run(
+                    [TRUSTED_PY, "-I", "-B", "-S", "-c", "import sys; sys.path.insert(0, sys.argv[1]);"
+                     "from codex_agents.host_paths import account_home, owner_state_root;"
+                     "from codex_agents.child_launch import native_refusal, NATIVE_SPAWN_PATH;"
+                     "print(account_home()); print(owner_state_root()); print(native_refusal('provider', NATIVE_SPAWN_PATH))",
+                     str(ORCHESTRATION)], env=env, capture_output=True, text=True, check=True).stdout.split("\n")
+            root = Path(seen[1])
+            self.assertTrue(root.is_relative_to(self.home), (root, self.home))
+            self.assertFalse(any(str(prepared) in line for line in seen), (seen, prepared))
+            # Tests that plant old records or a prepared state in setUp start from a root that exists by design; every
+            # other test starts from a fresh account, whose state is absent and whose guard verdict is the refusal.
+            plants = self._testMethodName in self.established_home_tests or self._testMethodName in _PLANTS_OWNER_STATE
+            if root.exists():
+                self.assertTrue(plants, f"a fresh account's owner state exists before the wizard runs: {root}")
+            else:
+                self.assertEqual(
+                    "CoCoLo cannot rule out a session: the owner state root is unsafe or unreadable, so provider model children "
+                    "run only inside CoCoLo's containers; this child was not started on this computer. This is not a failed "
+                    "start: it can run once the runner session has ended.", seen[2])
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(cwd)
-            if direct:
-                os.execve(str(SETUP), [str(SETUP)], env)
-            os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
+            with guard_state_at(prepared):
+                if direct:
+                    os.execve(str(SETUP), [str(SETUP)], env)
+                os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
         self.addCleanup(self._reap)
 
@@ -1212,6 +1553,7 @@ class WizardTerminalTests(unittest.TestCase):
                 return base
         self.skipTest("no folder outside the temporary roots is available")
 
+    @under_fixture_guard_state
     def make_project(self, name: str = "project", base: Path | None = None) -> tuple[Path, Path]:
         project = (base or self.base) / name
         project.mkdir()
@@ -1375,6 +1717,7 @@ class WizardTerminalTests(unittest.TestCase):
         self.assertNotIn("\x7f", self.screen)  # control characters are removed
         self.assertNotIn("/elsewhere", plain)  # the state root itself is never shown
 
+    @under_fixture_guard_state
     def plant_legacy_records(self) -> str:
         """An old-format records folder in the test home, as a session on ~/Library could make."""
 
@@ -1387,23 +1730,25 @@ class WizardTerminalTests(unittest.TestCase):
         (legacy / "owner-allowed-signers").write_bytes(signers)
         return hashlib.sha256(signers).hexdigest()
 
-    def drive_to_legacy_question(self) -> None:
+    def drive_to_legacy_question(self) -> Path:
+        self.old = self.home / "Library" / "Application Support" / "codex-agents"
+        self.new = self.home / ".local" / "state" / "codex-agents"
+        self.signers = self.old / "owner-allowed-signers"
+        self.signers.chmod(0o600)
+        self.prepare_move_ledger(older=False)
+        self.original = self.old_snapshot()
         project, checks = self.make_project()
-        moved = '{"ready": true, "state_moved": "/somewhere/old copy", "state_root": "/x"}'
-        self.drive_to_commit_menu(project, checks, {"FAKE_REGISTER": moved})
-        self.send("\r")
-        self.expect("Continue")
-        self.send("\r")
-        self.expect("Register now")
-        self.send("\r")
+        self.start(project, {"FAKE_REGISTER": '{"ready": true, "state_moved": null, "state_root": "/x"}'})
         self.expect("Move these records to the protected folder?")
         self.expect("No, leave them where they are")
         self.settle()
+        self.assert_old_untouched(0)
+        return checks
 
     @unittest.skipUnless(sys.platform == "darwin", "the old records folder was macOS's")
     def test_old_records_are_shown_and_moved_only_when_approved(self) -> None:
         digest = self.plant_legacy_records()
-        self.drive_to_legacy_question()
+        checks = self.drive_to_legacy_question()
         last = self.screen.split("\x1b[2J")[-1]
         plain = re.sub(r"\s+", " ", re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\(B", "", last))
         self.assertIn("still in the old folder ~/Library/Application Support/codex-agents (created 2", plain)
@@ -1411,9 +1756,26 @@ class WizardTerminalTests(unittest.TestCase):
         self.assertIn("Your owner key file ~/.ssh/codex-agents-owner.pub:", plain)
         self.assertTrue(any(line in plain for line in ("They match", "They do not match", "cannot compare")))
         self.send("\r")  # Yes, move them
+        self.expect("Everything looks good")
+        moved, = self.early_moves()
+        self.assertIn(f"--move-legacy-state {digest}", moved)
+        self.assertNotIn("--upgrade-ledger", moved)
+        self.assertFalse(os.path.lexists(self.old))
+        archive, = self.old.parent.glob("codex-agents.moved-*")
+        self.assertEqual(self.original[self.signers.name][1], (archive / self.signers.name).read_bytes())
+        self.assertEqual(digest, hashlib.sha256((self.new / self.signers.name).read_bytes()).hexdigest())
+        self.continue_to_commit_menu(checks)
+        self.send("\r")
+        self.expect("Continue")
+        self.send("\r")
+        self.expect("Register now")
+        self.send("\r")
         self.expect("Collector status: ready")
+        self.assertEqual([moved], self.early_moves())
         registered = (self.base / "register.log").read_text()
-        self.assertIn(f"--move-legacy-state {digest}", registered)
+        self.assertIn("learning-register", registered)
+        self.assertNotIn("--move-legacy-state", registered)
+        self.assertNotIn("--upgrade-ledger", registered)
 
     @unittest.skipUnless(sys.platform == "darwin", "the old records folder was macOS's")
     def test_declining_the_move_registers_nothing(self) -> None:
@@ -1422,6 +1784,8 @@ class WizardTerminalTests(unittest.TestCase):
         self.send("\x1b[B\r")  # No
         self.expect("The old records were not moved")
         self.assertFalse((self.base / "register.log").exists())
+        self.assertEqual(1, self.finish())
+        self.assert_old_untouched(0)
 
     def drive_to_upgrade_question(self, upgraded: str) -> None:
         project, checks = self.make_project()
@@ -1494,34 +1858,126 @@ class WizardTerminalTests(unittest.TestCase):
         self.assertEqual(1, len(asked))
         self.assertNotIn("--upgrade-ledger", asked[0])
 
+    def prepare_move_ledger(self, *, older: bool):
+        import sqlite3
+
+        # An initialized disposable ledger requires both original authority
+        # files. Use the same synthetic bytes as RealWizardDisplayMoveTests.
+        fixture_digest = self.old / "digest.key"
+        fixture_digest.write_bytes(bytes(range(32)))
+        fixture_digest.chmod(0o600)
+        database = self.old / "learning.sqlite3"
+        connection = sqlite3.connect(database)
+        try:
+            with connection:
+                connection.execute("CREATE TABLE projects (project_id TEXT PRIMARY KEY, root TEXT)")
+                if older:
+                    connection.execute("PRAGMA user_version=6")
+        finally:
+            connection.close()
+        database.chmod(0o600)
+
+    def begin_old_schema_move(self):
+        self.old = self.home / "Library" / "Application Support" / "codex-agents"
+        self.new = self.home / ".local" / "state" / "codex-agents"
+        for root in (self.old, self.new):
+            self.assertLessEqual(len(os.fsencode(root / "collector.sock")), 103)
+        self.old.mkdir(parents=True, mode=0o700)
+        # Public serialization fixture only. The PTY exercises the real display.
+        public = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"
+        self.signers = self.old / "owner-allowed-signers"
+        self.signers.write_text("codex-agents-owner " + public + "\n")
+        self.signers.chmod(0o600)
+        self.reviewed = hashlib.sha256(self.signers.read_bytes()).hexdigest()
+        self.prepare_move_ledger(older=True)
+        self.original = self.old_snapshot()
+        project, checks = self.make_project()
+        # Only later registration and its status use the existing stand-in.
+        # Omitting state_moved ensures the wizard must retain the real move result.
+        upgraded = ('{"ready": true, "ledger_upgraded_from": 6,'
+                    ' "ledger_copy": "/kept/old ledger"}')
+        self.start(project, {"FAKE_UPGRADE": upgraded})
+        self.expect("Move these records to the protected folder?")
+        self.expect("SHA256:lA19YOwnA8sKEBzmWH//YfBfLIamgNX1CzTbbjRJ13M")
+        self.assert_old_untouched(0)
+        return checks
+
+    def old_snapshot(self):
+        return {f.name: (f.stat().st_ino, f.read_bytes()) for f in self.old.iterdir()}
+
+    def early_moves(self):
+        return [line for line in self.ops_lines() if " move-reviewed-state " in line]
+
+    def assert_old_untouched(self, attempts):
+        self.assertEqual(self.original, self.old_snapshot())
+        self.assertFalse(os.path.lexists(self.new))
+        self.assertEqual([], list(self.old.parent.glob("codex-agents.moved-*")))
+        self.assertFalse((self.base / "register.log").exists())
+        self.assertFalse(any(" learning-register " in line for line in self.ops_lines()))
+        moves = self.early_moves()
+        self.assertEqual(attempts, len(moves))
+        for attempt in moves:
+            self.assertIn(f"--move-legacy-state {self.reviewed}", attempt)
+            self.assertNotIn("--upgrade-ledger", attempt)
+
+    def approve_only_the_move(self):
+        self.send("\r")
+        self.expect("Upgrade the records now?")
+        self.settle()
+        self.assert_old_untouched(1)
+
+    @unittest.skipUnless(sys.platform == "darwin", "the old records folder was macOS's")
+    def test_declining_upgrade_after_move_consent_preserves_the_old_store(self):
+        self.begin_old_schema_move()
+        self.approve_only_the_move()
+        self.send("\x1b[B\r")
+        self.assertEqual(1, self.finish())
+        self.assertIn("upgrade was declined", self.transcript)
+        self.assert_old_untouched(1)
+
+    @unittest.skipUnless(sys.platform == "darwin", "the old records folder was macOS's")
+    def test_changed_signers_after_display_cannot_be_moved(self):
+        self.begin_old_schema_move()
+        self.signers.write_bytes(self.signers.read_bytes() + b"# changed after display\n")
+        self.original = self.old_snapshot()
+        self.assertNotEqual(self.reviewed, hashlib.sha256(self.signers.read_bytes()).hexdigest())
+        self.send("\r")
+        self.assertEqual(1, self.finish())
+        self.assertIn("could not be moved safely", self.transcript)
+        self.assert_old_untouched(1)
+
     @unittest.skipUnless(sys.platform == "darwin", "the old records folder was macOS's")
     def test_old_records_that_also_need_the_upgrade_get_both_questions_before_anything_moves(self) -> None:
-        digest = self.plant_legacy_records()
-        project, checks = self.make_project()
-        upgraded = ('{"ready": true, "state_moved": "/somewhere/old copy", "ledger_upgraded_from": 6,'
-                    ' "ledger_copy": "/kept/old ledger"}')
-        self.drive_to_commit_menu(project, checks, {"FAKE_UPGRADE": upgraded})
+        checks = self.begin_old_schema_move()
+        self.approve_only_the_move()
+        self.send("\r")
+        self.expect("Everything looks good")
+        attempts = self.early_moves()
+        self.assertEqual(2, len(attempts))
+        self.assertEqual(attempts[0] + " --upgrade-ledger", attempts[1])
+        self.assertFalse(os.path.lexists(self.old))
+        archive, = self.old.parent.glob("codex-agents.moved-*")
+        for name, (inode, content) in self.original.items():
+            self.assertEqual(inode, (archive / name).stat().st_ino)
+            self.assertEqual(content, (archive / name).read_bytes())
+            self.assertNotEqual(inode, (self.new / name).stat().st_ino)
+        self.assertEqual(self.reviewed, hashlib.sha256((self.new / self.signers.name).read_bytes()).hexdigest())
+        self.assertFalse((self.base / "register.log").exists())
+        self.continue_to_commit_menu(checks)
         self.send("\r")
         self.expect("Continue")
         self.send("\r")
         self.expect("Register now")
         self.send("\r")
-        self.expect("Move these records to the protected folder?")
-        self.settle()
-        self.send("\r")  # Yes, move them
-        self.expect("Upgrade the records now?")
-        self.settle()
-        asked = (self.base / "register.log").read_text().splitlines()
-        self.assertEqual(1, len(asked))  # Refused before moving: the second answer is still to come.
-        self.assertNotIn("--upgrade-ledger", asked[0])
-        self.send("\r")  # Yes, upgrade them
         self.expect("Upgraded your orchestrator records. A copy of them as they were is at /kept/old ledger")
         self.expect("Moved your orchestrator records once to a protected folder")
         self.expect("Collector status: ready")
         asked = (self.base / "register.log").read_text().splitlines()
-        self.assertEqual(2, len(asked))
-        self.assertIn("--upgrade-ledger", asked[1])
-        self.assertIn(f"--move-legacy-state {digest}", asked[1])
+        self.assertEqual(1, len(asked))
+        self.assertIn("--upgrade-ledger", asked[0])
+        self.assertNotIn("--move-legacy-state", asked[0])
+        self.assertEqual(attempts, self.early_moves())
+        self.assertEqual([archive], list(self.old.parent.glob("codex-agents.moved-*")))
 
     def test_no_move_no_records_sentence(self) -> None:
         project, checks = self.make_project()
@@ -1575,12 +2031,39 @@ class WizardTerminalTests(unittest.TestCase):
         self.expect("not ready")
         self.assertEqual("1", (self.base / "status.count").read_text().strip())
 
-    def test_quit_on_the_first_screen_changes_nothing(self) -> None:
+    def test_set_up_checks_clients_and_login_after_explicit_preparation(self) -> None:
         self.start(self.base)
         self.expect("Step 1 of 9")
+        self.expect("Set up (recommended)")
+        self.assertIn("private state folder", self.screen)
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertNotIn("signed in (plan: max, login: x)", self.transcript)
+        self.send("\r")
         self.expect("Claude Orchestrator, Codex Orchestrator, Local Orchestrator")
         self.assertIn("COCOLO setup", self.screen)
         self.expect("signed in (plan: max, login: x)")
+        self.expect("Everything looks good")
+        path = self.home
+        for part in (".local", "state", "codex-agents"):
+            path /= part
+            self.assertTrue(path.is_dir())
+            self.assertFalse(path.is_symlink())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(list(path.iterdir()), [])
+        self.send("q")
+        self.expect("Quit setup?")
+        self.send("y")
+        self.assertEqual(self.finish(), 130)
+        self.assert_no_working_files_left()
+
+    def test_quit_on_the_first_screen_changes_nothing(self) -> None:
+        self.start(self.base)
+        self.expect("Step 1 of 9")
+        self.expect("Set up (recommended)")
+        self.assertIn("COCOLO setup", self.screen)
+        self.assertIn("private state folder", self.screen)
+        self.assertNotIn("signed in (plan: max, login: x)", self.transcript)
+        self.assertEqual(list(self.home.iterdir()), [])
         self.send("q")
         self.expect("Quit setup?")
         self.send("y")
@@ -1821,13 +2304,14 @@ class WizardTerminalTests(unittest.TestCase):
         project, checks = self.make_project()
         routing_in = self.base / "par.json"
         routing_in.write_text(json.dumps({"version": 1, "roles": {}, "verifiers": {}}))
-        subprocess.run(
-            [TRUSTED_PY, str(ROOT / "scripts" / "install.py"), "install", "--target", str(project),
-             "--project-agent-routing", str(routing_in), "--operational-checks", str(checks), "--apply"],
-            check=True, capture_output=True, env=self.env)
-        subprocess.run(["git", "-C", str(project), "add", "-A"], check=True, env=self.env)
-        subprocess.run(["git", "-C", str(project), "commit", "-qm", "adopt"], check=True, env=self.env)
-        before = self.commit_count(project)
+        with fixture_spawn_guard_state():  # D1727: fixture setup, before the wizard under test starts
+            subprocess.run(
+                [TRUSTED_PY, str(ROOT / "scripts" / "install.py"), "install", "--target", str(project),
+                 "--project-agent-routing", str(routing_in), "--operational-checks", str(checks), "--apply"],
+                check=True, capture_output=True, env=self.env)
+            subprocess.run(["git", "-C", str(project), "add", "-A"], check=True, env=self.env)
+            subprocess.run(["git", "-C", str(project), "commit", "-qm", "adopt"], check=True, env=self.env)
+            before = self.commit_count(project)
         self.start(project)
         self.expect("Everything looks good")
         self.send("\r")
@@ -1847,10 +2331,11 @@ class WizardTerminalTests(unittest.TestCase):
         self.send("\r")
         final = self.finish_after_install()
         self.assertIn("; committed", final)
-        self.assertEqual(self.commit_count(project), before + 1)
-        changed = subprocess.run(
-            ["git", "-C", str(project), "show", "--name-only", "--format=", "HEAD"],
-            capture_output=True, text=True, env=self.env).stdout.split()
+        with fixture_spawn_guard_state():  # D1727: reading the result back, after the wizard ended
+            self.assertEqual(self.commit_count(project), before + 1)
+            changed = subprocess.run(
+                ["git", "-C", str(project), "show", "--name-only", "--format=", "HEAD"],
+                capture_output=True, text=True, env=self.env).stdout.split()
         self.assertEqual(changed, [".codex/orchestration/provider-routing.json"])
 
     def failed_install_to_summary_menu(self, project: Path, checks: Path) -> None:
@@ -2334,6 +2819,9 @@ class WizardTerminalTests(unittest.TestCase):
     def drive_to_commit_menu(self, project: Path, checks: Path, extra_env: dict | None = None) -> None:
         self.start(project, extra_env)
         self.expect("Everything looks good")
+        self.continue_to_commit_menu(checks)
+
+    def continue_to_commit_menu(self, checks: Path) -> None:
         self.send("\r")
         self.choose_project()
         self.expect("Path to operational-checks.json")
@@ -2503,8 +2991,9 @@ class WizardTerminalTests(unittest.TestCase):
             for name in ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"):
                 (hooks / name).write_text(f"#!/bin/sh\necho {name} >> '{ran}'\nexit 1\n")
                 (hooks / name).chmod(0o755)
-        subprocess.run(["git", "-C", str(project), "config", "core.hooksPath", "githooks"],
-                       check=True, env=self.env)
+        with fixture_spawn_guard_state():  # D1727: fixture setup, before the wizard under test starts
+            subprocess.run(["git", "-C", str(project), "config", "core.hooksPath", "githooks"],
+                           check=True, env=self.env)
         self.drive_to_commit_menu(project, checks)
         plain = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\(B", "", self.screen)
         self.assertIn("Setup commits with Git's plumbing commands only", re.sub(r"\s+", " ", plain))

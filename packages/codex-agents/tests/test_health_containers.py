@@ -36,7 +36,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import subprocess
 import tempfile
 import threading
 import time
@@ -45,6 +44,7 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from tests.support import SHORT_TMP
+from tests import real_probe
 from tests.test_container_launch_journal import PROJECT, write_intent
 from tests.test_container_runtime import FakeClock, FakeHostFiles, FakePodman, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 from tests import test_learning_store as store_tests
@@ -105,10 +105,12 @@ class ContainerCheckCase(unittest.TestCase):
                                    sleep=self.clock.sleep)
 
     def live_run(self, journal, project=PROJECT, status='running'):
-        """A run whose intent is in that journal, and its container."""
+        """A run whose intent is in that journal, and its container. As the launcher does it (U4 fix round 1 M1): the
+        account's admission (its bridge run id and deadline) is recorded before the container exists."""
         launcher = container_launch.ContainerLauncher(self.runtime(project), journal, self.config,
                                                       clock=self.clock.monotonic)
         token = write_intent(launcher)
+        journal.admitted(token, 'brg_' + secrets.token_hex(16), time.time_ns() // 1_000_000 + 600_000)
         identity = self.runtime(project).identity(token)
         self.podman.add_container(identity.name, identity.labels, status=status)
         return identity
@@ -263,9 +265,14 @@ class LiveRunTests(ContainerCheckCase):
             self.assertFalse(self.container_ref(identity) & self.touched(), self.podman.calls)
         self.assertEqual([], list(findings))
 
-    def test_HM_1_4_a_stopped_instances_entry_a_settled_one_and_an_unreadable_one_count_as_live(self):
+    def test_HM_1_4_a_stopped_instances_entry_with_a_live_runner_is_kept_a_settled_one_stopped_an_unreadable_one_held(
+            self):
+        """U4 fix round 1 M1 (D-U0 orphans, verifier correction (a)): an entry is no longer live merely because its
+        file exists. A stopped instance's entry whose runner is still verified alive (here: this test process) is
+        kept; a settled entry (its stop done) is a positively matched orphan, stopped; an unreadable entry is held
+        and reported, never stopped and never counted live."""
         stopped = LaunchJournal(self.launches(PROJECT))
-        left = self.live_run(stopped)  # its service died: C4's recovery owns it, not the health check
+        left = self.live_run(stopped)  # its instance released; the runner that recorded it (this process) is alive
         stopped.release()
         current = self.journal()
         settled = self.live_run(current, status='exited')
@@ -274,10 +281,13 @@ class LiveRunTests(ContainerCheckCase):
         (self.launches(PROJECT) / (unreadable.run_id + '.json')).write_bytes(b'{not json')
         os.chmod(self.launches(PROJECT) / (unreadable.run_id + '.json'), 0o600)
         findings = self.check().run(context())
-        for identity in (left, settled, unreadable):
+        for identity in (left, unreadable):
             self.assertIn(identity.name, self.podman.containers)
             self.assertFalse(self.container_ref(identity) & self.touched(), self.podman.calls)
-        self.assertEqual([], list(findings))
+        self.assertNotIn(settled.name, self.podman.containers)
+        self.assertEqual([('live_intent_unverified', unreadable.name, 'reported'),
+                          ('orphan_removed', settled.name, 'fixed')],
+                         sorted((item.reason_code, item.subject, item.outcome) for item in findings))
 
     def test_HM_1_4_the_live_set_is_read_after_the_listing_so_a_run_launched_meanwhile_is_kept(self):
         journal = self.journal()
@@ -417,7 +427,9 @@ class BoundTests(ContainerCheckCase):
         reasons = [f['reason_code'] for f in monitor.view(PROJECT)['findings']]
         self.assertNotIn('check_timeout', reasons)
         monitor.run_pass()  # the stop still runs: no second listing, no second worker
-        self.assertEqual(1, len(lists))
+        # S26 go-live U4 (GL-CUS-3): one pass lists each container kind once (run, then runner), and no more
+        self.assertEqual([('ps', '--all', f'--filter=label={cr.KIND_LABEL}={kind}', '--format=json')
+                          for kind in cr.CONTAINER_KINDS], [tuple(args) for args in lists])
         self.assertNotIn('check_timeout', [f['reason_code'] for f in monitor.view(PROJECT)['findings']])
         release.set()
         deadline = time.monotonic() + 5
@@ -482,6 +494,10 @@ class Guarded(cr.SubprocessPodman):
 
     def __init__(self, path, allowed):
         super().__init__(path)
+        # D1721 R-REAL-1 (missed by D1717): like real_probe.runner, run every command in the import-time Podman environment,
+        # not in whatever this process holds when the client is built (run 4: the sweep listing was refused as
+        # podman_unavailable while the same listing through real_probe.runner answered).
+        self._environment = dict(real_probe._IMPORT_PODMAN_ENVIRONMENT)
         self.allowed = allowed
 
     def __call__(self, args, timeout):
@@ -495,11 +511,28 @@ class Guarded(cr.SubprocessPodman):
         return super().__call__(args, timeout)
 
 
+class RealOrphanFixtureAdmissionTests(unittest.TestCase):
+    """D1677 (R4c): intent_verdict grades an intent with no recorded admission (deadline) uncertain, so the real test's
+    live intent must be admitted or the check reports live_intent_unverified for it. Real tests are skipped in CI."""
+
+    def test_R4c_the_real_orphan_test_admits_its_live_intent(self):
+        import inspect
+        source = inspect.getsource(RealPodmanTests.test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept)
+        self.assertIn('self.journal.admitted(', source)
+
+
+# D1721: seconds of engine timeout of the kept container; inside the 600 s admitted deadline the test records.
+LIVE_ENGINE_TIMEOUT = 300
+
+
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealPodmanTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        real_probe.pin_test_engine(cls, REAL_PODMAN)
+
     def podman(self, *args, timeout=60):
-        return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return real_probe.podman(REAL_PODMAN, *args, timeout=timeout)  # D1717: the import-time Podman environment
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir=SHORT_TMP, prefix='cocolo-test-')
@@ -515,39 +548,83 @@ class RealPodmanTests(unittest.TestCase):
         self.config = container_launch.ContainerLaunchConfig(image=REAL_IMAGE, seccomp_profile='/nonexistent',
                                                              name_prefix='cocolo-test-', grace_seconds=1)
         self.runtime = cr.ContainerRuntime(self.project, name_prefix='cocolo-test-',
-                                           runner=cr.SubprocessPodman(REAL_PODMAN))
+                                           runner=real_probe.runner(REAL_PODMAN))  # D1721: import-time environment
         self.created = set()
 
-    def container(self, token):
+    def container(self, token, timeout=None):
         identity = self.runtime.identity(token)
         self.assertTrue(identity.name.startswith('cocolo-test-'))
         self.created.add(identity.name)
-        self.addCleanup(self.podman, 'rm', '--force', '--time=0', identity.name)
+        self.addCleanup(real_probe.remove_container, self.podman, identity.name)  # D1723: checked, only real absence tolerated
         labels = [f'--label={key}={value}' for key, value in identity.labels.items()]
-        made = self.podman('run', '--detach', '--pull=never', f'--name={identity.name}', *labels, REAL_IMAGE,
+        # D1721 R-REAL-5: a kept (live) container carries the engine timeout the product's create gives every admitted run
+        # (`podman --timeout`, enforced by conmon); without it the sweep's deadline check finds enforcement lost and stops
+        # the live container ("the effective engine timeout is missing", run 4). Shorter than the admitted deadline.
+        limit = [f'--timeout={timeout}'] if timeout is not None else []
+        made = self.podman('run', '--detach', '--pull=never', f'--name={identity.name}', *labels, *limit, REAL_IMAGE,
                            'sleep', '600')
         self.assertEqual(0, made.returncode, made.stderr)
         self.created.add(made.stdout.strip())
         return identity
 
     def status(self, name):
-        found = self.podman('container', 'inspect', name, '--format', '{{.State.Status}}')
-        return found.stdout.strip() if found.returncode == 0 else 'absent'
+        return real_probe.container_status(self.podman, name)  # D1717: only podman's no-such-container is absent
 
     def test_real_an_orphan_cocolo_test_container_is_stopped_and_removed_and_a_live_one_is_kept(self):
         launcher = container_launch.ContainerLauncher(self.runtime, self.journal, self.config)
-        live = self.container(write_intent(launcher))
+        token = real_probe.readable_intent(launcher)  # D1674: readable custody
+        self.journal.admitted(token, 'brg_' + secrets.token_hex(16), int(time.time() * 1000) + 600_000)  # D1677: deadline recorded
+        live = self.container(token, timeout=LIVE_ENGINE_TIMEOUT)
         orphan = self.container('lnc_' + secrets.token_hex(16))
         self.assertEqual('running', self.status(live.name))
         self.assertEqual('running', self.status(orphan.name))
+        decisions = self.sweep_decisions({'live': live, 'orphan': orphan})  # D1720 R-REAL-4: read only, before the sweep
         check = hc.ContainerCheck(self.root, settings=lambda: self.config,
                                   runner=Guarded(REAL_PODMAN, self.created))
         findings = check.run(context(90.0))
-        self.assertEqual('absent', self.status(orphan.name))
-        self.assertEqual('running', self.status(live.name))
-        mine = [item for item in findings if item.project_id == self.project]
-        self.assertEqual([('orphan_removed', orphan.name, 'fixed')],
-                         [(item.reason_code, item.subject, item.outcome) for item in mine])
+        try:
+            self.assertEqual('absent', self.status(orphan.name))
+            self.assertEqual('running', self.status(live.name))
+            mine = [item for item in findings if item.project_id == self.project]
+            self.assertEqual([('orphan_removed', orphan.name, 'fixed')],
+                             [(item.reason_code, item.subject, item.outcome) for item in mine])
+        except AssertionError as failure:
+            raise AssertionError(f'{failure}\n[R-REAL-4] the sweep found: '
+                                 + '; '.join(f'{item.reason_code}/{item.outcome}/{item.subject}: {item.project_id} ({item.text})'
+                                             for item in findings)
+                                 + f'\n[R-REAL-4] the orphan decisions made before the sweep: {decisions}') from None
+
+    def sweep_decisions(self, containers):
+        """D1720 R-REAL-4: for each container, the orphan table's decision (`orphan_outcome`), the graded live set and,
+        for a kept container, the deadline check (`deadline_problem`), as the sweep reads them. Read only: podman `ps` and
+        `inspect` only; it never raises (a failure of its own is written into the text)."""
+        def read():
+            runner = real_probe.runner(REAL_PODMAN)
+            rows = cr.list_containers(runner)
+            if isinstance(rows, cr.Refusal):
+                return f'listing refused: {rows.message}'
+            from codex_agents.launch_journal import container_intents
+            deadlines = {}
+            runs = {row['Labels'].get(cr.RUN_LABEL) for row in rows}
+            live_set = container_intents(self.root / 'projects' / self.project / 'launches',
+                                         only={run for run in runs if isinstance(run, str)}, deadlines=deadlines)
+            runtime = cr.ContainerRuntime(self.project, name_prefix='cocolo-test-', runner=runner)
+            lines = [f'live set {live_set!r}, deadlines {deadlines!r}']
+            for label, identity in containers.items():
+                row = next((item for item in rows if item.get('Names') == [identity.name]), None)
+                if row is None:
+                    lines.append(f'{label} {identity.name}: not in the project listing')
+                    continue
+                decision = cr.orphan_outcome(row, live_set, project_id=self.project, expected_name=runtime.expected_name)
+                text = f'{label} {identity.name}: orphan_outcome {decision!r}'
+                if decision is not None and decision.outcome == cr.ORPHAN_LEAVE_RUNNING:
+                    info = runtime.inspect_container(decision.container_id, labels={
+                        cr.PROJECT_LABEL: self.project, cr.RUN_LABEL: decision.run_id, 'cocolo.kind': decision.kind})
+                    text += ('; deadline_problem ' + repr(runtime.deadline_problem(info, deadlines.get(decision.run_id)))
+                             if isinstance(info, dict) else f'; inspect gave {info!r}')
+                lines.append(text)
+            return ' | '.join(lines)
+        return real_probe._safe('sweep decisions', read)
 
 
 if __name__ == '__main__':

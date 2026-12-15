@@ -1,0 +1,803 @@
+"""D1325 Stage C: synthetic transport proof, never a provider or podman call."""
+import io
+from pathlib import Path
+import socket
+import ssl
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+import tests.support  # noqa: F401
+from test_framework import requirements
+from codex_agents import login_proxy as api, login_store
+
+
+class TransportTests(unittest.TestCase):
+    __why_not_scenario__ = 'Trusted lifecycle and socket doubles; real private files and generated test certificates.'
+
+    def setUp(self):
+        self.assertTrue(hasattr(api, 'ProxyTransport'), 'C1-C5 require a trusted proxy transport')
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        self.store = login_store.LoginStore(self.root / 'state')
+        self.login = self.store.reserve('codex', 'primary')
+        self.addCleanup(self.login.writer.finish, gone=True)
+        # Do not depend on the Stage B bind_identity signature; the store is a trusted fixture here.
+        self.store.bound_identity = mock.Mock(return_value='a' * 64)
+        self.binding = api.ProxyBinding('project', 'run', 'network-1', self.login, 'a' * 64)
+        self.network = mock.Mock()
+        self.network.start.return_value = api.NetworkPeer('network-1', '127.0.0.2', '127.0.0.1')
+        self.network.stop.return_value = self.network.recover.return_value = True
+        self.policy = api.TransportPolicy(frozenset({'api.openai.com'}),
+                                          frozenset({('POST', 'api.openai.com', '/v1/responses')}))
+        self.upstream = mock.Mock()
+        self.upstream.verify.return_value = True
+        self.upstream.send.return_value = api.ProxyResponse(200, b'{}')
+        self.credential = mock.Mock(return_value='SYNTHETIC')
+        self.transport = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private',
+            policy=self.policy, credential=self.credential, upstream_factory=lambda: self.upstream)
+        self.addCleanup(self.transport.stop)
+
+    def start_fake(self):
+        self.listener = mock.Mock()
+        self.listener.getsockname.return_value = ('127.0.0.1', 4567)
+        # No serving thread needed for deterministic acceptor/lifecycle tests.
+        with mock.patch.object(api.socket, 'socket', return_value=self.listener), mock.patch.object(api.threading, 'Thread') as thread:
+            thread.return_value.is_alive.return_value = False
+            self.transport.start()
+        return self.transport
+
+    def request(self, **changes):
+        args = dict(peer='127.0.0.2', host='api.openai.com', method='POST', path='/v1/responses',
+                    headers={'content-type': 'application/json'}, body=b'{}')
+        return self.transport.forward(**(args | changes))
+
+    @requirements('U21-C1', 'GL-CON-2')
+    def test_lifecycle_readiness_one_owner_recovery_and_no_leftovers(self):
+        self.start_fake()
+        self.assertTrue(self.transport.ready)
+        self.listener.bind.assert_called_once_with(('127.0.0.1', 0))
+        other = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private')
+        with self.assertRaises(api.ProxyRefused):
+            other.start()
+        self.assertTrue(self.transport.stop())
+        self.assertFalse(self.transport.ready)
+        self.listener.close.assert_called()
+        self.network.stop.assert_called_once()
+        self.assertFalse(self.transport.tls_path.exists())
+        self.assertTrue(other.recover())
+        self.network.recover.assert_called_once()
+
+    @requirements('U21-C1')
+    def test_failed_start_and_incomplete_cleanup_retain_owner_for_retry(self):
+        self.network.start.side_effect = RuntimeError('private diagnostic')
+        with self.assertRaises(api.ProxyRefused):
+            self.transport.start()
+        self.assertFalse(self.transport.ready)
+        self.assertFalse(self.transport.tls_path.exists())
+        self.network.start.side_effect = None
+        self.transport = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private',
+            policy=self.policy, credential=self.credential, upstream_factory=lambda: self.upstream)
+        self.addCleanup(self.transport.stop)
+        self.start_fake()
+        self.network.stop.return_value = False
+        self.assertFalse(self.transport.stop())
+        self.assertTrue(self.transport.tls_path.exists())
+        self.network.stop.return_value = True
+        self.assertTrue(self.transport.stop())
+        self.assertFalse(self.transport.tls_path.exists())
+
+    @requirements('U21-C2')
+    def test_cross_run_header_impersonation_and_retired_connection_refused(self):
+        self.start_fake()
+        self.assertEqual(200, self.request().status)
+        for changes in ({'peer': '127.0.0.3'}, {'headers': {'x-cocolo-run': 'run'}},
+                        {'headers': {'authorization': 'child'}}, {'headers': {'Host': 'other'}}):
+            self.credential.reset_mock()
+            with self.assertRaises(api.ProxyRefused):
+                self.request(**changes)
+            self.credential.assert_not_called()
+        self.transport.stop()
+        with self.assertRaises(api.ProxyRefused):
+            self.request()
+
+    @requirements('U21-C3', 'GL-CON-11')
+    def test_exact_policy_admin_credentials_and_cross_host_redirect_refused(self):
+        self.start_fake()
+        for changes in ({'host': 'evil.invalid'}, {'method': 'GET'}, {'path': '/admin'},
+                        {'path': '/v1/api_keys'}, {'path': '/credentials'},
+                        {'path': '/v1/responses?redirect=evil'}, {'path': '/ca.key'}):
+            with self.assertRaises(api.ProxyRefused):
+                self.request(**changes)
+        self.upstream.send.return_value = api.ProxyResponse(302, b'', (('Location', 'https://evil.invalid'),))
+        with self.assertRaises(api.ProxyRefused):
+            self.request()
+        self.assertFalse(self.upstream.send.call_args.kwargs['follow_redirects'])
+        self.assertEqual(frozenset(), api.TransportPolicy().hosts)
+        self.assertEqual(frozenset(), api.TransportPolicy().endpoints)
+
+    @requirements('U21-C3')
+    def test_connect_parser_refuses_impersonation_and_request_smuggling(self):
+        self.start_fake()
+        self.assertEqual('api.openai.com', self.transport.connect_host('127.0.0.2',
+            b'CONNECT api.openai.com:443 HTTP/1.1\r\nHost: api.openai.com:443\r\n\r\n'))
+        for wire in (b'GET /admin HTTP/1.1\r\n\r\n',
+                     b'CONNECT evil.invalid:443 HTTP/1.1\r\n\r\n',
+                     b'CONNECT api.openai.com:443 HTTP/1.1\r\nX-Run: run\r\n\r\n',
+                     b'CONNECT api.openai.com:80 HTTP/1.1\r\n\r\n'):
+            with self.assertRaises(api.ProxyRefused):
+                self.transport.connect_host('127.0.0.2', wire)
+        for head in (b'POST /v1/responses HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n',
+                     b'POST /v1/responses HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 2\r\n\r\n',
+                     b'POST https://evil.invalid/ HTTP/1.1\r\n\r\n'):
+            with self.assertRaises(api.ProxyRefused):
+                api.read_request(io.BytesIO(head), 'api.openai.com')
+
+    @requirements('U21-C4', 'GL-CON-10', 'GL-CON-11')
+    def test_ca_key_private_certificate_only_launch_plan_and_real_tls(self):
+        self.start_fake()
+        plan = self.transport.launch_plan()
+        self.assertIn(b'BEGIN CERTIFICATE', plan.certificate)
+        self.assertNotIn(b'PRIVATE KEY', plan.certificate)
+        self.assertNotIn(str(self.transport.tls_path), repr(plan))
+        self.assertEqual(0o700, self.transport.tls_path.stat().st_mode & 0o777)
+        self.assertEqual(0o600, (self.transport.tls_path / 'ca.key').stat().st_mode & 0o777)
+        self.assertEqual('/run/cocolo-trust/ca.pem', plan.environment['SSL_CERT_FILE'])
+        client = ssl.create_default_context(cadata=plan.certificate.decode())
+        server = self.transport.server_context('api.openai.com')
+        incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+        sin, sout = ssl.MemoryBIO(), ssl.MemoryBIO()
+        c = client.wrap_bio(incoming, outgoing, server_hostname='api.openai.com')
+        s = server.wrap_bio(sin, sout, server_side=True)
+        for _ in range(10):
+            for endpoint in (c, s):
+                try:
+                    endpoint.do_handshake()
+                except ssl.SSLWantReadError:
+                    pass
+            sin.write(outgoing.read())
+            incoming.write(sout.read())
+        self.assertIsNotNone(c.cipher())
+        with self.assertRaises(api.ProxyRefused):
+            self.transport.server_context('evil.invalid')
+
+    @requirements('U21-C4')
+    def test_invalid_upstream_certificate_refused_before_credentials(self):
+        self.start_fake()
+        self.upstream.verify.side_effect = ssl.SSLCertVerificationError('invalid upstream')
+        with self.assertRaises(api.ProxyRefused):
+            self.request()
+        self.credential.assert_not_called()
+        self.upstream.send.assert_not_called()
+        with mock.patch.object(api.http.client, 'HTTPSConnection') as connection:
+            connection.return_value.connect.side_effect = ssl.SSLCertVerificationError('invalid')
+            upstream = api.VerifiedUpstream()
+            self.assertFalse(upstream.verify('api.openai.com'))
+            self.assertEqual(ssl.CERT_REQUIRED, upstream.context.verify_mode)
+            self.assertTrue(upstream.context.check_hostname)
+            connection.return_value.request.assert_not_called()
+
+    @requirements('U21-C5')
+    def test_default_injection_refuses_and_refresh_failure_has_no_secret_context(self):
+        self.start_fake()
+        self.transport.credential = api.unavailable_credentials
+        with self.assertRaises(api.ProxyRefused):
+            self.request()
+        self.upstream.send.assert_not_called()
+        self.transport.credential = mock.Mock(side_effect=RuntimeError('SECRET'))
+        with self.assertRaises(api.ProxyRefused) as caught:
+            self.request()
+        self.assertIsNone(caught.exception.__context__)
+        self.assertNotIn('SECRET', str(caught.exception))
+
+    @requirements('U21-C3')
+    def test_oversized_request_does_not_prevent_next_request(self):
+        with self.assertRaises(api.ProxyRefused):
+            api.read_request(io.BytesIO(b'POST / HTTP/1.1\r\nX: ' + b'a' * 65536 + b'\r\n\r\n'), 'api.openai.com')
+        parsed = api.read_request(io.BytesIO(b'POST /v1/responses HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}'), 'api.openai.com')
+        self.assertEqual(b'{}', parsed[-1])
+        with self.assertRaises(api.ProxyRefused):
+            api.read_request(io.BytesIO(b'POST /v1/responses HTTP/1.1\r\nContent-Length: 1048577\r\n\r\n'), 'api.openai.com')
+        upstream = api.VerifiedUpstream()
+        upstream.connection = mock.Mock()
+        upstream.host = 'api.openai.com'
+        upstream.connection.getresponse.return_value.status = 200
+        upstream.connection.getresponse.return_value.read.return_value = b'x' * 1048577
+        kwargs = dict(method='POST', host='api.openai.com', path='/v1/responses', headers={}, body=b'', follow_redirects=False)
+        with self.assertRaises(api.ProxyRefused):
+            upstream.send(**kwargs)
+        upstream.connection.getresponse.return_value.read.return_value = b'{}'
+        self.assertEqual(b'{}', upstream.send(**kwargs).body)
+        upstream.close()
+
+
+    @requirements('U21-C1', 'U21-C2', 'U21-C4')
+    def test_native_listener_connect_tls_request_and_stop(self):
+        # Explicit native proof: no skipping or replacing real sockets in this test.
+        self.network.start.return_value = api.NetworkPeer('network-1', '127.0.0.1', '127.0.0.1')
+        self.transport.start()
+        plan = self.transport.launch_plan()
+        with socket.create_connection(self.transport.address, timeout=3) as raw:
+            raw.sendall(b'CONNECT api.openai.com:443 HTTP/1.1\r\nHost: api.openai.com:443\r\n\r\n')
+            self.assertIn(b'200', raw.recv(4096))
+            context = ssl.create_default_context(cadata=plan.certificate.decode())
+            with context.wrap_socket(raw, server_hostname='api.openai.com') as tls:
+                tls.sendall(b'POST /v1/responses HTTP/1.1\r\nHost: api.openai.com\r\nContent-Length: 2\r\n\r\n{}')
+                self.assertIn(b'200', tls.recv(4096))
+        self.assertTrue(self.transport.stop())
+        self.assertFalse(self.transport.tls_path.exists())
+
+    @requirements('U21-C1', 'U21-C4-1')
+    def test_active_owner_cannot_recover_itself_and_stale_files_need_recovery(self):
+        self.start_fake()
+        owner = self.transport._lock_file
+        self.assertFalse(self.transport.recover())
+        self.assertEqual(owner, self.transport._lock_file)
+        self.network.recover.assert_not_called()
+        self.assertIsNotNone(self.transport._lock_file)
+        self.assertTrue(self.transport.ready)
+        self.assertTrue(self.transport.stop())
+        self.transport.tls_path.mkdir()
+        canary = self.transport.tls_path / 'stale'
+        canary.write_text('owned recovery state')
+        other = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private')
+        with self.assertRaises(api.ProxyRefused):
+            other.start()
+        self.assertTrue(canary.exists(), 'start must not silently erase unreconciled recovery state')
+        self.assertTrue(other.recover())
+        self.assertFalse(canary.exists())
+
+    @requirements('U21-C4')
+    def test_launch_plan_refuses_workload_mount_of_private_keys(self):
+        self.start_fake()
+        self.assertIn('workload_roots', __import__('inspect').signature(self.transport.launch_plan).parameters,
+                      'launch plan must check private path exposure')
+        with self.assertRaises(api.ProxyRefused):
+            self.transport.launch_plan(workload_roots=(self.root,))
+
+    @requirements('U21-C2-1')
+    def test_stop_cancels_response_read_without_partial_response_or_leftovers(self):
+        import threading
+        import time
+        self.start_fake()
+        entered, released = threading.Event(), threading.Event()
+        connection = mock.Mock()
+        connection.sock.shutdown.side_effect = lambda *_: released.set()
+        response = connection.getresponse.return_value
+        response.status = 200
+
+        def read(_):
+            entered.set()
+            released.wait(2)
+            return b'partial'
+
+        response.read.side_effect = read
+        self.transport.upstream_factory = api.VerifiedUpstream
+        results = []
+
+        def request():
+            try:
+                results.append(self.request())
+            except api.ProxyRefused:
+                results.append('refused')
+
+        with mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection):
+            worker = threading.Thread(target=request)
+            stopper = threading.Thread(target=lambda: results.append(self.transport.stop()))
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                started = time.monotonic()
+                stopper.start()
+                stopper.join(0.5)
+                self.assertFalse(self.transport.ready, 'retirement must mark inactive during upstream read')
+                self.assertFalse(stopper.is_alive(), 'stop must not wait for the request mutex')
+                worker.join(0.5)
+                self.assertFalse(worker.is_alive())
+                self.assertLess(time.monotonic() - started, 1)
+                self.assertCountEqual(['refused', True], results)
+                connection.sock.shutdown.assert_called()
+                self.listener.shutdown.assert_called()
+                self.assertFalse(self.transport.tls_path.exists())
+                self.assertIsNone(self.transport._lock_file)
+                self.network.stop.assert_called_once()
+            finally:
+                released.set()
+                worker.join(3)
+                if stopper.ident is not None:
+                    stopper.join(3)
+
+    @requirements('U21-C2-1')
+    def test_total_deadline_covers_connect_send_and_read_then_next_request_works(self):
+        import threading
+        import time
+        self.start_fake()
+        connection = mock.Mock()
+        released = threading.Event()
+        connection.sock.shutdown.side_effect = lambda *_: released.set()
+        connection.connect.side_effect = lambda: time.sleep(0.04)
+        connection.request.side_effect = lambda *a, **kw: time.sleep(0.04)
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.read.side_effect = lambda _: (released.wait(0.5), b'partial')[1]
+        self.transport.upstream_factory = api.VerifiedUpstream
+        with mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', 0.12, create=True), \
+                mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection):
+            started = time.monotonic()
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+            self.assertLess(time.monotonic() - started, 0.35, 'one deadline, not a fresh timeout per phase')
+            self.assertTrue(released.wait(0.1), 'deadline must shut down the upstream socket')
+        self.assertTrue(self.transport.ready)
+        # Completion may race the refusal; wait for the cancelled worker before reuse.
+        operation = getattr(self.transport, '_operation', None)
+        if operation is not None:
+            operation.thread.join(1)
+        self.transport.upstream_factory = lambda: self.upstream
+        self.assertEqual(b'{}', self.request().body)
+
+    @requirements('U21-C2-2')
+    def test_default_credentials_make_no_upstream_connection(self):
+        self.start_fake()
+        self.transport.credential = api.unavailable_credentials
+        with mock.patch.object(api.http.client, 'HTTPSConnection') as connection:
+            self.transport.upstream_factory = api.VerifiedUpstream
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+            connection.assert_not_called()
+
+    @requirements('U21-C2-1')
+    def test_cancellation_shuts_down_socket_owned_by_http_response(self):
+        connection = mock.Mock()
+        sock = connection.sock
+        upstream = api.VerifiedUpstream()
+        with mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection):
+            self.assertTrue(upstream.verify('api.openai.com'))
+        # HTTPConnection.getresponse clears connection.sock for Connection: close;
+        # HTTPResponse's makefile still owns the live descriptor during read().
+        connection.sock = None
+        upstream.close()
+        sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+
+    @requirements('U21-C2-1')
+    def test_unfinished_connect_retains_custody_and_cannot_inject_after_retirement(self):
+        import threading
+        self.start_fake()
+        entered, release = threading.Event(), threading.Event()
+        connection = mock.Mock()
+
+        def connect():
+            entered.set()
+            release.wait(2)
+
+        connection.connect.side_effect = connect
+        self.transport.upstream_factory = api.VerifiedUpstream
+        with mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', 0.1), \
+                mock.patch.object(api, 'STOP_TIMEOUT_SECONDS', 0.1), \
+                mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection):
+            try:
+                with self.assertRaises(api.ProxyRefused):
+                    self.request()
+                self.assertTrue(entered.is_set())
+                self.assertFalse(self.transport.stop(), 'unfinished worker cannot claim absence')
+                self.assertFalse(self.transport.ready)
+                self.assertTrue(self.transport.tls_path.exists())
+                self.assertIsNotNone(self.transport._lock_file)
+                self.network.stop.assert_not_called()
+            finally:
+                release.set()
+                self.transport._operation.thread.join(1)
+        self.credential.assert_not_called()
+        connection.request.assert_not_called()
+        connection.close.assert_called()
+        self.assertTrue(self.transport.stop())
+        self.assertFalse(self.transport.tls_path.exists())
+
+    @requirements('U21-C2-1')
+    def test_native_stop_interrupts_partial_tls_upstream_response(self):
+        import threading
+        self.start_fake()
+        sent = threading.Event()
+        results, errors = [], []
+        with socket.socket() as listener:
+            listener.settimeout(2)
+            listener.bind(('127.0.0.1', 0))
+            listener.listen(1)
+            context = self.transport.server_context('api.openai.com')
+
+            def serve():
+                try:
+                    raw, _ = listener.accept()
+                    with raw, context.wrap_socket(raw, server_side=True) as tls:
+                        tls.settimeout(2)
+                        with tls.makefile('rb') as stream:
+                            api.read_request(stream, 'api.openai.com')
+                        tls.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{')
+                        sent.set()
+                        tls.recv(1)  # shutdown must wake the real peer too
+                except Exception as exc:
+                    errors.append(exc)
+
+            def upstream():
+                result = api.VerifiedUpstream(addresses={'api.openai.com': '127.0.0.1'})
+                result.context = ssl.create_default_context(
+                    cadata=self.transport.launch_plan().certificate.decode())
+                numeric_connect = result._connect_tcp
+                def checked_connect(address, *args, **kwargs):
+                    self.assertEqual(('api.openai.com', 443), address)
+                    return numeric_connect(address, *args, **kwargs)
+                result._connect_tcp = checked_connect
+                return result
+
+            def request():
+                try:
+                    results.append(self.request())
+                except api.ProxyRefused:
+                    results.append('refused')
+
+            real_connect = socket.socket.connect
+
+            def local_connect(sock, address):
+                self.assertEqual(('127.0.0.1', 443), address)
+                return real_connect(sock, listener.getsockname())
+
+            self.transport.upstream_factory = upstream
+            server = threading.Thread(target=serve)
+            worker = threading.Thread(target=request)
+            with mock.patch.object(api.socket.socket, 'connect', new=local_connect):
+                server.start()
+                worker.start()
+                try:
+                    self.assertTrue(sent.wait(2))
+                    self.assertTrue(self.transport.stop())
+                    self.assertFalse(self.transport.ready)
+                    worker.join(1)
+                    server.join(1)
+                    self.assertFalse(worker.is_alive())
+                    self.assertFalse(server.is_alive())
+                    self.assertEqual(['refused'], results)
+                    self.assertEqual([], errors)
+                    self.assertFalse(self.transport.tls_path.exists())
+                finally:
+                    self.transport.stop()
+                    worker.join(3)
+                    server.join(3)
+
+
+    def _blocked_establishment(self, phase):
+        self.start_fake()
+        entered, release = threading.Event(), threading.Event()
+        raw, tls = mock.Mock(), mock.Mock()
+        results = []
+        for sock in (raw, tls):
+            sock.shutdown.side_effect = lambda *_: release.set()
+        def block(*args, **kwargs):
+            entered.set()
+            release.wait(2)
+            raise OSError('cancelled synthetic connection')
+        raw.connect.side_effect = block if phase == 'connect' else None
+        tls.do_handshake.side_effect = block if phase == 'handshake' else None
+        def wrap(sock, **kwargs):
+            if kwargs.get('do_handshake_on_connect', True) and phase == 'handshake':
+                block()
+            return tls
+        upstream = api.VerifiedUpstream()
+        upstream.addresses = {'api.openai.com': '192.0.2.1'}
+        upstream.context = mock.Mock()
+        upstream.context.wrap_socket.side_effect = wrap
+        self.transport.upstream_factory = lambda: upstream
+        def legacy_connect(*args, **kwargs):
+            if phase == 'connect':
+                block()
+            return raw
+        def request():
+            try:
+                results.append(self.request())
+            except api.ProxyRefused:
+                results.append('refused')
+        with mock.patch.object(api.socket, 'socket', return_value=raw), \
+                mock.patch.object(api.socket, 'create_connection', side_effect=legacy_connect), \
+                mock.patch.object(api, 'STOP_TIMEOUT_SECONDS', 0.3):
+            worker = threading.Thread(target=request)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                started = time.monotonic()
+                self.assertTrue(self.transport.stop(), 'stop must cancel ' + phase + ' and prove absence')
+                self.assertLess(time.monotonic() - started, 0.5)
+                worker.join(0.5)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(['refused'], results)
+                self.assertFalse(self.transport.ready)
+                self.assertFalse(self.transport.tls_path.exists())
+                self.assertIsNone(self.transport._lock_file)
+                (raw if phase == 'connect' else tls).close.assert_called()
+                self.credential.assert_not_called()
+            finally:
+                release.set()
+                worker.join(3)
+                self.transport.stop()
+
+    @requirements('U21-C3-1')
+    def test_stop_cancels_blocked_tcp_connect(self):
+        self._blocked_establishment('connect')
+
+    @requirements('U21-C3-1')
+    def test_stop_cancels_blocked_tls_handshake(self):
+        self._blocked_establishment('handshake')
+
+    @requirements('U21-C3-1')
+    def test_missing_trusted_addresses_refuses_without_dns(self):
+        upstream = api.VerifiedUpstream()
+        with mock.patch.object(api.socket, 'getaddrinfo', return_value=[]) as resolver:
+            self.assertFalse(upstream.verify('api.openai.com'))
+            resolver.assert_not_called()
+
+    @requirements('U21-C3-2')
+    def test_two_stops_wait_for_physical_upstream_close(self):
+        self.start_fake()
+        reading, finish_read, closing, finish_close = (threading.Event() for _ in range(4))
+        connection = mock.Mock()
+        connection.sock.shutdown.side_effect = lambda *_: finish_read.set()
+        def read(_):
+            reading.set()
+            finish_read.wait(2)
+            return b'{}'
+        def close():
+            closing.set()
+            finish_close.wait(2)
+        connection.getresponse.return_value.read.side_effect = read
+        connection.getresponse.return_value.status = 200
+        connection.close.side_effect = close
+        self.transport.upstream_factory = api.VerifiedUpstream
+        results = []
+        def request():
+            try:
+                self.request()
+            except api.ProxyRefused:
+                pass
+        with mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection), \
+                mock.patch.object(api, 'STOP_TIMEOUT_SECONDS', 0.15):
+            worker = threading.Thread(target=request)
+            first = threading.Thread(target=lambda: results.append(self.transport.stop()))
+            worker.start()
+            try:
+                self.assertTrue(reading.wait(1))
+                first.start()
+                self.assertTrue(closing.wait(1))
+                started = time.monotonic()
+                self.assertFalse(self.transport.stop(), 'physical close is still in progress')
+                self.assertLess(time.monotonic() - started, 0.4)
+                self.assertIsNotNone(self.transport._lock_file)
+                self.assertTrue(self.transport.tls_path.exists())
+                first.join(0.4)
+                self.assertFalse(first.is_alive(), 'first closer must also respect its bound')
+                self.assertEqual([False], results)
+            finally:
+                finish_read.set()
+                finish_close.set()
+                worker.join(3)
+                if first.ident is not None:
+                    first.join(3)
+        self.assertTrue(self.transport.stop())
+        self.assertFalse(self.transport.tls_path.exists())
+        self.assertIsNone(self.transport._lock_file)
+
+    def _stop_during_start(self, phase):
+        entered, release = threading.Event(), threading.Event()
+        results = []
+        original = self.transport._certificates if phase == 'certificates' else self.network.start
+        def blocked(*args):
+            entered.set()
+            release.wait(2)
+            return original(*args)
+        def start():
+            try:
+                self.transport.start()
+                results.append('started')
+            except api.ProxyRefused:
+                results.append('refused')
+        target = self.transport if phase == 'certificates' else self.network
+        name = '_certificates' if phase == 'certificates' else 'start'
+        with mock.patch.object(target, name, side_effect=blocked), \
+                mock.patch.object(api.socket, 'socket') as socket_factory, \
+                mock.patch.object(api, 'STOP_TIMEOUT_SECONDS', 0.1):
+            worker = threading.Thread(target=start)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                started = time.monotonic()
+                self.assertFalse(self.transport.stop(), 'pending startup retains custody')
+                self.assertLess(time.monotonic() - started, 0.3, 'stop must not wait behind startup I/O')
+                self.assertFalse(self.transport.ready)
+                release.set()
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(['refused'], results)
+                socket_factory.assert_not_called()
+                self.assertTrue(self.transport.stop())
+                self.assertFalse(self.transport.tls_path.exists())
+                self.assertIsNone(self.transport._lock_file)
+            finally:
+                release.set()
+                worker.join(3)
+
+    @requirements('U21-C3-3')
+    def test_stop_during_certificate_start_is_bounded_and_cleans_up(self):
+        self._stop_during_start('certificates')
+
+    @requirements('U21-C3-3')
+    def test_stop_during_network_start_is_bounded_and_cleans_up(self):
+        self._stop_during_start('network')
+
+    @requirements('U21-C3-2')
+    def test_close_past_worker_budget_keeps_custody_and_blocks_reuse(self):
+        self.start_fake()
+        closing, release = threading.Event(), threading.Event()
+        connection = mock.Mock()
+        connection.getresponse.return_value.status = 200
+        connection.getresponse.return_value.read.return_value = b'{}'
+        def close():
+            closing.set()
+            release.wait(2)
+        connection.close.side_effect = close
+        self.transport.upstream_factory = api.VerifiedUpstream
+        with mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection), \
+                mock.patch.object(api, 'STOP_TIMEOUT_SECONDS', 0.05):
+            try:
+                with self.assertRaises(api.ProxyRefused):
+                    self.request()
+                self.assertTrue(closing.is_set())
+                operation = self.transport._operation
+                operation.thread.join(0.2)
+                with self.assertRaises(api.ProxyRefused):
+                    self.request()
+                self.assertIs(operation, self.transport._operation)
+                self.assertFalse(self.transport.stop())
+                self.assertIsNotNone(self.transport._lock_file)
+            finally:
+                release.set()
+        self.assertTrue(self.transport.stop())
+        self.assertFalse(self.transport.tls_path.exists())
+
+
+    @requirements('U21-C3-1')
+    def test_trusted_numeric_policy_preserves_hostname_tls_and_complete_response(self):
+        self.start_fake()
+        host = 'api.openai.com'
+        self.transport.policy = api.TransportPolicy(self.policy.hosts, self.policy.endpoints,
+                                                   ((host, '192.0.2.1'),))
+        raw, tls, context = mock.Mock(), mock.Mock(), mock.Mock()
+        context.wrap_socket.return_value = tls
+        tls.makefile.return_value = io.BytesIO(
+            b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}')
+        self.transport.upstream_factory = api.VerifiedUpstream
+        with mock.patch.object(api.socket, 'socket', return_value=raw), \
+                mock.patch.object(api.socket, 'getaddrinfo') as resolver, \
+                mock.patch.object(api.ssl, 'SSLContext', return_value=context):
+            self.assertEqual(b'{}', self.request().body)
+        resolver.assert_not_called()
+        raw.connect.assert_called_once_with(('192.0.2.1', 443))
+        context.wrap_socket.assert_called_once_with(raw, server_hostname=host,
+                                                   do_handshake_on_connect=False)
+        tls.do_handshake.assert_called_once()
+        tls.close.assert_called()
+        self.credential.assert_called_once()
+        self.assertTrue(self.transport.stop())
+
+    @requirements('U21-C4-1')
+    def test_recovery_refuses_admitted_start_before_ownership(self):
+        entered, release = threading.Event(), threading.Event()
+        results = []
+        original_lock = self.transport._lock
+        def paused_lock():
+            if threading.current_thread() is worker:
+                entered.set()
+                if not release.wait(2):
+                    raise RuntimeError('test did not release startup')
+            original_lock()
+        def start():
+            try:
+                self.transport.start()
+                results.append('started')
+            except api.ProxyRefused:
+                results.append('refused')
+        worker = threading.Thread(target=start)
+        listener = mock.Mock()
+        listener.getsockname.return_value = ('127.0.0.1', 4567)
+        with mock.patch.object(self.transport, '_lock', side_effect=paused_lock), \
+                mock.patch.object(self.transport, '_accept'), \
+                mock.patch.object(api.socket, 'socket', return_value=listener):
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                self.assertTrue(self.transport._starting)
+                self.assertIsNone(self.transport._lock_file)
+                recovered = self.transport.recover()
+                release.set()
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+                self.assertFalse(recovered and self.transport.ready,
+                                 'recovery returned True before an admitted start activated')
+                self.assertFalse(recovered)
+                self.network.recover.assert_not_called()
+                self.assertEqual(['started'], results)
+                self.assertTrue(self.transport.ready)
+                self.assertTrue(self.transport.stop())
+                self.assertIsNone(self.transport._lock_file)
+                self.assertFalse(self.transport.tls_path.exists())
+            finally:
+                release.set()
+                worker.join(3)
+
+    @requirements('U21-C4-1')
+    def test_startup_steps_refuse_terminal_retirement(self):
+        original = self.transport._certificates
+        def retire_after_certificates():
+            original()
+            self.transport._retired = True
+        with mock.patch.object(self.transport, '_certificates', side_effect=retire_after_certificates), \
+                mock.patch.object(self.transport, '_accept'), \
+                mock.patch.object(api.socket, 'socket') as listener:
+            listener.return_value.getsockname.return_value = ('127.0.0.1', 4567)
+            with self.assertRaises(api.ProxyRefused):
+                self.transport.start()
+        self.network.start.assert_not_called()
+        listener.assert_not_called()
+        self.assertFalse(self.transport.ready)
+        self.assertIsNone(self.transport._lock_file)
+        self.assertFalse(self.transport.tls_path.exists())
+        self.assertTrue(self.transport.recover())
+        with self.assertRaises(api.ProxyRefused):
+            self.transport.start()
+
+    @requirements('U21-C4-2')
+    def test_transient_connection_close_retries_and_stop_completes(self):
+        self.start_fake()
+        connection = mock.Mock()
+        sock = connection.sock
+        connection.getresponse.return_value.status = 200
+        connection.getresponse.return_value.read.return_value = b'{}'
+        connection.close.side_effect = [OSError('transient close'), None]
+        self.transport.upstream_factory = api.VerifiedUpstream
+        with mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection), \
+                mock.patch.object(api, 'STOP_TIMEOUT_SECONDS', 0.1):
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+            operation = self.transport._operation
+            operation.thread.join(0.5)
+            self.assertFalse(operation.thread.is_alive())
+            self.assertFalse(operation.cleanup_complete())
+            self.assertIsNotNone(self.transport._lock_file)
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+            self.assertIs(operation, self.transport._operation)
+            sock.close.assert_called_once()
+            self.assertTrue(self.transport.stop(), 'transient close failure must remain retryable')
+            self.assertEqual(2, connection.close.call_count)
+            self.assertTrue(operation.cleanup_complete())
+        self.assertFalse(self.transport.ready)
+        self.assertFalse(self.transport.tls_path.exists())
+        self.assertIsNone(self.transport._lock_file)
+        self.network.stop.assert_called_once()
+
+    @requirements('U21-C4-2')
+    def test_transient_socket_close_does_not_claim_completion_and_retries(self):
+        upstream = api.VerifiedUpstream()
+        connection, sock = mock.Mock(), mock.Mock()
+        upstream.connection, upstream._socket = connection, sock
+        sock.close.side_effect = [OSError('transient raw close'), None]
+        with mock.patch.object(api, 'STOP_TIMEOUT_SECONDS', 0.1):
+            self.assertFalse(upstream.close())
+            self.assertFalse(upstream._closed.is_set())
+            self.assertIs(connection, upstream.connection)
+            self.assertIs(sock, upstream._socket)
+            self.assertTrue(upstream.close(), 'raw close failure must remain retryable')
+        self.assertEqual(2, sock.close.call_count)
+        self.assertTrue(upstream._closed.is_set())
+        self.assertFalse(upstream._closer.is_alive())
+        self.assertIsNone(upstream.connection)
+        self.assertIsNone(upstream._socket)

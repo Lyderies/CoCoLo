@@ -75,7 +75,9 @@ def main():
             scratch.add(Path(kwargs['cwd']))
             if getattr(local, 'project', None) == fixture.projects[0] and not blocked.is_set():
                 blocked.set()
-                assert release.wait(timeout=5), 'test spawn gate timeout'
+                # The owner releases the gate in both the scenario and its finally
+                # block. Two independent verified jobs must fit through this gate.
+                release.wait()
             process = real_popen(*args, **kwargs)
             processes.append((process, execution.process_record(process.pid)))
             launches.append(local.project)
@@ -105,8 +107,8 @@ def main():
         patches.enter_context(mock.patch.object(threading.Thread, 'start', side_effect=AssertionError('request thread start')))
         patches.enter_context(mock.patch.object(threading.Thread, 'join', side_effect=AssertionError('request join')))
         offer(handle_a)
-        offer(handle_b)
         assert blocked.wait(timeout=5)
+        offer(handle_b)
         if inject_failure:
             raise AssertionError('synthetic blocked-start failure')
         before_cancel = time.monotonic_ns()

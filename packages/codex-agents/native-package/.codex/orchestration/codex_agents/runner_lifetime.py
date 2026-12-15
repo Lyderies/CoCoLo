@@ -76,7 +76,7 @@ class Lifetime:
         self._save()
         return self._apply(pending)
 
-    def start(self):
+    def _load(self):
         try:        # A4R-5: size checked before reading; a link, FIFO or special file is refused, never read
             data = read_bounded(self.path, STATE_MAX)
         except FileNotFoundError:
@@ -92,6 +92,25 @@ class Lifetime:
         else:
             self.state = {'schema_version': 1, 'snapshot': None, 'pending': None,
                           'session_id': 'runner-session-' + secrets.token_hex(16)}
+
+    def admission_selection(self):
+        """Read the sealed selection without replaying a capacity-bearing pending request."""
+        if self.state is None:
+            self._load()
+        pending = self.state['pending']
+        # An exact saved checkpoint will become the continuation when start replays it.
+        if pending and pending['operation'] == 'orchestration.checkpoint':
+            return pending['payload']['resume_state'].get('next', {})
+        if self.state['snapshot'] is None:
+            return {}
+        packet = self.endpoint.exchange('orchestration.packet',
+            {'orchestration_handle': self.state['snapshot']['orchestration_handle']},
+            'packet-' + secrets.token_hex(16))
+        return packet['resume_state'].get('next', {})
+
+    def start(self):
+        if self.state is None:
+            self._load()
         if self.state['pending']:
             self._apply(self.state['pending'])
         if self.state['snapshot'] is None:

@@ -237,6 +237,11 @@ PART_B = ('test_E1_the_last_self_restart_is_shown_from_start_up', 'test_H1c_3_a_
 class CollectorExitProcessTests(support.CollectorExitProcessBase):
     """Part a: the real collector process, each way it stops is recorded (part b: test_collector_exit_b)."""
 
+    def setUp(self):
+        super().setUp()
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
+
 
 for _name in PART_B:
     setattr(CollectorExitProcessTests, _name, None)
@@ -256,9 +261,8 @@ class CollectorMainTests(unittest.TestCase):
         self.closed, self.handlers, self.records = [], {}, []
         test = self
 
-        class State:
-            def __init__(self, *_args, **_options):
-                self.root, self.socket = test.root, test.root / 'collector.sock'
+        from codex_agents.learning_store import LearningState, authorize_collector_runtime
+        authorize_collector_runtime(LearningState(self.root), ORCHESTRATION_ROOT / 'cli.py')
 
         class Ledger:
             def __init__(self, _state):
@@ -290,8 +294,6 @@ class CollectorMainTests(unittest.TestCase):
                 self._stop.set()  # As the real stop() does.
 
         self.Server = Server
-        self.enterContext(unittest.mock.patch.object(self.host, 'LearningState', State))
-        self.enterContext(unittest.mock.patch.object(self.host, 'require_authorized_collector_runtime', lambda _s: None))
         self.enterContext(unittest.mock.patch.object(self.host, 'LearningLedger', Ledger))
         self.enterContext(unittest.mock.patch.object(self.host, 'CollectorServer', Server))
         self.enterContext(unittest.mock.patch.object(self.host, 'AccountServiceHost',
@@ -348,7 +350,6 @@ class CollectorMainTests(unittest.TestCase):
         until then the decision is `wait`, naming the lane, and the check runs again."""
         from codex_agents import account_restart
         test, asked = self, []
-        (self.root / 'collector.sock').touch()
 
         class Account:
             def __init__(self, _ledger, _paths):
@@ -381,6 +382,10 @@ class CollectorMainTests(unittest.TestCase):
                 super().__init__(ledger)
                 test.server = self
                 self.account_restart = None
+
+            def start(self):
+                # Publish the stand-in endpoint only after startup has been admitted.
+                (test.root / 'collector.sock').touch()
 
             def wait(self, _timeout):
                 return False  # serving: only the self-restart ends this loop

@@ -58,6 +58,25 @@ Requirements:
   (`cocolo.kind=run`), whatever its project, for the collector's health check (`health_containers`),
   which then stops each project's orphans through `stop_orphans` with that project's own live set.
 
+- S26 go-live U4, GL-CUS-3 (docs/requirements/s26/GO-LIVE-REQUIREMENTS.md; table in D-U0.md "orphans"): a runner
+  session's container is kind `runner` (RUNNER_KIND), with the same project and run labels and the same name rule
+  as a run's. `orphan_outcome` is the ONE orphan state table for both kinds, three outcomes: a live intent (its run
+  in the live set) is left running; an incomplete listing, an unreadable live set or an ambiguous identity (no
+  known kind, not named as its run's container, not one name, a malformed id or run label) is held and reported;
+  a complete listing and a positively matched container with no live intent gets the common labelled stop
+  (`stop`, which keeps custody until the OS proves it gone), whatever its engine state (created, exited, paused,
+  stopping, unknown: never "gone" while it is listed). The runner label never creates a cleanup exemption:
+  `stop_orphans` (C4 and HM-1) decides every row through the table. HM-1 lists both kinds (`list_containers`).
+  GL-CUS-8 (BLK-12): `finish_login_lease` finishes a login lease this runtime holds for a container another
+  runtime (HM-1's) stopped, only once the OS proves it gone.
+- U4 fix round 1 M1 (D-U0 orphans, verifier correction (a)): what proves an intent live. HM-1 grades each journal
+  entry (`launch_journal.container_intents`): INTENT_LIVE only when the recording runner's identity (pid, start time,
+  boot identity) is verified alive, its admitted deadline has not passed and no stop is pending; INTENT_ENDED when
+  one of those is positively false (a dead, reused-pid or other-boot runner, a passed deadline, a pending stop): a
+  positively matched orphan, the common labelled stop; INTENT_UNCERTAIN when the evidence cannot be read or checked:
+  hold and alert (`stop_orphans` reports it `held`), never "leave running", never a stop. C4 passes its journal's
+  plain token set (every entry live): its own recovery adopts, stops and settles each entry of a stopped instance.
+
 - Decision 49 (ANALYSIS-0.4.0-container-stop.md, CS-1..CS-6 of that analysis): `stop` is the ONE stop tool, used
   by the supervisor (C3's stop action, C4's recovery, HM-1's health check) and by the detached watchdog. Nothing
   it starts survives it: every podman command runs in a process group of its own, under a small guard that kills
@@ -70,7 +89,8 @@ Requirements:
   fails, is reported in the answer and ends the stop, never swallowed (CS-5). Gone is only the OS's word: an
   unreadable state is never gone (CS-6). The run's own time limit (`podman create --timeout`) is a backstop that
   fires with the service gone; it is set only when `podman version` shows a client and server of at least
-  MIN_TIMEOUT_PODMAN_VERSION, and a launch that skips it says why in its checks ("timeout backstop").
+  MIN_TIMEOUT_PODMAN_VERSION. Admitted tasks always require verified engine enforcement (GL-CUS-2);
+  only low-level, unadmitted probes may skip it and record why in their "timeout backstop" checks.
 
 - C-VM / HM-5 / M3-32 (S19, docs/requirements/s19.md): on a Mac CoCoLo has a podman machine of its own (`cocolo`, or
   `cocolo-` and a suffix; the owner's default machine is never used or touched). `machine_init_args` only BUILDS the init
@@ -100,6 +120,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+from datetime import datetime
 from dataclasses import dataclass, field, replace
 import hashlib
 import json
@@ -121,13 +142,41 @@ RUN_LABEL = "cocolo.run"
 PROJECT_LABEL = "cocolo.project"
 KIND_LABEL = "cocolo.kind"
 RUN_KIND = "run"
+# GL-CUS-3 (S26 go-live U4): a runner session's container; every kind the orphan table, HM-1 and the sweeps cover.
+RUNNER_KIND = "runner"
+CONTAINER_KINDS = (RUN_KIND, RUNNER_KIND)
+# GL-CUS-3: the orphan table's three outcomes (`orphan_outcome`).
+ORPHAN_LEAVE_RUNNING = "leave_running"
+ORPHAN_HOLD = "hold"
+ORPHAN_STOP = "stop"
+# U4 fix round 1 M1: a journal entry's intent, graded (`launch_journal.intent_verdict`).
+INTENT_LIVE = "live"
+INTENT_ENDED = "ended"
+INTENT_UNCERTAIN = "uncertain"
 # Longest deadline a container is given (podman's --timeout, in seconds): a week.
 MAX_TIMEOUT_SECONDS = 7 * 24 * 3600
+# Reserve launch latency inside the immutable admission deadline, never beyond it.
+DEADLINE_STARTUP_ALLOWANCE_SECONDS = 10
+ENGINE_CLOCK_SKEW_ALLOWANCE_SECONDS = 2
+
 DEFAULT_NAME_PREFIX = "cocolo-run-"
 WORKSPACE_TARGET = "/workspace"
 CONTAINER_HOME = "/var/cocolo-home"
 CONTAINER_USER = (1000, 1000)
 GATE_FILE = "/tmp/.cocolo-start"
+# GL-CON-3c: where a workspace's outside git folders appear in the child (read-only), and the size of the empty
+# read-only tmpfs that hides other worktrees' folders.
+GIT_COMMON_TARGET = "/var/cocolo-git/common"
+GIT_DIR_TARGET = "/var/cocolo-git/dir"
+MASK_TMPFS_BYTES = 4096
+# GL-CON-3a: values the engine itself adds; the reviewed recipe lists which of these names a start may show.
+_HOSTNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}")
+ENGINE_ENVIRONMENT_RULES = {
+    'container': lambda value, info: value == 'podman',
+    'HOSTNAME': lambda value, info: (bool(_HOSTNAME.fullmatch(value))
+                                     and value == (info.get('Config') or {}).get('Hostname')),
+    'HOME': lambda value, info: value == '/',  # podman's HOME for a user with no passwd entry (the egress proxy)
+}
 DEFAULT_GRACE_SECONDS = 10
 DEFAULT_GONE_TIMEOUT_SECONDS = 10.0
 DEFAULT_COMMAND_TIMEOUT_SECONDS = 30.0
@@ -143,9 +192,11 @@ MIN_TIMEOUT_PODMAN_VERSION = (4, 0)
 GUARD_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")
 CPU_PERIOD_US = 100_000
 CLONE_NEWUSER = 0x10000000
-# Review source (S20 Choice 6, interim, S20-3b): the bundled default-deny profile plus signalfd and signalfd4, which
-# podman --init (catatonit) needs ("failed to create signalfd") and the common default profiles allow. No other change.
-BUNDLED_SECCOMP_SHA256 = "22047ee988bbd0db3a36e66d954cec520d6d52de4b92980f4eaabdb1eb880346"
+# Review source: S20 Choice 6 interim profile (S20-3b: default deny plus signalfd and signalfd4, which podman --init
+# (catatonit) needs), then the S26 U20 security review (D1294) and its re-check (D1306): socket and socketpair allowed
+# only for AF_UNIX, AF_INET, AF_INET6 and route-only netlink (socketpair AF_UNIX only), and the machine-wide sync removed.
+# Record: docs/requirements/s26/REVIEW-choice6-seccomp.md.
+BUNDLED_SECCOMP_SHA256 = "4aa882768c60cb000c59389a0e229944f65345602dbf5ca48c35951cbd118893"
 BUNDLED_SECCOMP_PATH = str(Path(__file__).with_name("child-seccomp.json"))
 DEFAULT_SECCOMP_PATH = "/usr/share/containers/seccomp.json"
 # Fixed paths, never a search path (the same rule as process_tree's ps).
@@ -178,16 +229,20 @@ _WRITE_STDIN = (
 _ATTACH_SCRIPT = ('p=$1; n=$2; shift 2; "$p" "$@" logs --follow "$n" || exit 125; '
                   'c=$("$p" "$@" wait "$n") || exit 125; '
                   'case $c in ""|*[!0-9]*) exit 125;; esac; [ "$c" -le 255 ] || exit 125; exit "$c"')
-TMPFS_PROBE = """import json, os
+TMPFS_PROBE = r"""import json, os, re
 mounts = {}
 with open('/proc/self/mountinfo') as stream:
  for line in stream:
   left, right = line.split(' - ', 1)
-  mounts[left.split()[4]] = right.split()[0]
+  point = re.sub(r'\\(040|011|012|134)', lambda match: chr(int(match[1], 8)), left.split()[4])
+  mounts[point] = right.split()[0]
 answer = {}
+readonly_paths = ()
 for path in ('/tmp', '/var/cocolo-home'):
  stat = os.statvfs(path)
  answer[path] = [mounts.get(path), stat.f_frsize * stat.f_blocks]
+ if path in readonly_paths:
+  answer[path].append(bool(stat.f_flag & os.ST_RDONLY))
 print(json.dumps(answer))
 """
 _UNREACHABLE_MARKS = ("cannot connect to podman", "unable to connect to podman")
@@ -236,9 +291,24 @@ def reviewed_image_problems(image):
                 not isinstance(k, str) or not _ENV_NAME.fullmatch(k)
                 or not isinstance(v, str) or '\0' in v for k, v in environment.items()):
             return ['the reviewed image environment is invalid']
+        if any(name.upper().startswith(('COCOLO_', 'MCP_', 'DOCKER_', 'CONTAINER_'))
+               or name.upper() == 'SSH_AUTH_SOCK' for name in environment):
+            return ['the reviewed image environment contains an owner channel']
+        if _engine_names(recipe) is None:
+            return ['the reviewed image environment is invalid']
     except (OSError, ValueError, TypeError, KeyError):
         return ['the reviewed image recipe is unavailable']
     return []
+
+
+def _engine_names(recipe):
+    """GL-CON-3a: the engine-added variable names the reviewed recipe allows; None when the list is invalid.
+    A recipe without the list allows none (the exact comparison)."""
+    names = recipe.get('engine_environment', [])
+    if (not isinstance(names, list) or len(set(map(str, names))) != len(names)
+            or any(not isinstance(name, str) or name not in ENGINE_ENVIRONMENT_RULES for name in names)):
+        return None
+    return frozenset(names)
 
 
 def profile_bytes(profile, digest=BUNDLED_SECCOMP_SHA256):
@@ -307,11 +377,20 @@ def effective_start_problems(info, environment):
             return problems + ['the effective container environment has duplicate or malformed names']
         observed[key] = value
     try:
-        expected = {**reviewed_recipe()['environment'], **environment}
-    except (OSError, ValueError, KeyError, TypeError):
+        recipe = reviewed_recipe()
+        expected = {**recipe['environment'], **environment}
+        engine = _engine_names(recipe)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return problems + ['the reviewed image environment is unavailable']
-    if observed != expected:
+    if engine is None:
+        return problems + ['the reviewed image environment is invalid']
+    if any(observed.get(key) != value for key, value in expected.items()):
         problems.append('the effective container environment differs from the reviewed environment')
+    # GL-CON-3a: a variable the engine added is read back: its name is reviewed and its value passes the rule.
+    for key in sorted(observed.keys() - expected.keys()):
+        if key not in engine or not ENGINE_ENVIRONMENT_RULES[key](observed[key], info):
+            problems.append('the effective container environment has a variable that is neither intended nor an '
+                            f'allowlisted engine variable: {key}')
     return problems
 
 
@@ -328,9 +407,14 @@ class ContainerSpec:
     limits: ContainerLimits = field(default_factory=ContainerLimits)
     # C2: the run's deadline, set on the container (podman --timeout); None sets none.
     timeout_seconds: int | None = None
+    # Launcher admissions always supply the persisted wall-clock bound. Low-level probes without an
+    # admission retain their explicit timeout contract; they cannot authorize a runner task.
+    deadline_at_ms: int | None = None
     seccomp_sha256: str = BUNDLED_SECCOMP_SHA256
     login: object | None = None
     stdin_data: bytes | None = field(default=None, repr=False)
+    kind: str = RUN_KIND
+    interactive: bool = False  # U10: credential-free, long-lived stdin attachment
 
 
 @dataclass(frozen=True)
@@ -338,10 +422,11 @@ class ContainerIdentity:
     name: str
     run_id: str
     project_id: str
+    kind: str = RUN_KIND  # GL-CUS-3: RUN_KIND or RUNNER_KIND; the name rule is the same for both
 
     @property
     def labels(self) -> dict[str, str]:
-        return {RUN_LABEL: self.run_id, PROJECT_LABEL: self.project_id, KIND_LABEL: RUN_KIND}
+        return {RUN_LABEL: self.run_id, PROJECT_LABEL: self.project_id, KIND_LABEL: self.kind}
 
 
 @dataclass(frozen=True)
@@ -401,7 +486,7 @@ class SweepEntry:
     run_id: str
     name: str
     container_id: str
-    outcome: str  # "removed", "stop_failed", "refused" or "skipped"
+    outcome: str  # "removed", "stop_failed", "refused", "skipped" or "held" (an intent graded uncertain)
     detail: str
 
 
@@ -410,6 +495,75 @@ class SweepReport:
     entries: tuple[SweepEntry, ...] = ()
     kept: int = 0
     refusal: Refusal | None = None
+
+
+@dataclass(frozen=True)
+class OrphanDecision:
+    """GL-CUS-3: the orphan table's answer for one listed container of the project."""
+
+    outcome: str  # ORPHAN_LEAVE_RUNNING, ORPHAN_HOLD or ORPHAN_STOP
+    run_id: str
+    name: str
+    container_id: str
+    kind: str
+    detail: str
+    uncertain_intent: bool = False  # ORPHAN_HOLD because the run's intent is graded INTENT_UNCERTAIN
+
+
+def orphan_outcome(row: object, live: Iterable[str] | Mapping[str, tuple[str, str]] | None, *, project_id: str,
+                   expected_name: Callable[[str], str | None], inventory_complete: bool = True
+                   ) -> OrphanDecision | None:
+    """GL-CUS-3: the ONE orphan state table, for run and runner containers alike (D-U0 "orphans").
+
+    `row` is one `podman ps` row; `live` the project's live set, None when it could not be read completely: either
+    graded (HM-1: {run id: (verdict, reason)} for every journal entry, `launch_journal.container_intents`) or a plain
+    set of run ids, each a live intent (C4's, whose own recovery owns every entry of a stopped instance); `expected_name(run_id)` the container name of that run (None: not a run id);
+    `inventory_complete` False when the listing was refused or partial. None: not this project's container (another
+    project's, or none): outside the table, never touched. Otherwise, in this order:
+    - an incomplete listing or an unreadable live set: ORPHAN_HOLD (nothing is decided from a part of the facts);
+    - an ambiguous identity (not exactly one name, not named as its run's container, a malformed id or run label,
+      a kind that is not one of CONTAINER_KINDS or none): ORPHAN_HOLD, reported, left alone;
+    - a live intent (INTENT_LIVE, or its run in a plain set): ORPHAN_LEAVE_RUNNING;
+    - an intent whose evidence cannot be read or checked (INTENT_UNCERTAIN, or any other answer): ORPHAN_HOLD,
+      `uncertain_intent`, reported, left alone (never "leave running", never a stop);
+    - otherwise a positively matched container with no live intent (no entry, or INTENT_ENDED: a dead, reused-pid
+      or other-boot runner, a passed deadline, a pending stop): ORPHAN_STOP, the common labelled stop, whatever
+      its engine state (a created, exited, paused or unknown container is still an owned object, never "gone").
+    The kind never changes the outcome: the runner label creates no cleanup exemption."""
+    labels = row.get("Labels") if isinstance(row, Mapping) else None
+    if not isinstance(labels, Mapping) or labels.get(PROJECT_LABEL) != project_id:
+        return None
+    run_id, kind = labels.get(RUN_LABEL), labels.get(KIND_LABEL)
+    names = row.get("Names") or []
+    name = names[0] if isinstance(names, list) and len(names) == 1 and type(names[0]) is str else ""
+    container_id = row.get("Id") if type(row.get("Id")) is str else ""
+
+    def decision(outcome: str, detail: str, uncertain_intent: bool = False) -> OrphanDecision:
+        return OrphanDecision(outcome, str(run_id), name, container_id, str(kind), detail, uncertain_intent)
+
+    if not inventory_complete:
+        return decision(ORPHAN_HOLD, "the container listing was incomplete, so nothing was decided; held")
+    if live is None:
+        return decision(ORPHAN_HOLD, "the project's live set could not be read, so nothing was decided; held")
+    expected = expected_name(run_id) if type(run_id) is str else None
+    if expected is None or name != expected or not _CONTAINER_ID.fullmatch(container_id):
+        return decision(ORPHAN_HOLD, "carries this project's label but is not a COCOLO run's container; left alone")
+    if kind not in CONTAINER_KINDS:
+        return decision(ORPHAN_HOLD, "carries this project's labels but no known CoCoLo container kind; left alone")
+    if not isinstance(live, Mapping):
+        if run_id in live:
+            return decision(ORPHAN_LEAVE_RUNNING, f"run {run_id} has a live intent; left running")
+        return decision(ORPHAN_STOP, f"no live run {run_id}")
+    if run_id not in live:
+        return decision(ORPHAN_STOP, f"no live run {run_id}")
+    graded = live[run_id]
+    verdict, reason = graded if isinstance(graded, tuple) and len(graded) == 2 else (None, "no verdict")
+    if verdict == INTENT_LIVE:
+        return decision(ORPHAN_LEAVE_RUNNING, f"run {run_id} has a live intent; left running")
+    if verdict == INTENT_ENDED:
+        return decision(ORPHAN_STOP, f"run {run_id} has no live intent ({reason})")
+    return decision(ORPHAN_HOLD, f"its run was not proven live or ended ({reason}): neither stopped nor counted live",
+                    True)
 
 
 @dataclass(frozen=True)
@@ -448,7 +602,13 @@ class PodmanRunner(Protocol):
 
 
 class HostFiles(Protocol):
+    def time_ms(self) -> float: ...
+
     def read(self, paths: Sequence[str]) -> dict[str, str | None]: ...
+
+
+class DeadlineUnverifiable(str):
+    """A delivery refusal that is uncertainty, not positive evidence authorizing an HM-1 stop."""
 
 
 class HostUnreadable(Exception):
@@ -494,7 +654,7 @@ _GUARD = (
     "import os, select, signal, subprocess, sys\n"
     "fd, status = int(sys.argv[1]), int(sys.argv[2])\n"
     "try:\n"
-    "    child = subprocess.Popen(sys.argv[3:])\n"
+    "    child = subprocess.Popen(sys.argv[3:], close_fds=True, pass_fds=())\n"
     "except OSError as error:\n"
     "    sys.stderr.write(str(error) + chr(10))\n"
     "    sys.exit(126 if isinstance(error, PermissionError) else 127)\n"
@@ -563,14 +723,19 @@ def _await_status(status_read: int, end: float) -> int | None:
         return None
 
 
-def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | None = None, stdin_data: bytes | None = None
-                ) -> "PodmanResult | PodmanCapture":
+def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | None = None, stdin_data: bytes | None = None,
+                environment: Mapping[str, str] | None = None) -> "PodmanResult | PodmanCapture":
     """Run one command to the end under the guard: its result, subprocess.TimeoutExpired once `timeout` passed
     (counted from this call, setting up and starting included), or ProcessCleanupError. When this returns or
     raises, nothing the command started is left running, and the kill and the reap are inside `timeout` plus
     at most REAP_SECONDS. With `capture_limit` (S24-4c) the answer is a PodmanCapture of the raw bytes, each
-    stream read in chunks up to the limit plus one byte, never decoded."""
+    stream read in chunks up to the limit plus one byte, never decoded. With `environment` (D1659) the command's
+    Podman variables (PODMAN_ENVIRONMENT) are exactly those given, whatever this process holds now."""
     end = time.monotonic() + timeout
+    process_environment = None
+    if environment is not None:
+        process_environment = {name: value for name, value in os.environ.items() if name not in PODMAN_ENVIRONMENT}
+        process_environment.update(environment)
     open_fds: set[int] = set()
 
     def close(descriptor: int) -> None:
@@ -595,8 +760,8 @@ def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | Non
             try:
                 process = subprocess.Popen([sys.executable, *GUARD_FLAGS, "-c", _GUARD, str(read_end),
                                             str(status_write), *argv],
-                                           stdin=stdin, stdout=out, stderr=err,
-                                           pass_fds=(read_end, status_write), start_new_session=True)
+                                           stdin=stdin, stdout=out, stderr=err, env=process_environment,
+                                           pass_fds=(read_end, status_write), start_new_session=True, cwd="/")
             finally:
                 close(read_end)
                 close(status_write)
@@ -629,34 +794,50 @@ class SubprocessPodman:
     def __init__(self, podman_path: str | None = None, *, global_args: Sequence[str] = ()):
         self.podman_path = podman_path
         self.global_args = tuple(global_args)
+        # D1659: podman finds its machine and API socket from HOME, TMPDIR and the other PODMAN_ENVIRONMENT names. A
+        # client reads them once, here, so every command it runs (the version query of the deadline check as much
+        # as create or inspect) sees the same ones even if this process's environment changes between commands
+        # (real Podman 6.1: `version` alone failed to dial a socket under the changed TMPDIR).
+        self._environment = {name: os.environ[name] for name in PODMAN_ENVIRONMENT if name in os.environ}
+
+    def client_environment(self) -> dict:
+        """D1673: a copy of the Podman environment this client captured at construction (the one every command of
+        it runs under; the attach child and the watchdog are given the same)."""
+        return dict(self._environment)
+
+    def _options(self) -> dict:
+        """run_guarded's `environment` option, only when the process no longer holds the client's environment."""
+        current = {name: os.environ[name] for name in PODMAN_ENVIRONMENT if name in os.environ}
+        return {} if current == self._environment else {"environment": self._environment}
 
     def path(self) -> str:
+        from .installed_helpers import checked_engine
         if self.podman_path is not None:
-            return self.podman_path
+            return checked_engine(self.podman_path, PODMAN_PATHS)
         for candidate in PODMAN_PATHS:
             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-                return candidate
+                return checked_engine(candidate, PODMAN_PATHS)
         raise FileNotFoundError("podman")
 
     def __call__(self, args: Sequence[str], timeout: float) -> PodmanResult:
         path = self.path()
         if not os.path.isfile(path) or not os.access(path, os.X_OK):
             raise FileNotFoundError(path)
-        return run_guarded([path, *self.global_args, *args], timeout)
+        return run_guarded([path, *self.global_args, *args], timeout, **self._options())
 
     def capture(self, args: Sequence[str], timeout: float, limit: int) -> PodmanCapture:
         """S24-4c: the same command with its raw output bytes, bounded while read (see run_guarded)."""
         path = self.path()
         if not os.path.isfile(path) or not os.access(path, os.X_OK):
             raise FileNotFoundError(path)
-        return run_guarded([path, *self.global_args, *args], timeout, capture_limit=limit)
+        return run_guarded([path, *self.global_args, *args], timeout, capture_limit=limit, **self._options())
 
     def write_input(self, args: Sequence[str], timeout: float, raw: bytes) -> PodmanResult:
         """Owner 927: the guarded podman exec receives task bytes through stdin only."""
         path = self.path()
         if not os.path.isfile(path) or not os.access(path, os.X_OK):
             raise FileNotFoundError(path)
-        return run_guarded([path, *self.global_args, *args], timeout, stdin_data=raw)
+        return run_guarded([path, *self.global_args, *args], timeout, stdin_data=raw, **self._options())
 
 
 def _check_host_paths(paths: Sequence[str]) -> None:
@@ -670,6 +851,10 @@ class LocalHostFiles:
 
     def __init__(self, root: str = "/"):
         self.root = root
+
+    def time_ms(self):
+        """Linux engine and host share the same wall clock."""
+        return time.time_ns() / 1_000_000
 
     def read(self, paths: Sequence[str]) -> dict[str, str | None]:
         _check_host_paths(paths)
@@ -697,6 +882,18 @@ class MachineHostFiles:
         self.runner = runner
         self.machine = machine
         self.timeout = timeout
+
+    def time_ms(self):
+        """Read the VM clock through the same bound, trusted engine-host transport as /proc."""
+        args = ["machine", "ssh", *([self.machine] if self.machine else []), "date +%s.%N"]
+        try:
+            result = self.runner(args, self.timeout)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise HostUnreadable(f"podman clock read failed: {type(error).__name__}") from None
+        value = result.stdout.strip()
+        if result.returncode != 0 or not re.fullmatch(r"[0-9]{1,12}\.[0-9]{1,9}", value):
+            raise HostUnreadable("the engine clock could not be read")
+        return float(value) * 1000
 
     def read(self, paths: Sequence[str], timeout: float | None = None) -> dict[str, str | None]:
         _check_host_paths(paths)
@@ -892,6 +1089,20 @@ def list_runs(runner: PodmanRunner, *, command_timeout: float = DEFAULT_COMMAND_
     if isinstance(rows, Refusal):
         return rows
     return [row for row in rows if row["Labels"].get(KIND_LABEL) == RUN_KIND]
+
+
+def list_containers(runner: PodmanRunner, *, command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS
+                    ) -> list[dict] | Refusal:
+    """GL-CUS-3, HM-1: every CoCoLo container of every kind on this podman (CONTAINER_KINDS, run first), whatever its
+    project, or a Refusal. One listing per kind (podman ANDs label filters); any refused listing refuses the whole
+    inventory, so the caller holds everything rather than deciding from a part of it. A listing only."""
+    found: list[dict] = []
+    for kind in CONTAINER_KINDS:
+        rows = _listing(runner, f"{KIND_LABEL}={kind}", command_timeout)
+        if isinstance(rows, Refusal):
+            return rows
+        found.extend(row for row in rows if row["Labels"].get(KIND_LABEL) == kind)
+    return found
 
 
 def _first_line(text: str) -> str:
@@ -1146,6 +1357,7 @@ class MachineBoundPodman(SubprocessPodman):
     def __init__(self, podman: SubprocessPodman, machine: str):
         _refuse_connection_options(podman.global_args)
         super().__init__(podman.podman_path, global_args=(*podman.global_args, "--connection", machine))
+        self._environment = podman._environment  # the one environment of the client it binds
         self.machine = machine
         self._plain = podman
 
@@ -1220,6 +1432,9 @@ def _refusing_runner(args: Sequence[str], timeout: float) -> PodmanResult:
 
 class _RefusingHostFiles:
     """S19b-2a: the host reader of a runtime with no usable machine: nothing is read, nothing is proven."""
+
+    def time_ms(self):
+        raise HostUnreadable("no machine is set for CoCoLo, so its clock cannot be read")
 
     def read(self, paths: Sequence[str]) -> dict[str, str | None]:
         raise HostUnreadable("no machine is set for CoCoLo, so nothing is read")
@@ -1355,6 +1570,7 @@ class ContainerRuntime:
             None if machine_spec is None else machine_spec.workspace_base)
         self.state_root = Path(state_root) if state_root is not None else Path(pwd.getpwuid(os.getuid()).pw_dir).resolve() / '.local/state/codex-agents'
         self._login_leases = {}
+        self._login_kinds = {}  # Same lifetime as each owned lease; retain its launch-domain provenance.
         # S26 review r1: False (HM-1 while the container switch is off) never opens anything under login-locks.
         self.login_recovery = login_recovery
         self.project_id = project_id
@@ -1398,11 +1614,20 @@ class ContainerRuntime:
         return state if isinstance(state, Refusal) else machine_refusal(self.machine_spec, state)
 
     # -- identity (CS-1)
-    def identity(self, run_id: str) -> ContainerIdentity:
+    def identity(self, run_id: str, kind: str = RUN_KIND) -> ContainerIdentity:
         if not isinstance(run_id, str) or not _ID.fullmatch(run_id):
             raise ValueError("run id must be 1-128 letters, digits or : . _ -")
+        if kind not in CONTAINER_KINDS:
+            raise ValueError("container kind must be one of " + ", ".join(CONTAINER_KINDS))
         digest = hashlib.sha256(f"{self.project_id}\0{run_id}".encode()).hexdigest()[:32]
-        return ContainerIdentity(self.name_prefix + digest, run_id, self.project_id)
+        return ContainerIdentity(self.name_prefix + digest, run_id, self.project_id, kind)
+
+    def expected_name(self, run_id: object) -> str | None:
+        """The container name of run `run_id` (the same for every kind), or None when it is not a run id."""
+        try:
+            return self.identity(run_id).name if isinstance(run_id, str) else None
+        except ValueError:
+            return None
 
     # -- podman
     def _podman(self, args: Sequence[str], timeout: float | None = None, *, budget: _Budget | None = None
@@ -1493,6 +1718,8 @@ class ContainerRuntime:
     # -- validation and arguments (CS-1)
     def _spec_problems(self, spec: ContainerSpec) -> list[str]:
         problems = reviewed_image_problems(spec.image)
+        if spec.kind not in CONTAINER_KINDS:
+            problems.append("container kind is invalid")
         if not isinstance(spec.run_id, str) or not _ID.fullmatch(spec.run_id):
             problems.append("the run id must be 1-128 letters, digits or : . _ -")
         if (not isinstance(spec.image, str) or not _IMAGE.fullmatch(spec.image)
@@ -1500,6 +1727,26 @@ class ContainerRuntime:
             problems.append("the image must be pinned by an exact sha256 digest")
         if not spec.command or not all(isinstance(part, str) and "\0" not in part for part in spec.command):
             problems.append("the command must be a non-empty list of strings")
+        if spec.command and all(isinstance(part, str) for part in spec.command):
+            # Check both direct provider launches and the fixed bridge wrapper's provider argv.
+            command = tuple(spec.command)  # a list must not skip the wrapper unwrap (D1213)
+            if command[:4] == ('/bin/sh', '-c', 'cd /workspace/export && exec "$@"', 'cocolo-reader'):
+                command = command[4:]
+            if command and Path(command[0]).name in ('codex', 'claude'):
+                from .contained_arguments import contained_arguments
+
+                def checked_path(value, option):
+                    if option in {'-o', '--output-last-message'} and value == '/tmp/cocolo-last-message.json':
+                        return value
+                    if not (value == '/workspace' or value.startswith('/workspace/')) or '..' in Path(value).parts:
+                        raise ValueError('path outside workspace')
+                    return value
+
+                try:
+                    contained_arguments(Path(command[0]).name, command[1:], checked_path,
+                                        runner=spec.interactive is True)
+                except ValueError:
+                    problems.append('the provider command contains an owner channel; no child was started')
         workspace = spec.workspace
         if not isinstance(workspace, str) or not os.path.isabs(workspace):
             problems.append("the workspace must be an absolute path")
@@ -1511,14 +1758,16 @@ class ContainerRuntime:
         if not isinstance(profile, str) or not os.path.isabs(profile) or "," in profile or not os.path.isfile(profile):
             problems.append("the seccomp profile must be an existing file named by an absolute path")
         problems.extend(self._profile_problems(spec))
-        from .login_store import safe_workspace, validate_login
+        from .login_store import WorkspaceRefused, validate_login
         try:
-            safe_workspace(spec.workspace, workspace_base=self.workspace_base, state_root=self.state_root)
+            self._workspace_plan(spec)
             if spec.login is not None:
                 validate_login(spec.login, require_writer=True)
                 if (spec.login.state_root.resolve() != self.state_root.resolve()
                         or not os.path.samefile(spec.login.state_root, self.state_root)):
                     raise ValueError('the selected login is outside the configured CoCoLo state root')
+        except WorkspaceRefused as refused:  # GL-CON-3b/3c: plain, names no host path
+            problems.append(str(refused))
         except (ValueError, TypeError, OSError):
             problems.append("the workspace or login path is unsafe or unreadable")
         if spec.network is not None and not _NETWORK.fullmatch(spec.network):
@@ -1536,6 +1785,8 @@ class ContainerRuntime:
         timeout = spec.timeout_seconds
         if timeout is not None and (type(timeout) is not int or not 0 < timeout <= MAX_TIMEOUT_SECONDS):
             problems.append(f"the timeout must be a whole number of seconds from 1 to {MAX_TIMEOUT_SECONDS}")
+        if type(spec.interactive) is not bool or (spec.interactive and (spec.login is not None or spec.stdin_data is not None)):
+            problems.append("interactive transport requires separate authentication and no file-fed stdin")
         if spec.stdin_data is not None:
             from .bridge import MAX_STDIN_BYTES
             if type(spec.stdin_data) is not bytes or len(spec.stdin_data) > MAX_STDIN_BYTES:
@@ -1546,6 +1797,33 @@ class ContainerRuntime:
             problems.extend(spec.limits.problems())
         return problems
 
+    def _workspace_plan(self, spec):
+        from .login_store import workspace_plan
+        plan = workspace_plan(spec.workspace, workspace_base=self.workspace_base, state_root=self.state_root)
+        if spec.workspace_writable:
+            # start_runner's owner-side boundary: record the very plan used for read-only mounts.
+            from .git_admission import record_workspace, require_authority
+            require_authority(self.state_root)
+            record_workspace(self.state_root, plan)
+        return plan
+
+    @staticmethod
+    def _place(place) -> str:
+        root, rel = place
+        base = {'workspace': WORKSPACE_TARGET, 'common': GIT_COMMON_TARGET, 'dir': GIT_DIR_TARGET}[root]
+        return base + '/' + rel if rel else base
+
+    def _repository_view(self, spec):
+        """GL-CON-3c: (read-only binds as (source, target), masked targets, hidden targets, git environment)."""
+        if self.workspace_base is None or self.state_root is None:
+            # Only a bare argument builder gets here: launch refuses a runtime without both roots before create.
+            return [], [], [], {}
+        plan = self._workspace_plan(spec)
+        binds = [(source, self._place(place if isinstance(place, tuple) else (place, '')))
+                 for place, source in plan.binds]
+        return (binds, [self._place(place) for place in plan.masks], [self._place(place) for place in plan.hidden],
+                {name: self._place(place) for name, place in plan.environment})
+
     def _profile_problems(self, spec):
         try:
             profile_bytes(spec.seccomp_profile, spec.seccomp_sha256)
@@ -1555,13 +1833,15 @@ class ContainerRuntime:
 
     def create_arguments(self, spec: ContainerSpec, identity: ContainerIdentity) -> list[str]:
         """The hardened profile (spike, PC-1..4). Every option uses the --name=value form."""
-        from .login_store import child_environment, login_mount
+        from .child_launch import CHILD_CONTAINMENT_FILE
+        from .login_store import child_environment
         limits = spec.limits
-        environment = child_environment(None if spec.login is None else spec.login.provider, spec.environment)
-        mount = None if spec.login is None else login_mount(spec.login)
+        binds, masks, hidden, git_environment = self._repository_view(spec)
+        environment = {**child_environment(None if spec.login is None else spec.login.provider, spec.environment),
+                       **git_environment}
         uid, gid = CONTAINER_USER
         args = [
-            "create", f"--name={identity.name}",
+            "create", f"--name={identity.name}", "--hostname=cocolo-contained",
             *(f"--label={key}={value}" for key, value in identity.labels.items()),
             *reviewed_start_arguments(spec.image, spec.seccomp_profile, spec.seccomp_sha256),
             f"--tmpfs=/tmp:size={limits.tmpfs_bytes}",
@@ -1573,9 +1853,14 @@ class ContainerRuntime:
             f"--cpu-period={CPU_PERIOD_US}", f"--cpu-quota={limits.cpu_quota_us}",
             f"--network={spec.network or 'none'}",
             f"--volume={spec.workspace}:{WORKSPACE_TARGET}:{'rw' if spec.workspace_writable else 'ro'}",
+            f"--volume=/dev/null:{CHILD_CONTAINMENT_FILE}:ro",
+            # GL-CON-3c: outside git folders read-only; host-path link files and other worktrees' folders covered.
+            *(f"--volume={source}:{target}:ro" for source, target in binds),
+            *(f"--volume=/dev/null:{target}:ro" for target in masks),
+            *(f"--tmpfs={target}:ro,size={MASK_TMPFS_BYTES},mode=0555" for target in hidden),
+            *(["--interactive", "--log-driver=none"] if spec.interactive else []),
             "--stop-signal=SIGTERM",
             *([f"--timeout={spec.timeout_seconds}"] if spec.timeout_seconds is not None else []),
-            *([f"--volume={mount[0]}:{mount[1]}:rw"] if mount else []),
             *(f"--env={name}={value}" for name, value in environment.items()),
             "--entrypoint=" + json.dumps(["/bin/sh", "-c",
                 _GATE_SCRIPT if spec.stdin_data is None else _STDIN_GATE_SCRIPT, "cocolo-gate"]),
@@ -1605,8 +1890,15 @@ class ContainerRuntime:
             return self._launch_reviewed(spec, record, profile)
 
     def _launch_reviewed(self, spec, record, profile):
-        identity = self.identity(spec.run_id)
+        identity = self.identity(spec.run_id, spec.kind)
         try:
+            # Strict admissions reject unsupported enforcement before the journal's create boundary.
+            # No create was possible, so this refusal must not manufacture an uncertain custody hold.
+            if spec.deadline_at_ms is not None:
+                backstop, note = self._timeout_backstop(spec)
+                if not backstop:
+                    return Refusal('start_check_failed', 'The independent deadline could not be verified; '
+                                   'no task was delivered. ' + note)
             if spec.network is not None:
                 refusal = self._network_refusal(spec.network, identity)
                 if refusal is not None:
@@ -1616,8 +1908,15 @@ class ContainerRuntime:
             except Exception as error:  # the caller's store: refuse rather than run unrecorded
                 return Refusal("record_failed", "the container's identity could not be recorded, so it was not "
                                f"created: {type(error).__name__}: {_first_line(str(error))}")
-            backstop, note = self._timeout_backstop(spec)
-            arguments = self.create_arguments(replace(spec, seccomp_profile=profile), identity)
+            if spec.deadline_at_ms is None:
+                backstop, note = self._timeout_backstop(spec)
+            try:
+                arguments = self.create_arguments(replace(spec, seccomp_profile=profile), identity)
+            except (ValueError, OSError) as error:  # e.g. the workspace changed after its check: nothing was created
+                from .login_store import WorkspaceRefused
+                return Refusal("invalid_spec", "the container request is invalid: " + (
+                    str(error) if isinstance(error, WorkspaceRefused)
+                    else "its arguments could not be built (the workspace may have changed during the launch)"))
             if not backstop:  # a podman that does not take `--timeout`: the run goes without it (and says so)
                 arguments = [argument for argument in arguments if not argument.startswith("--timeout=")]
             if spec.login is not None:
@@ -1626,6 +1925,7 @@ class ContainerRuntime:
                 except ValueError as error:
                     return Refusal("invalid_spec", str(error))
                 self._login_leases[identity.name] = spec.login.writer
+                self._login_kinds[identity.name] = spec.kind
             created = self._podman(arguments)
             if created.returncode != 0:
                 text = created.stderr.lower()
@@ -1645,7 +1945,7 @@ class ContainerRuntime:
             if self._profile_problems(replace(spec, seccomp_profile=profile)):
                 return Refusal('start_check_failed', 'the private seccomp profile changed',
                                self.stop(identity.name, grace_seconds=0))
-            return self._check_and_open(spec, identity, backstop, note)
+            return self._check_and_open(spec, identity, backstop, note, getattr(record, "started", None))
         except _Refused as refused:
             return refused.refusal
 
@@ -1677,6 +1977,85 @@ class ContainerRuntime:
                            f"{'.'.join(map(str, MIN_TIMEOUT_PODMAN_VERSION))}, so --timeout is not relied on")
         return True, "applied (podman " + ", ".join(f"{side.lower()} {text}" for side, text in found.items()) + ")"
 
+    def deadline_problem(self, info, deadline_at_ms, *, identity=None, timeout_seconds=None):
+        """Verify enforcement before delivery; only positive loss authorizes live-owner HM-1 cleanup.
+
+        DeadlineUnverifiable holds custody without signalling. A plain string describes positive loss.
+        The VM clock is sampled at each check; the request interval bounds its offset. Both the earliest
+        possible expiry (for delivery) and latest (for admission) must fit the unchanged wall deadline.
+        """
+        prefix = 'The independent deadline could not be verified: '
+        def uncertain(detail):
+            return DeadlineUnverifiable(prefix + detail)
+        try:
+            if not isinstance(info, dict):
+                return uncertain('the container could not be inspected')
+            if identity is not None and (info.get('Name') != identity.name or not self._carries(info, identity.labels)):
+                return uncertain('the container identity changed')
+            cid = info.get('Id')
+            state, config = info['State'], info['Config']
+            if state.get('Status') != 'running':
+                return uncertain('the container is not an established running workload')
+            started = datetime.fromisoformat(state['StartedAt'].replace('Z', '+00:00'))
+            if started.tzinfo is None or type(deadline_at_ms) is not int:
+                return uncertain('the engine start time or admitted deadline is unreadable')
+            timeout = config.get('Timeout')
+            if timeout is None or (type(timeout) is int and timeout == 0):
+                return prefix + 'the effective engine timeout is missing'
+            if type(timeout) is not int or not 0 < timeout <= MAX_TIMEOUT_SECONDS:
+                return uncertain('the effective engine timeout is unreadable')
+            if timeout_seconds is not None and timeout != timeout_seconds:
+                return prefix + 'the effective engine timeout is different'
+            before_ms = time.time_ns() / 1_000_000
+            engine_ms = self.host_files.time_ms()
+            now_ms = time.time_ns() / 1_000_000
+            offset_low, offset_high = engine_ms - now_ms, engine_ms - before_ms
+            if (now_ms < before_ms or not -ENGINE_CLOCK_SKEW_ALLOWANCE_SECONDS * 1000 <= offset_low
+                    <= offset_high <= ENGINE_CLOCK_SKEW_ALLOWANCE_SECONDS * 1000):
+                return uncertain('engine clock skew exceeds the supported allowance')
+            expiry_ms = started.timestamp() * 1000 + timeout * 1000
+            if now_ms >= expiry_ms - offset_low:
+                return prefix + 'the engine timeout has already expired'
+            if now_ms >= expiry_ms - offset_high:
+                return uncertain('the engine timeout may already have expired')
+            if now_ms >= deadline_at_ms:
+                return prefix + 'the admitted deadline has passed'
+            if (started.timestamp() * 1000 > engine_ms or expiry_ms - offset_low > deadline_at_ms):
+                return uncertain('the engine lifetime exceeds the admitted deadline')
+            pid = state.get('ConmonPid')
+            if pid is None or pid == 0:
+                return prefix + 'the running container monitor is missing'
+            if (type(pid) is not int or pid < 0
+                    or not isinstance(cid, str) or not re.fullmatch(r'[0-9a-f]{64}', cid)):
+                return uncertain('the running container monitor identity is unreadable')
+            cmd_path, status_path = f'/proc/{pid}/cmdline', f'/proc/{pid}/status'
+            files = self.host_files.read([cmd_path, status_path])
+            if files[cmd_path] is None or files[status_path] is None:
+                return prefix + 'the container monitor is absent'
+            argv = files[cmd_path].rstrip('\0').split('\0')
+            status = dict(line.split(':', 1) for line in files[status_path].splitlines() if ':' in line)
+            if not argv[0] or not status.get('Name') or not status.get('State'):
+                return uncertain('the container monitor evidence is unreadable')
+            process_state = status['State'].strip().split(' ', 1)[0]
+            if process_state not in ('R', 'S', 'D', 'I', 'T', 't', 'Z', 'X', 'x'):
+                return uncertain('the container monitor state is unreadable')
+            if (os.path.basename(argv[0]) != 'conmon' or status['Name'].strip() != 'conmon'
+                    or process_state in ('T', 't', 'Z', 'X', 'x')):
+                return prefix + 'the container monitor is absent, stopped or has a reused pid'
+            def values(short, long):
+                found = []
+                for index, arg in enumerate(argv[1:], 1):
+                    if arg in (short, long):
+                        found.append(argv[index + 1] if index + 1 < len(argv) else '')
+                    elif arg.startswith(long + '='):
+                        found.append(arg.split('=', 1)[1])
+                return found
+            if values('-c', '--cid') != [cid] or values('-T', '--timeout') != [str(timeout)]:
+                return prefix + 'the monitor is not bound to this container and timeout'
+        except (KeyError, ValueError, TypeError, AttributeError, OverflowError, HostUnreadable):
+            return uncertain('the engine or monitor evidence is unreadable')
+        return None
+
     def _network_refusal(self, network: str, identity: ContainerIdentity) -> Refusal | None:
         result = self._podman(["network", "inspect", "--format=json", network])
         if result.returncode != 0:
@@ -1697,8 +2076,15 @@ class ContainerRuntime:
                            f"{RUN_LABEL} and {PROJECT_LABEL} labels do not name this run); it was not used")
         return None
 
+    def _delivery_deadline_problem(self, spec, identity, container_id):
+        fresh = self._inspect(container_id)
+        if not isinstance(fresh, dict) or fresh.get('Id') != container_id:
+            return 'the container identity changed before task delivery'
+        return self.deadline_problem(fresh, spec.deadline_at_ms, identity=identity,
+                                     timeout_seconds=spec.timeout_seconds)
+
     def _check_and_open(self, spec: ContainerSpec, identity: ContainerIdentity, backstop: bool = True,
-                        note: str = "") -> Launched | Refusal:
+                        note: str = "", recorded=None) -> Launched | Refusal:
         cgroup_path, container_id, checks = "", "", []
         try:
             info = self._inspect(identity.name)
@@ -1708,6 +2094,16 @@ class ContainerRuntime:
                 cgroup_path = (info.get("State") or {}).get("CgroupPath") or ""
                 container_id = str(info.get("Id") or "")
                 checks, problems = self._start_checks(spec, identity, info, backstop)
+            if not problems and spec.deadline_at_ms is not None:
+                # Profile probes may have blocked since the first read-back. No task bytes before fresh proof.
+                problem = self._delivery_deadline_problem(spec, identity, container_id)
+                if problem:
+                    problems.append(problem)
+            if not problems and recorded is not None:
+                try:
+                    recorded(container_id, cgroup_path)
+                except Exception:
+                    problems = ['container custody could not be recorded before delivery']
             if not problems:
                 # Every check passed: let the command run.
                 if spec.stdin_data is not None:
@@ -1719,14 +2115,19 @@ class ContainerRuntime:
                         # input file is complete. No owner text enters podman's argv.
                         try:
                             fed = _call_podman(lambda args, timeout: writer(args, timeout, spec.stdin_data),
-                                ['exec', '--interactive', identity.name, 'python3', '-c', _WRITE_STDIN],
+                                ['exec', '--interactive', container_id, 'python3', '-c', _WRITE_STDIN],
                                 self.command_timeout)
                             if fed.returncode != 0:
                                 problems = ['the container stdin could not be delivered']
                         except _Refused:
                             problems = ['the container stdin could not be delivered']
+            if not problems and spec.deadline_at_ms is not None:
+                # Staging stdin can block: verify again before opening the provider gate.
+                problem = self._delivery_deadline_problem(spec, identity, container_id)
+                if problem:
+                    problems.append(problem)
             if not problems:
-                opened = self._podman(["exec", identity.name, "touch", GATE_FILE])
+                opened = self._podman(["exec", container_id, "touch", GATE_FILE])
                 if opened.returncode != 0:
                     problems = ["the start gate could not be opened: " + _first_line(opened.stderr)]
         except _Refused as refused:
@@ -1742,8 +2143,13 @@ class ContainerRuntime:
                       info: Mapping, backstop: bool = True) -> tuple[list[tuple[str, str]], list[str]]:
         checks: list[tuple[str, str]] = []
         from .login_store import child_environment
+        try:
+            binds, masks, hidden, git_environment = self._repository_view(spec)
+        except (ValueError, OSError):
+            return checks, ["the workspace changed during the start (its repository layout is checked again)"]
         environment = {'HOME': CONTAINER_HOME,
-                       **child_environment(None if spec.login is None else spec.login.provider, spec.environment)}
+                       **child_environment(None if spec.login is None else spec.login.provider, spec.environment),
+                       **git_environment}
         problems: list[str] = (self._profile_problems(spec) + reviewed_image_problems(spec.image)
                                + effective_start_problems(info, environment))
 
@@ -1752,6 +2158,11 @@ class ContainerRuntime:
             if found != wanted:
                 problems.append(f"{label} is {found if found is not None else 'missing'}, expected {wanted}")
 
+        if spec.deadline_at_ms is not None:
+            problem = self.deadline_problem(info, spec.deadline_at_ms, identity=identity,
+                                            timeout_seconds=spec.timeout_seconds)
+            if problem:
+                problems.append(problem)
         state = info.get("State") or {}
         host = info.get("HostConfig") or {}
         if state.get("Status") != "running":
@@ -1765,12 +2176,17 @@ class ContainerRuntime:
         if host.get("ReadonlyRootfs") is not True:
             problems.append("the root filesystem is not read-only")
         mounts = [(m.get("Source"), m.get("Destination"), m.get("RW")) for m in info.get("Mounts") or []]
-        from .login_store import login_mount
-        wanted_mounts = [(spec.workspace, WORKSPACE_TARGET, bool(spec.workspace_writable))]
-        if spec.login is not None:
-            wanted_mounts.append(login_mount(spec.login))
-        if mounts != wanted_mounts:
-            problems.append("the mounts differ from the workspace and selected CoCoLo login")
+        # Merge of U17a (no login mount, GL-CON-11) and U17g (read-only containment marker, OD-4): the credential-free
+        # workspace plus the marker; a login mount is never expected.
+        from .child_launch import CHILD_CONTAINMENT_FILE
+        wanted_mounts = [(spec.workspace, WORKSPACE_TARGET, bool(spec.workspace_writable)),
+                         ("/dev/null", CHILD_CONTAINMENT_FILE, False)]
+        extra = [(source, target, False) for source, target in binds] + [("/dev/null", target, False)
+                                                                           for target in masks]
+        # GL-CON-3c / GL-CON-11: the same mounts as a multiset (podman need not keep their order; duplicates still count)
+        differ = sorted(mounts, key=repr) != sorted(wanted_mounts + extra, key=repr)
+        if differ:
+            problems.append("the mounts differ from the credential-free workspace and read-only git view")
         networks = sorted((info.get("NetworkSettings") or {}).get("Networks") or {})
         if spec.network is None:
             if host.get("NetworkMode") != "none" or networks not in ([], ["none"]):
@@ -1816,14 +2232,22 @@ class ContainerRuntime:
         expect("NoNewPrivs", status.get("NoNewPrivs"), "1")
         expect("Seccomp", status.get("Seccomp"), "2")
         # Decision 464: observe BOTH actual mounts before releasing any client command.
-        result = self._podman(["exec", identity.name, "python3", "-I", "-S", "-c", TMPFS_PROBE])
+        # GL-CON-3c: the tmpfs folders that hide other worktrees are observed the same way.
+        probe = TMPFS_PROBE if not hidden else TMPFS_PROBE.replace(
+            f"('/tmp', '{CONTAINER_HOME}')", repr(("/tmp", CONTAINER_HOME, *hidden)))
+        probe = probe.replace("readonly_paths = ()", "readonly_paths = " + repr(tuple(hidden)))
+        result = self._podman(["exec", identity.name, "python3", "-I", "-S", "-c", probe])
         try:
             observed = json.loads(result.stdout) if result.returncode == 0 else None
-            for target in ("/tmp", CONTAINER_HOME):
+            for target, size in (("/tmp", limits.tmpfs_bytes), (CONTAINER_HOME, limits.tmpfs_bytes),
+                                 *((target, MASK_TMPFS_BYTES) for target in hidden)):
                 value = observed.get(target) if isinstance(observed, dict) else None
-                found = (f"{value[0]} {value[1]}" if isinstance(value, list) and len(value) == 2
+                found = (f"{value[0]} {value[1]}" if isinstance(value, list)
+                         and len(value) == (3 if target in hidden else 2)
                          and isinstance(value[0], str) and type(value[1]) is int else None)
-                expect("tmpfs " + target, found, f"tmpfs {limits.tmpfs_bytes}")
+                expect("tmpfs " + target, found, f"tmpfs {size}")
+                if target in hidden and (not isinstance(value, list) or len(value) != 3 or value[2] is not True):
+                    problems.append("a repository tmpfs mask is not read-only")
         except (ValueError, TypeError, RecursionError):
             problems.append("the tmpfs mount type and capacity could not be read")
         # Nested user namespaces must be denied by the kernel, inside the container.
@@ -1907,26 +2331,64 @@ class ContainerRuntime:
         except _DeadlineHit as hit:
             return StopResult("deadline", f"the stop's time ran out before the container was proven gone ({hit}); "
                               "hold its slot and tell the owner")
-        if result.gone:
+        if result.gone and self._login_custody_closed(ref, labels):
             # S26 review r1: the death proof is fixed first. Login custody work after it can only add a note; an
             # unsafe or racing lock file never turns "gone" into an exception or a failed stop.
             problems = []
-            lease = self._login_leases.pop(ref, None)
+            # U4 fix round 1 M2: the lease leaves the map only once it is finished; a failed finish keeps it here, so
+            # `finish_login_lease` can retry it after a fresh death proof.
+            lease = self._login_leases.get(ref)
             try:
                 if lease is not None:
                     lease.finish(gone=True)
+                    self._forget_lease(ref, lease)
             except Exception as error:
-                problems.append(f"its login lease could not be finished ({type(error).__name__})")
+                problems.append(f"its login lease could not be finished ({type(error).__name__}); it stays held")
             try:
                 skipped = self.recover_login(ref)
             except Exception as error:
-                problems.append(f"login marker recovery failed ({type(error).__name__}); its login stays refused")
+                from .login_store import ReconcileNoteError
+                if isinstance(error, ReconcileNoteError):
+                    problems.append(str(error))
+                else:
+                    problems.append(f"login marker recovery failed ({type(error).__name__}); its login stays refused")
             else:
                 if skipped:
                     problems.append(f"{len(skipped)} unsafe or unreadable login lock file(s) were skipped")
             if problems:
                 result = replace(result, detail=result.detail + "; " + "; ".join(problems))
         return result
+
+    def _login_custody_closed(self, ref, labels=None):
+        kind = self._login_kinds.get(ref, (labels or {}).get(KIND_LABEL))
+        guard = getattr(self, "custody_guard", None)
+        return kind == RUN_KIND or (guard is not None and guard(ref))
+
+    def finish_login_lease(self, ref: str, *, cgroup_path: str | None = None,
+                           labels: Mapping[str, str] | None = None) -> bool:
+        """GL-CUS-8 (BLK-12): finish the login lease this runtime holds for container `ref` once the OS proves it gone,
+        when another runtime (HM-1's) stopped it. True: finished now. False: none held here, or not proven gone (the
+        lease is kept: custody until death proof). U4 fix round 1 M2: the lease stays held here until its finish
+        succeeds; a finish that raises leaves it held (the error goes to the caller), so a retry with a fresh death
+        proof can finish it."""
+        # A read-only run never records host helpers. Its probe may deliberately remove
+        # the journal before HM-1 stops it. Missing runner evidence remains unknown.
+        if not self._login_custody_closed(ref, labels):
+            return False
+        if ref not in self._login_leases or not self.gone(ref, cgroup_path=cgroup_path).gone:
+            return False
+        lease = self._login_leases.get(ref)
+        if lease is None:
+            return False
+        lease.finish(gone=True)
+        self._forget_lease(ref, lease)
+        return True
+
+    def _forget_lease(self, ref: str, lease) -> None:
+        """Drop a finished lease from the map, only if it is still that lease (never a newer one under the name)."""
+        if self._login_leases.get(ref) is lease:
+            del self._login_leases[ref]
+            self._login_kinds.pop(ref, None)
 
     def recover_login(self, ref):
         """After OS death proof, recover the matching dead writer; never clear an unbound legacy marker. The lock
@@ -1987,6 +2449,12 @@ class ContainerRuntime:
         found = (info.get("Config") or {}).get("Labels")
         return isinstance(found, dict) and all(found.get(name) == value for name, value in labels.items())
 
+    def interactive_attach_arguments(self, ref: str) -> list[str]:
+        """U10: stdin/stdout attach, never logs-follow; the client retains its machine binding."""
+        if not isinstance(self.runner, SubprocessPodman) or not isinstance(ref, str) or not _ID.fullmatch(ref):
+            raise ValueError("interactive attachment needs a fixed podman client and container identity")
+        return [self.runner.path(), *self.runner.global_args, "attach", "--sig-proxy=false", ref]
+
     def attach_arguments(self, ref: str) -> list[str]:
         """C2: a local command that streams the container's output (`podman logs --follow`, from its
         start, so nothing written before it began is lost) and then exits with the container's exit
@@ -2012,43 +2480,42 @@ class ContainerRuntime:
             return rows
         return [row for row in rows if row["Labels"].get(PROJECT_LABEL) == self.project_id]
 
-    def sweep_orphans(self, live_run_ids: Iterable[str], *, grace_seconds: int = DEFAULT_GRACE_SECONDS,
+    def sweep_orphans(self, live_run_ids: Iterable[str] | Mapping[str, tuple[str, str]], *,
+                      grace_seconds: int = DEFAULT_GRACE_SECONDS,
                       gone_timeout: float = DEFAULT_GONE_TIMEOUT_SECONDS) -> SweepReport:
         rows = self.list_project()
         if isinstance(rows, Refusal):
             return SweepReport(refusal=rows)
         return self.stop_orphans(rows, live_run_ids, grace_seconds=grace_seconds, gone_timeout=gone_timeout)
 
-    def stop_orphans(self, rows: Sequence[Mapping], live_run_ids: Iterable[str], *,
+    def stop_orphans(self, rows: Sequence[Mapping], live_run_ids: Iterable[str] | Mapping[str, tuple[str, str]], *,
                      grace_seconds: int = DEFAULT_GRACE_SECONDS,
                      gone_timeout: float = DEFAULT_GONE_TIMEOUT_SECONDS) -> SweepReport:
-        """Stop each listed run container of this project whose run id is not live; report every one."""
-        live = set(live_run_ids)
+        """Stop each listed container of this project (run or runner kind) whose run id is not live; report every one.
+
+        GL-CUS-3: every row is decided by the one orphan table (`orphan_outcome`): a live intent is kept; a hold
+        (ambiguous identity, or `live_run_ids` None: an unreadable live set) is reported `skipped` and left alone;
+        a stop is the common labelled one (the row's project, run and kind labels), its answer reported. A graded live
+        set (HM-1's, {run id: (verdict, reason)}) is kept as it is; an intent graded uncertain is reported `held`."""
+        live = None if live_run_ids is None else (
+            dict(live_run_ids) if isinstance(live_run_ids, Mapping) else set(live_run_ids))
         entries: list[SweepEntry] = []
         kept = 0
         for row in rows:
-            labels = row.get("Labels") if isinstance(row, dict) else None
-            if not isinstance(labels, dict) or labels.get(PROJECT_LABEL) != self.project_id:
+            decision = orphan_outcome(row, live, project_id=self.project_id, expected_name=self.expected_name)
+            if decision is None:
                 continue  # not this project's: never touched
-            run_id = labels.get(RUN_LABEL)
-            names = row.get("Names") or []
-            name = names[0] if isinstance(names, list) and len(names) == 1 else ""
-            container_id = str(row.get("Id") or "")
-            try:
-                expected = self.identity(run_id).name if isinstance(run_id, str) else None
-            except ValueError:
-                expected = None
-            if expected is None or name != expected or not _CONTAINER_ID.fullmatch(container_id):
-                entries.append(SweepEntry(str(run_id), str(name), container_id, "skipped",
-                                          "carries this project's label but is not a COCOLO run's container; "
-                                          "left alone"))
-                continue
-            if run_id in live:
+            if decision.outcome == ORPHAN_LEAVE_RUNNING:
                 kept += 1
                 continue
-            result = self.stop(container_id, grace_seconds=grace_seconds, gone_timeout=gone_timeout,
-                               labels={PROJECT_LABEL: self.project_id, RUN_LABEL: run_id})
+            if decision.outcome != ORPHAN_STOP:
+                entries.append(SweepEntry(decision.run_id, decision.name, decision.container_id,
+                                          "held" if decision.uncertain_intent else "skipped", decision.detail))
+                continue
+            result = self.stop(decision.container_id, grace_seconds=grace_seconds, gone_timeout=gone_timeout,
+                               labels={PROJECT_LABEL: self.project_id, RUN_LABEL: decision.run_id,
+                                       KIND_LABEL: decision.kind})
             outcome = {"gone": "removed"}.get(result.outcome, result.outcome)
-            entries.append(SweepEntry(run_id, name, container_id, outcome,
-                                      f"no live run {run_id}: {result.detail}"))
+            entries.append(SweepEntry(decision.run_id, decision.name, decision.container_id, outcome,
+                                      f"{decision.detail}: {result.detail}"))
         return SweepReport(tuple(entries), kept)

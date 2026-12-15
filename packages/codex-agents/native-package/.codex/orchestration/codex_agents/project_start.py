@@ -669,7 +669,7 @@ def _find_child(state_root, canonical_root):
     only for a claim whose pid record was refused. Fails closed: when the process table cannot be read it raises,
     so the claim is kept and the pass is tried again."""
     import subprocess
-    listed = subprocess.run(['/bin/ps', '-ax', '-ww', '-o', 'pid=,pgid=,command='], stdin=subprocess.DEVNULL,
+    listed = subprocess.run([os.path.realpath('/bin/ps'), '-ax', '-ww', '-o', 'pid=,pgid=,command='], stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={'PATH': os.defpath},
                             timeout=10, check=True, text=True)
     tail = f"{HOST_RELATIVE} --state-root {state_root} --project-root {canonical_root}"

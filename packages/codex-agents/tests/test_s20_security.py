@@ -54,7 +54,8 @@ class SecurityTests(RuntimeCase):
         for name in ('Library', '.gnupg', '.ssh', '.local/share'):
             with self.subTest(login_root=name), self.assertRaises(ValueError):
                 ls.LoginStore(self.owner / name, owner_home=self.owner)
-        for name in ('Library', '.gnupg', '.codex', '.ssh'):
+        # U17d (S20 LOW-D, decision 501): a contained Library is ordinary project content (test_golive_s20d).
+        for name in ('.gnupg', '.codex', '.ssh'):
             folder = good / name
             folder.mkdir()
             with self.subTest(contained=name), self.assertRaises(ValueError):
@@ -246,7 +247,10 @@ class SecurityTests(RuntimeCase):
             proxy = rn.RunNetworks(self.project, self.workspace, IMAGE, runner=runner, state_root=self.state)
             result = proxy.ensure_proxy()
             self.assertIsInstance(result, cr.Refusal)
-            self.assertNotIn(proxy.proxy_name, fake.containers)
+            self.assertIn(proxy.proxy_name, fake.containers)
+            self.assertEqual('created', fake.containers[proxy.proxy_name]['status'])
+            self.assertFalse(Path(proxy.proxy_record).exists())
+            self.assertFalse([call for call in fake.calls if call[0] in ('start', 'exec', 'rm')])
             self.assertNotIn('user:secret', result.message)
             self.assertFalse(any('--check' in call for call in fake.calls))
 

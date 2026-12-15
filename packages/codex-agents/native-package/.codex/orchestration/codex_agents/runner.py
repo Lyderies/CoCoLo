@@ -2,20 +2,27 @@
 """COCOLO orchestrator runner (RT-18j): owns the orchestrator process, hands off at the context triggers
 (RT-18a) and starts the next session on the model and effort the hand-off names (RT-18g).
 
-  orch_runner.py run [--project DIR] [--policy FILE] (--message TEXT | --message-file F | --handoff FILE)
+  orch_runner.py run [--project DIR] (--message TEXT | --message-file F | --handoff FILE)
       NOT OFFERED in 0.8.87 (D1078, owner decision 1048 A): runner children run only inside S26 containers, so
       `run` refuses with one plain line and starts nothing until S26 go-live. Runner.run stays the internal start.
   orch_runner.py say "text" | status | stop | pause | resume | phase-done | handoff-now | release-custody   [--project DIR]
 
 State lives in <project>/.orch: state.json, inbox.jsonl, STOP, PAUSE, runner.pid, handoffs/, events.jsonl.
 """
-from .child_launch import child_launch
+from .child_launch import child_launch, native_refusal
+from contextlib import nullcontext
 import argparse
+import contextlib
 import fcntl
+import functools
 import json
+import math
 import os
+import secrets
+import tempfile
 import queue
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -33,20 +40,15 @@ from . import runner_records as orch_records
 
 HERE = Path(__file__).resolve().parent
 
-def load_policy(path=None):
+def load_policy(path=None, *, project=None, state_root=None):
     from copy import deepcopy
-    from .runner_policy import DEFAULT_POLICY
-    pol = deepcopy(DEFAULT_POLICY)
-    if path:
-        overrides = json.loads(Path(path).read_text())
-        # Files cannot select arbitrary executables or inject provider flags.
-        for key, allowed in {'command': [['claude']], 'codex_command': [['codex']]}.items():
-            if key in overrides and overrides[key] not in allowed:
-                raise ValueError(key + ' is not in the installed command allow-list')
-        pol.update(overrides)
-        errors = validate_policy(pol)
-        if errors:
-            raise ValueError('; '.join(errors))
+    from .runner_policy import DEFAULT_POLICY, PATH_REFUSAL, read_owner_policy
+    if path is not None:
+        raise ValueError(PATH_REFUSAL)
+    pol = deepcopy(DEFAULT_POLICY) if project is None else read_owner_policy(project, state_root=state_root)
+    errors = validate_policy(pol)
+    if errors:
+        raise ValueError('; '.join(errors))
     from .installed_catalogue import installed_context
     registry, catalogue = installed_context()
     pol['default_provider'] = catalogue.provider_for_model(pol['default_model'])
@@ -99,7 +101,8 @@ class _Turn(list):
 
 def validate_policy(pol):
     """Errors for a policy that leaves a required safe-point gate unconfigured or malformed."""
-    errs = []
+    from .runner_policy import cap_errors
+    errs = cap_errors(pol)
     if pol.get('permission_mode') not in ('auto', 'default', 'acceptEdits', 'plan'):
         errs.append('permission_mode is not allowed')
     if pol.get('codex_sandbox') not in ('read-only', 'workspace-write'):
@@ -164,6 +167,9 @@ class Session:
         self.responses = 0
         self.responses_since_soft = 0
         self.cost = 0.0
+        self.usage_adapter = None
+        self.usage_process = None
+        self.usage_baseline = 0.0
         self.wtokens = 0.0          # weighted Codex tokens counted this session (reports and status only)
         self.turn_ids = set()       # Codex turn ids already counted
         self.unknown_turns = 0      # Codex turns whose usage was missing or unusable
@@ -212,10 +218,16 @@ class GoalLedgerDelivery:
 
 
 class Runner:
-    def __init__(self, project, policy, state_dir=None, clock=time.time, out=None, display=None, mono=time.monotonic, *, registry=None, catalogue=None, lifetime=None, settings_root=None):
+    _refusal_lookup_failed = False
+
+    def __init__(self, project, policy, state_dir=None, clock=time.time, out=None, display=None, mono=time.monotonic, *, registry=None, catalogue=None, lifetime=None, settings_root=None, admission=None):
         from .installed_catalogue import installed_context
         if registry is None or catalogue is None:
             registry, catalogue = installed_context()
+        self._check_admission = admission
+        self._check_receipt = None
+        self._checks_stopped = False
+        self._check_mutex = threading.RLock()
         self.registry, self.catalogue, self.lifetime = registry, catalogue, lifetime
         self._handoff_dispatch = False
         self._lifetime_retry_at = 0.0
@@ -232,14 +244,14 @@ class Runner:
         self.open_children = None
         self.display = display or PlainDisplay(out or sys.stdout)
         self.records = orch_records.Records(self.state_dir / "records", keep_full=policy.get("handoff_keep_full", 3),
-                                            clock=clock, anchor=self.project)
-        self.core = orch_core_records.CoreRecords(self.state_dir / "records", clock, anchor=self.project)
+                                            clock=clock, anchor=self.record_anchor)
+        self.core = orch_core_records.CoreRecords(self.state_dir / "records", clock, anchor=self.record_anchor)
         self._spiral_launch = None
         self._unretired = None          # A4R-3: an adapter whose cleanup is not confirmed; nothing replaces it meanwhile
         self._requeued = {}             # A4R-8: owner question id -> times re-held after a failed turn
         self._settings_root = settings_root  # S35: the account state folder holding user-settings.json
         self.ledger = orch_intake.CommandLedger(self.core.dir / "commands.jsonl",   # the command stream (r4)
-                                                anchor=self.project)
+                                                anchor=self.record_anchor)
         self._stop_recorded = False
         self._owner_q = {}           # record id -> full text of owner messages not yet answered (saved in state.json;
         #                              the records copy is a capped mirror for display and the resume packet)
@@ -258,6 +270,7 @@ class Runner:
         self.handoff_state = "none"
         self.handoff_times = []
         self.handoff_count = 0
+        self.container_rotation_count = 0
         self.block_reason = None
         self.held = []
         self.crash_times = []
@@ -274,6 +287,11 @@ class Runner:
         self._intake_alerted = set()
         self.daily_date = None
         self.daily_cost = 0.0
+        self._state_refused = False
+        self._daily_cost_invalid = False
+        self._invalid_daily_cost = None
+        self._daily_wtokens_invalid = False
+        self._invalid_daily_wtokens = None
         self.daily_wtokens = 0.0        # weighted Codex tokens today (reports and status; no cap)
         self.window = None              # last Codex plan-window reading: {state, primary, secondary, observed}
         self._window_alerted = set()    # reset times already alerted (one alert per reset time)
@@ -289,6 +307,84 @@ class Runner:
         self._stop_after_first = False
         self._last_eval = 0.0
         self.rc = 0
+
+    def open_child_exchange(self, project_id, session_id, child_id):
+        """Host-only admission seam: IDs come from admitted custody, never a child event.
+        Each turn gets a fresh nonce; replacement and session rotation revoke old exchanges.
+        """
+        from .runner_exchange import Exchange
+        session = self.session
+        exchange = Exchange(project_id, session_id, child_id,
+            lambda: self.session is session and getattr(self, '_child_exchange', None) is exchange)
+        self.close_child_exchange()
+        self._child_exchange = exchange
+        return exchange
+
+    def close_child_exchange(self):
+        exchange = getattr(self, '_child_exchange', None)
+        if exchange is not None:
+            exchange.close()
+        self._child_exchange = None
+
+    def pump_child_exchange(self):
+        from .adapters.contained_transport import ContainedTransport
+        try:
+            adapter = self.session.adapter
+            if isinstance(adapter, ContainedTransport) and adapter.child_dispatch is not None:
+                return self.dispatch_child_exchange(**adapter.child_dispatch)
+        except Exception as error:  # exchange failures must not interrupt owner input or adapter progress
+            self._refuse_child_exchange(error)
+        return None
+
+    def _refuse_child_exchange(self, error):
+        reason = str(error)
+        if reason != getattr(self, '_exchange_refusal', None):
+            self.display.on_alert('Child exchange refused: ' + reason)
+        self._exchange_refusal = reason
+
+    def dispatch_child_exchange(self, *, launcher, bridge_run_id, adapter, request_factory,
+                                workspace, run_tag, deadline_ns):
+        """Consume one OD-2 request via the existing admitted, sealed container route.
+        All launch authority/paths come from the host. No generic/native launch callback.
+        An uncertain start is never replayed; normal launcher custody owns reconciliation.
+        """
+        why = self.dispatch_block()
+        if why:
+            return why
+        exchange = getattr(self, '_child_exchange', None)
+        row = exchange.peek('dispatch') if exchange is not None else None
+        if row is None or row['kind'] != 'dispatch':
+            return None
+        why = self.dispatch_block()
+        if why:
+            return why
+        # Preparation failures dispose of the request; a gate closing during successful
+        # preparation keeps it pending until the owner permits dispatch again.
+        try:
+            request = request_factory(row['payload']['text'], sandbox=row['payload']['sandbox'])
+        except Exception as error:
+            exchange.take('dispatch')
+            self._refuse_child_exchange(error)
+            return str(error)
+        # Request preparation can take time. Recheck both binding and gates immediately
+        # before the one contained dispatch; a queued request cannot outrun owner STOP.
+        exchange._live()
+        why = self.dispatch_block()
+        if why:
+            return why
+        # The installed provider adapters accept this deliberately closed prompt route.
+        # Reject alternate argv/config/mount/profile routes rather than downgrading them.
+        if (not isinstance(request, dict) or set(request) != {'prompt', 'sandbox_mode'}
+                or request['sandbox_mode'] != 'read-only' or not isinstance(request['prompt'], str)
+                or not request['prompt']):
+            reason = 'OD-2 requires a read-only built request without write mounts or runner-write profile'
+            exchange.take('dispatch')
+            self._refuse_child_exchange(reason)
+            return reason
+        provenance = exchange.take('dispatch')
+        started = launcher.start_dispatch(bridge_run_id, adapter, request, workspace=workspace,
+                                          run_tag=run_tag, deadline_ns=deadline_ns)
+        return {'provenance': provenance, 'started': started}
 
     def weighted_usage(self, provider):
         return provider is not None and getattr(self.registry.resolve_provider(provider), 'runner_weighted_usage', False)
@@ -310,7 +406,7 @@ class Runner:
         def send(text):
             ids = []
             for line in text.splitlines()[1:]:
-                row = json.loads(line)
+                row = orch_records.parse_json(line)
                 if row['id'].startswith('Q-') and not row.get('truncated'):
                     ids.append('api:' + row['id'])
             return self._send(text, ids)
@@ -320,12 +416,12 @@ class Runner:
 
     def publish_reports(self, orchestration, usage):
         path = self.core.dir / 'state.json'
-        with orch_records.locked(self.core.dir, self.project):     # A4R-6: the lock itself never follows a link
+        with orch_records.locked(self.core.dir, self.record_anchor):     # A4R-6: the lock itself never follows a link
             state = orch_records._read_json(path) or {}
             state['run_counts'] = orchestration.get('runs', 'unknown') if isinstance(orchestration, dict) else 'unknown'
             state['usage'] = usage if isinstance(usage, dict) else 'unknown'
             state['report_saved_at'] = self.clock()
-            orch_records.atomic_write(path, state, durable=True, anchor=self.project)
+            orch_records.atomic_write(path, state, durable=True, anchor=self.record_anchor)
 
     def project_reports(self):
         if self.lifetime is not None:
@@ -343,7 +439,7 @@ class Runner:
         rec = {"ts": datetime.fromtimestamp(self.clock()).isoformat(timespec="seconds"), "kind": kind,
                "model": s.model, "effort": s.effort, "ctx": s.ctx, "responses": s.responses, **kw}
         event_path = self.state_dir / 'events.jsonl'
-        fd = orch_records.open_append(event_path, self.project)     # A4R-6: no link, one regular file of ours
+        fd = orch_records.open_append(event_path, self.record_anchor)     # A4R-6: no link, one regular file of ours
         try:
             os.write(fd, (json.dumps(rec) + "\n").encode())
             size = os.fstat(fd).st_size
@@ -351,13 +447,18 @@ class Runner:
             os.close(fd)
         if size > EVENTS_LOG_MAX:       # A4R-5: only the newest bytes are read back
             tail = orch_records.read_tail(event_path, EVENTS_LOG_MAX).decode("utf-8", "replace")
-            orch_records.atomic_write(event_path, '\n'.join(tail.splitlines()[-500:]) + '\n', anchor=self.project)
+            orch_records.atomic_write(event_path, '\n'.join(tail.splitlines()[-500:]) + '\n', anchor=self.record_anchor)
 
     def alert(self, kind, message, **kw):
         self.log_event(kind, message=message, **kw)
         self.display.on_alert(message)
 
     def save_state(self):
+        if self._refusal_lookup_failed:
+            return
+        if self._state_refused:
+            self._persist_state_refusal()
+            return
         self.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         s = self.session
         now = self.clock()
@@ -369,7 +470,9 @@ class Runner:
               "health": self.health(), "handoff_state": self.handoff_state, "handoffs": self.handoff_times,
               "paused": self.paused(), "waiting": len(self.held), "failed_starts": self.failed_starts, "crash_times": self.crash_times,
               "session_wtokens": s.wtokens, "usage_unknown_turns": s.unknown_turns,
-              "daily": {"date": self._today(), "cost_usd": self.daily_total(), "codex_wtokens": self.daily_wtokens,
+              "daily": {"date": self._today(), "cost_usd": (self._invalid_daily_cost if self._daily_cost_invalid
+                                           else self.daily_cost if self._daily_wtokens_invalid else self.daily_total()), "codex_wtokens": (self._invalid_daily_wtokens if self._daily_wtokens_invalid
+                                                              else self.daily_wtokens),
                         "window": self.window}, "held": self.held,
               "inbox_offset": self.inbox_offset, "inbox_skipping": self.inbox_skipping, "inbox_stream": self.inbox_stream,
               "commands": self.ledger.to_dict(),
@@ -377,17 +480,67 @@ class Runner:
               "block_reason": self.block_reason, "session_alive": s.proc_alive(),
               "unfinished_groups": orch_proc.unfinished()}
         orch_records.atomic_write(self.state_dir / "state.json", st, durable=True,   # exclusive temp, fsync (r5)
-                                  anchor=self.project)
+                                  anchor=self.record_anchor)
 
     def session_metered(self):
         return getattr(self.session.adapter, "metered", True)
 
-    def load_state(self):
+    def _hold_refused_state(self):
+        self._state_refused = True
+        self._daily_cost_invalid = self._daily_wtokens_invalid = True
+        self._persist_state_refusal()
+        self.display.on_alert('Runner state refused; accounting remains held until owner reconciliation.')
+
+    def _state_refusal_path(self, *, create=False):
+        # Account-owned evidence must outlive deletion of the runner/project tree.
+        # There is deliberately no automatic reset, including on day rollover.
+        import hashlib
+        from .collector_paths import CollectorPaths, default_state_root, _assert_no_symlink_components
+        root = Path(self._settings_root) if self._settings_root is not None else default_state_root()
+        _assert_no_symlink_components(root)
+        project = self.project.resolve()
+        if root.is_relative_to(project) or root.is_relative_to(self.state_dir.resolve()):
+            raise ValueError('accounting refusal state must be outside runner and project state')
+        if create:
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if root.exists():
+            root = CollectorPaths(root).root
+        key = hashlib.sha256(str(project).encode()).hexdigest()
+        return root / ('runner-refused-' + key)
+
+    def _persist_state_refusal(self):
+        path = self._state_refusal_path(create=True)
+        orch_records.atomic_write(path, b'refused\n', durable=True, confirm=True, anchor=path.parent)
+
+    def _has_state_refusal(self):
+        from .collector_paths import StateError
         try:
-            st = json.loads(orch_records.read_bounded(self.state_dir / "state.json", RUNNER_STATE_MAX))
+            path = self._state_refusal_path()
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                return False  # Only absence at a successfully resolved path is a fresh start.
+        except (OSError, ValueError, StateError):
+            # Nothing may replace the marker or the prior accounting on this runner.
+            self._refusal_lookup_failed = self._state_refused = True
+            self._daily_cost_invalid = self._daily_wtokens_invalid = True
+            raise
+        # Any object here is evidence, including a damaged or linked marker.
+        return True
+
+    def load_state(self):
+        refused = self._has_state_refusal()
+        if refused:
+            self._hold_refused_state()
+        try:
+            st = orch_records.parse_json(orch_records.read_bounded(self.state_dir / "state.json", RUNNER_STATE_MAX))
+        except FileNotFoundError:
+            return  # only absence is a fresh start
         except (OSError, ValueError, RecursionError):
+            self._hold_refused_state()
             return
-        if not isinstance(st, dict):
+        if refused or not isinstance(st, dict):
+            self._hold_refused_state()
             return
         self.inbox_offset = st.get("inbox_offset", 0)
         self.inbox_stream = st.get("inbox_stream")
@@ -417,10 +570,27 @@ class Runner:
         ct = st.get("crash_times")
         self.crash_times = [t for t in ct if isinstance(t, (int, float))] if isinstance(ct, list) else []
         d = st.get("daily") if isinstance(st.get("daily"), dict) else {}
-        if d.get("date") == self._today():
-            self.daily_date, self.daily_cost = d["date"], d.get("cost_usd", 0.0)
-            wt = d.get("codex_wtokens")
-            self.daily_wtokens = float(wt) if isinstance(wt, (int, float)) and not isinstance(wt, bool) else 0.0
+        cost = d.get("cost_usd", 0.0)
+        try:
+            valid = type(cost) in (int, float) and math.isfinite(cost) and cost >= 0
+        except OverflowError:
+            valid = False
+        if not valid:
+            # Preserve the invalid evidence across saves/restarts and date rollover.
+            # It is not a zero balance and no child claim may clear this hold.
+            self._daily_cost_invalid = True
+            self._invalid_daily_cost = cost
+        wt = d.get("codex_wtokens", 0.0)
+        try:
+            valid_wt = type(wt) in (int, float) and math.isfinite(wt) and wt >= 0
+        except OverflowError:
+            valid_wt = False
+        if not valid_wt:
+            self._daily_wtokens_invalid = True
+            self._invalid_daily_wtokens = wt
+        if valid and d.get("date") == self._today():
+            self.daily_date, self.daily_cost = d["date"], cost
+            self.daily_wtokens = float(wt) if valid_wt else 0.0
         self.window = orch_codex_usage.sanitize_reading(d.get("window"))    # tied to its reset time, not to the date
 
     def _record(self, fn, *a):
@@ -507,16 +677,81 @@ class Runner:
         if self.lifetime is not None:
             self._lifetime_call('checkpoint', self.records.state())
 
+    @property
+    def record_anchor(self):
+        return getattr(self, '_owner_record_anchor', self.project)
+
+    def _require_contained_owner(self):
+        store = getattr(self, '_contained_owner_store', None)
+        if (store is None or store.root != self.state_dir
+                or getattr(self, '_lock_fd', None) is None):
+            raise OSError('A contained session requires an active owner-store runner holding its lock.')
+        info = os.fstat(self._lock_fd)
+        held = os.stat(self.state_dir / 'runner.lock', follow_symlinks=False)
+        if (info.st_dev, info.st_ino) != (held.st_dev, held.st_ino):
+            raise OSError('The owner-store runner no longer holds the selected lock.')
+
+    def _prepare_runner_writer(self, provider):
+        """Reserve a successor before lifetime capacity; provider selection is already explicit."""
+        from .adapters.contained_transport import ContainedTransport
+        current = self.session.adapter
+        pending = getattr(self, '_reserved_runner_adapter', None)
+        if pending is not None and pending.provider != provider:
+            pending.release_writer()
+            self._reserved_runner_adapter = pending = None
+        if pending is None:
+            pending = self.registry.resolve_provider(provider).open_runner_session(self.policy)
+        if isinstance(pending, ContainedTransport):
+            self._require_contained_owner()
+            if (isinstance(current, ContainedTransport) and current.provider == provider
+                    and current.holds_writer_custody()):
+                pending.reserve_successor_writer(current)
+            else:
+                pending.reserve_writer()
+            self._reserved_runner_adapter = pending
+            return pending
+        if isinstance(current, ContainedTransport):
+            raise OSError('The successor has no contained provider route; retry later.')
+        return None
+
+    def _release_pending_writer(self):
+        pending = getattr(self, '_reserved_runner_adapter', None)
+        if pending is not None:
+            self._reserved_runner_adapter = None
+            pending.release_writer()
+
     def _lifetime_call(self, method, *args):
         """Hold dispatch on a transient outage, retrying with bounded backoff."""
         from .client_runtime import RuntimeOrchestrationError
         if self.mono() < self._lifetime_retry_at:
             return None
         try:
+            from .container_launch import ContainerLaunchRefused
+            try:
+                if method == 'handoff':
+                    selection = args[0]
+                    provider = selection.get('provider')
+                    if provider is None:
+                        try:
+                            provider = self.catalogue.provider_for_model(selection.get('model'))
+                        except ValueError:
+                            raise ContainerLaunchRefused('invalid_spec',
+                                'The hand-off provider cannot be determined; no capacity was taken '
+                                'and no child was started.') from None
+                    self._prepare_runner_writer(provider)
+                elif method in ('capacity', 'checkpoint'):
+                    from .adapters.contained_transport import ContainedTransport
+                    if isinstance(self.session.adapter, ContainedTransport):
+                        self.session.adapter.reserve_writer()
+            except ContainerLaunchRefused as error:
+                self._release_pending_writer()
+                self.log_event('container_refused', reason=error.reason, error=str(error))
+                return False
             result = getattr(self.lifetime, method)(*args)
             if method == 'handoff' and not result:
                 raise RuntimeOrchestrationError('handoff_not_committed')
         except (RuntimeOrchestrationError, OSError) as error:
+            self._release_pending_writer()
             self._lifetime_retry_call = (method, args)
             self._lifetime_failures += 1
             self._lifetime_retry_at = self.mono() + min(30.0, 2 ** min(self._lifetime_failures - 1, 5))
@@ -562,6 +797,8 @@ class Runner:
         return datetime.fromtimestamp(self.clock()).strftime("%Y-%m-%d")
 
     def daily_total(self):
+        if self._daily_cost_invalid or self._daily_wtokens_invalid:
+            return math.inf  # fail closed at every existing dollar-cap comparison
         if self.daily_date != self._today():
             self.daily_date, self.daily_cost, self.daily_wtokens = self._today(), 0.0, 0.0
         return self.daily_cost
@@ -577,6 +814,17 @@ class Runner:
         if not isinstance(ev, dict):
             return
         t = ev.get("type")
+        if t == 'child_exchange':
+            exchange = getattr(self, '_child_exchange', None)
+            try:
+                if exchange is None or set(ev) != {'type', 'data'} or not isinstance(ev['data'], str):
+                    raise ValueError('child exchange is not bound or has invalid schema')
+                exchange.accept(ev['data'].encode())
+                self._exchange_refusal = None
+                self.pump_child_exchange()
+            except (ValueError, UnicodeError) as error:
+                self._refuse_child_exchange(error)
+            return
         if t in ("assistant", "user", "files_changed", "command_observed", "changes_unreadable"):
             if self.session is not getattr(self, "_changes_session", None):
                 self._changes_session = self.session        # held, so its identity is never reused
@@ -618,10 +866,7 @@ class Runner:
                     key = (msg.get("id"), b["text"])
                     if key not in s.printed:
                         s.printed.add(key)
-                        s.last_text = b["text"]
-                        s.text_serial += 1
-                        self._record(self.core.message, "orchestrator", b["text"])
-                        self.display.on_text(b["text"])
+                        self._complete_text(b["text"])
         elif t == "user":
             m = ev.get("message")
             c = m.get("content") if isinstance(m, dict) else None
@@ -640,25 +885,90 @@ class Runner:
                 s.background.discard(ev.get("task_id"))
         elif t == "cleanup_failed":         # an adapter's process group would not empty (r5)
             self.check_cleanup(force=True)
-        elif t == "rate_limits":            # a Codex turn's mid-turn plan-window reading
-            self._note_window(ev.get("window"))
-            self.save_state()
+        elif t == "rate_limits":
+            # GL-STORE-7: rollout/stream fields are child claims, not observations.
+            self._child_window_unknown()
         elif t == "result":
-            s.idle = s.adapter_quiet()      # a result while a queued turn still runs is not idle (r3 F4)
-            if self.weighted_usage(s.provider):
-                if isinstance(ev.get("codex_usage"), dict):
-                    self._account_usage(ev["codex_usage"])
-                if "window" in ev:
-                    self._note_window(ev["window"])
-            c = ev.get("total_cost_usd")
-            if isinstance(c, (int, float)) and not isinstance(c, bool):
-                c = float(c)  # cumulative for the session; only the new part counts towards the day
-                self._accrue(c - s.cost if c >= s.cost else c)
-                s.cost = c
-            self.display.on_status(self.status_line())
-            failed = bool(ev.get("is_error")) or ev.get("subtype") not in (None, "success")    # A4R-8
-            self.sync_records(answered=True, failed=failed)      # saves the state before the records follow
-            self.project_reports()
+            from .adapters.contained_transport import ContainedTransport
+            completion = (s.adapter.completing_usage() if isinstance(s.adapter, ContainedTransport)
+                          else nullcontext())
+            with completion:
+                if not self._merge_child_usage(ev):
+                    return
+                if isinstance(s.adapter, ContainedTransport) and s.adapter.provider == 'claude':
+                    output = ev.get('structured_output')
+                    if isinstance(output, dict):
+                        self._complete_text(output['answer'])
+                    elif ev.get('is_error'):
+                        detail = ev.get('error', 'unusable terminal result')
+                        if detail == 'event too large':
+                            detail = ('Claude protocol refusal: result frame exceeds 1048576 bytes (1 MiB) '
+                                      'or other event exceeds 65536 bytes (64 KiB)')
+                        self._complete_text(detail)
+                s.idle = s.adapter_quiet()      # account before queued work is released
+                self.display.on_status(self.status_line())
+                failed = bool(ev.get("is_error")) or ev.get("subtype") not in (None, "success")    # A4R-8
+                self.sync_records(answered=True, failed=failed)      # saves the state before the records follow
+                self.project_reports()
+
+        # Account and record the original event before considering additional child work.
+        # A provider answer has exchange meaning only for an admitted contained session.
+        from .adapters.contained_transport import ContainedTransport
+        exchange = getattr(self, '_child_exchange', None)
+        if exchange is not None and isinstance(s.adapter, ContainedTransport):
+            extracted = s.adapter._child_exchange_event(ev)
+            if extracted is not None:
+                self.feed(extracted)
+
+    def _complete_text(self, text):
+        self.session.last_text = text
+        self.session.text_serial += 1
+        self._record(self.core.message, 'orchestrator', text)
+        self.display.on_text(text)
+
+    def _child_window_unknown(self):
+        """RT-19j: missing independent measurement keeps running, with one alert.
+
+        An established host window/hold remains intact. In particular, do not write a
+        child reading through spiral_records.note_usage (which seals trusted records).
+        """
+        if self.weighted_usage(self.session.provider) and not self._window_unknown_alerted:
+            self._window_unknown_alerted = True
+            self.alert("codex_window_unknown", "No independently observed plan usage window: "
+                       "child claims cannot enforce the window budget (RT-19j: Codex keeps running).")
+
+    def _merge_child_usage(self, event):
+        """GL-STORE-7: the sole child-result accounting merge, monotonic and untrusted.
+
+        Contained results require a one-shot host request receipt on the current
+        adapter. The legacy fake/native test seam retains token reports, but cannot
+        replace trusted windows. No child claim establishes measured spend.
+        """
+        from .adapters.contained_transport import ContainedTransport
+        s = self.session
+        contained = isinstance(s.adapter, ContainedTransport)
+        if contained and not s.adapter.consume_usage_result(event):
+            return False
+        self._child_window_unknown()
+        if not contained and self.weighted_usage(s.provider) and isinstance(event.get("codex_usage"), dict):
+            self._account_usage(event["codex_usage"])
+        cost = event.get("total_cost_usd")
+        if type(cost) not in (int, float):
+            return True
+        try:
+            cost = float(cost)
+        except OverflowError:
+            return True
+        process = getattr(s.adapter, "proc", None)
+        if s.usage_adapter is not s.adapter or s.usage_process is not process:
+            s.usage_adapter, s.usage_process = s.adapter, process
+            s.usage_baseline = 0.0
+        if math.isfinite(cost) and cost > s.usage_baseline:
+            delta = cost - s.usage_baseline
+            self._accrue(delta)
+            s.cost += delta
+            s.usage_baseline = cost
+        return True
 
     # ---- decisions ---------------------------------------------------------------------------
     def health(self):
@@ -715,10 +1025,10 @@ class Runner:
     def _marker(self, name, text=""):
         """A4R-6: a control marker under the state folder is replaced atomically: never written through a link, never
         truncating a linked file, no folder below the project followed."""
-        orch_records.atomic_write(self.state_dir / name, text, anchor=self.project)
+        orch_records.atomic_write(self.state_dir / name, text, anchor=self.record_anchor)
 
     def _unmark(self, name):
-        orch_records.remove(self.state_dir / name, self.project)
+        orch_records.remove(self.state_dir / name, self.record_anchor)
 
     def _handoff_capped(self):
         """The hourly and daily hand-off caps, checked again right before a retried hand-off launches (A4R-9 E2)."""
@@ -737,16 +1047,9 @@ class Runner:
     def _git_dir(self):
         """(known, git dir or None). known is False when git could not give a clear answer (fail closed)."""
         try:
-            # Decision 669: hardened (git_plumbing's executable, options and environment; LC_ALL is C.UTF-8 there).
-            r = orch_proc.git(self.project, "rev-parse", "--git-dir",
-                              timeout=self.policy.get("git_timeout_s", 10), limit=8192, stderr=True)
-        except (OSError, ValueError):
+            return True, _status_git_dir(self.project)
+        except (OSError, ValueError, RuntimeError):
             return False, None
-        if r.returncode != 0:
-            if r.returncode == 128 and "not a git repository" in r.stderr.decode("utf-8", "replace").lower():
-                return True, None
-            return False, None
-        return True, (self.project / r.stdout.decode("utf-8", "replace").strip()).resolve()
 
     def safe_point(self):
         s, p = self.session, self.policy
@@ -759,15 +1062,9 @@ class Runner:
         known, g = self._git_dir()
         if not known:
             return False, "git_unknown"
-        if g:
-            for name, reason in (("MERGE_HEAD", "git_merge"), ("REBASE_HEAD", "git_rebase"),
-                                 ("rebase-merge", "git_rebase"), ("rebase-apply", "git_rebase"),
-                                 ("CHERRY_PICK_HEAD", "git_cherry_pick"), ("index.lock", "git_index_lock")):
-                if (g / name).exists():
-                    return False, reason
-        for lf in p.get("lock_files") or []:
-            if (self.project / lf).exists() or Path(lf).is_absolute() and Path(lf).exists():
-                return False, "project_lock"
+        markers = _safe_point_markers(self.project, p.get('lock_files') or [], g)
+        if markers:
+            return False, markers[0]
         q = p.get("owner_quiet_s", 0)
         if q > 0 and self.last_owner_input is not None and self.clock() - self.last_owner_input < q:
             return False, "owner_active"
@@ -867,12 +1164,12 @@ class Runner:
                 return 0
         except OSError:
             return 0
-        fd = orch_records.dir_fd(self.core.dir, self.project)
+        fd = orch_records.dir_fd(self.core.dir, self.record_anchor)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             try:                                # A4R-5: bounded, regular file only
                 raw = orch_records.read_bounded(path, GOAL_PROPOSALS_READ_MAX).decode("utf-8")
-                parsed = [json.loads(line) for line in raw.splitlines()]
+                parsed = [orch_records.parse_json(line) for line in raw.splitlines()]
             except (OSError, ValueError, RecursionError):
                 return 0                        # a damaged record is left for the core to refuse; nothing is applied
             rows, changed = [], 0
@@ -893,7 +1190,7 @@ class Runner:
                 rows.append(row)
             if changed:
                 orch_records.atomic_write(path, "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows),
-                                          durable=True, anchor=self.project)
+                                          durable=True, anchor=self.record_anchor)
             return changed
         finally:
             os.close(fd)
@@ -918,7 +1215,7 @@ class Runner:
         if not goal:
             self._decisions_sig = sig
             return
-        fd = orch_records.dir_fd(self.core.dir, self.project)
+        fd = orch_records.dir_fd(self.core.dir, self.record_anchor)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)      # the core's records-folder lock (core_api._records_lock)
             rows = self._decision_rows(path)
@@ -929,7 +1226,7 @@ class Runner:
                        "ts": q.get("ts"), "source": "goal", "goal_id": goal["id"], "kind": q.get("kind")}
                 if q.get("options"):
                     row["options"] = [str(o)[:200] for o in q["options"][:10]]
-                self._append_decision(path, row, self.project)
+                self._append_decision(path, row, self.record_anchor)
             if new:
                 info = path.stat()
                 sig = (info.st_size, info.st_mtime_ns, info.st_ino)
@@ -955,22 +1252,16 @@ class Runner:
     @staticmethod
     def _decision_rows(path):
         """The rows of decisions.jsonl merged by id (as the core reads them), reading at most the newest
-        GOAL_DECISIONS_READ_MAX bytes; damaged lines are skipped."""
+        GOAL_DECISIONS_READ_MAX bytes; refused records abort the decision pass."""
         try:                                    # A4R-5: no link, no FIFO, a regular file only
-            with os.fdopen(orch_records.open_regular(path), "rb") as stream:
-                size = os.fstat(stream.fileno()).st_size
-                if size > GOAL_DECISIONS_READ_MAX:
-                    stream.seek(size - GOAL_DECISIONS_READ_MAX)
-                    stream.readline()
-                raw = stream.read(GOAL_DECISIONS_READ_MAX)
-        except OSError:
+            raw = orch_records.read_tail(path, GOAL_DECISIONS_READ_MAX)
+            if len(raw) > GOAL_DECISIONS_READ_MAX:
+                raise ValueError('decision records exceed their byte bound')
+        except FileNotFoundError:
             return []
         merged = {}
-        for line in raw.decode("utf-8", errors="replace").splitlines():
-            try:
-                row = json.loads(line)
-            except (ValueError, RecursionError):
-                continue
+        for line in raw.decode("utf-8").splitlines():
+            row = orch_records.parse_json(line)
             if isinstance(row, dict) and isinstance(row.get("id"), str):
                 merged.setdefault(row["id"], {}).update(row)
         return list(merged.values())
@@ -1006,6 +1297,8 @@ class Runner:
     def stopping(self):
         if self._stop is None and (self.state_dir / "STOP").exists():
             self._stop = "stop_file"
+        if self._stop is not None:
+            self.close_child_exchange()
         return self._stop is not None
 
     def _stage(self, text, unit=None, raw=None):
@@ -1064,7 +1357,7 @@ class Runner:
                 break
             line, pos = data[pos:nl], nl + 1
             try:
-                text = json.loads(line)["text"]
+                text = orch_records.parse_json(line)["text"]
             except (ValueError, KeyError, TypeError, RecursionError):
                 continue
             if not isinstance(text, str):
@@ -1112,6 +1405,7 @@ class Runner:
             self.send_first()
         if self._first_pending is None and self.session.adapter is not None and not self.dispatch_block():
             try:
+                self.pump_child_exchange()
                 self.session.adapter.pump()     # work the gate kept back goes out now that it is open
             except (OSError, ValueError, AttributeError) as e:
                 self.log_event("dispatch_failed", error=str(e))
@@ -1125,7 +1419,7 @@ class Runner:
         from .runner_intake import retire_prefix
         # A4-R fix round 1: one descriptor of .orch reached from the project without following a link; the lock (the
         # core's folder flock, as core_api._records_lock takes it), the identity check and every write go through it.
-        fd = orch_records.dir_fd(self.state_dir, self.project, create=False)
+        fd = orch_records.dir_fd(self.state_dir, self.record_anchor, create=False)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             stream = retire_prefix(fd, 'inbox.jsonl', self.inbox_offset, self.inbox_stream)
@@ -1169,7 +1463,7 @@ class Runner:
 
         def handle(line):
             try:
-                c = json.loads(line)
+                c = orch_records.parse_json(line)
             except (ValueError, RecursionError):
                 return
             if not isinstance(c, dict) or c.get("type") != "command" or c.get("state") != "requested":
@@ -1301,6 +1595,7 @@ class Runner:
         if self._first_pending is not None:      # the session's first instruction goes before anything held
             if not self.send_first():
                 return
+        self.pump_child_exchange()
         held, self.held = self.held, []
         for i, m in enumerate(held):
             qid = next((q for q, t in self._owner_q.items() if t == m and q not in self._in_flight), None)
@@ -1324,21 +1619,39 @@ class Runner:
             return False
 
     # ---- sessions ----------------------------------------------------------------------------
-    def begin_session(self, provider, model, effort, first_text):
+    def begin_session(self, provider, model, effort, first_text, *, contained_predecessor=None):
         """True when started. The first message is sent now, or on resume when paused (owner F5: a session may
         start while paused, but nothing is sent to it until resume)."""
         pol = self.policy
         if self.stopping():
+            self._release_pending_writer()
             return False
         if not self._replacement_allowed():     # A4R-3: never while an earlier session may still be alive
+            self._release_pending_writer()
             return False
+        checked_adapter = None
+        if provider == 'codex':
+            from .child_launch import CodexPersonalInstructionsRefused, check_codex_personal_instructions
+            try:
+                pending = getattr(self, '_reserved_runner_adapter', None)
+                checked_adapter = (pending if pending is not None and pending.provider == provider
+                                   else self.registry.resolve_provider(provider).open_runner_session(pol))
+                check_codex_personal_instructions(checked_adapter.env())
+            except CodexPersonalInstructionsRefused as error:
+                self._release_pending_writer()
+                self.log_event('start_failed', error=error.reason_code)
+                self.alert(error.reason_code, error.message, reason=error.reason_code)
+                self.stop_run(error.reason_code, 1)
+                return False
         if self.weighted_usage(provider):
             why = self.codex_unavailable_reason()
             if why:         # an unenforceable budget is no budget: Codex is unavailable, Claude is not (RT-19j)
                 self.alert("codex_unavailable", "Codex is unavailable: %s" % why, reason=why)
+                self._release_pending_writer()
                 return False
             blocked = orch_codex_usage.window_over(self.window, pol.get("codex_window_stop_pct"), self.clock())
             if blocked:     # the plan window is full: nothing starts before its reset (RT-19h)
+                self._release_pending_writer()
                 self._defer_start(provider, model, effort, first_text, *blocked)
                 return True
             if self.window and self.window.get("state") == "blocked":
@@ -1348,6 +1661,7 @@ class Runner:
         launch_problem = self._launch_usage_block(provider)
         if launch_problem:
             self.alert('usage_limit', launch_problem)
+            self._release_pending_writer()
             return False
         self.session = s = Session(self.clock())
         s.provider, s.model, s.effort = provider, model, effort
@@ -1358,14 +1672,36 @@ class Runner:
         try:
             adapter = self.registry.resolve_provider(provider)
             self.validate_selection(provider, model, effort)
-            s.adapter = adapter.open_runner_session(pol)
+            pending = getattr(self, '_reserved_runner_adapter', None)
+            if pending is not None and pending.provider == provider:
+                s.adapter = pending
+                self._reserved_runner_adapter = None
+            else:
+                self._release_pending_writer()
+                s.adapter = checked_adapter if checked_adapter is not None else adapter.open_runner_session(pol)
+            if contained_predecessor is not None:
+                from .adapters.contained_transport import ContainedTransport
+                if (not isinstance(s.adapter, ContainedTransport)
+                        or s.adapter is contained_predecessor
+                        or s.adapter.provider != contained_predecessor.provider):
+                    raise OSError('the successor has no sealed container route')
+                s.adapter.deadline_ns = min(s.adapter.deadline_ns, contained_predecessor.deadline_ns)
+            from .adapters.contained_transport import ContainedTransport
+            if isinstance(s.adapter, ContainedTransport):
+                s.adapter.reserve_writer()  # result protection precedes launch bookkeeping too
             s.adapter.gate = self._gate         # queued work is dispatched only through the same gate (r5)
             self._start_launch_record()
             s.adapter.start(model, effort, self.project)
             if not self.paused():
                 self.send_first(raise_errors=True)
         except (NotImplementedError, OSError, KeyError, ValueError, subprocess.SubprocessError) as e:
-            self.log_event("start_failed", error=str(e))
+            self._release_pending_writer()
+            from .child_launch import CodexPersonalInstructionsRefused
+            if isinstance(e, CodexPersonalInstructionsRefused):
+                self.alert(e.reason_code, e.message, reason=e.reason_code)
+                self.stop_run(e.reason_code, 1)
+            self.log_event("container_rotation_failed" if contained_predecessor is not None else "start_failed",
+                           error=str(e))
             self._first_pending = None
             if s.adapter is not None:       # a half-started process must not be left behind (A4R-3)
                 self._retire_session(s.adapter, (1, 1, 1, 2))
@@ -1408,11 +1744,18 @@ class Runner:
         crash leftover. It is closed at that runner's last recorded state (its crash record), or at its start."""
         from . import spiral_records
         from .health_spiral_drift import InputInvalid
+        if self._has_state_refusal():
+            self._hold_refused_state()
+            return
         try:
-            st = json.loads(orch_records.read_bounded(self.state_dir / 'state.json', RUNNER_STATE_MAX))
+            st = orch_records.parse_json(orch_records.read_bounded(self.state_dir / 'state.json', RUNNER_STATE_MAX))
             end = int(float(st['updated']) * 1000)
-        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        except FileNotFoundError:
             end = 0
+        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+            self._hold_refused_state()
+            self.alert('launch_record_incomplete', 'Runner state refused; earlier launch intervals remain open.')
+            return
         try:
             closed = spiral_records.close_orphans(self.core.dir, os.getpid(), end)
         except (OSError, ValueError, InputInvalid):
@@ -1473,6 +1816,9 @@ class Runner:
             return "codex_window_stop_pct is missing or is not a number above 0 and up to 100, so the plan window cannot be enforced"
         if not orch_codex_usage.valid_weights(pol.get("codex_weights")):
             return "codex_weights is missing or invalid (it needs numbers for cached and output)"
+        refusal = native_refusal('codex', 'runner')
+        if refusal is not None:
+            return refusal
         cmd = tuple(pol.get("codex_command") or ["codex"])
         if self._codex_version is None or self._codex_version[0] != cmd:
             try:
@@ -1587,6 +1933,10 @@ class Runner:
         """The Codex session takes no further turn. Plan window: hand off from the record packet (no model call) and
         start again after the reset. Usage unreadable twice: fail closed (RT-19j)."""
         s = self.session
+        if blk.get('reason') == 'codex_personal_instructions_present':
+            self.alert(blk['reason'], blk['message'], reason=blk['reason'])
+            self.stop_run(blk['reason'], 1)
+            return False
         if blk.get("reason") != "codex_window_reached":
             why = self.codex_unavailable or "Codex usage could not be read for two turns in a row"
             self.codex_unavailable = why
@@ -1657,6 +2007,7 @@ class Runner:
         return True
 
     def end_session(self, wait=None):
+        self.close_child_exchange()
         s = self.session
         ended = True
         if s.adapter:
@@ -1721,6 +2072,7 @@ class Runner:
     def _restore_custody(self):
         """A4T-2: the groups an earlier runner recorded (custody.json) and the numeric pids an older state.json kept
         are restored as owned groups; from now on every group this runner starts is recorded there at launch."""
+        orch_proc.set_journal(None)
         data, legacy = read_custody(self.state_dir)
         if isinstance(data, dict) and data.get("unreadable") is True:
             self._keep_unreadable_custody()
@@ -1731,17 +2083,37 @@ class Runner:
     def _keep_unreadable_custody(self):
         """A4-T fix round 2: an unreadable custody.json is copied byte for byte (owner-only, never through a link)
         before the runner's own record replaces it, so the evidence of an earlier session's processes is kept."""
-        name = "custody.unreadable-%s.json" % datetime.now().strftime("%Y%m%d-%H%M%S")
+        name = "custody.unreadable-%s-%s.json" % (datetime.now().strftime("%Y%m%d-%H%M%S"), secrets.token_hex(16))
+        reserved = None
         try:
             raw = orch_records.read_bounded(self.state_dir / "custody.json", RUNNER_STATE_MAX)
-            orch_records.atomic_write(self.state_dir / name, raw, durable=True, anchor=self.project)
+            # O_EXCL reserves a distinct name even when randomness collides. A failed
+            # copy leaves the original in place and prevents installing a new writer.
+            descriptor, reserved = tempfile.mkstemp(prefix='.' + name[:-5] + '-', suffix='.tmp', dir=self.state_dir)
+            os.close(descriptor)
+            name = Path(reserved).name[1:-4] + '.json'
+            orch_records.atomic_write(Path(reserved), raw, durable=True, anchor=self.record_anchor)
+            # Publish only a complete copy, without replacing any earlier evidence.
+            os.link(reserved, self.state_dir / name)
+            directory = os.open(self.state_dir, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         except OSError as e:
             self.log_event("custody_unreadable_not_kept", error=str(e)[:300])
-            return
+            raise OSError("custody evidence could not be preserved; use release-custody after reconciliation") from e
+        finally:
+            if reserved is not None:
+                Path(reserved).unlink(missing_ok=True)
         self.log_event("custody_unreadable_kept", copy=name)
 
     def _write_custody(self, snapshot):
-        orch_records.atomic_write(self.state_dir / "custody.json", snapshot, durable=True, anchor=self.project)
+        # Write uncertainty first. A crash during replacement keeps an explicit hold,
+        # including when the previous snapshot was empty or boot identity is unavailable.
+        orch_records.atomic_write(self.state_dir / "custody.json", {**snapshot, "pending": True},
+                                  durable=True, anchor=self.record_anchor)
+        orch_records.atomic_write(self.state_dir / "custody.json", snapshot, durable=True, anchor=self.record_anchor)
 
     def _earlier_sessions_ended(self):
         """A4T-2: before any session starts, every recorded process of an earlier runner's sessions is stopped by
@@ -1827,7 +2199,7 @@ class Runner:
         self.handoff_state = "requested"
         self.save_state()
         hdir = self.state_dir / "handoffs"
-        os.close(orch_records.dir_fd(hdir, self.project))      # created 0700 from the project, never through a link
+        os.close(orch_records.dir_fd(hdir, self.record_anchor))      # created 0700 from the project, never through a link
         exported = [p.stem.split('-')[1] for p in hdir.glob('handoff-*.md')]
         n = max([0] + [int(value) for value in exported if value.isdigit()]) + 1
         errs, path = None, None
@@ -1917,7 +2289,7 @@ class Runner:
         """Keep the newest MAX_HANDOFFS hand-off files. A4-R fix round 1: listed and unlinked through one descriptor
         of the folder reached from the project; a linked folder is refused (logged), never pruned through."""
         try:
-            fd = orch_records.dir_fd(hdir, self.project, create=False)
+            fd = orch_records.dir_fd(hdir, self.record_anchor, create=False)
         except OSError as e:
             self.log_event("handoff_prune_refused", error=str(e)[:300])
             return
@@ -1967,9 +2339,15 @@ class Runner:
         return False
 
     def gather_children(self):
+        with getattr(self, "_check_mutex", contextlib.nullcontext()):
+            return self._gather_children()
+
+    def _gather_children(self):
         """Information for the resume packet: open children as reported by the installed child check. Never blocks.
         A4R-2: only the fixed installed helper runs (CHILDREN_CHECK_FORMS), isolated (-I -B -S), with an explicit
         minimal environment; its answer becomes one of a few fixed strings, never its raw output."""
+        if getattr(self, "_checks_stopped", False):
+            return "unknown (runner is stopping)"
         cc = self.policy.get("children_check")
         if not cc:
             return "unknown (no child status reader configured)"
@@ -1977,19 +2355,26 @@ class Runner:
             return "unknown (children check is not the installed helper)"
         values = {"{project}": str(self.project), "{state_root}": str(self._settings_root)}
         args = [values.get(x, x) for x in cc[1:]]
-        argv = [sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(HERE.parent / "cli.py"), *args]
         try:
-            r = orch_proc.run(argv, cwd=self.project, env=self._children_check_environment(),
-                              timeout=self.policy.get("children_check_timeout_s", 15), limit=CHILDREN_CHECK_OUTPUT_MAX)
+            from .installed_helpers import protected_helper
+            with protected_helper('cli.py', self.project) as helper:
+                argv = [sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(helper), *args]
+                r = orch_proc.run(argv, cwd=helper.parent, env=self._children_check_environment(),
+                                  timeout=15, limit=CHILDREN_CHECK_OUTPUT_MAX)
         except (OSError, ValueError):
             return "unknown (children check failed or timed out)"
-        if r.timed_out or r.returncode is None or r.cut:
+        if r.timed_out:
+            return "unknown (children check timed out)"
+        if r.cut:
+            return "unknown (children check output exceeds 64 KiB)"
+        if r.returncode is None:
             return "unknown (children check failed or timed out)"
         try:
-            report = json.loads(r.stdout.decode("utf-8"))
+            report = orch_records.parse_json(r.stdout.decode("utf-8"))
         except (ValueError, RecursionError):
             report = None
-        if r.returncode != 0 or not isinstance(report, dict) or report.get("unreadable") is not False:
+        if (r.returncode != 0 or not isinstance(report, dict) or report.get("unreadable") is not False
+                or report.get("refused") is True):
             return "unknown (children check gave no clear answer)"
         if report.get("children_running") is False:
             return "none open"
@@ -2097,6 +2482,44 @@ class Runner:
         """A4R-3: the dead (or timed-out) session is closed first and its launch record ends only once its group is
         empty; any restart or retry below goes through begin_session, which waits for that cleanup."""
         s = self.session
+        # U10: a planned container handoff or lost attachment is not a provider crash or failed start.
+        # end_session retains any unproven custody; rotation never enters crash retries.
+        reason = getattr(s.adapter, 'end_reason', None)
+        if reason in ('container_rotation', 'container_deadline', 'transport_lost'):
+            self.log_event('container_handoff', reason=reason)
+            ended = self.end_session(wait)
+            if reason == 'container_rotation':
+                if ended is not True or not s.adapter.successor_allowed:
+                    self.alert('container_rotation_failed', 'Old container custody is unproven; no successor started.')
+                    self.stop_run('container_rotation_failed', 0)
+                    return False
+                if self.stopping():
+                    return False  # preserve the owner's pending STOP reason
+                if self.paused():
+                    self.stop_run('paused', 0)
+                    return False
+                if not s.adapter.successor_has_room():
+                    self.stop_run('container_deadline', 0)
+                    return False
+                # Container-local sessions have no portable resume material. Carry the bounded
+                # record packet and prior turn state through the existing quoted handoff path.
+                text = self.preamble_text(json.dumps({'prior_turn': s.last_text,
+                                                     'resume': self.resume_text()}, ensure_ascii=False))
+                self.log_event('container_handoff', reason='rotated before the container deadline')
+                try:
+                    started = self.begin_session(s.provider, s.model, s.effort, text, contained_predecessor=s.adapter)
+                except Exception as error:  # a refused rotation never enters failed-start retries
+                    self.log_event('container_rotation_failed', error=str(error))
+                    if self.session.adapter is not None:
+                        self._retire_session(self.session.adapter)
+                    started = False
+                if started:
+                    self.container_rotation_count += 1
+                    return True
+                self.stop_run('container_rotation_failed', 0)
+                return False
+            self.stop_run('container_deadline' if reason == 'container_deadline' else 'session_died', 0)
+            return False
         if s.responses == 0:
             self.log_event("start_failed", error="process ended before any response")
             self.end_session(wait)
@@ -2147,8 +2570,29 @@ class Runner:
     # ---- main loop ---------------------------------------------------------------------------
     def run(self, first_message=None, handoff_file=None, model=None, effort=None, console_input=False):
         pol = self.policy
+        from . import runner_migration, runner_store
+        from .collector_paths import StateError
+        try:
+            registered = runner_store.open_owner_store(self.project, self._settings_root)
+            migration = runner_migration.registry(registered) if registered is not None else None
+            if migration is not None and (migration['authority'] == 'legacy' or self.state_dir != registered.root):
+                self.display.on_alert('Migration fence remains in force; use the registered owner store after reconciliation.')
+                return 2
+        except (runner_migration.MigrationHeld, runner_store.StoreRefused) as error:
+            self.display.on_alert(str(error))
+            return 2
+        if registered is not None:
+            if self.state_dir != registered.root:
+                self.display.on_alert('The runner must use its registered owner store.')
+                return 2
+            self._owner_record_anchor = registered.root
+            self.records.anchor = self.core.anchor = self.ledger.anchor = registered.root
+        # A stopped or migrating project cannot gain authority by restarting.
+        if any(os.path.lexists(self.state_dir / name) for name in ('STOP', 'MIGRATION_FENCE')):
+            self.display.on_alert('Runner remains stopped; owner reconciliation/resume is required.')
+            return 2
         try:                                # A4R-6: never through a linked .orch
-            orch_records.secure_dir(self.state_dir, self.project)
+            orch_records.secure_dir(self.state_dir, self.record_anchor)
         except OSError as e:
             self.display.on_alert("the runner state folder is not a plain folder in the project (%s)" % e)
             return 2
@@ -2165,23 +2609,69 @@ class Runner:
         if not self.acquire_lock():
             self.display.on_alert("another runner is active")
             return 2
-        self._unmark("STOP")
-        # Decision 682: change lists and diffs an earlier version persisted are replaced (now by an empty format-2
-        # record, decision 697) as soon as this runner holds its lock, before it can pause or wait for a session.
-        self._record(self.core.sync_changes, self.project)
-        self.load_state()
-        self._restore_custody()
-        if threading.current_thread() is threading.main_thread():
-            for sig in (signal.SIGTERM, signal.SIGINT):
-                signal.signal(sig, lambda *_: self.request_stop("signal"))
-        if console_input:
-            threading.Thread(target=self._console, daemon=True).start()
+        if any(os.path.lexists(self.state_dir / name) for name in ('STOP', 'MIGRATION_FENCE')):
+            self._release_check_authority()
+            self.display.on_alert('Runner remains stopped; owner reconciliation/resume is required.')
+            return 2
         try:
+            self._contained_owner_store = registered
+            # Decision 682: change lists and diffs an earlier version persisted are replaced (now by an empty format-2
+            # record, decision 697) as soon as this runner holds its lock, before it can pause or wait for a session.
+            self._record(self.core.sync_changes, self.project)
+            self.load_state()
+            self._restore_custody()
+            if threading.current_thread() is threading.main_thread():
+                for sig in (signal.SIGTERM, signal.SIGINT):
+                    signal.signal(sig, lambda *_: self.request_stop("signal"))
+            if console_input:
+                threading.Thread(target=self._console, daemon=True).start()
             if not self._earlier_sessions_ended():     # A4T-2: launch accounting stays open while they may live
                 return self.rc
             self._close_orphan_launches()
+            admitted_handoff = None
             if self.lifetime is not None:
-                while self._lifetime_call('start') is None:
+                from .container_launch import ContainerLaunchRefused
+                previous = None
+                while True:
+                    try:
+                        if self.mono() >= self._lifetime_retry_at:
+                            if previous is None:
+                                previous = self._lifetime_call('admission_selection')
+                            if previous is not None:
+                                selected_model = previous.get('model', model or pol['default_model'])
+                                selected_provider = previous.get('provider')
+                                if selected_provider is None:
+                                    selected_provider = self.catalogue.provider_for_model(selected_model)
+                                if handoff_file:
+                                    handoff_text, handoff_error = orch_handoff.read_handoff(handoff_file, pol)
+                                    if handoff_error or orch_handoff.validate_next(handoff_text, pol):
+                                        self.display.on_alert('The hand-off selection is invalid; no capacity was taken.')
+                                        return 1
+                                    handoff_selection = orch_handoff.parse_next(handoff_text, pol)
+                                    if previous and (handoff_selection['provider'] != selected_provider
+                                                     or handoff_selection['model'] != selected_model):
+                                        self.display.on_alert(
+                                            f"The hand-off {handoff_selection['provider']}/{handoff_selection['model']} "
+                                            f'conflicts with the saved continuation {selected_provider}/{selected_model}; '
+                                            'no capacity was taken.')
+                                        return 1
+                                    selected_provider, selected_model = handoff_selection['provider'], handoff_selection['model']
+                                    admitted_handoff = handoff_text, handoff_selection
+                                if (model is not None and (model != selected_model
+                                        or self.catalogue.provider_for_model(model) != selected_provider)):
+                                    self.display.on_alert(
+                                        f'The explicit model {model} conflicts with the selected continuation '
+                                        f'{selected_provider}/{selected_model}; no capacity was taken.')
+                                    return 1
+                                selected_effort = effort or (handoff_selection['effort'] if handoff_file
+                                    else previous.get('effort', pol['default_effort']))
+                                self.validate_selection(selected_provider, selected_model, selected_effort)
+                                self._prepare_runner_writer(selected_provider)
+                                if self._lifetime_call('start') is not None:
+                                    break
+                    except (OSError, ValueError, ContainerLaunchRefused) as error:
+                        self.display.on_alert(str(error))
+                        return 1
                     if self.stopping():
                         return self.rc
                     self.drain_inbox()
@@ -2190,30 +2680,37 @@ class Runner:
                 self.stop_run("daily_cap", 1)
                 return self.rc
             if handoff_file:
-                text, rerr = orch_handoff.read_handoff(handoff_file, pol)
-                if rerr:
-                    self.display.on_alert("cannot use hand-off file: " + rerr)
-                    return 1
-                herrs = orch_handoff.validate_next(text, pol)
-                if herrs:
-                    self.display.on_alert("hand-off file rejected: " + "; ".join(herrs))
-                    return 1
-                nxt = orch_handoff.parse_next(text, pol)
+                if admitted_handoff is not None:
+                    text, nxt = admitted_handoff
+                else:
+                    text, rerr = orch_handoff.read_handoff(handoff_file, pol)
+                    if rerr:
+                        self.display.on_alert("cannot use hand-off file: " + rerr)
+                        return 1
+                    herrs = orch_handoff.validate_next(text, pol)
+                    if herrs:
+                        self.display.on_alert("hand-off file rejected: " + "; ".join(herrs))
+                        return 1
+                    nxt = orch_handoff.parse_next(text, pol)
                 self.last_handoff_text, self.last_next = text, nxt
                 provider, model, effort = nxt["provider"], model or nxt["model"], effort or nxt["effort"]
                 first = self.preamble_text(text)
             else:
-                packet = self._lifetime_call('packet') if self.lifetime is not None else None
-                previous = packet['resume_state'].get('next', {}) if packet else {}
+                previous = previous if self.lifetime is not None else {}
                 provider = previous.get('provider', pol['default_provider'])
                 model, effort = model or previous.get('model', pol['default_model']), effort or previous.get('effort', pol['default_effort'])
-                provider = self.catalogue.provider_for_model(model)
+                provider = previous.get('provider') or self.catalogue.provider_for_model(model)
                 first = self.resume_text() or first_message
                 self.last_next = {"provider": provider, "model": model, "effort": effort}
             self._first_text = first
             if not self.begin_session(provider, model, effort, first):
                 self.failed_start(provider, model, effort, first)
             self.loop()
+        except (OSError, ValueError, StateError):
+            if not self._refusal_lookup_failed:
+                raise
+            self.display.on_alert('Cannot check the accounting hold. Check the owner state folder and retry.')
+            return 2
         finally:
             self.shutdown()
         return self.rc
@@ -2221,7 +2718,7 @@ class Runner:
     def acquire_lock(self):
         """One runner per project: a non-blocking OS lock held until shutdown. The pid file is informational."""
         try:                                # A4R-6: never through a link, a regular file of ours only
-            fd = orch_records.open_lock(self.state_dir / "runner.lock", self.project)
+            fd = orch_records.open_lock(self.state_dir / "runner.lock", self.record_anchor)
         except OSError:
             return False
         try:
@@ -2230,7 +2727,23 @@ class Runner:
             os.close(fd)
             return False
         self._lock_fd = fd
-        self._marker("runner.pid", str(os.getpid()))
+        try:
+            if getattr(self, "_check_admission", None) is not None:
+                from .runner_check_authority import register_protected_runner
+                if (self.project.resolve() != self._check_admission.project or
+                        Path(self._settings_root).resolve() != self._check_admission.state):
+                    raise ValueError("runner roots differ from admission")
+                self._check_receipt = register_protected_runner(self._check_admission, fd,
+                                                               self.state_dir / "runner.lock")
+        except (OSError, ValueError):
+            os.close(fd)
+            self._lock_fd = None
+            return False
+        try:
+            self._marker("runner.pid", str(os.getpid()))
+        except BaseException:
+            self._release_check_authority()
+            raise
         return True
 
     def loop(self):
@@ -2295,7 +2808,11 @@ class Runner:
         "failed_starts": ("limit", "failed_starts", "Sessions kept failing to start."),
         "crash_loop": ("limit", "crash_loop", "The session kept crashing."),
         "stop_after_handoffs": ("cocolo", "handoff_limit", "The planned number of hand-offs was reached."),
+        "paused": ("owner", "paused", "The session ended paused before its container deadline."),
+        "container_deadline": ("limit", "container_deadline", "The admitted session reached its deadline."),
         "session_died": ("cocolo", "session_died", "The session ended and was not restarted."),
+        "container_rotation_failed": ("cocolo", "container_rotation_failed",
+                                      "The container rotation could not start a safe successor."),
         "codex_unavailable": ("limit", "codex_unavailable", "Codex usage could not be trusted, so Codex was stopped."),
         "cleanup_failed": ("cocolo", "cleanup_failed", "A session's processes did not end, so no new session started."),
     }
@@ -2310,33 +2827,67 @@ class Runner:
             "Fix the limit, then start the runner again.")
         self._record(self.core.stop, code, why, by, nxt)
 
-    def shutdown(self):
-        s = self.session
-        self.record_stop()
-        if self._unretired is not None and self._unretired is not s.adapter:
-            self._retire_session(self._unretired, (0, 0, 1, 2))
-        if s.adapter:
-            self._retire_session(s.adapter)
-        if s.adapter:
-            left = getattr(s.adapter, "unsent", lambda: [])()
-            self.held = list(left) + self.held
-        try:
+    def _release_check_authority(self):
+        with getattr(self, "_check_mutex", contextlib.nullcontext()):
+            self._retire_check_authority()
+
+    def _retire_check_authority(self):
+        self._checks_stopped = True
+        if getattr(self, "_check_receipt", None) is not None:
             orch_proc.retry_unfinished()
-            self.check_cleanup(force=True)
-            self.save_state()
-        finally:
-            orch_proc.clear_journal(self._write_custody)  # what is still owned stays recorded in custody.json
-        if self._stop and self._stop not in ("daily_cap", "failed_starts", "stop_after_handoffs", "session_died",
-                                             "crash_loop", "cleanup_failed"):
-            self.log_event("stopped", reason=self._stop)
-        try:
-            if orch_records.read_bounded(self.state_dir / "runner.pid", 64).decode() == str(os.getpid()):
-                self._unmark("runner.pid")
-        except (OSError, ValueError):
-            pass
-        if getattr(self, "_lock_fd", None) is not None:   # the lock file itself stays: unlinking would split the lock
+            if orch_proc.outstanding():
+                raise ValueError("runner helper cleanup remains unconfirmed; lock retained")
+        from .runner_check_authority import retire_protected_runner
+        retire_protected_runner(getattr(self, "_check_receipt", None))
+        self._check_receipt = None
+        if getattr(self, "_lock_fd", None) is not None:
             os.close(self._lock_fd)
             self._lock_fd = None
+
+    def shutdown(self):
+        errors = []
+
+        def attempt(action, *args, **kwargs):
+            try:
+                return action(*args, **kwargs)
+            except Exception as error:
+                errors.append(error)
+                return None
+
+        try:
+            self._shutdown_sessions(attempt)
+        finally:
+            self._contained_owner_store = None
+            attempt(self._release_check_authority)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise ExceptionGroup('Runner shutdown cleanup failed', errors)
+
+    def _shutdown_sessions(self, attempt):
+        attempt(self._release_pending_writer)
+        s = self.session
+        attempt(self.record_stop)
+        if self._unretired is not None and self._unretired is not s.adapter:
+            attempt(self._retire_session, self._unretired, (0, 0, 1, 2))
+        if s.adapter:
+            attempt(self._retire_session, s.adapter)
+            left = attempt(getattr(s.adapter, "unsent", lambda: []))
+            if left is not None:
+                self.held = list(left) + self.held
+        attempt(orch_proc.retry_unfinished)
+        attempt(self.check_cleanup, force=True)
+        if not self._refusal_lookup_failed:
+            attempt(self.save_state)
+        attempt(orch_proc.clear_journal, self._write_custody)  # uncertain custody stays recorded
+        if self._stop and self._stop not in ("daily_cap", "failed_starts", "stop_after_handoffs", "session_died",
+                                             "crash_loop", "cleanup_failed"):
+            attempt(self.log_event, "stopped", reason=self._stop)
+        try:
+            if orch_records.read_bounded(self.state_dir / "runner.pid", 64).decode() == str(os.getpid()):
+                attempt(self._unmark, "runner.pid")
+        except (OSError, ValueError):
+            pass
 
     def _console(self):
         for line in sys.stdin:
@@ -2358,23 +2909,35 @@ def cmd_say(state_dir, text):
 
 def read_custody(state_dir):
     """(custody.json content or None when there is none, legacy numeric pids from an older state.json). Unreadable
-    content is {"unreadable": True}: restore() and release_check() treat it as one entry that cannot be checked."""
+    content is {"unreadable": True}: restore() and release_check() treat it as one entry that cannot be checked.
+    Only FileNotFoundError is absence (D1250): a custody.json holding JSON null, or a legacy state.json that cannot be
+    read or has the wrong shape (a missing or null list, or a pid of 1 or less, D1252) while no current custody.json
+    supersedes it, is unknown custody, never "nothing"."""
     state_dir = Path(state_dir)
     try:
-        data = json.loads(orch_records.read_bounded(state_dir / "custody.json", RUNNER_STATE_MAX))
+        data = orch_records.parse_json(orch_records.read_bounded(state_dir / "custody.json", RUNNER_STATE_MAX))
+        if data is None:
+            data = {"unreadable": True}     # the file exists, so "no record" cannot be its meaning
     except FileNotFoundError:
         data = None
     except (OSError, ValueError, RecursionError):
         data = {"unreadable": True}
+    if isinstance(data, dict) and data.get("version") == orch_proc.CUSTODY_VERSION:
+        return data, []                     # custody.json supersedes the numeric list
     legacy = []
     try:
-        st = json.loads(orch_records.read_bounded(state_dir / "state.json", RUNNER_STATE_MAX))
-        legacy = [p for p in st.get("unfinished_groups") or [] if type(p) is int] if isinstance(st, dict) else []
-    except (OSError, ValueError, RecursionError, TypeError, AttributeError):
-        legacy = []
-    if isinstance(data, dict) and data.get("version") == orch_proc.CUSTODY_VERSION:
-        legacy = []                         # custody.json supersedes the numeric list
-    return data, legacy
+        st = orch_records.parse_json(orch_records.read_bounded(state_dir / "state.json", RUNNER_STATE_MAX))
+    except FileNotFoundError:
+        return data, legacy
+    except (OSError, ValueError, RecursionError):
+        return (data if data is not None else {"unreadable": True}), legacy
+    # Every state.json a runner has written since process groups were recorded carries the list (D1252): a missing or
+    # null list, or a pid of 1 or less, is unknown custody too, never "nothing". A runner can itself save pid 0: restore()
+    # keeps unknown custody as a pid-0 group in _unfinished (D1256), and reading that back as unknown is the intent.
+    groups = st.get("unfinished_groups") if isinstance(st, dict) else None
+    if not isinstance(groups, list) or any(type(p) is not int or p <= 1 for p in groups):
+        return (data if data is not None else {"unreadable": True}), legacy
+    return data, list(groups)
 
 
 def cmd_release_custody(state_dir, project):
@@ -2419,6 +2982,73 @@ def cmd_release_custody(state_dir, project):
         os.close(fd)
 
 
+def release_billing_record(store, name):
+    """Owner reconciliation of one billing session record (an orphan or a well-formed stuck record), never an absence guess.
+
+    Registration is fenced, every project runner lock is held, every host custody
+    record must prove empty and every launch journal entry must already be terminal.
+    No engine is contacted or stopped. Any incomplete evidence preserves the entry.
+    """
+    from contextlib import ExitStack
+    from . import child_launch
+    from .launch_journal import LaunchJournal
+    from . import runner_store
+    if not name or Path(name).name != name or name in {'.', '..'}:
+        return 1, 'Use the exact single record filename; nothing was released.'
+    try:
+        with child_launch.runner_session_lock(), ExitStack() as stack:
+            sessions = child_launch.runner_sessions_root()
+            if sessions is None:
+                raise ValueError('the owner state folder is unresolved')
+            if sessions.parent != store.root.parents[2]:
+                raise ValueError('the session inventory differs from the owner store')
+            def present(path):
+                # U17g acceptance (D1234): only a confirmed FileNotFoundError is absence; any other lookup error refuses.
+                try:
+                    os.lstat(path)
+                except FileNotFoundError:
+                    return False
+                return True
+
+            def private(path):
+                info = os.lstat(path)
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                    raise ValueError('a protected folder is unsafe')
+            private(sessions)
+            projects = store.root.parent.parent
+            private(projects)
+            for project in sorted(projects.iterdir()):
+                private(project)
+                state = project / runner_store.STORE_FOLDER
+                if present(state):
+                    private(state)
+                    fd = orch_records.open_lock(state / 'runner.lock', state)
+                    stack.callback(os.close, fd)
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    data, legacy = read_custody(state)
+                    _, blockers = orch_proc.release_check(data, legacy)
+                    if blockers:
+                        raise ValueError('project custody is live or unknown')
+                journal = project / runner_store.JOURNAL_FOLDER
+                if present(journal):
+                    private(journal)
+                    entries = LaunchJournal(journal).entries()
+                    if not entries.complete or any(e.get('state') not in {'gone', 'settled'} for e in entries):
+                        raise ValueError('container or helper launch custody is live or unknown')
+            # Removal is under the registration lock, after every custody check. It
+            # unlinks this directory entry only, never follows a record's content.
+            os.unlink(sessions / name)
+            # Scope (D1244): projects registered in the owner store; legacy runner custody is migrated into it first (U8).
+            return 0, ('Released the billing record after the custody of every project in the owner store was proven '
+                       'ended.')
+    except (OSError, ValueError, RuntimeError) as error:
+        # U17g acceptance (D1234): the reason is bounded and printable; an OS error names only its kind.
+        reason = ('a project runner still holds its lock (it is running)' if isinstance(error, BlockingIOError) else
+                  type(error).__name__ if isinstance(error, OSError) else
+                  ''.join(c if c.isprintable() else '?' for c in str(error))[:200])
+        return 1, f'Nothing was released: {reason}. Stop workloads and reconcile custody, then retry.'
+
+
 def _touch(state_dir, name, content=""):
     state_dir = Path(state_dir)     # A4R-6: replaced atomically, never written through a link
     orch_records.atomic_write(state_dir / name, content, anchor=state_dir.parent)
@@ -2430,19 +3060,258 @@ def cmd_stop(state_dir):
 
 def cmd_status(state_dir):
     try:
-        st = json.loads(orch_records.read_bounded(Path(state_dir) / "state.json", RUNNER_STATE_MAX))
-    except (OSError, ValueError, RecursionError):
+        st = orch_records.parse_json(orch_records.read_bounded(Path(state_dir) / "state.json", RUNNER_STATE_MAX))
+    except FileNotFoundError:
         return "no runner state"
+    except (OSError, ValueError, RecursionError):
+        return "runner state refused; owner reconciliation required"
     return json.dumps(st, indent=1)
+
+
+LEGACY_TOMBSTONE = ('CoCoLo runner records moved to the owner store. Use orch say, orch stop, '
+                    'orch pause, orch status, and orch resume; do not write control files here.\n').encode()
+
+
+def write_legacy_tombstone(project, *, confirm=False):
+    """U7 migration hand-off: leave a durable owner instruction in the legacy directory.
+
+    U8 calls this after its fenced archive and registry switch; U7 never migrates records on startup.
+    Existing tombstones are kept byte-for-byte.
+    """
+    legacy = Path(project) / '.orch'
+    if legacy.is_symlink():
+        raise ValueError('Existing .orch link is unsafe; inspect it first.')
+    legacy.mkdir(mode=0o700, exist_ok=True)
+    readme = legacy / 'README'
+    content = LEGACY_TOMBSTONE
+    if os.path.lexists(readme):
+        try:
+            verified = (not readme.is_symlink() and readme.is_file()
+                        and orch_records.read_bounded(readme, len(content)) == content)
+        except OSError:
+            verified = False
+        if not verified:
+            raise ValueError('Existing .orch/README is not the verified owner instruction; inspect it first.')
+        # Re-publish the verified bytes durably: recovery may follow a process
+        # crash inside the previous write, before its file or directory sync.
+    orch_records.atomic_write(readme, content, durable=True, anchor=Path(project), confirm=confirm)
+
+
+def _legacy_warnings(project):
+    legacy = Path(project) / '.orch'
+    if legacy.is_symlink():
+        return
+    for name, command in (('STOP', 'stop'), ('PAUSE', 'pause'), ('inbox.jsonl', 'say')):
+        if os.path.lexists(legacy / name):
+            print('Warning: .orch/%s is not an owner command. Use orch %s instead.' % (name, command),
+                  file=sys.stderr)
+
+
+GIT_MARKERS = ('MERGE_HEAD', 'REBASE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'index.lock')
+
+
+def _status_git_dir(project):
+    try:
+        project = Path(project).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return Path(project) / '.git'
+    for folder in (project, *project.parents):
+        try:
+            folder.lstat()
+        except OSError:
+            return folder / '.git'
+        entry = folder / '.git'
+        try:
+            mode = entry.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return entry
+        return _git_entry_dir(entry, mode)
+    return None
+
+
+def _git_entry_dir(entry, mode):
+    if stat.S_ISLNK(mode):
+        return entry
+    if stat.S_ISDIR(mode):
+        return entry
+    if stat.S_ISREG(mode):
+        try:
+            line = orch_records.read_bounded(entry, 4096).decode('utf-8').strip()
+            if line.startswith('gitdir: '):
+                target = (entry.parent / line[8:]).resolve(strict=True)
+                if target.is_dir():
+                    return target
+        except (OSError, UnicodeError, RuntimeError):
+            return entry
+        return entry
+    return None
+
+
+def _safe_point_markers(project, lock_files, git_dir):
+    """One marker discovery for both status and the runner's safe-point gate."""
+    project = Path(project)
+    found = []
+    if git_dir is not None:
+        if Path(git_dir).is_symlink():
+            found.append('.git (cannot check)')
+        else:
+            try:
+                with os.scandir(git_dir) as entries:
+                    for entry in entries:
+                        if entry.name in GIT_MARKERS or any(
+                            entry.name.casefold() == name.casefold() and
+                            os.path.lexists(Path(git_dir) / name) and
+                            os.lstat(Path(git_dir) / name).st_ino == entry.inode()
+                            for name in GIT_MARKERS
+                        ):
+                            actual = Path(git_dir) / entry.name
+                            found.append(str(actual) if Path(git_dir) != project / '.git' else '.git/' + entry.name)
+            except OSError:
+                found.append('.git (cannot check)')
+    try:
+        boundary = project.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return found + ['project (cannot check)']
+    for name in lock_files:
+        path = Path(name)
+        candidate = path if path.is_absolute() else project / path
+        try:
+            if path.is_absolute():
+                # Resolve only prefixes through the trusted boundary. Keep every
+                # entry below it in its original spelling for the no-follow walk.
+                relative = None
+                for ancestor in (*reversed(candidate.parents), candidate):
+                    if Path(os.path.realpath(ancestor)) == boundary:
+                        relative = candidate.relative_to(ancestor)
+                        break
+            else:
+                relative = path
+            if relative is not None and ('..' in relative.parts or not relative.parts):
+                found.append(str(name) + ' (cannot check)')
+                continue
+            if relative is None:
+                # Outside the project, /tmp-style linked ancestors are ordinary
+                # path spellings. Inspect only the final entry without following it.
+                parent = Path(os.path.realpath(candidate.parent))
+                parent.stat()
+                (parent / candidate.name).lstat()
+                found.append(str(name))
+                continue
+            current = boundary
+            parts = relative.parts
+            for part in parts:
+                current = current / part
+                if stat.S_ISLNK(current.lstat().st_mode):
+                    found.append(str(name))
+                    break
+            else:
+                found.append(str(name))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            found.append(str(name) + ' (cannot check)')
+    return found
+
+
+def cmd_status_store(store, project, lock_files=None):
+    raw = store.read('state.json')
+    if raw is None:
+        status = 'no runner state'
+    else:
+        try:
+            status = json.dumps(orch_records.parse_json(raw), indent=1)
+        except (ValueError, RecursionError):
+            status = 'runner state unreadable'
+    from .runner_policy import DEFAULT_POLICY
+    markers = _safe_point_markers(project, DEFAULT_POLICY['lock_files'] if lock_files is None else lock_files,
+                                  _status_git_dir(project))
+    if markers:
+        status += '\nSafe point blocked by: ' + ', '.join(markers)
+    from . import runner_migration
+    try:
+        if runner_migration.pending(store):
+            status += '\n' + runner_migration.HOLD
+    except runner_migration.MigrationHeld as error:
+        status += '\n' + str(error)
+    return status
 
 
 RUNNER_OFF = "Runner sessions need S26 containers (owner decision 1048); not offered in 0.8.87."
 
 
-def main(argv=None):
+def runner_refused():
+    """GL-ACT-3 (D1078; owner decision 1048 A: runner children run ONLY inside S26 containers). The runner stays off
+    while containers are switched off (`container_launch.SETTINGS` None) or ANY go-live gate in
+    `container_launch.ACTIVATION_BLOCKERS` is open. There is no separate switch: the reviewed change that removes the
+    last gate is the one that turns the runner on. Fails closed when the launch module cannot be read and, U1 fix
+    round 2 (L3), when the switch is not a ContainerLaunchConfig or the gates are anything but an empty tuple."""
+    try:
+        from . import container_launch
+        settings, gates = container_launch.SETTINGS, container_launch.ACTIVATION_BLOCKERS
+        on = isinstance(settings, container_launch.ContainerLaunchConfig) and type(gates) is tuple and len(gates) == 0
+        return not on
+    except Exception:
+        return True
+
+
+def _owner_run_context(project, state_root, host_client, sd, *, since=None, until=None, store=None, anchor=None,
+                       legacy=False):
+    """Resolve once for policy, Lifetime and the runner's settings; starts no runner or child.
+
+    U6b: a registered project's policy comes from its protected owner state. U7: an unregistered (legacy) project keeps
+    today's default policy and project-local Lifetime; a registered project's Lifetime lives in its protected store."""
+    from .collector_paths import CollectorPaths
+    from .runner_lifetime import Lifetime, ProductEndpoint
+    root = CollectorPaths(state_root).root
+    policy = load_policy() if legacy else load_policy(project=project, state_root=root)
+    endpoint = ProductEndpoint(root, project, host_client, since=since, until=until)
+    if store is not None:
+        lifetime = store.make_lifetime(endpoint)
+    else:
+        lifetime = Lifetime(sd / 'lifetime.json', endpoint, anchor=Path(project) if anchor is None else anchor)
+    return policy, lifetime, root
+
+
+def _handle_store_refused(body):
+    @functools.wraps(body)
+    def wrapped(argv=None, **kwargs):
+        from .runner_store import StoreRefused
+        try:
+            return body(argv, **kwargs)
+        except StoreRefused as error:
+            print(str(error), file=sys.stderr)
+            return 2
+        except ExceptionGroup as error:
+            if error.subgroup(StoreRefused) is None:
+                raise
+            # Keep the refusal plain without hiding other cleanup failures or
+            # their context. Nested cleanup groups can originate in the launcher.
+            def report(failure):
+                if isinstance(failure, ExceptionGroup):
+                    for child in failure.exceptions:
+                        report(child)
+                else:
+                    message = str(failure) if isinstance(failure, StoreRefused) else f'{type(failure).__name__}: {failure}'
+                    print(message, file=sys.stderr)
+                for note in getattr(failure, '__notes__', ()):
+                    print(note, file=sys.stderr)
+            report(error)
+            return 2
+    return wrapped
+
+
+@_handle_store_refused
+def _message_file(path):
+    return orch_records.read_bounded(Path(path), 10000).decode("utf-8")
+
+
+@_handle_store_refused
+def main(argv=None, *, admission=None):
     ap = argparse.ArgumentParser(prog="orch")
     ap.add_argument("cmd", choices=["run", "record", "handoff-get", "say", "status", "stop", "pause", "resume", "phase-done", "handoff-now",
-                                        "release-custody"])
+                                        "release-custody", "policy"])
     ap.add_argument("text", nargs="?")
     ap.add_argument("--project", default=os.getcwd())
     ap.add_argument("--policy")
@@ -2456,13 +3325,82 @@ def main(argv=None):
     ap.add_argument("--since", type=int)
     ap.add_argument("--until", type=int)
     a = ap.parse_args(argv)
-    if a.cmd == "run":              # D1078 / owner decision 1048 A: not offered before S26 go-live
+    if admission is not None:
+        if (Path(a.project).resolve() != admission.project or
+                (a.state_root is not None and a.state_root.resolve() != admission.state) or a.policy is not None):
+            print("Runner roots differ from protected admission.", file=sys.stderr)
+            return 2
+        a.project, a.state_root = str(admission.project), admission.state
+    if a.cmd == "run" and runner_refused():  # D1078 / GL-ACT-3: not offered before every S26 go-live gate closes
         print(RUNNER_OFF, file=sys.stderr)
         return 2
-    sd = Path(a.project) / ".orch"
+    if a.cmd == "policy":
+        from . import runner_policy, runner_store
+        if a.policy is not None or a.state_root is not None:
+            print('Policy path and --state-root overrides are refused; use registry-resolved owner state.', file=sys.stderr)
+            return 2
+        try:
+            runner_policy._owner_only()
+            if a.text is None:
+                policy = runner_policy.read_owner_policy(a.project)
+            else:
+                policy = runner_policy.update_owner_policy(a.project, runner_policy.decode_policy(a.text))
+        except runner_store.StoreBusy:
+            return _owner_store_busy(a.cmd)
+        except (ValueError, OSError, runner_store.StoreRefused) as error:
+            print(str(error), file=sys.stderr)
+            return 2
+        print(json.dumps(policy, allow_nan=False, sort_keys=True))
+        return 0
+    from . import runner_store
+    try:
+        store = runner_store.open_owner_store(a.project, a.state_root)
+    except runner_store.StoreBusy:
+        if a.cmd == 'status':
+            raise
+        return _owner_store_busy(a.cmd)
+    except runner_store.StoreRefused as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    # Mutations keep authority-check + effect atomic. Status takes per-read locks;
+    # run owns its lifecycle locks and remains behind the activation gate.
+    try:
+        with store.locked() if store is not None and a.cmd not in ('status', 'run') else contextlib.nullcontext():
+            return _owner_command(a, ap, store, admission=admission)
+    except runner_store.StoreBusy:
+        if a.cmd == 'status':
+            raise
+        return _owner_store_busy(a.cmd)
+
+
+def _owner_store_busy(command):
+    name = command.upper()
+    print(f'{name} was not recorded: the shared store lock is busy with another owner command or migration. '
+          f'Migration keeps this lock through custody checks and the authority switch; retry {name} when it releases. '
+          'Legacy control files cannot bypass the migration fence.', file=sys.stderr)
+    return 2
+
+
+
+def _owner_command(a, ap, store, *, admission=None):
+    from . import runner_store
+    if store is not None:
+        from . import runner_migration
+        try:
+            held = runner_migration.pending(store)
+        except runner_migration.MigrationHeld as error:
+            print(str(error), file=sys.stderr)
+            return 2
+        if held and a.cmd not in ('stop', 'pause', 'status'):
+            print(runner_migration.HOLD, file=sys.stderr)
+            return 2
+        _legacy_warnings(a.project)
+    sd = store.root if store is not None else Path(a.project) / '.orch'
+    state_root = sd.parents[2] if store is not None else a.state_root
+    anchor = store.root if store is not None else Path(a.project)
     if a.cmd == "record":      # record <step|decision|question|answer> TEXT  (answer takes the question id)
         kind, _, rest = (a.text or "").partition(" ")
-        rec = orch_records.Records(sd / "records", anchor=Path(a.project))
+        rec = store.records() if store is not None else orch_records.Records(sd / 'records', anchor=anchor)
         if kind == "step":
             rec.set_step(rest)
         elif kind == "decision":
@@ -2475,8 +3413,11 @@ def main(argv=None):
             from . import spiral_records
             from .health_spiral_drift import InputInvalid
             try:
-                spiral_records.write_project(sd / 'records', json.loads(rest), seal_root=a.state_root,
-                                             now_ms=int(time.time() * 1000))  # A3X3-1: the production clock
+                if store is not None:
+                    store.write_project(orch_records.parse_json(rest), state_root=state_root, now_ms=int(time.time() * 1000))
+                else:
+                    spiral_records.write_project(sd / 'records', orch_records.parse_json(rest), seal_root=state_root,
+                                                 now_ms=int(time.time() * 1000))
             except (ValueError, OSError, InputInvalid, RecursionError):
                 ap.error('record project needs a valid versioned project JSON object')
         elif kind == 'settings':
@@ -2487,35 +3428,78 @@ def main(argv=None):
         else:
             ap.error("record needs step|decision|question|answer TEXT or project JSON")
     elif a.cmd == "handoff-get":
-        print(json.dumps(orch_records.handoff_get(sd / "records"), indent=1))
+        print(json.dumps(store.records().get() if store is not None else orch_records.handoff_get(sd / 'records'), indent=1))
     elif a.cmd == "say":
-        cmd_say(sd, a.text or "")
+        if store is not None:
+            store.append('inbox.jsonl', (json.dumps({'ts': time.time(), 'text': a.text or ''}) + '\n').encode())
+        else:
+            cmd_say(sd, a.text or '')
     elif a.cmd == "status":
-        print(cmd_status(sd))
+        if store is None:
+            print(cmd_status(sd))
+        else:
+            try:
+                lock_files = load_policy(a.policy, project=a.project, state_root=state_root)['lock_files']
+            except (OSError, ValueError, TypeError, runner_store.StoreRefused) as error:
+                print('Policy cannot be checked: ' + str(error))
+                lock_files = None
+            print(cmd_status_store(store, a.project, lock_files))
     elif a.cmd == "stop":
-        cmd_stop(sd)
+        if store is not None:
+            store.write('STOP', '')
+        else:
+            cmd_stop(sd)
     elif a.cmd == "pause":
-        _touch(sd, "PAUSE", "paused by owner")
+        if store is not None:
+            store.write('PAUSE', 'paused by owner')
+        else:
+            _touch(sd, 'PAUSE', 'paused by owner')
     elif a.cmd == "resume":
-        orch_records.remove(sd / "PAUSE", Path(a.project))
+        if store is not None:
+            store.remove('PAUSE')
+            store.remove('STOP')
+        else:
+            orch_records.remove(sd / 'PAUSE', anchor)
+            orch_records.remove(sd / 'STOP', anchor)
     elif a.cmd == "phase-done":
-        _touch(sd, "PHASE_DONE")
+        if store is not None:
+            store.write('PHASE_DONE', '')
+        else:
+            _touch(sd, 'PHASE_DONE')
     elif a.cmd == "handoff-now":
-        _touch(sd, "HANDOFF_NOW")
+        if store is not None:
+            store.write('HANDOFF_NOW', '')
+        else:
+            _touch(sd, 'HANDOFF_NOW')
     elif a.cmd == "release-custody":       # A4T-4: only with proof that every recorded process is gone
-        rc, text = cmd_release_custody(sd, a.project)
+        if a.text is not None:
+            rc, text = (release_billing_record(store, a.text) if store is not None else
+                        (1, 'Billing record recovery requires a registered project.'))
+        else:
+            rc, text = store.release_custody() if store is not None else cmd_release_custody(sd, anchor)
         print(text)
         return rc
     else:
-        msg = a.message or (Path(a.message_file).read_text() if a.message_file else None)
+        try:
+            msg = a.message or (_message_file(a.message_file) if a.message_file else None)
+        except (OSError, UnicodeError) as error:
+            print("Message file refused: %s" % error, file=sys.stderr)
+            return 2
         if not msg and not a.handoff:
             ap.error("run needs --message, --message-file or --handoff")
-        if a.state_root is None or not a.host_client:
+        if not a.host_client or (store is None and state_root is None):
             ap.error('run requires --state-root and --host-client for authenticated S3 continuation')
-        from .runner_lifetime import Lifetime, ProductEndpoint
-        lifetime = Lifetime(sd / 'lifetime.json', ProductEndpoint(a.state_root, a.project, a.host_client,
-                            since=a.since, until=a.until), anchor=Path(a.project))
-        r = Runner(a.project, load_policy(a.policy), lifetime=lifetime, settings_root=a.state_root)
+        from .runner_store import StoreRefused
+        try:
+            if a.policy is not None:
+                load_policy(a.policy)  # caller-selected policy paths are always refused (plainly, exit 2)
+            policy, lifetime, root = _owner_run_context(a.project, state_root, a.host_client, sd,
+                                                       since=a.since, until=a.until, store=store, anchor=anchor,
+                                                       legacy=store is None)
+        except (ValueError, StoreRefused) as error:
+            print(str(error), file=sys.stderr)
+            return 2
+        r = Runner(a.project, policy, state_dir=sd, lifetime=lifetime, settings_root=root, admission=admission)
         return r.run(first_message=msg, handoff_file=a.handoff, model=a.model, effort=a.effort,
                      console_input=True)
     return 0

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Any
 
 from .installed_catalogue import installed_context
+from .immutable_import import snapshot, parse_json
 
 
 LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
@@ -41,8 +41,8 @@ def _require_contained_file(path: Path, source_root: Path) -> None:
 
 def load_discovery_policy(path: Path) -> dict[str, Any]:
     try:
-        policy = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError, RecursionError) as exc:
+        policy = parse_json(snapshot(path, 1 << 20))
+    except (OSError, ValueError, RecursionError) as exc:
         raise CatalogError(f"cannot load discovery policy {path}: {exc}") from exc
     if policy.get("duplicate_policy") != "error":
         raise CatalogError("duplicate_policy must be 'error'; use explicit resolutions")
@@ -155,7 +155,7 @@ def _markdown_candidate(
     format_name: str,
     allowed_tools: set[str],
 ) -> dict[str, Any]:
-    text = path.read_text()
+    text = snapshot(path, 1 << 20).decode("utf-8")
     metadata = _frontmatter(text)
     errors: list[str] = []
     warnings: list[str] = []

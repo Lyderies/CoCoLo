@@ -1,0 +1,80 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-CON-1",
+   "source": "tests/requirements/s26-golive-u6c.json#GL-CON-1",
+   "statement": "From inside the container the child cannot read state and secret descendants, siblings of the mount root control.parent (raw answers, other runs, signed claim data), or the runner store. U6c proves the share and mount PLAN only; U17b and the live state-scratch-store-reads-refused probe remain required."
+  },
+  {
+   "id": "GL-CON-10",
+   "source": "tests/requirements/s26-golive-u6c.json#GL-CON-10",
+   "statement": "The VM share layout is settled for workspace, bridge scratch, login handling and egress records. The VM shares exactly one root on a Mac, never state or runner store. Authentication uses D-U0 trusted egress injection with private VM logins and proxy material, never workload login mounts. U6c proves the plan; owner-approved live vm-shares and provider authentication evidence remain required."
+  },
+  {
+   "id": "U6C-FIX-H1",
+   "source": "docs/requirements/s26/U6c-FIX-R1.md#H1",
+   "statement": "The input bind is exactly the current admitted run token staging leaf derived from its private launch journal record; parent and other-run leaves refuse."
+  },
+  {
+   "id": "U6C-FIX-M1",
+   "source": "docs/requirements/s26/U6c-FIX-R1.md#M1",
+   "statement": "Password-database owner home, its ancestors and inode aliases are private even with state and scratch outside home."
+  },
+  {
+   "id": "U6C-FIX-M2",
+   "source": "docs/requirements/s26/U6c-FIX-R1.md#M2",
+   "statement": "The workload workspace is exactly the active project registered for the protected runner store."
+  },
+  {
+   "id": "U6C-FIX-M3",
+   "source": "docs/requirements/s26/U6c-FIX-R1.md#M3",
+   "statement": "Callable-planner behavioural reds prove each safeguard; private state, store and scratch containment fixtures retain valid workload leaves."
+  },
+  {
+   "id": "U6C-FIX-L1",
+   "source": "docs/requirements/s26/U6c-FIX-R1.md#L1",
+   "statement": "The original private scratch must match the admitted run record's bridge workspace (control.parent); a caller decoy refuses."
+  },
+  {
+   "id": "U6C-FIX2-F1",
+   "source": "docs/requirements/s26/U6c-FIX-R2.md#F1",
+   "statement": "Bound journal reads are registered with their lifetime and past-limit proof; malformed records produce plain planning refusals."
+  },
+  {
+   "id": "U6C-FIX2-F2",
+   "source": "docs/requirements/s26/U6c-FIX-R2.md#F2",
+   "statement": "Share roots equal to or containing owner home refuse; registered projects beneath home are allowed without home inventory, and multi-linked shared files refuse."
+  },
+  {
+   "id": "U6C-FIX2-F3",
+   "source": "docs/requirements/s26/U6c-FIX-R2.md#F3",
+   "statement": "Removal-reds prove home containment and effective identity pins plus every journal token, descriptor, byte-size and record-authority safeguard."
+  },
+  {
+   "id": "U6C-FIX2-F4",
+   "source": "docs/requirements/s26/U6c-FIX-R2.md#F4",
+   "statement": "The admitted run token is a required planner argument and fixtures have no compatibility fallback for the run-layout authority."
+  },
+  {
+   "id": "U6C-FIX2-F5",
+   "source": "docs/requirements/s26/U6c-FIX-R2.md#F5",
+   "statement": "Every documented regression command includes go-live activation and lifetime-cap guard modules."
+  },
+  {
+   "id": "U6C-ACC-D1",
+   "source": "docs/requirements/s26/U6c-ACCEPT.md#D1",
+   "statement": "Pinned owner-home directory identity protects every shared and effective tree, refusing differently cased ancestors without inventorying home contents."
+  },
+  {
+   "id": "U6C-ACC-D2",
+   "source": "docs/requirements/s26/U6c-ACCEPT.md#D2",
+   "statement": "Malformed journal records, including top-level non-object JSON and parser AttributeError, produce plain planning refusals."
+  },
+  {
+   "id": "U6C-ACC-D3",
+   "source": "docs/requirements/s26/U6c-ACCEPT.md#D3",
+   "statement": "U6c fix2 documentation counts eleven test methods plus one helper and discloses refusal of internal project hard links at owner layout approval."
+  }
+ ]
+}

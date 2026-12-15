@@ -15,6 +15,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from tests.support import REPOSITORY_ROOT
 import tests.test_bridge as bridge_fixtures
+from tests import golive_native_paths
 
 from codex_agents import bridge, event_shapes
 
@@ -70,6 +71,8 @@ class EventShapeTests(unittest.TestCase):
         self.diagnostics.mkdir(mode=0o700)
         event_shapes.configure(self.diagnostics)
         self.addCleanup(event_shapes.configure, None)
+        golive_native_paths.sessions_root(self)  # never the developer's real owner state (fresh CI runners have none)
+        golive_native_paths.account_home(self)  # nor the developer's ~/.codex (fresh CI runners have none)
 
     def ask(self):
         (self.diagnostics / event_shapes.FLAG).touch(mode=0o600)

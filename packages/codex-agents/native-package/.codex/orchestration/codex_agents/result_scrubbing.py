@@ -1,0 +1,557 @@
+"""Host-only, fail-closed output inspection. State lives for one contained run."""
+import base64
+from collections import deque
+from copy import deepcopy
+import json
+import math
+import os
+import re
+import sys
+from urllib.parse import quote, unquote, urlsplit
+
+from .runner_records import read_bounded, UnsafeRecord
+
+MIN_SECRET_LENGTH = 16
+MIN_TRUNCATED_PREFIX = 8
+MAX_CREDENTIAL_VALUES = 128
+MAX_SECRET_BYTES = 4096
+MAX_INSPECTION_BYTES = 1024 * 1024
+MAX_INSPECTION_DEPTH = 64
+MAX_AUTH_DOTS = 16
+REFUSAL = 'contained result credentials could not be protected'
+_CREDENTIAL = re.compile(r'(?:^|_)(?:access_token|refresh_token|id_token|api_key|private_key|token|key|cookie|password|passwd|secret|credential)s?$', re.I)
+_METADATA_KEY = re.compile(r'(?:token_uri|.*_key_(?:id|path))$', re.I)
+_SHAPE_PREFIXES = ('sk-', 'ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'github_pat_',
+                   'AKIA', 'AIza', 'xoxa-', 'xoxb-', 'xoxp-', 'xoxr-', 'xoxs-', 'eyJ', 'Bearer ', 'Basic ')
+_SHAPE_TAIL = re.compile(r'\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[abprs]-|eyJ)[A-Za-z0-9._~+/=-]*$', re.I)
+
+
+def _credential_key(key):
+    key = re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '_', key)
+    return not _METADATA_KEY.fullmatch(key) and bool(_CREDENTIAL.search(key))
+# Structural and accounting fields are inspected but can never be rewritten.
+_PROTECTED = frozenset(('type', 'subtype', 'method', 'id', 'role', 'session_id', 'threadId',
+                        'turnId', 'itemId', 'usage', 'codex_usage', 'modelUsage', 'total_cost_usd',
+                        'cost_usd', 'duration_ms', 'duration_api_ms', 'num_turns', 'is_error',
+                        'tools', 'model', 'session_id', 'status', 'permissionMode', 'cwd'))
+_AUTH = re.compile(r'\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{15,}[A-Za-z0-9_~+/=-]', re.I)
+_AUTH_TAIL = re.compile(r'\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]*$', re.I)
+
+
+def _shape_patterns():
+    from .bridge import _SECRET_PATTERNS, _SECRET_ASSIGNMENT
+    # Use the stricter auth matcher here; the general bridge matcher includes
+    # sentence-ending periods in its token length and replacement.
+    return (_AUTH, *(pattern for pattern in _SECRET_PATTERNS
+                     if not pattern.pattern.startswith(r'\b[Bb]earer')), _SECRET_ASSIGNMENT)
+
+
+def _inspect(value, depth=0):
+    if depth > MAX_INSPECTION_DEPTH:
+        raise ValueError(REFUSAL)
+    if type(value) is dict:
+        for key, item in value.items():
+            if type(key) is not str:
+                raise ValueError(REFUSAL)
+            _inspect(item, depth + 1)
+    elif type(value) is list:
+        for item in value:
+            _inspect(item, depth + 1)
+    elif type(value) not in (str, int, float, bool, type(None)):
+        raise ValueError(REFUSAL)
+    elif type(value) is float and not math.isfinite(value):
+        raise ValueError(REFUSAL)
+    if depth == 0 and len(json.dumps(value, ensure_ascii=False).encode('utf-8')) > MAX_INSPECTION_BYTES:
+        raise ValueError(REFUSAL)
+
+
+def _forms(secret):
+    raw = secret.encode('utf-8')
+    forms = {secret, json.dumps(secret)[1:-1], json.dumps(secret, ensure_ascii=False)[1:-1],
+             quote(secret, safe=''), ''.join('%%%02X' % b for b in raw),
+             ''.join('\\u%04x' % ord(c) for c in secret)}
+    forms.update(quote(secret, safe=safe) for safe in ('/', '=', '+', '=+', '=/', '+/', '=+/'))
+    forms.update((raw.hex(), raw.hex().upper(), secret.replace('/', r'\/')))
+    forms.update(quote(form, safe='') for form in tuple(forms) if '%' in form)
+    forms |= {re.sub(r'%[0-9A-F]{2}', lambda m: m[0].lower(), form) for form in forms}
+    for offset in range(3):
+        for encode in (base64.b64encode, base64.urlsafe_b64encode):
+            # Ignore bits shared with unknown prefix/suffix bytes. These interior
+            # characters occur at all three alignments, padded or unpadded.
+            encoded = encode(b'\0' * offset + raw).decode('ascii')
+            forms.add(encoded[(offset * 8 + 5) // 6:((offset + len(raw)) * 8) // 6])
+            if offset == 0:
+                for width in (64, 76):
+                    for newline in ('\n', '\r\n'):
+                        forms.add(newline.join(encoded[i:i + width] for i in range(0, len(encoded), width)))
+    return forms
+
+
+def _canonical_escapes(text):
+    return re.sub(r'%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}', lambda match: match[0].lower(), text)
+
+
+def _form_pattern(form):
+    parts = re.split(r'(%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4})', form)
+    return ''.join(re.sub(r'[a-fA-F]', lambda m: '[' + m[0].lower() + m[0].upper() + ']', re.escape(part))
+                   if index % 2 else re.escape(part) for index, part in enumerate(parts))
+
+
+class ResultScrubber:
+    def __init__(self, folders=(), environ=None):
+        self._folders = tuple(folders)
+        self._environ = dict(os.environ if environ is None else environ)
+        self._values, self._identities, self._forms = set(), {}, ()
+        self._matchers, self._prefix_forms = (), ()
+        self._short_matchers, self._short_forms = set(), set()
+        self._protected_matchers = ()
+        # One original character before retained slots, scoped to identity/path.
+        self._left_context = {}
+        self._left_context_sizes = {}
+        self._left_context_bytes = 0
+        self._left_context_key_bytes = 0
+        self._carry = {}
+        self._pending = deque()
+        self._pending_sizes = {}
+        self._pending_bytes = 0
+        self._shape_continuations = set()
+        self._auth_continuations = {}
+        self._continuation_groups = {}
+        self._continuation_sizes = {}
+        self._continuation_bytes = 0
+        self._failed = False
+        try:
+            for name, value in self._environ.items():
+                if not isinstance(value, str):
+                    continue
+                if 'proxy' in name.lower():
+                    parsed = urlsplit(value if '://' in value else '//' + value)
+                    if parsed.username is not None:
+                        for part in (parsed.username, parsed.password or '', parsed.netloc.rsplit('@', 1)[0]):
+                            self._remember(part)
+                            self._remember(unquote(part))
+                elif _credential_key(name):
+                    self._remember(value)
+            self._refresh()
+        except (OSError, ValueError, UnicodeError, RecursionError, UnsafeRecord):
+            raise ValueError(REFUSAL) from None
+
+    def _remember(self, value):
+        if len(value.encode('utf-8')) > MAX_SECRET_BYTES:
+            raise ValueError(REFUSAL)
+        if not value:
+            return
+        self._values.add(value)
+        if len(self._values) > MAX_CREDENTIAL_VALUES:
+            raise ValueError(REFUSAL)
+
+    def _extract(self, value, credential=False):
+        if isinstance(value, str) and credential:
+            self._remember(value)
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                # Containers such as "tokens" don't make their metadata secret.
+                self._extract(item, _credential_key(key))
+        elif isinstance(value, list):
+            for item in value:
+                self._extract(item, credential)
+
+    def _refresh(self):
+        if self._failed:
+            raise ValueError(REFUSAL)
+        old = set(self._values)
+        for folder in self._folders:
+            for name in ('auth.json', '.credentials.json', 'credentials.json'):
+                path = folder / name
+                try:
+                    stat = path.lstat()
+                except FileNotFoundError:
+                    self._identities.pop(path, None)
+                    continue
+                identity = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+                if self._identities.get(path) == identity:
+                    continue
+                value = json.loads(read_bounded(path).decode('utf-8'))
+                _inspect(value)
+                if not isinstance(value, dict):
+                    raise ValueError(REFUSAL)
+                self._extract(value)
+                after = path.lstat()
+                if identity != (after.st_dev, after.st_ino, after.st_mtime_ns, after.st_ctime_ns, after.st_size):
+                    raise ValueError(REFUSAL)
+                self._identities[path] = identity
+        if self._values != old or not self._forms:
+            self._forms = tuple(sorted({form for value in self._values for form in ({value} if len(value) < MIN_SECRET_LENGTH else _forms(value))}, key=len, reverse=True))
+            short = {value for value in self._values if len(value) < MIN_SECRET_LENGTH}
+            self._matchers = tuple(re.compile((r'(?<![\w])' + _form_pattern(form) + r'(?![\w])')
+                                   if form in short else _form_pattern(form)) for form in self._forms)
+            self._prefix_forms = tuple(_canonical_escapes(form) for form in self._forms)
+            self._short_matchers = {matcher for form, matcher in zip(self._forms, self._matchers) if form in short}
+            self._short_forms = {_canonical_escapes(form) for form in short}
+            protected_forms = {form for value in self._values if len(value) >= MIN_TRUNCATED_PREFIX
+                               for form in ({value} if value in short else _forms(value))}
+            self._protected_matchers = tuple(matcher for form, matcher in zip(self._forms, self._matchers)
+                                             if form in protected_forms)
+
+    def _text(self, value, protected=False):
+        from .bridge import _SECRET_ASSIGNMENT
+        for matcher in (self._protected_matchers if protected else self._matchers):
+            value = matcher.sub('[removed]', value)
+        if not protected:
+            for matcher in _shape_patterns():
+                value = matcher.sub((lambda match: match[1] + '[removed]')
+                                    if matcher is _SECRET_ASSIGNMENT else '[removed]', value)
+        return value
+
+    def _scrub(self, value, protected=False):
+        if isinstance(value, str):
+            clean = self._text(value, protected)
+            if protected and clean != value:
+                raise ValueError(REFUSAL)
+            return clean
+        if isinstance(value, dict):
+            result = {}
+            for key, item in value.items():
+                self._scrub(key, True)
+                result[key] = self._scrub(item, protected or key in _PROTECTED
+                    or 'usage' in key.lower() or key.endswith('_tokens'))
+            return result
+        if isinstance(value, list):
+            return [self._scrub(item, protected) for item in value]
+        return value
+
+    def __call__(self, value):
+        try:
+            self._refresh()
+            _inspect(value)
+            return self._scrub(value)
+        except (OSError, ValueError, UnicodeError, RecursionError, UnsafeRecord):
+            self._failed = True
+            self._carry.clear()
+            self._left_context.clear()
+            self._left_context_sizes.clear()
+            self._left_context_bytes = 0
+            self._left_context_key_bytes = 0
+            self._clear_continuations()
+            raise ValueError(REFUSAL) from None
+
+    def _tail(self, text, left_context=''):
+        # Only suffixes that can still become a known secret need to be held.
+        # Long forms hold proper prefixes; short forms also hold a full match
+        # until its right boundary is known. Proven-safe prefixes release early.
+        text = _canonical_escapes(text)
+        size = 0
+        for form in self._prefix_forms:
+            short = form in self._short_forms
+            start = text.find(form[0], max(0, len(text) - len(form) + (0 if short else 1)))
+            while start != -1:
+                suffix = text[start:]
+                left = text[start - 1:start] if start else left_context
+                if form.startswith(suffix) and not (short and re.match(r'\w', left)):
+                    size = max(size, len(suffix))
+                    break
+                start = text.find(form[0], start + 1)
+        return size
+
+    @staticmethod
+    def _identity(value):
+        params = value.get('params') or {}
+        item = params.get('item') or value.get('item') or {}
+        message = value.get('message') or {}
+        kind = value.get('method', value.get('type', ''))
+        if 'content_block' in kind:
+            return ('claude', value.get('index'))
+        identifier = params.get('itemId', item.get('id'))
+        if identifier is not None:
+            return ('item', params.get('threadId'), params.get('turnId'), identifier)
+        if message.get('id') is not None:
+            return ('message', message['id'])
+        # Legacy frames without an identity still separate distinct delta streams.
+        return ('stream', params.get('threadId'), params.get('turnId'), kind)
+
+    def _replace(self, slots, start, end, replacement):
+        offset = 0
+        inserted = False
+        for frame, node, key in slots:
+            text = node[key]
+            limit = offset + len(text)
+            left, right = max(start, offset), min(end, limit)
+            if left < right:
+                node[key] = text[:left - offset] + (replacement if not inserted else '') + text[right - offset:]
+                change = (len(json.dumps(node[key], ensure_ascii=False).encode('utf-8'))
+                          - len(json.dumps(text, ensure_ascii=False).encode('utf-8')))
+                self._pending_sizes[id(frame)] += change
+                self._pending_bytes += change
+                inserted = True
+            offset = limit
+
+    @staticmethod
+    def _key_size(key):
+        # Charge tuples/strings plus conservative dict/set/index bookkeeping.
+        # Shared objects are deliberately charged per retained key.
+        parts = [key]
+        size = 1024
+        while parts:
+            part = parts.pop()
+            size += sys.getsizeof(part)
+            if isinstance(part, tuple):
+                parts.extend(part)
+        return size
+
+    def _set_left_context(self, key, char=''):
+        previous = self._left_context.pop(key, '')
+        self._left_context_bytes -= len(previous.encode('utf-8'))
+        if previous:
+            # Equal numeric identities can have different object sizes. Release
+            # the original charge, not a size recomputed from the lookup key.
+            self._left_context_key_bytes -= self._left_context_sizes.pop(key)
+        # Only a word character can change a short credential's left boundary.
+        if char and re.match(r'\w', char):
+            self._left_context[key] = char
+            self._left_context_bytes += len(char.encode('utf-8'))
+            size = self._key_size(key)
+            self._left_context_sizes[key] = size
+            self._left_context_key_bytes += size
+
+    def _start_continuation(self, key):
+        if key in self._shape_continuations:
+            return
+        size = self._key_size(key)
+        self._continuation_sizes[key] = size
+        self._continuation_bytes += size
+        self._shape_continuations.add(key)
+        identity = key[0]
+        self._continuation_groups.setdefault(identity[0], {}).setdefault(identity, set()).add(key)
+
+    def _end_continuation(self, key):
+        self._auth_continuations.pop(key, None)
+        size = self._continuation_sizes.pop(key, None)
+        if size is None:
+            return
+        self._continuation_bytes -= size
+        self._shape_continuations.discard(key)
+        identity = key[0]
+        group = self._continuation_groups[identity[0]]
+        group[identity].remove(key)
+        if not group[identity]:
+            del group[identity]
+        if not group:
+            del self._continuation_groups[identity[0]]
+
+    def _clear_continuations(self):
+        self._shape_continuations.clear()
+        self._auth_continuations.clear()
+        self._continuation_groups.clear()
+        self._continuation_sizes.clear()
+        self._continuation_bytes = 0
+
+    def _resolve(self, key, closing=False):
+        from .bridge import _SECRET_ASSIGNMENT
+        slots = self._carry[key]
+        originals = [node[field] for _, node, field in slots]
+        left_context = self._left_context.get(key, '')
+        text = ''.join(node[field] for _, node, field in slots)
+        auth_tail = 0
+        if key in self._shape_continuations:
+            prefix = self._auth_continuations.get(key, 0)
+            continuation = re.match(r'[A-Za-z0-9._~+/=-]*', text[prefix:])[0]
+            consumed = len(continuation)
+            if key in self._auth_continuations:
+                # A final dot may be punctuation. Keep only those undecided
+                # dots; an ensuing token character makes them internal.
+                consumed = len(continuation.rstrip('.'))
+                if len(continuation) == len(text) - prefix and not closing:
+                    auth_tail = len(continuation) - consumed
+            self._replace(slots, prefix, prefix + consumed, '')
+            if len(continuation) != len(text) - prefix or closing:
+                self._end_continuation(key)
+            text = text[:prefix] + text[prefix + consumed:]
+        # Apply each pattern to the current text, distributing edits into original
+        # fields. No held bytes ever migrate to a different frame or item.
+        for matcher in (*self._matchers, *_shape_patterns()):
+            matches = list(matcher.finditer(text))
+            for match in reversed(matches):
+                start = match.start(0)
+                if matcher in self._short_matchers:
+                    if start == 0 and re.match(r'\w', left_context):
+                        continue
+                    if match.end() == len(text) and not closing:
+                        continue
+                if matcher is _SECRET_ASSIGNMENT:
+                    start = match.end(1)
+                if matcher is _AUTH and not closing and not text[match.end():].strip('.'):
+                    self._start_continuation(key)
+                    self._auth_continuations[key] = 0
+                    auth_tail = len(text) - match.end()
+                elif matcher not in self._matchers and match.end() == len(text) and not closing:
+                    self._start_continuation(key)
+                self._replace(slots, start, match.end(), '[removed]')
+            text = ''.join(node[field] for _, node, field in slots)
+        # Ambiguous punctuation must never disappear merely because it was
+        # delivered in smaller frames. Refuse at the existing hold limit.
+        if auth_tail >= MAX_AUTH_DOTS:
+            raise ValueError(REFUSAL)
+        tail = self._tail(text, left_context)
+        shape = _SHAPE_TAIL.search(text)
+        if shape:
+            tail = max(tail, len(shape[0]))
+        for prefix in _SHAPE_PREFIXES:
+            for size in range(1, len(prefix)):
+                if (text.lower().endswith(prefix[:size].lower())
+                        and (len(text) == size or not re.match(r'\w', text[-size - 1]))):
+                    tail = max(tail, size)
+        # Short auth words are held but are not themselves evidence of a secret.
+        redaction_tail = tail
+        tail = max(tail, auth_tail)
+        auth = _AUTH_TAIL.search(text)
+        if auth:
+            if len(auth[0]) - len(auth[0].rstrip('.')) >= MAX_AUTH_DOTS:
+                raise ValueError(REFUSAL)
+            tail = max(tail, len(auth[0]))
+        if closing:
+            if redaction_tail >= MIN_TRUNCATED_PREFIX or shape:
+                self._replace(slots, len(text) - redaction_tail, len(text), '[removed]')
+            self._carry.pop(key)
+            self._set_left_context(key)
+            self._end_continuation(key)
+        elif tail:
+            offset = 0
+            retained = []
+            for slot, original in zip(slots, originals):
+                offset += len(slot[1][slot[2]])
+                if offset > len(text) - tail:
+                    retained.append(slot)
+                elif original:
+                    left_context = original[-1:]
+            if self._short_matchers:
+                self._set_left_context(key, left_context)
+            self._carry[key] = retained
+            if key in self._auth_continuations:
+                self._auth_continuations[key] = sum(len(node[field]) for _, node, field in retained) - auth_tail
+        else:
+            self._carry.pop(key)
+            # Offsets address retained slots only. An open continuation's next
+            # fresh frame must start at zero after all prior slots drain.
+            if key in self._auth_continuations:
+                self._auth_continuations[key] = 0
+            if self._short_matchers:
+                self._set_left_context(key, ''.join(originals)[-1:] or left_context)
+
+    def _drain(self):
+        blocked = {id(frame) for slots in self._carry.values() for frame, _, _ in slots}
+        output = []
+        while self._pending and id(self._pending[0]) not in blocked:
+            frame = self._pending.popleft()
+            self._pending_bytes -= self._pending_sizes.pop(id(frame))
+            output.append(frame)
+        return output
+
+    def feed(self, value):
+        try:
+            self._refresh()
+            _inspect(value)
+            if not isinstance(value, dict):
+                raise ValueError(REFUSAL)
+            clean = deepcopy(value)
+            identity = self._identity(clean)
+            kind = clean.get('method', clean.get('type', ''))
+            final = kind in ('result', 'turn.completed', 'turn/completed')
+            completed = kind in ('item.completed', 'item/completed', 'content_block_stop', 'message_stop')
+            # Claude messages and exec items are sequential. App-server delta
+            # items and Claude content blocks may interleave and close explicitly.
+            closing_keys = set()
+            if final or kind == 'message_stop' or identity[0] == 'message' or kind.startswith('item.'):
+                closing_keys.update(self._carry.keys() | self._left_context.keys())
+                families = set(self._continuation_groups) if final else set()
+                if kind == 'message_stop':
+                    families.update(('message', 'claude'))
+                if identity[0] == 'message':
+                    families.add('message')
+                if kind.startswith('item.'):
+                    families.add('item')
+                for family in families:
+                    for previous, keys in self._continuation_groups.get(family, {}).items():
+                        if final or kind == 'message_stop' or previous != identity:
+                            closing_keys.update(keys)
+            for key in closing_keys:
+                previous = key[0]
+                close = (final
+                         or (kind == 'message_stop' and previous[0] in ('message', 'claude'))
+                         or (identity[0] == 'message' and previous[0] == 'message' and previous != identity)
+                         or (kind.startswith('item.') and previous[0] == 'item' and previous != identity))
+                if close:
+                    if key in self._carry:
+                        self._resolve(key, closing=True)
+                    self._end_continuation(key)
+                    self._set_left_context(key)
+            # Include list delimiters/separators: sum(frame_bytes + 2) is the
+            # exact serialized size of a nonempty pending list. Edits adjust only
+            # the changed string's encoded size; no prior frame is reserialized.
+            size = len(json.dumps(clean, ensure_ascii=False).encode('utf-8')) + 2
+            self._pending.append(clean)
+            self._pending_sizes[id(clean)] = size
+            self._pending_bytes += size
+            active_paths = set()
+            def slot(node, key, path, protected):
+                item = node[key]
+                if isinstance(item, str) and not protected:
+                    stream = (identity, kind, path)
+                    active_paths.add(stream)
+                    self._carry.setdefault(stream, []).append((clean, node, key))
+                    self._resolve(stream, closing=final)
+                else:
+                    node[key] = walk(item, path, protected)
+            def walk(node, path=(), protected=False):
+                if isinstance(node, dict):
+                    for key in node:
+                        self._scrub(key, True)
+                        locked = protected or key in _PROTECTED or 'usage' in key.lower() or key.endswith('_tokens')
+                        slot(node, key, path + (key,), locked)
+                elif isinstance(node, list):
+                    for index in range(len(node)):
+                        slot(node, index, path + (index,), protected)
+                else:
+                    return self._scrub(node, protected)
+                return node
+            walk(clean)
+            # A path absent from this stream's next frame is released. Keep
+            # left context for still-held paths and for the current frame only.
+            for key in list(self._left_context):
+                if key[:2] == (identity, kind) and key not in active_paths and key not in self._carry:
+                    self._set_left_context(key)
+            if completed:
+                for key in list(self._carry):
+                    if key[0] == identity:
+                        self._resolve(key, closing=True)
+                for key in tuple(self._continuation_groups.get(identity[0], {}).get(identity, ())):
+                    self._end_continuation(key)
+                for key in list(self._left_context):
+                    if key[0] == identity:
+                        self._set_left_context(key)
+            if (self._pending_bytes + self._left_context_bytes + self._left_context_key_bytes
+                    + self._continuation_bytes > MAX_INSPECTION_BYTES):
+                raise ValueError(REFUSAL)
+            return self._drain()
+        except (OSError, ValueError, UnicodeError, RecursionError, UnsafeRecord, TypeError, AttributeError):
+            self._failed = True
+            self._carry.clear()
+            self._left_context.clear()
+            self._left_context_sizes.clear()
+            self._left_context_bytes = 0
+            self._left_context_key_bytes = 0
+            self._pending.clear()
+            self._pending_sizes.clear()
+            self._pending_bytes = 0
+            self._clear_continuations()
+            raise ValueError(REFUSAL) from None
+
+    def finish(self):
+        self(None)
+        for key in list(self._carry):
+            self._resolve(key, closing=True)
+        self._clear_continuations()
+        self._left_context.clear()
+        self._left_context_sizes.clear()
+        self._left_context_bytes = 0
+        self._left_context_key_bytes = 0
+        return self._drain()

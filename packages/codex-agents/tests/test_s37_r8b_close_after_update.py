@@ -514,6 +514,11 @@ class CloseAfterUpdateTests(unittest.TestCase):
         import sqlite3
         from tests.test_learning_source_image import LearningSourceImageTests
         from codex_agents import learning_store
+        # The account ledger this fixture opens takes its floor version from learning_store's own PACKAGE_VERSION, but
+        # build_identity patches only collector_client (read by the fence check): alone, learning_store was first
+        # imported here under that patch and bound the patched value; after any earlier module imported it, it kept the
+        # real one and the floor check refused. Pin it to the patched release so the result does not depend on import order.
+        self.enterContext(mock.patch.object(learning_store, 'PACKAGE_VERSION', self.releases[self.runtime]))
         case = LearningSourceImageTests()
         case.setUp()
         self.addCleanup(case.doCleanups)

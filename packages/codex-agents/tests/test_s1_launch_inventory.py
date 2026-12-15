@@ -39,17 +39,74 @@ class StructureTests(unittest.TestCase):
             self.assertTrue(reason.strip(), key)
             path, qualified = key.split(':')
             method = qualified.rsplit('.', 1)[-1]
-            header = '    def %s(self, ' % method
+            # A method detector (class body) or a module-level function detector (D1215); same injected sinks.
+            header, indent = (('    def %s(self, ' % method, '        ') if '.' in qualified
+                              else ('\ndef %s(' % method, '    '))
             self.assertEqual(1, sources[path].count(header), key)
             head, rest = sources[path].split(header, 1)
             line_end = rest.index('\n') + 1  # the first body line of the detector
             for sink in ('subprocess.run(["codex", "exec", "-"])\n', 'subprocess.Popen(words)\n'):
                 with self.subTest(detector=key, sink=sink):
-                    changed = head + header + rest[:line_end] + '        ' + sink + rest[line_end:]
+                    changed = head + header + rest[:line_end] + indent + sink + rest[line_end:]
                     launched, unprofiled = inventory({**sources, path: changed})
                     self.assertNotIn(key, launched['detectors'])
                     self.assertIn(key, launched['builders'])
                     self.assertIn(key, unprofiled)
+
+    @requirements('S1-2')
+    def test_contained_builders_and_attach_sinks_lose_their_exemption_when_misused(self):
+        """D1216: a contained builder that starts a process, or an attach sink fed anything but the engine attach
+        argv (for example the provider argv), is reported as missing."""
+        from tests.s1_launch_structure import ATTACH_SINKS, CONTAINED_BUILDERS
+        sources = self.sources()
+        self.assertEqual([], inventory(sources)[1])
+        for key in CONTAINED_BUILDERS:
+            path, qualified = key.split(':')
+            header = '    def %s(self, ' % qualified.rsplit('.', 1)[-1]
+            self.assertEqual(1, sources[path].count(header), key)
+            head, rest = sources[path].split(header, 1)
+            line_end = rest.index('\n') + 1
+            changed = head + header + rest[:line_end] + '        subprocess.Popen(words)\n' + rest[line_end:]
+            with self.subTest(builder=key):
+                self.assertIn(key, inventory({**sources, path: changed})[1])
+        for key in ATTACH_SINKS:
+            path = key.split(':')[0]
+            attach = 'argv = self.launcher.interactive_attach_arguments(self._started)'
+            self.assertEqual(1, sources[path].count(attach), key)
+            for replacement in ('argv = self.argv_for(model, effort)',
+                                attach + '\n            argv = self.argv_for(model, effort)'):
+                with self.subTest(sink=key, replacement=replacement):
+                    changed = sources[path].replace(attach, replacement)
+                    self.assertIn(key + ':unattached-process-argv', inventory({**sources, path: changed})[1])
+
+    @requirements('S1-2', 'GL-STORE-9')
+    def test_F2_contained_builder_profile_call_cannot_hide_unrelated_process(self):
+        from tests.s1_launch_structure import CONTAINED_BUILDERS
+        for key in CONTAINED_BUILDERS:
+            path, qualified = key.split(':')
+            cls, method = qualified.split('.')
+            source = (f'class {cls}:\n    def {method}(self, spec, argv):\n'
+                      '        child_launch(spec)\n        subprocess.Popen(argv)\n'
+                      '        return ["codex", "exec", "-"]\n')
+            with self.subTest(builder=key):
+                actual, missing = inventory({path: source})
+                self.assertIn(key + ':Popen', actual['sinks'])
+                self.assertIn(key, missing, 'a profile call cannot excuse a contained process sink')
+
+    @requirements('S1-2', 'GL-STORE-9')
+    def test_G2_contained_builder_without_launch_literals_rejects_process(self):
+        from tests.s1_launch_structure import CONTAINED_BUILDERS
+        for key in CONTAINED_BUILDERS:
+            path, qualified = key.split(':')
+            cls, method = qualified.split('.')
+            for profile in ('', '        child_launch(spec)\n'):
+                source = (f'class {cls}:\n    def {method}(self, spec, argv):\n'
+                          + profile + '        subprocess.Popen(argv)\n        return argv\n')
+                with self.subTest(builder=key, profile=bool(profile)):
+                    actual, missing = inventory({path: source})
+                    self.assertIn(key + ':Popen', actual['sinks'])
+                    self.assertIn(key, missing, 'contained membership alone must enforce the sink rule')
+                    self.assertIn(key, actual['builders'])
 
     @requirements('S1-2')
     def test_new_launch_and_bypass_controls(self):

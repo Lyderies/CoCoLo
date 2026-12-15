@@ -98,7 +98,7 @@ class PendingHandoff(unittest.TestCase):
         transport = self.transport(r)
         now, attempts, evaluations, cap_checks = [0.0], [], [], []
         r.mono = r.clock = lambda: now[0]
-        r._pending_handoff = ('hard', self.project / 'handoff.md', 'sealed', {'model': 'next'})
+        r._pending_handoff = ('hard', self.project / 'handoff.md', 'sealed', {'provider': 'codex', 'model': 'next'})
         phase = r.state_dir / 'PHASE_DONE'
         phase.parent.mkdir(parents=True, exist_ok=True)
         phase.write_text('done')

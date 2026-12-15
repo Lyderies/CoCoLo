@@ -5,6 +5,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 
@@ -26,6 +27,68 @@ sys.path.insert(0, str(ORCHESTRATION_ROOT))
 _SEAMS = types.ModuleType("cocolo_test_seams")
 _SEAMS.RUNNER_CHILD_ENV_PREFIXES = ("FAKE_",)
 sys.modules.setdefault("cocolo_test_seams", _SEAMS)
+
+
+CI_FACTOR_BOUNDS = (1.0, 3.0)  # D1747: the policy documents ci_factor 3.0 (CI run 8 p90 3.00; was 2.0, measured 1.2-2.0); outside 1-3 is a broken policy
+
+
+def ci_factor(policy=None):
+    """D1745C: the budget policy's CI factor (scripts/test-budget-policy.json) when the runner marks this a CI run
+    (COCOLO_TEST_CI=1, set by scripts/parallel_tests.py on GitHub runners), 1.0 elsewhere. A fixed wait that a loaded
+    2-lane shard on a 4-core runner can exceed is multiplied by it, as module budgets are. D1747: the value must be a
+    finite number within CI_FACTOR_BOUNDS; a missing, unreadable or out-of-range policy raises ValueError (never
+    silently infinite, NaN or huge). `policy` names another file, for the test of this check."""
+    import json
+    import math
+    if os.environ.get('COCOLO_TEST_CI') != '1':
+        return 1.0
+    path = policy or REPOSITORY_ROOT.parents[1] / 'scripts' / 'test-budget-policy.json'
+    try:
+        value = json.loads(Path(path).read_text(encoding='utf-8'))['ci_factor']
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(f'ci_factor unreadable in {path}: {error!r}') from None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+            or not CI_FACTOR_BOUNDS[0] <= value <= CI_FACTOR_BOUNDS[1]:
+        raise ValueError(f'ci_factor {value!r} in {path} must be a finite number within {CI_FACTOR_BOUNDS}')
+    return float(value)
+
+
+def status_when_ready(read, wait=None, poll=0.2, sleep=None, clock=None):
+    """The `(exit code, report)` of `read()` (one learning-status call), re-read while the collector's records are busy:
+    the designed answer (refusal_steps `status_ledger_busy`: "run learning-status again in a moment") is retried for at
+    most `wait` seconds (default 10 x ci_factor). Any other reply, including any other refusal, is returned at once, and
+    exhaustion returns the last busy reply, so the caller's assertion fails exactly as it would without the retry."""
+    import time
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    deadline = clock() + (10.0 * ci_factor() if wait is None else wait)
+    while True:
+        code, report = read()
+        busy = code != 0 and isinstance(report, dict) and report.get('reason_code') == 'status_ledger_busy'
+        if not busy or clock() >= deadline:
+            return code, report
+        sleep(poll)
+
+
+def owner_state_environment(test):
+    """D1718: the environment overrides that give a process this test starts (it runs `python -I` and reads the owner
+    state itself) a private home holding an empty prepared owner state (`.local/state/codex-agents`, 0700). Every such
+    process imports the runtime's native-spawn guard, which refuses every process it starts while the owner state folder
+    is unreadable, and a CI runner has none. The product check is untouched; only the account this test's children read
+    is the test's own. One home per test."""
+    cached = getattr(test, '_owner_state_environment', None)
+    if cached is None:
+        folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
+        test.addCleanup(folder.cleanup)
+        home = Path(os.path.realpath(folder.name)) / 'owner-home'
+        home.mkdir(mode=0o700)
+        (home / '.codex').mkdir(mode=0o700)  # D1761: an empty Codex home, as the personal-instructions check needs
+        state = home
+        for name in ('.local', 'state', 'codex-agents'):
+            state = state / name
+            state.mkdir(mode=0o700)
+        cached = test._owner_state_environment = {'HOME': str(home), 'XDG_STATE_HOME': str(home / '.local' / 'state')}
+    return dict(cached)
 
 
 def resolved_codex(version):
@@ -160,3 +223,23 @@ def stop_state_hosts(state_root, seconds: float = 15.0) -> None:
             found = hosts()
         if not found:
             return
+
+
+def run_installed_takeover(state, project, start_collector):
+    """The installer's `installed` step after a takeover run (0.8.101: the collector starts here, not in the run).
+
+    The intent is read afresh as the CLI does, so it names the journal the run left behind."""
+    from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
+    from codex_agents.takeover_preflight import read_plan
+    operations = OwnerOperations(
+        state, ORCHESTRATION_ROOT / "cli.py", project,
+        lambda: read_plan(state, project, runtime_locked=operations.descriptor is not None)["intent"])
+    operations.start_collector = started = mock.Mock(wraps=start_collector)
+    # 0.8.102 verify_collector proves the answering writer through the project's protected runtime copy; these
+    # harnesses start the collector with the test-home launcher and install no such copy, so only that proof is replaced.
+    operations.verify_collector = verify = mock.Mock(return_value=None)
+    result = run_owner_takeover(operations, action="installed")
+    # installed() proves the writer after the collector start and again as its retry-safe recheck (twice from
+    # `authorized`); from `account_done` or later only the recheck runs (once).
+    assert verify.call_count == (2 if started.called else 1), (verify.call_count, started.called)
+    return result

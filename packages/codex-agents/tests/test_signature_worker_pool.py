@@ -66,6 +66,7 @@ class SignatureWorkerPoolTests(unittest.TestCase):
     def setUp(self):
         self.fixture = capture_fixture.SignatureInputOwnerTests(
             "test_capture_matches_legacy_inputs_without_crypto_connections_or_writes")
+        self.addCleanup(self.clean_fixture)
         self.fixture.setUp()
         self.intake = SignatureJobIntake(self.fixture.views, SignatureIntakeLimits(2, 1, 8, 65536, 2))
         self.pool = None
@@ -87,6 +88,8 @@ class SignatureWorkerPoolTests(unittest.TestCase):
                     self.fail("fixed worker fixture did not drain")
                 time.sleep(0.002)
             self.assertFalse(any(slot.thread is not None and slot.thread.is_alive() for slot in self.pool._slots))
+
+    def clean_fixture(self):
         self.assertTrue(self.fixture.doCleanups(), "owned fixture cleanup failed")
 
     def make_pool(self, limits=None):
