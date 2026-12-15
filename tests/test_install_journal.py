@@ -358,6 +358,71 @@ with handover.locked(Path(sys.argv[2]), prepared["project"]) as folder:
                             handover.decide(folder, prepared, "fenced")
                         self.assertEqual(b"incomplete", path.read_bytes())
 
+    def staged_handover(self, home, root, runtime, interpreter, *, finish=True):
+        """One private (staged) hand-over for one release on real disposable folders, published the way a successful
+        install leaves it: both stages moved into place, the install record and lifetime pin written and both
+        publication markers present (finish=False stops before the final marker)."""
+        from setup_wizard import handover
+        project = hashlib.sha256(str(root).encode()).hexdigest()
+        store = home / ".codex/cocolo-setup" / project
+        bucket = home / ".codex/agent-orchestration" / project[:12]
+        args = ["learning-update-takeover", "--project-root", str(root), "--action", "run"]
+        with handover.preparation(home, root, runtime, interpreter, private=True) as verified:
+            pair = handover.preparing()
+            self.assertIsNotNone(pair)
+            (root / pair.name).mkdir(mode=0o700)
+            (root / pair.name / "module.pyc").write_bytes(b"bytecode")
+            (store / pair.name).mkdir(mode=0o700)
+            (store / pair.name / "module.py").write_bytes(b"source")
+            pair.after = pair.snapshot()
+
+            def publish(ticket):
+                ticket.publication(complete=False)
+                cache = root / ".codex/orchestration/.cocolo-bytecode" / runtime
+                cache.mkdir(parents=True)
+                (root / pair.name).rename(cache / interpreter)
+                bucket.mkdir(parents=True, exist_ok=True)
+                (store / pair.name).rename(bucket / runtime)
+                pins = bucket / ".pins"
+                pins.mkdir(exist_ok=True)
+                (pins / f"{runtime}.{interpreter}.install.json").write_bytes(b"{}")
+                (pins / (runtime + ".lifetime")).write_bytes(b"")
+                if finish:
+                    ticket.publication(complete=True)
+            pair.publish = publish
+            ticket = verified({"ready": True, "bytecode_digest": "c" * 64, "writes": []})
+            with handover.dispatch(ticket, args):
+                handover.receive(args)
+                handover.publish()
+        self.assertFalse((root / pair.name).exists())
+        self.assertFalse((store / pair.name).exists())
+        return store
+
+    @requirements("L11.2", why_not_scenario="Two successive staged hand-overs of different releases on disposable folders.")
+    def test_a_completed_staged_handover_of_an_earlier_release_lets_the_next_release_prepare(self):
+        """110H (D1813): the owner's update after a successful staged hand-over stopped at "update hand-over not
+        finished". 110H-1: an earlier record whose publication is complete is judged against the runtime and
+        interpreter recorded in it, not the incoming release's, so a completed, moved hand-over of a different
+        release lets the next preparation begin a new record (ordinary native verification still follows)."""
+        from setup_wizard import handover
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            root = home / "project"
+            root.mkdir()
+            older, newer, interpreter = "a" * 64, "d" * 64, "b" * 64
+            store = self.staged_handover(home, root, older, interpreter)
+            first, = store.glob("*.json")
+            self.assertEqual("entered", json.loads(first.read_bytes())["phase"])
+            with handover.preparation(home, root, newer, interpreter, private=True):
+                run = (store / "active").read_text().split(":")[0]
+                record = json.loads((store / (run + ".json")).read_bytes())
+                self.assertEqual(("preparing", newer, interpreter), (record["phase"], record["runtime"],
+                                                                     record["interpreter"]))
+                self.assertNotEqual(first.name, run + ".json")
+                self.assertEqual(".cocolo-stage-" + run, record["stage"])
+            self.assertEqual(2, len(list(store.glob("*.json"))))
+
 
 @requirements('RS-B-B4t-0', 'RS-B-B4t-10', why_not_scenario=(
     'Real disposable installs and wizard step 2 exercise file publication and recovery; '
