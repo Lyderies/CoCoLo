@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/108g/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "HS-WAIT-1",
+   "source": "tests/requirements/108g.json#HS-WAIT-1",
+   "statement": "A newly spawned project host that is still alive and has not failed is waited for up to 60 s before the start is refused."
+  },
+  {
+   "id": "HS-WAIT-2",
+   "source": "tests/requirements/108g.json#HS-WAIT-2",
+   "statement": "If the spawned project host process exits or reports a failure, the start is refused at once, not after the full wait."
+  },
+  {
+   "id": "HS-WAIT-3",
+   "source": "tests/requirements/108g.json#HS-WAIT-3",
+   "statement": "The start wait change leaves the runtime integrity checks, the host lock, the hint lock and publication validation unchanged; only the deadline value differs."
+  }
+ ]
+}

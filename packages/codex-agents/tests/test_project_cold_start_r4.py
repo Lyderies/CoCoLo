@@ -9,6 +9,7 @@ import threading
 import unittest
 
 from tests import test_project_service_startup as startup
+from test_framework import requirements
 
 
 class ColdStartConcurrentOpenTests(unittest.TestCase):
@@ -125,14 +126,17 @@ class HostStartWaitTests(unittest.TestCase):
                 served = client.ensure_project_host(state_root, Path(base), project)
         return served, clock.now - 1000.0
 
+    @requirements('HS-WAIT-1')
     def test_HS_WAIT_1_a_live_host_that_publishes_after_eight_seconds_is_waited_for(self):
         self.assertEqual(True, self.start(serves_after=30.0, exited=False)[0])
 
+    @requirements('HS-WAIT-1', 'HS-WAIT-3')
     def test_HS_WAIT_1_a_live_host_that_never_publishes_is_refused_after_sixty_seconds(self):
         served, waited = self.start(serves_after=10_000.0, exited=False)
         self.assertEqual(False, served)
         self.assertTrue(59.0 <= waited <= 61.0, waited)
 
+    @requirements('HS-WAIT-2')
     def test_HS_WAIT_2_a_host_that_exited_is_refused_at_once(self):
         served, waited = self.start(serves_after=10_000.0, exited=True)
         self.assertEqual(False, served)

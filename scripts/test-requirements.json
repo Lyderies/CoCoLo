@@ -5745,6 +5745,28 @@
   "source": "tests/requirements/s11.json#HM2A-9",
   "statement": "The module never touches the ledger, history or preparation state: no SQLite or ledger import, its pending reader is injected (owner thread, E1b-1)."
  },
+ "HS-WAIT-1": {
+  "checks": [
+   "codex:tests.test_project_cold_start_r4.HostStartWaitTests.test_HS_WAIT_1_a_live_host_that_never_publishes_is_refused_after_sixty_seconds",
+   "codex:tests.test_project_cold_start_r4.HostStartWaitTests.test_HS_WAIT_1_a_live_host_that_publishes_after_eight_seconds_is_waited_for"
+  ],
+  "source": "tests/requirements/108g.json#HS-WAIT-1",
+  "statement": "A newly spawned project host that is still alive and has not failed is waited for up to 60 s before the start is refused."
+ },
+ "HS-WAIT-2": {
+  "checks": [
+   "codex:tests.test_project_cold_start_r4.HostStartWaitTests.test_HS_WAIT_2_a_host_that_exited_is_refused_at_once"
+  ],
+  "source": "tests/requirements/108g.json#HS-WAIT-2",
+  "statement": "If the spawned project host process exits or reports a failure, the start is refused at once, not after the full wait."
+ },
+ "HS-WAIT-3": {
+  "checks": [
+   "codex:tests.test_project_cold_start_r4.HostStartWaitTests.test_HS_WAIT_1_a_live_host_that_never_publishes_is_refused_after_sixty_seconds"
+  ],
+  "source": "tests/requirements/108g.json#HS-WAIT-3",
+  "statement": "The start wait change leaves the runtime integrity checks, the host lock, the hint lock and publication validation unchanged; only the deadline value differs."
+ },
  "L1.1": {
   "checks": [
    "root:test_e2e_scripted_first_install.FirstInstallTests.test_invalid_file_leaves_private_state_absent",
