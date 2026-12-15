@@ -53,6 +53,15 @@ def ci_factor(policy=None):
     return float(value)
 
 
+def test_bound(seconds, policy=None):
+    """109c (owner Q1791): a fixed wall-clock bound in a test. `seconds` unchanged on a local run; `seconds` x ci_factor()
+    on a CI run (COCOLO_TEST_CI=1). A bad policy on CI raises ValueError (from ci_factor), never an unscaled bound."""
+    return seconds * ci_factor(policy) if os.environ.get('COCOLO_TEST_CI') == '1' else seconds
+
+
+test_bound.__test__ = False  # a helper, not a test, for runners that collect by name
+
+
 def status_when_ready(read, wait=None, poll=0.2, sleep=None, clock=None):
     """The `(exit code, report)` of `read()` (one learning-status call), re-read while the collector's records are busy:
     the designed answer (refusal_steps `status_ledger_busy`: "run learning-status again in a moment") is retried for at

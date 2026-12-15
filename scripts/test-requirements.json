@@ -1363,6 +1363,30 @@
   "source": "tests/requirements/ci-owner-state.json#CI-OWNER-STATE-2",
   "statement": "A module-level probe that starts a process while a test module is imported (the real-podman probe) runs under a private prepared owner state, so importing the module succeeds on a fresh runner account; the spawn guard is unchanged."
  },
+ "CIF-1": {
+  "checks": [
+   "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_1_local_returns_the_exact_value_and_ci_multiplies_by_the_factor",
+   "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_2_a_bad_policy_on_ci_raises_and_is_never_unscaled"
+  ],
+  "source": "tests/requirements/109c.json#CIF-1",
+  "statement": "tests.support.test_bound(seconds) returns seconds unchanged on a local run and seconds multiplied by ci_factor on a CI run."
+ },
+ "CIF-2": {
+  "checks": [
+   "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_1_local_returns_the_exact_value_and_ci_multiplies_by_the_factor",
+   "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_2_a_bad_policy_on_ci_raises_and_is_never_unscaled"
+  ],
+  "source": "tests/requirements/109c.json#CIF-2",
+  "statement": "On a CI run an unreadable, missing or out-of-range budget policy makes test_bound raise ValueError; it never returns the unscaled value silently."
+ },
+ "CIF-3": {
+  "checks": [
+   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_second_project_fresh_cli_observes_while_first_probe_process_is_held",
+   "codex:tests.test_e2a_wake_wire.WakeFinalFixTests.test_E2a_9_the_last_startup_probe_is_bounded_by_the_remaining_budget"
+  ],
+  "source": "tests/requirements/109c.json#CIF-3",
+  "statement": "The fixed wall-clock bounds that CI runs 10-13 tripped (billing CLI, open-client, wake-wire startup probe, service-host CLI) use test_bound; product timeouts and assertion meanings are unchanged."
+ },
  "CR-1": {
   "checks": [
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_claim_with_no_boot_recorded_is_never_released_by_the_boot_rule",

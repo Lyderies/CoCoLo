@@ -13,6 +13,7 @@ import unittest
 
 from tests import test_dispatch_client_runtime as dispatch_fixtures
 from tests.test_bridge import PARENT_GRANT
+from tests.support import test_bound
 
 from codex_agents.account_api import decode_account_response, encode_account_request
 from codex_agents import bridge, providers
@@ -56,7 +57,7 @@ class CliOpenClientRuntimeTests(unittest.TestCase):
         self.api.pump_owner()
 
     def wait_api(self, predicate):
-        end = time.monotonic()+12
+        end = time.monotonic()+test_bound(12)
         while not predicate():
             self.pump_account()
             self.assertLess(time.monotonic(), end, 'bounded original account progress expired')
