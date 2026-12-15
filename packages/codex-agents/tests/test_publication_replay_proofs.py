@@ -125,7 +125,9 @@ class PublicationProofSensitivityTests(unittest.TestCase):
             clock[0] += timeout  # emulate a thread that consumes the whole join timeout
 
         case.threads = [types.SimpleNamespace(name='stuck-host', join=join, is_alive=lambda: True)]
+        # The modelled budget is the local one (50 s + 10 s grace); on CI test_bound scales it (Q1791, D1810).
         with mock.patch.object(driver_b_tests, 'MODULE_END', 50), \
+                mock.patch.object(driver_b_tests, 'test_bound', lambda seconds: seconds), \
                 mock.patch.object(driver_tests.time, 'monotonic', side_effect=lambda: clock[0]):
             with self.assertRaises(AssertionError):
                 case.stop_services()
