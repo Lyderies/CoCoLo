@@ -5765,7 +5765,8 @@
  },
  "HS-WAIT-3": {
   "checks": [
-   "codex:tests.test_project_cold_start_r4.HostStartWaitTests.test_HS_WAIT_1_a_live_host_that_never_publishes_is_refused_after_sixty_seconds"
+   "codex:tests.test_dupd1_service_launch.ServiceLaunchTests.test_a_clone_start_whose_installed_runtime_differs_starts_nothing",
+   "codex:tests.test_dupd1_service_launch.ServiceLaunchTests.test_copy_is_pinned_before_verification_and_until_start_returns"
   ],
   "source": "tests/requirements/108g.json#HS-WAIT-3",
   "statement": "The start wait change leaves the runtime integrity checks, the host lock, the hint lock and publication validation unchanged; only the deadline value differs."

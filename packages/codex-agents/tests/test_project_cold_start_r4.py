@@ -126,17 +126,17 @@ class HostStartWaitTests(unittest.TestCase):
                 served = client.ensure_project_host(state_root, Path(base), project)
         return served, clock.now - 1000.0
 
-    @requirements('HS-WAIT-1')
+    @requirements('HS-WAIT-1', why_not_scenario='Deterministic injected clock and fake spawn; the real process start is covered by test_project_service_startup.')
     def test_HS_WAIT_1_a_live_host_that_publishes_after_eight_seconds_is_waited_for(self):
         self.assertEqual(True, self.start(serves_after=30.0, exited=False)[0])
 
-    @requirements('HS-WAIT-1')
+    @requirements('HS-WAIT-1', why_not_scenario='Deterministic injected clock and fake spawn; the real process start is covered by test_project_service_startup.')
     def test_HS_WAIT_1_a_live_host_that_never_publishes_is_refused_after_sixty_seconds(self):
         served, waited = self.start(serves_after=10_000.0, exited=False)
         self.assertEqual(False, served)
         self.assertTrue(59.0 <= waited <= 61.0, waited)
 
-    @requirements('HS-WAIT-2')
+    @requirements('HS-WAIT-2', why_not_scenario='Deterministic injected clock and fake spawn; the real process start is covered by test_project_service_startup.')
     def test_HS_WAIT_2_a_host_that_exited_is_refused_at_once(self):
         served, waited = self.start(serves_after=10_000.0, exited=True)
         self.assertEqual(False, served)
@@ -172,17 +172,17 @@ class HostStartWaitTests(unittest.TestCase):
                                                 lambda: clock.now >= 1000.0 + serves_after, 60.0, [], report_path, {})
         return served, clock.now - 1000.0
 
-    @requirements('HS-WAIT-2')
+    @requirements('HS-WAIT-2', why_not_scenario='Deterministic injected clock and fake spawn; the real process start is covered by test_project_service_startup.')
     def test_HS_WAIT_2_CI2_a_start_whose_host_ended_waits_for_another_live_host_that_publishes_after_eight_seconds(self):
         self.assertEqual(True, self.wait(other_host=True, serves_after=30.0)[0])
 
-    @requirements('HS-WAIT-2')
+    @requirements('HS-WAIT-2', why_not_scenario='Deterministic injected clock and fake spawn; the real process start is covered by test_project_service_startup.')
     def test_HS_WAIT_2_CI2_another_live_host_that_never_publishes_is_waited_for_up_to_the_sixty_second_deadline(self):
         served, waited = self.wait(other_host=True, serves_after=10_000.0)
         self.assertEqual(False, served)
         self.assertTrue(59.0 <= waited <= 61.0, waited)
 
-    @requirements('HS-WAIT-2')
+    @requirements('HS-WAIT-2', why_not_scenario='Deterministic injected clock and fake spawn; the real process start is covered by test_project_service_startup.')
     def test_HS_WAIT_2_R4_a_collision_with_no_live_host_waits_only_the_three_second_grace(self):
         served, waited = self.wait(other_host=None, serves_after=10_000.0, contended_reason='history_writer_busy')
         self.assertEqual(False, served)

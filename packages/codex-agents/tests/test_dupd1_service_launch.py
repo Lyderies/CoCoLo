@@ -76,7 +76,7 @@ class ServiceLaunchTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual([copy / '.codex/orchestration/project_host.py'], spawned)
 
-    @requirements('DUPD1-U1', 'GL-STORE-12', why_not_scenario=WHY)
+    @requirements('DUPD1-U1', 'GL-STORE-12', 'HS-WAIT-3', why_not_scenario=WHY)
     def test_a_clone_start_whose_installed_runtime_differs_starts_nothing(self):
         project = self.installed()
         changed = project / '.codex/orchestration/project_host.py'
@@ -113,7 +113,7 @@ class ServiceLaunchTests(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual([], spawned)
 
-    @requirements('GL-STORE-12', why_not_scenario=WHY)
+    @requirements('GL-STORE-12', 'HS-WAIT-3', why_not_scenario=WHY)
     def test_copy_is_pinned_before_verification_and_until_start_returns(self):
         from codex_agents import host_commands, project_host_client
         project = self.installed()

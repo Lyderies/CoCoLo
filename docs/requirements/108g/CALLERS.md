@@ -50,7 +50,7 @@ service, where the host exits at once). Modules that assert the refusal codes we
 
 ## HS-WAIT-3 evidence (integrity, locks, publication validation unchanged)
 The only product change is the constant value (diff of `project_host_client.py`; the runtime digest and the module's AST
-hash pins moved with it). Existing tests that exercise those paths and passed: `test_dupd1_service_launch`
+hash pins moved with it). HS-WAIT-3 is linked in the catalogue to the two `test_dupd1_service_launch` tests below (tagged `HS-WAIT-3`). Existing tests that exercise those paths and passed: `test_dupd1_service_launch`
 (`test_a_clone_start_whose_installed_runtime_differs_starts_nothing`, `test_copy_is_pinned_before_verification_and_until_start_returns`,
 `test_editing_helper_and_its_local_digest_is_refused`), `test_u20_helper_corrections`
 (`test_valid_protected_host_tamper_refuses_real_spawn_boundary`), `test_project_service_startup` (`test_CI2_*`, hint and host lock).
