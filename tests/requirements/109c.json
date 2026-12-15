@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/109c/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "CIF-1",
+   "source": "tests/requirements/109c.json#CIF-1",
+   "statement": "tests.support.test_bound(seconds) returns seconds unchanged on a local run and seconds multiplied by ci_factor on a CI run."
+  },
+  {
+   "id": "CIF-2",
+   "source": "tests/requirements/109c.json#CIF-2",
+   "statement": "On a CI run an unreadable, missing or out-of-range budget policy makes test_bound raise ValueError; it never returns the unscaled value silently."
+  },
+  {
+   "id": "CIF-3",
+   "source": "tests/requirements/109c.json#CIF-3",
+   "statement": "The fixed wall-clock bounds that CI runs 10-13 tripped (billing CLI, open-client, wake-wire startup probe, service-host CLI) use test_bound; product timeouts and assertion meanings are unchanged."
+  }
+ ]
+}

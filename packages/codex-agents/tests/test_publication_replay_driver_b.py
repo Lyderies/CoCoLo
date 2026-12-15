@@ -15,6 +15,7 @@ import unittest
 from unittest import mock
 
 from tests import test_lost_run_settlement as lost
+from tests.support import test_bound
 from tests.test_project_driver import DriverHarness
 
 from codex_agents import project_driver, project_history, result_persistence
@@ -30,7 +31,7 @@ MODULE_END = None
 
 def setUpModule():
     global MODULE_END
-    MODULE_END = time.monotonic() + 50  # reserve ten seconds of the shared 60 s budget for cleanup
+    MODULE_END = time.monotonic() + test_bound(50)  # reserve ten seconds of the shared 60 s budget for cleanup (both x ci_factor on CI only, Q1791)
 
 
 class Observed:
@@ -38,17 +39,17 @@ class Observed:
 
     def remaining(self):
         remaining = MODULE_END - time.monotonic()
-        self.assertGreater(remaining, 0, 'D4 driver module exhausted its shared 50 s work deadline')
+        self.assertGreater(remaining, 0, 'D4 driver module exhausted its shared 50 s work deadline (x ci_factor on CI)')
         return remaining
 
-    def wait_for(self, condition, seconds=20):
-        return super().wait_for(condition, seconds=min(seconds, self.remaining()))
+    def wait_for(self, condition, seconds=None):
+        return super().wait_for(condition, seconds=min(test_bound(20) if seconds is None else seconds, self.remaining()))
 
     def stop_services(self):
         self.stop.set()
         for thread in reversed(self.threads):
-            thread.join(max(0, MODULE_END + 10 - time.monotonic()))
-            self.assertFalse(thread.is_alive(), thread.name + ' exceeded the shared 60 s module budget')
+            thread.join(max(0, MODULE_END + test_bound(10) - time.monotonic()))
+            self.assertFalse(thread.is_alive(), thread.name + ' exceeded the shared 60 s module budget (x ci_factor on CI)')
         self.assertEqual([], self.failures)
         workers = {'account-observation', 'signature-fixed-worker', 'codex-agents-collector', 'account-ingress'}
         self.assertEqual([], [t.name for t in threading.enumerate() if t.name in workers and t.is_alive()])
@@ -57,7 +58,7 @@ class Observed:
         """The separately registered cleanup shares teardown's module deadline."""
         stop.set()
         for thread in reversed(self.threads):
-            thread.join(max(0, MODULE_END + 10 - time.monotonic()))
+            thread.join(max(0, MODULE_END + test_bound(10) - time.monotonic()))
 
     def dispatch_result(self, context, route_path, run_handle):
         process = self.separate_dispatch(context, route_path, run_handle)

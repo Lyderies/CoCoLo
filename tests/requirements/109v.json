@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/109v/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "CRV-1",
+   "source": "tests/requirements/109v.json#CRV-1",
+   "statement": "A Claude primary's learning-review worker, verify and finish steps run: review_runner's default caller is never refused by the Codex-session guard of the protected runtime copy."
+  },
+  {
+   "id": "CRV-2",
+   "source": "tests/requirements/109v.json#CRV-2",
+   "statement": "A Codex primary keeps exactly the 0.8.108 review path: every step runs the verified protected runtime copy's CLI, pinned, and its session guard still decides; a review runner running inside a protected copy never selects the project CLI."
+  },
+  {
+   "id": "CRV-3",
+   "source": "tests/requirements/109v.json#CRV-3",
+   "statement": "The review caller chooses the project's installed CLI only when the existing host detection (codex_agents.hosts.detect_host_client) names the Claude host; an unknown, ambiguous or Codex host keeps the protected copy. No new environment flag decides it."
+  },
+  {
+   "id": "CRV-4",
+   "source": "tests/requirements/109v.json#CRV-4",
+   "statement": "A CoCoLo child session (COCOLO_CHILD_SESSION) is still refused as in 0.8.108, also when it carries Claude host markers."
+  }
+ ]
+}

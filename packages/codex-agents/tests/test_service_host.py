@@ -22,7 +22,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.support import TEMP_ROOT
+from tests.support import TEMP_ROOT, test_bound
 from codex_agents.client_runtime import runtime_hint_path
 from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
 from codex_agents.collector_paths import CollectorPaths, StateError
@@ -117,7 +117,7 @@ class ServiceHostTests(unittest.TestCase):
             '--state-root', str(self.state), '--project-root', str(self.project), *args],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.clients.append(process)
-        output, errors = process.communicate(timeout=15)
+        output, errors = process.communicate(timeout=test_bound(15))
         self.assertEqual(b'', errors)
         self.assertEqual(expected, process.returncode, output.decode(errors='replace'))
         return json.loads(output)

@@ -206,13 +206,17 @@ class ReviewTaskRoutingTests(unittest.TestCase):
 
     @requirements('CC-1')
     def test_security_worker_uses_runnable_astra_for_resolved_client(self):
+        # R109R-1 (D1797): the security worker is Claude Opus; Astra is the Codex verifier and keeps the client fallback.
         task = self.worker_task('security_review', 'high')
         for version, model in ((None, 'gpt-6-astra'), ('0.169.0', 'gpt-6-astra'),
                                ('0.177.0', 'gpt-6.3-astra'), ('0.177.1', 'gpt-6.3-astra')):
             with self.subTest(version=version):
                 route = self.route_with_client(task, version)
-                self.assertEqual(('codex', model, 'medium'),
+                self.assertEqual(('claude', 'claude-opus-5-5', 'high'),
                                  (route['provider'], route['model'], route['effort']))
+                verifier = route['verifier']
+                self.assertEqual(('codex', model, 'medium'),
+                                 (verifier['provider'], verifier['model'], verifier['effort']))
                 fallbacks = [row['client_model_fallback'] for row in route['availability']['candidates']
                              if 'client_model_fallback' in row]
                 self.assertEqual(model == 'gpt-6-astra', bool(fallbacks))
@@ -227,6 +231,8 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         codex = {'model': 'gpt-6.3-astra', 'effort': 'high'}
         claude = {'model': 'claude-sonnet-5-5', 'effort': 'high'}
         policy['routes']['families']['security']['default']['alternatives'] = [codex, claude]
+        # R109R-1: the shipped security cell now starts on Claude; this test exercises the Codex worker's alternatives.
+        policy['provider_candidates']['security']['default'].sort(key=lambda entry: entry['provider'] != 'codex')
         task = self.worker_task('security_review', 'high')
         registry, catalogue = routing.installed_context()
         gated_claude = replace(catalogue, models={
@@ -440,8 +446,8 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         confirm = route_task(self.worker_task('confirmation', 'low'), self.policy, primary_provider='claude')
         security = self.route_with_client(self.worker_task('security_review', 'high'), '0.177.1')
         self.assertNotEqual((confirm['model'], confirm['effort']), (security['model'], security['effort']))
-        self.assertEqual(('codex', 'gpt-6.3-astra', 'medium'), (security['provider'], security['model'], security['effort']))
-        self.assertEqual(('claude-opus-5-5', 'high'), (security['verifier']['model'], security['verifier']['effort']))
+        self.assertEqual(('claude', 'claude-opus-5-5', 'high'), (security['provider'], security['model'], security['effort']))
+        self.assertEqual(('gpt-6.3-astra', 'medium'), (security['verifier']['model'], security['verifier']['effort']))
         self.assertEqual(('gpt-6.1-sol', 'medium'), (confirm['verifier']['model'], confirm['verifier']['effort']))
 
     @requirements('RT2-REVIEW-1')
@@ -452,8 +458,8 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         worker = self.route_with_client(review_task_for(block), '0.177.1')
         verifier = route_task(review_runner.verifier_task('t-v', block, 'check it', ['reviews/x'], worker['provider'],
                                                           'd' * 64), self.policy, primary_provider='claude', **resolved_codex('0.177.1'))
-        self.assertEqual(('codex', 'gpt-6.3-astra', 'medium'), (worker['provider'], worker['model'], worker['effort']))
-        self.assertEqual(('claude', 'claude-opus-5-5', 'high'),
+        self.assertEqual(('claude', 'claude-opus-5-5', 'high'), (worker['provider'], worker['model'], worker['effort']))
+        self.assertEqual(('codex', 'gpt-6.3-astra', 'medium'),
                          (verifier['provider'], verifier['model'], verifier['effort']))
 
     @requirements('RT2-REVIEW-5')
@@ -468,15 +474,98 @@ class ReviewTaskRoutingTests(unittest.TestCase):
         self.assertEqual([('codex', 'gpt-6-luna', 'high'), ('claude', 'claude-haiku-5-5', 'high')],
                          first_two(p['provider_candidates']['verification']['bounded']))
         self.assertNotIn('high', p['risk_candidates']['verification']['bounded'])
-        self.assertEqual([('codex', 'gpt-6.1-sol', 'low'), ('claude', 'claude-haiku-5-5', 'medium')],
+        self.assertEqual([('codex', 'gpt-6.1-sol', 'low'), ('claude', 'claude-sonnet-5-5', 'medium')],
                          first_two(p['risk_candidates']['research']['exploratory']['low']))
         self.assertEqual([('codex', 'gpt-6.1-sol', 'medium'), ('claude', 'claude-sonnet-5-5', 'medium')],
                          first_two(p['risk_candidates']['research']['exploratory']['medium']))
         for risk in ('low', 'medium'):
             self.assertEqual([('claude', 'claude-sonnet-5-5', 'medium'), ('codex', 'gpt-6.1-sol', 'medium')],
                              first_two(p['risk_candidates']['research']['judgment'][risk]))
-        self.assertEqual([('codex', 'gpt-6.3-astra', 'medium'), ('claude', 'claude-opus-5-5', 'high')],
+        self.assertEqual([('claude', 'claude-opus-5-5', 'high'), ('codex', 'gpt-6.3-astra', 'medium')],
                          first_two(p['provider_candidates']['security']['default']))
+
+
+class ModelTable109rTests(unittest.TestCase):
+    """109r (D1797, owner answering Q1797): security reviews work on Claude Opus and verify on Codex Astra 6.3."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.policy = enable_providers(deepcopy(load_policy(POLICY_PATH)))
+
+    def worker(self, version):
+        task = review_runner.review_task('t-sec', valid_block('security_review'), 'review it', ['reviews/x'])
+        return route_task(task, self.policy, primary_provider='claude', **resolved_codex(version))
+
+    @requirements('R109R-1')
+    def test_security_review_high_routes_opus_worker_and_astra_63_verifier(self):
+        block = valid_block('security_review')
+        for primary in ('claude', 'codex'):
+            with self.subTest(primary=primary):
+                task = review_runner.review_task('t-sec', block, 'review it', ['reviews/x'])
+                worker = route_task(task, self.policy, primary_provider=primary, **resolved_codex('0.177.1'))
+                self.assertEqual(('claude', 'claude-opus-5-5', 'high'),
+                                 (worker['provider'], worker['model'], worker['effort']))
+                self.assertEqual(('codex', 'gpt-6.3-astra', 'medium'),
+                                 (worker['verifier']['provider'], worker['verifier']['model'],
+                                  worker['verifier']['effort']))
+                child = route_task(review_runner.verifier_task('t-v', block, 'check it', ['reviews/x'],
+                                                               worker['provider'], 'd' * 64),
+                                   self.policy, primary_provider=primary, **resolved_codex('0.177.1'))
+                self.assertEqual(('codex', 'gpt-6.3-astra', 'medium'),
+                                 (child['provider'], child['model'], child['effort']))
+
+    @requirements('R109R-1')
+    def test_security_verifier_falls_back_to_astra_6_on_an_older_codex_client(self):
+        for version in (None, '0.169.0'):
+            with self.subTest(version=version):
+                worker = self.worker(version)
+                self.assertEqual(('claude', 'claude-opus-5-5', 'high'),
+                                 (worker['provider'], worker['model'], worker['effort']))
+                verifier = worker['verifier']
+                self.assertEqual(('codex', 'gpt-6-astra', 'medium'),
+                                 (verifier['provider'], verifier['model'], verifier['effort']))
+                self.assertTrue(verifier.get('independent', True))
+
+    @requirements('R109R-1')
+    def test_security_cell_keeps_one_candidate_of_each_provider(self):
+        cell = [(c['provider'], c['model'], c['effort'])
+                for c in self.policy['provider_candidates']['security']['default']]
+        self.assertEqual([('claude', 'claude-opus-5-5', 'high'), ('codex', 'gpt-6.3-astra', 'medium')], cell)
+        self.assertEqual({'codex': {'model': 'gpt-6.3-astra', 'effort': 'medium'},
+                          'claude': {'model': 'claude-opus-5-5', 'effort': 'high'}},
+                         self.policy['verification']['by_cell']['security.default'])
+
+    @requirements('R109R-2')
+    def test_no_research_cell_routes_haiku_as_a_worker(self):
+        research = {'provider_candidates': self.policy['provider_candidates']['research'],
+                    'risk_candidates': self.policy['risk_candidates']['research']}
+        self.assertNotIn('claude-haiku-5-5', json.dumps(research))
+        bounded = self.policy['provider_candidates']['research']['bounded'][0]
+        self.assertEqual(('claude', 'claude-sonnet-5-5', 'high'),
+                         (bounded['provider'], bounded['model'], bounded['effort']))
+        low = self.policy['risk_candidates']['research']['exploratory']['low']
+        self.assertEqual([('codex', 'gpt-6.1-sol', 'low'), ('claude', 'claude-sonnet-5-5', 'medium')],
+                         [(c['provider'], c['model'], c['effort']) for c in low])
+
+    @requirements('R109R-3')
+    def test_other_cells_are_unchanged(self):
+        def cell(entries):
+            return [(c['provider'], c['model'], c['effort']) for c in entries]
+        pc = self.policy['provider_candidates']
+        self.assertEqual([('claude', 'claude-sonnet-5-5', 'high'), ('codex', 'gpt-6-luna', 'high')],
+                         cell(pc['research']['bounded_research']))
+        self.assertEqual([('claude', 'claude-sonnet-5-5', 'medium'), ('codex', 'gpt-6.1-sol', 'medium')],
+                         cell(pc['research']['judgment']))
+        self.assertEqual([('claude', 'claude-haiku-5-5', 'medium'), ('codex', 'gpt-6-luna', 'high')],
+                         cell(pc['inventory']['exploratory']))
+        self.assertEqual([('codex', 'gpt-6-luna', 'high'), ('claude', 'claude-haiku-5-5', 'high')],
+                         cell(pc['verification']['bounded']))
+        self.assertEqual(('gpt-6.3-astra', 'medium'),
+                         (self.policy['routes']['families']['security']['default']['model'],
+                          self.policy['routes']['families']['security']['default']['effort']))
+        self.assertEqual({'codex': {'model': 'gpt-6.3-astra', 'effort': 'low'},
+                          'claude': {'model': 'claude-opus-5-5', 'effort': 'medium'}},
+                         self.policy['verification']['by_cell']['planning.synthesis'])
 
 
 class ReviewTaskRefusalTextTests(unittest.TestCase):

@@ -1363,6 +1363,30 @@
   "source": "tests/requirements/ci-owner-state.json#CI-OWNER-STATE-2",
   "statement": "A module-level probe that starts a process while a test module is imported (the real-podman probe) runs under a private prepared owner state, so importing the module succeeds on a fresh runner account; the spawn guard is unchanged."
  },
+ "CIF-1": {
+  "checks": [
+   "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_1_local_returns_the_exact_value_and_ci_multiplies_by_the_factor",
+   "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_2_a_bad_policy_on_ci_raises_and_is_never_unscaled"
+  ],
+  "source": "tests/requirements/109c.json#CIF-1",
+  "statement": "tests.support.test_bound(seconds) returns seconds unchanged on a local run and seconds multiplied by ci_factor on a CI run."
+ },
+ "CIF-2": {
+  "checks": [
+   "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_1_local_returns_the_exact_value_and_ci_multiplies_by_the_factor",
+   "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_2_a_bad_policy_on_ci_raises_and_is_never_unscaled"
+  ],
+  "source": "tests/requirements/109c.json#CIF-2",
+  "statement": "On a CI run an unreadable, missing or out-of-range budget policy makes test_bound raise ValueError; it never returns the unscaled value silently."
+ },
+ "CIF-3": {
+  "checks": [
+   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_second_project_fresh_cli_observes_while_first_probe_process_is_held",
+   "codex:tests.test_e2a_wake_wire.WakeFinalFixTests.test_E2a_9_the_last_startup_probe_is_bounded_by_the_remaining_budget"
+  ],
+  "source": "tests/requirements/109c.json#CIF-3",
+  "statement": "The fixed wall-clock bounds that CI runs 10-13 tripped (billing CLI, open-client, wake-wire startup probe, service-host CLI) use test_bound; product timeouts and assertion meanings are unchanged."
+ },
  "CR-1": {
   "checks": [
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_claim_with_no_boot_recorded_is_never_released_by_the_boot_rule",
@@ -1383,6 +1407,38 @@
   ],
   "source": "tests/requirements/s47.json#CR-1",
   "statement": "A crashed run's capacity never counts again once uptime after a reboot passes its old clock reading. A claim's monotonic reading is bound to the boot it was taken in: the ledger keeps the boot it last saw (machine-local, never in a backup) and, when the boot changes, releases every run slot claimed before it as `crashed`, once, with both boots and the claim's reading in the release evidence. An unreadable boot identity, or a ledger with no boot record yet, keeps the older inference (uptime below the reading means a reboot). The read-only readers that release nothing (machine_idle, account_slot_health, account holds status) are bound to the same boot record: a claim of an earlier known boot is not counted as held by them (owner decision 670)."
+ },
+ "CRV-1": {
+  "checks": [
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_claude_primary_review_step_runs_the_real_project_cli"
+  ],
+  "source": "tests/requirements/109v.json#CRV-1",
+  "statement": "A Claude primary's learning-review worker, verify and finish steps run: review_runner's default caller is never refused by the Codex-session guard of the protected runtime copy."
+ },
+ "CRV-2": {
+  "checks": [
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_a_protected_runtime_never_selects_the_project_cli",
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_codex_primary_keeps_the_protected_copy_and_its_session_guard"
+  ],
+  "source": "tests/requirements/109v.json#CRV-2",
+  "statement": "A Codex primary keeps exactly the 0.8.108 review path: every step runs the verified protected runtime copy's CLI, pinned, and its session guard still decides; a review runner running inside a protected copy never selects the project CLI."
+ },
+ "CRV-3": {
+  "checks": [
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_a_protected_runtime_never_selects_the_project_cli",
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_claude_primary_review_step_runs_the_real_project_cli",
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_codex_primary_keeps_the_protected_copy_and_its_session_guard",
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_unknown_or_ambiguous_host_keeps_the_protected_copy"
+  ],
+  "source": "tests/requirements/109v.json#CRV-3",
+  "statement": "The review caller chooses the project's installed CLI only when the existing host detection (codex_agents.hosts.detect_host_client) names the Claude host; an unknown, ambiguous or Codex host keeps the protected copy. No new environment flag decides it."
+ },
+ "CRV-4": {
+  "checks": [
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_a_child_session_with_claude_markers_is_still_refused"
+  ],
+  "source": "tests/requirements/109v.json#CRV-4",
+  "statement": "A CoCoLo child session (COCOLO_CHILD_SESSION) is still refused as in 0.8.108, also when it carries Claude host markers."
  },
  "D1759-FRESH-ACCOUNT": {
   "checks": [
@@ -8112,6 +8168,13 @@
   "source": "tests/requirements/prompt-stdin.json#PROMPT-STDIN-927",
   "statement": "Provider task text is absent from argv and delivered through bounded stdin, closed after complete nonblocking delivery; Codex uses exec -, Claude uses one stream-json user message with stream-json output. Preserve launch fences and supply an adapter-based live probe."
  },
+ "PS-PATH-1": {
+  "checks": [
+   "codex:tests.test_golive_fix1.GuardFixTests.test_H1_unknown_executables_shells_wrappers_and_parse_failures_refuse"
+  ],
+  "source": "tests/requirements/109-ps.json#PS-PATH-1",
+  "statement": "The launch-guard test names the system ps by its real path (os.path.realpath('/bin/ps')), so it holds where /bin is a link to /usr/bin."
+ },
  "PY-MIN": {
   "checks": [
    "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_an_interpreter_older_than_3_14_is_refused_with_the_minimum_and_its_own_version",
@@ -8157,6 +8220,29 @@
   ],
   "source": "tests/requirements/0886-small.json#R0886-S2",
   "statement": "The identifier scanner's email rule needs a letter or digit in the local part, so unified-diff decorator lines are not emails, while real addresses are still found."
+ },
+ "R109R-1": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_security_cell_keeps_one_candidate_of_each_provider",
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_security_review_high_routes_opus_worker_and_astra_63_verifier",
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_security_verifier_falls_back_to_astra_6_on_an_older_codex_client"
+  ],
+  "source": "tests/requirements/109r.json#R109R-1",
+  "statement": "A high-risk security review routes Claude claude-opus-5-5 (high) as the worker and Codex gpt-6.3-astra (medium) as the verifier; the Astra 6.3 verifier still falls back to gpt-6-astra on older Codex clients."
+ },
+ "R109R-2": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_no_research_cell_routes_haiku_as_a_worker"
+  ],
+  "source": "tests/requirements/109r.json#R109R-2",
+  "statement": "No research policy cell routes claude-haiku-5-5 as a worker; those cells route claude-sonnet-5-5 at the same effort."
+ },
+ "R109R-3": {
+  "checks": [
+   "codex:tests.test_review_task_routing.ModelTable109rTests.test_other_cells_are_unchanged"
+  ],
+  "source": "tests/requirements/109r.json#R109R-3",
+  "statement": "Every other model-table cell is unchanged by the 109r change."
  },
  "RECOV-1": {
   "checks": [

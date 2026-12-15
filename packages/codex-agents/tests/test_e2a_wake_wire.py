@@ -21,7 +21,7 @@ import unittest
 from unittest import mock
 
 from tests import test_learning_store as store_tests
-from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
+from tests.support import ORCHESTRATION_ROOT, SHORT_TMP, test_bound
 from tests.learning_support import generate_test_owner_key
 from tests.test_rsf_s1_ingress import UPDATE_COMMAND, UPGRADE_MESSAGE
 
@@ -1001,7 +1001,7 @@ class WakeFinalFixTests(StoreBase):
         self.assertEqual(1, project_holds_schema.next_hold_due(store._connection))
         self.assertIn(('before', 1), guard.calls)  # published (pending) before the write, like take_hold
 
-    @requirements('E2a-9', why_not_scenario='The real collector startup pass in process; nothing is spawned.')
+    @requirements('E2a-9', 'CIF-3', why_not_scenario='The real collector startup pass in process; nothing is spawned.')
     def test_E2a_9_the_last_startup_probe_is_bounded_by_the_remaining_budget(self):
         self.register_many = [self.ledger.register_project(self._root(number), now_ms=1) for number in range(6)]
 
@@ -1016,7 +1016,7 @@ class WakeFinalFixTests(StoreBase):
             began = time.monotonic()
             server._reconcile_wakes(learning_store.WAKE_STARTUP_SECONDS)
             spent = time.monotonic() - began
-        self.assertLess(spent, learning_store.WAKE_STARTUP_SECONDS + 0.15)
+        self.assertLess(spent, learning_store.WAKE_STARTUP_SECONDS + test_bound(0.15))
         self.assertTrue(server._wake_cursor)  # the rest follows on the wake thread
 
     def _root(self, number):

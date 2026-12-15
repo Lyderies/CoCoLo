@@ -1067,7 +1067,7 @@ class ProviderRoutingTests(unittest.TestCase):
         sol, luna, new_sol = "gpt-6.1-sol", "gpt-6-luna", "gpt-6.2-sol"
         cheap = [claude(haiku, "medium"), codex(sol, "low")]
         expected = {
-            ("research", "bounded"): [claude(haiku, "high"), codex(luna, "high")],
+            ("research", "bounded"): [claude(sonnet, "high"), codex(luna, "high")],
             ("research", "judgment"): [claude(sonnet, "medium"), codex(sol, "medium")],
             ("verification", "bounded"): [codex(luna, "high"), claude(haiku, "high")],
             ("coding", "bounded"): [codex(sol, "medium"), claude(sonnet, "medium"), claude(haiku, "high")],
@@ -1077,7 +1077,7 @@ class ProviderRoutingTests(unittest.TestCase):
             ("coding", "default"): [claude(sonnet, "medium"), codex(new_sol, "medium")],
             ("inventory", "exploratory"): [claude(haiku, "medium"), codex(luna, "high")],
             ("planning", "synthesis"): [claude(opus, "medium"), codex("gpt-6.3-astra", "low")],
-            ("security", "default"): [codex("gpt-6.3-astra", "medium"), claude(opus, "high")],
+            ("security", "default"): [claude(opus, "high"), codex("gpt-6.3-astra", "medium")],
             ("hard_end_to_end", None): [claude(opus, "high"), codex("gpt-6.3-astra", "high")],
             ("reconnaissance", None): cheap,
             ("verification", "default"): [{"provider": "codex", "route": "codex_policy"}, claude(opus, "high")],
