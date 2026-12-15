@@ -19,6 +19,7 @@ import unittest
 from unittest import mock
 
 from tests import test_publication_retry as retry
+from tests.support import test_bound
 from tests import test_trial_run_driver_bugs as trial
 from tests.test_project_driver import DriverHarness
 
@@ -34,7 +35,7 @@ MODULE_END = None
 
 def setUpModule():
     global MODULE_END
-    MODULE_END = time.monotonic() + 50  # reserve ten seconds of the shared 60 s budget for cleanup
+    MODULE_END = time.monotonic() + test_bound(50)  # reserve ten seconds of the shared 60 s budget for cleanup (both x ci_factor on CI only, Q1791)
 
 
 class Observed:
@@ -51,7 +52,7 @@ class Observed:
     def stop_services(self):
         self.stop.set()
         for thread in reversed(self.threads):
-            thread.join(max(0, MODULE_END + 10 - time.monotonic()))
+            thread.join(max(0, MODULE_END + test_bound(10) - time.monotonic()))
             self.assertFalse(thread.is_alive(), thread.name + ' exceeded the shared 60 s module budget')
         self.assertEqual([], self.failures)
         workers = {'account-observation', 'signature-fixed-worker', 'codex-agents-collector', 'account-ingress'}
@@ -61,7 +62,7 @@ class Observed:
         """The separately registered cleanup shares teardown's module deadline."""
         stop.set()
         for thread in reversed(self.threads):
-            thread.join(max(0, MODULE_END + 10 - time.monotonic()))
+            thread.join(max(0, MODULE_END + test_bound(10) - time.monotonic()))
 
     def dispatch_result(self, context, route_path, run_handle):
         process = self.separate_dispatch(context, route_path, run_handle)
