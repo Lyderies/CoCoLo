@@ -5755,10 +5755,13 @@
  },
  "HS-WAIT-2": {
   "checks": [
+   "codex:tests.test_project_cold_start_r4.HostStartWaitTests.test_HS_WAIT_2_CI2_a_start_whose_host_ended_waits_for_another_live_host_that_publishes_after_eight_seconds",
+   "codex:tests.test_project_cold_start_r4.HostStartWaitTests.test_HS_WAIT_2_CI2_another_live_host_that_never_publishes_is_waited_for_up_to_the_sixty_second_deadline",
+   "codex:tests.test_project_cold_start_r4.HostStartWaitTests.test_HS_WAIT_2_R4_a_collision_with_no_live_host_waits_only_the_three_second_grace",
    "codex:tests.test_project_cold_start_r4.HostStartWaitTests.test_HS_WAIT_2_a_host_that_exited_is_refused_at_once"
   ],
   "source": "tests/requirements/108g.json#HS-WAIT-2",
-  "statement": "If the spawned project host process exits or reports a failure, the start is refused at once, not after the full wait."
+  "statement": "If the spawned project host process exits, the start is refused at once, except that a start whose host ended waits for another live host holding the host lock (CI2, up to the same 60 s deadline from the spawn) and, after a collision reason with no live holder, for a 3 s grace (R4). A host that stays alive is waited for to the deadline."
  },
  "HS-WAIT-3": {
   "checks": [

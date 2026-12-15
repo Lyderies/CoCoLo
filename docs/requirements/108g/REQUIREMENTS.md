@@ -28,9 +28,15 @@ start wait, not a second mechanism.
 
 - HS-WAIT-1: a newly spawned project host that is still alive and has not failed is waited for up to 60 s
   (`START_TIMEOUT_SECONDS = 60.0`) before the start is refused.
-- HS-WAIT-2: if the spawned host process exits (or reports a failure reason), the refusal is immediate, not after the wait:
-  the loop already ends when the process has exited, and only another live host that holds the host lock (CI2) or a
-  collision reason (R4, 3 s grace) is waited for. Unchanged.
+- HS-WAIT-2: if the spawned host process EXITS, the refusal is immediate (its fixed reason is read from its report file),
+  with two exceptions that wait for another start's host, both unchanged in kind: CI2 (another live host holds the host
+  lock and has not served yet: waited for until it serves or its lock is released, within the same 60 s deadline counted
+  from the spawn) and R4 (a collision reason, `history_writer_busy` or `history_service_unavailable`, with no live lock
+  holder: a 3 s grace). A host that reports a failure but stays alive is not detected early: the report is read only after
+  the process exits (the host exits straight after printing it), so such a host is waited for to the deadline.
 - HS-WAIT-3: integrity checks (runtime digest, pin, launch target), the host lock, the hint lock and publication
   validation are unchanged; only the deadline value changes.
 - Cost accepted: a host that hangs alive without ever publishing delays the refusal up to 60 s (instead of 8 s).
+
+## Caller audit and wait paths: see CALLERS.md. HS-WAIT-3 is verified by the diff (the only product change is the constant
+`START_TIMEOUT_SECONDS`) and by the existing integrity, lock and publication tests named in CALLERS.md.

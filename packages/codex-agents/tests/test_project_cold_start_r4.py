@@ -130,7 +130,7 @@ class HostStartWaitTests(unittest.TestCase):
     def test_HS_WAIT_1_a_live_host_that_publishes_after_eight_seconds_is_waited_for(self):
         self.assertEqual(True, self.start(serves_after=30.0, exited=False)[0])
 
-    @requirements('HS-WAIT-1', 'HS-WAIT-3')
+    @requirements('HS-WAIT-1')
     def test_HS_WAIT_1_a_live_host_that_never_publishes_is_refused_after_sixty_seconds(self):
         served, waited = self.start(serves_after=10_000.0, exited=False)
         self.assertEqual(False, served)
@@ -141,6 +141,52 @@ class HostStartWaitTests(unittest.TestCase):
         served, waited = self.start(serves_after=10_000.0, exited=True)
         self.assertEqual(False, served)
         self.assertLess(waited, 1.0)
+
+    def wait(self, *, other_host, serves_after, contended_reason=None):
+        """_spawn_and_wait for a host that exited at once: `other_host` is what `_host_alive` says of the project's
+        host lock (True = another live host holds it, None = nobody does). Returns (served, seconds waited)."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from codex_agents import project_host_client as client
+
+        class Clock:
+            now = 1000.0
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+        clock = Clock()
+        with tempfile.TemporaryDirectory(dir=tempfile.gettempdir()) as base:
+            report_path = Path(base) / 'report.json'
+            report_path.write_text(json.dumps({'ready': False, 'reason_code': contended_reason}) if contended_reason else '{}')
+            with mock.patch.object(client, 'time', clock), \
+                    mock.patch.object(client.os, 'posix_spawn', return_value=4242), \
+                    mock.patch.object(client.os, 'waitpid', return_value=(4242, 0)), \
+                    mock.patch.object(client, '_host_alive', return_value=other_host), \
+                    mock.patch.object(client, 'runtime_directory', return_value=Path(base)):
+                served = client._spawn_and_wait(mock.Mock(root=Path(base)), Path('host.py'), Path(base),
+                                                lambda: clock.now >= 1000.0 + serves_after, 60.0, [], report_path, {})
+        return served, clock.now - 1000.0
+
+    @requirements('HS-WAIT-2')
+    def test_HS_WAIT_2_CI2_a_start_whose_host_ended_waits_for_another_live_host_that_publishes_after_eight_seconds(self):
+        self.assertEqual(True, self.wait(other_host=True, serves_after=30.0)[0])
+
+    @requirements('HS-WAIT-2')
+    def test_HS_WAIT_2_CI2_another_live_host_that_never_publishes_is_waited_for_up_to_the_sixty_second_deadline(self):
+        served, waited = self.wait(other_host=True, serves_after=10_000.0)
+        self.assertEqual(False, served)
+        self.assertTrue(59.0 <= waited <= 61.0, waited)
+
+    @requirements('HS-WAIT-2')
+    def test_HS_WAIT_2_R4_a_collision_with_no_live_host_waits_only_the_three_second_grace(self):
+        served, waited = self.wait(other_host=None, serves_after=10_000.0, contended_reason='history_writer_busy')
+        self.assertEqual(False, served)
+        self.assertTrue(2.9 <= waited <= 3.2, waited)
 
 
 if __name__ == '__main__':
