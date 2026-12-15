@@ -357,8 +357,7 @@ def preparation(home, root, runtime, interpreter, *, private=False):
             # judged against that release's runtime and interpreter, never the incoming release's.
             earlier = (prior.get("runtime"), prior.get("interpreter"))
             if not all(isinstance(part, str) and re.fullmatch("[0-9a-f]{64}", part) for part in earlier):
-                raise PublicationUnconfirmed
-            same = earlier == (runtime, interpreter)
+                raise ValueError("invalid handover record")
             current = snapshot(*earlier)
             moved = (prior["phase"] == "entered" and all(current[k][-1] is None
                      for k in ("project_stage", "protected_stage")) and all(current[k][-1] is not None
@@ -369,8 +368,7 @@ def preparation(home, root, runtime, interpreter, *, private=False):
                 raise PublicationUnconfirmed from exc
             # A failed update's rollback removes the project's published candidate bytecode (the project is as it was);
             # the protected copy and the records stay, so the retry prepares the candidate again in the ordinary way.
-            # Only for the same release: an earlier release's missing published files stay unconfirmed.
-            discarded = (same and complete and not moved and prior["phase"] == "entered" and current["project"][-1] is None
+            discarded = (complete and not moved and prior["phase"] == "entered" and current["project"][-1] is None
                          and all(current[k][-1] is None for k in ("project_stage", "protected_stage"))
                          and all(current[k][-1] is not None for k in ("protected", "record", "lifetime")))
             if moved != complete and not discarded:

@@ -1021,7 +1021,8 @@ class FailedUpdateRollbackUnitTests(unittest.TestCase):
         self.assertEqual(0o755, self.mode(base, 'p'))
 
     def preparation(self, *, phase='entered', complete=True, project=None, stage=None, protected='p', record='r',
-                    lifetime='l', protected_stage=None, earlier='a' * 64):
+                    lifetime='l', protected_stage=None, earlier='a' * 64,
+                    earlier_interpreter='b' * 64):
         """handover.preparation over a recorded 'entered' request, with its disk facts given. Returns the exception
         class raised, or 'reached' when preparation went past the publication check (begin is the sentinel)."""
         import tempfile
@@ -1032,14 +1033,18 @@ class FailedUpdateRollbackUnitTests(unittest.TestCase):
         base = Path(tempfile.mkdtemp(dir=os.environ.get('TMPDIR')))
         self.addCleanup(shutil.rmtree, base, True)
         name = '.cocolo-stage-' + 'a' * 32
-        prior = dict(phase=phase, stage=name, runtime=earlier, interpreter='b' * 64)
+        prior = dict(phase=phase, stage=name, runtime=earlier, interpreter=earlier_interpreter)
         identities = {'project_stage': stage, 'protected_stage': protected_stage, 'registration': None}
 
         def identity(root, parts):
             return (identities[('project_stage' if parts == (name,) else 'protected_stage'
                                 if parts[-1] == name else 'registration')],)
 
-        def facts(*_):
+        def facts(home, root, key, runtime, interpreter):
+            # Present facts exist only for the release the earlier record names: snapshotting the incoming
+            # release's files instead finds nothing published.
+            if (runtime, interpreter) != (earlier, earlier_interpreter):
+                return dict(project=(None,), protected=(None,), record=(None,), lifetime=(None,))
             return dict(project=(project,), protected=(protected,), record=(record,), lifetime=(lifetime,))
         with mock.patch.object(handover, 'locked', lambda *a, **k: contextlib.nullcontext(0)), \
                 mock.patch.object(handover, '_previous', return_value=prior), \
@@ -1099,6 +1104,15 @@ class FailedUpdateRollbackUnitTests(unittest.TestCase):
                 self.assertEqual('unconfirmed', self.preparation(earlier=earlier, **options))
         # Not published at all and a stage still present: never resumed for a different release.
         self.assertEqual('value_error', self.preparation(earlier=earlier, project='c', complete=False, stage='s'))
+
+    @requirements('L11.2', why_not_scenario='The hand-over record read on disposable facts.')
+    def test_a_staged_record_without_a_valid_release_is_refused_as_invalid(self):
+        """110H (review r-ho LOW-2): a staged earlier record whose runtime or interpreter is missing or malformed is
+        refused as an invalid record (fail-closed), not reported as an unconfirmed publication."""
+        for earlier in (None, '', 'E' * 64, 'e' * 63, 7):
+            with self.subTest(earlier=earlier):
+                self.assertEqual('value_error', self.preparation(earlier=earlier, project='c'))
+                self.assertEqual('value_error', self.preparation(earlier_interpreter=earlier, project='c'))
 
     @requirements('L11.2', why_not_scenario='A wizard method with its collaborators stood in.')
     def test_a_pending_takeover_with_no_account_home_keeps_no_handover_record_and_still_prepares_and_hands_over(self):
