@@ -39,17 +39,17 @@ class Observed:
 
     def remaining(self):
         remaining = MODULE_END - time.monotonic()
-        self.assertGreater(remaining, 0, 'D4 driver module exhausted its shared 50 s work deadline')
+        self.assertGreater(remaining, 0, 'D4 driver module exhausted its shared 50 s work deadline (x ci_factor on CI)')
         return remaining
 
-    def wait_for(self, condition, seconds=20):
-        return super().wait_for(condition, seconds=min(seconds, self.remaining()))
+    def wait_for(self, condition, seconds=None):
+        return super().wait_for(condition, seconds=min(test_bound(20) if seconds is None else seconds, self.remaining()))
 
     def stop_services(self):
         self.stop.set()
         for thread in reversed(self.threads):
             thread.join(max(0, MODULE_END + test_bound(10) - time.monotonic()))
-            self.assertFalse(thread.is_alive(), thread.name + ' exceeded the shared 60 s module budget')
+            self.assertFalse(thread.is_alive(), thread.name + ' exceeded the shared 60 s module budget (x ci_factor on CI)')
         self.assertEqual([], self.failures)
         workers = {'account-observation', 'signature-fixed-worker', 'codex-agents-collector', 'account-ingress'}
         self.assertEqual([], [t.name for t in threading.enumerate() if t.name in workers and t.is_alive()])
