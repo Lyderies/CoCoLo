@@ -1384,6 +1384,38 @@
   "source": "tests/requirements/s47.json#CR-1",
   "statement": "A crashed run's capacity never counts again once uptime after a reboot passes its old clock reading. A claim's monotonic reading is bound to the boot it was taken in: the ledger keeps the boot it last saw (machine-local, never in a backup) and, when the boot changes, releases every run slot claimed before it as `crashed`, once, with both boots and the claim's reading in the release evidence. An unreadable boot identity, or a ledger with no boot record yet, keeps the older inference (uptime below the reading means a reboot). The read-only readers that release nothing (machine_idle, account_slot_health, account holds status) are bound to the same boot record: a claim of an earlier known boot is not counted as held by them (owner decision 670)."
  },
+ "CRV-1": {
+  "checks": [
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_claude_primary_review_step_runs_the_real_project_cli"
+  ],
+  "source": "tests/requirements/109v.json#CRV-1",
+  "statement": "A Claude primary's learning-review worker, verify and finish steps run: review_runner's default caller is never refused by the Codex-session guard of the protected runtime copy."
+ },
+ "CRV-2": {
+  "checks": [
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_a_protected_runtime_never_selects_the_project_cli",
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_codex_primary_keeps_the_protected_copy_and_its_session_guard"
+  ],
+  "source": "tests/requirements/109v.json#CRV-2",
+  "statement": "A Codex primary keeps exactly the 0.8.108 review path: every step runs the verified protected runtime copy's CLI, pinned, and its session guard still decides; a review runner running inside a protected copy never selects the project CLI."
+ },
+ "CRV-3": {
+  "checks": [
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_a_protected_runtime_never_selects_the_project_cli",
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_claude_primary_review_step_runs_the_real_project_cli",
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_codex_primary_keeps_the_protected_copy_and_its_session_guard",
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_unknown_or_ambiguous_host_keeps_the_protected_copy"
+  ],
+  "source": "tests/requirements/109v.json#CRV-3",
+  "statement": "The review caller chooses the project's installed CLI only when the existing host detection (codex_agents.hosts.detect_host_client) names the Claude host; an unknown, ambiguous or Codex host keeps the protected copy. No new environment flag decides it."
+ },
+ "CRV-4": {
+  "checks": [
+   "codex:tests.test_review_claude_host.ReviewCallerHostTests.test_a_child_session_with_claude_markers_is_still_refused"
+  ],
+  "source": "tests/requirements/109v.json#CRV-4",
+  "statement": "A CoCoLo child session (COCOLO_CHILD_SESSION) is still refused as in 0.8.108, also when it carries Claude host markers."
+ },
  "D1759-FRESH-ACCOUNT": {
   "checks": [
    "codex:tests.test_bridge_contract_boundary.BridgeContractBoundaryTests.test_dispatch_checks_resolved_client_before_claiming_or_launching"

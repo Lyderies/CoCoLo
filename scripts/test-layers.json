@@ -778,5 +778,6 @@
  "codex:tests.test_golive_mounts_socket": "scenario",
  "codex:tests.test_collector_startup_guard_socket": "scenario",
  "codex:tests.test_real_probe_process": "scenario",
- "codex:tests.test_real_probe_helpers": "unit"
+ "codex:tests.test_real_probe_helpers": "unit",
+ "codex:tests.test_review_claude_host": "scenario"
 }

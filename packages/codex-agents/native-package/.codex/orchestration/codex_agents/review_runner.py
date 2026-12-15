@@ -123,16 +123,51 @@ def _unique_reply(pairs):
     return reply
 
 
+def _claude_primary_caller() -> bool:
+    """109v CRV-1..4: whether this review runs for a Claude primary and may run the project's installed CLI.
+
+    Only the existing host detection decides (CRV-3): it must name the Claude provider's host client. An unknown,
+    ambiguous or Codex host, a CoCoLo child session (CRV-4) and a runner inside a protected runtime copy (CRV-2)
+    keep the protected copy, whose own gates decide as in 0.8.108."""
+    from .child_launch import CHILD_SESSION_MARKER
+    from .hosts import HostClientUnknown, detect_host_client
+    from . import installed_helpers
+    from .host_commands import HostCommandError, bound_project_root
+    if CHILD_SESSION_MARKER in os.environ:
+        return False
+    try:
+        if bound_project_root(installed_helpers.RUNTIME_ROOT) is not None:
+            return False
+    except HostCommandError:
+        return False
+    try:
+        host = detect_host_client(os.environ)
+    except HostClientUnknown:
+        return False
+    registry, _ = installed_context()
+    claude = registry.providers.get('claude')
+    return claude is not None and host in claude['host_clients']
+
+
 def project_cli(project_root: Path):
-    """The default caller: this project's installed CLI, isolated, one JSON reply per call."""
+    """The default caller: this project's installed CLI, isolated, one JSON reply per call.
+
+    A Codex primary (and any host that is not plainly Claude) runs the verified protected copy's CLI, whose session
+    guard decides. A Claude primary (109v CRV-1) runs the project's installed CLI after the protected copy has been
+    byte-checked once against the project's installed files; the copy is pinned, the project files are not locked, so
+    a check-to-exec window remains (no wider than the Claude primary's own direct, unchecked CLI calls)."""
     def call(name, *args):
         from .installed_helpers import protected_helper
         from .immutable_import import parse_json
         from . import runner_proc
         with protected_helper('cli.py', project_root) as helper:
+            if _claude_primary_caller():
+                target, cwd = Path(project_root) / '.codex/orchestration/cli.py', Path(project_root)
+            else:
+                target, cwd = helper, helper.parent
             done = runner_proc.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
-                                    str(helper), name, *args],
-                                   cwd=helper.parent, timeout=15, limit=1 << 20)
+                                    str(target), name, *args],
+                                   cwd=cwd, timeout=15, limit=1 << 20)
         try:
             if done.timed_out or done.cut:
                 raise ValueError('review reply unavailable')

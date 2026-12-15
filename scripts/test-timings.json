@@ -4546,5 +4546,6 @@
  "codex:tests.test_golive_mounts_socket": 1.0,
  "codex:tests.test_collector_startup_guard_socket": 2.0,
  "codex:tests.test_real_probe_process": 2.0,
- "codex:tests.test_real_probe_helpers": 0.1
+ "codex:tests.test_real_probe_helpers": 0.1,
+ "codex:tests.test_review_claude_host": 15.0
 }
