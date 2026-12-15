@@ -3,6 +3,7 @@
 Two CLI processes ask for an orchestration on a project whose service is not running. Both must
 be answered by the one service that starts; neither may report the service unavailable.
 """
+import contextlib
 import subprocess
 import threading
 import unittest
@@ -83,6 +84,59 @@ class LostStartWaitsForTheWinnerTests(unittest.TestCase):
 
     def test_T5_a_start_that_failed_for_another_reason_does_not_wait(self):
         self.assertIs(False, self.run_start('history_incompatible', serves_after=40))
+
+
+class HostStartWaitTests(unittest.TestCase):
+    """108g HS-WAIT-1/2: a spawned host that is alive and has not failed is waited for up to 60 s; one that
+    exited is refused at once. Deterministic: an injected clock, no process, no real wait."""
+
+    def start(self, *, serves_after, exited):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from codex_agents import project_host_client as client
+
+        class Clock:
+            now = 1000.0
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+        clock = Clock()
+
+        @contextlib.contextmanager
+        def entry(_entry, _root):
+            yield Path('host.py')
+        with tempfile.TemporaryDirectory(dir=tempfile.gettempdir()) as base:
+            state_root, project = Path(base) / 'state', Path(base) / 'project'
+            state_root.mkdir(mode=0o700)
+            project.mkdir()
+            hinted = (None, None, True)
+            with mock.patch.object(client, 'time', clock), \
+                    mock.patch.object(client, '_service_entry', entry), \
+                    mock.patch.object(client, '_hinted_host',
+                                      side_effect=lambda *a, **k: hinted if clock.now >= 1000.0 + serves_after else None), \
+                    mock.patch.object(client.os, 'posix_spawn', return_value=4242), \
+                    mock.patch.object(client.os, 'waitpid', return_value=(4242 if exited else 0, 0)), \
+                    mock.patch.object(client, '_host_alive', return_value=None), \
+                    mock.patch.object(client, 'runtime_directory', return_value=Path(base)):
+                served = client.ensure_project_host(state_root, Path(base), project)
+        return served, clock.now - 1000.0
+
+    def test_HS_WAIT_1_a_live_host_that_publishes_after_eight_seconds_is_waited_for(self):
+        self.assertEqual(True, self.start(serves_after=30.0, exited=False)[0])
+
+    def test_HS_WAIT_1_a_live_host_that_never_publishes_is_refused_after_sixty_seconds(self):
+        served, waited = self.start(serves_after=10_000.0, exited=False)
+        self.assertEqual(False, served)
+        self.assertTrue(59.0 <= waited <= 61.0, waited)
+
+    def test_HS_WAIT_2_a_host_that_exited_is_refused_at_once(self):
+        served, waited = self.start(serves_after=10_000.0, exited=True)
+        self.assertEqual(False, served)
+        self.assertLess(waited, 1.0)
 
 
 if __name__ == '__main__':

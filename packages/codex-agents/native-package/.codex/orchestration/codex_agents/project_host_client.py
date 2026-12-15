@@ -17,7 +17,8 @@ from .collector_paths import CollectorPaths, StateError, _canonical_project_root
 from .dispatch_api import DispatchError
 from .host_paths import PYTHON_ISOLATION_FLAGS
 
-START_TIMEOUT_SECONDS = 8.0
+# 108g HS-WAIT-1: a live, not-failed new host is waited for this long (CI runners 3-7x slower; 3x CPU load took 9.6 s).
+START_TIMEOUT_SECONDS = 60.0
 WITHDRAW_TIMEOUT_SECONDS = 5.0
 # L15.1: how long a project's deletion waits for its idle service to stop (it checks its hint once a second).
 STOP_TIMEOUT_SECONDS = 10.0

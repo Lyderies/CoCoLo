@@ -592,11 +592,11 @@
   "module_ast_sha256": "e6f9891fff80a429134107f125c9bcb5d0d5a6f8a25370ddf2f47ba562a04d79"
  },
  "codex_agents/project_host_client.py": {
-  "module_ast_sha256": "e1b0b2926c45fec26fd8080f36a3239140626e258e5cd6079d96fd063b67f816"
+  "module_ast_sha256": "8365375e7367e23ce5226807d707561542cec01417ce606a93740088f8daeeb3"
  },
  "codex_agents/project_host_client.py:_spawn_and_wait:os.posix_spawn:0": {
   "call": "os.posix_spawn(sys.executable, [sys.executable, *PYTHON_ISOLATION_FLAGS, str(entry), '--state-root', str(state.root), '--project-root', str(root)], {'PATH': os.defpath, 'xcrun_nocache': '1'}, file_actions=actions, setsid=True)",
-  "module_ast_sha256": "e1b0b2926c45fec26fd8080f36a3239140626e258e5cd6079d96fd063b67f816"
+  "module_ast_sha256": "8365375e7367e23ce5226807d707561542cec01417ce606a93740088f8daeeb3"
  },
  "codex_agents/project_host_open.py": {
   "module_ast_sha256": "e06873622a7a26d52e14d51cb7757f7c8d9f159a1b037baf41f6a7b4baa6532f"
