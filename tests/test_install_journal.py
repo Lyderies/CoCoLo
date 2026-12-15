@@ -423,6 +423,29 @@ with handover.locked(Path(sys.argv[2]), prepared["project"]) as folder:
                 self.assertEqual(".cocolo-stage-" + run, record["stage"])
             self.assertEqual(2, len(list(store.glob("*.json"))))
 
+    @requirements("L11.2", why_not_scenario="A rolled-back staged hand-over, then a fix release, on disposable folders.")
+    def test_a_discarded_candidate_of_an_earlier_release_lets_a_fix_release_prepare(self):
+        """110H-4: an earlier release's complete publication whose project candidate bytecode a failed update's
+        rollback discarded (protected copy, record and lifetime pin kept, both stages gone) is accepted like the
+        same-release 'discarded' case, so a fix release can follow a rolled-back update."""
+        from setup_wizard import handover
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            root = home / "project"
+            root.mkdir()
+            older, newer, interpreter = "a" * 64, "d" * 64, "b" * 64
+            store = self.staged_handover(home, root, older, interpreter)
+            first, = store.glob("*.json")
+            candidate = root / ".codex/orchestration/.cocolo-bytecode" / older / interpreter
+            candidate.rename(home / "discarded")  # the rollback discards only the project's candidate bytecode
+            with handover.preparation(home, root, newer, interpreter, private=True):
+                run = (store / "active").read_text().split(":")[0]
+                record = json.loads((store / (run + ".json")).read_bytes())
+                self.assertEqual(("preparing", newer), (record["phase"], record["runtime"]))
+                self.assertNotEqual(first.name, run + ".json")
+            self.assertEqual(2, len(list(store.glob("*.json"))))
+
     @requirements("L11.2", why_not_scenario="Incomplete staged hand-overs of an earlier release on disposable folders.")
     def test_an_incomplete_staged_handover_of_an_earlier_release_still_blocks_the_next_release(self):
         """110H-2: an earlier release's publication that is incomplete or ambiguous on disk stays unconfirmed for the
@@ -430,8 +453,7 @@ with handover.locked(Path(sys.argv[2]), prepared["project"]) as folder:
         from setup_wizard import handover
         import tempfile
         older, newer, interpreter = "a" * 64, "d" * 64, "b" * 64
-        for problem in ("final marker missing", "lifetime pin missing", "record missing", "project bytecode missing",
-                        "protected copy missing"):
+        for problem in ("final marker missing", "lifetime pin missing", "record missing", "protected copy missing"):
             with self.subTest(problem=problem), tempfile.TemporaryDirectory() as temp:
                 home = Path(temp).resolve()
                 root = home / "project"
@@ -441,7 +463,6 @@ with handover.locked(Path(sys.argv[2]), prepared["project"]) as folder:
                 moved = {
                     "lifetime pin missing": bucket / ".pins" / (older + ".lifetime"),
                     "record missing": bucket / ".pins" / f"{older}.{interpreter}.install.json",
-                    "project bytecode missing": root / ".codex/orchestration/.cocolo-bytecode" / older / interpreter,
                     "protected copy missing": bucket / older,
                 }.get(problem)
                 if moved is not None:
@@ -1057,14 +1078,14 @@ class FailedUpdateRollbackUnitTests(unittest.TestCase):
                 self.assertEqual('unconfirmed', self.preparation(**options))
 
     @requirements('L11.2', why_not_scenario='The hand-over record read on disposable facts.')
-    def test_an_earlier_release_is_accepted_only_when_its_publication_moved_completely(self):
-        """110H-1/110H-2: an earlier record of a different release proceeds only when moved and complete; the
-        same-release 'discarded' acceptance does not extend to an earlier release, and every incomplete or
+    def test_an_earlier_release_is_accepted_only_when_its_publication_is_complete(self):
+        """110H-1/110H-2/110H-4: an earlier record of a different release proceeds when moved and complete, or when
+        complete with only its project candidate discarded (as for the same release); every incomplete or
         ambiguous publication of an earlier release stays unconfirmed."""
         earlier = 'e' * 64
         self.assertEqual('reached', self.preparation(earlier=earlier, project='c'))
+        self.assertEqual('reached', self.preparation(earlier=earlier))
         refused = {
-            'its project candidate discarded': {},
             'publication markers present but nothing moved': dict(project=None, stage='s', protected_stage='s'),
             'a request that is not entered': dict(project='c', phase='prepared'),
             'a project stage still present': dict(project='c', stage='s'),
