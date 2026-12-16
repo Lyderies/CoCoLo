@@ -731,6 +731,7 @@ class Round2DriftTests(unittest.TestCase):
     """Source mutation: an added code or field in a copy of the runtime makes --check fail."""
     __why_not_scenario__ = ROUND2_WHY
     counter = 0
+    last_copy_launch = None
 
     def mutated_check(self, edits):
         import sys
@@ -751,10 +752,28 @@ class Round2DriftTests(unittest.TestCase):
         try:
             return standard().check(write=False, runtime=(root, name))
         finally:
+            # child_launch in the copy installed a spawn audit hook; hooks cannot be removed, so make it inert
+            # before the copy goes (S40-LEAK-1), else every later spawn imports the deleted package.
+            launch = sys.modules.get(name + '.child_launch')
+            Round2DriftTests.last_copy_launch = launch
+            if launch is not None:
+                launch._SPAWN_EVENTS = frozenset()
             for module in [m for m in sys.modules if m == name or m.startswith(name + '.')]:
                 del sys.modules[module]
             if str(root) in sys.path:
                 sys.path.remove(str(root))
+
+    @requirements('S40-LEAK-1')
+    def test_a_mutated_copy_leaves_no_live_spawn_guard_behind(self):
+        import sys
+        self.assertEqual([], self.mutated_check({}))
+        launch = Round2DriftTests.last_copy_launch
+        self.assertIsNotNone(launch, 'the copy registered no child_launch module')
+        # Call the copy's own audit hook directly (earlier hooks, such as the real guard, cannot intercept it);
+        # any exception, including ModuleNotFoundError, fails the test.
+        self.assertIsNone(launch._native_spawn_guard('subprocess.Popen', ('true', ['true'], None, None)))
+        self.assertEqual(frozenset(), launch._SPAWN_EVENTS)
+        self.assertEqual([], [m for m in sys.modules if m.startswith('cocolo_mutant_')])
 
     @requirements('STD-24')
     def test_an_unchanged_copy_of_the_runtime_passes(self):

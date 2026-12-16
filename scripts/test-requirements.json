@@ -14633,6 +14633,13 @@
   "source": "tests/requirements/s39c.json#S39C-6",
   "statement": "P1-P3 run on project stores with rollback protection, closed wire contracts and no import-time I/O."
  },
+ "S40-LEAK-1": {
+  "checks": [
+   "codex:tests.test_s40_standard.Round2DriftTests.test_a_mutated_copy_leaves_no_live_spawn_guard_behind"
+  ],
+  "source": "tests/requirements/s40leak.json#S40-LEAK-1",
+  "statement": "After any source-mutation test of the standard check, the copy's spawn audit hook (which cannot be removed) is inert: calling it after the test returns without raising, its spawn-event set is empty, and no cocolo_mutant module stays in sys.modules, so a later module in the same lane gives the same results with and without test_s40_standard before it."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",
