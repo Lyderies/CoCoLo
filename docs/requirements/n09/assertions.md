@@ -50,3 +50,16 @@ meet unchanged:
 | --- | --- | --- |
 | test_golive_mounts EffectiveMountReadbackTests.assert_refused_before_start (all callers) | the read-back refusal message now says "refused before it started ... it was removed." (or "could not be proven removed, so its slot is held") instead of "refused and removed before it started" | unchanged (`'before it started'` still asserted) |
 | test_golive_mounts test_the_machine_layout_names_the_shared_root_roles | the read-back passes the machine's layout to `engine_mount_refusal` (B4) | unchanged |
+
+## Decision correction (fixture-only, option a)
+Reason: fix round 2's B4 (the pre-start read-back requires every planned machine source to lie inside a child role of the
+share layout) refused launches that existing tests expected to succeed, because their run workspace was outside the
+layout roles. Change: ONLY the machine-launch fixtures. test_container_machine.py (new helper `isolated_share`; used by
+MachineCheckTests, MachineBindingTests and MountCompareTests launch cases) and test_container_machine_wiring.py
+(MachineLaunchCase run workspace) now use a temporary share strictly inside the workspace base with a fresh 0700 run
+folder under `<share>/workspaces/`; the fake machine's advertised share, the MachineSpec workspace_root/workspace_base
+and the runtime workspace_base are consistent. No assertion, expected reason, RuntimeCase, product file or
+ACTIVATION_BLOCKERS changed (the share assertions compare with the temporary share where they compared with ROOT_DIR;
+the trailing-slash test still gives the root with a trailing slash). B4 coverage shown intact: with the role check
+removed, three test_golive_mounts tests go red. Production workspace placement inside the roles is still H-N09-4 (open,
+blocks activation).
