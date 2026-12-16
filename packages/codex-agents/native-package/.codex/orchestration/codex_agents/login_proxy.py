@@ -607,10 +607,11 @@ class ProxyTransport:
     def ready(self):
         return self._active and not self._retirement.is_set()
 
-    def _check_roots(self, roots):
+    def _check_roots(self, roots, *, prospective=()):
         roots = tuple(roots)
         if (not roots or (self.required_roots and set(map(str, roots)) != set(map(str, self.required_roots)))
-                or any(not Path(root).is_absolute() or not Path(root).exists() for root in roots)
+                or any(not Path(root).is_absolute() or (not Path(root).exists() and str(root) not in prospective)
+                       for root in roots)
                 or any(paths_overlap(private, root) for private in (self.root, self.store.root) for root in roots)):
             _refuse()
 
@@ -936,6 +937,7 @@ class ListenerProcess:
         if not Path('/proc').is_dir():
             result = subprocess.run([os.path.realpath('/bin/ps'), '-axo', 'pid=,uid=,command='],
                                     capture_output=True, text=True, check=True,
+                                    env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'},
                                     timeout=min(1, max(.001, deadline - time.monotonic())) if deadline is not None else 1)
             for line in result.stdout.splitlines():
                 parts = line.split(None, 2)
@@ -964,8 +966,6 @@ class ListenerProcess:
     def stop(self, deadline, *, join=True):
         import signal
         try:
-            if self.child is None and not self.owner.data.get('process_possible', False):
-                return True  # durable proven no-spawn, including unsupported placement
             # Signal only processes bearing the exact durable per-run marker.
             for pid in self._members(self.marker, deadline):
                 with contextlib.suppress(ProcessLookupError):

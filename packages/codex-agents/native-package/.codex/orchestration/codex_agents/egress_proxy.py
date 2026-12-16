@@ -64,6 +64,7 @@ import sys
 import tempfile
 import threading
 import time
+import weakref
 from typing import Callable, Optional
 
 PROXY_PORT = 3128
@@ -259,7 +260,23 @@ def _now() -> str:
 
 
 class RecordLog:
-    """JSON lines in `egress.log`; past max_bytes it becomes `egress.log.1` (two files at most)."""
+    """Bounded rotating attempts; lock refusals have a separate bounded record."""
+
+    _writers = weakref.WeakValueDictionary()
+    _writers_lock = threading.Lock()
+
+    @classmethod
+    def shared(cls, directory, max_bytes=DEFAULT_MAX_BYTES):
+        """One production writer/mutex per log in this process; flock covers peers."""
+        key = os.path.abspath(directory)
+        with cls._writers_lock:
+            writer = cls._writers.get(key)
+            if writer is None:
+                writer = cls(directory, max_bytes)
+                cls._writers[key] = writer
+            elif writer.max_bytes != max_bytes:
+                raise ValueError('inconsistent record limit')
+            return writer
 
     def __init__(self, directory: str, max_bytes: int = DEFAULT_MAX_BYTES):
         if type(max_bytes) is not int or max_bytes < 1024:
@@ -272,38 +289,79 @@ class RecordLog:
         except OSError:
             self.size = 0
 
-    def write(self, record: dict) -> None:
+    def write(self, record: dict, *, deadline=None) -> None:
+        deadline = time.monotonic() + 1 if deadline is None else deadline
         line = (json.dumps(record, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
-        with self.lock:
+        acquired = self.lock.acquire(timeout=max(0, deadline - time.monotonic()))
+        try:
+            if not acquired:
+                raise TimeoutError('record writer deadline expired')
             # Project proxy and trusted per-run processes share this one record.
             # Re-read the length under an OS lock so rotations cannot race.
             lock = os.open(self.path + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                try:
-                    info = os.lstat(self.path)
-                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
-                        raise OSError('unsafe record file')
-                    self.size = info.st_size
-                except FileNotFoundError:
-                    self.size = 0
-                if self.size and self.size + len(line) > self.max_bytes:
-                    os.replace(self.path, self.path + ".1")
-                    self.size = 0
-                descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-                try:
-                    os.write(descriptor, line)
-                finally:
-                    os.close(descriptor)
-                self.size += len(line)
+                while True:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('record lock deadline expired')
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        time.sleep(min(.01, max(0, deadline - time.monotonic())))
+                self._append(self.path, line)
             finally:
                 os.close(lock)
+        except TimeoutError:
+            # This independent bounded file does not require the lost main lock.
+            # The request is refused even if it had already reached upstream.
+            refusal = {**record, 'decision': 'deny', 'reason': 'record lock deadline expired'}
+            fallback = self.path + '.refused'
+            fd = os.open(fallback + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                fallback_deadline = time.monotonic() + .1
+                while True:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= fallback_deadline:
+                            # Even loss of the independent refusal lock must be
+                            # visible to the host/container error log.
+                            print(json.dumps(refusal, sort_keys=True), file=sys.stderr, flush=True)
+                            raise TimeoutError('refusal record lock deadline expired') from None
+                        time.sleep(.001)
+                self._append(fallback, (json.dumps(refusal, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii'))
+            finally:
+                os.close(fd)
+            raise
+        finally:
+            if acquired:
+                self.lock.release()
+
+    def _append(self, path, line):
+        try:
+            info = os.lstat(path)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                raise OSError('unsafe record file')
+            size = info.st_size
+        except FileNotFoundError:
+            size = 0
+        if size and size + len(line) > self.max_bytes:
+            os.replace(path, path + '.1')
+            size = 0
+        descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(descriptor, line)
+        finally:
+            os.close(descriptor)
+        if path == self.path:
+            self.size = size + len(line)
 
 
 def read_records(directory: str, run_id: Optional[str] = None) -> list:
     """Every readable record, oldest first (the rotated file, then the current one)."""
     rows = []
-    for name in (RECORD_FILE + ".1", RECORD_FILE):
+    for name in (RECORD_FILE + ".refused.1", RECORD_FILE + ".refused", RECORD_FILE + ".1", RECORD_FILE):
         try:
             with open(os.path.join(directory, name), encoding="utf-8", errors="replace") as handle:
                 lines = handle.read().splitlines()
@@ -382,7 +440,7 @@ class EgressProxy:
                  address_allowed: Optional[Callable[[str], bool]] = None,
                  connect_timeout: float = CONNECT_TIMEOUT_SECONDS, max_connections: int = MAX_CONNECTIONS):
         self.policy_path = policy_path
-        self.log = RecordLog(records_dir, max_bytes)
+        self.log = RecordLog.shared(records_dir, max_bytes)
         self.ports = frozenset(ports)
         self.resolve = resolve or _resolve
         self.address_allowed = address_allowed or public_address
