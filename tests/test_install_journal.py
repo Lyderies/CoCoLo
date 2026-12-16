@@ -483,6 +483,123 @@ with handover.locked(Path(sys.argv[2]), prepared["project"]) as folder:
                 self.assertEqual(("preparing", older), (record["phase"], record["runtime"]))
                 self.assertNotIn("stage", record)
 
+    def interrupted_handover(self, home, root, runtime, interpreter, upto):
+        """A private hand-over of one release that stopped part-way, as a killed update leaves it: upto is
+        "preparing" (stage built, never verified), "prepared" (verified, never entered) or "fenced"."""
+        from setup_wizard import handover
+        store = home / ".codex/cocolo-setup" / hashlib.sha256(str(root).encode()).hexdigest()
+        with contextlib.suppress(RuntimeError):
+            with handover.preparation(home, root, runtime, interpreter, private=True) as verified:
+                pair = handover.preparing()
+                (root / pair.name).mkdir(mode=0o700)
+                (root / pair.name / "module.pyc").write_bytes(b"bytecode")
+                (store / pair.name).mkdir(mode=0o700)
+                (store / pair.name / "module.py").write_bytes(b"source")
+                pair.after = pair.snapshot()
+                pair.publish = lambda ticket: None
+                if upto == "preparing":
+                    raise RuntimeError("killed")
+                ticket = verified({"ready": True, "bytecode_digest": "c" * 64, "writes": []})
+        if upto == "fenced":
+            with handover.locked(home, store.name) as folder:
+                handover.decide(folder, ticket.prepared, "fenced")
+        return store
+
+    @requirements("L11.2", "R110S-1", "R110S-2", why_not_scenario="An update killed after its hand-over was prepared, then a different release, on disposable folders.")
+    def test_an_interrupted_prepared_handover_of_an_earlier_release_lets_a_different_release_prepare(self):
+        """110S-1/110S-2: a prepared (never entered) request of another release is judged against its own runtime and
+        interpreter, fenced, and superseded; the next release starts a new record with a new stage."""
+        from setup_wizard import handover
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            root = home / "project"
+            root.mkdir()
+            older, newer, interpreter = "a" * 64, "d" * 64, "b" * 64
+            store = self.interrupted_handover(home, root, older, interpreter, "prepared")
+            first, = store.glob("*.json")
+            self.assertEqual("prepared", json.loads(first.read_bytes())["phase"])
+            with handover.preparation(home, root, newer, interpreter, private=True):
+                run = (store / "active").read_text().split(":")[0]
+                record = json.loads((store / (run + ".json")).read_bytes())
+                self.assertEqual(("preparing", newer), (record["phase"], record["runtime"]))
+                self.assertEqual(".cocolo-stage-" + run, record["stage"])
+            self.assertEqual("fenced", json.loads(first.read_bytes())["phase"])
+            self.assertEqual(2, len(list(store.glob("*.json"))))
+
+    @requirements("L11.2", "R110S-2", why_not_scenario="An update killed while preparing or fenced with a stage, then a different release.")
+    def test_a_preparing_or_fenced_handover_with_a_stage_of_an_earlier_release_is_superseded(self):
+        """110S-2: a preparing or fenced record with a stage from another release is superseded on its own evidence."""
+        from setup_wizard import handover
+        import tempfile
+        for upto in ("preparing", "fenced"):
+            with self.subTest(upto=upto), tempfile.TemporaryDirectory() as temp:
+                home = Path(temp).resolve()
+                root = home / "project"
+                root.mkdir()
+                older, newer, interpreter = "a" * 64, "d" * 64, "b" * 64
+                store = self.interrupted_handover(home, root, older, interpreter, upto)
+                first, = store.glob("*.json")
+                self.assertEqual(upto, json.loads(first.read_bytes())["phase"])
+                with handover.preparation(home, root, newer, interpreter, private=True):
+                    run = (store / "active").read_text().split(":")[0]
+                    record = json.loads((store / (run + ".json")).read_bytes())
+                    self.assertEqual(("preparing", newer), (record["phase"], record["runtime"]))
+                    self.assertNotEqual(first.name, run + ".json")
+                self.assertEqual(2, len(list(store.glob("*.json"))))
+
+    @requirements("L11.2", "R110S-1", "R110S-2", why_not_scenario="Changed or partly published earlier hand-overs stay refused, on disposable folders.")
+    def test_a_changed_or_partly_published_earlier_handover_still_blocks_a_different_release(self):
+        """110S-1/2: only an earlier request proved unchanged against its own evidence is fenced or superseded."""
+        from setup_wizard import handover
+        import tempfile
+        older, newer, interpreter = "a" * 64, "d" * 64, "b" * 64
+        for upto, change in (("prepared", "stage"), ("prepared", "published"), ("fenced", "published"),
+                             ("preparing", "published"), ("preparing", "registered pin"), ("fenced", "registered pin")):
+            with self.subTest(upto=upto, change=change), tempfile.TemporaryDirectory() as temp:
+                home = Path(temp).resolve()
+                root = home / "project"
+                root.mkdir()
+                store = self.interrupted_handover(home, root, older, interpreter, upto)
+                if change == "stage":
+                    stage = next(p for p in root.iterdir() if p.name.startswith(".cocolo-stage-"))
+                    (stage / "module.pyc").write_bytes(b"changed bytecode")
+                elif change == "registered pin":
+                    pins = home / ".codex/agent-orchestration" / store.name[:12] / ".pins"
+                    pins.mkdir(parents=True)
+                    (pins / (older + ".registered")).write_bytes(b"registered")
+                else:
+                    bucket = home / ".codex/agent-orchestration" / store.name[:12]
+                    (bucket / older).mkdir(parents=True)
+                before = {p.name: p.read_bytes() for p in store.iterdir() if p.is_file()}
+                with self.assertRaises(ValueError):
+                    with handover.preparation(home, root, newer, interpreter, private=True):
+                        self.fail("a changed earlier hand-over was accepted")
+                self.assertEqual(before, {p.name: p.read_bytes() for p in store.iterdir() if p.is_file()})
+
+    @requirements("L11.2", "R110S-2", why_not_scenario="The start proof of an update that finds another release's hand-over, on disposable folders.")
+    def test_the_start_proof_lets_the_destructive_proof_run_only_when_the_other_release_published_nothing(self):
+        """110S fix 1/2: startup_proof may let the destructive proof run for another release's preparing prior only
+        when that prior published nothing (no copy, record, pin or registration); the same release stays refused."""
+        from setup_wizard import handover
+        import tempfile
+        older, newer, interpreter = "a" * 64, "d" * 64, "b" * 64
+        for change in ("nothing published", "published", "registered pin", "same release"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temp:
+                home = Path(temp).resolve()
+                root = home / "project"
+                root.mkdir()
+                store = self.interrupted_handover(home, root, older, interpreter, "preparing")
+                bucket = home / ".codex/agent-orchestration" / store.name[:12]
+                if change == "published":
+                    (bucket / older).mkdir(parents=True)
+                elif change == "registered pin":
+                    (bucket / ".pins").mkdir(parents=True)
+                    (bucket / ".pins" / (older + ".registered")).write_bytes(b"registered")
+                runtime = older if change == "same release" else newer
+                with handover.startup_proof(home, root, runtime, interpreter) as allowed:
+                    self.assertEqual(change == "nothing published", allowed)
+
 
 @requirements('RS-B-B4t-0', 'RS-B-B4t-10', why_not_scenario=(
     'Real disposable installs and wizard step 2 exercise file publication and recovery; '

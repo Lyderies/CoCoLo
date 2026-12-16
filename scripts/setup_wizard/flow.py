@@ -2372,7 +2372,8 @@ class Wizard:
         records = bytecode_records()
         try:
             home = records.record_home()
-            with handover.startup_proof(home, project) as allowed:
+            with handover.startup_proof(home, project, inproc.load_cli().COLLECTOR_RUNTIME_DIGEST,
+                                        records.interpreter_key()) as allowed:
                 left = home is not None and records.unproven_recorded(project, home)
                 if left:
                     failure = self.final_bytecode_proof([project], keep_pending=not allowed)

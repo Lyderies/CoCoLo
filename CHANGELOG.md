@@ -106,6 +106,10 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.110
+  - Review steps are no longer cut off at 15 seconds: each step of a review now has its own time limit and reply size cap, taken from one table that follows the real budgets, so a slow but healthy review finishes instead of being stopped.
+  - Setup now copes with an interrupted update followed by a newer release: an earlier hand-over that was left half done is judged against the release that recorded it, and a discarded or invalid earlier candidate no longer blocks preparing the new one.
+  - New rehearsal tests run real earlier releases through the update chain, including an update that is killed part way and a review that is really slow.
 - Local package 0.8.109
   - The owner model table changes in two places, from measured review runs (12 to 15 December: Codex Astra 6.3 as a worker returned no usable result in 11 of 35 runs, and in 6 of 6 high-risk security reviews, but in 0 of 77 as a verifier; Claude Haiku 5.5 as a research worker failed 4 of 6). A high-risk security review now starts on Claude Opus 5.5 (high) as the worker and is verified by Codex Astra 6.3 (medium), which still falls back to Astra 6 on older Codex clients. The research cells that started Claude on Haiku (bounded research and low-risk exploratory research) now start it on Sonnet 5.5 at the same effort. Every other cell is unchanged.
 - Local package 0.8.108
