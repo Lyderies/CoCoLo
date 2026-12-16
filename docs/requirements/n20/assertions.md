@@ -22,3 +22,17 @@ d1df7d1702a0eb0f00bfc31a851bef7193722dac86cf9d356e5eb2901a95a297 -> ab9c54d74704
 - No existing assertion elsewhere changed. Pin data: golive_spawn_inventory.json codex_agents/login_store.py
   module_ast_sha256 ab9c54d74704bbfcbfae30283912bab5e0dd97c85bdfb9bccb7ccd6776d9222c ->
   79653bc8c85c5cba7b624081d4be2985d381113d2f080ca5c60cd991bda4a7be.
+
+## Fix round 2 (review G1: the old wording was untrue on a fresh store)
+- test_store_or_reserve_failure_refuses_plainly_with_nothing_changed (two places): assertIn('nothing was changed') ->
+  assertIn('no credential or binding was changed'). Snapshot-unchanged, no-SECRET and no-persistence-call assertions
+  unchanged. Reason: G1, the store/reserve refusal no longer claims nothing changed.
+- test_busy_login_refuses_with_the_store_files_unchanged and
+  test_stale_completion_through_the_entry_neither_binds_nor_releases_the_successor (busy part): assertIn('nothing was
+  changed') -> assertIn('no credential or binding was changed'); 'in use', snapshot and holder assertions unchanged.
+  Reason: G1, the busy refusal is also a reserve outcome and now uses the exact wording.
+- test_writer_cleanup_failure_is_reported_plainly_and_leaves_the_login_usable: unchanged (kept; the new G2 test adds the
+  true finish failure).
+- Pin data: golive_spawn_inventory.json codex_agents/login_store.py module_ast_sha256
+  79653bc8c85c5cba7b624081d4be2985d381113d2f080ca5c60cd991bda4a7be ->
+  8db1731c0b32b95f7ecbd2438ceabd768fd1d496ce843488e7a225d436b03f58.

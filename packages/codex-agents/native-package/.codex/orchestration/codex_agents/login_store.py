@@ -1122,9 +1122,13 @@ class VMLoginController:
     def __init__(self, store, *, identity_source=None):
         self.store = store
         self.identity_source = TrustedIdentitySource() if identity_source is None else identity_source
+        # H-N20 fix r2 G3: True once this controller holds the selected writer, so the owner entry never reports a
+        # later unexpected error as an open/reserve failure.
+        self.reserved = False
 
     def sign_in(self, provider, name, *, commit_credentials):
         selected = self.store.reserve(provider, name)
+        self.reserved = True
         try:
             result = self._sign_in_selected(provider, name, selected, commit_credentials)
         finally:
@@ -1236,17 +1240,25 @@ def owner_vm_sign_in(state_root, provider, name, *, persistence=None, identity_s
     if not available:
         return (f'CoCoLo sign-in for {provider} is not available yet: its trusted credential persistence waits for the '
                 'live sign-in facts; nothing was changed.')
+    controller = None
     try:
         controller = VMLoginController(LoginStore(state_root), identity_source=identity_source)
         return controller.sign_in(provider, name, commit_credentials=persistence.commit)
-    except LoginBusy:
-        return ('This CoCoLo login is in use by a run or another sign-in; nothing was changed. Try again when it '
-                'ends.')
-    except Exception:
-        # Only opening the store or reserving the writer raises here (sign_in answers every later failure itself),
-        # so no credential or binding was touched. The raw error is never shown.
-        return ('CoCoLo sign-in could not open or reserve this login; no sign-in started and nothing was changed. '
-                "Check this login's status and try again.")
+    except Exception as error:
+        # The raw error is never shown (provider errors may carry credentials).
+        if controller is not None and controller.reserved:
+            # H-N20 fix r2 G3: sign_in answers its own failures, so this is unexpected; credentials or the binding may
+            # have changed. sign_in's finally has already tried to release the writer.
+            return ('CoCoLo sign-in stopped unexpectedly after it reserved this login; its credentials or binding may '
+                    'have changed. Check its status and sign in to this login again before using it.')
+        # Opening the store or reserving the writer failed: no credential or binding was touched, but on a fresh store
+        # LoginStore()/reserve() may already have made the login folders or an empty writer lock file (fix r2 G1).
+        if isinstance(error, LoginBusy):
+            return ('This CoCoLo login is in use by a run or another sign-in; no sign-in started and no credential or '
+                    'binding was changed. Try again when it ends.')
+        return ('CoCoLo sign-in could not open or reserve this login; no sign-in started and no credential or binding '
+                'was changed (an empty login folder or writer lock file may remain). Check this login\'s status and '
+                'try again.')
 
 
 class ReconcileNoteError(OSError):

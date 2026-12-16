@@ -421,7 +421,7 @@ class OwnerSignInEntryTests(unittest.TestCase):
         persistence = FakePersistence(self)
         result = self.entry(persistence=persistence, identity_source=FakeSource(B))
         self.assertIn('in use', result)
-        self.assertIn('nothing was changed', result)
+        self.assertIn('no credential or binding was changed', result)
         self.assertEqual([], persistence.calls)
         self.assertTrue(successor[0].writer.active)
 
@@ -595,7 +595,7 @@ class OwnerSignInEntryTests(unittest.TestCase):
                 persistence = FakePersistence(self)
                 with mock.patch.object(login_store.LoginStore, target, side_effect=error):
                     result = self.entry(persistence=persistence, identity_source=FakeSource(B))
-                self.assertIn('nothing was changed', result)
+                self.assertIn('no credential or binding was changed', result)
                 self.assertNotIn('SECRET', result)
                 self.assertEqual([], persistence.calls)
                 self.assertEqual(before, self.snapshot())
@@ -608,7 +608,7 @@ class OwnerSignInEntryTests(unittest.TestCase):
             result = self.entry(persistence=persistence, identity_source=FakeSource(B))
         finally:
             lock.chmod(0o600)
-        self.assertIn('nothing was changed', result)
+        self.assertIn('no credential or binding was changed', result)
         self.assertEqual([], persistence.calls)
         self.assertEqual(before, self.snapshot())
         self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
@@ -637,6 +637,85 @@ class OwnerSignInEntryTests(unittest.TestCase):
         self.store().reserve('codex', 'primary').writer.finish(gone=True)
 
     @requirements('N20-3', 'GL-ID-1')
+    def test_fresh_store_reserve_failure_says_exactly_what_may_remain(self):
+        # H-N20 fix r2 G1: on a FRESH store, LoginStore() and reserve() create the login folders and an empty writer
+        # lock file before the lock step fails. The refusal must not claim nothing changed; it says no credential or
+        # binding changed and that an empty login folder or lock file may remain, which is exactly what is on disk.
+        persistence = FakePersistence(self)
+        with mock.patch.object(login_store.fcntl, 'flock', side_effect=OSError('SECRET-TOKEN')):
+            result = self.entry(persistence=persistence, identity_source=FakeSource(A))
+        self.assertNotIn('nothing was changed', result)
+        self.assertIn('no sign-in started', result)
+        self.assertIn('no credential or binding was changed', result)
+        self.assertIn('an empty login folder or writer lock file may remain', result)
+        self.assertNotIn('SECRET', result)
+        self.assertEqual([], persistence.calls)
+        self.assertEqual({'logins': None, 'logins/codex': None, 'logins/codex/primary': None, 'login-locks': None,
+                          'login-locks/codex-primary.lock': b''}, self.snapshot())
+        self.assertIsNone(self.store().bound_identity('codex', 'primary'))
+        # The empty lock file is no writer marker: the login is reservable right away.
+        self.store().reserve('codex', 'primary').writer.finish(gone=True)
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_true_writer_finish_failure_closes_the_descriptor_and_leaves_the_login_usable(self):
+        # H-N20 fix r2 G2: the REAL LoginLease.finish fails at its clearing step (ftruncate) before its descriptor is
+        # closed. The owner gets the plain message, the descriptor is still closed (no leaked OS lock) and, because a
+        # sign-in never writes the lock file, the lock stays empty: a later reserve and sign-in work without
+        # reconciliation. A BaseException from the same step still propagates with the same end state.
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+        real = login_store.LoginLease.finish
+        seen = []
+
+        def failing(error):
+            def finish(lease, *, gone):
+                seen.append(lease._fd)
+                with mock.patch.object(login_store.os, 'ftruncate', side_effect=error):
+                    return real(lease, gone=gone)
+            return finish
+        with mock.patch.object(login_store.LoginLease, 'finish', failing(OSError('SECRET-TOKEN'))):
+            result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
+        self.assertIn('is bound', result)
+        self.assertIn('could not be released cleanly', result)
+        self.assertIn("check this login's status", result)
+        self.assertNotIn('SECRET', result)
+        self.assertEqual(B, self.store().bound_identity('codex', 'primary'))
+        self.assertEqual(1, len(seen))
+        with self.assertRaises(OSError):
+            os.fstat(seen[0])
+        self.assertEqual(b'', (self.state / 'login-locks/codex-primary.lock').read_bytes())
+        self.assertIn('is bound', self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A)))
+        with mock.patch.object(login_store.LoginLease, 'finish', failing(KeyboardInterrupt())):
+            with self.assertRaises(KeyboardInterrupt):
+                self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
+        self.assertEqual(2, len(seen))
+        with self.assertRaises(OSError):
+            os.fstat(seen[1])
+        self.assertEqual(b'', (self.state / 'login-locks/codex-primary.lock').read_bytes())
+        self.store().reserve('codex', 'primary').writer.finish(gone=True)
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_unexpected_error_after_reserve_never_claims_no_sign_in_started(self):
+        # H-N20 fix r2 G3: only an open/reserve failure is reported as "no sign-in started"; an unexpected error once
+        # the writer is reserved gets its own plain refusal, the raw error is never shown and the writer is released.
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+        for error in (RuntimeError('SECRET-TOKEN'), login_store.LoginBusy('SECRET-TOKEN'), ValueError('SECRET-TOKEN')):
+            with self.subTest(error=type(error).__name__):
+                with mock.patch.object(login_store.VMLoginController, '_sign_in_selected', side_effect=error):
+                    result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
+                self.assertNotIn('no sign-in started', result)
+                self.assertNotIn('nothing was changed', result)
+                self.assertNotIn('in use', result)
+                self.assertIn('stopped unexpectedly after it reserved this login', result)
+                self.assertIn('sign in to this login again before using it', result)
+                self.assertNotIn('SECRET', result)
+                self.store().reserve('codex', 'primary').writer.finish(gone=True)
+        # An open or reserve failure still says no sign-in started.
+        with mock.patch.object(login_store.LoginStore, 'reserve', side_effect=RuntimeError('SECRET-TOKEN')):
+            result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
+        self.assertIn('no sign-in started', result)
+        self.assertNotIn('stopped unexpectedly', result)
+
+    @requirements('N20-3', 'GL-ID-1')
     def test_busy_login_refuses_with_the_store_files_unchanged(self):
         self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
         holder = self.store().reserve('codex', 'primary')
@@ -645,7 +724,7 @@ class OwnerSignInEntryTests(unittest.TestCase):
         persistence = FakePersistence(self)
         result = self.entry(persistence=persistence, identity_source=FakeSource(B))
         self.assertIn('in use', result)
-        self.assertIn('nothing was changed', result)
+        self.assertIn('no credential or binding was changed', result)
         self.assertEqual([], persistence.calls)
         self.assertEqual(before, self.snapshot())
         self.assertEqual(A, self.store().bound_identity('codex', 'primary'))

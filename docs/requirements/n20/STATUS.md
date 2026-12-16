@@ -104,3 +104,32 @@ Commits: 2a2dee938 (tests; red: the three F3 tests raised raw exceptions), bf84d
   tests.test_s1_launch_metadata: 9 OK, 18 s; parallel_tests --module codex:tests.test_golive_u21_binding metadata_errors [];
   catalogue regenerated twice byte-identical; ruff clean. codex test_runtime_release: expected digest failure only, new
   runtime digest 0f069664c28324e1f6db81e7aaf61d526be0463dd6ff37a2bc077e9b1a62a21a (version unchanged, primary-owned).
+
+## Fix round 2 (CoCoLo review 040-n20-confirm-run-20261216-232440, G1-G3)
+- G1: every open/reserve refusal now says exactly what is true. Store/reserve failure: "no sign-in started and no
+  credential or binding was changed (an empty login folder or writer lock file may remain)". Busy (LoginBusy from
+  reserve): "no sign-in started and no credential or binding was changed". The contained, bad-name and switched-off
+  refusals keep "nothing was changed" (true: they return before any state is created; their tests check no state folder).
+  New test test_fresh_store_reserve_failure_says_exactly_what_may_remain: on a FRESH store a lock-step failure leaves
+  exactly logins/, logins/codex/, logins/codex/primary/, login-locks/ and an EMPTY codex-primary.lock; no credential, no
+  binding, no writer marker; the login is reservable right away.
+- G2 (no product change; the descriptor does not leak): test_true_writer_finish_failure_closes_the_descriptor_and_leaves
+  _the_login_usable makes the REAL LoginLease.finish fail at its ftruncate step (before its close). Observed state: the
+  owner gets the result plus "could not be released cleanly; check this login's status", the descriptor is closed (OS lock
+  released), and the lock file stays EMPTY because a sign-in never writes it, so the login is immediately USABLE (a later
+  reserve and sign-in succeed, no reconciliation needed). A KeyboardInterrupt from the same step propagates out of the
+  entry with the same end state. (A container writer's lock holds content and would refuse as unsettled; sign-in never
+  claims, so that case does not arise here.)
+- G3: VMLoginController.reserved is set True right after reserve. The entry's handler gives "no sign-in started" only when
+  the controller never reserved; an unexpected error after reserve (RuntimeError, LoginBusy, ValueError tested) gets
+  "CoCoLo sign-in stopped unexpectedly after it reserved this login; its credentials or binding may have changed. Check
+  its status and sign in to this login again before using it." and the writer is released (sign_in's finally).
+  Test test_unexpected_error_after_reserve_never_claims_no_sign_in_started.
+- Red: G1 and G3 tests failed on 879cbf529 (old wording / "no sign-in started" after reserve). G2 test passed on 879cbf529
+  as expected; breakage proof: making finish skip os.close when ftruncate fails (temporary, reverted) turned it red.
+- Tests (tools/run-tests.sh): codex test_golive_u21_binding, test_golive_activation, test_lifetime_cap_guard,
+  test_golive_logins, test_golive_identity, test_golive_identity_markers, test_golive_git_inventory,
+  test_review_verdict_required, test_golive_u21_checklist: 146 OK, 21 s; root test_generate_test_metadata,
+  tests.test_s1_launch_metadata: 9 OK, 18 s; parallel_tests --module metadata_errors []; catalogue regenerated twice
+  byte-identical (generate_test_metadata.py --catalogue); ruff clean. codex test_runtime_release: expected digest failure
+  only, new runtime digest d3c401a44492ef60d20d7cf3dcb48497595ee8d2ecd4f25fe701230ca3320f58 (version primary-owned).
