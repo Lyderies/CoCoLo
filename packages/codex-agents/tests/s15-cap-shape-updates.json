@@ -361,6 +361,16 @@
     "test": "test_api24_unterminated_oversize_line_is_refused_then_closed"
    }
   },
+  "egress_proxy.py::write": {
+   "old": {
+    "checks": 1,
+    "ends": "Actual journal JSON passes at its exact reduced file ceiling and reading/writing refuses one byte beyond without replacing it. A real cleanup marker gains one byte and stops proving cleanup. Three actual log records cross a two-record byte ceiling, rotating exactly two records and retaining one in the current log.",
+    "kind": "bytes",
+    "test": "test_launch_journal_file_marker_and_rotation_cross_byte_limits"
+   },
+   "new": null,
+   "moved_to": "egress_proxy.py::_append"
+  },
   "event_shapes.py::_room": {
    "new": {
     "checks": 2,

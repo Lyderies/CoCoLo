@@ -2,6 +2,8 @@
 
 - `test_golive_transport` (GL-U15-B2, D1849) — the pinned pre-U10 registry required `egress_proxy.py::write` → the approved U21c2 rename to `egress_proxy.py::_append` restores the historical key only for hashing. The original `0ea85c8f…` hash requires byte-identical entry bodies. The new regression test changes the body under the renamed key and verifies rejection.
 
+- `test_health_holds.HoldsTests.test_unrelated_lifetime_caps_bytes_are_preserved` (S8-HM3-5, D1849) pins the `c29c2473` entry at `egress_proxy.py::write` → requires that key to be absent and pins the same entry at `egress_proxy.py::_append`. The relocation fixture records the U21c2 rename accepted in D1858.
+
 ## Cross-unit launch tests (D1849)
 
 - `test_golive_profiles` (GL-LAUNCH-1, GL-CON-1, GL-CON-10, GL-STORE-1) changes `test_every_launcher_caller_refuses_plainly_when_the_private_scratch_is_unknown` from `assertIsNone(launcher._release_network(...))` → `assertIs(False, launcher._release_network(...))`. Under the U21c2 contract accepted in D1858, unknown private scratch causes a `False` refusal and leaves runtime and login custody available for retry.
