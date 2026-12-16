@@ -2134,8 +2134,13 @@ class ContainerRuntime:
             # approved plan and keep out of the protected folders and the layout's non-child roles.
             refusal = self._effective_mount_refusal(spec, identity)
             if refusal is not None:
-                return Refusal("start_check_failed", "the container was refused and removed before it started because its mounts "
-                               "failed the check: " + refusal.message, self.stop(identity.name, grace_seconds=0))
+                # Fix round 2 (B2): never started either way; when the removal fails the stop result is handed back
+                # (not gone), so the launcher keeps the run's custody until a later stop proves it gone.
+                cleanup = self.stop(identity.name, grace_seconds=0)
+                return Refusal("start_check_failed", "the container was refused before it started because its mounts "
+                               "failed the check: " + refusal.message.rstrip(".") + (
+                                   "; it was removed." if cleanup.gone else
+                                   "; it could not be proven removed, so its slot is held until it is."), cleanup)
             started = self._podman(["start", identity.name])
             if started.returncode != 0:
                 return Refusal("start_failed", "podman could not start the container: " + _first_line(started.stderr),
@@ -2381,7 +2386,10 @@ class ContainerRuntime:
             return incomplete
         mounts = info.get("Mounts")
         writable = (WORKSPACE_TARGET,) if spec.workspace_writable else ()
-        refusal = engine_mount_refusal(None, mounts, guarded, writable, intended=intended)
+        # Fix round 2 (B4): on a machine, the approved layout of its shared root, so every planned source must lie
+        # inside a child share role (workspaces, bridge inputs); off a Mac (no machine) the protected roots guard.
+        layout = share_layout(root) if self.machine_spec is not None else None
+        refusal = engine_mount_refusal(layout, mounts, guarded, writable, intended=intended)
         if refusal is not None:
             return refusal
         for source, _target, _rw in intended:

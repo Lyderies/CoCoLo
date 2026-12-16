@@ -39,3 +39,14 @@ is pinned by other guards too).
 - lifetime_caps.json: the engine_mount_refusal entry (unchanged text) moved from inside the pinned pre-U10 prefix to the end
   of `sites`; test_golive_transport registry-hash test was red on the branch since 798745a3d, green now with
   test_lifetime_cap_guard and test_golive_mounts (111 OK). No assertion changed.
+
+## Fix round 2 (confirm review B1-B5)
+No existing assertion was changed or removed. New tests only: tests/test_golive_mounts.py (four
+EffectiveMountReadbackTests methods, the new LaunchPathReadbackPinTests and ProtectedRootsCallerTests classes) and
+tests/test_golive_profiles.py (the new ProtectedRootsLauncherTests class). Product behaviour that existing tests now
+meet unchanged:
+
+| Existing test | Behaviour change it now passes through | Assertion |
+| --- | --- | --- |
+| test_golive_mounts EffectiveMountReadbackTests.assert_refused_before_start (all callers) | the read-back refusal message now says "refused before it started ... it was removed." (or "could not be proven removed, so its slot is held") instead of "refused and removed before it started" | unchanged (`'before it started'` still asserted) |
+| test_golive_mounts test_the_machine_layout_names_the_shared_root_roles | the read-back passes the machine's layout to `engine_mount_refusal` (B4) | unchanged |

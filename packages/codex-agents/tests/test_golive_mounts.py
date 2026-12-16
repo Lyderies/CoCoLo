@@ -1269,3 +1269,238 @@ class EffectiveMountReadbackTests(RuntimeCase):
             self.assertIn(os.path.join(self.root, 'share', name), guarded)
         self.assertIn(os.path.join(self.root, 'state'), guarded)
         self.assertIn(os.path.join(self.scratch, 'codex-agents-scratch'), guarded)
+
+    # -- fix round 2 (H-N09 confirm review B2-B4)
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_a_refusal_after_create_whose_removal_fails_is_never_started_and_says_so(self):
+        from codex_agents import container_runtime as cr
+        self.changes = lambda m: m + [{'Type': 'bind', 'Source': self.root, 'Destination': '/extra', 'RW': False}]
+        self.podman.calls.clear()
+        failed = cr.StopResult('stop_failed', 'the container was not proven gone')
+        with mock.patch.object(self.runtime, 'stop', return_value=failed) as stop:
+            result = self.launch(self.spec(run_id='run:stop-fails'))
+        self.assert_refused(result, 'start_check_failed')
+        self.assertEqual([], self.podman.commands('start'), 'never started')
+        stop.assert_called_once()
+        self.assertIs(failed, result.cleanup, 'the failed removal is handed back, so custody is kept')
+        self.assertFalse(result.cleanup.gone)
+        self.assertIn('before it started', result.message)
+        self.assertNotIn('and removed', result.message)
+        self.assertIn('could not be proven removed', result.message)
+        self.assertEqual(1, len(self.podman.containers), 'the created container is still there (custody held)')
+
+    @requirements('GL-LAUNCH-1', 'GL-CON-1', 'GL-STORE-1')
+    def test_a_runner_write_launch_whose_effective_mounts_differ_from_its_plan_is_refused_before_start(self):
+        ok = self.launch(self.spec(run_id='run:write-ok', workspace_writable=True))
+        self.assertTrue(ok.ok, ok)
+        other = os.path.join(self.root, 'other-workspace')
+        os.mkdir(other)
+        bind = {'Type': 'bind', 'RW': False}
+        for label, change in (
+                ('the workspace read-only', lambda m: [dict(row, RW=False) if row['Destination'] == '/workspace'
+                                                       else row for row in m]),
+                ('another workspace added', lambda m: m + [dict(bind, Source=other, Destination='/other')]),
+                ('a second writable bind', lambda m: m + [dict(bind, Source=other, Destination='/other', RW=True)]),
+                ('the workspace replaced', lambda m: [dict(row, Source=other) if row['Destination'] == '/workspace'
+                                                      else row for row in m]),
+                ('the marker writable', lambda m: [dict(row, RW=True) if row['Source'] == '/dev/null' else row
+                                                   for row in m])):
+            with self.subTest(label):
+                self.changes = change
+                self.assert_refused_before_start(self.spec(run_id='run:write-' + label.replace(' ', '-'),
+                                                           workspace_writable=True))
+
+    def machine_runtime(self):
+        from codex_agents import container_runtime as cr
+        share = os.path.join(self.root, 'share')
+        os.makedirs(os.path.join(share, 'workspaces'), exist_ok=True)
+        runtime = self.make_runtime()
+        runtime.machine_spec = cr.MachineSpec(name='cocolo', workspace_root=share, memory_mib=4096, cpus=2,
+                                              disk_gib=30, workspace_base=self.root)
+        self.enterContext(mock.patch.object(runtime, '_machine_refusal', return_value=None))
+        return runtime, share
+
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_on_a_machine_every_planned_source_must_lie_inside_a_child_role_of_the_shared_root(self):
+        runtime, share = self.machine_runtime()
+        inside = os.path.join(share, 'workspaces', 'project')
+        os.mkdir(inside)
+        result = self.launch(self.spec(run_id='run:in-role', workspace=inside), runtime)
+        self.assertTrue(result.ok, result)
+        for label, folder in (('the shared root, no role', os.path.join(share, 'loose', 'project')),
+                              ('outside the shared root', os.path.join(self.root, 'elsewhere', 'project'))):
+            with self.subTest(label):
+                os.makedirs(folder)
+                before = set(self.podman.containers)
+                self.podman.calls.clear()
+                refused = self.launch(self.spec(run_id='run:' + label.replace(' ', '-').replace(',', ''),
+                                                workspace=folder), runtime)
+                self.assert_refused(refused, 'start_check_failed')
+                self.assertIn('before it started', refused.message)
+                self.assertEqual([], self.podman.commands('start'))
+                self.assertEqual(before, set(self.podman.containers), 'the refused container was removed')
+
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_off_a_machine_no_layout_is_required_and_the_protected_roots_still_refuse(self):
+        loose = os.path.join(self.root, 'loose', 'project')
+        os.makedirs(loose)
+        result = self.launch(self.spec(run_id='run:linux-loose', workspace=loose))
+        self.assertTrue(result.ok, result)
+        private = os.path.join(self.scratch, 'codex-agents-scratch', 'run')
+        os.makedirs(private)
+        self.assert_refused_before_start(self.spec(run_id='run:linux-private-scratch', workspace=private))
+
+
+class LaunchPathReadbackPinTests(unittest.TestCase):
+    """H-N09 fix round 2 (B2): every production path to a podman create or start of a container, found by an AST walk
+    over the launch modules, goes through the reviewed launch whose effective mounts are read back before start (the
+    egress proxy through its own hardened read-back). A new path fails here until it is reviewed and pinned."""
+    __why_not_scenario__ = 'A source pin over the production modules; nothing is run.'
+
+    PACKAGE = Path(container_launch.__file__).parent
+    MODULES = ('container_runtime.py', 'container_launch.py', 'run_network.py', 'runner_store.py')
+    LITERAL_VERBS = ('create', 'start', 'run')
+
+    def walk(self, name):
+        import ast
+        tree = ast.parse((self.PACKAGE / name).read_text())
+        found = []
+
+        def visit(node, where):
+            for child in ast.iter_child_nodes(node):
+                here = where
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    here = where + (child.name,)
+                found.append((child, '.'.join(here)))
+                visit(child, here)
+        visit(tree, ())
+        return found
+
+    def literal_sites(self, name):
+        import ast
+        return sorted((where, node.elts[0].value) for node, where in self.walk(name)
+                      if isinstance(node, ast.List) and node.elts and isinstance(node.elts[0], ast.Constant)
+                      and node.elts[0].value in self.LITERAL_VERBS)
+
+    def dynamic_sites(self, name):
+        import ast
+        sites = []
+        for node, where in self.walk(name):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            called = func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', None)
+            index = 1 if called == '_call_podman' else 0
+            if (called in ('_podman', '_call_podman', 'runner') and len(node.args) > index
+                    and not isinstance(node.args[index], ast.List)):
+                sites.append((where, called, ast.unparse(node.args[index])))
+        return sorted(sites)
+
+    def callers(self, attribute):
+        import ast
+        found = []
+        for path in sorted(self.PACKAGE.rglob('*.py')):
+            for node, where in self.walk(str(path.relative_to(self.PACKAGE))):
+                if isinstance(node, ast.Call) and getattr(node.func, 'attr', getattr(node.func, 'id', None)) == attribute:
+                    found.append((path.name, where))
+        return sorted(found)
+
+    def lines(self, name, function, needle):
+        source = (self.PACKAGE / name).read_text().splitlines()
+        start = next(i for i, line in enumerate(source) if line.lstrip().startswith(f'def {function}('))
+        end = next((i for i in range(start + 1, len(source))
+                    if source[i].startswith('    def ') or source[i].startswith('def ')), len(source))
+        return [i for i in range(start, end) if needle in source[i]]
+
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_every_production_podman_create_or_start_is_a_reviewed_and_read_back_launch(self):
+        self.assertEqual([('ContainerRuntime._launch_reviewed', 'start'),
+                          ('ContainerRuntime.create_arguments', 'create')],
+                         self.literal_sites('container_runtime.py'))
+        self.assertEqual([], self.literal_sites('container_launch.py'), 'the launcher never calls podman itself')
+        self.assertEqual([('RunNetworks._ensure_proxy_reviewed', 'start'), ('RunNetworks._proxy_arguments', 'create')],
+                         self.literal_sites('run_network.py'))
+        self.assertEqual([('planned_create_arguments', 'create')], self.literal_sites('runner_store.py'))
+        # Every podman call whose command is not written out at the call: the wrappers and the two create calls.
+        self.assertEqual([('ContainerRuntime._launch_reviewed', '_podman', 'arguments'),
+                          ('ContainerRuntime._podman', '_call_podman', 'args'),
+                          ('MachineHostFiles.read', 'runner', 'args'),
+                          ('MachineHostFiles.time_ms', 'runner', 'args'),
+                          ('_MachineBoundRunner.__call__', 'runner', 'args'),
+                          ('_call_podman', 'runner', 'list(args)')],
+                         self.dynamic_sites('container_runtime.py'))
+        self.assertEqual([], self.dynamic_sites('container_launch.py'))
+        self.assertEqual([('RunNetworks._ensure_proxy_reviewed', '_podman', 'arguments'),
+                          ('RunNetworks._podman', 'runner', 'list(args)'), ('RunNetworks._quiet', '_podman', 'args')],
+                         self.dynamic_sites('run_network.py'))
+        # The child create argv is built only for the reviewed launch (and the unused U6c plan, which runs nothing).
+        self.assertEqual([('container_runtime.py', 'ContainerRuntime._launch_reviewed'),
+                          ('runner_store.py', 'planned_create_arguments')], self.callers('create_arguments'))
+        self.assertEqual([], self.callers('planned_create_arguments'), 'the U6c plan has no production caller')
+        self.assertEqual([('container_runtime.py', 'ContainerRuntime.launch')], self.callers('_launch_reviewed'))
+        self.assertEqual([('container_runtime.py', 'ContainerRuntime._launch_reviewed')],
+                         self.callers('_effective_mount_refusal'))
+        # Inside the reviewed launch: create, then the read-back (refusing returns), then the one start.
+        name = 'container_runtime.py'
+        [create] = self.lines(name, '_launch_reviewed', 'self._podman(arguments)')
+        [readback] = self.lines(name, '_launch_reviewed', 'self._effective_mount_refusal(spec, identity)')
+        [start] = self.lines(name, '_launch_reviewed', 'self._podman(["start", identity.name])')
+        self.assertLess(create, readback)
+        self.assertLess(readback, start)
+        source = (self.PACKAGE / name).read_text().splitlines()
+        self.assertEqual('if refusal is not None:', source[readback + 1].strip())
+        refused = [i for i in range(readback + 2, start) if source[i].strip().startswith('return Refusal(')]
+        self.assertTrue(refused, 'a refused read-back returns before the start')
+        # The egress proxy: created, read back before start (refused otherwise), then started.
+        name = 'run_network.py'
+        [create] = self.lines(name, '_ensure_proxy_reviewed', 'created = self._podman(arguments)')
+        [readback] = self.lines(name, '_ensure_proxy_reviewed', 'before_start=True')
+        [start] = self.lines(name, '_ensure_proxy_reviewed', 'self._podman(["start", container_id])')
+        self.assertLess(create, readback)
+        self.assertLess(readback, start)
+
+
+class ProtectedRootsCallerTests(unittest.TestCase):
+    """H-N09 fix round 2 (B1): with the host's private scratch unknown, `protected_roots` raises; every caller turns
+    that into a plain refusal or reported result, never a crash and never a pass."""
+    __why_not_scenario__ = SharedRootLayoutTests.__why_not_scenario__
+
+    plan, setUp, create_fixture = MountPlanTests.plan, SharedRootLayoutTests.setUp, MountPlanTests.create_fixture
+    machine, guest, runtime = SharedRootLayoutTests.machine, SharedRootLayoutTests.guest, SharedRootLayoutTests.runtime
+    config = SharedRootLayoutTests.config
+
+    @requirements('GL-CON-1', 'GL-CON-10', 'GL-STORE-1')
+    def test_every_protected_roots_caller_refuses_plainly_when_the_private_scratch_is_unknown(self):
+        from codex_agents import container_runtime as cr, health_containers, health_vm
+        runtime, spec, _identity = self.create_fixture()
+        plan = container_launch.runner_write_mount_plan(runtime, spec)
+        machine = self.machine()
+        authority = self.store.root.parent / 'egress'
+        authority.mkdir(mode=0o700, exist_ok=True)
+        with mock.patch('codex_agents.host_paths.host_scratch_base', return_value=None):
+            # container_runtime.ContainerRuntime._machine_refusal (every launch on a machine): refused.
+            with mock.patch.object(cr, 'inspect_machine', return_value=self.guest()):
+                self.assertEqual('guest_mounts_incomplete', self.runtime(machine_spec=machine)._machine_refusal().reason)
+            # health_vm.VmCheck._check (HM-5): reported, never a pass.
+            check = health_vm.VmCheck(self.state, spec=lambda: machine, runner=mock.Mock(), runs_live=lambda: False)
+            with mock.patch.object(health_vm, 'inspect_machine', return_value=self.guest()):
+                [finding] = check._check(machine)
+            self.assertEqual(('reported', 'vm_unreadable'), (finding.outcome, finding.reason_code))
+            # container_launch.validate_runner_write_plan / egress_paths / networks_for_runtime: a plain ValueError
+            # (each caller below turns it into a refusal).
+            for label, call in (
+                    ('write plan', lambda: container_launch.validate_runner_write_plan(
+                        plan, runtime, replace(spec, workspace_writable=True))),
+                    ('egress paths', lambda: container_launch.egress_paths(self.runtime())),
+                    ('networks', lambda: container_launch.networks_for_runtime(self.runtime(), self.config()))):
+                with self.subTest(label), self.assertRaises(ValueError):
+                    call()
+            # health_containers.ContainerCheck._network_maintenance (HM-1): one reported finding for the project.
+            settings = replace(self.config(), workspace_base=str(self.shared))
+            sweep = health_containers.ContainerCheck(self.state, settings=lambda: settings)
+            def no_engine(args, timeout):
+                raise AssertionError('no engine')
+            [finding] = sweep._network_maintenance(settings, no_engine, None)
+            self.assertEqual(('reported', 'container_check_failed', self.store.project_id),
+                             (finding.outcome, finding.reason_code, finding.project_id))
+            self.assertIn('could not finish', finding.text)

@@ -261,7 +261,15 @@ class ContainerCheck(Check):
                 continue
             runtime = ContainerRuntime(project, runner=runner, machine=machine, state_root=self.projects.parent)
             with container_launch.NETWORK_LOCK:
-                manager = container_launch.networks_for_runtime(runtime, settings)
+                try:
+                    manager = container_launch.networks_for_runtime(runtime, settings)
+                except (ValueError, OSError):
+                    # H-N09 fix round 2 (B1): an unknown protected folder (protected_roots) or an unsafe egress
+                    # folder is reported for this project; the other projects are still checked.
+                    findings.append(Finding(CHECK_NAME, 'project', 'networks', 'reported', 'container_check_failed',
+                        _sentence('The container network check could not finish: its egress folders could not be '
+                                  'checked, so no network was changed.'), project))
+                    continue
                 with container_launch.network_policy(manager):
                     report = manager.sweep_networks(lambda: container_tokens(path / 'launches'))
                     refusal = report.refusal

@@ -1081,7 +1081,13 @@ class ContainerLauncher:
                 raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal)
             from .run_network import client_spec
             with self._network_lock:
-                manager = self.networks_for(runtime)
+                try:
+                    manager = self.networks_for(runtime)
+                except (ValueError, OSError):
+                    # H-N09 fix round 2 (B1): an unknown protected folder (protected_roots), an unsafe or unknown
+                    # egress folder: a plain refusal before any network or container exists, never a crash.
+                    raise ContainerLaunchRefused('invalid_spec', 'The run network could not be prepared (its egress '
+                                                 'folders could not be checked); no child was started.') from None
                 self._network_runs[token] = manager
                 try:
                     with network_policy(manager):

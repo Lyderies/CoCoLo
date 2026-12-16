@@ -1,7 +1,8 @@
 # H-N09 status (builder b-n09, branch fix/111-n09, base af4adf031)
 
-State: fix round 1 of 2 built and unit-green (review reviews/040-n09-review-run-20261216-234950, findings A1-A5);
-containers stay off; ACTIVATION_BLOCKERS unchanged; version unchanged (0.8.110).
+State: fix round 2 of 2 built and unit-green (confirm review reviews/040-n09-confirm-run-20261217-001721, findings
+B1-B5; round 1 review reviews/040-n09-review-run-20261216-234950, A1-A5); containers stay off; ACTIVATION_BLOCKERS
+unchanged; version unchanged (0.8.110).
 
 ## What existed before (inspected first)
 
@@ -69,6 +70,52 @@ Paths are under packages/codex-agents/native-package/.codex/orchestration/codex_
   skipped; the one-run rule, the empty-table refusal and the `intended` comparison each removed; the layout roles
   dropped from the guard; the pre-start read-back removed; the private-folder check removed.
 - A5 docs: LAYOUT.md "Proposed versus enforced", "Linux", "Login staging", "Secrets outside the CoCoLo state".
+
+## Fix round 2 (confirm review B1-B5; requirement -> test, red -> green)
+
+Paths are under packages/codex-agents/native-package/.codex/orchestration/codex_agents/. Tests in
+packages/codex-agents/tests/.
+
+- B1 every caller of `container_runtime.protected_roots` (grep `protected_roots(`; `enforce_guard._Analysis.protected_roots`
+  is an unrelated method of the same name) turns the unknown-scratch ValueError into a plain refusal or report:
+  | Caller | Result when the scratch is unknown | Test |
+  | --- | --- | --- |
+  | container_runtime `ContainerRuntime._machine_refusal` (every launch on a machine) | `guest_mounts_incomplete` refusal | test_golive_mounts ProtectedRootsCallerTests.test_every_protected_roots_caller_refuses_plainly_when_the_private_scratch_is_unknown |
+  | health_vm `VmCheck._check` (HM-5) | reported `vm_unreadable` finding, never a pass | same test |
+  | container_runtime `_child_mount_guard` via `_effective_mount_refusal` (every launch) | `start_check_failed`, never started, removed | EffectiveMountReadbackTests.test_a_planned_workspace_reaching_the_layout_roles_or_private_scratch_is_refused_before_start; test_golive_profiles ProtectedRootsLauncherTests.test_every_launcher_caller_refuses_plainly_when_the_private_scratch_is_unknown |
+  | container_launch `validate_runner_write_plan` -> `ContainerLauncher.start` | plain ValueError -> `invalid_spec` "runner-write mount plan" refusal | both tests above |
+  | container_launch `egress_paths` / `networks_for_runtime` -> `ContainerLauncher.start` (networked) | NEW: `invalid_spec` "run network could not be prepared", no network or container (red: ValueError escaped `start`) | ProtectedRootsLauncherTests |
+  | same -> `ContainerLauncher._release_network` | None (existing `except Exception`) | ProtectedRootsLauncherTests |
+  | same -> health_containers `ContainerCheck._network_maintenance` (HM-1) | NEW: one reported `container_check_failed` finding for that project, other projects still checked (red: ValueError lost the whole sweep) | ProtectedRootsCallerTests |
+  Red: the two NEW rows (ValueError raised); the health_vm row by a temporary break (`return []` on the unknown scratch).
+- B2 launch-path pin: test_golive_mounts LaunchPathReadbackPinTests.test_every_production_podman_create_or_start_is_a_reviewed_and_read_back_launch
+  (AST walk of container_runtime, container_launch, run_network, runner_store): the only `create`/`start`/`run` argv
+  literals are `ContainerRuntime.create_arguments` and `_launch_reviewed` (child), `RunNetworks._proxy_arguments` and
+  `_ensure_proxy_reviewed` (egress proxy, its own hardened read-back with `before_start=True` before start), and the
+  unused U6c `planned_create_arguments` (no production caller); every non-literal podman call is pinned; only `launch`
+  calls `_launch_reviewed`, only `_launch_reviewed` calls `create_arguments` and `_effective_mount_refusal`, in the
+  order create -> read-back (refusal returns) -> start. Red: a planted `_podman(["start", ...])` in container_launch.
+  Stop failure after a refused read-back: EffectiveMountReadbackTests.test_a_refusal_after_create_whose_removal_fails_is_never_started_and_says_so.
+  What the code does: never starts; returns the failed StopResult as the refusal's cleanup (the launcher then keeps
+  custody, `may_exist`); the message no longer claims "removed" (red: it said "refused and removed").
+- B3 EffectiveMountReadbackTests.test_a_runner_write_launch_whose_effective_mounts_differ_from_its_plan_is_refused_before_start
+  (workspace_writable=True; workspace read-only, extra, second writable, replaced, marker writable). Red by a temporary
+  break (read-back skipped for writable launches).
+- B4 `_effective_mount_refusal` passes `share_layout(root)` on a machine (layout None off a Mac):
+  EffectiveMountReadbackTests.test_on_a_machine_every_planned_source_must_lie_inside_a_child_role_of_the_shared_root
+  (red: a workspace in the shared root outside workspaces/, and one outside the root, both started) and
+  test_off_a_machine_no_layout_is_required_and_the_protected_roots_still_refuse.
+- B5 exact red/green commands (from the repo root; each run well under a minute):
+  `COCOLO_SKIP_REAL_PODMAN=1 <control>/tools/run-tests.sh ~/Code/temp/q16 fix/111-n09 codex tests.test_golive_mounts.EffectiveMountReadbackTests tests.test_golive_mounts.LaunchPathReadbackPinTests tests.test_golive_mounts.ProtectedRootsCallerTests`
+  and `... codex tests.test_golive_profiles.ProtectedRootsLauncherTests`. Green affected run (371 tests, 23 s):
+  codex tests.test_golive_mounts tests.test_golive_profiles tests.test_health_containers tests.test_health_vm
+  tests.test_container_runtime tests.test_container_runtime_2 tests.test_container_runtime_3
+  tests.test_s26_container_dispatch tests.test_golive_git_inventory tests.test_lifetime_cap_guard
+  tests.test_golive_activation tests.test_golive_transport tests.test_review_verdict_required
+  tests.test_container_launch_journal; root test_generate_test_metadata tests.test_s1_launch_metadata (9, 17 s);
+  parallel_tests --module for both touched modules: metadata_errors []. Catalogue regenerated twice, byte-identical.
+- Pins: tests/golive_spawn_inventory.json module hashes for container_launch, container_runtime, health_containers
+  (separate commit; no spawn site changed). H-N09-4/5 stay disclosed hand-offs (below).
 
 ## Records RunNetworks writes (A2, run_network.py read in full)
 
