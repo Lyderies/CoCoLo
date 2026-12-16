@@ -5,6 +5,8 @@ engines are fake; admission, journal, login store, launcher and runtime are prod
 No test calls ProxyTransport, release_run or validate_effective directly.
 """
 from pathlib import Path
+import io
+import json
 import time
 import os
 import socket
@@ -13,6 +15,7 @@ import sys
 import unittest
 import threading
 import fcntl
+import select
 from unittest import mock
 
 import tests.support  # noqa: F401
@@ -50,6 +53,308 @@ class TrustedLaunchTests(ContainedCase):
     def workload_arguments(self):
         [arguments] = self.podman.commands('create')
         return arguments
+
+    @requirements('U21C2-R5')
+    def test_stopping_write_failure_disables_forwarding_and_retries(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        observed = []
+        def fail(*args):
+            observed.append(owner.transport.ready)
+            raise container_launch.JournalError('stopping unavailable')
+        with mock.patch.object(self.journal, 'stopping', side_effect=fail):
+            self.assertFalse(self.launcher.stop(started, now=True))
+        self.assertEqual([False], observed, 'disable before entering even a blocking journal write')
+        record = self.launcher._stops[started.token]
+        self.assertIsNotNone(record.retry_at)
+        self.assertIn(started.token, self.launcher._runtimes)
+        self.assertFalse(self.writer_free())
+        with mock.patch.object(self.launcher, '_clock', return_value=record.retry_at + 1):
+            self.assertEqual(1, self.launcher.retry_stops())
+        self.assertTrue(self.writer_free())
+
+    @requirements('U21C2-R5')
+    def test_stopping_write_has_retry_booked_before_it_can_block(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        observed = []
+        def block_then_fail(*args):
+            record = self.launcher._stops[started.token]
+            observed.append((owner.transport.ready, record.retry_at is not None, self.writer_free()))
+            raise TimeoutError('journal write blocked to its deadline')
+        with mock.patch.object(self.journal, 'stopping', side_effect=block_then_fail):
+            self.assertFalse(self.launcher.stop(started, now=True))
+        self.assertEqual([(False, True, False)], observed)
+
+    @requirements('U21C2-R5')
+    def test_runtime_recovery_reads_owner_only_under_policy(self):
+        from codex_agents import login_store
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        observed = []
+        read = login_store._read_private
+        def checked(path, limit):
+            if Path(path) == owner.path:
+                descriptor = os.open(Path(owner.manager.authority_dir) / 'policy.lock', os.O_RDWR)
+                try:
+                    try:
+                        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        observed.append(False)
+                    except BlockingIOError:
+                        observed.append(True)
+                finally:
+                    os.close(descriptor)
+            return read(path, limit)
+        with mock.patch.object(login_store, '_read_private', side_effect=checked):
+            self.assertFalse(owner.runtime._retire_trusted_owner(started.name))
+        self.assertEqual([True], observed)
+
+    @requirements('U21C2-R5')
+    def test_missing_owner_policy_timeout_is_a_custody_refusal(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs.pop(started.token)
+        result = owner.runtime.stop(started.name, grace_seconds=0, labels=self.journal.entry(started.token)['labels'])
+        self.assertTrue(result.gone)
+        self.journal.stopping(started.token)
+        self.journal.stopped(started.token, True, 'fake engine proves death')
+        self.assertTrue(self.journal.custody_closed(started.token))
+        results = []
+        with container_launch.network_policy(owner.manager):
+            thread = threading.Thread(target=lambda: results.append(self.launcher._release_network(
+                started.token, owner.runtime, deadline=time.monotonic() + .08)))
+            thread.start()
+            thread.join(1)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual([False], results)
+        self.assertFalse(self.writer_free())
+        self.assertIn(started.token, self.launcher._runtimes)
+        self.assertEqual('prepared', owner.read_record()['phase'])
+        self.launcher._network_runs[started.token] = owner
+
+    @requirements('U21C2-R5')
+    def test_missing_owner_recovery_orders_policy_owner_then_journal(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs.pop(started.token)
+        events = []
+        read = container_launch.TrustedRunOwner.read_record
+        entry = self.journal.entry
+        def read_owner(current):
+            events.append('owner')
+            return read(current)
+        def read_journal(token):
+            descriptor = os.open(Path(owner.manager.authority_dir) / 'policy.lock', os.O_RDWR)
+            try:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(descriptor)
+            self.assertIn('owner', events)
+            events.append('journal')
+            return entry(token)
+        with mock.patch.object(container_launch.TrustedRunOwner, 'read_record', read_owner), \
+                mock.patch.object(self.journal, 'entry', side_effect=read_journal), \
+                mock.patch.object(container_launch.TrustedRunOwner, 'release', return_value=False):
+            self.assertFalse(self.launcher._release_network(started.token, owner.runtime))
+        self.assertIn('journal', events)
+
+    def _missing_owner_against_process(self, preparing):
+        """Native hand-off: no cached owner, real competing OS policy flock."""
+        if preparing:
+            token, runtime, manager = self.token, self.launcher.runtime, self.networks
+            self.launcher._runtimes[token] = runtime
+        else:
+            started = self.dispatch()
+            owner = self.launcher._network_runs.pop(started.token)
+            token, runtime, manager = started.token, owner.runtime, owner.manager
+            self.journal.stopping(token)
+            self.journal.stopped(token, True, 'fake workload death; login custody still retained')
+        ready_read, ready_write = os.pipe()
+        release_read, release_write = os.pipe()
+        try:
+            pid = os.fork()
+        except PermissionError:
+            for descriptor in (ready_read, ready_write, release_read, release_write):
+                os.close(descriptor)
+            self.skipTest('native primary must exercise separate-process policy contention')
+        if pid == 0:
+            os.close(ready_read)
+            os.close(release_write)
+            def held():
+                os.write(ready_write, b'H')
+                if not select.select([release_read], [], [], 5)[0]:
+                    raise TimeoutError('parent did not release preparation')
+                os.read(release_read, 1)
+            try:
+                if preparing:
+                    original = container_launch.TrustedRunOwner.prepare
+                    def prepare(current, spec, provider):
+                        plan = original(current, spec, provider)
+                        held()  # production prepare is still inside registration's policy lock
+                        return plan
+                    with mock.patch.object(container_launch.TrustedRunOwner, 'prepare', prepare):
+                        self.dispatch()
+                else:
+                    with container_launch.network_policy(manager):
+                        held()
+            except BaseException:
+                os._exit(1)
+            os._exit(0)
+        os.close(ready_write)
+        os.close(release_read)
+        original = container_launch.TrustedRunOwner.__init__
+        constructed = []
+        def reconstruct(current, *args, **kwargs):
+            constructed.append(time.monotonic())
+            return original(current, *args, **kwargs)
+        try:
+            self.assertTrue(select.select([ready_read], [], [], 5)[0], 'child must acquire policy first')
+            self.assertEqual(b'H', os.read(ready_read, 1))
+            self.assertNotIn(token, self.launcher._network_runs)
+            before = time.monotonic()
+            with mock.patch.object(container_launch.TrustedRunOwner, '__init__', reconstruct):
+                self.assertFalse(self.launcher._release_network(token, runtime, deadline=before + .15))
+            self.assertGreaterEqual(time.monotonic() - before, .12, 'must wait for the other PROCESS flock')
+            self.assertLess(time.monotonic() - before, 1)
+            self.assertEqual([], constructed, 'reconstruction must not overlap preparation')
+            self.assertFalse(self.writer_free())
+            self.assertIn(token, self.launcher._runtimes)
+        finally:
+            os.write(release_write, b'R')
+            os.close(release_write)
+            os.close(ready_read)
+            _, status = os.waitpid(pid, 0)
+        self.assertEqual(0, status)
+        # Once preparation releases policy, recovery really constructs a new owner
+        # from the durable prepared phase. Refuse release to keep the custody proof.
+        with mock.patch.object(container_launch.TrustedRunOwner, '__init__', reconstruct), \
+                mock.patch.object(container_launch.TrustedRunOwner, 'release', return_value=False):
+            self.assertFalse(self.launcher._release_network(token, runtime, deadline=time.monotonic() + 1))
+        self.assertEqual(1, len(constructed))
+        recovered = self.launcher._network_runs[token]
+        self.assertEqual('prepared', recovered.data['phase'])
+        self.assertIsNone(recovered.transport.binding.login, 'recovery must not obtain a selected login')
+        self.assertFalse(self.writer_free())
+
+    @requirements('U21C2-R5')
+    def test_native_missing_owner_waits_for_separate_process_policy_deadline(self):
+        self._missing_owner_against_process(preparing=False)
+
+    @requirements('U21C2-R5')
+    def test_native_preparation_excludes_missing_owner_recovery_in_another_process(self):
+        self._missing_owner_against_process(preparing=True)
+
+    @requirements('U21C2-R3')
+    def test_every_trusted_record_caller_refuses_timeouts_and_preserves_completion(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        transport = owner.transport
+        transport.policy = login_proxy.TransportPolicy(frozenset({'api.openai.com'}),
+            frozenset({('POST', 'api.openai.com', '/v1/responses')}))
+        transport.credential = mock.Mock(return_value='SYNTHETIC')
+        upstream = mock.Mock()
+        upstream.verify.return_value = True
+        upstream.send.return_value = login_proxy.ProxyResponse(200, b'{}')
+        factory = transport.upstream_factory = mock.Mock(return_value=upstream)
+        def forward():
+            return transport.forward(peer=transport.peer.peer, host='api.openai.com', method='POST',
+                                     path='/v1/responses', headers={}, body=b'{}')
+        for caller in ('connect', 'pending', 'malformed', 'completion'):
+            with self.subTest(caller=caller):
+                factory.reset_mock()
+                upstream.reset_mock()
+                original = owner.record_log.write
+                def write(row, **kwargs):
+                    if caller != 'completion' or row['reason'] == 'provider request completed':
+                        raise TimeoutError('injected record deadline')
+                    return original(row, **kwargs)
+                with mock.patch.object(owner.record_log, 'write', side_effect=write):
+                    if caller == 'connect':
+                        with self.assertRaises(login_proxy.ProxyRefused):
+                            transport.connect_host('foreign', b'CONNECT api.openai.com:443 HTTP/1.1\r\n\r\n')
+                    elif caller == 'malformed':
+                        listener = REAL_LISTENER_PROCESS(owner)
+                        self.assertEqual({'refused': True}, listener.handle({'op': 'record', 'peer': 'foreign'}))
+                    else:
+                        with self.assertRaises(login_proxy.ProxyRefused):
+                            forward()
+                rows = egress_proxy.read_records(self.networks.records_dir, started.token)
+                if caller == 'completion':
+                    upstream.send.assert_called_once()
+                    self.assertTrue(owner.audit_required)
+                    self.assertTrue(any(row.get('audit_required') and row['decision'] == 'allow'
+                        and row['reason'] == 'provider request completed' for row in rows))
+                else:
+                    factory.assert_not_called()
+                    upstream.send.assert_not_called()
+                    self.assertTrue(any(row.get('record_error') for row in rows))
+
+    @requirements('U21C2-R3')
+    def test_egress_record_timeout_precedes_any_upstream_use(self):
+        proxy = object.__new__(egress_proxy.EgressProxy)
+        proxy.log = egress_proxy.RecordLog.shared(self.networks.records_dir)
+        proxy.policy_path = 'unused'
+        proxy.ports = frozenset({443})
+        proxy.resolve = mock.Mock(return_value=['93.184.216.34'])
+        proxy.address_allowed = lambda address: True
+        proxy.connect_timeout = 1
+        connection = mock.Mock()
+        policy = {'runs': [{'run': 'run', 'subnets': ['10.0.0.0/24'], 'allow': ['api.openai.com']}]}
+        with mock.patch.object(egress_proxy, '_read_head', return_value=(
+                b'CONNECT api.openai.com:443 HTTP/1.1', b'secret payload')), \
+                mock.patch.object(egress_proxy, 'load_policy', return_value=policy), \
+                mock.patch.object(proxy.log, 'write', side_effect=TimeoutError('deadline')), \
+                mock.patch.object(egress_proxy.socket, 'create_connection') as connect, \
+                mock.patch.object(proxy, '_answer') as answer:
+            proxy._serve(connection, '10.0.0.2')
+        connect.assert_not_called()
+        answer.assert_called_once_with(connection, '503 Service Unavailable', 'the attempt could not be recorded')
+
+    @requirements('U21C2-R3')
+    def test_completion_after_real_record_timeout_is_retained_even_when_fallback_fails(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        transport, log = owner.transport, owner.record_log
+        transport.policy = login_proxy.TransportPolicy(frozenset({'api.openai.com'}),
+            frozenset({('POST', 'api.openai.com', '/v1/responses')}))
+        transport.credential = lambda selected: 'SYNTHETIC'
+        upstream = mock.Mock()
+        upstream.verify.return_value = True
+        transport.upstream_factory = lambda: upstream
+        def send(**kwargs):
+            self.assertTrue(log.lock.acquire(blocking=False))
+            return login_proxy.ProxyResponse(200, b'{}')
+        upstream.send.side_effect = send
+        original_write, original_append = log.write, log._append
+        def bounded(row, **kwargs):
+            return original_write(row, deadline=time.monotonic() + .03, **kwargs)
+        for fallback_fails in (False, True):
+            with self.subTest(fallback_fails=fallback_fails):
+                owner.audit_required = False
+                def append(path, line):
+                    if fallback_fails and path.endswith('.refused'):
+                        raise OSError('refusal disk unavailable')
+                    return original_append(path, line)
+                stderr = io.StringIO()
+                try:
+                    with mock.patch.object(log, 'write', side_effect=bounded), \
+                            mock.patch.object(log, '_append', side_effect=append), \
+                            mock.patch.object(egress_proxy.sys, 'stderr', stderr):
+                        with self.assertRaises(login_proxy.ProxyRefused):
+                            transport.forward(peer=transport.peer.peer, host='api.openai.com', method='POST',
+                                path='/v1/responses', headers={}, body=b'{}')
+                finally:
+                    if log.lock.locked():
+                        log.lock.release()
+                self.assertTrue(owner.audit_required)
+                if fallback_fails:
+                    rows = [json.loads(line) for line in stderr.getvalue().splitlines()]
+                else:
+                    rows = egress_proxy.read_records(self.networks.records_dir, started.token)
+                    self.assertFalse(any(row['decision'] == 'deny' for row in rows),
+                                     'a completed upstream exchange must never be relabeled as denied')
+                self.assertTrue(any(row.get('audit_required') and row['run'] == started.token
+                    and row['decision'] == 'allow' and row['reason'] == 'provider request completed' for row in rows))
+        self.assertEqual(2, upstream.send.call_count)
 
     @requirements('U21C2-R5')
     def test_registration_is_serialized_with_preparation(self):

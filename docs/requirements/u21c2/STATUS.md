@@ -1,5 +1,121 @@
 # U21C2 / H-U21C-2 — session 4, 2026-12-17
 
+## Security fix round 2 (LAST; base 6985dbf92, 2026-12-17)
+
+COCOLO-EXCEPTION builder via tools/cocolo-builder.sh; verifier
+040-u21c2-confirm1-run-20261217-092105/vresult.json wins over result.json.
+Scope exactly N1–N3; no commit, activation or inventory re-pin authorized here.
+
+Red-first evidence before runtime edits (named wrapper, both mandatory guards):
+- N1 `test_stopping_write_failure_disables_forwarding_and_retries` RED:
+  stopping-write failure returns True instead of retaining custody for retry.
+- N2 `test_missing_owner_recovery_orders_policy_owner_then_journal` RED:
+  journal.entry executes without the policy flock (BlockingIOError not raised).
+  The missing-owner thread timeout was already a refusal because the shared
+  NETWORK_LOCK expires first; no new timeout defect is claimed from that test.
+- N3 `test_every_trusted_record_caller_refuses_timeouts_and_preserves_completion`
+  RED: CONNECT leaks TimeoutError, pending/malformed have no retried record,
+  completion has no audit marker. `test_egress_record_timeout_precedes_any_upstream_use`
+  RED: create_connection is called before the allow record times out.
+- First red wrapper: 29 checks / 10.754 s, 5 failure reports, 2 errors.
+  N2 ordering red wrapper: 26 / 8.401 s, 2 failures. Each includes the unchanged
+  sandbox activation K2 boot-identity failure. Two intermediate N2 fixture runs
+  (8.312 s and 8.563 s) did not establish a new feature red; the latter had an
+  invalid helpers fixture call, corrected before the ordering red.
+- Follow-up boundary reds before their fixes: 27 checks / 8.361 s,
+  `test_stopping_write_has_retry_booked_before_it_can_block` observes retry_at
+  missing inside the write; `test_runtime_recovery_reads_owner_only_under_policy`
+  observes an unlocked owner scan. Two feature failures plus sandbox K2.
+- N3 real-mutex completion/fallback-failure test RED: 26 / 10.484 s,
+  audit_required remains False when the refusal append fails; plus sandbox K2.
+  Its normal-fallback subcase already preserves the actual completion.
+- The same real-lock test's stricter no-false-denial check RED: 26 / 8.757 s;
+  the writer emitted a denial before its caller retained the completion. The
+  writer now receives explicit completion context, including on its first retry.
+
+### N1–N3 final behavior and evidence
+
+- N1: _attempt retires the registered transport in memory before entering the
+  journal, and books retry_at before journal.stopping can block. A JournalError
+  or OSError/TimeoutError refuses the attempt, preserves runtime/login custody,
+  and retries with backoff. The refused-launch _record_stop write also retires
+  any registered transport before writing. Both N1 tests above are green.
+- N2 lock order (also at network_policy): **policy lock -> owner record -> launch
+  journal**. Owner records have no independent lock: the policy flock serializes
+  owner registration, preparation, reload and release; journal gates must never
+  be held while acquiring policy. NETWORK_LOCK is the reentrant local policy
+  mutex; never nest the OS flock. Runtime recovery scans under policy, releases
+  it, then _release_network reacquires and reloads before effects. Missing-owner
+  construction and identity/phase reload happen entirely under policy, before
+  consulting journal custody. A timeout returns False and retains custody. The
+  ordering, runtime-scan and thread-deadline checks above are green.
+- N3: pending forward records fail closed before any upstream factory/hook/use;
+  egress allow records now precede create_connection. CONNECT and malformed RPC
+  record failures remain refusals. Every trusted/egress writer caller explicitly
+  retries TimeoutError in the independent bounded refusal log. Completed provider
+  exchanges pass completed=True, retain the exact completion decision/reason/run
+  on every fallback, and withhold the response on record failure. Each fallback
+  row durably marks that run audit_required; the owner also sets its in-memory
+  audit_required flag. A failed fallback emits the exact audit row to stderr,
+  retaining the original timeout for callers. The four-caller, egress-order and
+  actual-mutex/fallback-failure checks are green; no false completion denial.
+
+Verification (COCOLO_SKIP_REAL_PODMAN=1; no native acceptance inferred):
+- Affected owner, all 29 non-native transport checks, identity, dispatch, logins,
+  network, custody, contract caps and both guards: **261 / 67.778 s**, zero errors;
+  only unchanged activation K2 boot identity fails in this sandbox.
+- After fallback error handling: owner/non-native transport + guards **99 /
+  17.212 s**, same sole K2 failure. Non-socket run_network classes, contract caps,
+  review metadata + guards **94 / 20.481 s**, same sole K2 failure,
+  metadata_errors=[]. Final completion-context/caller/order/real-lock/contract
+  checks + guards: **55 / 11.376 s**, zero errors, only sandbox K2 fails.
+- Root generator + launch metadata: **9 PASS / 18.343 s**, metadata_errors=[].
+  Catalogue generated twice, byte-identical; exactly ten new check names added.
+- Ruff check . PASS; git diff --check PASS. AST comparison against HEAD finds
+  zero existing assertion changes. No existing test setup was changed. Only
+  N1–N3 runtime, their tests, this status and generated catalogue are edited.
+  Inventory pins/proposals are untouched; primary owns the three changed module
+  digests (container_launch, egress_proxy, login_proxy). No commit or activation.
+
+### Outgoing hand-off H-U21C2-FIX2-NATIVE (OPEN)
+
+Source: this round's N2 requirement and test_container_launch.py's
+_missing_owner_against_process. Receiver: primary, before confirmation review;
+proof: native. The two NEW separate-process checks are intentionally UNEXECUTED
+in this sandbox, not reported as passing or red:
+`test_native_missing_owner_waits_for_separate_process_policy_deadline` and
+`test_native_preparation_excludes_missing_owner_recovery_in_another_process`.
+Each uses a real forked competing process holding the OS policy lock, an empty
+owner cache, a bounded recovery deadline, preserved login/runtime custody, then
+actual reconstruction from the durable prepared owner after the other process
+releases policy. The preparation case pauses production prepare inside the
+registration policy critical section. No record/process cache stands in for it.
+
+Primary must run COMPLETE native modules (plus both guards in every S26 run):
+`tests.test_container_launch`, `tests.test_container_stop`,
+`tests.test_container_launch_journal`, `tests.test_container_recovery`,
+`tests.test_golive_proxy_transport`, `tests.test_run_network`,
+`tests.test_health_containers`, `tests.test_golive_orphans`,
+`tests.test_golive_custody`, `tests.test_golive_identity`,
+`tests.test_s26_container_dispatch`, `tests.test_golive_logins`,
+`tests.test_golive_network`, `tests.test_s15_contract_caps`,
+`tests.test_lifetime_cap_guard`, `tests.test_golive_activation`.
+Retain earlier recovery/hold native obligations below. Primary re-pins and runs
+`tests.test_s1_launch_inventory` and `tests.test_golive_git_inventory`; no sink is
+added/removed by this round. Primary must also run the registered runner with
+`--module codex:tests.test_container_launch` and both mandatory guard modules,
+requiring metadata_errors=[]; that full-module process execution is deferred by
+the explicit native-primary boundary. Root metadata and review metadata already
+validate the complete catalogue here. All earlier live/WS activation blockers
+remain OPEN, containers OFF. No full/heavy run was started or left in flight.
+
+### LATER (explicitly not fixed in this round)
+
+Serial listener reads CONNECT head before the peer check; per-forward refresh;
+record limit ValueError; abspath key; read_records order; single-writer test
+weakness; positive-only M4 test; broad except in _cleanup_stopped; on_gone
+listeners firing while cleanup is pending; M4 negative case.
+
 ## Security fix round 1 (base 3d8d8279c, 2026-12-17)
 
 Verifier `040-u21c2-security-run-20261217-085137/vresult.json` wins.
