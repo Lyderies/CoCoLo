@@ -1,5 +1,7 @@
 # 112v assertion changes
 
+- D1849 (STD-24, L20.1, S40-LEAK-1) moves `Round2DriftTests.test_a_mutated_copy_leaves_no_live_spawn_guard_behind` → `Round2DriftLeakTests.test_a_mutated_copy_leaves_no_live_spawn_guard_behind` in `tests.test_s40_standard`. The conformance adapter now loads seven tests instead of eight. The leak test retains its requirement tag and all assertions.
+
 - `test_golive_transport` (GL-U15-B2, D1849) — the pinned pre-U10 registry required `egress_proxy.py::write` → the approved U21c2 rename to `egress_proxy.py::_append` restores the historical key only for hashing. The original `0ea85c8f…` hash requires byte-identical entry bodies. The new regression test changes the body under the renamed key and verifies rejection.
 
 - `test_health_holds.HoldsTests.test_unrelated_lifetime_caps_bytes_are_preserved` (S8-HM3-5, D1849) pins the `c29c2473` entry at `egress_proxy.py::write` → requires that key to be absent and pins the same entry at `egress_proxy.py::_append`. The relocation fixture records the U21c2 rename accepted in D1858.

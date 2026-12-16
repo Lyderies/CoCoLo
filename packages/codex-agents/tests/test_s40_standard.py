@@ -763,18 +763,6 @@ class Round2DriftTests(unittest.TestCase):
             if str(root) in sys.path:
                 sys.path.remove(str(root))
 
-    @requirements('S40-LEAK-1')
-    def test_a_mutated_copy_leaves_no_live_spawn_guard_behind(self):
-        import sys
-        self.assertEqual([], self.mutated_check({}))
-        launch = Round2DriftTests.last_copy_launch
-        self.assertIsNotNone(launch, 'the copy registered no child_launch module')
-        # Call the copy's own audit hook directly (earlier hooks, such as the real guard, cannot intercept it);
-        # any exception, including ModuleNotFoundError, fails the test.
-        self.assertIsNone(launch._native_spawn_guard('subprocess.Popen', ('true', ['true'], None, None)))
-        self.assertEqual(frozenset(), launch._SPAWN_EVENTS)
-        self.assertEqual([], [m for m in sys.modules if m.startswith('cocolo_mutant_')])
-
     @requirements('STD-24')
     def test_an_unchanged_copy_of_the_runtime_passes(self):
         self.assertEqual([], self.mutated_check({}))
@@ -820,6 +808,24 @@ class Round2DriftTests(unittest.TestCase):
         stale = self.mutated_check({'core_api.py': ('"data": self._event_data(kind, event.get("data"))}',
                                                     '"data": self._event_data(kind, event.get("data")), "new_field": 1}')})
         self.assertIn('drift: event.new_field differs between the schema and the real keys', stale)
+
+
+class Round2DriftLeakTests(unittest.TestCase):
+    __why_not_scenario__ = ROUND2_WHY
+    # Bind the helper to this test case so its cleanup runs with the leak test.
+    mutated_check = Round2DriftTests.mutated_check
+
+    @requirements('S40-LEAK-1')
+    def test_a_mutated_copy_leaves_no_live_spawn_guard_behind(self):
+        import sys
+        self.assertEqual([], self.mutated_check({}))
+        launch = Round2DriftTests.last_copy_launch
+        self.assertIsNotNone(launch, 'the copy registered no child_launch module')
+        # Call the copy's own audit hook directly (earlier hooks, such as the real guard, cannot intercept it);
+        # any exception, including ModuleNotFoundError, fails the test.
+        self.assertIsNone(launch._native_spawn_guard('subprocess.Popen', ('true', ['true'], None, None)))
+        self.assertEqual(frozenset(), launch._SPAWN_EVENTS)
+        self.assertEqual([], [m for m in sys.modules if m.startswith('cocolo_mutant_')])
 
 
 if __name__ == '__main__':
