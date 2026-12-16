@@ -6,8 +6,8 @@ The TLS transport must verify the upstream certificate using private trusted con
 before `send`; it must never follow redirects. CA keys, upstream trust, login store,
 refresh implementation and this process belong outside workload shares/process access.
 
-The transport below provides bounded HTTP/1.1 TLS interception, not provider compatibility. No
-production caller is wired; login_confidentiality remains closed until U19/U21 prove
+The transport below provides bounded HTTP/1.1 TLS interception, not provider compatibility.
+The contained launcher owns a trusted process; login_confidentiality remains closed until U19/U21 prove
 network attribution, TLS interception, endpoint policy, tool isolation and real sign-ins.
 No placeholder credential is issued: whether a CLI needs one is also a live blocker.
 """
@@ -82,13 +82,13 @@ class LoginProxy:
                         or any(c in value for c in '\r\n\0')):
                     raise ValueError('header')
                 clean[key] = value
-            if self.upstream.verify(host) is not True:
-                raise ValueError('TLS')
             token = self.refresh(selected)
             if (not isinstance(token, str) or not token or any(c.isspace() or c == '\0' for c in token)
                     or not selected.writer.active
                     or self.store.bound_identity(selected.provider, selected.name) != binding.account):
                 raise ValueError('login')
+            if self.upstream.verify(host) is not True:
+                raise ValueError('TLS')
             if selected.provider == 'codex':
                 clean['authorization'] = 'Bearer ' + token
             else:
@@ -100,8 +100,8 @@ class LoginProxy:
         raise ProxyRefused('Trusted proxy authentication refused; no login is exposed to the child.')
 
 
-# D1325 Stage C. Deliberately not wired to container_launch or RunNetworks: the
-# current egress container must NEVER receive this code's store or private keys.
+# The contained launcher owns the transport on the trusted side. The egress
+# container must NEVER receive this code's store or private keys.
 
 
 
@@ -137,7 +137,7 @@ class NetworkPeer:
 
     Each transport has a dedicated listener on its run's private network. The
     owner must prove isolation and the exact workload address before returning.
-    No production implementation is supplied until the VM layout is proven.
+    Linux placement is supplied by the launch owner; VM placement remains refused.
     """
     connection: str
     peer: str
@@ -164,7 +164,7 @@ class ProxyTrustPlan:
 
     @property
     def environment(self):
-        return {'HTTPS_PROXY': self.proxy_url, 'HTTP_PROXY': self.proxy_url,
+        return {'HTTPS_PROXY': self.proxy_url, 'https_proxy': self.proxy_url,
                 'SSL_CERT_FILE': self.certificate_path, 'NODE_EXTRA_CA_CERTS': self.certificate_path}
 
 
@@ -457,7 +457,7 @@ class ProxyTransport:
     private_root must be outside all workload shares, mounts and process access.
     """
     def __init__(self, store, binding, network, private_root, *, policy=None,
-                 credential=unavailable_credentials, upstream_factory=VerifiedUpstream):
+                 credential=unavailable_credentials, upstream_factory=VerifiedUpstream, required_roots=(), record=None):
         self.store, self.binding, self.network = store, binding, network
         self.root = Path(private_root)
         self.policy = policy if policy is not None else TransportPolicy()
@@ -478,6 +478,8 @@ class ProxyTransport:
         self._tls_owned = False
         self._contexts = {}
         self._operation = None
+        self.required_roots = tuple(required_roots)
+        self.record = record
         self.peer = None
         self.address = None
 
@@ -552,7 +554,8 @@ class ProxyTransport:
             context.set_servername_callback(check_sni)
             self._contexts[host] = context
 
-    def start(self):
+    def start(self, *, workload_roots=()):
+        self._check_roots(workload_roots)
         with self._mutex:
             if self._lock_file is not None or self._starting or self._retired:
                 _refuse()
@@ -588,7 +591,7 @@ class ProxyTransport:
                 self._active = True
                 self._thread = threading.Thread(target=self._accept, name='trusted-login-proxy', daemon=True)
                 self._thread.start()
-            return self.launch_plan()
+            return self.launch_plan(workload_roots=workload_roots)
         except Exception:
             pass
         finally:
@@ -604,15 +607,16 @@ class ProxyTransport:
     def ready(self):
         return self._active and not self._retirement.is_set()
 
-    def launch_plan(self, *, workload_roots=()):
-        """Return public certificate content, NOT an approved mount/launch plan.
-
-        With no roots (including start's return), this is provisional metadata
-        only. The gated trusted launch adapter must call again with its complete
-        effective workload roots and verify mounts/shares before any launch.
-        """
-        if any(paths_overlap(private, root) for private in (self.root, self.store.root) for root in workload_roots):
+    def _check_roots(self, roots):
+        roots = tuple(roots)
+        if (not roots or (self.required_roots and set(map(str, roots)) != set(map(str, self.required_roots)))
+                or any(not Path(root).is_absolute() or not Path(root).exists() for root in roots)
+                or any(paths_overlap(private, root) for private in (self.root, self.store.root) for root in roots)):
             _refuse()
+
+    def launch_plan(self, *, workload_roots=()):
+        """Public bytes only, after checking every effective workload source."""
+        self._check_roots(workload_roots)
         if not self.ready:
             _refuse()
         return ProxyTrustPlan((self.tls_path / 'ca.pem').read_bytes(), f'http://{self.address[0]}:{self.address[1]}')
@@ -622,6 +626,14 @@ class ProxyTransport:
             _refuse()
 
     def connect_host(self, peer, head):
+        try:
+            return self._connect_host(peer, head)
+        except Exception:
+            if self.record is not None:
+                self.record(peer, "", "deny", "CONNECT refused")
+        _refuse()
+
+    def _connect_host(self, peer, head):
         with self._mutex:
             self._check_peer(peer)
             method, target, headers = _parse(head)
@@ -640,6 +652,8 @@ class ProxyTransport:
     def forward(self, *, peer, host, method, path, headers, body):
         operation = None
         try:
+            if self.record is not None:
+                self.record(peer, host, "error", "request pending policy check")
             with self._mutex:
                 self._check_peer(peer)
                 if (host not in self.policy.hosts or (method, host, path) not in self.policy.endpoints
@@ -650,9 +664,21 @@ class ProxyTransport:
                 connection = self.peer.connection
 
                 def exchange(current):
-                    upstream = (VerifiedUpstream(addresses=self.policy.addresses)
-                                if self.upstream_factory is VerifiedUpstream else self.upstream_factory())
-                    current.attach(upstream)
+                    # Even an eager trusted factory is not constructed before a
+                    # refusing hook: connection acquisition begins only at verify.
+                    transport = self
+                    class DeferredUpstream:
+                        def verify(self, host):
+                            current.check()
+                            upstream = (VerifiedUpstream(addresses=transport.policy.addresses)
+                                        if transport.upstream_factory is VerifiedUpstream
+                                        else transport.upstream_factory())
+                            current.attach(upstream)
+                            return upstream.verify(host)
+
+                        def send(self, **kwargs):
+                            current.check()
+                            return current.upstream.send(**kwargs)
 
                     def credential(selected):
                         current.check()
@@ -660,7 +686,7 @@ class ProxyTransport:
                         current.check()
                         return token
 
-                    proxy = LoginProxy(self.store, self.binding, self.policy.endpoints, credential, upstream)
+                    proxy = LoginProxy(self.store, self.binding, self.policy.endpoints, credential, DeferredUpstream())
                     return proxy.forward(connection=connection, method=method, host=host,
                                          path=path, headers=headers, body=body)
 
@@ -677,6 +703,8 @@ class ProxyTransport:
                 response = operation.response
                 if not isinstance(response, ProxyResponse) or not 200 <= response.status < 300:
                     _refuse()
+                if self.record is not None:
+                    self.record(peer, host, "allow", "provider request completed")
                 return response
         except Exception:
             pass
@@ -722,8 +750,8 @@ class ProxyTransport:
         tls.sendall(f'HTTP/1.1 {response.status} OK\r\nContent-Length: {len(response.body)}\r\n'
                     'Content-Type: application/json\r\nConnection: close\r\n\r\n'.encode() + response.body)
 
-    def stop(self):
-        deadline = time.monotonic() + STOP_TIMEOUT_SECONDS
+    def stop(self, *, deadline=None):
+        deadline = time.monotonic() + STOP_TIMEOUT_SECONDS if deadline is None else deadline
         # Retirement is visible even while startup is in OpenSSL/network/bind I/O.
         self._retirement.set()
         self._active = False
@@ -757,12 +785,15 @@ class ProxyTransport:
                     shutil.rmtree(self.tls_path)
                 self._tls_owned = False
                 self._contexts.clear()
+                before_unlock = getattr(type(self.network), 'before_unlock', None)
+                if before_unlock is not None:
+                    before_unlock(self.network)
                 self._unlock()
                 return True
             except Exception:
                 return False
 
-    def recover(self):
+    def recover(self, *, deadline=None):
         with self._mutex:
             if self._starting or self._lock_file is not None:
                 return False
@@ -773,6 +804,9 @@ class ProxyTransport:
                     return False
                 if self.tls_path.exists():
                     shutil.rmtree(self.tls_path)
+                before_unlock = getattr(type(self.network), 'before_unlock', None)
+                if before_unlock is not None:
+                    before_unlock(self.network)
                 self._unlock()
                 self._retired = True
                 return True
@@ -780,3 +814,246 @@ class ProxyTransport:
                 if self._lock_file is not None:
                     self._unlock()
         _refuse()
+
+
+class ListenerProcess:
+    """Trusted Linux rootless-netns acceptor. Authentication stays in the owner.
+
+    Pipes are private inherited descriptors, never sockets exposed to a workload.
+    VM placement remains refused until the separate guest-layout proof is supplied.
+    """
+    def __init__(self, owner):
+        self.owner = owner
+        self.child = None
+        self.thread = None
+        self.marker = f'cocolo-trusted-listener:{owner.runtime.project_id}:{owner.token}'
+
+    @property
+    def ready(self):
+        return self.child is not None and self.child.poll() is None and self.owner.transport.ready
+
+    def command(self):
+        import sys
+        from .container_runtime import SubprocessPodman
+        if sys.platform != 'linux' or self.owner.runtime.machine is not None:
+            _refuse()  # H-N09-2: no inferred VM namespace or mount identity.
+        runner = self.owner.runtime.runner
+        if not isinstance(runner, SubprocessPodman):
+            _refuse()
+        bootstrap = ('import sys; sys.path.insert(0, ' + repr(str(Path(__file__).parent.parent)) + '); '
+                     'from codex_agents.login_proxy import listener_worker; listener_worker()')
+        return [runner.path(), 'unshare', '--rootless-netns', sys.executable, '-I', '-B',
+                   '-c', bootstrap, self.marker]
+
+    def start(self):
+        command = self.command()
+        runner = self.owner.runtime.runner
+        self.owner.phase('process-starting', process_possible=True)
+        self.child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, env=(runner.client_environment() if hasattr(runner, 'client_environment')
+                                          else {'PATH': '/usr/bin:/bin'}), start_new_session=True, bufsize=0)
+        self.owner.phase('process-starting', process={'pid': self.child.pid, 'marker': self.marker})
+        configuration = {'listen': self.owner.gateway, 'tls': str(self.owner.transport.tls_path),
+                         'hosts': sorted(self.owner.transport.policy.hosts)}
+        os.set_blocking(self.child.stdin.fileno(), False)
+        self._send(configuration, time.monotonic() + FORWARD_TIMEOUT_SECONDS)
+        frame = self._read(time.monotonic() + FORWARD_TIMEOUT_SECONDS)
+        address = frame.get('address')
+        if (not isinstance(address, list) or len(address) != 2 or address[0] != self.owner.gateway
+                or type(address[1]) is not int or not 0 < address[1] < 65536):
+            _refuse()
+        self.owner.transport.address = tuple(address)
+        self.thread = threading.Thread(target=self._rpc, name='trusted-listener-control', daemon=True)
+        self.thread.start()
+
+    def _send(self, frame, deadline):
+        import json
+        import select
+        data = memoryview((json.dumps(frame) + '\n').encode())
+        while data:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([], [self.child.stdin], [], remaining)[1]:
+                _refuse()
+            try:
+                count = os.write(self.child.stdin.fileno(), data[:4096])
+            except BlockingIOError:
+                continue
+            if count <= 0:
+                _refuse()
+            data = data[count:]
+
+    def _read(self, deadline):
+        import json
+        import select
+        data = getattr(self, '_buffer', b'')
+        limit = MAX_BODY_BYTES * 3
+        while len(data) <= MAX_BODY_BYTES * 3:
+            line, separator, rest = data.partition(b'\n')
+            if separator:
+                self._buffer = rest
+                return json.loads(line)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([self.child.stdout], [], [], remaining)[0]:
+                _refuse()
+            chunk = os.read(self.child.stdout.fileno(), min(65536, limit + 1 - len(data)))
+            if not chunk:
+                _refuse()
+            data += chunk
+        _refuse()
+
+    def _rpc(self):
+        while self.ready:
+            try:
+                frame = self._read(time.monotonic() + FORWARD_TIMEOUT_SECONDS)
+                reply = self.handle(frame)
+                self._send(reply, time.monotonic() + FORWARD_TIMEOUT_SECONDS)
+            except Exception:
+                # An idle pipe is not a failed listener; termination closes it.
+                if not self.ready:
+                    return
+
+    def handle(self, frame):
+        try:
+            if frame['op'] == 'record':
+                self.owner.record_attempt(frame['peer'], '', 'deny', 'malformed proxy request')
+                return {}
+            if frame['op'] == 'connect':
+                return {'host': self.owner.transport.connect_host(frame['peer'], bytes.fromhex(frame['head']))}
+            if frame['op'] == 'forward':
+                response = self.owner.transport.forward(peer=frame['peer'], host=frame['host'],
+                    method=frame['method'], path=frame['path'], headers=frame['headers'], body=bytes.fromhex(frame['body']))
+                return {'status': response.status, 'body': response.body.hex()}
+        except Exception:
+            pass
+        return {'refused': True}
+
+    @staticmethod
+    def _members(marker, deadline=None):
+        """Exact marker plus OS uid; unreadable process evidence is never absence."""
+        members = []
+        if deadline is not None and time.monotonic() >= deadline:
+            _refuse()
+        if not Path('/proc').is_dir():
+            result = subprocess.run([os.path.realpath('/bin/ps'), '-axo', 'pid=,uid=,command='],
+                                    capture_output=True, text=True, check=True,
+                                    timeout=min(1, max(.001, deadline - time.monotonic())) if deadline is not None else 1)
+            for line in result.stdout.splitlines():
+                parts = line.split(None, 2)
+                if len(parts) != 3 or not parts[0].isdecimal() or not parts[1].isdecimal():
+                    _refuse()
+                if int(parts[1]) == os.getuid() and marker in parts[2].split():
+                    members.append(int(parts[0]))
+            return members
+        for directory in Path('/proc').iterdir():
+            if deadline is not None and time.monotonic() >= deadline:
+                _refuse()
+            if not directory.name.isdecimal():
+                continue
+            try:
+                if directory.stat().st_uid != os.getuid():
+                    continue
+                args = (directory / 'cmdline').read_bytes().split(b'\0')
+                if marker.encode() in args:
+                    members.append(int(directory.name))
+            except FileNotFoundError:
+                continue
+            except PermissionError:
+                _refuse()
+        return members
+
+    def stop(self, deadline, *, join=True):
+        import signal
+        try:
+            if self.child is None and not self.owner.data.get('process_possible', False):
+                return True  # durable proven no-spawn, including unsupported placement
+            # Signal only processes bearing the exact durable per-run marker.
+            for pid in self._members(self.marker, deadline):
+                with contextlib.suppress(ProcessLookupError):
+                    if hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal'):
+                        fd = os.pidfd_open(pid)
+                        try:
+                            # Pin the OS process before rechecking its exact marker.
+                            if self.marker.encode() not in (Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')):
+                                return False
+                            signal.pidfd_send_signal(fd, signal.SIGTERM)
+                        finally:
+                            os.close(fd)
+                    elif self.child is not None and self.child.pid == pid and self.child.poll() is None:
+                        self.child.terminate()  # unreaped direct child: its pid cannot be reused
+                    else:
+                        return False
+            if self.child is not None:
+                try:
+                    self.child.wait(timeout=max(0, deadline - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    return False
+            if join and self.thread is not None:
+                self.thread.join(max(0, deadline - time.monotonic()))
+                if self.thread.is_alive():
+                    return False
+            return not self._members(self.marker, deadline)
+        except Exception:
+            return False
+
+
+def listener_worker():
+    """The trusted process's bounded TLS acceptor; no store or credential enters it."""
+    import json
+    import sys
+    source, sink = sys.stdin.buffer, sys.stdout.buffer
+
+    def receive():
+        line = source.readline(MAX_BODY_BYTES * 3 + 1)
+        if not line.endswith(b'\n'):
+            _refuse()
+        return json.loads(line)
+
+    def emit(frame):
+        sink.write((json.dumps(frame) + '\n').encode())
+        sink.flush()
+
+    def rpc(frame):
+        emit(frame)
+        reply = receive()
+        if reply.get('refused'):
+            _refuse()
+        return reply
+
+    config = receive()
+    contexts = {}
+    for index, host in enumerate(config['hosts']):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        folder = Path(config['tls'])
+        context.load_cert_chain(folder / f'{index}.pem', folder / f'{index}.key')
+        def check_sni(sock, name, ctx, expected=host):
+            if name != expected:
+                return ssl.ALERT_DESCRIPTION_UNRECOGNIZED_NAME
+        context.set_servername_callback(check_sni)
+        contexts[host] = context
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind((config['listen'], 0))
+        listener.listen(8)
+        emit({'address': list(listener.getsockname())})
+        while True:
+            client, address = listener.accept()
+            with client:
+                client.settimeout(FORWARD_TIMEOUT_SECONDS)
+                try:
+                    with client.makefile('rb', buffering=0) as stream:
+                        head = _head(stream)
+                    host = rpc({'op': 'connect', 'peer': address[0], 'head': head.hex()})['host']
+                    client.sendall(b'HTTP/1.1 200 Connection established\r\n\r\n')
+                    with contexts[host].wrap_socket(client, server_side=True) as tls:
+                        with tls.makefile('rb') as stream:
+                            method, path, headers, body = read_request(stream, host)
+                        reply = rpc({'op': 'forward', 'peer': address[0], 'host': host, 'method': method,
+                                     'path': path, 'headers': headers, 'body': body.hex()})
+                        response = bytes.fromhex(reply['body'])
+                        tls.sendall(f"HTTP/1.1 {reply['status']} OK\r\nContent-Length: {len(response)}\r\n"
+                                    'Connection: close\r\n\r\n'.encode() + response)
+                except Exception:
+                    with contextlib.suppress(Exception):
+                        rpc({'op': 'record', 'peer': address[0]})
+                    with contextlib.suppress(OSError):
+                        client.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')

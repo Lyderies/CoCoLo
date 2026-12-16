@@ -383,14 +383,346 @@ def journal_state_root(journal):
     return directory.parent.parent.parent
 
 
+class TrustedContainerRuntime(ContainerRuntime):
+    """The login launch's exact public-certificate row uses normal mount read-back."""
+    def _launch_reviewed(self, spec, record, profile):
+        from .container_runtime import private_seccomp
+        from .run_network import private_engine_profile_root
+        with private_seccomp(profile, private_engine_profile_root()) as engine_profile:
+            return super()._launch_reviewed(spec, record, engine_profile)
+
+    @contextmanager
+    def _owner_budget(self):
+        previous = getattr(self, '_custody_deadline', None)
+        self._custody_deadline = previous if previous is not None else time.monotonic() + NETWORK_RELEASE_WAIT_SECONDS
+        try:
+            yield
+        finally:
+            self._custody_deadline = previous
+
+    def _retire_trusted_owner(self, ref, *, proof=None):
+        try:
+            with self._owner_budget():
+                # The runtime's stop/recovery paths also enter here (HM-1 and C4 may
+                # prove death without calling ContainerLauncher.complete_custody).
+                folder = Path(self.state_root) / 'projects' / self.project_id / 'egress' / 'owners'
+                if not folder.exists():
+                    return True
+                from .login_store import _read_private
+                for path in folder.glob('*.json'):
+                    text = _read_private(path, 65536)
+                    if text is None:
+                        return False
+                    data = json.loads(text)
+                    if self.identity(data['token']).name != ref or data['phase'] == 'released':
+                        continue
+                    launcher = getattr(self, '_custody_launcher', None)
+                    if launcher is None or not (proof if proof is not None else self.gone(ref)).gone:
+                        return False
+                    deadline = getattr(self, '_custody_deadline', None)
+                    if not launcher._release_network(data['token'], self, deadline=deadline):
+                        return False
+                return True
+        except Exception:
+            return False
+
+    def _login_custody_closed(self, ref, labels=None):
+        try:
+            # stop records death first; complete_custody reconciles skipped markers
+            # before it may finish the held writer.
+            folder = Path(self.state_root) / 'projects' / self.project_id / 'egress' / 'owners'
+            if folder.exists():
+                from .login_store import _read_private
+                for path in folder.glob('*.json'):
+                    text = _read_private(path, 65536)
+                    if text is None:
+                        return False
+                    data = json.loads(text)
+                    if self.identity(data['token']).name == ref and data['phase'] != 'released':
+                        return False
+            return super()._login_custody_closed(ref, labels)
+        except Exception:
+            return False
+
+    def finish_login_lease(self, ref, *, cgroup_path=None, labels=None):
+        with self._owner_budget():
+            if ref not in self._login_leases or not super()._login_custody_closed(ref, labels):
+                return False
+            proof = self.gone(ref, cgroup_path=cgroup_path)
+            if not proof.gone or not self._retire_trusted_owner(ref, proof=proof):
+                return False
+            if self.recover_login(ref):
+                return False
+            lease = self._login_leases.get(ref)
+            if lease is None:
+                return False
+            lease.finish(gone=True)
+            self._forget_lease(ref, lease)
+            return True
+
+    def recover_login(self, ref):
+        with self._owner_budget():
+            if not self._retire_trusted_owner(ref):
+                return ('trusted-network',)
+            return super().recover_login(ref)
+
+    def gone(self, ref, *, cgroup_path=None):
+        deadline = getattr(self, '_custody_deadline', None)
+        if deadline is None:
+            return super().gone(ref, cgroup_path=cgroup_path)
+        from .container_runtime import GoneState, _Budget, _DeadlineHit, _Refused
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return GoneState('unknown', 'the custody cleanup deadline expired')
+        try:
+            return self._gone_state(ref, cgroup_path, _Budget(self.monotonic() + remaining, self.monotonic))
+        except (_DeadlineHit, _Refused):
+            return GoneState('unknown', 'the custody cleanup deadline expired or proof was refused')
+
+    def _repository_view(self, spec):
+        binds, masks, hidden, environment = super()._repository_view(spec)
+        owner = getattr(self, '_trusted_runs', {}).get(spec.run_id)
+        if owner is not None:
+            owner.check_public_certificate()
+            binds = [*binds, (str(owner.public_path), '/run/cocolo-trust/ca.pem')]
+            environment = {**environment, 'SSL_CERT_FILE': '/run/cocolo-trust/ca.pem',
+                           'NODE_EXTRA_CA_CERTS': '/run/cocolo-trust/ca.pem'}
+        return binds, masks, hidden, environment
+
+    def _effective_mount_refusal(self, spec, identity):
+        refusal = super()._effective_mount_refusal(spec, identity)
+        owner = getattr(self, '_trusted_runs', {}).get(spec.run_id)
+        if refusal is None and owner is not None:
+            try:
+                owner.bind_workload(self.inspect_container(identity.name, labels=identity.labels))
+            except Exception:
+                return Refusal('start_check_failed', 'The trusted listener could not bind the inspected workload peer.')
+        return refusal
+
+
+class TrustedRunOwner:
+    """Durable owner of one run's listener, network and public trust publication.
+
+    The separate journal deliberately does not extend LaunchJournal's closed schema.
+    It contains identities/phases only; credentials and keys never enter it.
+    """
+    def __init__(self, launcher, runtime, manager, token, *, spec=None):
+        from . import login_proxy
+        from .login_store import LoginStore, _private_directory
+        self.launcher, self.runtime, self.manager, self.token = launcher, runtime, manager, token
+        self.folder = Path(manager.authority_dir) / 'owners'
+        state = Path(runtime.state_root)
+        for directory in (state, state / 'projects', state / 'projects' / runtime.project_id,
+                          Path(manager.authority_dir), self.folder):
+            _private_directory(directory, create=True)
+        self.path = self.folder / (token + '.json')
+        self.transport = self.process = self.network = None
+        self.gateway = None
+        self.roots = ()
+        self.deadline = None
+        self.public_path = Path(runtime.workspace_base) / 'workspaces' / ('trust-' + token) / 'ca.pem'
+        if spec is not None:
+            binding = launcher.journal.entry(token).get('identity_binding')
+            if not isinstance(binding, dict):
+                raise ValueError('no trusted login binding')
+            import secrets
+            self.data = {'version': 1, 'project': runtime.project_id, 'token': token,
+                         'owner_id': secrets.token_hex(16),
+                         'binding': binding, 'phase': 'registered', 'network_owned': False,
+                         'process': None, 'process_possible': False}
+            if self.path.exists():
+                previous = self.read_record()
+                if (previous.get('phase') != 'released' or previous.get('project') != runtime.project_id
+                        or previous.get('token') != token):
+                    raise ValueError('existing owner must be recovered')
+                self.path.unlink()
+            self.phase('registered')  # before preparation can create any resource
+            selected = spec.login
+        else:
+            self.data = self.read_record()
+            if self.data.get('project') != runtime.project_id or self.data.get('token') != token:
+                raise ValueError('foreign owner record')
+            selected = None  # recovery never obtains credentials or resumes requests
+        binding = self.data['binding']
+        proxy_binding = login_proxy.ProxyBinding(runtime.project_id, token, token, selected, binding['fingerprint'])
+        self.transport = login_proxy.ProxyTransport(LoginStore(runtime.state_root), proxy_binding, self,
+            Path(manager.authority_dir) / 'tls', record=self.record_attempt)
+        self.process = login_proxy.ListenerProcess(self)
+
+    def read_record(self):
+        from .login_store import _read_private
+        value = _read_private(self.path, 65536)
+        if value is None:
+            raise ValueError('unreadable owner journal')
+        data = json.loads(value)
+        if not isinstance(data, dict) or data.get('version') != 1:
+            raise ValueError('invalid owner journal')
+        return data
+
+    def phase(self, phase, **changes):
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            raise TimeoutError('the owner cleanup deadline expired')
+        from .login_store import _write_private
+        data = {**self.data, **changes, 'phase': phase}
+        _write_private(self.path, json.dumps(data, sort_keys=True))
+        self.data = data
+
+    def record_attempt(self, peer, host, decision, reason):
+        from . import egress_proxy
+        egress_proxy.RecordLog(self.manager.records_dir, self.manager.max_record_bytes).write({
+            'time': egress_proxy._now(), 'run': self.token, 'client': egress_proxy._printable(peer, 64),
+            'host': egress_proxy._printable(host), 'port': 443, 'decision': decision, 'reason': reason})
+
+    def prepare(self, spec, provider):
+        from .login_store import _private_directory
+        self.phase('network-preparing')
+        # Pre-existing or refused foreign networks are NEVER owned by this run.
+        if self.manager._inspect_network(self.manager.network_name(self.token)) is not None:
+            raise ValueError('run network already exists')
+        self.network = self.manager.prepare_run(self.token, provider, owner_id=self.data['owner_id'])
+        if isinstance(self.network, Refusal):
+            raise ContainerLaunchRefused(self.network.reason, self.network.message, self.network)
+        self.phase('network-prepared', network_owned=True)
+        info = self.manager._inspect_network(self.network.name)
+        subnets = info.get('subnets', [])
+        self.gateway = subnets[0].get('gateway') if len(subnets) == 1 else None
+        import ipaddress
+        subnet = ipaddress.ip_network(self.network.subnet)
+        if (self.gateway != str(subnet.network_address + 1)
+                or self.gateway == self.network.proxy_address):
+            raise ValueError('gateway read-back refused')
+        self.phase('tls-preparing')
+        self.transport._lock()
+        if self.transport.tls_path.exists():
+            raise ValueError('stale TLS ownership')
+        self.transport._certificates()
+        self.phase('trust-publishing')
+        root = self.public_path.parent.parent
+        _private_directory(root, create=True)
+        _private_directory(self.public_path.parent, create=True)
+        certificate = (self.transport.tls_path / 'ca.pem').read_bytes()
+        fd = os.open(self.public_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
+        try:
+            os.write(fd, certificate)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        # Complete workload mount sources, including git sources and the public row.
+        binds, _masks, _hidden, _environment = ContainerRuntime._repository_view(self.runtime, spec)
+        self.roots = tuple(dict.fromkeys([spec.workspace, *(source for source, _target in binds), str(self.public_path)]))
+        self.transport.required_roots = self.roots
+        self.transport._check_roots(self.roots)
+        self.transport._active = True
+        self.transport._network_started = True
+        self.phase('process-starting')
+        self.process.start()
+        self.phase('prepared')
+        runs = getattr(self.runtime, '_trusted_runs', None)
+        if runs is None:
+            self.runtime._trusted_runs = runs = {}
+        runs[self.token] = self
+        return self.transport.launch_plan(workload_roots=self.roots)
+
+    def check_public_certificate(self):
+        info = self.public_path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                or info.st_mode & 0o222 or self.public_path.resolve() != self.public_path
+                or self.public_path.read_bytes() != (self.transport.tls_path / 'ca.pem').read_bytes()):
+            raise ValueError('public certificate changed')
+
+    def bind_workload(self, info):
+        from .login_proxy import NetworkPeer
+        import ipaddress
+        if (not self.process.ready or not isinstance(info, dict)
+                or info.get('Config', {}).get('Labels', {}).get(RUN_LABEL) != self.token):
+            raise ValueError('workload not owned')
+        networks = info.get('NetworkSettings', {}).get('Networks', {})
+        if set(networks) != {self.network.name}:
+            raise ValueError('workload network mismatch')
+        peer = networks[self.network.name].get('IPAddress')
+        if (ipaddress.ip_address(peer) not in ipaddress.ip_network(self.network.subnet)
+                or peer in (self.gateway, self.network.proxy_address)):
+            raise ValueError('workload peer not distinct')
+        self.transport.peer = NetworkPeer(self.token, peer, self.gateway)
+
+    def stop(self, binding):
+        """ProxyTransport adapter: called only after its forwards have joined."""
+        self.phase('network-releasing')
+        # A create may have succeeded before its reply/journal update. The nonce
+        # was durable before preparation and is stamped by that exact create.
+        info = self.manager._inspect_network(self.manager.network_name(self.token))
+        if info is not None:
+            if info.get('labels', {}).get('cocolo.network-owner') != self.data['owner_id']:
+                if self.data.get('network_owned'):
+                    return False  # our owned network was replaced: unknown, preserve custody
+            else:
+                released = self.manager.release_run(self.token)
+                if released.outcome not in ('removed', 'absent'):
+                    return False
+                if self.manager._inspect_network(self.manager.network_name(self.token)) is not None:
+                    return False
+        self.phase('project-releasing')
+        released = self.manager.release_project_if_unused()
+        if released.outcome not in ('removed', 'absent'):
+            return False
+        self.phase('trust-removing')
+        if self.public_path.exists():
+            self.public_path.unlink()
+        if self.public_path.parent.exists():
+            self.public_path.parent.rmdir()
+        self.phase('tls-removing')
+        return True
+
+    def before_unlock(self):
+        self.phase('unlocking')
+
+    def recover(self, binding):
+        return self.stop(binding)
+
+    def release(self, deadline):
+        self.deadline = deadline
+        self.manager.deadline = deadline
+        try:
+            if self.data['phase'] == 'released':
+                return True
+            self.phase('listener-retiring')
+            self.transport._retirement.set()
+            self.transport._active = False
+            if self.process.stop(deadline, join=False) is not True:
+                return False
+            self.phase('forwards-cancelling')
+            operation = self.transport._operation
+            if operation is not None and not operation.cancel(deadline=deadline):
+                return False
+            if self.process.thread is not None:
+                self.process.thread.join(max(0, deadline - time.monotonic()))
+                if self.process.thread.is_alive():
+                    return False
+            # A failed start may own a network before the transport acquired its lock.
+            if self.transport._lock_file is None:
+                if self.transport.recover(deadline=deadline) is not True:
+                    return False
+            else:
+                self.transport._network_started = True
+                if self.transport.stop(deadline=deadline) is not True:
+                    return False
+            self.phase('released')
+            getattr(self.runtime, '_trusted_runs', {}).pop(self.token, None)
+            return True
+        except Exception:
+            return False
+        finally:
+            self.manager.deadline = None
+
+
 def runtime_for(project_id, machine, **options):
     """S19b-2a: a ContainerRuntime for the resolver's answer: bound to the machine, unbound (off a Mac, none set),
     or refusing every launch before podman."""
     if isinstance(machine, Refusal):
-        return ContainerRuntime(project_id, unavailable=machine, **options)
+        return TrustedContainerRuntime(project_id, unavailable=machine, **options)
     if isinstance(machine, MachineSpec):
-        return ContainerRuntime(project_id, machine_spec=machine, **options)
-    return ContainerRuntime(project_id, **options)
+        return TrustedContainerRuntime(project_id, machine_spec=machine, **options)
+    return TrustedContainerRuntime(project_id, **options)
 
 
 def egress_share_root(runtime, config=None):
@@ -588,6 +920,7 @@ class ContainerLauncher:
         if not isinstance(runtime, ContainerRuntime) or not isinstance(config, ContainerLaunchConfig):
             raise ValueError('a container launcher needs a ContainerRuntime and a ContainerLaunchConfig')
         self.runtime, self.journal, self.config = runtime, journal, config
+        runtime._custody_launcher = self
         self._resolve, self._runtime_options = resolve, dict(runtime_options or {'name_prefix': runtime.name_prefix})
         self._runtimes, self._machine_runtimes = {}, {}  # token -> the run's runtime; machine -> a stop runtime
         # Tests only: the local command that stands in for the attached container output.
@@ -836,12 +1169,13 @@ class ContainerLauncher:
             found = self._machine_runtimes.get(machine)
             if found is None:
                 if machine is not None:
-                    found = ContainerRuntime(self.runtime.project_id, machine=machine, **self._runtime_options)
+                    found = TrustedContainerRuntime(self.runtime.project_id, machine=machine, **self._runtime_options)
                 elif sys.platform == 'darwin':
-                    found = ContainerRuntime(self.runtime.project_id, unavailable=MACHINE_NOT_SET,
+                    found = TrustedContainerRuntime(self.runtime.project_id, unavailable=MACHINE_NOT_SET,
                                              **self._runtime_options)
                 else:
-                    found = ContainerRuntime(self.runtime.project_id, **self._runtime_options)
+                    found = TrustedContainerRuntime(self.runtime.project_id, **self._runtime_options)
+                found._custody_launcher = self
                 self._machine_runtimes[machine] = found
             return found
 
@@ -961,9 +1295,19 @@ class ContainerLauncher:
         def run(plan):
             nonlocal entered
             entered = True
-            return self.start(bridge_run_id, plan.command, workspace=workspace, run_tag=run_tag,
-                deadline_ns=deadline_ns, login=plan.login, stdin_data=plan.stdin_data,
-                provider=adapter.provider_id if networked else None)
+            try:
+                return self.start(bridge_run_id, plan.command, workspace=workspace, run_tag=run_tag,
+                    deadline_ns=deadline_ns, login=plan.login, stdin_data=plan.stdin_data,
+                    provider=adapter.provider_id if networked else None)
+            except BaseException:
+                entry = self.journal.container_entry(bridge_run_id)
+                owner = self._network_runs.get(entry['token']) if entry else None
+                if owner is not None and plan.login.writer._container is None:
+                    plan.login.writer.claim(entry['container_name'])
+                    owner.runtime._login_leases[entry['container_name']] = plan.login.writer
+                    owner.runtime._login_kinds[entry['container_name']] = entry['labels']['cocolo.kind']
+                    self._runtimes[entry['token']] = owner.runtime
+                raise
         try:
             return login_store.start(adapter, login_name, request=request, login=login, run=run,
                                      **({} if _selected is None else {'reserved': _selected}))
@@ -1074,6 +1418,7 @@ class ContainerLauncher:
             create_possible = True
 
         record.started = lambda container_id, cgroup: self.journal.started(token, container_id, cgroup)
+        runtime._custody_launcher = self
         runtime.custody_guard = self._custody_release_allowed
         if provider is not None:
             if runtime.unavailable is not None:
@@ -1088,18 +1433,27 @@ class ContainerLauncher:
                     # egress folder: a plain refusal before any network or container exists, never a crash.
                     raise ContainerLaunchRefused('invalid_spec', 'The run network could not be prepared (its egress '
                                                  'folders could not be checked); no child was started.') from None
-                self._network_runs[token] = manager
+                # A read-only availability check precedes registering any effects.
+                # Missing engines keep their precise refusal and proven no-create.
+                from .run_network import _Refused
+                try:
+                    manager._inspect_network(manager.network_name(token))
+                except _Refused as error:
+                    refusal = error.refusal
+                    raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal) from None
+                owner = TrustedRunOwner(self, runtime, manager, token, spec=spec)
+                self._network_runs[token] = owner
                 try:
                     with network_policy(manager):
-                        network = manager.prepare_run(token, provider)
-                except NetworkPolicyBusy:
-                    self._network_runs.pop(token, None)  # nothing was prepared: the lock was never taken
-                    raise ContainerLaunchRefused('invalid_spec', 'The CoCoLo network policy stayed busy; retry '
-                                                 'shortly; no child was started.') from None
-                if isinstance(network, Refusal):
-                    self._release_network(token)
-                    raise ContainerLaunchRefused(network.reason, network.message, network)
-                spec = client_spec(spec, network)
+                        trust = owner.prepare(spec, provider)
+                    spec = client_spec(spec, owner.network, trust=trust)
+                except Exception:
+                    released = self._release_network(token, runtime)
+                    if not released:
+                        with self._stops_lock:
+                            self._runtimes[token] = runtime
+                    raise ContainerLaunchRefused('invalid_spec', 'The trusted run network could not be prepared; '
+                                                 'no child was started.', may_exist=not released) from None
         # Unknown launch effects keep their runtime/login lease for journal/recovery custody.
         try:
             result = runtime.launch(spec, record)
@@ -1265,35 +1619,61 @@ class ContainerLauncher:
             return False
         self.release_runner_binding(started.token)
         runtime = self.runtime_of(started)
+        runtime._custody_launcher = self
         runtime.custody_guard = self._custody_release_allowed
-        runtime.finish_login_lease(started.name, cgroup_path=started.cgroup_path or None)
-        runtime.recover_login(started.name)
-        self._release_network(started.token, runtime)
+        deadline = time.monotonic() + NETWORK_RELEASE_WAIT_SECONDS
+        if not self._release_network(started.token, runtime, deadline=deadline):
+            return False
+        runtime._custody_deadline = deadline
+        try:
+            # Reconcile while the selected writer is still held. Skipped/unknown
+            # files must not free that writer or discard the retained runtime.
+            if time.monotonic() >= deadline or runtime.recover_login(started.name):
+                return False
+            held = started.name in runtime._login_leases
+            finished = runtime.finish_login_lease(started.name, cgroup_path=started.cgroup_path or None)
+            if held and finished is not True:
+                return False
+        except Exception:
+            return False
+        finally:
+            runtime._custody_deadline = None
         with self._stops_lock:
             self._runtimes.pop(started.token, None)
         return True
 
-    def _release_network(self, token, runtime=None):
+    def _release_network(self, token, runtime=None, *, deadline=None):
         entry = self.journal.entry(token)
         if entry is not None and 'helpers' in entry and not self.journal.custody_closed(token):
             return False
-        wait = NETWORK_RELEASE_WAIT_SECONDS
-        if not self._network_lock.acquire(timeout=wait):
-            self._network_runs.pop(token, None)
-            return None  # Bounded: HM-1 sweeps the durable egress records later.
+        deadline = time.monotonic() + NETWORK_RELEASE_WAIT_SECONDS if deadline is None else deadline
+        if not self._network_lock.acquire(timeout=max(0, deadline - time.monotonic())):
+            return False
         try:
-            manager = self._network_runs.pop(token, None)
-            try:
-                if manager is None and runtime is not None:
-                    records = Path(runtime.state_root) / 'projects' / runtime.project_id / 'egress'
-                    if records.is_dir():
-                        manager = self.networks_for(runtime)  # C4: reconstructed run, no in-memory map
-                if manager is None:
-                    return None
-                with network_policy(manager, wait=wait):
-                    return manager.release_run(token)
-            except Exception:
-                return None  # HM-1 retries leftovers; network trouble cannot erase OS death proof.
+            owner = self._network_runs.get(token)
+            if owner is None and runtime is not None:
+                manager = self.networks_for(runtime)
+                path = Path(manager.authority_dir) / 'owners' / (token + '.json')
+                if path.exists():
+                    owner = TrustedRunOwner(self, runtime, manager, token)
+                    self._network_runs[token] = owner
+            if owner is None:
+                return True  # no owner registered: preparation never began
+            if owner.data['phase'] == 'registered':
+                # The project policy lock was never entered: preparation has
+                # performed no effects, so its failed admission is no-create.
+                owner.phase('released')
+                released = True
+            else:
+                with network_policy(owner.manager, wait=max(0, deadline - time.monotonic())):
+                    released = owner.release(deadline)
+            if released:
+                self._network_runs.pop(token, None)
+            return released
+        except Exception:
+            # Preserve the unknown reconstruction result; neither None nor False
+            # permits custody release, and registered owners remain retryable.
+            return None if owner is None else False
         finally:
             self._network_lock.release()
 
@@ -1449,12 +1829,9 @@ class ContainerLauncher:
             pass  # The OS's answer stands; the entry keeps its last recorded state.
         if gone:
             self.release_runner_binding(token)
-            runtime = self.runtime_of(record.started)
             # Review r1: the death proof is booked before the (bounded) network release, never after it.
             record.gone, record.retry_at = True, None
-            with self._stops_lock:
-                self._runtimes.pop(token, None)  # proven gone: its runtime is no longer needed
-            self._release_network(token, runtime)
+            self.complete_custody(record.started)
         else:
             record.retry_at = self._clock() + stop_retry_delay(record.attempts)
         return gone

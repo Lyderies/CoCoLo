@@ -51,11 +51,13 @@ import argparse
 import contextlib
 from dataclasses import dataclass
 import hashlib
+import fcntl
 import ipaddress
 import json
 import os
 import re
 import signal
+import stat
 import socket
 import socketserver
 import sys
@@ -273,15 +275,29 @@ class RecordLog:
     def write(self, record: dict) -> None:
         line = (json.dumps(record, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
         with self.lock:
-            if self.size and self.size + len(line) > self.max_bytes:
-                os.replace(self.path, self.path + ".1")
-                self.size = 0
-            descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            # Project proxy and trusted per-run processes share this one record.
+            # Re-read the length under an OS lock so rotations cannot race.
+            lock = os.open(self.path + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             try:
-                os.write(descriptor, line)
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    info = os.lstat(self.path)
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                        raise OSError('unsafe record file')
+                    self.size = info.st_size
+                except FileNotFoundError:
+                    self.size = 0
+                if self.size and self.size + len(line) > self.max_bytes:
+                    os.replace(self.path, self.path + ".1")
+                    self.size = 0
+                descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+                try:
+                    os.write(descriptor, line)
+                finally:
+                    os.close(descriptor)
+                self.size += len(line)
             finally:
-                os.close(descriptor)
-            self.size += len(line)
+                os.close(lock)
 
 
 def read_records(directory: str, run_id: Optional[str] = None) -> list:

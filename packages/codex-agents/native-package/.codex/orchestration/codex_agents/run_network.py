@@ -243,6 +243,7 @@ def _serialized_proxy(method):
                 run_id = args[0] if args else kwargs.get("run_id", "")
                 return NetworkRelease(run_id, self.proxy_name, "refused", refused.refusal.message, refused.refusal)
             return refused.refusal
+    locked.__wrapped__ = method
     return locked
 
 
@@ -250,7 +251,16 @@ def _serialized_proxy(method):
 # Launch (CN-4)
 # ------------------------------------------------------------------------------------------------
 
-def client_spec(spec: ContainerSpec, network: RunNetwork) -> ContainerSpec:
+def private_engine_profile_root():
+    """Private engine inputs outside the state root; never mounted into any container."""
+    import tempfile
+    from .login_store import _private_directory
+    root = Path(tempfile.gettempdir()).resolve() / f'cocolo-engine-profiles-{os.getuid()}'
+    _private_directory(root, create=True)
+    return root
+
+
+def client_spec(spec: ContainerSpec, network: RunNetwork, *, trust=None) -> ContainerSpec:
     """A client's spec on its own run network with the proxy variables; anything else is refused."""
     if not isinstance(network, RunNetwork):
         raise ValueError("a client run needs its own run network from prepare_run; it never gets another one")
@@ -262,7 +272,8 @@ def client_spec(spec: ContainerSpec, network: RunNetwork) -> ContainerSpec:
     own = sorted(name for name in environment if str(name).upper().endswith("PROXY"))
     if own:
         raise ValueError("the proxy variables are set by COCOLO, not the caller: " + ", ".join(own))
-    environment.update(network.environment)
+    environment.update(network.environment if trust is None else
+                       {name: value for name, value in trust.environment.items() if name.upper().endswith("PROXY")})
     return dataclasses.replace(spec, network=network.name, environment=environment)
 
 
@@ -306,6 +317,7 @@ class RunNetworks:
         self.runner = runner if runner is not None else SubprocessPodman()
         if machine is not None:  # S19 round 3: every network/proxy command goes to CoCoLo's machine only
             self.runner = bind_to_machine(self.runner, machine)
+        self.deadline = None
         self.command_timeout = command_timeout
         self.ready_timeout = ready_timeout
         self.max_record_bytes = max_record_bytes
@@ -332,7 +344,12 @@ class RunNetworks:
     # -- podman
     def _podman(self, args: Sequence[str], timeout: float | None = None) -> PodmanResult:
         try:
-            result = self.runner(list(args), timeout or self.command_timeout)
+            limit = self.command_timeout if timeout is None else timeout
+            if self.deadline is not None:
+                limit = min(limit, self.deadline - time.monotonic())
+            if limit <= 0:
+                raise _Refused(Refusal("podman_timeout", "the network cleanup deadline expired"))
+            result = self.runner(list(args), limit)
         except (FileNotFoundError, PermissionError, NotADirectoryError):
             raise _Refused(Refusal("podman_missing", "podman is not installed (looked in "
                                    + ", ".join(PODMAN_PATHS) + "); no run network can be made")) from None
@@ -623,7 +640,7 @@ class RunNetworks:
                 or not _PRIVATE_PROFILE.fullmatch(parts[-2])):
             return False
         root = "/".join(parts[:-3]) or "/"
-        return root == str(self.state_root) or os.path.realpath(root) == os.path.realpath(str(self.state_root))
+        return os.path.realpath(root) in {os.path.realpath(str(self.state_root)), str(private_engine_profile_root())}
 
     def _read_back_problems(self, info: dict | None, digest: str, container_id: str | None,
                             *, before_start: bool = False, profile: str | None = None) -> list[str]:
@@ -773,7 +790,7 @@ class RunNetworks:
             raise _Refused(Refusal('invalid_spec', '; '.join(problems)))
         with contextlib.ExitStack() as stack:
             try:
-                profile = stack.enter_context(cr.private_seccomp(self.seccomp_profile, self.state_root))
+                profile = stack.enter_context(cr.private_seccomp(self.seccomp_profile, private_engine_profile_root()))
             except (OSError, TypeError, ValueError):
                 raise _Refused(Refusal('invalid_spec', 'the proxy seccomp profile could not be prepared')) from None
             return self._ensure_proxy_reviewed(profile)
@@ -899,7 +916,7 @@ class RunNetworks:
 
     # -- a run's network (CN-1, CN-2, CN-5)
     @_serialized_proxy
-    def prepare_run(self, run_id: str, provider: str) -> RunNetwork | Refusal:
+    def prepare_run(self, run_id: str, provider: str, *, owner_id=None) -> RunNetwork | Refusal:
         if provider not in PROVIDER_HOSTS:
             return Refusal("invalid_request", f"unknown provider {provider!r}: a run network allows one of "
                            + ", ".join(sorted(PROVIDER_HOSTS)))
@@ -913,7 +930,18 @@ class RunNetworks:
                 return Refusal("network_in_use", f"run {run_id} already has the network {name}; a network is never "
                                "shared or reused (release it first)")
             labels = self._network_labels(run_id, provider)
-            created = self._podman(["network", "create", "--internal", "--disable-dns",
+            if owner_id is not None:
+                labels["cocolo.network-owner"] = owner_id
+            # Explicit gateway gives the trusted listener a bridge address. Allocate
+            # under the project policy lock, and let the engine reject other-project collisions.
+            rows = self._project_networks()
+            used = [ipaddress.ip_network(row['subnet']) for item in rows for row in item.get('subnets', [])]
+            subnet = next((ipaddress.ip_network(f'10.89.{number}.0/24') for number in range(2, 255)
+                           if not any(ipaddress.ip_network(f'10.89.{number}.0/24').overlaps(old) for old in used)), None)
+            if subnet is None:
+                raise _Refused(Refusal('network_failed', 'no private run subnet is available'))
+            gateway = str(subnet.network_address + 1)
+            created = self._podman(["network", "create", "--internal", "--disable-dns", f"--subnet={subnet}", f"--gateway={gateway}",
                                     *(f"--label={key}={value}" for key, value in labels.items()), name])
             if created.returncode != 0:
                 if _has(created.stderr, ("already",)):
@@ -1012,6 +1040,12 @@ class RunNetworks:
                                   + _first_line(removed.stderr), Refusal("podman_failed", _first_line(removed.stderr)))
         except _Refused as refused:
             return NetworkRelease(run_id, name, "refused", refused.refusal.message, refused.refusal)
+
+    @_serialized_proxy
+    def release_project_if_unused(self) -> NetworkRelease:
+        if self._run_networks():
+            return NetworkRelease('', self.proxy_name, 'absent', 'other runs still own the project proxy')
+        return self.stop_proxy.__wrapped__(self)
 
     # -- health monitor (CN-1)
     def sweep_networks(self, live_run_ids: Iterable[str] | Callable[[], Iterable[str] | None]) -> NetworkSweep:
