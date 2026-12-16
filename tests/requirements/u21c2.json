@@ -1,0 +1,30 @@
+{
+ "authority": "docs/requirements/u21c2/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "U21C2-R1",
+   "source": "tests/requirements/u21c2.json#U21C2-R1",
+   "statement": "placement: one trusted listener per contained login run, never a container, bound to the run network's gateway; run networks are created with an explicit --subnet and --gateway. Traffic is attributed by socket peer equal to the INSPECTED workload container address on the run network (not the egress proxy's address, not the gateway); cross-run, header and retired peers are refused."
+  },
+  {
+   "id": "U21C2-R2",
+   "source": "tests/requirements/u21c2.json#U21C2-R2",
+   "statement": "trust material: only the public CA certificate bytes reach the workload, through one new read-only plan row (/run/cocolo-trust/ca.pem) that the effective mount read-back matches exactly; no CA key, TLS folder, credential or state-root path in any container's mounts, environment or inputs. The launch path refuses empty or incomplete workload roots before any trust material is issued."
+  },
+  {
+   "id": "U21C2-R3",
+   "source": "tests/requirements/u21c2.json#U21C2-R3",
+   "statement": "routing: login runs use a dedicated client spec (HTTPS_PROXY and https_proxy only, to the listener; caller proxy variables refused); the listener applies the C3 allowlist and records every attempt in the egress records folder in the egress proxy's record format."
+  },
+  {
+   "id": "U21C2-R4",
+   "source": "tests/requirements/u21c2.json#U21C2-R4",
+   "statement": "credential hook before upstream: a credential hook that refuses (any hook, not only the default) opens no upstream connection."
+  },
+  {
+   "id": "U21C2-R5",
+   "source": "tests/requirements/u21c2.json#U21C2-R5",
+   "statement": "lifecycle owner: one per-run owner, its ownership record written durably before preparation and each phase before its effect. Release only after durable child death or proven no-create, in order: retire listener, cancel and join forwards, disconnect proxy and remove the owned run network, last-user teardown of the project egress proxy and its network (never disturbing another admitted run), remove TLS, unlock, THEN finish login custody. Custody is kept on lock timeout, skipped, refused, in_use, unknown effects or failed absence proof; one remaining deadline; restart recovery ordered and idempotent; absence proofs check the listener as well as the network. Exceptions from transport start, plan construction and client_spec leave no orphans and never remove a network the run does not own."
+  }
+ ]
+}
