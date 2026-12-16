@@ -130,7 +130,7 @@ def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
     review = mock.patch.object(cr, 'reviewed_recipe', return_value=test.fake_recipe)
     review.start()
     test.addCleanup(review.stop)
-    runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host,
+    runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host, platform='linux',
                                   workspace_base=root, state_root=Path(getattr(test, 'root', root)) / 'state',
                                   monotonic=test.clock.monotonic, sleep=test.clock.sleep)
     if journal is None:

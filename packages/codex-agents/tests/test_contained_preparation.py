@@ -29,7 +29,7 @@ class ContainedPreparationTests(unittest.TestCase):
         self.enterContext(mock.patch('codex_agents.host_paths.host_scratch_base',
                                      return_value=str(self.fixture.dispatch_parent.resolve())))
         self.runtime = cr.ContainerRuntime(self.fixture.project_id, workspace_base=str(self.share),
-            state_root=str(self.fixture.state.root), login_recovery=False)
+            state_root=str(self.fixture.state.root), login_recovery=False, platform='linux')
         self.scope = OrchestrationScope(self.fixture.project_id, 'primary', COLLECTOR_RUNTIME_DIGEST, 'supervisor', 1)
         route = self.fixture.bridged_route('codex')
         prospective = OpenScopeContext(self.scope, 'orc_'+'a'*48, self.fixture.assignment_for(route),
@@ -71,17 +71,25 @@ class ContainedPreparationTests(unittest.TestCase):
                     outside.mkdir(mode=0o700)
                     original = getattr(bridge, writer)
                     replacements = []
+                    moved_runs = []
+                    errors = []
                     def replaced(*args, **kwargs):
                         export = args[2] if writer == 'export_committed_snapshot' else args[0]
                         run = export.parent
                         replacements.append(outside if link else run)
-                        run.rename(run.with_name('moved-'+run.name))
+                        moved = run.with_name('moved-'+run.name)
+                        run.rename(moved)
+                        moved_runs.append(moved)
                         if link:
                             run.symlink_to(outside, target_is_directory=True)
                         else:
                             run.mkdir(mode=0o700)
                         (outside if link else run).joinpath('export').mkdir(mode=0o700)
-                        return original(*args, **kwargs)
+                        try:
+                            return original(*args, **kwargs)
+                        except ValueError as error:
+                            errors.append(str(error))
+                            raise
                     with mock.patch.object(bridge, writer, side_effect=replaced), \
                             mock.patch.object(preparation, '_worker_input', return_value=fixtures.result()):
                         artifact, reason, workspace, unknown = preparation._build(
@@ -90,8 +98,12 @@ class ContainedPreparationTests(unittest.TestCase):
                     self.assertEqual('preparation_export_failed' if writer == 'export_committed_snapshot'
                                      else 'preparation_failed_at_worker_result', reason)
                     self.assertEqual([], list((replacements[0]/'export').iterdir()))
-                    if workspace is not None:
-                        self.addCleanup(preparation._remove, workspace)
+                    self.assertEqual(['contained workspace component unavailable' if link
+                                      else 'contained custody folder changed identity'], errors)
+                    self.assertIsNone(workspace, unknown)
+                    self.assertFalse(unknown)
+                    self.assertFalse(moved_runs[0].exists())
+                    self.assertEqual([], list((self.fixture.dispatch_parent/bridge.SCRATCH_CONTAINER).iterdir()))
 
     @requirements('N094-2', why_not_scenario='Missing or unreadable custody must retain contained private ownership.')
     def test_missing_or_unreadable_custody_retains_workspace(self):
@@ -165,6 +177,8 @@ class ContainedPreparationTests(unittest.TestCase):
                     private = workspace.stat()
                     mode_index = synced.index((mode.st_dev, mode.st_ino))
                     self.assertIn((private.st_dev, private.st_ino), synced[mode_index+1:])
+                    root = self.share.stat()
+                    self.assertIn((root.st_dev, root.st_ino), synced[:mode_index])
                 raise OSError('simulated crash before shared creation')
             return original(path, *args, **kwargs)
         with mock.patch.object(os, 'mkdir', side_effect=crash), \
@@ -188,6 +202,7 @@ class ContainedPreparationTests(unittest.TestCase):
                     mock.patch('codex_agents.host_paths.host_scratch_base',
                                side_effect=real_host_scratch_base if layout == 'linux-xdg'
                                else lambda: str(self.fixture.dispatch_parent)):
+                self.runtime.platform = 'linux' if layout == 'linux-xdg' else 'darwin'
                 self.runtime.workspace_base = None
                 self.runtime.machine_spec = machine if layout == 'mac-spec' else None
                 self.runtime.machine = 'cocolo' if layout == 'mac-name' else None
@@ -402,9 +417,16 @@ class ContainedPreparationTests(unittest.TestCase):
             time.sleep(.002)
         self.assertEqual('ready', lane.snapshot(handle)['state'], lane.snapshot(handle))
         prepared = lane.prepared(handle)
+        cleanup = mock.Mock()
+        preparation.verify_contained_mount(prepared, remove_created=cleanup)
+        cleanup.assert_not_called()
         moved = prepared.export.with_name('saved-export')
         prepared.export.rename(moved)
         prepared.export.mkdir(mode=0o700)
+        cleanup = mock.Mock()
+        with self.assertRaisesRegex(preparation.PreparationError, 'preparation_not_authorized'):
+            preparation.verify_contained_mount(prepared, remove_created=cleanup)
+        cleanup.assert_called_once_with()
         with self.assertRaisesRegex(preparation.PreparationError, 'preparation_not_authorized'):
             lane.prepared(handle)
         prepared.export.rmdir()
@@ -503,6 +525,17 @@ class ContainedPreparationTests(unittest.TestCase):
         mounts = [dict(Type='bind', Source=s, Destination=t, RW=w) for s,t,w in intended]
         with mock.patch.object(self.runtime, '_inspect', return_value={'Mounts': mounts}):
             self.assertIsNone(self.runtime._effective_mount_refusal(spec, identity))
+        # Widen only the Linux fixture's configured workspace base so the real
+        # repository planner admits private scratch. The real protected_roots
+        # must then reject that source through the production effective check.
+        refused_spec = replace(spec, workspace=str(artifact.workspace))
+        with mock.patch.object(self.runtime, 'workspace_base', str(self.base)):
+            binds, masks, _, _ = self.runtime._repository_view(refused_spec)
+            rows = self.runtime._planned_mounts(refused_spec, binds, masks)
+            mounts = [dict(Type='bind', Source=s, Destination=t, RW=w) for s,t,w in rows]
+            with mock.patch.object(self.runtime, '_inspect', return_value={'Mounts': mounts}):
+                refusal = self.runtime._effective_mount_refusal(refused_spec, identity)
+        self.assertEqual('mount_outside_layout', refusal.reason)
         for source in (str(artifact.workspace), str(self.share), str(self.share.parent)):
             refused_spec = replace(spec, workspace=source)
             rows = self.runtime._planned_mounts(refused_spec, (), ())
@@ -519,3 +552,138 @@ class ContainedPreparationTests(unittest.TestCase):
             artifact, data = self.build(contained=True, runtime=self.runtime)
             self.assertEqual(self.share/'workspaces', Path(data['export']).parent.parent)
             self.assertTrue(preparation._remove(artifact.workspace))
+
+    @requirements('N094-2', why_not_scenario='Replace a run immediately before its final removal; an unrelated directory must survive.')
+    def test_replacement_at_final_removal_is_not_deleted(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        run = Path(data['export']).parent
+        original = os.rmdir
+        original_rename = os.rename
+        moved = run.with_name('saved-before-removal')
+        replaced = []
+        def substitute(path):
+            if path == run.name and not replaced:
+                original_rename(run, moved)
+                run.mkdir(mode=0o700)
+                info = run.stat()
+                replaced.append((info.st_dev, info.st_ino))
+        def replace(path, *args, **kwargs):
+            substitute(path)
+            return original(path, *args, **kwargs)
+        def rename(source, target, *args, **kwargs):
+            substitute(source)
+            return original_rename(source, target, *args, **kwargs)
+        with mock.patch.object(os, 'rmdir', side_effect=replace), \
+                mock.patch.object(os, 'rename', side_effect=rename):
+            self.assertFalse(preparation._remove(artifact.workspace))
+        self.assertTrue(replaced)
+        replacements = [p for p in run.parent.rglob('*') if p.is_dir()
+                        and (p.stat().st_dev, p.stat().st_ino) == replaced[0]]
+        self.assertEqual(1, len(replacements), 'replacement inode must survive removal')
+        self.assertTrue(artifact.workspace.exists())
+        replacements[0].rmdir()
+        moved.rename(run)
+        self.assertTrue(preparation._remove(artifact.workspace))
+
+    @requirements('N094-2', why_not_scenario='Reserved recovery carries the identity checked at emptiness across its next open.')
+    def test_reserved_recovery_does_not_adopt_nonempty_replacement(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        run = Path(data['export']).parent
+        # Model the durable state just after mkdir and before allocated custody.
+        (run/'export'/'source.txt').unlink()
+        import shutil
+        shutil.rmtree(run/'export')
+        path = artifact.workspace/bridge.CONTAINED_EXPORT_RECORD
+        record = json.loads(path.read_bytes())
+        record.update(phase='reserved', run_identity=None, export_identity=None)
+        path.write_text(json.dumps(record))
+        original = bridge._recorded_run_name
+        moved = run.with_name('saved-reserved')
+        changed = []
+        def replace(parent, record):
+            result = original(parent, record)
+            if not changed:
+                run.rename(moved)
+                run.mkdir(mode=0o700)
+                (run/'unowned').write_text('keep')
+                changed.append(True)
+            return result
+        with mock.patch.object(bridge, '_recorded_run_name', side_effect=replace):
+            self.assertFalse(preparation._remove(artifact.workspace))
+        self.assertEqual('keep', (run/'unowned').read_text())
+        self.assertTrue(artifact.workspace.exists())
+        (run/'unowned').unlink()
+        run.rmdir()
+        moved.rename(run)
+        self.assertTrue(preparation._remove(artifact.workspace))
+
+    @requirements('N094-2', why_not_scenario='Removed custody is terminal, even if an unrelated object reuses the old identity.')
+    def test_removed_phase_does_not_reopen_or_scan_shared_root(self):
+        artifact, _ = self.build(contained=True, runtime=self.runtime)
+        bridge.remove_contained_run(artifact.workspace)
+        self.assertEqual('removed', bridge._contained_record(artifact.workspace)['phase'])
+        with mock.patch.object(bridge, '_contained_parent', side_effect=AssertionError('must not touch shared root')):
+            self.assertTrue(preparation._remove(artifact.workspace))
+
+    @requirements('N094-2', why_not_scenario='Excessive tree depth and work refuse cleanup while retaining private custody.')
+    def test_cleanup_depth_and_entry_limits_retain_custody(self):
+        for limit in ('CONTAINED_REMOVE_MAX_DEPTH', 'CONTAINED_REMOVE_MAX_ENTRIES'):
+            with self.subTest(limit=limit):
+                artifact, data = self.build(contained=True, runtime=self.runtime)
+                export = Path(data['export'])
+                (export/'nested').mkdir(mode=0o700)
+                (export/'nested'/'leaf').write_text('owned')
+                with mock.patch.object(bridge, limit, 1, create=True):
+                    self.assertFalse(preparation._remove(artifact.workspace))
+                self.assertTrue(artifact.workspace.exists())
+                self.assertTrue(preparation._remove(artifact.workspace))
+
+    @requirements('N094-1', 'N094-4', why_not_scenario='Injected platform and launch config select the same root without launching a VM.')
+    def test_platform_and_config_root_resolution(self):
+        from codex_agents import container_launch
+        configured = self.base/'configured-share'
+        configured.mkdir(mode=0o700)
+        config = SimpleNamespace(workspace_base=str(configured))
+        self.runtime.launch_config = config
+        for platform in ('darwin', 'linux'):
+            with self.subTest(platform=platform), \
+                    mock.patch.object(self.runtime, 'platform', platform):
+                if platform == 'darwin':
+                    with self.assertRaisesRegex(ValueError, 'machine'):
+                        self.runtime._child_mount_guard()
+                    self.refuse_at_export('machine')
+                    self.assertEqual([], list(configured.iterdir()))
+                else:
+                    with mock.patch.object(container_launch, 'egress_share_root', wraps=container_launch.egress_share_root) as accessor:
+                        artifact, data = self.build(contained=True, runtime=self.runtime)
+                        self.assertEqual(str(configured), self.runtime._child_mount_guard()[0])
+                    self.assertEqual(configured/'workspaces', Path(data['export']).parent.parent)
+                    self.assertTrue(all(call.args == (self.runtime, config) for call in accessor.call_args_list))
+
+    @requirements('N094-2', why_not_scenario='Nested directory replacement at final removal must survive just like a replaced run root.')
+    def test_nested_directory_replacement_before_removal_is_not_deleted(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        (Path(data['export'])/'nested-race').mkdir(mode=0o700)
+        original_rmdir, original_rename = os.rmdir, os.rename
+        replacements = []
+        def substitute(name, parent):
+            if name == 'nested-race' and not replacements:
+                original_rename(name, 'saved-nested', src_dir_fd=parent, dst_dir_fd=parent)
+                os.mkdir(name, 0o700, dir_fd=parent)
+                info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                replacements.append((info.st_dev, info.st_ino))
+        def rmdir(name, *args, **kwargs):
+            substitute(name, kwargs.get('dir_fd'))
+            return original_rmdir(name, *args, **kwargs)
+        def rename(name, target, *args, **kwargs):
+            substitute(name, kwargs.get('src_dir_fd'))
+            return original_rename(name, target, *args, **kwargs)
+        with mock.patch.object(os, 'rmdir', side_effect=rmdir), mock.patch.object(os, 'rename', side_effect=rename):
+            self.assertFalse(preparation._remove(artifact.workspace))
+        self.assertTrue(replacements)
+        surviving = [p for p in (self.share/'workspaces').rglob('*') if p.is_dir()
+                     and (p.stat().st_dev, p.stat().st_ino) == replacements[0]]
+        self.assertEqual(1, len(surviving), 'nested replacement must not be deleted')
+        self.assertTrue(artifact.workspace.exists())
+        surviving[0].rmdir()
+        self.assertTrue(preparation._remove(artifact.workspace))
