@@ -34,3 +34,8 @@ tests/lifetime_caps.json up to the adapters/contained_transport.py entry: the fi
 `container_runtime.py::engine_mount_refusal` inside that pinned prefix; hash at af4adf031 0ea85c8f.. = pinned, at
 01f35090f 84413e2a..). Fix for the primary: move that one entry after the pinned prefix (not done here: registry order
 is pinned by other guards too).
+
+## Primary correction (before confirmation)
+- lifetime_caps.json: the engine_mount_refusal entry (unchanged text) moved from inside the pinned pre-U10 prefix to the end
+  of `sites`; test_golive_transport registry-hash test was red on the branch since 798745a3d, green now with
+  test_lifetime_cap_guard and test_golive_mounts (111 OK). No assertion changed.
