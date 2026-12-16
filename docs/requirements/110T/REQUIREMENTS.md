@@ -10,5 +10,6 @@ IDs are T110-1..3 (the catalogue needs IDs that start with a letter). No product
 - T110-2 The operational-check limit is derived from the manifest at `<project>/.codex/orchestration/operational-checks.json`
   (the path the product reads), exactly sum(timeout + per-check start seconds) + margin, including a manifest above the 120 s
   fallback; a manifest at any other path is not read (the fallback applies); `project_cli` hands that derived value on.
-- T110-3 In the e2e case (c) slow prepare, the prepare delay is proven spent: the wrapper records each delayed launch check,
-  and each of worker and verify shows at least one, and a stage time above the slow client plus the prepare delay.
+- T110-3 In the e2e case (c) slow prepare, the prepare delay is proven spent: the wrapper records, after sleeping, each delayed
+  launch check with the seconds it really slept; the worker stage shows at least one, each slept at least the delay less one
+  clock second, and the stage takes longer than the slow client plus the prepare delay. The verify stage is not asserted (H-T110-1).
