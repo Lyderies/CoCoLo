@@ -176,3 +176,16 @@ Root metadata wrapper **9 tests / 17.028 s PASS**, `metadata_errors: []`. Catalo
 Primary native modules are the complete two lists in "Primary native rerun" above, now including **`tests.test_container_runtime tests.test_container_launch_journal`** for the explicit Linux fixtures, and mandatory **`tests.test_golive_mounts tests.test_golive_profiles tests.test_workspace`**. Keep lifetime + activation with S26 runs; run the root metadata gates separately. H-U21C2-WS still needs production-caller/native evidence; H-N094-ORPHAN still blocks activation.
 
 Final strengthened-platform checks completed: named contained + lifetime + activation + review-verdict **66 tests / 18.190 s**; contained **30/30**, lifetime **7/7**, review **11/11 PASS**, `metadata_errors: []`; only the known sandbox boot-identity activation failure. Required final parallel contained run **30 PASS / 18.1 s**, `failed_units: []`, `metadata_errors: []`, all N094 IDs demonstrated. No tests or full/heavy runs remain in flight. All round-2 changes remain uncommitted.
+
+## Activation blockers added by the independent decision (reviews/040-n094-decision-run-20261217-090038)
+G4 must prove each before the runner is on: AB1 Darwin name-only root: machine_for(state_root) fails closed (missing/stopped
+machine). AB2 identity of the mounted object through container start (gate-to-start window). AB3 full H-U21C2-WS wiring:
+contained=True and the same runtime through bind_preparation, guard runtime with the same trusted launch_config, no inference from
+provider/environment, gate called between create and start. AB4 every child stopped before contained cleanup. AB5 native mount
+mismatch machine_share_protected vs guest_mounts_incomplete (SharedRootLayoutTests) resolved. AB6 custody records across restart and
+upgrade: cleanup never reaches unsafe deletion; rejected nested replacements survive retries; health sweeps keep custody until
+shared removal is proven (H-N094-ORPHAN); reserved-record recovery records identity before adopting. AB7 _remove returning True for
+an already-absent workspace: accounting effect on host runs checked.
+Dark-safety evidence: no released version writes or reads contained custody records (git grep of contained-export.json,
+contained-mode, remove_contained_run: v0.3.0..v0.3.4 and 0.4.0 base 3faad3e10 = 0 files; installed 0.8.111 runtime = 0 files);
+only this branch writes them, only with explicit contained=True, which no production caller passes while the runner is off.
