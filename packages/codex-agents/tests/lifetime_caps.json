@@ -4297,6 +4297,12 @@
    "kind": "validation",
    "ends": "A runner record name over 1024 UTF-8 bytes is refused per call (name_outside_store); nothing is counted or kept."
   },
+  "container_runtime.py::engine_mount_refusal": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "H-N09: an engine or planned mount table longer than MAX_ENGINE_MOUNTS (64) cannot be checked completely: refused per call as guest_mounts_incomplete; nothing is counted or kept.",
+   "test": "test_engine_mount_table_refuses_extra_aliased_writable_and_unreadable_mounts"
+  },
   "runner_store.py::_mount_sources": {
    "checks": 1,
    "kind": "validation",

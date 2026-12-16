@@ -276,7 +276,8 @@ class RunNetworks:
                  ready_timeout: float = DEFAULT_READY_TIMEOUT_SECONDS,
                  max_record_bytes: int = egress_proxy.DEFAULT_MAX_BYTES,
                  monotonic: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-                 poll_seconds: float = 0.1, machine: str | None = None, state_root: str | None = None):
+                 poll_seconds: float = 0.1, machine: str | None = None, state_root: str | None = None,
+                 authority_dir: str | None = None):
         if not isinstance(project_id, str) or not _ID.fullmatch(project_id):
             raise ValueError("project id must be 1-128 letters, digits or : . _ -")
         if not isinstance(name_prefix, str) or not _PREFIX.fullmatch(name_prefix):
@@ -293,6 +294,13 @@ class RunNetworks:
         self.seccomp_profile = cr.BUNDLED_SECCOMP_PATH
         self.project_id = project_id
         self.records_dir = records_dir
+        # H-N09 (GL-CON-10, GL-STORE-1a): the protected authority folder (the policy lock) beside the runner store in
+        # the owner-only state, never mounted; `records_dir` is only the proxy-facing record folder it mounts. The
+        # production manager (container_launch.networks_for_runtime) keeps the two apart: records in the shared root.
+        self.authority_dir = str(self.state_root / 'projects' / project_id / 'egress') if authority_dir is None \
+            else authority_dir
+        if not isinstance(self.authority_dir, str) or not os.path.isabs(self.authority_dir):
+            raise ValueError("the egress authority folder must be an absolute path")
         self.image = image
         self.name_prefix = name_prefix
         self.runner = runner if runner is not None else SubprocessPodman()

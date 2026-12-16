@@ -954,7 +954,9 @@ class SharedRootLayoutTests(unittest.TestCase):
         alias = self.shared / 'workspaces' / 'state-alias'
         alias.symlink_to(self.state)
         self.addCleanup(alias.unlink)
-        extra = lambda **row: good + [dict({'Type': 'bind', 'Destination': '/extra', 'RW': False}, **row)]
+
+        def extra(**row):
+            return good + [dict({'Type': 'bind', 'Destination': '/extra', 'RW': False}, **row)]
         for label, table in (('egress records', extra(Source=str(egress))),
                              ('the shared root', extra(Source=str(self.shared))),
                              ('the state root', extra(Source=str(self.state))),
