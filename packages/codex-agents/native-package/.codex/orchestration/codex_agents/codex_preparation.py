@@ -101,6 +101,7 @@ class _Job:
     workspace: Path | None = None
     prepared: PreparedCodexInputs | None = None
     prepared_snapshot: tuple | None = None
+    prepared_identity: tuple | None = None
     reason: str | None = None
 
 
@@ -134,18 +135,13 @@ def _remove(workspace):
     # Keep the private custody record until the shared run is observed absent.
     # Failed removal stays chargeable/retryable through the original workspace.
     try:
-        shared = bridge.contained_run(workspace)
-        if shared is not None:
-            try:
-                remove_private_directory(shared)
-            except BaseException:
-                pass
-            try:
-                shared.lstat()
-            except FileNotFoundError:
-                pass
-            else:
-                return False
+        workspace.lstat()
+    except FileNotFoundError:
+        return True
+    except BaseException:
+        return False
+    try:
+        bridge.remove_contained_run(workspace)
     except BaseException:
         return False
     try:
@@ -309,11 +305,13 @@ def _build(payload, scope, marker=None, *, contained=False, runtime=None):
         export = bridge.contained_export(workspace, runtime) if contained else workspace/'export'
         try:
             metadata = bridge.export_committed_snapshot(root, paths, export,
-                expected_commit=value['expected_export_commit'])
+                expected_commit=value['expected_export_commit'],
+                **({'contained_workspace': workspace} if contained else {}))
         except Exception:
             raise PreparationError('preparation_export_failed') from None
         stage = 'worker_result'
-        worker_path = None if worker_result is None else bridge.place_worker_result(export, worker_result)
+        worker_path = None if worker_result is None else bridge.place_worker_result(export, worker_result,
+            **({'contained_workspace': workspace} if contained else {}))
         refusal = adapter.preparation_refusal(bridge, environment, export, identity[0], workspace)
         if refusal is not None:
             raise PreparationError(refusal)
@@ -444,6 +442,9 @@ class CodexPreparationLane:
                     worker = self._pool.prepare(job.artifact.payload, client_sha256=job.artifact.client_identity[1])
                     job.prepared = PreparedCodexInputs(worker, job.workspace, job.artifact.export_info,
                         job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
+                    if self._contained:
+                        bridge.check_contained_export(job.workspace, job.artifact.export)
+                        job.prepared_identity = tuple(bridge._folder_identity(job.artifact.export))
                     job.prepared_snapshot = (worker, job.workspace, job.artifact.export_info,
                         job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
                     self._authorize(job)
@@ -473,6 +474,13 @@ class CodexPreparationLane:
                 if (value.worker, value.workspace, value.export_info, value.inputs_digest,
                         value.client_identity, value.export) != job.prepared_snapshot:
                     raise PreparationError('preparation_not_authorized')
+                if self._contained:
+                    try:
+                        bridge.check_contained_export(value.workspace, value.export)
+                        if tuple(bridge._folder_identity(value.export)) != job.prepared_identity:
+                            raise ValueError('prepared export changed identity')
+                    except (ValueError, OSError):
+                        raise PreparationError('preparation_not_authorized') from None
                 return value
         finally:
             self._busy = False

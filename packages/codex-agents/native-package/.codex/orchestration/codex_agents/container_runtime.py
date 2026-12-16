@@ -2357,14 +2357,8 @@ class ContainerRuntime:
         shared folder on a Mac, else the workspace base (Linux, where `container_launch.egress_paths` puts the same
         roles). Guarded: `protected_roots` (state root and private scratch; fails closed) plus the layout's roles no
         child is ever given (the egress records and login staging). ValueError when any of it is unknown."""
-        if self.machine_spec is not None:
-            root = machine_workspace_root(self.machine_spec)
-            if isinstance(root, Refusal):
-                raise ValueError("the shared root of CoCoLo's machine is not usable")
-        elif self.workspace_base is not None:
-            root = os.path.realpath(self.workspace_base)
-        else:
-            raise ValueError("no shared root or workspace base is known")
+        from .container_launch import egress_share_root
+        root = egress_share_root(self)
         layout = share_layout(root)
         return layout.root, (*protected_roots(self.state_root), layout.egress, layout.login_staging)
 
