@@ -256,21 +256,21 @@
   "module_ast_sha256": "5fdfc636a2caede25345f8b4606b7ed9b367a2b8d2077b6774fb98d0a2a19e90"
  },
  "codex_agents/container_launch.py": {
-  "module_ast_sha256": "d71a74dbc8b8784e1a2d0df29bc4a7f811bee250484863d73fc4c70831480408"
+  "module_ast_sha256": "97a0bc9f0c723d578b0fd97dbd45945b725fc4ffaee558cda05475c301e29532"
  },
  "codex_agents/container_recovery.py": {
   "module_ast_sha256": "beda4124552928a9c773392ea08766a08b801002839912e866be319c10d79edf"
  },
  "codex_agents/container_runtime.py": {
-  "module_ast_sha256": "e4ce057e2eb6cc36cb7ad739fe186e57d88d3868e58f8ca7710fc0d37a90c911"
+  "module_ast_sha256": "9882211c2fe9cf1d89986c3b5d0107cb1cff991feef831f776a449726d738699"
  },
  "codex_agents/container_runtime.py:<python-string-659>.<module>:subprocess.Popen:0": {
   "call": "subprocess.Popen(sys.argv[3:], close_fds=True, pass_fds=())",
-  "module_ast_sha256": "e4ce057e2eb6cc36cb7ad739fe186e57d88d3868e58f8ca7710fc0d37a90c911"
+  "module_ast_sha256": "9882211c2fe9cf1d89986c3b5d0107cb1cff991feef831f776a449726d738699"
  },
  "codex_agents/container_runtime.py:run_guarded:subprocess.Popen:0": {
   "call": "subprocess.Popen([sys.executable, *GUARD_FLAGS, '-c', _GUARD, str(read_end), str(status_write), *argv], stdin=stdin, stdout=out, stderr=err, env=process_environment, pass_fds=(read_end, status_write), start_new_session=True, cwd='/')",
-  "module_ast_sha256": "e4ce057e2eb6cc36cb7ad739fe186e57d88d3868e58f8ca7710fc0d37a90c911"
+  "module_ast_sha256": "9882211c2fe9cf1d89986c3b5d0107cb1cff991feef831f776a449726d738699"
  },
  "codex_agents/contracts.py": {
   "module_ast_sha256": "ea41c240c944bc6a7995275d2b728c74b31f3b9c2455a8515e4bd0c29dd93113"
@@ -339,7 +339,7 @@
   "module_ast_sha256": "408b8c95cea9bec7a3a11e735df1c7455c543cfbe453cb5638affb7ee7c9c82a"
  },
  "codex_agents/health_containers.py": {
-  "module_ast_sha256": "9346b9898e2976038b2f14fa82da807b233dbfdaec763867cc27204870958d92"
+  "module_ast_sha256": "c155de8d07af449212eeb8b32e67fb33d344528d4bdc691ff4c67cf9f5dce6e4"
  },
  "codex_agents/health_enforce.py": {
   "module_ast_sha256": "6e2e7f9d34b9abb737b76fba7dbd9149a07591e2250e3dbf65f7a325d2c8afb7"
