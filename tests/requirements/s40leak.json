@@ -3,7 +3,7 @@
  "requirements": [
   {
    "id": "S40-LEAK-1",
-   "statement": "After any source-mutation test of the standard check, no state outside the test refers to a cocolo_mutant package or its temporary folder: a spawn audit event after the test raises no ModuleNotFoundError, so a later module in the same lane gives the same results with and without test_s40_standard before it."
+   "statement": "After any source-mutation test of the standard check, the copy's spawn audit hook (which cannot be removed) is inert: calling it after the test returns without raising, its spawn-event set is empty, and no cocolo_mutant module stays in sys.modules, so a later module in the same lane gives the same results with and without test_s40_standard before it."
   }
  ]
 }

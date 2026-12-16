@@ -1,7 +1,7 @@
 # s40leak: the s40 source-mutation helper leaves nothing behind (test cleanup, branch test/112-s40leak)
 
-S40-LEAK-1. After any Round2DriftTests test, no state outside the test refers to a `cocolo_mutant_N` package or its
-temporary folder: a later module in the same lane (for example test_s47d_claude) gives the same results with and without
+S40-LEAK-1. After any Round2DriftTests test, the copy's spawn audit hook (which cannot be removed) is inert and no
+`cocolo_mutant_N` module stays in sys.modules (the hook's module dict stays referenced by the hook): a later module in the same lane (for example test_s47d_claude) gives the same results with and without
 test_s40_standard before it.
 
 Cause: the renamed runtime copy imports child_launch, which installs `_native_spawn_guard` with `sys.addaudithook`
