@@ -1697,12 +1697,28 @@ CONTAINED_EXPORT_RECORD = 'contained-export.json'
 CONTAINED_MODE_RECORD = 'contained-mode'
 
 
+def _guard_custody(*, private_only=False):
+    """One runner gate for custody writes and shared-path access.
+
+    Private-only readers and pure marker-name calculation may observe refusal
+    without raising: host cleanup must still discover that it has no record.
+    This mode authorizes neither custody persistence nor shared-path access.
+    """
+    from .runner import runner_refused
+    refused = runner_refused()
+    if refused and not private_only:
+        raise ValueError('contained custody refused: containers are switched off')
+    return refused
+
+
 def contained_custody_marker(workspace):
+    _guard_custody(private_only=True)
     # Outside private custody, so loss of that folder cannot look like host cleanup.
     return workspace.with_name('.' + workspace.name + '.contained')
 
 
 def _mark_contained_workspace(workspace):
+    _guard_custody()
     parent = open_private_directories(workspace.parent, (), create=False)
     try:
         descriptor = os.open(contained_custody_marker(workspace).name,
@@ -1726,6 +1742,7 @@ def _descriptor_identity(descriptor):
 
 def _folder_identity(folder: Path) -> list[int]:
     """Require a private canonical folder, and bind its path to the opened object."""
+    _guard_custody()
     from . import container_launch
     container_launch._require_private_folder(folder)
     descriptor = open_private_directories(folder, (), create=False)
@@ -1741,6 +1758,7 @@ def _folder_identity(folder: Path) -> list[int]:
 
 @contextlib.contextmanager
 def _private_child_at(parent, name, *, create=False, identity=None, verify_exit=True):
+    _guard_custody()
     if create:
         try:
             os.mkdir(name, 0o700, dir_fd=parent)
@@ -1767,6 +1785,7 @@ def _private_child_at(parent, name, *, create=False, identity=None, verify_exit=
 
 def _write_custody(private, record):
     """Replace a complete record atomically, then persist its directory entry."""
+    _guard_custody()
     from .learning_contracts import canonical_json
     encoded = canonical_json(record)
     if len(encoded) > 8192:
@@ -1794,9 +1813,7 @@ def contained_export(workspace: Path, runtime) -> Path:
     durable. Missing or malformed custody never falls back to host cleanup.
     """
     from .container_runtime import contained_share_root, overlaps_protected, protected_roots, share_layout
-    from .runner import runner_refused
-    if runner_refused():
-        raise ValueError('contained custody refused: containers are switched off')
+    _guard_custody()
     if runtime is None or runtime.unavailable is not None:
         raise ValueError('a contained runtime is required')
     # Exactly the accessor used by the child guard, including name-only machines
@@ -1855,6 +1872,7 @@ def contained_export(workspace: Path, runtime) -> Path:
 
 
 def _contained_record(workspace):
+    _guard_custody(private_only=True)
     private = open_private_directories(workspace, (), create=False)
     try:
         try:
@@ -1918,6 +1936,7 @@ def _contained_record(workspace):
 
 @contextlib.contextmanager
 def _contained_parent(workspace, record):
+    _guard_custody()
     from .container_runtime import overlaps_protected, protected_roots, share_layout
     root = Path(record['root'])
     run = Path(share_layout(str(root)).workspace)/record['run']
@@ -1935,6 +1954,7 @@ def _contained_parent(workspace, record):
 
 
 def _recorded_run_name(parent, record):
+    _guard_custody()
     identity = record['run_identity']
     if identity is None:
         # A crash before inode custody can leave only the empty reserved mkdir.
@@ -1959,6 +1979,7 @@ def _recorded_run_name(parent, record):
 
 
 def contained_run(workspace: Path, *, export: Path | None = None) -> Path | None:
+    _guard_custody()
     record = _contained_record(workspace)
     if record is None:
         return None
@@ -1975,6 +1996,7 @@ def contained_run(workspace: Path, *, export: Path | None = None) -> Path | None
 
 @contextlib.contextmanager
 def pinned_contained_export(workspace, export):
+    _guard_custody()
     record = _contained_record(workspace)
     if record is None or record['phase'] != 'ready':
         raise ValueError('the contained export differs from its custody record')
@@ -1990,6 +2012,7 @@ def pinned_contained_export(workspace, export):
 
 
 def check_contained_export(workspace: Path, export: Path) -> None:
+    _guard_custody()
     with pinned_contained_export(workspace, export):
         pass
 
@@ -2008,6 +2031,7 @@ def _detached_contained_child(parent, name, identity, *, isolated=False, record,
     staging remains below the owned run, so recovery retains all its contents.
     All children must be stopped before their contained workspace is cleaned.
     """
+    _guard_custody()
     if isolated:
         with _private_child_at(parent, name, identity=identity, verify_exit=False) as descriptor:
             yield descriptor
@@ -2048,6 +2072,7 @@ def _detached_contained_child(parent, name, identity, *, isolated=False, record,
 
 def _remove_contained_tree(parent, name, identity, *, isolated=False, record, persist):
     """Bounded descriptor-relative deletion; each directory is isolated first."""
+    _guard_custody()
     def remove(source, child, expected, depth, budget, isolated=False):
         if depth > CONTAINED_REMOVE_MAX_DEPTH:
             raise ValueError('contained cleanup depth exceeds limit')
@@ -2083,6 +2108,7 @@ def _removal_target(parent, record):
     Only the recorded run identity authorizes deletion. Random staging folders
     are outside child mounts; an interrupted detach is recoverable by identity.
     """
+    _guard_custody()
     name = _recorded_run_name(parent, record)
     if name is not None or record['run_identity'] is None:
         yield parent, name, False
@@ -2116,13 +2142,13 @@ def remove_contained_run(workspace):
     record = _contained_record(workspace)
     if record is None:
         return
-    from .runner import runner_refused
-    if runner_refused():
+    if _guard_custody(private_only=True):
         print('Contained cleanup retained custody because containers are switched off.', file=sys.stderr)
         return False
     if record['phase'] == 'removed':
         return
     def persist():
+        _guard_custody()
         private = open_private_directories(workspace, (), create=False)
         try:
             _write_custody(private, record)
