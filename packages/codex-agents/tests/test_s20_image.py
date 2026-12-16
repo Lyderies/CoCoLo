@@ -256,6 +256,8 @@ class ApprovedImageRecipeTests(RuntimeCase):
         self.assertEqual(APPROVED_BASE, recipe["base_image"])
         self.assertEqual(APPROVED_IMAGE, recipe["output_image"])
         self.assertEqual(APPROVED_ENV, recipe["environment"])
+        self.fake_recipe.clear()
+        self.fake_recipe.update(recipe)
         self.assertEqual([], cr.reviewed_image_problems(APPROVED_IMAGE))
 
     @requirements("IMG-1")

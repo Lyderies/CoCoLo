@@ -5827,6 +5827,16 @@
   "source": "tests/requirements/108g.json#HS-WAIT-3",
   "statement": "The start wait change leaves the runtime integrity checks, the host lock, the hint lock and publication validation unchanged; only the deadline value differs."
  },
+ "IMG-1": {
+  "checks": [
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_a_different_reference_still_refuses_before_create",
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_activation_stays_blocked",
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_both_recipe_copies_are_identical_and_carry_the_approved_values",
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_effective_environment_uses_the_approved_map"
+  ],
+  "source": "tests/requirements/s20.json#IMG-1",
+  "statement": "The child image recipe records the owner-delegated approved offline-built image (exact base and output sha256 references, complete Config.Env map) identically in both copies; any other reference still refuses before create; containers stay disabled and activation stays blocked."
+ },
  "L1.1": {
   "checks": [
    "root:test_e2e_scripted_first_install.FirstInstallTests.test_invalid_file_leaves_private_state_absent",
