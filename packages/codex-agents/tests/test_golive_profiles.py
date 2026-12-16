@@ -228,6 +228,51 @@ def seal_sites():
     return sorted(hits)
 
 
+class RunnerWriteMountPlanTests(LauncherFixture, unittest.TestCase):
+    __why_not_scenario__ = 'H-N09: the real launcher and runtime over an injected fake podman; gates set aside here.'
+
+    def setUp(self):
+        paths.sessions_root(self)
+
+    @requirements('GL-LAUNCH-1', 'GL-CON-1')
+    def test_every_write_launch_validates_the_separate_runner_write_mount_plan_first(self):
+        launcher = self.launcher()
+        # A refused plan starts nothing.
+        with mock.patch.object(container_launch, 'validate_runner_write_plan', side_effect=ValueError('refused')), \
+                self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
+            launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
+                                  workspace=self.workspace, run_tag='0' * 32, deadline_ns=self.deadline(),
+                                  networked=False)
+        self.assertEqual('invalid_spec', caught.exception.reason)
+        self.assertIn('runner-write mount plan', str(caught.exception))
+        self.assertEqual([], self.podman.commands('create'))
+        # An accepted plan is checked for this very write launch, with only /workspace writable.
+        validate = container_launch.validate_runner_write_plan
+        seen = []
+
+        def spy(plan, runtime, spec):
+            seen.append((plan, spec.workspace_writable))
+            return validate(plan, runtime, spec)
+
+        second, other = write_intent(launcher), 'brg_' + 'e' * 32
+        self.journal.admitted(second, other, deadline_ms())
+        with mock.patch.object(container_launch, 'validate_runner_write_plan', side_effect=spy):
+            launcher.start_runner(other, SESSION + '-2', provider='codex', command=in_image('codex'),
+                                  workspace=self.workspace, run_tag='0' * 32, deadline_ns=self.deadline(),
+                                  networked=False)
+        [(plan, writable)] = seen
+        self.assertTrue(writable)
+        self.assertEqual([target for _, target, rw in plan.mounts if rw], ['/workspace'])
+        self.assertEqual(1, len(self.podman.commands('create')))
+        # Read-only launches never build or need the write plan.
+        third, again = write_intent(launcher), 'brg_' + 'f' * 32
+        self.journal.admitted(third, again, deadline_ms())
+        with mock.patch.object(container_launch, 'validate_runner_write_plan',
+                               side_effect=AssertionError('read-only launches need no write plan')):
+            launcher.start(again, in_image('codex'), workspace=self.workspace, run_tag='0' * 32,
+                           deadline_ns=self.deadline())
+
+
 class SealedLaunchTests(LauncherFixture, unittest.TestCase):
     __why_not_scenario__ = 'The sealed launch is exercised on the real launcher over an injected fake podman.'
 

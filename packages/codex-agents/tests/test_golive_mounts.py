@@ -768,3 +768,275 @@ class MountPlanTests(unittest.TestCase):
         args = self.create_planned(plan, runtime, replace(spec, command=command), identity)
         self.assertEqual(args[-4:], [spec.image, *command])
         self.assertEqual(len([a for a in args[:-4] if a.startswith('--volume=')]), 3)   # + U17g marker (D1258)
+
+
+class SharedRootLayoutTests(unittest.TestCase):
+    """H-N09: the production egress records, the VM guest adapter and the runner-write mount plan (no engine)."""
+    __why_not_scenario__ = ('H-N09 runs behind the closed activation gates; temporary folders and machine/engine '
+                            'tables stand in for the VM guest and podman, so no engine or machine is started.')
+
+    plan = MountPlanTests.plan
+
+    def setUp(self):
+        MountPlanTests.setUp(self)
+        # The runner-store fixture places a password-database home inside the temporary base; the machine checks
+        # (home and every folder above it are never shared) use the real login home here, so the base can be shared.
+        from codex_agents import container_runtime as cr
+        chain, home = [], os.path.realpath(os.path.expanduser('~'))
+        while True:
+            chain.append(home)
+            if os.path.dirname(home) == home:
+                break
+            home = os.path.dirname(home)
+        self.enterContext(mock.patch.object(cr, '_home_and_above', return_value=chain))
+    create_fixture = MountPlanTests.create_fixture
+
+    def machine(self, root=None, **changes):
+        from codex_agents.container_runtime import MachineSpec
+        values = dict(name='cocolo', workspace_root=str(root or self.shared), memory_mib=4096, cpus=2, disk_gib=30,
+                      workspace_base=str(self.base))
+        values.update(changes)
+        return MachineSpec(**values)
+
+    def guest(self, root=None, extra=()):
+        root = str(root or self.shared)
+        mounts = tuple(sorted(((podman_mount_tag(root), root, 'virtiofs'),) + tuple(extra)))
+        return MachineState('cocolo', True, 4096, 2, 30, tuple(sorted(m[1] for m in mounts)), mounts)
+
+    def runtime(self, **options):
+        from codex_agents import container_runtime as cr
+        def no_engine(args, timeout):
+            raise AssertionError('no engine')
+        values = dict(state_root=str(self.state), workspace_base=str(self.shared), runner=no_engine)
+        values.update(options)
+        return cr.ContainerRuntime(self.store.project_id, **values)
+
+    def config(self):
+        return container_launch.ContainerLaunchConfig('python@sha256:' + 'a' * 64, 'profile')
+
+    def scratch_base(self, base):
+        from codex_agents import host_paths
+        return mock.patch.object(host_paths, 'host_scratch_base', return_value=str(base))
+
+    # -- (2) the proxy-facing egress records leave the state root; the protected authority stays
+    @requirements('GL-CON-10', 'GL-STORE-1')
+    def test_production_egress_records_are_outside_the_state_root(self):
+        runtime = self.runtime()
+        manager = container_launch.networks_for_runtime(runtime, self.config())
+        records = Path(manager.records_dir)
+        self.assertFalse(records.is_relative_to(self.state), 'the egress records must not be under the state root')
+        authority = Path(manager.authority_dir)
+        self.assertEqual(self.shared / 'egress' / self.store.project_id, records)
+        self.assertEqual(self.store.root.parent / 'egress', authority)
+        for folder in (records, records.parent, authority):
+            self.assertEqual(0o700, stat.S_IMODE(folder.lstat().st_mode))
+        with container_launch.network_policy(manager, wait=1):
+            self.assertTrue((authority / 'policy.lock').is_file())
+        self.assertFalse((records / 'policy.lock').exists(), "the policy lock is never in the proxy's records")
+        # HM-1's sweep makes its runtime without a base: the configured base names the same records folder.
+        sweep = self.runtime(workspace_base=None)
+        self.assertEqual((authority, records), container_launch.egress_paths(
+            sweep, replace(self.config(), workspace_base=str(self.shared))))
+
+    @requirements('GL-CON-10')
+    def test_machine_egress_records_live_in_the_one_shared_root(self):
+        spec = self.machine()
+        for runtime in (self.runtime(machine_spec=spec), self.runtime(machine='cocolo')):
+            with self.subTest(bound=runtime.machine_spec is not None), \
+                    mock.patch.object(container_launch, 'machine_for', return_value=spec):
+                authority, records = container_launch.egress_paths(runtime)
+                self.assertEqual(self.shared / 'egress' / self.store.project_id, records)
+                self.assertEqual(self.store.root.parent / 'egress', authority)
+        with mock.patch.object(container_launch, 'machine_for', return_value=self.machine(name='cocolo-b')):
+            with self.assertRaises(ValueError):
+                container_launch.egress_paths(self.runtime(machine='cocolo'))
+
+    @requirements('GL-CON-10', 'GL-STORE-1')
+    def test_egress_records_inside_state_or_private_scratch_are_refused(self):
+        for base in (self.state, self.store.root.parent, self.state / 'projects'):
+            with self.subTest(base=base.name), self.assertRaises(ValueError):
+                container_launch.egress_paths(self.runtime(workspace_base=str(base)))
+        with self.scratch_base(self.base), self.assertRaises(ValueError):
+            container_launch.egress_paths(self.runtime(workspace_base=str(self.base / 'codex-agents-scratch')))
+        self.assertFalse((self.state / 'egress').exists())
+
+    # -- (3) the production VM guest adapter
+    @requirements('GL-CON-1', 'GL-CON-10', 'GL-STORE-1')
+    def test_vm_guest_adapter_refuses_extra_aliased_and_protected_shares(self):
+        from codex_agents import container_runtime as cr
+        protected = cr.protected_roots(self.state)
+        self.assertIsNone(cr.guest_layout_refusal(self.machine(), self.guest(), protected))
+        root = str(self.shared)
+        for label, extra in (('extra share', ((podman_mount_tag(str(self.base)), str(self.base), 'virtiofs'),)),
+                             ('alias of the share elsewhere', ((podman_mount_tag(root), '/srv/alias', 'virtiofs'),)),
+                             ('nested mount', (('/dev/vdb', root + '/workspaces', 'ext4'),)),
+                             ('foreign type', (('server:/x', '/mnt/x', 'nfs'),))):
+            with self.subTest(label):
+                refusal = cr.guest_layout_refusal(self.machine(), self.guest(extra=extra), protected)
+                self.assertEqual('machine_mounts', getattr(refusal, 'reason', None))
+        # The shared root reaching protected folders: inside the state, the state inside it, or an alias of either.
+        alias = self.base / 'state-alias'
+        alias.symlink_to(self.state)
+        self.addCleanup(alias.unlink)
+        inside = self.state / 'shared-root'
+        inside.mkdir()
+        for label, candidate in (('root inside state', inside), ('symlinked state', alias)):
+            with self.subTest(label):
+                spec = self.machine(candidate, workspace_base=str(self.base))
+                refusal = cr.guest_layout_refusal(spec, self.guest(cr.machine_workspace_root(spec)), protected)
+                self.assertEqual('machine_share_protected', getattr(refusal, 'reason', None))
+        holder = self.base / 'holder'
+        holder.mkdir()
+        spec = self.machine(holder)
+        self.assertEqual('machine_share_protected', cr.guest_layout_refusal(
+            spec, self.guest(holder), (str(holder / 'state'),)).reason)
+        # control.parent: the host's private bridge scratch container inside the shared root refuses; beside it not.
+        with self.scratch_base(self.shared):
+            self.assertEqual('machine_share_protected', cr.guest_layout_refusal(
+                self.machine(), self.guest(), cr.protected_roots(self.state)).reason)
+        with self.scratch_base(self.base):
+            self.assertIsNone(cr.guest_layout_refusal(self.machine(), self.guest(), cr.protected_roots(self.state)))
+
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_guest_adapter_refuses_incomplete_or_unreadable_guest_inspection(self):
+        from codex_agents import container_runtime as cr
+        protected = cr.protected_roots(self.state)
+        good = self.guest()
+        unreadable = cr.Refusal('machine_unreadable', 'x')
+        for label, state, given in (('no inspection', None, protected), ('unreadable guest', unreadable, protected),
+                                    ('running without a mount table', replace(good, mounts=None), protected),
+                                    ('running without shares', replace(good, shares=None), protected),
+                                    ('no protected list', good, None), ('empty protected list', good, ()),
+                                    ('protected given as one string', good, str(self.state))):
+            with self.subTest(label):
+                refusal = cr.guest_layout_refusal(self.machine(), state, given)
+                self.assertIsInstance(refusal, cr.Refusal)
+                if state is unreadable:
+                    self.assertIs(unreadable, refusal)
+                else:
+                    self.assertEqual('guest_mounts_incomplete', refusal.reason)
+        with self.assertRaises(ValueError):
+            cr.protected_roots(None)
+
+    @requirements('GL-CON-1', 'GL-CON-10')
+    def test_production_machine_check_and_health_check_use_the_guest_adapter(self):
+        from codex_agents import container_runtime as cr, health_vm
+        inside = self.state / 'shared-root'
+        inside.mkdir()
+        spec = self.machine(inside, workspace_base=str(self.base))
+        runtime = self.runtime(machine_spec=spec)
+        with mock.patch.object(cr, 'inspect_machine', return_value=self.guest(cr.machine_workspace_root(spec))):
+            self.assertEqual('machine_share_protected', runtime._machine_refusal().reason)
+            check = health_vm.VmCheck(self.state, spec=lambda: spec, runner=mock.Mock(), runs_live=lambda: False)
+            with mock.patch.object(health_vm, 'inspect_machine', return_value=self.guest(cr.machine_workspace_root(spec))):
+                [finding] = check._check(spec)
+        self.assertEqual('vm_share_protected', finding.reason_code)
+        good = self.runtime(machine_spec=self.machine())
+        with mock.patch.object(cr, 'inspect_machine', return_value=self.guest()):
+            self.assertIsNone(good._machine_refusal())
+
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_engine_mount_table_refuses_extra_aliased_writable_and_unreadable_mounts(self):
+        from codex_agents import container_runtime as cr
+        from codex_agents.child_launch import CHILD_CONTAINMENT_FILE
+        layout = cr.share_layout(str(self.shared))
+        self.assertEqual((str(self.shared / 'workspaces'), str(self.shared / 'bridge-inputs'),
+                          str(self.shared / 'egress'), str(self.shared / 'login-staging')),
+                         (layout.workspace, layout.bridge_scratch, layout.egress, layout.login_staging))
+        protected = cr.protected_roots(self.state)
+        good = [{'Type': 'bind', 'Source': str(self.workspace), 'Destination': '/workspace', 'RW': False},
+                {'Type': 'bind', 'Source': str(self.scratch), 'Destination': '/run/cocolo/input', 'RW': False},
+                {'Type': 'bind', 'Source': '/dev/null', 'Destination': CHILD_CONTAINMENT_FILE, 'RW': False},
+                {'Type': 'tmpfs', 'Source': '', 'Destination': '/tmp', 'RW': True}]
+        self.assertIsNone(cr.engine_mount_refusal(layout, good, protected, writable=('/tmp',)))
+        egress = self.shared / 'egress'
+        egress.mkdir()
+        alias = self.shared / 'workspaces' / 'state-alias'
+        alias.symlink_to(self.state)
+        self.addCleanup(alias.unlink)
+        extra = lambda **row: good + [dict({'Type': 'bind', 'Destination': '/extra', 'RW': False}, **row)]
+        for label, table in (('egress records', extra(Source=str(egress))),
+                             ('the shared root', extra(Source=str(self.shared))),
+                             ('the state root', extra(Source=str(self.state))),
+                             ('the runner store', extra(Source=str(self.store.root))),
+                             ('an alias of the state', extra(Source=str(alias))),
+                             ('control.parent', extra(Source=str(self.private))),
+                             ('an ancestor', extra(Source=str(self.base))),
+                             ('writable workspace', [dict(good[0], RW=True)] + good[1:]),
+                             ('writable marker', good[:2] + [dict(good[2], RW=True)])):
+            with self.subTest(label):
+                self.assertEqual('mount_outside_layout',
+                                 getattr(cr.engine_mount_refusal(layout, table, protected, writable=('/tmp',)),
+                                         'reason', None))
+        for label, table in (('not a list', None), ('a row', good + ['x']), ('a volume', extra(Type='volume',
+                             Source=str(self.workspace))), ('no mode', [dict(good[0], RW=None)] + good[1:]),
+                             ('duplicate target', good + [good[0]]), ('relative target', extra(
+                             Source=str(self.workspace), Destination='workspace')),
+                             ('too many', good + [dict(good[3], Destination=f'/t{i}') for i in range(64)])):
+            with self.subTest(label):
+                self.assertEqual('guest_mounts_incomplete',
+                                 getattr(cr.engine_mount_refusal(layout, table, protected, writable=('/tmp',)),
+                                         'reason', None))
+        self.assertEqual('guest_mounts_incomplete', cr.engine_mount_refusal(layout, good, ()).reason)
+
+    # -- (4) the separate runner-write mount plan
+    @requirements('GL-LAUNCH-1', 'GL-CON-1')
+    def test_runner_write_mount_plan_differs_from_read_only_only_in_workspace_mode(self):
+        runtime, spec, _identity = self.create_fixture()
+        plan = container_launch.runner_write_mount_plan(runtime, spec)
+        changed = [(old, new) for old, new in zip(plan.read_only, plan.mounts) if old != new]
+        self.assertEqual([((str(self.workspace), '/workspace', False), (str(self.workspace), '/workspace', True))],
+                         changed)
+        self.assertEqual(len(plan.read_only), len(plan.mounts))
+        self.assertTrue(all(not writable for _, target, writable in plan.mounts if target != '/workspace'))
+        writable = replace(spec, workspace_writable=True)
+        self.assertIs(plan, container_launch.validate_runner_write_plan(plan, runtime, writable))
+        widened = replace(plan, mounts=plan.mounts + ((str(self.scratch), '/run/cocolo/input', False),))
+        for label, candidate, given in (
+                ('built from a writable spec', None, writable),
+                ('widened', widened, writable),
+                ('another mount writable', replace(plan, mounts=tuple((s, t, True) for s, t, _ in plan.mounts)),
+                 writable),
+                ('a read-only launch', plan, spec),
+                ('another workspace', replace(plan, workspace=str(self.scratch)), writable),
+                ('not a plan', tuple(plan.mounts), writable)):
+            with self.subTest(label), self.assertRaises(ValueError):
+                if candidate is None:
+                    container_launch.runner_write_mount_plan(runtime, given)
+                else:
+                    container_launch.validate_runner_write_plan(candidate, runtime, given)
+        # The read-only dispatch guard is unchanged.
+        with self.assertRaises(ValueError):
+            container_launch.read_only_config(replace(self.config(), workspace_writable=True))
+
+    @requirements('GL-LAUNCH-1', 'GL-CON-1', 'GL-STORE-1')
+    def test_runner_write_plan_refuses_store_state_scratch_sibling_or_ancestor(self):
+        runtime, spec, _identity = self.create_fixture()
+        writable = replace(spec, workspace_writable=True)
+        plan = container_launch.runner_write_mount_plan(runtime, spec)
+        # control.parent and its siblings: the host's private bridge scratch reached by the workspace or above it.
+        inner = self.shared / 'workspaces' / 'codex-agents-scratch' / 'run'
+        inner.mkdir(parents=True)
+        inside = replace(spec, workspace=str(inner))
+        inside_plan = container_launch.runner_write_mount_plan(runtime, inside)
+        for label, base, candidate, given in (
+                ('workspace inside the private scratch', self.shared / 'workspaces', inside_plan,
+                 replace(inside, workspace_writable=True)),
+                ('workspace above the private scratch', self.workspace, plan, writable)):
+            with self.subTest(label), self.scratch_base(base), self.assertRaises(ValueError):
+                container_launch.validate_runner_write_plan(candidate, runtime, given)
+        # State, store and their ancestors as the workspace (the read-only plan already refuses them; the write plan
+        # cannot be built around that refusal).
+        for path in (self.state, self.store.root, self.store.root.parent, self.base):
+            with self.subTest(path=path.name), self.assertRaises(ValueError):
+                container_launch.runner_write_mount_plan(runtime, replace(spec, workspace=str(path)))
+        # On a machine every bind must sit in a workspace or bridge input folder of the one shared root.
+        vm = self.runtime(machine_spec=self.machine())
+        vm_plan = container_launch.runner_write_mount_plan(vm, spec)
+        self.assertIs(vm_plan, container_launch.validate_runner_write_plan(vm_plan, vm, writable))
+        outside = self.base / 'outside-root'
+        outside.mkdir()
+        elsewhere = self.runtime(machine_spec=self.machine(outside))
+        with self.assertRaises(ValueError):
+            container_launch.validate_runner_write_plan(container_launch.runner_write_mount_plan(elsewhere, spec),
+                                                        elsewhere, writable)
