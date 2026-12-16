@@ -7248,6 +7248,47 @@
   "source": "REQUIREMENTS-merge-review.md#ML-R91",
   "statement": "**ML-R91 \u2014 Recorded empty folder trees.** Owner decision 91=A: a folder that holds only other empty folders CoCoLo itself made counts as empty, provided there is nothing else inside and every folder matches the device/inode identity CoCoLo recorded. Foreign files, unrecorded folders, and replaced folder identities do not qualify. The two C-3 checks must enforce this rule without accepting foreign contents."
  },
+ "N094-1": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_export_is_private_separate_and_accepted_by_launch_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_lane_retains_export_ownership_and_discards_both_locations",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_linux_xdg_fallback_allocates_under_the_known_runtime_base",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_mac_uses_machine_share_and_runs_have_unique_tokens",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_opened_folder_rechecks_ownership_and_mode",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_replaced_export_object_is_refused",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_unknown_aliased_unsafe_and_protected_roots_refuse",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_workspace_component_link_or_public_mode_refuses"
+  ],
+  "source": "tests/requirements/n094.json#N094-1",
+  "statement": "Explicit contained admission creates unique owner-only export workspaces in the approved Mac share or Linux workspace base, refusing unknown roots, aliases, unsafe components and protected overlaps."
+ },
+ "N094-2": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_export_is_private_separate_and_accepted_by_launch_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_custody_serialization_failure_cleans_both_locations",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_export_failure_cleans_private_and_shared_workspaces",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_failed_shared_cleanup_retains_record_and_recovery_removes_both",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_lane_retains_export_ownership_and_discards_both_locations",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_worker_result_and_adapter_checks_use_shared_export"
+  ],
+  "source": "tests/requirements/n094.json#N094-2",
+  "statement": "Contained preparation keeps control and owner marker in private scratch, exports and worker results in the shared leaf, and retains custody and cleans both locations on success or failure."
+ },
+ "N094-3": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_host_default_and_explicit_false_keep_original_private_layout"
+  ],
+  "source": "tests/requirements/n094.json#N094-3",
+  "statement": "Non-contained preparation preserves the existing private workspace behavior."
+ },
+ "N094-4": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_export_is_private_separate_and_accepted_by_launch_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_production_effective_mount_check_accepts_export_and_refuses_root_ancestors"
+  ],
+  "source": "tests/requirements/n094.json#N094-4",
+  "statement": "Real bridge preparation produces an export accepted by the production child mount guard and refuses protected paths."
+ },
  "N20-1": {
   "checks": [
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_calls_the_controller_for_the_selected_writer_and_binds",

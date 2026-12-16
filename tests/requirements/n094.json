@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/n094/STATUS.md",
+ "requirements": [
+  {
+   "id": "N094-1",
+   "source": "tests/requirements/n094.json#N094-1",
+   "statement": "Explicit contained admission creates unique owner-only export workspaces in the approved Mac share or Linux workspace base, refusing unknown roots, aliases, unsafe components and protected overlaps."
+  },
+  {
+   "id": "N094-2",
+   "source": "tests/requirements/n094.json#N094-2",
+   "statement": "Contained preparation keeps control and owner marker in private scratch, exports and worker results in the shared leaf, and retains custody and cleans both locations on success or failure."
+  },
+  {
+   "id": "N094-3",
+   "source": "tests/requirements/n094.json#N094-3",
+   "statement": "Non-contained preparation preserves the existing private workspace behavior."
+  },
+  {
+   "id": "N094-4",
+   "source": "tests/requirements/n094.json#N094-4",
+   "statement": "Real bridge preparation produces an export accepted by the production child mount guard and refuses protected paths."
+  }
+ ]
+}

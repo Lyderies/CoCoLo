@@ -783,5 +783,6 @@
  "codex:tests.test_review_claude_host": "scenario",
  "codex:tests.test_review_step_limits": "unit",
  "codex:tests.test_review_step_stop_process": "scenario",
- "root:test_e2e_review_limits": "scenario"
+ "root:test_e2e_review_limits": "scenario",
+ "codex:tests.test_contained_preparation": "scenario"
 }
