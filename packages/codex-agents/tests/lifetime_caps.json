@@ -4706,13 +4706,13 @@
    "ends": "H-N09: an engine or planned mount table longer than MAX_ENGINE_MOUNTS (64) cannot be checked completely: refused per call as guest_mounts_incomplete; nothing is counted or kept.",
    "test": "test_engine_mount_table_refuses_extra_aliased_writable_and_unreadable_mounts"
   },
-  "bridge.py::remove": {
+  "contained_custody.py::remove": {
    "checks": 3,
    "ends": "N094 G3: depth and total entries bound one contained cleanup attempt; excessive work retains custody. A later attempt has a fresh budget and can resume an isolated owned tree.",
    "test": "test_cleanup_depth_and_entry_limits_retain_custody",
    "kind": "count"
   },
-  "bridge.py::_removal_target": {
+  "contained_custody.py::_removal_target": {
    "checks": 1,
    "ends": "N094 G3: read-only staging recovery scans at most the entry budget per attempt, then retains private custody; no persistent lifetime quota.",
    "kind": "read_only"

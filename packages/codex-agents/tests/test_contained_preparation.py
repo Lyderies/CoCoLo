@@ -1,7 +1,6 @@
 """H-N09-4: real preparation exports, no engine or listener is started."""
 import ast
 import contextlib
-import inspect
 import json
 import os
 from pathlib import Path
@@ -11,13 +10,81 @@ from unittest import mock
 import unittest
 
 from tests import test_bridge as fixtures
-from codex_agents import bridge, codex_preparation as preparation, container_runtime as cr, container_launch
+from codex_agents import contained_custody as custody, bridge, codex_preparation as preparation, container_runtime as cr, container_launch
 from codex_agents.child_launch import CHILD_CONTAINMENT_FILE
 from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
 from codex_agents.open_scope_contracts import OpenScopeContext
 from codex_agents.orchestration_api import OrchestrationScope
 from test_framework import requirements
 from codex_agents.host_paths import host_scratch_base as real_host_scratch_base
+
+
+
+def audit_custody_sources(sources):
+    """Closed module boundary: every nested primitive is checked, regardless of its name."""
+    if 'contained_custody.py' not in sources:
+        raise AssertionError('missing contained_custody.py structural boundary')
+    tree = ast.parse(sources['contained_custody.py'])
+    # These two helpers only decide the gate / validate already sampled stat data.
+    pure_helpers = {'_guard_custody', '_descriptor_identity'}
+    observers = {'contained_custody_marker', '_contained_record', 'remove_contained_run'}
+    constants = {'CONTAINED_EXPORT_RECORD', 'CONTAINED_MODE_RECORD'}
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name in pure_helpers:
+            allowed = {'runner_refused', 'ValueError', 'stat.S_ISDIR', 'stat.S_IMODE'}
+            for child in ast.walk(node):
+                if isinstance(child, (ast.Import, ast.ImportFrom)) and not (
+                    node.name == '_guard_custody' and isinstance(child, ast.ImportFrom)
+                    and child.level == 1 and child.module == 'runner'
+                    and [(a.name, a.asname) for a in child.names] == [('runner_refused', None)]):
+                    raise AssertionError(node.name+' pure helper imports an unapproved dependency')
+                if isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name) and child.value.id == 'os':
+                    raise AssertionError(node.name+' pure helper contains os access')
+                if isinstance(child, ast.Call) and ast.unparse(child.func) not in allowed:
+                    raise AssertionError(node.name+' pure helper contains unapproved call')
+            continue
+        body = node.body
+        if isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+            body = body[1:]
+        expected = '_guard_custody(private_only=True)' if node.name in observers else '_guard_custody()'
+        if node.name == 'remove_contained_run':
+            expected = 'refused = '+expected
+        if not body or ast.dump(body[0]) != ast.dump(ast.parse(expected).body[0]):
+            raise AssertionError(node.name+' must have unconditional guard as first statement')
+    for filename, source in sources.items():
+        if filename == 'contained_custody.py':
+            continue
+        outside = ast.parse(source)
+        aliases = {'contained_custody', 'codex_agents.contained_custody'}
+        for node in ast.walk(outside):
+            if isinstance(node, ast.Import):
+                aliases.update(a.asname or a.name for a in node.names if a.name.endswith('contained_custody'))
+            if isinstance(node, ast.ImportFrom):
+                aliases.update(a.asname or a.name for a in node.names if a.name == 'contained_custody')
+        # Preserve module provenance through ordinary local alias assignments.
+        for _ in range(len(list(ast.walk(outside)))):
+            before = set(aliases)
+            for node in ast.walk(outside):
+                if isinstance(node, ast.Assign) and ast.unparse(node.value) in aliases:
+                    aliases.update(t.id for t in node.targets if isinstance(t, ast.Name))
+            if aliases == before:
+                break
+        for node in ast.walk(outside):
+            forbidden = (
+                isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and any(name in node.value for name in ('contained-export.json', 'contained-mode', *constants))
+                or isinstance(node, ast.Name) and node.id in constants
+                or isinstance(node, ast.Attribute) and (node.attr in constants or
+                    ast.unparse(node.value) in aliases and node.attr.startswith('_'))
+                or isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'getattr'
+                and node.args and ast.unparse(node.args[0]) in aliases
+                or isinstance(node, ast.ImportFrom) and any(a.name in constants or a.name.startswith('_') or a.name == '*' for a in node.names)
+                and node.module is not None and node.module.endswith('contained_custody')
+            )
+            if forbidden:
+                raise AssertionError(filename+' mentions custody files/private names outside custody')
 
 
 class ContainedPreparationTests(unittest.TestCase):
@@ -51,14 +118,14 @@ class ContainedPreparationTests(unittest.TestCase):
 
     def refuse_at_export(self, expected, **options):
         errors = []
-        original = bridge.contained_export
+        original = custody.contained_export
         def observed(*args):
             try:
                 return original(*args)
             except Exception as error:
                 errors.append(str(error))
                 raise
-        with mock.patch.object(bridge, 'contained_export', side_effect=observed):
+        with mock.patch.object(custody, 'contained_export', side_effect=observed):
             artifact, reason, workspace, unknown = preparation._build(
                 self.payload, self.scope, self.marker, contained=True, runtime=self.runtime, **options)
         self.assertIsNone(artifact)
@@ -114,14 +181,14 @@ class ContainedPreparationTests(unittest.TestCase):
     def test_missing_or_unreadable_custody_retains_workspace(self):
         for missing in (True, False):
             artifact, data = self.build(contained=True, runtime=self.runtime)
-            record = artifact.workspace/bridge.CONTAINED_EXPORT_RECORD
+            record = artifact.workspace/custody.CONTAINED_EXPORT_RECORD
             saved = record.read_bytes()
             if missing:
                 record.unlink()
             else:
                 record.write_text('{')
             with self.assertRaisesRegex(ValueError, 'custody record missing' if missing else 'Expecting property name'):
-                bridge.contained_run(artifact.workspace)
+                custody.contained_run(artifact.workspace)
             self.assertFalse(preparation._remove(artifact.workspace))
             self.assertTrue(artifact.workspace.exists())
             self.assertTrue(Path(data['export']).exists())
@@ -149,10 +216,10 @@ class ContainedPreparationTests(unittest.TestCase):
         moved = self.share/'moved-out-of-workspaces'
         run.rename(moved)
         with self.assertRaisesRegex(ValueError, 'identity not located; retain custody'):
-            bridge.remove_contained_run(artifact.workspace)
+            custody.remove_contained_run(artifact.workspace)
         self.assertFalse(preparation._remove(artifact.workspace))
         self.assertTrue((artifact.workspace/'cocolo-owner.json').exists())
-        self.assertTrue((artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).exists())
+        self.assertTrue((artifact.workspace/custody.CONTAINED_EXPORT_RECORD).exists())
         moved.rename(run)
         self.assertTrue(preparation._remove(artifact.workspace))
 
@@ -171,14 +238,14 @@ class ContainedPreparationTests(unittest.TestCase):
             return original_sync(descriptor)
         def crash(path, *args, **kwargs):
             if Path(path).name.startswith('run-'):
-                record = workspace/bridge.CONTAINED_EXPORT_RECORD
+                record = workspace/custody.CONTAINED_EXPORT_RECORD
                 try:
                     value = json.loads(record.read_bytes())
                 except (FileNotFoundError, ValueError):
                     value = None
                 records.append(value)
                 if value is not None:
-                    mode = (workspace/bridge.CONTAINED_MODE_RECORD).stat()
+                    mode = (workspace/custody.CONTAINED_MODE_RECORD).stat()
                     private = workspace.stat()
                     mode_index = synced.index((mode.st_dev, mode.st_ino))
                     self.assertIn((private.st_dev, private.st_ino), synced[mode_index+1:])
@@ -189,7 +256,7 @@ class ContainedPreparationTests(unittest.TestCase):
         with mock.patch.object(os, 'mkdir', side_effect=crash), \
                 mock.patch.object(os, 'fsync', side_effect=synced_descriptor):
             with self.assertRaisesRegex(OSError, 'simulated crash'):
-                bridge.contained_export(workspace, self.runtime)
+                custody.contained_export(workspace, self.runtime)
         self.assertTrue(records)
         self.assertIsNotNone(records[0], 'complete durable custody must precede mkdir')
         self.assertEqual('reserved', records[0]['phase'])
@@ -305,7 +372,7 @@ class ContainedPreparationTests(unittest.TestCase):
     @requirements('N094-2', why_not_scenario='Recorded cleanup retains private custody when shared removal fails, then retries.')
     def test_failed_shared_cleanup_retains_record_and_recovery_removes_both(self):
         artifact, data = self.build(contained=True, runtime=self.runtime)
-        with mock.patch.object(bridge, 'remove_contained_run', side_effect=OSError('injected removal failure')) as removal:
+        with mock.patch.object(custody, 'remove_contained_run', side_effect=OSError('injected removal failure')) as removal:
             self.assertFalse(preparation._remove(artifact.workspace))
         removal.assert_called_once_with(artifact.workspace)
         self.assertTrue(artifact.workspace.exists())
@@ -330,7 +397,7 @@ class ContainedPreparationTests(unittest.TestCase):
         export.rename(export.with_name('old-export'))
         export.mkdir(mode=0o700)
         with self.assertRaisesRegex(ValueError, 'identity'):
-            bridge.check_contained_export(artifact.workspace, export)
+            custody.check_contained_export(artifact.workspace, export)
 
     @requirements('N094-2', why_not_scenario='Real worker-result copying and adapter preparation receive the shared export and private scratch separately.')
     def test_worker_result_and_adapter_checks_use_shared_export(self):
@@ -467,16 +534,16 @@ class ContainedPreparationTests(unittest.TestCase):
         workspace = bridge.private_workspace('prepare-', claude=False, project_root=self.fixture.project)
         self.addCleanup(preparation._remove, workspace)
         preparation._write_owner_marker(workspace, self.marker)
-        original = bridge._write_custody
+        original = custody._write_custody
         def crash(private, record):
             if record['phase'] == 'allocated':
                 raise OSError('crash before inode custody persisted')
             return original(private, record)
-        with mock.patch.object(bridge, '_write_custody', side_effect=crash):
+        with mock.patch.object(custody, '_write_custody', side_effect=crash):
             with self.assertRaisesRegex(OSError, 'crash before inode custody'):
-                bridge.contained_export(workspace, self.runtime)
-        self.assertEqual('reserved', json.loads((workspace/bridge.CONTAINED_EXPORT_RECORD).read_bytes())['phase'])
-        (workspace/(bridge.CONTAINED_EXPORT_RECORD+'.new')).write_text('{')  # interrupted atomic update
+                custody.contained_export(workspace, self.runtime)
+        self.assertEqual('reserved', json.loads((workspace/custody.CONTAINED_EXPORT_RECORD).read_bytes())['phase'])
+        (workspace/(custody.CONTAINED_EXPORT_RECORD+'.new')).write_text('{')  # interrupted atomic update
         self.assertTrue(preparation._remove(workspace))
         self.assertEqual([], list((self.share/'workspaces').iterdir()))
 
@@ -499,7 +566,7 @@ class ContainedPreparationTests(unittest.TestCase):
         self.addCleanup(self.share.chmod, 0o700)
         with mock.patch.object(container_launch, '_require_private_folder', side_effect=changed):
             with self.assertRaisesRegex(ValueError, 'owner-only'):
-                bridge._folder_identity(self.share)
+                custody.folder_identity(self.share)
 
     @requirements('N094-2', why_not_scenario='Failure before custody serialization still cleans an allocated run and private scratch when removal works.')
     def test_custody_serialization_failure_cleans_both_locations(self):
@@ -598,11 +665,11 @@ class ContainedPreparationTests(unittest.TestCase):
         (run/'export'/'source.txt').unlink()
         import shutil
         shutil.rmtree(run/'export')
-        path = artifact.workspace/bridge.CONTAINED_EXPORT_RECORD
+        path = artifact.workspace/custody.CONTAINED_EXPORT_RECORD
         record = json.loads(path.read_bytes())
         record.update(phase='reserved', run_identity=None, export_identity=None)
         path.write_text(json.dumps(record))
-        original = bridge._recorded_run_name
+        original = custody._recorded_run_name
         moved = run.with_name('saved-reserved')
         changed = []
         def replace(parent, record):
@@ -613,7 +680,7 @@ class ContainedPreparationTests(unittest.TestCase):
                 (run/'unowned').write_text('keep')
                 changed.append(True)
             return result
-        with mock.patch.object(bridge, '_recorded_run_name', side_effect=replace):
+        with mock.patch.object(custody, '_recorded_run_name', side_effect=replace):
             self.assertFalse(preparation._remove(artifact.workspace))
         self.assertEqual('keep', (run/'unowned').read_text())
         self.assertTrue(artifact.workspace.exists())
@@ -625,9 +692,9 @@ class ContainedPreparationTests(unittest.TestCase):
     @requirements('N094-2', why_not_scenario='Removed custody is terminal, even if an unrelated object reuses the old identity.')
     def test_removed_phase_does_not_reopen_or_scan_shared_root(self):
         artifact, _ = self.build(contained=True, runtime=self.runtime)
-        bridge.remove_contained_run(artifact.workspace)
-        self.assertEqual('removed', bridge._contained_record(artifact.workspace)['phase'])
-        with mock.patch.object(bridge, '_contained_parent', side_effect=AssertionError('must not touch shared root')):
+        custody.remove_contained_run(artifact.workspace)
+        self.assertEqual('removed', custody._contained_record(artifact.workspace)['phase'])
+        with mock.patch.object(custody, '_contained_parent', side_effect=AssertionError('must not touch shared root')):
             self.assertTrue(preparation._remove(artifact.workspace))
 
     @requirements('N094-2', why_not_scenario='Excessive tree depth and work refuse cleanup while retaining private custody.')
@@ -638,7 +705,7 @@ class ContainedPreparationTests(unittest.TestCase):
                 export = Path(data['export'])
                 (export/'nested').mkdir(mode=0o700)
                 (export/'nested'/'leaf').write_text('owned')
-                with mock.patch.object(bridge, limit, 1, create=True):
+                with mock.patch.object(custody, limit, 1, create=True):
                     self.assertFalse(preparation._remove(artifact.workspace))
                 self.assertTrue(artifact.workspace.exists())
                 self.assertTrue(preparation._remove(artifact.workspace))
@@ -697,7 +764,7 @@ class ContainedPreparationTests(unittest.TestCase):
                      and (p.stat().st_dev, p.stat().st_ino) == replacements[0]]
         self.assertEqual(1, len(surviving), 'nested replacement must not be deleted')
         self.assertTrue(artifact.workspace.exists())
-        record = bridge._contained_record(artifact.workspace)
+        record = custody._contained_record(artifact.workspace)
         self.assertIsNotNone(record)
         self.assertIn(list(replacements[0]), record.get('rejections', []))
         for _ in range(2):
@@ -706,7 +773,7 @@ class ContainedPreparationTests(unittest.TestCase):
                          and (p.stat().st_dev, p.stat().st_ino) == replacements[0]]
             self.assertEqual(1, len(surviving), 'replacement inode must survive every retry')
             self.assertEqual('replacement contents', (surviving[0]/'keep').read_text())
-            self.assertTrue((artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).exists())
+            self.assertTrue((artifact.workspace/custody.CONTAINED_EXPORT_RECORD).exists())
 
     @requirements('N094B-R1', why_not_scenario='Closed real GL-ACT-3 gate refuses helper and actual preparation lane without any allocation.')
     def test_runner_off_creates_no_contained_custody(self):
@@ -724,7 +791,7 @@ class ContainedPreparationTests(unittest.TestCase):
                     mock.patch.object(container_launch, 'SETTINGS', settings), \
                     mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', blockers):
                 with self.assertRaisesRegex(ValueError, 'containers are switched off'):
-                    bridge.contained_export(workspace, self.runtime)
+                    custody.contained_export(workspace, self.runtime)
                 self.assertEqual(initial, set(workspace.rglob('*')))
                 self.assertEqual([], list(self.share.iterdir()))
                 before = set(self.fixture.dispatch_parent.rglob('*'))
@@ -756,20 +823,20 @@ class ContainedPreparationTests(unittest.TestCase):
     @requirements('N094B-R2', why_not_scenario='Closed gate retains existing custody and never opens the share; host no-record cleanup remains unchanged.')
     def test_runner_off_cleanup_retains_custody_without_shared_access(self):
         artifact, data = self.build(contained=True, runtime=self.runtime)
-        record = (artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).read_bytes()
+        record = (artifact.workspace/custody.CONTAINED_EXPORT_RECORD).read_bytes()
         with mock.patch.object(container_launch, 'SETTINGS', None), \
-                mock.patch.object(bridge, '_contained_parent', side_effect=AssertionError('shared access')), \
+                mock.patch.object(custody, '_contained_parent', side_effect=AssertionError('shared access')), \
                 mock.patch('sys.stderr') as stderr:
-            self.assertFalse(bridge.remove_contained_run(artifact.workspace))
+            self.assertFalse(custody.remove_contained_run(artifact.workspace))
             self.assertFalse(preparation._remove(artifact.workspace))
-        self.assertEqual(record, (artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).read_bytes())
+        self.assertEqual(record, (artifact.workspace/custody.CONTAINED_EXPORT_RECORD).read_bytes())
         self.assertTrue(Path(data['export']).exists())
         lines = ''.join(c.args[0] for c in stderr.write.call_args_list).splitlines()
         self.assertEqual(['Contained cleanup retained custody because containers are switched off.']*2, lines)
         host, _ = self.build()
         with mock.patch.object(container_launch, 'SETTINGS', None), \
-                mock.patch.object(bridge, '_contained_parent', side_effect=AssertionError('shared access')):
-            self.assertIsNone(bridge.remove_contained_run(host.workspace))
+                mock.patch.object(custody, '_contained_parent', side_effect=AssertionError('shared access')):
+            self.assertIsNone(custody.remove_contained_run(host.workspace))
             self.assertTrue(preparation._remove(host.workspace))
         self.assertFalse(host.workspace.exists())
 
@@ -777,14 +844,14 @@ class ContainedPreparationTests(unittest.TestCase):
     def test_runner_off_refuses_each_custody_primitive_without_filesystem_effects(self):
         artifact, data = self.build(contained=True, runtime=self.runtime)
         workspace, export = artifact.workspace, Path(data['export'])
-        record = bridge._contained_record(workspace)
+        record = custody._contained_record(workspace)
         callbacks = []
         def capture(*args, **kwargs):
             callbacks.append(kwargs['persist'])
             raise ValueError('capture persist without deletion')
-        with mock.patch.object(bridge, '_remove_contained_tree', side_effect=capture):
+        with mock.patch.object(custody, '_remove_contained_tree', side_effect=capture):
             with self.assertRaisesRegex(ValueError, 'capture persist'):
-                bridge.remove_contained_run(workspace)
+                custody.remove_contained_run(workspace)
         def snapshot(root):
             result = {}
             for path in (root, *sorted(root.rglob('*'))):
@@ -799,22 +866,25 @@ class ContainedPreparationTests(unittest.TestCase):
             descriptors.callback(os.close, private)
             descriptors.callback(os.close, parent)
             cases = [
-                ('_mark_contained_workspace', lambda: bridge._mark_contained_workspace(workspace), False),
-                ('_write_custody', lambda: bridge._write_custody(private, record), False),
+                ('_mark_contained_workspace', lambda: custody._mark_contained_workspace(workspace), False),
+                ('_write_custody', lambda: custody._write_custody(private, record), False),
                 ('persist', callbacks[0], False),
-                ('contained_export', lambda: bridge.contained_export(workspace, self.runtime), False),
-                ('_contained_parent', lambda: bridge._contained_parent(workspace, record), True),
-                ('_remove_contained_tree', lambda: bridge._remove_contained_tree(parent, export.parent.name,
+                ('write_contained_file', lambda: custody.write_contained_file(parent, ['new'], b'blob'), False),
+                ('write_contained_worker_result', lambda: custody.write_contained_worker_result(parent, 'input', 'worker', b'{}'), False),
+                ('discard_contained_marker', lambda: custody.discard_contained_marker(workspace), False),
+                ('contained_export', lambda: custody.contained_export(workspace, self.runtime), False),
+                ('_contained_parent', lambda: custody._contained_parent(workspace, record), True),
+                ('_remove_contained_tree', lambda: custody._remove_contained_tree(parent, export.parent.name,
                     record['run_identity'], record=record, persist=callbacks[0]), False),
-                ('_detached_contained_child', lambda: bridge._detached_contained_child(parent, export.parent.name,
+                ('_detached_contained_child', lambda: custody._detached_contained_child(parent, export.parent.name,
                     record['run_identity'], record=record, persist=callbacks[0]), True),
-                ('_removal_target', lambda: bridge._removal_target(parent, record), True),
-                ('contained_run', lambda: bridge.contained_run(workspace), False),
-                ('pinned_contained_export', lambda: bridge.pinned_contained_export(workspace, export), True),
-                ('check_contained_export', lambda: bridge.check_contained_export(workspace, export), False),
-                ('_recorded_run_name', lambda: bridge._recorded_run_name(parent, record), False),
-                ('_folder_identity', lambda: bridge._folder_identity(self.share), False),
-                ('_private_child_at', lambda: bridge._private_child_at(parent, export.parent.name, create=True), True),
+                ('_removal_target', lambda: custody._removal_target(parent, record), True),
+                ('contained_run', lambda: custody.contained_run(workspace), False),
+                ('pinned_contained_export', lambda: custody.pinned_contained_export(workspace, export), True),
+                ('check_contained_export', lambda: custody.check_contained_export(workspace, export), False),
+                ('_recorded_run_name', lambda: custody._recorded_run_name(parent, record), False),
+                ('_folder_identity', lambda: custody.folder_identity(self.share), False),
+                ('_private_child_at', lambda: custody._private_child_at(parent, export.parent.name, create=True), True),
             ]
             before = snapshot(workspace.parent), snapshot(self.share)
             for settings, blockers in ((None, ()), (container_launch.SETTINGS, (('test', 'closed'),))):
@@ -826,7 +896,7 @@ class ContainedPreparationTests(unittest.TestCase):
                             for operation in ('open', 'mkdir', 'rmdir', 'unlink', 'rename', 'scandir', 'listdir', 'stat', 'fsync'):
                                 effects.enter_context(mock.patch.object(bridge.os, operation,
                                     side_effect=AssertionError('filesystem access before refusal: '+operation)))
-                            effects.enter_context(mock.patch.object(bridge, 'open_private_directories',
+                            effects.enter_context(mock.patch.object(custody, 'open_private_directories',
                                 side_effect=AssertionError('private access before refusal')))
                             with self.assertRaisesRegex(ValueError, 'containers are switched off'):
                                 if managed:
@@ -838,34 +908,44 @@ class ContainedPreparationTests(unittest.TestCase):
 
     @requirements('N094B-R1', 'N094B-R2', why_not_scenario='Source audit prevents new contained helpers or custody writers from omitting the common runner guard.')
     def test_contained_helpers_and_custody_writers_call_shared_guard(self):
-        source = inspect.getsource(bridge)
-        tree = ast.parse(source)
-        checked = []
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            # Exclude nested bodies: a guarded outer caller cannot stand in for a primitive's own check.
-            body = ast.Module(body=[part for part in node.body if not isinstance(
-                part, (ast.FunctionDef, ast.AsyncFunctionDef))], type_ignores=[])
-            calls = [call for call in ast.walk(body) if isinstance(call, ast.Call)]
-            writes_custody = any(isinstance(call.func, ast.Name) and call.func.id == '_write_custody'
-                                 for call in calls)
-            custody_open = any(isinstance(call.func, ast.Attribute) and call.func.attr == 'open'
-                and any(isinstance(arg, ast.Name) and arg.id in {
-                    'CONTAINED_EXPORT_RECORD', 'CONTAINED_MODE_RECORD'} for arg in call.args)
-                and 'O_CREAT' in ast.get_source_segment(source, call) for call in calls)
-            if ('contained' in node.name or node.name in {
-                    '_write_custody', 'persist', '_folder_identity', '_private_child_at', '_recorded_run_name'}
-                    or writes_custody or custody_open):
-                checked.append(node.name)
-                guards = [call for call in calls if isinstance(call.func, ast.Name)
-                          and call.func.id == '_guard_custody']
-                self.assertTrue(guards, node.name+' omits the shared guard')
-                if node.name not in {'contained_custody_marker', '_contained_record', 'remove_contained_run'}:
-                    self.assertTrue(any(not call.args and not call.keywords for call in guards),
-                                    node.name+' must refuse, rather than only observe the gate')
-        self.assertIn('persist', checked)
-        self.assertIn('_write_custody', checked)
+        runtime = Path(bridge.__file__).parent
+        sources = {p.relative_to(runtime).as_posix(): p.read_text() for p in runtime.rglob('*.py')}
+        audit_custody_sources(sources)
+        from codex_agents.runtime_files import RUNTIME_FILES
+        from tests.golive_spawn_inventory import inventory
+        module = 'codex_agents/contained_custody.py'
+        self.assertIn(module, RUNTIME_FILES)
+        self.assertEqual({module}, set(inventory({module: sources['contained_custody.py']})), 'custody has no spawn sites')
+        self.assertIn(module, json.loads(Path(__file__).with_name('golive_spawn_inventory.json').read_text()))
+        bad_functions = (
+            "def save_record(private):\n    os.open('contained-export.json', os.O_WRONLY | os.O_CREAT, dir_fd=private)\n",
+            "def erase(parent, name):\n    os.unlink(name, dir_fd=parent)\n",
+            "def late(parent, name):\n    os.unlink(name, dir_fd=parent)\n    _guard_custody()\n",
+            "def conditional(parent, name):\n    if False:\n        _guard_custody()\n    os.unlink(name, dir_fd=parent)\n",
+            "def outer():\n    _guard_custody()\n    def nested(parent, name):\n        os.unlink(name, dir_fd=parent)\n",
+        )
+        for bad in bad_functions:
+            with self.subTest(bad=bad), self.assertRaisesRegex(AssertionError, 'first statement'):
+                audit_custody_sources({**sources, 'contained_custody.py': sources['contained_custody.py']+'\n'+bad})
+        for bad in (
+            "def save():\n    open('contained-export.json', 'w')\n",
+            "from .contained_custody import CONTAINED_MODE_RECORD as name\n",
+            "from .contained_custody import _write_custody as save\n",
+            "from . import contained_custody as cc\ncc._write_custody(1, {})\n",
+            "from . import contained_custody as cc\nalias = cc\nalias._write_custody(1, {})\n",
+            "from . import contained_custody as cc\ngetattr(cc, '_write_custody')(1, {})\n",
+            "from .contained_custody import *\n",
+        ):
+            with self.subTest(outside=bad), self.assertRaisesRegex(AssertionError, 'outside custody'):
+                audit_custody_sources({**sources, 'future.py': bad})
+        pure = sources['contained_custody.py']
+        pure_tree = ast.parse(pure)
+        helper = next(n for n in pure_tree.body if isinstance(n, ast.FunctionDef) and n.name == '_descriptor_identity')
+        for effect in ("os.unlink('unowned')", "open('unowned', 'w')", "Path('unowned').write_text('x')"):
+            lines = pure.splitlines(keepends=True)
+            lines.insert(helper.body[0].lineno-1, '    '+effect+'\n')
+            with self.subTest(pure_effect=effect), self.assertRaisesRegex(AssertionError, 'pure helper'):
+                audit_custody_sources({**sources, 'contained_custody.py': ''.join(lines)})
 
     @requirements('N094B-R4', why_not_scenario='Private custody loss cannot prove disappearance of a surviving shared run.')
     def test_absent_private_workspace_does_not_prove_shared_cleanup(self):
@@ -916,7 +996,7 @@ class ContainedPreparationTests(unittest.TestCase):
             return original_mkdir(path, *args, **kwargs)
         with mock.patch.object(os, 'mkdir', side_effect=crash), mock.patch.object(os, 'fsync', side_effect=sync):
             with self.assertRaisesRegex(OSError, 'crash before first shared allocation'):
-                bridge.contained_export(workspace, self.runtime)
+                custody.contained_export(workspace, self.runtime)
         self.assertFalse((self.share/'workspaces').exists())
         self.assertFalse(preparation._remove(workspace))
         self.assertFalse(preparation.remove_recorded_workspace(str(workspace)))
@@ -926,10 +1006,10 @@ class ContainedPreparationTests(unittest.TestCase):
     def test_detach_intent_write_failure_leaves_owned_tree_retryable(self):
         artifact, data = self.build(contained=True, runtime=self.runtime)
         run = Path(data['export']).parent
-        saved = (artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).read_bytes()
-        with mock.patch.object(bridge, '_write_custody', side_effect=OSError('intent not durable')):
+        saved = (artifact.workspace/custody.CONTAINED_EXPORT_RECORD).read_bytes()
+        with mock.patch.object(custody, '_write_custody', side_effect=OSError('intent not durable')):
             self.assertFalse(preparation._remove(artifact.workspace))
-        self.assertEqual(saved, (artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).read_bytes())
+        self.assertEqual(saved, (artifact.workspace/custody.CONTAINED_EXPORT_RECORD).read_bytes())
         self.assertEqual('marker\n', (run/'export'/'source.txt').read_text())
         self.assertEqual([run], list(run.parent.iterdir()))
         self.assertTrue(preparation._remove(artifact.workspace))

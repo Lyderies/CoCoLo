@@ -74,8 +74,8 @@ REFLECTIVE_ATTRIBUTES = ('__dict__', '__globals__', '__subclasses__', '__closure
 # None reaches a launcher seam; a new access fails the pin until it is reviewed and added here.
 REVIEWED_COMPUTED_ACCESS = [
     ('codex_agents/adapters/runner_transport.py', 'computed-import', 'sys.modules.get(_SEAM_MODULE)'),
-    ('codex_agents/bridge.py', 'module-use', 'container_launch._require_private_folder'),
     ('codex_agents/collector_exit.py', 'computed-import', 'sys.modules.get(module_name)'),
+    ('codex_agents/contained_custody.py', 'module-use', 'container_launch._require_private_folder'),
     ('codex_agents/process_tree.py', 'computed-import', 'sys.modules.get(spec.name)'),
     ('codex_agents/result_persistence.py', 'computed-lookup', 'getattr(memory_holds, operation)'),
     ('attest.py', 'computed-import', "importlib.import_module(f'codex_agents.{name}')"),
