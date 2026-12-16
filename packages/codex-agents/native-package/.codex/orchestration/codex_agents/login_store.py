@@ -1126,6 +1126,20 @@ class VMLoginController:
     def sign_in(self, provider, name, *, commit_credentials):
         selected = self.store.reserve(provider, name)
         try:
+            result = self._sign_in_selected(provider, name, selected, commit_credentials)
+        finally:
+            try:
+                selected.writer.finish(gone=True)
+                released = True
+            except Exception:
+                # H-N20 F3: the lease closes its descriptor even when clearing the lock fails; never pass the raw error.
+                released = False
+        if not released:
+            return result + " Its login writer could not be released cleanly; check this login's status before using it."
+        return result
+
+    def _sign_in_selected(self, provider, name, selected, commit_credentials):
+        try:
             try:
                 self.store._invalidate_sign_in_identity(selected)
             except Exception:
@@ -1159,8 +1173,6 @@ class VMLoginController:
         except Exception:
             # Provider errors may contain credentials. Do not return or chain them to owner-facing output.
             return self._unbound_unless_superseded(provider, name, 'CoCoLo sign-in completion failed; the login is unbound.')
-        finally:
-            selected.writer.finish(gone=True)
 
     def _unbound_unless_superseded(self, provider, name, unbound_message):
         # D1332: this sign-in wrote no binding of its own (its start removed any earlier one). 'Unbound' is said only
@@ -1216,15 +1228,25 @@ def owner_vm_sign_in(state_root, provider, name, *, persistence=None, identity_s
     if provider not in PROVIDERS or not isinstance(name, str) or not _NAME.fullmatch(name):
         return 'CoCoLo sign-in needs a known provider and a valid CoCoLo login name; nothing was changed.'
     persistence = TrustedCredentialPersistence() if persistence is None else persistence
-    if getattr(persistence, 'available', False) is not True:
+    try:
+        available = getattr(persistence, 'available', False) is True
+    except Exception:
+        # H-N20 F3: an unreadable availability is not availability; its error may carry provider detail.
+        available = False
+    if not available:
         return (f'CoCoLo sign-in for {provider} is not available yet: its trusted credential persistence waits for the '
                 'live sign-in facts; nothing was changed.')
-    controller = VMLoginController(LoginStore(state_root), identity_source=identity_source)
     try:
+        controller = VMLoginController(LoginStore(state_root), identity_source=identity_source)
         return controller.sign_in(provider, name, commit_credentials=persistence.commit)
     except LoginBusy:
         return ('This CoCoLo login is in use by a run or another sign-in; nothing was changed. Try again when it '
                 'ends.')
+    except Exception:
+        # Only opening the store or reserving the writer raises here (sign_in answers every later failure itself),
+        # so no credential or binding was touched. The raw error is never shown.
+        return ('CoCoLo sign-in could not open or reserve this login; no sign-in started and nothing was changed. '
+                "Check this login's status and try again.")
 
 
 class ReconcileNoteError(OSError):
