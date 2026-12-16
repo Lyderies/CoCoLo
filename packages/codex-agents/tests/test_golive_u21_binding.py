@@ -1,4 +1,5 @@
 """D1325: selected writer authority and trusted VM completion, with no provider implementation."""
+import ast
 from dataclasses import replace
 import inspect
 import os
@@ -9,7 +10,7 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from test_framework import requirements
-from codex_agents import container_launch, login_store
+from codex_agents import child_launch, container_launch, login_store
 from codex_agents.adapters.codex import CodexAdapter
 from tests.test_container_launch_journal import fake_launcher
 
@@ -424,32 +425,97 @@ class OwnerSignInEntryTests(unittest.TestCase):
         self.assertEqual([], persistence.calls)
         self.assertTrue(successor[0].writer.active)
 
+    def snapshot(self):
+        return {str(p.relative_to(self.state)): (None if p.is_dir() else p.read_bytes()) for p in self.state.rglob('*')}
+
+    def marker_view(self, present=(), unreadable=()):
+        """Fake filesystem view of the PRODUCTION containment markers only: each listed path alone is present or its
+        lookup fails with PermissionError; every other production marker is absent; other paths are real."""
+        production = {str(path) for path in login_store.SIGN_IN_CONTAINMENT_MARKERS}
+        real_exists, real_lstat = os.path.exists, os.lstat
+
+        def name(path):
+            return os.fspath(path) if isinstance(path, (str, bytes, os.PathLike)) else path
+
+        def exists(path):
+            if name(path) in production:
+                return name(path) in present
+            return real_exists(path)
+
+        def lstat(path, *args, **kwargs):
+            if name(path) in production:
+                if name(path) in unreadable:
+                    raise PermissionError(13, 'Permission denied', name(path))
+                if name(path) in present:
+                    return real_lstat(self.temp)
+                raise FileNotFoundError(2, 'No such file or directory', name(path))
+            return real_lstat(path, *args, **kwargs)
+        return mock.patch.object(child_launch.os, 'lstat', lstat), mock.patch.object(child_launch.os.path, 'exists', exists)
+
+    def production_entry(self, state, **view):
+        """One isolated case against the production marker set (not patched): fresh state, cleared environment."""
+        state.parent.mkdir()
+        persistence, source = FakePersistence(self), FakeSource(A)
+        lstat, exists = self.marker_view(**view)
+        with lstat, exists, mock.patch.object(login_store.VMLoginController, 'sign_in',
+                                              return_value='controller reached') as sign_in:
+            result = login_store.owner_vm_sign_in(state, 'codex', 'primary',
+                                                  persistence=persistence, identity_source=source)
+        return result, sign_in, persistence
+
+    def assert_contained_refusal(self, state, result, sign_in, persistence):
+        sign_in.assert_not_called()
+        self.assertIn('not from a CoCoLo child or container', result)
+        self.assertIn('nothing was changed', result)
+        self.assertEqual([], persistence.calls)
+        self.assertFalse(state.exists())
+
     @requirements('N20-4', 'GL-ID-1')
     def test_entry_refuses_from_a_child_or_container_before_touching_state(self):
-        cases = [('env', '1'), ('env', 'other'), ('marker', 0), ('marker', 1)]
-        for kind, value in cases:
+        self.assertEqual((child_launch.CHILD_CONTAINMENT_FILE, '/run/.containerenv', '/.dockerenv'),
+                         login_store.SIGN_IN_CONTAINMENT_MARKERS)
+        self.assertEqual('COCOLO_CHILD_SESSION', login_store.CHILD_SESSION_ENVIRONMENT)
+        # Control: with no production marker and no child variable the entry reaches the controller, so every refusal
+        # below is caused by its one marker alone.
+        state = self.temp / 'control' / 'state'
+        result, sign_in, _ = self.production_entry(state)
+        self.assertEqual('controller reached', result)
+        sign_in.assert_called_once()
+        cases = [('env', '1'), ('env', 'other'), ('env', '')]
+        cases += [('present', path) for path in login_store.SIGN_IN_CONTAINMENT_MARKERS]
+        for number, (kind, value) in enumerate(cases):
             with self.subTest(kind=kind, value=value):
-                persistence, source = FakePersistence(self), FakeSource(A)
-                markers = list(self.markers)
-                env = {}
+                state = self.temp / f'case-{number}' / 'state'
+                self.assertNotIn(login_store.CHILD_SESSION_ENVIRONMENT, os.environ)
                 if kind == 'env':
-                    env['COCOLO_CHILD_SESSION'] = value
+                    with mock.patch.dict(os.environ, {login_store.CHILD_SESSION_ENVIRONMENT: value}):
+                        refusal = self.production_entry(state)
                 else:
-                    Path(markers[value]).write_text('')
-                    self.addCleanup(Path(markers[value]).unlink)
-                with mock.patch.dict(os.environ, env), \
-                        mock.patch.object(login_store.VMLoginController, 'sign_in') as sign_in, \
-                        mock.patch.object(login_store, 'SIGN_IN_CONTAINMENT_MARKERS', tuple(markers)):
-                    result = login_store.owner_vm_sign_in(self.state, 'codex', 'primary',
-                                                          persistence=persistence, identity_source=source)
-                sign_in.assert_not_called()
-                self.assertIn('not from a CoCoLo child or container', result)
-                self.assertIn('nothing was changed', result)
-                self.assertEqual([], persistence.calls)
-                self.assertFalse(self.state.exists())
-        from codex_agents import child_launch
-        self.assertEqual({child_launch.CHILD_CONTAINMENT_FILE, '/run/.containerenv', '/.dockerenv'},
-                         set(login_store.SIGN_IN_CONTAINMENT_MARKERS))
+                    refusal = self.production_entry(state, present=(value,))
+                self.assert_contained_refusal(state, *refusal)
+        # The injected-path seam with real files: each marker alone, removed before the next case.
+        for index in range(len(self.markers)):
+            with self.subTest(file=index):
+                marker, state = Path(self.markers[index]), self.temp / f'file-{index}' / 'state'
+                state.parent.mkdir()
+                marker.write_text('')
+                try:
+                    self.assertEqual([marker], [Path(m) for m in self.markers if Path(m).exists()])
+                    persistence = FakePersistence(self)
+                    with mock.patch.object(login_store.VMLoginController, 'sign_in') as sign_in, \
+                            mock.patch.object(login_store, 'SIGN_IN_CONTAINMENT_MARKERS', self.markers):
+                        result = login_store.owner_vm_sign_in(state, 'codex', 'primary', persistence=persistence,
+                                                              identity_source=FakeSource(A))
+                    self.assert_contained_refusal(state, result, sign_in, persistence)
+                finally:
+                    marker.unlink()
+
+    @requirements('N20-4', 'GL-ID-1')
+    def test_entry_refuses_when_a_marker_absence_cannot_be_confirmed(self):
+        for number, path in enumerate(login_store.SIGN_IN_CONTAINMENT_MARKERS):
+            with self.subTest(marker=path):
+                state = self.temp / f'unconfirmed-{number}' / 'state'
+                self.assert_contained_refusal(state, *self.production_entry(state, unreadable=(path,)))
 
     @requirements('N20-4', 'GL-ID-1')
     def test_no_settings_or_container_route_reaches_the_entry(self):
@@ -458,9 +524,22 @@ class OwnerSignInEntryTests(unittest.TestCase):
         launch = inspect.getsource(container_launch)
         self.assertNotIn('owner_vm_sign_in', launch)
         self.assertNotIn('VMLoginController', launch)
-        # Exactly one production caller of the controller: the entry.
-        self.assertEqual(1, inspect.getsource(login_store).count('VMLoginController('))
-        self.assertIn('VMLoginController(', inspect.getsource(login_store.owner_vm_sign_in))
+        # Exactly one call of sign_in in the whole runtime package, and it is in the owner entry.
+        package = Path(login_store.__file__).parent
+        calls = []
+        for path in sorted(package.rglob('*.py')):
+            tree = ast.parse(path.read_text(encoding='utf-8'), str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and (
+                        isinstance(node.func, ast.Attribute) and node.func.attr == 'sign_in'
+                        or isinstance(node.func, ast.Name) and node.func.id == 'sign_in'):
+                    calls.append((path.relative_to(package).as_posix(), node.lineno))
+        self.assertGreater(len(list(package.rglob('*.py'))), 20, 'the walk covers the runtime package')
+        self.assertEqual(1, len(calls), calls)
+        entry = next(node for node in ast.parse(Path(login_store.__file__).read_text(encoding='utf-8')).body
+                     if isinstance(node, ast.FunctionDef) and node.name == 'owner_vm_sign_in')
+        self.assertEqual('login_store.py', calls[0][0])
+        self.assertTrue(entry.lineno <= calls[0][1] <= entry.end_lineno, calls)
         for bad in (('nobody', 'primary'), ('codex', '../x'), ('codex', '')):
             with self.subTest(bad=bad):
                 persistence = FakePersistence(self)
@@ -468,3 +547,106 @@ class OwnerSignInEntryTests(unittest.TestCase):
                 self.assertIn('nothing was changed', result)
                 self.assertEqual([], persistence.calls)
         self.assertFalse(self.state.exists())
+
+    @requirements('N20-2', 'GL-ID-1')
+    def test_truthy_non_true_availability_stays_switched_off(self):
+        class Truthy:
+            def __bool__(self):
+                return True
+        for value in (1, 'yes', Truthy(), 1.0, [True]):
+            with self.subTest(available=value):
+                persistence = FakePersistence(self)
+                persistence.available = value
+                with mock.patch.object(login_store.VMLoginController, 'sign_in') as sign_in:
+                    result = self.entry(persistence=persistence, identity_source=FakeSource(A))
+                sign_in.assert_not_called()
+                self.assertIn('not available yet', result)
+                self.assertIn('nothing was changed', result)
+                self.assertEqual([], persistence.calls)
+                self.assertFalse(self.state.exists())
+
+    @requirements('N20-2', 'GL-ID-1')
+    def test_unreadable_availability_refuses_plainly_with_nothing_changed(self):
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+        before = self.snapshot()
+
+        class Raising:
+            @property
+            def available(self):
+                raise RuntimeError('SECRET-TOKEN')
+
+            def commit(self, selected):
+                raise AssertionError('never committed')
+        with mock.patch.object(login_store.VMLoginController, 'sign_in') as sign_in:
+            result = self.entry(persistence=Raising(), identity_source=FakeSource(B))
+        sign_in.assert_not_called()
+        self.assertIn('nothing was changed', result)
+        self.assertNotIn('SECRET', result)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_store_or_reserve_failure_refuses_plainly_with_nothing_changed(self):
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+        before = self.snapshot()
+        for target, error in (('reserve', OSError('SECRET-TOKEN')), ('reserve', RuntimeError('SECRET-TOKEN')),
+                              ('__init__', OSError('SECRET-TOKEN'))):
+            with self.subTest(target=target, error=type(error).__name__):
+                persistence = FakePersistence(self)
+                with mock.patch.object(login_store.LoginStore, target, side_effect=error):
+                    result = self.entry(persistence=persistence, identity_source=FakeSource(B))
+                self.assertIn('nothing was changed', result)
+                self.assertNotIn('SECRET', result)
+                self.assertEqual([], persistence.calls)
+                self.assertEqual(before, self.snapshot())
+                self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
+        # The real reserve refusing an unsafe writer lock (ValueError) is plain too and changes nothing.
+        lock = self.state / 'login-locks/codex-primary.lock'
+        lock.chmod(0o644)
+        try:
+            persistence = FakePersistence(self)
+            result = self.entry(persistence=persistence, identity_source=FakeSource(B))
+        finally:
+            lock.chmod(0o600)
+        self.assertIn('nothing was changed', result)
+        self.assertEqual([], persistence.calls)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_writer_cleanup_failure_is_reported_plainly_and_leaves_the_login_usable(self):
+        self.entry(persistence=FakePersistence(self, result=False), identity_source=FakeSource(A))
+        before = self.snapshot()
+        real = login_store.LoginLease.finish
+
+        def failing(lease, *, gone):
+            real(lease, gone=gone)
+            raise OSError('SECRET-TOKEN')
+        with mock.patch.object(login_store.LoginLease, 'finish', failing):
+            result = self.entry(persistence=FakePersistence(self, result=False), identity_source=FakeSource(A))
+        self.assertIn('unbound', result)
+        self.assertIn("check this login's status", result)
+        self.assertNotIn('SECRET', result)
+        self.assertEqual(before, self.snapshot())
+        with mock.patch.object(login_store.LoginLease, 'finish', failing):
+            result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
+        self.assertIn('is bound', result)
+        self.assertIn("check this login's status", result)
+        self.assertEqual(B, self.store().bound_identity('codex', 'primary'))
+        # The writer was not left reserved.
+        self.store().reserve('codex', 'primary').writer.finish(gone=True)
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_busy_login_refuses_with_the_store_files_unchanged(self):
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+        holder = self.store().reserve('codex', 'primary')
+        self.addCleanup(holder.writer.finish, gone=True)
+        before = self.snapshot()
+        persistence = FakePersistence(self)
+        result = self.entry(persistence=persistence, identity_source=FakeSource(B))
+        self.assertIn('in use', result)
+        self.assertIn('nothing was changed', result)
+        self.assertEqual([], persistence.calls)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
+        self.assertTrue(holder.writer.active)
