@@ -1,5 +1,98 @@
 # U21C2 / H-U21C-2 — session 4, 2026-12-17
 
+## Security fix round 1 (base 3d8d8279c, 2026-12-17)
+
+Verifier `040-u21c2-security-run-20261217-085137/vresult.json` wins.
+Only M1–M5 BLOCKS-MERGE are in scope; no commits authorized. This section
+supersedes the earlier sessions' boundary/source-freeze claims below.
+Red-first run: owner module plus lifetime/activation guards, 62 checks / 12.603 s,
+12 failures and 2 errors (one is the unchanged native boot-identity failure).
+M1 competing recovery leaves its prepared network behind; stale no-spawn skips
+inspection. M2 journal failure leaves transport ready; cleanup failure clears
+retry_at (the follow-up arithmetic error is consequent on that missing retry).
+M3 eight contending writers all lose records; each owner attempt creates another
+writer; deadline API is absent. M4 certificates occur before root validation.
+M5 ps env is None. Listener client_environment secret/auth exclusion already
+passes and is retained as independent evidence. Registration lock assertion was
+added before code; the separate real-flock registration check was RED (26 tests /
+8.386 s, registration plus unchanged boot failure). The additional death-journal
+failure was RED (26 / 8.402 s): forwarding was still ready inside journal.stopped;
+the other two failures were boot identity and the then-unmoved lifetime-cap key.
+
+### M1–M5 result and evidence
+
+All names below are in `tests.test_container_launch.TrustedLaunchTests`.
+
+| Finding | Red -> green checks and final behavior |
+|---|---|
+| M1 / R5 | `test_registration_is_serialized_with_preparation`, `test_competing_recovery_reloads_owner_after_preparation_lock`, `test_stale_no_spawn_flag_never_skips_listener_inspection`: registration/reconstruction/phase reload/release share the preparation policy flock; stale cached flags cannot bypass process inspection. |
+| M2 / R5 | `test_retirement_write_failure_disables_transport_and_schedules_retry`, `test_death_journal_failure_disables_forwarding_before_write`, `test_each_cleanup_failure_keeps_custody_and_retries_after_death`: forwarding disabled in memory before retirement/death writes; process/transport/reconciliation/lease failures retain custody; retry_stops explicitly retries cleanup even after OS death, respecting backoff. Existing transport cancellation/physical-close tests also pass. |
+| M3 / R3 | `test_record_writers_wait_for_ordinary_thread_contention`, `test_record_lock_deadline_records_refusal_elsewhere`, `test_owner_reuses_one_record_writer`: bounded mutex/flock waits; one shared production writer per log; a lost lock refuses and writes a separate bounded rotating `.refused` log, included by read_records. Loss of its independent lock emits the refusal to stderr and raises. `test_record_writers_wait_across_processes` additionally PASS: 3 real forked processes, 12 retained records; 8-thread contention PASS. |
+| M4 / R2 | `test_complete_prospective_roots_checked_before_trust_issuance`: complete repository/git/workspace/public-row sources checked before certificates/publication; only the exact prospective CA may be missing; the published public row is then checked against private CA bytes/type/owner/mode before activation and effective-mount validation. |
+| M5 / R2,R5 | `test_ps_fallback_uses_only_explicit_minimal_environment`: ps gets PATH=/usr/bin:/bin and LC_ALL=C. `test_listener_start_client_environment_excludes_secrets_and_registry_auth` independently proves the actual SubprocessPodman client snapshot reaches Popen without injected provider/AWS secrets or registry-auth variables. |
+
+No existing assertion changed (AST comparison against HEAD for both edited test
+files). D1852 fixture adaptation: InterruptedCompositeTests' synthetic network
+owner previously supplied only phase; it now supplies project/token/owner_id,
+runtime and read_record's durable snapshot. Its original custody/lease/one-stop
+assertions are unchanged and PASS. `lifetime_caps.json` moves the existing byte
+rotation obligation from `write` to `_append`, retaining its test, limit count and
+ends statement. Exact inventory proposal is `inventory-fix1-proposed.json`:
+308 rows before/after, both listener sinks retained; only three module hashes and
+the three inherited login_proxy sink rows differ (ps gains env; Popen/OpenSSL call
+expressions unchanged). Actual inventory fixtures are UNCHANGED; primary re-pins.
+
+### Final verification and native hand-off
+
+- Named owner/guards: 64 tests / 13.345 s, zero errors; only unchanged native boot
+  identity fails; Linux listener test skipped. All new tests, including fork, PASS.
+- Broad affected run: 308 / 361.722 s, zero errors, 44 failure reports: 39 native
+  stop/watchdog process-identity reports, boot identity, two expected pins, then
+  stale metadata and the synthetic custody owner. The last two are fixed below.
+  Stop failures occur at process_tracking_unavailable, process-table identity or
+  collector/service startup before the behavior under test; no native pass claimed.
+- Final runnable affected selection: **309 / 54.469 s, zero errors, 3 failures**:
+  exactly boot identity and the two unchanged inventory-pin assertions. Owner,
+  custody, identity, dispatch, logins, network, all 29 non-native transport tests,
+  six non-socket run_network classes, lifetime/byte caps, S1 inventory and review
+  metadata PASS. Linux and real-Podman checks remain explicit skips/exclusions.
+- Root generator + launch metadata: **9 PASS / 17.945 s**. Catalogue regenerated
+  twice with prepared test Python and byte-identical; initial system Python lacked
+  Hypothesis and did not generate the catalogue.
+- Registered owner/custody + both mandatory guards: **105 checks: 103 PASS,
+  1 native FAIL, 1 Linux SKIP**; elapsed 44.713 s, preflight 13.303 s;
+  metadata_errors=[], process_leaks=[], zero layer violations. Only boot K2 fails.
+- Ruff check . PASS; git diff --check PASS. No commit, real engine, activation,
+  provider, installed runtime or unrelated activation fix. All runs finished.
+  Raw transcripts remain `/private/tmp/u21c2-fix1-*` for primary cleanup.
+
+H-U21C2-FIX1-NATIVE — source: this section and verifier stop/sinks/peer rows;
+receiver: primary, before fix-round security review; proof: native. Run COMPLETE
+modules `tests.test_container_launch`, `tests.test_container_stop`,
+`tests.test_golive_proxy_transport`, `tests.test_run_network`,
+`tests.test_golive_custody`, `tests.test_golive_identity`,
+`tests.test_s26_container_dispatch`, `tests.test_golive_logins`,
+`tests.test_golive_network`, `tests.test_s15_contract_caps`,
+`tests.test_s1_launch_inventory`, `tests.test_golive_git_inventory`,
+`tests.test_lifetime_cap_guard`, `tests.test_golive_activation`, plus retained
+H-U21C2-NATIVE modules `tests.test_container_launch_journal`,
+`tests.test_container_recovery`, `tests.test_golive_recovery`,
+`tests.test_hold_lifecycle`, `tests.test_unfreeze_refusals`,
+`tests.test_s14g_hold_queries`. Include root generator/launch metadata and codex
+review metadata. Keep COCOLO_SKIP_REAL_PODMAN=1; real-engine/live work remains the
+separate primary G3 gate. Status OPEN; sandbox proof is not native acceptance.
+
+### ACTIVATION BLOCKERS (record only; not fixed in this round)
+
+Response body pass-through/reflected credentials; peer address assignment at
+start needs live proof; retirement/send synchronization; shared audit lock/log
+descriptor checks (type, owner, FIFO/open race and UID mapping); ps output
+truncation/marker identity. Durable listener process identity, parent-loss cleanup,
+native restart/absence and existing platform/live/WS hand-offs remain open.
+Containers stay OFF. Receiver: primary U21 activation acceptance, proof classes
+native/live/security review; source: the above verifier's cred/peer/stop/sinks rows.
+Stable hand-off H-U21C2-FIX1-ACTIVATION; status OPEN. No item is fixed by this round.
+
 Builder b-u21c2, worktree q19, branch fix/112-u21c2, HEAD 6ec38b905.
 All session-2/3/4 changes are UNCOMMITTED as instructed. No activation gate, SETTINGS,
 bridge.py, codex_preparation.py, installed runtime, real engine or provider changed.

@@ -134,3 +134,21 @@ Session-4 additional setup (U21C2-R2/R5; no assertion change):
 host scratch discovery -> explicitly supply their own fake-host fixture root.
 Protected-root, plan and effective-mount checks stay real. This fixes 13 setup
 errors and the valid-network launch failure; all existing assertions are retained.
+# Security fix round 1 (2026-12-17, base 3d8d8279c)
+
+No existing test assertion changed: AST comparison of assert expressions,
+assert* calls and fail calls against HEAD is identical for every pre-existing
+method in test_container_launch.py and test_golive_custody.py. New M1–M5 tests
+and their red/green evidence are listed in STATUS.md.
+
+D1852/M1 fixture-only old -> new: InterruptedCompositeTests' synthetic network
+owner data `{phase: prepared}` -> the same phase plus project/token/owner_id;
+add its runtime and read_record's matching durable snapshot. Reload under the
+preparation policy lock is now required; no original assertion is removed or
+weakened. The helper-unknown/one-container-stop test is green again.
+
+Lifetime cap registry old -> new: egress_proxy.py::write ->
+egress_proxy.py::_append, because main and independent refusal logs use that same
+rotation implementation. Existing byte count, ends statement and past-limit test
+are preserved. Both process inventories and their assertions remain unchanged;
+inventory-fix1-proposed.json lists the exact proposed primary-only re-pin.

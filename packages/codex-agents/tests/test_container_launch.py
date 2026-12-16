@@ -11,6 +11,8 @@ import socket
 import ssl
 import sys
 import unittest
+import threading
+import fcntl
 from unittest import mock
 
 import tests.support  # noqa: F401
@@ -18,7 +20,8 @@ from test_framework import requirements
 from tests.test_container_launch_journal import HANDLE
 from tests.test_golive_identity import ADMITTED, ContainedCase, FakeListenerProcess
 from tests.test_run_network import option_values
-from codex_agents import container_launch, host_paths, run_network, login_proxy
+from codex_agents import container_launch, host_paths, run_network, login_proxy, egress_proxy
+from codex_agents.container_runtime import SubprocessPodman
 from codex_agents.adapters.codex import CodexAdapter
 
 REAL_LISTENER_PROCESS = login_proxy.ListenerProcess
@@ -47,6 +50,248 @@ class TrustedLaunchTests(ContainedCase):
     def workload_arguments(self):
         [arguments] = self.podman.commands('create')
         return arguments
+
+    @requirements('U21C2-R5')
+    def test_registration_is_serialized_with_preparation(self):
+        original = container_launch.TrustedRunOwner.__init__
+        observed = []
+        def register(owner, *args, **kwargs):
+            path = Path(args[2].authority_dir) / 'policy.lock'
+            held = False
+            if path.exists():
+                descriptor = os.open(path, os.O_RDWR)
+                try:
+                    try:
+                        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        held = True
+                finally:
+                    os.close(descriptor)
+            observed.append(held)
+            return original(owner, *args, **kwargs)
+        with mock.patch.object(container_launch.TrustedRunOwner, '__init__', register):
+            self.dispatch()
+        self.assertEqual([True], observed)
+
+    @requirements('U21C2-R5')
+    def test_competing_recovery_reloads_owner_after_preparation_lock(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        # Model recovery reconstructed before another process completed preparation.
+        owner.data = {**owner.data, 'phase': 'registered', 'process_possible': False}
+        entered, finished = threading.Event(), threading.Event()
+        results = []
+        def recover():
+            entered.set()
+            results.append(self.launcher._release_network(started.token, owner.runtime))
+            finished.set()
+        with container_launch.network_policy(owner.manager):
+            thread = threading.Thread(target=recover)
+            thread.start()
+            self.assertTrue(entered.wait(1))
+            early = finished.wait(.1)
+        thread.join(3)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(early, 'recovery must wait for preparation, even with a cached registered phase')
+        self.assertEqual([True], results)
+        self.assertEqual('released', owner.read_record()['phase'])
+        self.assertNotIn(owner.network.name, self.netpod.networks)
+        self.assertFalse(owner.process.ready)
+
+    @requirements('U21C2-R5')
+    def test_stale_no_spawn_flag_never_skips_listener_inspection(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        owner.data['process_possible'] = False
+        process = REAL_LISTENER_PROCESS(owner)
+        with mock.patch.object(process, '_members', side_effect=OSError('unknown')) as scan:
+            self.assertFalse(process.stop(time.monotonic() + 1))
+        scan.assert_called_once()
+
+    @requirements('U21C2-R5')
+    def test_retirement_write_failure_disables_transport_and_schedules_retry(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        phase = owner.phase
+        def fail(what, **changes):
+            if what == 'listener-retiring':
+                raise OSError('journal unavailable')
+            return phase(what, **changes)
+        with mock.patch.object(owner, 'phase', side_effect=fail):
+            self.assertTrue(self.launcher.stop(started, now=True))
+        self.assertFalse(owner.transport.ready)
+        self.assertTrue(owner.transport._retirement.is_set())
+        record = self.launcher._stops[started.token]
+        self.assertIsNotNone(record.retry_at)
+        self.assertFalse(self.writer_free())
+        with mock.patch.object(self.launcher, '_clock', return_value=record.retry_at + 1):
+            self.assertEqual(1, self.launcher.retry_stops())
+        self.assertTrue(self.writer_free())
+        self.assertIsNone(record.retry_at)
+
+    @requirements('U21C2-R5')
+    def test_death_journal_failure_disables_forwarding_before_write(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        observed = []
+        def fail(*args, **kwargs):
+            observed.append(owner.transport.ready)
+            raise container_launch.JournalError('unavailable')
+        with mock.patch.object(self.journal, 'stopped', side_effect=fail):
+            self.launcher.stop(started, now=True)
+        self.assertEqual([False], observed)
+        self.assertFalse(owner.transport.ready)
+        self.assertIsNotNone(self.launcher._stops[started.token].retry_at)
+        self.assertFalse(self.writer_free())
+
+    @requirements('U21C2-R5')
+    def test_each_cleanup_failure_keeps_custody_and_retries_after_death(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        runtime = self.launcher.runtime_of(started)
+        for target, method in ((owner.process, 'stop'), (owner.transport, 'stop'),
+                               (runtime, 'recover_login'), (runtime, 'finish_login_lease')):
+            with self.subTest(method=method):
+                answer = ('unknown',) if method == 'recover_login' else False
+                with mock.patch.object(target, method, return_value=answer):
+                    self.assertTrue(self.launcher.stop(started, now=True))
+                    record = self.launcher._stops[started.token]
+                    self.assertIsNotNone(record.retry_at)
+                    self.assertIn(started.token, self.launcher._runtimes)
+                    self.assertFalse(self.writer_free())
+        with mock.patch.object(self.launcher, '_clock', return_value=record.retry_at + 1):
+            self.assertEqual(1, self.launcher.retry_stops())
+        self.assertTrue(self.writer_free())
+
+    @requirements('U21C2-R2')
+    def test_complete_prospective_roots_checked_before_trust_issuance(self):
+        events = []
+        check = login_proxy.ProxyTransport._check_roots
+        certificates = login_proxy.ProxyTransport._certificates
+        def roots(transport, values, **kwargs):
+            events.append(('roots', tuple(values)))
+            self.assertFalse(transport.tls_path.exists(), 'first root check must precede certificates')
+            return check(transport, values, **kwargs)
+        def issue(transport):
+            events.append(('certificates', ()))
+            return certificates(transport)
+        # Inspect only the first check; later launch-plan checks occur after publication.
+        def first(transport, values, **kwargs):
+            if not events:
+                return roots(transport, values, **kwargs)
+            return check(transport, values, **kwargs)
+        with mock.patch.object(login_proxy.ProxyTransport, '_check_roots', first), \
+                mock.patch.object(login_proxy.ProxyTransport, '_certificates', issue):
+            started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        self.assertEqual(['roots', 'certificates'], [event[0] for event in events])
+        self.assertEqual(set(owner.roots), set(events[0][1]))
+        owner.check_public_certificate()
+
+    @requirements('U21C2-R3')
+    def test_record_writers_wait_for_ordinary_thread_contention(self):
+        log = egress_proxy.RecordLog(self.networks.records_dir)
+        lock = os.open(log.path + '.lock', os.O_CREAT | os.O_RDWR, 0o600)
+        self.addCleanup(os.close, lock)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        errors = []
+        def write(number):
+            try:
+                egress_proxy.RecordLog(self.networks.records_dir).write({'run': str(number)})
+            except Exception as error:
+                errors.append(error)
+        threads = [threading.Thread(target=write, args=(n,)) for n in range(8)]
+        for thread in threads:
+            thread.start()
+        time.sleep(.05)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        for thread in threads:
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual([], errors)
+        self.assertEqual(8, len(egress_proxy.read_records(self.networks.records_dir)))
+
+    @requirements('U21C2-R3')
+    def test_record_lock_deadline_records_refusal_elsewhere(self):
+        log = egress_proxy.RecordLog(self.networks.records_dir)
+        lock = os.open(log.path + '.lock', os.O_CREAT | os.O_RDWR, 0o600)
+        self.addCleanup(os.close, lock)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        before = time.monotonic()
+        try:
+            with self.assertRaises(TimeoutError):
+                log.write({'run': 'blocked'}, deadline=before + .04)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+        self.assertLess(time.monotonic() - before, .5)
+        refused = Path(log.path + '.refused').read_text()
+        self.assertIn('blocked', refused)
+        self.assertIn('deny', refused)
+
+    @requirements('U21C2-R3')
+    def test_record_writers_wait_across_processes(self):
+        log = egress_proxy.RecordLog(self.networks.records_dir)
+        lock = os.open(log.path + '.lock', os.O_CREAT | os.O_RDWR, 0o600)
+        self.addCleanup(os.close, lock)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        children = []
+        try:
+            for number in range(3):
+                try:
+                    pid = os.fork()
+                except PermissionError:
+                    self.skipTest('sandbox refuses fork; primary native process concurrency required')
+                if pid == 0:
+                    os.close(lock)
+                    try:
+                        writer = egress_proxy.RecordLog(self.networks.records_dir)
+                        for attempt in range(4):
+                            writer.write({'run': str(number), 'attempt': attempt})
+                    except Exception:
+                        os._exit(1)
+                    os._exit(0)
+                children.append(pid)
+            time.sleep(.05)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            statuses = [os.waitpid(pid, 0)[1] for pid in children]
+        self.assertEqual([0, 0, 0], statuses)
+        self.assertEqual(12, len(egress_proxy.read_records(self.networks.records_dir)))
+
+    @requirements('U21C2-R3')
+    def test_owner_reuses_one_record_writer(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        with mock.patch.object(egress_proxy, 'RecordLog', wraps=egress_proxy.RecordLog) as writer:
+            owner.record_attempt('peer', 'host', 'deny', 'fixture')
+            owner.record_attempt('peer', 'host', 'deny', 'fixture')
+        self.assertLessEqual(writer.call_count, 1)
+
+    @requirements('U21C2-R5')
+    def test_ps_fallback_uses_only_explicit_minimal_environment(self):
+        with mock.patch.object(Path, 'is_dir', return_value=False), \
+                mock.patch.object(login_proxy.subprocess, 'run', return_value=mock.Mock(stdout='')) as run:
+            self.assertEqual([], REAL_LISTENER_PROCESS._members('marker'))
+        self.assertEqual({'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}, run.call_args.kwargs.get('env'))
+
+    @requirements('U21C2-R2')
+    def test_listener_start_client_environment_excludes_secrets_and_registry_auth(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        poisoned = {'OPENAI_API_KEY': 'secret', 'ANTHROPIC_API_KEY': 'secret',
+                    'AWS_SECRET_ACCESS_KEY': 'secret', 'REGISTRY_AUTH_FILE': '/private/auth',
+                    'DOCKER_AUTH_CONFIG': 'secret'}
+        with mock.patch.dict(os.environ, poisoned):
+            owner.runtime.runner = SubprocessPodman()
+        environment = owner.runtime.runner.client_environment()
+        process = REAL_LISTENER_PROCESS(owner)
+        with mock.patch.object(process, 'command', return_value=['fixed']), \
+                mock.patch.object(login_proxy.subprocess, 'Popen', side_effect=OSError('fixture')) as spawn:
+            with self.assertRaises(OSError):
+                process.start()
+        self.assertEqual(environment, spawn.call_args.kwargs['env'])
+        self.assertFalse(set(poisoned) & set(environment))
+        self.assertNotIn('secret', environment.values())
 
     @requirements('U21C2-R1')
     def test_launch_creates_run_network_with_explicit_subnet_and_gateway(self):

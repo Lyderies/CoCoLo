@@ -17879,9 +17879,11 @@
  },
  "U21C2-R2": {
   "checks": [
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_complete_prospective_roots_checked_before_trust_issuance",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_effective_ca_mount_tamper_refuses_before_start",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_stages_a_read_only_public_ca_row",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_stages_public_ca_only_and_refuses_empty_roots",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_start_client_environment_excludes_secrets_and_registry_auth",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_empty_and_incomplete_roots_refuse_before_start_or_trust"
@@ -17894,6 +17896,10 @@
    "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_rejects_cross_run_header_and_retired_peer",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_login_launch_sets_only_https_proxy_in_both_cases",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_owner_reuses_one_record_writer",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_record_lock_deadline_records_refusal_elsewhere",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_across_processes",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_for_ordinary_thread_contention",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R3",
@@ -17909,21 +17915,28 @@
  },
  "U21C2-R5": {
   "checks": [
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_competing_recovery_reloads_owner_after_preparation_lock",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_control_reply_handles_partial_pipe_writes",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_death_journal_failure_disables_forwarding_before_write",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_each_cleanup_failure_keeps_custody_and_retries_after_death",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_failed_listener_absence_proof_keeps_login_network_and_runtime",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_last_run_removes_proxy_without_interrupting_other_runs",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_control_frame_limit_retains_custody",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_dies_before_workload_start_is_refused",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_partial_prepare_and_spec_failure_leave_no_orphans",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_ps_fallback_uses_only_explicit_minimal_environment",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_public_plan_failure_cleans_owned_resources",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_registration_is_serialized_with_preparation",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_release_cancels_forward_before_joining_listener_control",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_release_engine_calls_share_one_remaining_deadline",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_release_timeout_retains_recoverable_custody",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_replaced_network_nonce_refuses_and_never_removes_foreign_network",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_restart_recovery_is_ordered_and_idempotent",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_retirement_write_failure_disables_transport_and_schedules_retry",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_skipped_login_recovery_keeps_selected_writer_and_runtime",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_spec_failure_removes_the_partial_project_proxy",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_stale_no_spawn_flag_never_skips_listener_inspection",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_start_and_plan_exceptions_leave_no_owned_orphans",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_unknown_partial_network_effect_recovers_by_durable_nonce"
   ],
