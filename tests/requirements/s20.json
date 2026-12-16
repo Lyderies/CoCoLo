@@ -90,6 +90,11 @@
    "id": "S20-4b",
    "source": "tests/requirements/s20.json#S20-4b",
    "statement": "Resolve owner home through pwd.getpwuid(os.getuid()).pw_dir; HOME environment overrides never redefine protected owner locations."
+  },
+  {
+   "id": "IMG-1",
+   "source": "tests/requirements/s20.json#IMG-1",
+   "statement": "The child image recipe records the owner-delegated approved offline-built image (exact base and output sha256 references, complete Config.Env map) identically in both copies; any other reference still refuses before create; containers stay disabled and activation stays blocked."
   }
  ]
 }

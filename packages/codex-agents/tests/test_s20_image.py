@@ -10,6 +10,9 @@ from test_framework import requirements
 from codex_agents import container_runtime as cr, container_launch
 
 IMAGE = "localhost/cocolo-child@sha256:" + "a" * 64
+APPROVED_IMAGE = "localhost/cocolo-child@sha256:f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f"
+APPROVED_BASE = "docker.io/library/alpine@sha256:b5ac4df5e99669dffdfe70f57cf3002dc86c84de66424814811c8c035428ed4a"
+APPROVED_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "USE_BUILTIN_RIPGREP": "0"}
 PROFILE = REPOSITORY_ROOT / "native-package/.codex/orchestration/codex_agents/child-seccomp.json"
 
 
@@ -118,8 +121,8 @@ class ImageTests(RuntimeCase):
     def test_recipe_floor_and_profile_digest(self):
         recipe = json.loads((REPOSITORY_ROOT.parents[1] / "images/child/recipe.json").read_text())
         self.assertEqual("2.50.1", recipe["git_minimum"])
-        self.assertEqual("owner-build-required", recipe["status"])
-        self.assertIsNone(recipe["output_image"])
+        self.assertEqual("approved-image-activation-blocked", recipe["status"])
+        self.assertEqual(APPROVED_IMAGE, recipe["output_image"])
         self.assertEqual(cr.BUNDLED_SECCOMP_SHA256, hashlib.sha256(PROFILE.read_bytes()).hexdigest())
         self.assertEqual("SCMP_ACT_ERRNO", json.loads(PROFILE.read_bytes())["defaultAction"])
 
@@ -235,3 +238,49 @@ class ImageTests(RuntimeCase):
             launcher.runtime.stop(self.journal.entry(token)["container_name"], grace_seconds=0).gone
         )
         self.assertFalse(caught.exception.login_lease.active)
+
+
+class ApprovedImageRecipeTests(RuntimeCase):
+    __why_not_scenario__ = "Reads the two recipe copies and drives fake-runtime launches; no real containers."
+
+    def both_copies(self):
+        source = REPOSITORY_ROOT.parents[1] / "images/child/recipe.json"
+        bundled = Path(cr.__file__).with_name("child-image-recipe.json")
+        return source.read_bytes(), bundled.read_bytes()
+
+    @requirements("IMG-1")
+    def test_both_recipe_copies_are_identical_and_carry_the_approved_values(self):
+        source, bundled = self.both_copies()
+        self.assertEqual(source, bundled)
+        recipe = json.loads(bundled)
+        self.assertEqual(APPROVED_BASE, recipe["base_image"])
+        self.assertEqual(APPROVED_IMAGE, recipe["output_image"])
+        self.assertEqual(APPROVED_ENV, recipe["environment"])
+        self.assertEqual([], cr.reviewed_image_problems(APPROVED_IMAGE))
+
+    @requirements("IMG-1")
+    def test_a_different_reference_still_refuses_before_create(self):
+        digest = "f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f"
+        for image in ("localhost/cocolo-child@sha256:" + "0" * 64, "localhost/cocolo-child:latest",
+                      "localhost/other@sha256:" + digest):
+            with self.subTest(image=image):
+                self.assertTrue(cr.reviewed_image_problems(image))
+                self.assert_refused(self.launch(self.spec(image=image)), "invalid_spec")
+        self.assertFalse(self.podman.commands("create"))
+
+    @requirements("IMG-1")
+    def test_effective_environment_uses_the_approved_map(self):
+        names = ["container", "HOSTNAME", "HOME"]
+        env = ["%s=%s" % item for item in APPROVED_ENV.items()] + ["container=podman", "HOME=/", "HOSTNAME=abc"]
+        info = {"HostConfig": {"Init": True}, "Config": {"Hostname": "abc", "Env": env}}
+        recipe = json.loads(self.both_copies()[1])
+        self.assertEqual(names, recipe["engine_environment"])
+        self.fake_recipe.clear()
+        self.fake_recipe.update(recipe)
+        self.assertEqual([], cr.effective_start_problems(info, {}))
+        info["Config"]["Env"][0] = "PATH=/usr/bin:/bin"
+        self.assertTrue(cr.effective_start_problems(info, {}))
+
+    @requirements("IMG-1")
+    def test_activation_stays_blocked(self):
+        self.assertTrue(container_launch.ACTIVATION_BLOCKERS)
