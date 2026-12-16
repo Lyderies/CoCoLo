@@ -65,7 +65,8 @@ import weakref
 from . import user_settings
 from .container_runtime import (BUNDLED_SECCOMP_SHA256, DEADLINE_STARTUP_ALLOWANCE_SECONDS, DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, MAX_TIMEOUT_SECONDS, PODMAN_ENVIRONMENT,
                                 PROJECT_LABEL, RUN_LABEL, ContainerLimits, ContainerRuntime, ContainerSpec, MachineSpec,
-                                Refusal, StopResult, SubprocessPodman, bind_to_machine, machine_disk_usage)
+                                Refusal, StopResult, SubprocessPodman, bind_to_machine, machine_disk_usage,
+                                machine_workspace_root, overlaps_protected)
 from .child_launch import (CHILD_SESSION_MARKER, register_runner_session,
                            runner_session_identity, retire_runner_session, runner_session_lock)
 from .launch_journal import CONTAINER_STOP_REASONS, JournalError, new_token
@@ -106,6 +107,68 @@ IN_IMAGE_CLIENTS = {'codex': '/usr/local/bin/codex', 'claude': '/usr/local/bin/c
 def runner_write_config(config):
     """GL-LAUNCH-1: the runner-write profile, derived from a read-only configuration (a writable base is refused)."""
     return replace(read_only_config(config), workspace_writable=True)
+
+
+@dataclass(frozen=True)
+class RunnerWriteMountPlan:
+    """H-N09 (GL-LAUNCH-1, GL-CON-1, GL-STORE-1b): the separately reviewed runner-write mount plan. It is built only
+    from a read-only launch's own plan (never by widening it) and is that plan with exactly one change: /workspace is
+    writable. Each mount is (source, target, writable)."""
+
+    workspace: str
+    read_only: tuple[tuple[str, str, bool], ...]
+    mounts: tuple[tuple[str, str, bool], ...]
+
+
+def _read_only_mounts(runtime, spec):
+    """The read-only plan's mounts, exactly as the runtime builds and later checks them (container_runtime
+    create_arguments and the effective read-back): workspace, containment marker, read-only git view and masks."""
+    from .child_launch import CHILD_CONTAINMENT_FILE
+    from .container_runtime import WORKSPACE_TARGET
+    if spec.workspace_writable is not False:
+        raise ValueError('a runner-write plan is built only from a read-only launch')
+    binds, masks, _hidden, _environment = runtime._repository_view(spec)
+    return tuple([(spec.workspace, WORKSPACE_TARGET, False), ('/dev/null', CHILD_CONTAINMENT_FILE, False)]
+                 + [(source, target, False) for source, target in binds]
+                 + [('/dev/null', target, False) for target in masks])
+
+
+def runner_write_mount_plan(runtime, read_only_spec):
+    """The runner-write plan of a read-only spec: the same mounts, /workspace writable, nothing added or removed."""
+    from .container_runtime import WORKSPACE_TARGET
+    read_only = _read_only_mounts(runtime, read_only_spec)
+    mounts = tuple((source, target, target == WORKSPACE_TARGET) for source, target, _ in read_only)
+    return RunnerWriteMountPlan(read_only_spec.workspace, read_only, mounts)
+
+
+def validate_runner_write_plan(plan, runtime, spec):
+    """H-N09: required before any write launch (ContainerLauncher.start, runner-write profile). The plan must be the
+    fresh read-only plan of this very launch with only /workspace writable, and every mount must keep out of CoCoLo's
+    state root (store, launch journal, network authority, logins, writer markers), the bridge's private scratch
+    (control.parent and its siblings) and every folder above them, by canonical path and identity; on a machine each
+    bind must also lie inside a workspace or bridge input folder of the shared root. ValueError when refused."""
+    from .container_runtime import WORKSPACE_TARGET, engine_mount_refusal, protected_roots, share_layout
+    if type(plan) is not RunnerWriteMountPlan or spec.workspace_writable is not True or plan.workspace != spec.workspace:
+        raise ValueError('the runner-write mount plan is not the plan of this launch')
+    fresh = runner_write_mount_plan(runtime, replace(spec, workspace_writable=False))
+    if fresh != plan:
+        raise ValueError('the runner-write mount plan changed')
+    changed = [(old, new) for old, new in zip(plan.read_only, plan.mounts) if old != new]
+    if (len(plan.read_only) != len(plan.mounts)
+            or changed != [((spec.workspace, WORKSPACE_TARGET, False), (spec.workspace, WORKSPACE_TARGET, True))]):
+        raise ValueError('the runner-write plan differs from the read-only plan in more than the workspace mode')
+    layout = None
+    if runtime.machine_spec is not None:
+        root = machine_workspace_root(runtime.machine_spec)
+        if isinstance(root, Refusal):
+            raise ValueError("the shared root of CoCoLo's machine is not usable")
+        layout = share_layout(root)
+    table = [{'Type': 'bind', 'Source': source, 'Destination': target, 'RW': writable}
+             for source, target, writable in plan.mounts]
+    if engine_mount_refusal(layout, table, protected_roots(runtime.state_root), writable=(WORKSPACE_TARGET,),
+                            intended=plan.mounts):
+        raise ValueError('the runner-write mount plan reaches a protected folder or leaves the shared layout')
+    return plan
 
 
 class SealedLaunch:
@@ -248,7 +311,19 @@ def network_policy(manager, *, wait=None):
     if not NETWORK_LOCK.acquire(timeout=limit):
         raise NetworkPolicyBusy('the network policy lock is held by another thread of this process')
     try:
-        root = Path(manager.records_dir)
+        # H-N09: the lock lives in the protected authority folder beside the runner store, never in the records
+        # folder the proxy container mounts (a proxy could otherwise hold, replace or swap it).
+        root = Path(manager.authority_dir)
+        missing = []
+        for folder in (root, *root.parents):  # owner-only, each missing folder made in turn (never a link followed)
+            if os.path.lexists(folder):
+                break
+            missing.append(folder)
+        for folder in reversed(missing):
+            try:
+                folder.mkdir(mode=0o700)
+            except FileExistsError:
+                pass
         info = root.lstat()
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
                 or info.st_mode & 0o077 or root.resolve() != root):
@@ -318,14 +393,71 @@ def runtime_for(project_id, machine, **options):
     return ContainerRuntime(project_id, **options)
 
 
+def egress_share_root(runtime, config=None):
+    """H-N09: the one folder this runtime's containers can see from the host: the machine's shared root on a Mac (its
+    stored setting, resolved again for a runtime bound only by name), else the workspace base (Linux, no machine): the
+    configuration's, else the runtime's, else the host scratch base, exactly as `launcher_for` chooses it, so the
+    launcher and HM-1's sweep (a runtime made without a base) name the same records folder."""
+    from .container_runtime import Refusal as _Refusal, machine_workspace_root
+    spec = runtime.machine_spec
+    if spec is None and runtime.machine is not None:
+        spec = machine_for(runtime.state_root)
+        if not isinstance(spec, MachineSpec) or spec.name != runtime.machine:
+            raise ValueError("the shared root of CoCoLo's machine is not known")
+    if spec is not None:
+        root = machine_workspace_root(spec)
+        if isinstance(root, _Refusal):
+            raise ValueError("the shared root of CoCoLo's machine is not usable")
+        return root
+    from .host_paths import host_scratch_base
+    base = getattr(config, 'workspace_base', None) or runtime.workspace_base or host_scratch_base()
+    if base is None:
+        raise ValueError('no workspace base is known for the egress records')
+    return os.path.realpath(base)
+
+
+def egress_paths(runtime, config=None):
+    """H-N09 (GL-CON-10, RQ:85; GL-STORE-1a, RQ:91): (authority, records). `authority` is the protected folder beside
+    the runner store (<state>/projects/<id>/egress: the policy lock; never mounted). `records` is the proxy-facing
+    folder the egress proxy writes, in the shared root's egress folder (<shared root>/egress/<id>): the state root is
+    never shared, so it is never inside it, equal to it or above it (refused)."""
+    from .container_runtime import protected_roots, share_layout
+    authority = Path(runtime.state_root) / 'projects' / runtime.project_id / 'egress'
+    records = Path(share_layout(egress_share_root(runtime, config)).egress) / runtime.project_id
+    if overlaps_protected(str(records), protected_roots(runtime.state_root)):
+        raise ValueError('the egress records folder would be inside CoCoLo state or private scratch')
+    return authority, records
+
+
+def _require_private_folder(folder):
+    """ValueError unless `folder` is a real folder (no link), owned by this user, mode 0700 (nothing for others)."""
+    info = os.lstat(folder)
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
+            or os.path.realpath(folder) != str(folder)):
+        raise ValueError('an egress folder is not a private folder of this user (owner, mode 0700, no link)')
+
+
 def networks_for_runtime(runtime, config):
     """One project's network manager, on exactly the runtime's bound runner and state root."""
     from .run_network import RunNetworks
-    root = Path(runtime.state_root) / 'projects' / runtime.project_id / 'egress'
-    if os.path.realpath(root) != str(root):
-        raise ValueError('the egress records path must not contain symlinks')
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return RunNetworks(runtime.project_id, str(root), config.image,
+    # GL-STORE-1(a): the protected sibling of the runner store (runner_store.SIBLING_RECORDS 'egress').
+    authority = Path(runtime.state_root) / 'projects' / runtime.project_id / 'egress'
+    checked, records = egress_paths(runtime, config)
+    if checked != authority:
+        raise ValueError('the egress authority folder is not the protected sibling of the runner store')
+    for folder in (authority, records):
+        if os.path.realpath(folder) != str(folder):
+            raise ValueError('the egress records path must not contain symlinks')
+    authority.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not records.parent.parent.is_dir():
+        raise ValueError('the shared root for the egress records does not exist')
+    for folder in (records.parent, records):  # owner-only, made one by one (never the shared root itself)
+        folder.mkdir(mode=0o700, exist_ok=True)
+    # Fix round 1 (A2): a folder that already existed is used only when it is still a real folder (not a link), owned
+    # by this user and closed to everyone else; the records folder is mounted into the proxy, the authority never.
+    for folder in (authority, records.parent, records):
+        _require_private_folder(folder)
+    return RunNetworks(runtime.project_id, str(records), config.image, authority_dir=str(authority),
         name_prefix=config.name_prefix, runner=runtime.runner, state_root=str(runtime.state_root))
 
 
@@ -921,6 +1053,15 @@ class ContainerLauncher:
                              timeout_seconds=min(MAX_TIMEOUT_SECONDS, engine_timeout),
                              deadline_at_ms=min(entry['deadline_at_ms'], math.floor(wall_ms + remaining * 1000)))
 
+        if launch_profile == PROFILE_RUNNER_WRITE:
+            # H-N09: the separate runner-write mount plan is validated before any write launch (the read-only plan
+            # and its dispatch guards are unchanged; the runtime later reads the effective mounts back against it).
+            try:
+                validate_runner_write_plan(runner_write_mount_plan(runtime, replace(spec, workspace_writable=False)),
+                                           runtime, spec)
+            except (ValueError, OSError, TypeError):
+                raise ContainerLaunchRefused('invalid_spec', 'The runner-write mount plan was refused; no runner '
+                                             'child was started.') from None
         create_possible = False
         def record(identity):
             nonlocal create_possible
@@ -940,7 +1081,13 @@ class ContainerLauncher:
                 raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal)
             from .run_network import client_spec
             with self._network_lock:
-                manager = self.networks_for(runtime)
+                try:
+                    manager = self.networks_for(runtime)
+                except (ValueError, OSError):
+                    # H-N09 fix round 2 (B1): an unknown protected folder (protected_roots), an unsafe or unknown
+                    # egress folder: a plain refusal before any network or container exists, never a crash.
+                    raise ContainerLaunchRefused('invalid_spec', 'The run network could not be prepared (its egress '
+                                                 'folders could not be checked); no child was started.') from None
                 self._network_runs[token] = manager
                 try:
                     with network_policy(manager):

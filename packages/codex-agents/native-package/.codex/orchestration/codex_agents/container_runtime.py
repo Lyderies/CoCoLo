@@ -108,6 +108,11 @@ Requirements:
   shares are read by `podman machine ssh <name>`), never the default machine.
   Round 3: `machine=` alone binds the same way (the watchdog's and the HM-1 sweep's runtime), and folders are
   compared by their identity on disk, never by folding letter case.
+  H-N09 (GL-CON-10, GL-CON-1, GL-STORE-1 b/c): `guest_layout_refusal` is the production VM guest adapter used before
+  every create on a machine and by HM-5: the guest's own mount table must show exactly the one shared root and the
+  root must not be, hold or lie inside a protected folder (`protected_roots`: the state root and the host's private
+  scratch), by canonical path or identity; an incomplete inspection refuses. `share_layout` names the proposed
+  folders of that root (docs/requirements/n09/LAYOUT.md) and `engine_mount_refusal` checks a mount table against it.
 
 The caller's duties (not done here): include every run whose identity it recorded in the live set
 it gives the sweep (a launch between its snapshot and the listing would otherwise be swept), keep
@@ -1518,6 +1523,188 @@ def machine_refusal(spec: MachineSpec, state: MachineState) -> Refusal | None:
     return None
 
 
+# H-N09 (GL-CON-10, GL-CON-1, GL-STORE-1 b/c): the proposed single Mac root and the production VM guest adapter.
+# The one folder the machine shares (MachineSpec.workspace_root) holds distinct, owner-only subfolders: workspaces,
+# per-run bridge inputs (credential-free, never the bridge's private control.parent), the egress proxy's records and an
+# optional trusted login staging folder. A child is only ever given a workspace or a bridge input leaf; egress records
+# go only to the proxy and login staging to no container. The CoCoLo state root (the runner store, its launch journal
+# and network authority, logins, writer markers), the host's private scratch and the owner's home are never inside,
+# equal to or above the shared root, by canonical path or by identity on disk (docs/requirements/n09/LAYOUT.md).
+SHARE_FOLDERS = (("workspace", "workspaces"), ("bridge_scratch", "bridge-inputs"), ("egress", "egress"),
+                 ("login_staging", "login-staging"))
+CHILD_SHARE_ROLES = ("workspace", "bridge_scratch")
+MAX_ENGINE_MOUNTS = 64
+GUEST_INCOMPLETE = ("guest_mounts_incomplete", "CoCoLo's machine or container engine could not be inspected "
+                    "completely, so CoCoLo cannot prove what the child can reach; nothing was started.")
+
+
+@dataclass(frozen=True)
+class ShareLayout:
+    """The proposed layout of the one shared root (resolved paths). Nothing here creates a folder or a machine."""
+
+    root: str
+    workspace: str
+    bridge_scratch: str
+    egress: str
+    login_staging: str
+
+    def folder(self, role: str) -> str:
+        return getattr(self, role)
+
+
+def share_layout(root: str) -> ShareLayout:
+    """The layout of a resolved shared root (ValueError when it is not an absolute plain path)."""
+    plain = _plain_folder(root)
+    if plain is None or plain == "/":
+        raise ValueError("the shared root must be an absolute folder of its own")
+    return ShareLayout(plain, *(os.path.join(plain, name) for _, name in SHARE_FOLDERS))
+
+
+def _chain(path: str) -> list[str]:
+    """`path` and every folder above it, up to /."""
+    chain = [path]
+    while os.path.dirname(chain[-1]) != chain[-1]:
+        chain.append(os.path.dirname(chain[-1]))
+    return chain
+
+
+def overlaps_protected(path: str, protected: Sequence[str]) -> bool:
+    """True when `path` is, contains or lies inside a protected folder: by canonical path (letter case and links
+    resolved) OR by identity on disk (hard-linked folders, case aliases, macOS firmlinks) of either one or any folder
+    above it. A protected folder that does not exist yet is still compared by its canonical path."""
+    canonical = _canonical(path)
+    mine = _chain(canonical)
+    mine_ids = {found for found in map(_identity, mine) if found is not None}
+    for item in protected:
+        if type(item) is not str or not item.startswith("/"):
+            return True  # an unknown protected location is never assumed to be elsewhere
+        other = _canonical(item)
+        theirs = _chain(other)
+        if other in mine or canonical in theirs:
+            return True
+        other_id = _identity(other)
+        if other_id is not None and other_id in mine_ids:
+            return True  # the protected folder is (an alias of) the path or a folder above it
+        here = _identity(canonical)
+        if here is not None and here in {found for found in map(_identity, theirs) if found is not None}:
+            return True  # the path is (an alias of) the protected folder or a folder above it
+    return False
+
+
+def protected_roots(state_root: str | os.PathLike | None) -> tuple[str, ...]:
+    """What no share or child mount may reach: the CoCoLo state root (the runner store, launch journals, network
+    authority records, logins, writer markers and secrets all live below it), the host's private scratch containers
+    (the bridge's control.parent with raw answers, claims and other runs; the owner tools' scratch). The owner's home
+    and every folder above it are refused separately (`machine_workspace_root`). The state root is required."""
+    if state_root is None:
+        raise ValueError("the CoCoLo state root is required")
+    from .host_paths import BRIDGE_SCRATCH_CONTAINER, OWNER_SCRATCH_CONTAINER, host_scratch_base
+    base = host_scratch_base()
+    if base is None:
+        # Fix round 1 (A3): fail closed. Without the scratch base the private scratch roots cannot be named, and a
+        # smaller protected set would silently let a share or mount reach control.parent or the owner tools' scratch.
+        raise ValueError("the host's private scratch folder could not be found, so what must stay unshared is unknown")
+    return (str(state_root), os.path.join(base, BRIDGE_SCRATCH_CONTAINER), os.path.join(base, OWNER_SCRATCH_CONTAINER))
+
+
+def guest_layout_refusal(spec: MachineSpec, state: MachineState | Refusal | None,
+                         protected: Sequence[str] | None) -> Refusal | None:
+    """H-N09 production VM guest adapter: the machine as inspected INSIDE its guest (`inspect_machine`) against the
+    approved single-root layout. Refuses an incomplete inspection, every refusal of `machine_refusal` (the share is
+    exactly the root, by its podman tag, with nothing nested in it and no second share or alias of it in the guest),
+    and a shared root that is, contains or lies inside a protected folder (`overlaps_protected`)."""
+    if isinstance(state, Refusal):
+        return state
+    if (not isinstance(state, MachineState) or protected is None or isinstance(protected, (str, bytes))
+            or not protected):
+        return Refusal(*GUEST_INCOMPLETE)
+    if state.running and (state.mounts is None or state.shares is None):
+        return Refusal(*GUEST_INCOMPLETE)
+    refusal = machine_refusal(spec, state)
+    if refusal is not None:
+        return refusal
+    if overlaps_protected(machine_workspace_root(spec), protected):
+        return Refusal("machine_share_protected", "CoCoLo's machine shares a folder that is, holds or lies inside "
+                       "CoCoLo's private state, its private scratch or your home folder, so no run is started on it")
+    return None
+
+
+def engine_mount_refusal(layout: ShareLayout | None, mounts: object, protected: Sequence[str],
+                         writable: Sequence[str] = (), *,
+                         intended: Sequence[tuple[str, str, bool]] | None = None) -> Refusal | None:
+    """H-N09: a container's mounts (podman inspect `Mounts`, or a planned list of the same shape) against the layout.
+    Only tmpfs and binds are allowed; a bind is the fixed /dev/null marker or a folder strictly inside a child share
+    of the layout (on a machine; `layout` None off a Mac checks protected folders only), never the root, the egress
+    records or login staging, never a protected folder, its inside or a folder above it. Only the targets in
+    `writable` may be writable. An incomplete or ambiguous table refuses, and so does an empty one (podman always
+    reports at least the workspace).
+    Fix round 1 (A1): the table must be exactly ONE run's. Given `intended` (the approved launch's (source, target,
+    writable) rows), every row must be one of them and none may be missing. Without it, every bind (but /dev/null)
+    must be the /workspace bind's folder or inside it, or (with a layout) the one bridge input leaf of the run."""
+    incomplete = Refusal(*GUEST_INCOMPLETE)
+    if not isinstance(mounts, list) or not mounts or len(mounts) > MAX_ENGINE_MOUNTS or not protected:
+        return incomplete
+    targets = set()
+    reach = Refusal("mount_outside_layout", "A container mount is not a workspace or bridge input of CoCoLo's shared "
+                    "folder, or reaches CoCoLo's private state, scratch or your home; nothing was started.")
+    rows, sources = [], []
+    for mount in mounts:
+        if not isinstance(mount, dict):
+            return incomplete
+        kind, source, target, rw = (mount.get("Type"), mount.get("Source"), mount.get("Destination"),
+                                    mount.get("RW"))
+        if (type(target) is not str or not target.startswith("/") or "\0" in target or target in targets
+                or ".." in target.split("/") or type(rw) is not bool):
+            return incomplete
+        targets.add(target)
+        rows.append((source, target, rw))
+        if rw and target not in writable:
+            return reach
+        if kind == "tmpfs":
+            continue
+        if kind != "bind" or type(source) is not str or not source.startswith("/") or "\0" in source:
+            return incomplete
+        if source == "/dev/null":
+            if rw:
+                return reach
+            continue
+        if overlaps_protected(source, protected):
+            return reach
+        if layout is not None:
+            canonical = _canonical(source)
+            inside = any(canonical.startswith(_canonical(layout.folder(role)) + "/") for role in CHILD_SHARE_ROLES)
+            if not inside:
+                return reach
+        sources.append((target, _canonical(source)))
+    if intended is not None:
+        try:
+            wanted = sorted((tuple(row) for row in intended), key=repr)
+        except TypeError:
+            return incomplete
+        return None if sorted(rows, key=repr) == wanted else reach
+    workspace = [source for target, source in sources if target == WORKSPACE_TARGET]
+    if len(workspace) != 1:
+        return reach
+    inputs = set()
+    for _target, source in sources:
+        if source == workspace[0] or source.startswith(workspace[0].rstrip("/") + "/"):
+            continue
+        if layout is not None and os.path.dirname(source) == _canonical(layout.bridge_scratch):
+            inputs.add(source)
+            continue
+        return reach
+    return reach if len(inputs) > 1 else None
+
+
+def _is_or_above(path: str, folder: str) -> bool:
+    """True when `path` is `folder` or a folder above it, by canonical path or identity on disk."""
+    canonical, chain = _canonical(path), _chain(_canonical(folder))
+    if canonical in chain:
+        return True
+    here = _identity(canonical)
+    return here is not None and here in {found for found in map(_identity, chain) if found is not None}
+
+
 def machine_start(runner: PodmanRunner, spec: MachineSpec, timeout: float = MACHINE_START_TIMEOUT_SECONDS
                   ) -> Refusal | None:
     """Start CoCoLo's own machine (never any other); None when podman reports it started."""
@@ -1611,7 +1798,11 @@ class ContainerRuntime:
 
     def _machine_refusal(self) -> Refusal | None:
         state = inspect_machine(self.runner, self.machine_spec, self.host_files, self.command_timeout)
-        return state if isinstance(state, Refusal) else machine_refusal(self.machine_spec, state)
+        try:
+            protected = protected_roots(self.state_root)
+        except ValueError:
+            protected = None
+        return guest_layout_refusal(self.machine_spec, state, protected)  # H-N09: the production guest adapter
 
     # -- identity (CS-1)
     def identity(self, run_id: str, kind: str = RUN_KIND) -> ContainerIdentity:
@@ -1938,6 +2129,18 @@ class ContainerRuntime:
                                    "automatically)", cleanup)
                 return Refusal("create_failed", "podman could not create the container: "
                                + _first_line(created.stderr), cleanup)
+            # H-N09 fix round 1 (A1): every launch, read-only and runner-write, reads the created container's
+            # EFFECTIVE mounts back before it starts and refuses (and removes it) unless they are exactly this launch's
+            # approved plan and keep out of the protected folders and the layout's non-child roles.
+            refusal = self._effective_mount_refusal(spec, identity)
+            if refusal is not None:
+                # Fix round 2 (B2): never started either way; when the removal fails the stop result is handed back
+                # (not gone), so the launcher keeps the run's custody until a later stop proves it gone.
+                cleanup = self.stop(identity.name, grace_seconds=0)
+                return Refusal("start_check_failed", "the container was refused before it started because its mounts "
+                               "failed the check: " + refusal.message.rstrip(".") + (
+                                   "; it was removed." if cleanup.gone else
+                                   "; it could not be proven removed, so its slot is held until it is."), cleanup)
             started = self._podman(["start", identity.name])
             if started.returncode != 0:
                 return Refusal("start_failed", "podman could not start the container: " + _first_line(started.stderr),
@@ -2139,6 +2342,62 @@ class ContainerRuntime:
         return Launched(identity, container_id, cgroup_path,
                         tuple(checks) + (("timeout backstop", note),) if note else tuple(checks))
 
+    def _planned_mounts(self, spec: ContainerSpec, binds, masks) -> list[tuple[str, str, bool]]:
+        """The approved launch's bind mounts as podman reports them: (source, target, writable). Merge of U17a (no
+        login mount, GL-CON-11) and U17g (read-only containment marker, OD-4): the credential-free workspace, the
+        marker, the read-only git view and its masks; a login mount is never expected."""
+        from .child_launch import CHILD_CONTAINMENT_FILE
+        return ([(spec.workspace, WORKSPACE_TARGET, bool(spec.workspace_writable)),
+                 ("/dev/null", CHILD_CONTAINMENT_FILE, False)]
+                + [(source, target, False) for source, target in binds]
+                + [("/dev/null", target, False) for target in masks])
+
+    def _child_mount_guard(self) -> tuple[str, tuple[str, ...]]:
+        """H-N09 fix round 1 (A1/A3): (the shared root, what no child mount may reach). The root is the machine's one
+        shared folder on a Mac, else the workspace base (Linux, where `container_launch.egress_paths` puts the same
+        roles). Guarded: `protected_roots` (state root and private scratch; fails closed) plus the layout's roles no
+        child is ever given (the egress records and login staging). ValueError when any of it is unknown."""
+        if self.machine_spec is not None:
+            root = machine_workspace_root(self.machine_spec)
+            if isinstance(root, Refusal):
+                raise ValueError("the shared root of CoCoLo's machine is not usable")
+        elif self.workspace_base is not None:
+            root = os.path.realpath(self.workspace_base)
+        else:
+            raise ValueError("no shared root or workspace base is known")
+        layout = share_layout(root)
+        return layout.root, (*protected_roots(self.state_root), layout.egress, layout.login_staging)
+
+    def _effective_mount_refusal(self, spec: ContainerSpec, identity: ContainerIdentity) -> Refusal | None:
+        """H-N09 fix round 1 (A1): the created (not started) container's effective mounts (podman inspect) against
+        the exact approved plan (`_planned_mounts`, built again now), the protected folders and the layout's roles. An
+        unreadable inspection, unknown protected folders or a plan that cannot be built again refuse."""
+        incomplete = Refusal(*GUEST_INCOMPLETE)
+        try:
+            info = self._inspect(identity.name)
+            binds, masks, _hidden, _environment = self._repository_view(spec)
+            intended = self._planned_mounts(spec, binds, masks)
+            root, guarded = self._child_mount_guard()
+        except _Refused as refused:
+            return refused.refusal
+        except (ValueError, OSError, TypeError):
+            return incomplete
+        if not isinstance(info, dict):
+            return incomplete
+        mounts = info.get("Mounts")
+        writable = (WORKSPACE_TARGET,) if spec.workspace_writable else ()
+        # Fix round 2 (B4): on a machine, the approved layout of its shared root, so every planned source must lie
+        # inside a child share role (workspaces, bridge inputs); off a Mac (no machine) the protected roots guard.
+        layout = share_layout(root) if self.machine_spec is not None else None
+        refusal = engine_mount_refusal(layout, mounts, guarded, writable, intended=intended)
+        if refusal is not None:
+            return refusal
+        for source, _target, _rw in intended:
+            if source != "/dev/null" and _is_or_above(source, root):
+                return Refusal("mount_outside_layout", "A container mount is CoCoLo's shared folder or a folder "
+                               "above it; nothing was started.")
+        return None
+
     def _start_checks(self, spec: ContainerSpec, identity: ContainerIdentity,
                       info: Mapping, backstop: bool = True) -> tuple[list[tuple[str, str]], list[str]]:
         checks: list[tuple[str, str]] = []
@@ -2176,15 +2435,8 @@ class ContainerRuntime:
         if host.get("ReadonlyRootfs") is not True:
             problems.append("the root filesystem is not read-only")
         mounts = [(m.get("Source"), m.get("Destination"), m.get("RW")) for m in info.get("Mounts") or []]
-        # Merge of U17a (no login mount, GL-CON-11) and U17g (read-only containment marker, OD-4): the credential-free
-        # workspace plus the marker; a login mount is never expected.
-        from .child_launch import CHILD_CONTAINMENT_FILE
-        wanted_mounts = [(spec.workspace, WORKSPACE_TARGET, bool(spec.workspace_writable)),
-                         ("/dev/null", CHILD_CONTAINMENT_FILE, False)]
-        extra = [(source, target, False) for source, target in binds] + [("/dev/null", target, False)
-                                                                           for target in masks]
         # GL-CON-3c / GL-CON-11: the same mounts as a multiset (podman need not keep their order; duplicates still count)
-        differ = sorted(mounts, key=repr) != sorted(wanted_mounts + extra, key=repr)
+        differ = sorted(mounts, key=repr) != sorted(self._planned_mounts(spec, binds, masks), key=repr)
         if differ:
             problems.append("the mounts differ from the credential-free workspace and read-only git view")
         networks = sorted((info.get("NetworkSettings") or {}).get("Networks") or {})

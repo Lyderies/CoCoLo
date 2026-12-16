@@ -415,8 +415,9 @@ class MachineLaunchCase(StateCase):
         from tests.test_container_runtime import FakeClock
         from codex_agents.launch_journal import LaunchJournal
         self.bridge, self.write_intent = BRIDGE, write_intent
-        self.workspace = self.root / 'run'
-        self.workspace.mkdir()
+        # H-N09 B4: a machine launch's run workspace lies in the share layout's child role <share>/workspaces/.
+        (self.root / 'workspaces').mkdir(mode=0o700)
+        self.workspace = Path(tempfile.mkdtemp(dir=self.root / 'workspaces'))  # a fresh 0700 run folder
         self.seccomp = self.tmp / 'seccomp.json'
         self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
