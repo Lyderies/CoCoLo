@@ -165,7 +165,8 @@ def validate_runner_write_plan(plan, runtime, spec):
         layout = share_layout(root)
     table = [{'Type': 'bind', 'Source': source, 'Destination': target, 'RW': writable}
              for source, target, writable in plan.mounts]
-    if engine_mount_refusal(layout, table, protected_roots(runtime.state_root), writable=(WORKSPACE_TARGET,)):
+    if engine_mount_refusal(layout, table, protected_roots(runtime.state_root), writable=(WORKSPACE_TARGET,),
+                            intended=plan.mounts):
         raise ValueError('the runner-write mount plan reaches a protected folder or leaves the shared layout')
     return plan
 
@@ -428,6 +429,14 @@ def egress_paths(runtime, config=None):
     return authority, records
 
 
+def _require_private_folder(folder):
+    """ValueError unless `folder` is a real folder (no link), owned by this user, mode 0700 (nothing for others)."""
+    info = os.lstat(folder)
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
+            or os.path.realpath(folder) != str(folder)):
+        raise ValueError('an egress folder is not a private folder of this user (owner, mode 0700, no link)')
+
+
 def networks_for_runtime(runtime, config):
     """One project's network manager, on exactly the runtime's bound runner and state root."""
     from .run_network import RunNetworks
@@ -444,6 +453,10 @@ def networks_for_runtime(runtime, config):
         raise ValueError('the shared root for the egress records does not exist')
     for folder in (records.parent, records):  # owner-only, made one by one (never the shared root itself)
         folder.mkdir(mode=0o700, exist_ok=True)
+    # Fix round 1 (A2): a folder that already existed is used only when it is still a real folder (not a link), owned
+    # by this user and closed to everyone else; the records folder is mounted into the proxy, the authority never.
+    for folder in (authority, records.parent, records):
+        _require_private_folder(folder)
     return RunNetworks(runtime.project_id, str(records), config.image, authority_dir=str(authority),
         name_prefix=config.name_prefix, runner=runtime.runner, state_root=str(runtime.state_root))
 

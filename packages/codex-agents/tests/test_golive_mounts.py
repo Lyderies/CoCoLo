@@ -14,6 +14,7 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from tests.support import TEMP_ROOT
+from tests.test_container_runtime import RuntimeCase
 from test_framework import requirements
 from codex_agents import container_launch, runner_store
 from codex_agents.launch_journal import LaunchJournal
@@ -1042,3 +1043,229 @@ class SharedRootLayoutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             container_launch.validate_runner_write_plan(container_launch.runner_write_mount_plan(elsewhere, spec),
                                                         elsewhere, writable)
+
+    # -- fix round 1 (H-N09 review A1-A4)
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_engine_mount_table_refuses_empty_and_extra_otherwise_permitted_binds(self):
+        from codex_agents import container_runtime as cr
+        layout = cr.share_layout(str(self.shared))
+        protected = cr.protected_roots(self.state)
+        other = self.shared / 'workspaces' / 'other-project'
+        other.mkdir()
+        good = [{'Type': 'bind', 'Source': str(self.workspace), 'Destination': '/workspace', 'RW': False},
+                {'Type': 'bind', 'Source': str(self.scratch), 'Destination': '/run/cocolo/input', 'RW': False}]
+        self.assertIsNone(cr.engine_mount_refusal(layout, good, protected))
+        # An empty table is never a complete answer (podman always reports the workspace).
+        self.assertEqual('guest_mounts_incomplete', cr.engine_mount_refusal(layout, [], protected).reason)
+        # Another workspace or a second bridge input leaf is inside the allowed roles but is not this run's.
+        second_input = self.shared / 'bridge-inputs' / ('lnc_' + 'e' * 32)
+        second_input.mkdir()
+        for label, row in (('another workspace', {'Source': str(other), 'Destination': '/other'}),
+                           ('another run input', {'Source': str(second_input), 'Destination': '/run/other'})):
+            with self.subTest(label):
+                table = good + [dict({'Type': 'bind', 'RW': False}, **row)]
+                self.assertEqual('mount_outside_layout', cr.engine_mount_refusal(layout, table, protected).reason)
+        # Given the exact approved launch, anything else (added, missing or changed) refuses.
+        intended = [(row['Source'], row['Destination'], row['RW']) for row in good]
+        self.assertIsNone(cr.engine_mount_refusal(layout, good, protected, intended=intended))
+        for label, table in (('extra', good + [{'Type': 'bind', 'Source': str(self.workspace / 'sub'),
+                                                 'Destination': '/sub', 'RW': False}]),
+                             ('missing', good[:1]), ('moved', [dict(good[0], Destination='/elsewhere'), good[1]])):
+            with self.subTest(label):
+                (self.workspace / 'sub').mkdir(exist_ok=True)
+                self.assertEqual('mount_outside_layout', cr.engine_mount_refusal(
+                    layout, table, protected, intended=intended).reason)
+
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_unknown_private_scratch_fails_closed(self):
+        from codex_agents import container_runtime as cr
+        runtime, spec, _identity = self.create_fixture()
+        plan = container_launch.runner_write_mount_plan(runtime, spec)
+        with self.scratch_base(self.base):
+            self.assertIn(str(self.base / 'codex-agents-scratch'), cr.protected_roots(self.state))
+        with mock.patch('codex_agents.host_paths.host_scratch_base', return_value=None):
+            with self.assertRaises(ValueError):
+                cr.protected_roots(self.state)
+            good = self.runtime(machine_spec=self.machine())
+            with mock.patch.object(cr, 'inspect_machine', return_value=self.guest()):
+                self.assertEqual('guest_mounts_incomplete', good._machine_refusal().reason)
+            with self.assertRaises(ValueError):
+                container_launch.validate_runner_write_plan(plan, runtime, replace(spec, workspace_writable=True))
+            with self.assertRaises(ValueError):
+                container_launch.egress_paths(self.runtime())
+
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_identity_alias_is_refused_when_canonical_paths_differ(self):
+        from codex_agents import container_runtime as cr
+        # A bind-style alias (macOS firmlink, bind mount) has another canonical path than its target: model it with
+        # a link whose canonical path is NOT resolved (only the path check is blinded), so only identity can tell.
+        elsewhere = Path(tempfile.mkdtemp(dir=TEMP_ROOT)).resolve()
+        self.addCleanup(os.rmdir, elsewhere)
+        state_alias = elsewhere / 'state-alias'
+        state_alias.symlink_to(self.state)
+        self.addCleanup(state_alias.unlink)
+        base_alias = elsewhere / 'base-alias'
+        base_alias.symlink_to(self.base)
+        self.addCleanup(base_alias.unlink)
+        with mock.patch.object(cr, '_canonical', side_effect=os.path.normpath):
+            # The path is an alias of the protected folder (its identity is in the protected folder's chain).
+            self.assertTrue(cr.overlaps_protected(str(state_alias), (str(self.state),)))
+            # The path is an alias of a folder above the protected one.
+            self.assertTrue(cr.overlaps_protected(str(base_alias), (str(self.state),)))
+            # The protected folder is named by an alias that is the path itself.
+            self.assertTrue(cr.overlaps_protected(str(self.state), (str(state_alias),)))
+            # The protected folder is named by an alias of a folder above the path (the path lies inside it).
+            self.assertTrue(cr.overlaps_protected(str(self.workspace), (str(base_alias),)))
+            self.assertFalse(cr.overlaps_protected(str(self.workspace), (str(state_alias),)))
+
+    @requirements('GL-CON-10', 'GL-STORE-1')
+    def test_run_networks_keep_every_authority_record_out_of_the_proxy_records_folder(self):
+        from codex_agents import container_runtime as cr, run_network
+        self.create_fixture()  # the reviewed image recipe stands in for a built image
+        runtime = self.runtime()
+        config = replace(self.config(), image='python@sha256:' + 'a' * 64)
+        manager = container_launch.networks_for_runtime(runtime, config)
+        records, authority = Path(manager.records_dir), Path(manager.authority_dir)
+        # Every record the manager writes: the policy lock (authority), the proxy ownership record, its lock and its
+        # owner alert (<state>/egress-proxies), the private seccomp copy (<state>/container-profiles).
+        with container_launch.network_policy(manager, wait=1):
+            pass
+        with manager._proxy_lock():
+            manager._write_record('a' * 64, 'b' * 64)
+            manager._replacement_alert()
+            with cr.private_seccomp(manager.seccomp_profile, manager.state_root) as profile:
+                self.assertTrue(Path(profile).is_relative_to(self.state))
+                arguments, _digest = manager._proxy_arguments(profile)
+        written = {Path(manager.proxy_record), Path(manager.proxy_record).with_suffix('.lock'),
+                   Path(manager.proxy_record).with_suffix('.alert'), authority / 'policy.lock'}
+        for path in written:
+            self.assertTrue(path.is_file(), path)
+            self.assertTrue(path.is_relative_to(self.state), path)
+            self.assertFalse(path.is_relative_to(self.shared), path)
+        self.assertEqual(self.state / run_network.PROXY_RECORD_FOLDER, Path(manager.proxy_record).parent)
+        self.assertEqual([], sorted(os.listdir(records)), 'no authority record is ever in the proxy records folder')
+        self.assertEqual([self.store.project_id], os.listdir(records.parent))
+        # The proxy mounts exactly the records folder; the policy lives in its own tmpfs, sent by exec.
+        self.assertEqual([f'--volume={records}:/records:rw'], [a for a in arguments if a.startswith('--volume=')])
+        self.assertTrue(run_network.egress_proxy.POLICY_PATH.startswith('/tmp/'))
+
+    @requirements('GL-CON-10', 'GL-STORE-1')
+    def test_unsafe_existing_egress_records_folders_are_refused(self):
+        config = replace(self.config(), image='python@sha256:' + 'a' * 64)
+        egress = self.shared / 'egress'
+        records = egress / self.store.project_id
+        authority = self.store.root.parent / 'egress'
+        elsewhere = self.base / 'elsewhere'
+        elsewhere.mkdir()
+
+        def made(folder, mode):
+            folder.mkdir()
+            os.chmod(folder, mode)  # exactly this mode, whatever the umask
+
+        cases = (('shared egress folder open to others', lambda: made(egress, 0o755)),
+                 ('records folder open to others', lambda: (made(egress, 0o700), made(records, 0o750))),
+                 ('records folder is a link', lambda: (made(egress, 0o700), records.symlink_to(elsewhere))),
+                 ('authority folder open to others', lambda: made(authority, 0o755)))
+        for label, make in cases:
+            with self.subTest(label):
+                try:
+                    make()
+                    with self.assertRaises(ValueError):
+                        container_launch.networks_for_runtime(self.runtime(), config)
+                finally:
+                    for folder in (records, egress, authority):
+                        if folder.is_symlink():
+                            folder.unlink()
+                        elif folder.exists():
+                            os.rmdir(folder)
+        # Another owner: the folder is refused even with the right mode.
+        uid = os.getuid()
+        manager = container_launch.networks_for_runtime(self.runtime(), config)
+        self.assertEqual(str(records), manager.records_dir)
+        with mock.patch('os.getuid', return_value=uid + 1), self.assertRaises(ValueError):
+            container_launch.networks_for_runtime(self.runtime(), config)
+
+
+class EffectiveMountReadbackTests(RuntimeCase):
+    """H-N09 fix round 1 (A1): after create and BEFORE start, the container's effective mounts are read back from
+    podman and compared with the exact approved launch and the layout's protected roles."""
+    __why_not_scenario__ = ('The real runtime over the injected fake podman; containers stay off, no engine runs.')
+
+    def setUp(self):
+        super().setUp()
+        self.scratch = os.path.join(self.root, 'host-scratch')
+        os.mkdir(self.scratch, 0o700)
+        from codex_agents import host_paths
+        self.enterContext(mock.patch.object(host_paths, 'host_scratch_base', return_value=self.scratch))
+        self.original_inspect = self.podman.inspect_json
+        self.changes = None
+
+        def inspect_json(container):
+            found = self.original_inspect(container)
+            if container.status == 'created' and self.changes is not None:
+                found['Mounts'] = self.changes(found['Mounts'])
+            return found
+        self.podman.inspect_json = inspect_json
+
+    def assert_refused_before_start(self, spec):
+        before = set(self.podman.containers)
+        self.podman.calls.clear()
+        result = self.launch(spec)
+        self.assert_refused(result, 'start_check_failed')
+        self.assertIn('before it started', result.message)
+        self.assertEqual([], self.podman.commands('start'))
+        self.assertEqual(before, set(self.podman.containers), 'the refused container was removed')
+        self.assertTrue(self.podman.commands('rm'))
+
+    @requirements('GL-CON-1', 'GL-STORE-1')
+    def test_effective_mounts_are_read_back_against_the_exact_plan_before_start(self):
+        result = self.launch()
+        self.assertTrue(result.ok, result)
+        verbs = [call[:2] for call in self.podman.calls]
+        create = next(i for i, v in enumerate(verbs) if v[0] == 'create')
+        start = next(i for i, v in enumerate(verbs) if v[0] == 'start')
+        self.assertIn(('container', 'inspect'), verbs[create:start], 'the mounts are read back between create and start')
+        other = os.path.join(self.root, 'other-workspace')
+        os.mkdir(other)
+        state = os.path.join(self.root, 'state')
+        bind = {'Type': 'bind', 'RW': False}
+        for label, change in (
+                ('another workspace added', lambda m: m + [dict(bind, Source=other, Destination='/other')]),
+                ('the state root added', lambda m: m + [dict(bind, Source=state, Destination='/state')]),
+                ('the workspace writable', lambda m: [dict(row, RW=True) if row['Destination'] == '/workspace'
+                                                      else row for row in m]),
+                ('the workspace replaced', lambda m: [dict(row, Source=other) if row['Destination'] == '/workspace'
+                                                      else row for row in m]),
+                ('the marker dropped', lambda m: [row for row in m if row['Source'] != '/dev/null']),
+                ('an empty table', lambda m: []), ('no table', lambda m: None)):
+            with self.subTest(label):
+                self.changes = change
+                self.assert_refused_before_start(self.spec(run_id='run:' + label.replace(' ', '-')))
+
+    @requirements('GL-CON-1', 'GL-CON-10', 'GL-STORE-1')
+    def test_a_planned_workspace_reaching_the_layout_roles_or_private_scratch_is_refused_before_start(self):
+        # Linux (no machine): the layout's roles live in the workspace base, exactly where egress_paths puts them.
+        for label, folder in (('egress records', os.path.join(self.root, 'egress', self.project)),
+                              ('login staging', os.path.join(self.root, 'login-staging', 'x')),
+                              ('bridge private scratch', os.path.join(self.scratch, 'codex-agents-scratch', 'run'))):
+            with self.subTest(label):
+                os.makedirs(folder, mode=0o700)
+                self.assert_refused_before_start(self.spec(run_id='run:' + label.replace(' ', '-'), workspace=folder))
+        # Unknown private scratch: refused (fail closed), never launched with a smaller protected set.
+        from codex_agents import host_paths
+        with mock.patch.object(host_paths, 'host_scratch_base', return_value=None):
+            self.assert_refused_before_start(self.spec(run_id='run:no-scratch'))
+
+    @requirements('GL-CON-1')
+    def test_the_machine_layout_names_the_shared_root_roles(self):
+        from codex_agents import container_runtime as cr
+        machine = cr.MachineSpec(name='cocolo', workspace_root=os.path.join(self.root, 'share'), memory_mib=4096,
+                                 cpus=2, disk_gib=30, workspace_base=self.root)
+        runtime = self.make_runtime()
+        runtime.machine_spec = machine
+        root, guarded = runtime._child_mount_guard()
+        self.assertEqual(os.path.join(self.root, 'share'), root)
+        for name in ('egress', 'login-staging'):
+            self.assertIn(os.path.join(self.root, 'share', name), guarded)
+        self.assertIn(os.path.join(self.root, 'state'), guarded)
+        self.assertIn(os.path.join(self.scratch, 'codex-agents-scratch'), guarded)

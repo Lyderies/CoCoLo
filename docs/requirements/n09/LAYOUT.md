@@ -29,20 +29,72 @@ so links, case aliases and macOS firmlinks count):
 On Linux there is no machine: the same subfolders live in the workspace base (the configured
 `workspace_base`, else `$XDG_RUNTIME_DIR`), and the same protected folders are refused.
 
-## What the code now does (unit-proven, gates still closed)
+## Proposed versus enforced (fix round 1, A5)
 
-- The production egress manager writes the proxy's records to `<shared root>/egress/<project id>/`
-  (`container_launch.egress_paths` / `networks_for_runtime`); the policy lock stays in the protected
-  authority folder under the state root (`network_policy`, `RunNetworks.authority_dir`). The proxy ownership
-  record and the launch journal stay in the state root.
-- The production VM guest adapter (`container_runtime.guest_layout_refusal`) runs before every container
-  create on a machine (`ContainerRuntime._machine_refusal`) and in the HM-5 health check (`health_vm`): an
-  incomplete guest inspection, any share but the one root (by podman's tag), any nested mount or second
-  mount of the share in the guest, or a root that reaches a protected folder is refused.
-- `container_runtime.engine_mount_refusal` checks an engine (or planned) mount table against the layout.
-- The runner-write mount plan (`container_launch.runner_write_mount_plan` / `validate_runner_write_plan`) is
-  built from the read-only plan of the same launch, differs from it only in `/workspace` being writable, and
-  is validated before every write launch; the read-only plan and its dispatch guards are unchanged.
+PROPOSED (owner decision, not yet true on any machine): the folder names above, that workspaces and bridge
+inputs are created inside `<root>/workspaces/` and `<root>/bridge-inputs/`, and the machine itself. Today
+nothing creates these folders except the egress records folder (below), and the bridge still prepares its run
+workspaces in its private scratch (`bridge.private_workspace`), which the checks below now REFUSE as a child
+mount: moving workspaces into the shared root is integration work before activation (STATUS.md H-N09-4).
+
+ENFORCED in code (unit-proven only; containers stay off, no live proof yet; paths are under
+`packages/codex-agents/native-package/.codex/orchestration/codex_agents/`):
+
+- Effective mounts, every launch (read-only AND runner-write): after `podman create` and BEFORE `podman start`,
+  `ContainerRuntime._launch_reviewed` (container_runtime.py:2135) calls `_effective_mount_refusal`
+  (container_runtime.py:2366), which reads the created container's `Mounts` with podman inspect and refuses and
+  removes the container unless they equal the approved plan exactly (`_planned_mounts`, container_runtime.py:2340,
+  the same rows the create arguments use), only `/workspace` is writable and only for runner-write, nothing reaches
+  the protected folders, the egress records or login staging (`_child_mount_guard`, container_runtime.py:2350),
+  and no mount is the shared root or a folder above it (`_is_or_above`, container_runtime.py:1699). The existing
+  after-start read-back (`_start_checks`, container_runtime.py:2431) still compares the mounts again.
+- `engine_mount_refusal` (container_runtime.py:1632) refuses an empty or unreadable table, and any row outside the
+  exact intended launch (given `intended`) or, without it, any bind that is not the run's own workspace or its one
+  bridge input leaf.
+- Protected folders (`protected_roots`, container_runtime.py:1594): the state root and the host's private scratch
+  containers. When the scratch base cannot be found it raises (fail closed); every caller then refuses: the guest
+  adapter (`_machine_refusal`, container_runtime.py:1802; `health_vm.py:192`), the launch read-back, the runner-write
+  plan and `egress_paths`.
+- The production VM guest adapter (`guest_layout_refusal`, container_runtime.py:1610) runs before every create on
+  a machine and in HM-5, as before.
+- Egress: the proxy's records folder is `<shared root>/egress/<project id>/` (`egress_paths`, container_launch.py:419);
+  `networks_for_runtime` (container_launch.py:440) refuses an existing authority, `egress` or records folder that is
+  a link, not this user's or not mode 0700 (`_require_private_folder`, container_launch.py:432). The proxy mounts
+  only that folder (run_network.py:443, read back exactly at run_network.py:690). Every authority record stays in
+  the state root (STATUS.md "Records RunNetworks writes").
+- The runner-write plan (`validate_runner_write_plan`, container_launch.py:144) now also requires the exact plan rows
+  (container_launch.py:169), before any network or container exists.
+
+## Linux (no machine, layout None for the guest adapter)
+
+There is no VM guest to inspect, so `guest_layout_refusal` is not used. Linux is protected by the same per-launch
+read-back: `_child_mount_guard` takes the workspace base as the root (exactly where `egress_paths` puts the egress
+records), so on Linux every launch also refuses a mount that reaches the state root, `$XDG_RUNTIME_DIR`'s private
+scratch containers, `<base>/egress`, `<base>/login-staging`, or the base or anything above it. Without
+`$XDG_RUNTIME_DIR` every launch is refused (fail closed). Containers on Linux run with no host share beyond these
+binds (no machine); the live probes below still have to show it.
+
+## Login staging
+
+Nothing in CoCoLo creates, writes or mounts `<root>/login-staging/` today; it is only a reserved name, kept so that
+H-U21C-2 can use it if the trusted login mechanism needs it. It holds no credentials at rest (it does not exist), and
+it is kept out of child reach in code: every launch refuses a mount that is, holds or lies inside it
+(`_child_mount_guard`), and on a machine `engine_mount_refusal` accepts binds only inside the workspace and bridge
+input roles. If H-U21C-2 needs it, that unit must show that it holds no credential at rest and is mounted into no
+container; otherwise it is dropped from the layout.
+
+## Secrets outside the CoCoLo state that stay unshared
+
+- Your home folder and everything above it are never the shared root (`machine_workspace_root`); on a Mac only the
+  one root is shared, so `~/.ssh`, `~/.codex`, `~/.claude`, `~/.config` and every other provider or tool
+  configuration in your home are not visible in the guest unless the root is placed over them, which the home
+  check refuses for the home itself. The proposal puts the root in its own folder (for example `~/CoCoLo/share`),
+  never above or holding those folders.
+- Inside a child: no login mount is ever planned (GL-CON-11, `_planned_mounts`), the environment is the reviewed one
+  (`login_store.child_environment`, read back by `effective_start_problems`), and HOME is a private tmpfs.
+- Not enforced by name today: a shared root placed inside your home next to (not over) `~/.ssh` is accepted; the
+  checks rely on the root holding only CoCoLo's folders. A named exclusion list for home secrets is not built
+  (STATUS.md, open).
 
 ## How the owner creates CoCoLo's machine while containers are off
 

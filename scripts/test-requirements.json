@@ -3065,6 +3065,9 @@
  },
  "GL-CON-1": {
   "checks": [
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_planned_workspace_reaching_the_layout_roles_or_private_scratch_is_refused_before_start",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_effective_mounts_are_read_back_against_the_exact_plan_before_start",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_the_machine_layout_names_the_shared_root_roles",
    "codex:tests.test_golive_mounts.MountPlanTests.test_bounded_or_unreadable_inventory_refuses_and_recovers",
    "codex:tests.test_golive_mounts.MountPlanTests.test_create_arguments_bind_exact_plan_and_exclude_private_canaries",
    "codex:tests.test_golive_mounts.MountPlanTests.test_create_arguments_bind_spec_authority_and_do_not_parse_command_as_options",
@@ -3087,13 +3090,17 @@
    "codex:tests.test_golive_mounts.MountPlanTests.test_scratch_is_recorded_control_parent",
    "codex:tests.test_golive_mounts.MountPlanTests.test_secret_descendants_and_inode_aliases_in_any_share_refuse",
    "codex:tests.test_golive_mounts.MountPlanTests.test_workspace_matches_registered_project",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_engine_mount_table_refuses_empty_and_extra_otherwise_permitted_binds",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_engine_mount_table_refuses_extra_aliased_writable_and_unreadable_mounts",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_guest_adapter_refuses_incomplete_or_unreadable_guest_inspection",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_identity_alias_is_refused_when_canonical_paths_differ",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_production_machine_check_and_health_check_use_the_guest_adapter",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_mount_plan_differs_from_read_only_only_in_workspace_mode",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_plan_refuses_store_state_scratch_sibling_or_ancestor",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_unknown_private_scratch_fails_closed",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_vm_guest_adapter_refuses_extra_aliased_and_protected_shares",
    "codex:tests.test_golive_probe.ProbeTests.test_state_scratch_store_reads_refused_pass_and_fail",
+   "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_a_networked_write_launch_validates_the_plan_before_its_network_or_container",
    "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_every_write_launch_validates_the_separate_runner_write_mount_plan_first"
   ],
   "source": "tests/requirements/s26-golive-u6c.json#GL-CON-1",
@@ -3101,6 +3108,7 @@
  },
  "GL-CON-10": {
   "checks": [
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_planned_workspace_reaching_the_layout_roles_or_private_scratch_is_refused_before_start",
    "codex:tests.test_golive_mounts.MountPlanTests.test_current_run_leaf_only",
    "codex:tests.test_golive_mounts.MountPlanTests.test_effective_mounts_require_exact_sources_targets_modes_and_handles",
    "codex:tests.test_golive_mounts.MountPlanTests.test_forged_private_locations_login_mounts_and_writable_mounts_refuse",
@@ -3116,6 +3124,8 @@
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_machine_egress_records_live_in_the_one_shared_root",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_production_egress_records_are_outside_the_state_root",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_production_machine_check_and_health_check_use_the_guest_adapter",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_run_networks_keep_every_authority_record_out_of_the_proxy_records_folder",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_unsafe_existing_egress_records_folders_are_refused",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_vm_guest_adapter_refuses_extra_aliased_and_protected_shares",
    "codex:tests.test_golive_probe.ProbeTests.test_vm_shares_pass_and_fail",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_ca_key_private_certificate_only_launch_plan_and_real_tls"
@@ -4105,6 +4115,7 @@
    "codex:tests.test_golive_git_admission.AdmissionLaunchTests.test_Y3_Z6_start_runner_records_before_create_and_retires_on_record_failure",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_mount_plan_differs_from_read_only_only_in_workspace_mode",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_plan_refuses_store_state_scratch_sibling_or_ancestor",
+   "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_a_networked_write_launch_validates_the_plan_before_its_network_or_container",
    "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_every_write_launch_validates_the_separate_runner_write_mount_plan_first",
    "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_read_only_dispatch_still_refuses_writable_config",
    "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_runner_write_profile_is_the_only_writable_route",
@@ -4443,11 +4454,18 @@
  },
  "GL-STORE-1": {
   "checks": [
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_planned_workspace_reaching_the_layout_roles_or_private_scratch_is_refused_before_start",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_effective_mounts_are_read_back_against_the_exact_plan_before_start",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_egress_records_inside_state_or_private_scratch_are_refused",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_engine_mount_table_refuses_empty_and_extra_otherwise_permitted_binds",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_engine_mount_table_refuses_extra_aliased_writable_and_unreadable_mounts",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_guest_adapter_refuses_incomplete_or_unreadable_guest_inspection",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_identity_alias_is_refused_when_canonical_paths_differ",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_production_egress_records_are_outside_the_state_root",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_run_networks_keep_every_authority_record_out_of_the_proxy_records_folder",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_plan_refuses_store_state_scratch_sibling_or_ancestor",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_unknown_private_scratch_fails_closed",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_unsafe_existing_egress_records_folders_are_refused",
    "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_vm_guest_adapter_refuses_extra_aliased_and_protected_shares",
    "codex:tests.test_golive_probe.ProbeTests.test_runner_records_unreachable_pass_and_fail",
    "codex:tests.test_golive_store.MountFixTests.test_incomplete_engine_inspection_refuses",

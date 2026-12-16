@@ -1,6 +1,7 @@
 # H-N09 status (builder b-n09, branch fix/111-n09, base af4adf031)
 
-State: built and unit-green; containers stay off; ACTIVATION_BLOCKERS unchanged; version unchanged (0.8.110).
+State: fix round 1 of 2 built and unit-green (review reviews/040-n09-review-run-20261216-234950, findings A1-A5);
+containers stay off; ACTIVATION_BLOCKERS unchanged; version unchanged (0.8.110).
 
 ## What existed before (inspected first)
 
@@ -36,6 +37,54 @@ State: built and unit-green; containers stay off; ACTIVATION_BLOCKERS unchanged;
 
 All in tests/test_golive_mounts.py (SharedRootLayoutTests) and tests/test_golive_profiles.py; no new module or ID.
 
+## Fix round 1 (review A1-A5; requirement -> test, red -> green)
+
+Paths are under packages/codex-agents/native-package/.codex/orchestration/codex_agents/.
+
+- A1 effective mounts on every launch. Existing read-back found and kept: `_start_checks` compares the mounts AFTER
+  start (container_runtime.py:2431). New: `_launch_reviewed` (container_runtime.py:2135) reads the created
+  container's Mounts back BEFORE start (`_effective_mount_refusal`, :2366) against the exact plan
+  (`_planned_mounts`, :2340, now shared by both checks), the protected folders plus the layout's egress and
+  login-staging roles (`_child_mount_guard`, :2350) and the root-or-above rule (`_is_or_above`, :1699); refused
+  containers are removed and `start` is never sent. `engine_mount_refusal` (:1632) refuses an empty table and
+  any bind outside the exact `intended` launch (or, without it, outside the run's own workspace and one bridge
+  input leaf); `validate_runner_write_plan` passes the plan rows as `intended` (container_launch.py:169).
+  Tests: EffectiveMountReadbackTests.test_effective_mounts_are_read_back_against_the_exact_plan_before_start,
+  test_a_planned_workspace_reaching_the_layout_roles_or_private_scratch_is_refused_before_start,
+  test_the_machine_layout_names_the_shared_root_roles; SharedRootLayoutTests.
+  test_engine_mount_table_refuses_empty_and_extra_otherwise_permitted_binds (all red first: no read-back between
+  create and start, launches with egress/login-staging/scratch workspaces started, empty table accepted).
+- A2 records. See "Records RunNetworks writes" below. `networks_for_runtime` refuses an existing authority,
+  `egress` or records folder that is a link, not this user's or not 0700 (`_require_private_folder`,
+  container_launch.py:432). Tests: test_run_networks_keep_every_authority_record_out_of_the_proxy_records_folder,
+  test_unsafe_existing_egress_records_folders_are_refused (red first: unsafe folders accepted).
+- A3 fail closed. `protected_roots` raises when the scratch base is unknown (container_runtime.py:1594); the
+  guest adapter, HM-5, the launch read-back, the write plan and `egress_paths` then refuse.
+  Test: test_unknown_private_scratch_fails_closed (red first: "ValueError not raised").
+- A4 tests. Identity branch isolated by blinding only the canonical path (`_canonical` patched):
+  test_identity_alias_is_refused_when_canonical_paths_differ; networked runner-write:
+  RunnerWriteMountPlanTests.test_a_networked_write_launch_validates_the_plan_before_its_network_or_container.
+  Each new test was shown failing against a temporary break, then reverted: each identity branch removed; the proxy
+  record moved into the records folder; the policy lock moved back to the records folder; write-plan validation
+  skipped; the one-run rule, the empty-table refusal and the `intended` comparison each removed; the layout roles
+  dropped from the guard; the pre-start read-back removed; the private-folder check removed.
+- A5 docs: LAYOUT.md "Proposed versus enforced", "Linux", "Login staging", "Secrets outside the CoCoLo state".
+
+## Records RunNetworks writes (A2, run_network.py read in full)
+
+- `<state>/egress-proxies/<proxy>.json` the proxy ownership record (`proxy_record` :460, `_write_record` :590,
+  read `_read_record` :570, removed `_discard_record` :615), its `.lock` (`_proxy_lock` :465-472) and `.alert`
+  owner alert (`_replacement_alert` :493-507): all in the owner-only state root, never mounted.
+- `<state>/container-profiles/start-*/seccomp.json` private seccomp copy (`cr.private_seccomp`, used at :776).
+- The allowlist policy: never on the host; sent by `podman exec ... --set-policy` into the proxy's own `/tmp`
+  tmpfs (`POLICY_PATH` /tmp/cocolo-egress/policy.json, :454 and :886).
+- Read only: the launch journal `<state>/projects/<id>/launches` (`_require_idle_upgrade` :538-546).
+- `records_dir`: RunNetworks itself writes nothing there; it is the proxy's only mount, `--volume=<records>:/records:rw`
+  (:443), read back exactly (:690) and only read by the host (`records` :1070). The proxy writes `egress.log` there.
+- `<state>/projects/<id>/egress/policy.lock`: the network policy lock (`container_launch.network_policy`, authority
+  folder). No certificate or CA material is written by RunNetworks (none in run_network.py; login_proxy.py is
+  H-U21C-2's and not touched).
+
 ## Open (primary)
 
 - Re-pin: tests/golive_spawn_inventory.json (separate pin commit on this branch, drop it if lanes serialize
@@ -49,6 +98,14 @@ All in tests/test_golive_mounts.py (SharedRootLayoutTests) and tests/test_golive
   and its VM `validate_effective` still refuses; wiring it to `guest_layout_refusal` is the integration owner's.
 
 ## Outgoing hand-offs
+
+- H-N09-4 (fix round 1, from container_runtime.py:2350 `_child_mount_guard`): the bridge prepares run workspaces in
+  its private scratch container (`bridge.private_workspace`, codex_preparation.py:286), which every container launch
+  now refuses as a child mount. Before activation, contained-run workspaces must be prepared in the shared root's
+  `workspaces/` (Mac) / the workspace base (Linux). Receiver: the integration owner (H-U21C-2 lane), unit + native
+  production-caller test; primary to confirm.
+- H-N09-5: a shared root inside the owner's home next to `~/.ssh` or provider config is accepted (only the home itself
+  and above are refused); a named home-secrets exclusion is not built. Receiver: primary/owner decision (LAYOUT.md).
 
 - H-N09-1: docs/requirements/n09/LAYOUT.md "Live probes" 1-3 -> U21 GL-LIVE-1 (live, both platforms).
 - H-N09-2: runner_store.validate_effective VM branch -> integration owner (H-U21C-2 lane), unit + review.

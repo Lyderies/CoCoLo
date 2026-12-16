@@ -272,6 +272,28 @@ class RunnerWriteMountPlanTests(LauncherFixture, unittest.TestCase):
             launcher.start(again, in_image('codex'), workspace=self.workspace, run_tag='0' * 32,
                            deadline_ns=self.deadline())
 
+    @requirements('GL-LAUNCH-1', 'GL-CON-1')
+    def test_a_networked_write_launch_validates_the_plan_before_its_network_or_container(self):
+        launcher = self.launcher()
+        seen = []
+
+        def refuse(plan, runtime, spec):
+            seen.append((plan.workspace, spec.workspace_writable, [t for _, t, rw in plan.mounts if rw]))
+            raise ValueError('refused')
+
+        with mock.patch.object(container_launch, 'validate_runner_write_plan', side_effect=refuse), \
+                mock.patch.object(launcher, 'networks_for',
+                                  side_effect=AssertionError('no network before the plan is valid')), \
+                self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
+            launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
+                                  workspace=self.workspace, run_tag='0' * 32, deadline_ns=self.deadline(),
+                                  networked=True)
+        self.assertEqual('invalid_spec', caught.exception.reason)
+        self.assertIn('runner-write mount plan', str(caught.exception))
+        self.assertEqual([(os.path.realpath(self.workspace), True, ['/workspace'])], seen)
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertEqual([], self.podman.commands('network'))
+
 
 class SealedLaunchTests(LauncherFixture, unittest.TestCase):
     __why_not_scenario__ = 'The sealed launch is exercised on the real launcher over an injected fake podman.'

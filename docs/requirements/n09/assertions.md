@@ -15,3 +15,22 @@ Registry edit (not a test): tests/lifetime_caps.json gains `container_runtime.py
 
 Pins still to re-pin by the primary (not done here): tests/golive_spawn_inventory.json module hashes and the
 runtime digest (see STATUS.md).
+
+## Fix round 1 (review A1-A5)
+
+No existing assertion was changed or removed in fix round 1. Only new tests were added (tests/test_golive_mounts.py:
+five SharedRootLayoutTests methods and the new EffectiveMountReadbackTests class; tests/test_golive_profiles.py:
+one RunnerWriteMountPlanTests method). Product behaviour that existing tests now meet unchanged:
+
+| Existing test | Behaviour change it now passes through | Assertion |
+| --- | --- | --- |
+| test_golive_s20d OrdinaryRepositoryTests.test_a_missing_git_mount_or_mask_is_refused_by_the_start_check (DropsMask) | a dropped mask is now refused before start by the new read-back (still `start_check_failed`, message still names the mounts, container removed) | unchanged |
+| test_golive_mounts test_engine_mount_table_refuses_extra_aliased_writable_and_unreadable_mounts | `engine_mount_refusal` gained a keyword-only `intended` and refuses an empty table; its table still passes the one-run rule | unchanged |
+
+Known failures not caused by this round (both fail at the base 01f35090f; primary's): codex
+test_s47d_claude VersionRecordTests (runtime digest differs from 0.8.110, H-N09-3 version bump) and
+test_golive_transport test_lifetime_registry_existing_entries_are_byte_preserved (pins the sha256 of
+tests/lifetime_caps.json up to the adapters/contained_transport.py entry: the first N09 round inserted
+`container_runtime.py::engine_mount_refusal` inside that pinned prefix; hash at af4adf031 0ea85c8f.. = pinned, at
+01f35090f 84413e2a..). Fix for the primary: move that one entry after the pinned prefix (not done here: registry order
+is pinned by other guards too).
