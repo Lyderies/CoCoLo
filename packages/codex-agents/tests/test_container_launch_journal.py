@@ -113,21 +113,12 @@ def reviewed_fixture(test, root, *, workspace_base=None):
     return {'workspace_base': workspace_base or root, 'state_root': Path(root) / 'state'}
 
 
-def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1, trusted_tls=False):
-    """A launcher over the fake podman, with its journal, podman and clock on the test."""
-    from tests.helper_pins import pin_helpers
-    pin_helpers(test)
-    root = private_folder(test)
-    # The fake host has its own trusted scratch base. Keep protected_roots and
-    # effective-mount validation real, including in a clean sandbox environment.
-    from codex_agents import host_paths
-    test.enterContext(mock.patch.object(host_paths, 'host_scratch_base', return_value=root))
-    test.workspace = os.path.join(root, 'workspace')
-    os.mkdir(test.workspace)
-    test.seccomp = os.path.join(root, 'seccomp.json')
-    Path(test.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
-    test.host = FakeHostFiles()
-    test.podman = TimeoutPodman(test.host)
+def trusted_network_doubles(test, podman, *, trusted_tls=False):
+    """Double listener/TLS effects and inspect a distinct workload peer for fake engines.
+
+    Network ownership, gateway preparation, protected roots and effective mounts
+    still use production checks. Component tests never perform a TLS handshake.
+    """
     from codex_agents import login_proxy
 
     class ListenerProcess(login_proxy.ListenerProcess):
@@ -157,7 +148,7 @@ def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1, trusted_t
             key.write_bytes(b'COMPONENT PRIVATE KEY')
             key.chmod(0o600)
         test.enterContext(mock.patch.object(login_proxy.ProxyTransport, '_certificates', certificates))
-    inspect = type(test.podman).inspect_json
+    inspect = type(podman).inspect_json
 
     def inspected(engine, container):
         info = inspect(engine, container)
@@ -167,7 +158,25 @@ def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1, trusted_t
             if network is not None:
                 row['IPAddress'] = network['subnets'][0]['subnet'].rsplit('.', 1)[0] + '.3'
         return info
-    test.enterContext(mock.patch.object(type(test.podman), 'inspect_json', inspected))
+    test.enterContext(mock.patch.object(type(podman), 'inspect_json', inspected))
+
+
+def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1, trusted_tls=False):
+    """A launcher over the fake podman, with its journal, podman and clock on the test."""
+    from tests.helper_pins import pin_helpers
+    pin_helpers(test)
+    root = private_folder(test)
+    # The fake host has its own trusted scratch base. Keep protected_roots and
+    # effective-mount validation real, including in a clean sandbox environment.
+    from codex_agents import host_paths
+    test.enterContext(mock.patch.object(host_paths, 'host_scratch_base', return_value=root))
+    test.workspace = os.path.join(root, 'workspace')
+    os.mkdir(test.workspace)
+    test.seccomp = os.path.join(root, 'seccomp.json')
+    Path(test.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
+    test.host = FakeHostFiles()
+    test.podman = TimeoutPodman(test.host)
+    trusted_network_doubles(test, test.podman, trusted_tls=trusted_tls)
     test.clock = FakeClock()
     test.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
                         'environment': {'PATH': '/usr/bin:/bin'}}

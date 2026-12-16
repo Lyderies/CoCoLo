@@ -34,7 +34,7 @@ from unittest import mock
 
 from tests.support import SHORT_TMP
 from tests.test_bridge import null_filled, result
-from tests.test_container_launch_journal import TimeoutPodman, reviewed_fixture
+from tests.test_container_launch_journal import TimeoutPodman, reviewed_fixture, trusted_network_doubles
 from tests.test_container_runtime import FakeClock, FakeHostFiles
 from tests.test_lost_run_settlement import LostRunAfterStopTests
 from tests.login_identity_support import observed_sign_in
@@ -178,6 +178,7 @@ class ContainerRunHoldTests(HoldLifecycleTests):
         reviewed_fixture(self, os.path.realpath(folder.name))
         self.podman_host = FakeHostFiles()
         self.podman = TimeoutPodman(self.podman_host)
+        trusted_network_doubles(self, self.podman)
         clock = FakeClock()  # the primitive's own polling only; back-off and sweeps run on real time
 
         def launcher_for(project_id, journal, settings=None):

@@ -323,3 +323,67 @@ with COCOLO_SKIP_REAL_PODMAN=1. They require separate primary live-engine author
 they are not sandbox passes. The Linux listener test also requires Linux. Native
 socket/process reruns still do not substitute for the Mac/Linux live probes,
 trusted VM effective-object evidence or H-U21C2-WS production-caller integration.
+
+## Session 6 — D1852 legacy dispatch fixture sweep (2026-12-17)
+
+Working on committed ae583b6d4, branch fix/112-u21c2; these fixture-only changes
+remain UNCOMMITTED. No production code, test assertion, activation setting or real
+engine changed. AST comparison against HEAD confirms every assert expression,
+assert* call and fail call in all three edited Python files is unchanged.
+
+`ContainerRecoveryHoldTests` and `ContainerRunHoldTests` had the same pre-U21C2
+setup: TimeoutPodman/FakeHostFiles plus FakeNetPodman network inspection, but no
+trusted gateway listener/certificate boundary or distinct inspected workload peer.
+They now call `trusted_network_doubles`, extracted from the already updated
+`test_container_launch_journal.fake_launcher`. The existing FakeNetPodman supplies
+the requested subnet/gateway read-back; the listener double publishes that gateway
+and the workload inspect double supplies the independent .3 peer. Component TLS
+files are synthetic, as in the other recovery fixtures. The shared fake_launcher's
+`trusted_tls=True` path still generates real certificates. Network preparation,
+ownership, journal, filesystem, protected-root and effective-mount checks stay real.
+
+### Grep inventory and disposition
+
+Searched all Python under packages/codex-agents/tests and root tests for
+`ContainerLauncher|launcher_for|FakePodman|TimeoutPodman`, then followed
+`start_dispatch|start_provider|networks_for|networks_for_runtime`, shared
+fake_launcher consumers and inherited/aliased setup methods. Exactly two stale
+service-dispatch fixtures were found, both fixed:
+
+| Modules / fixtures | Disposition |
+|---|---|
+| test_container_recovery.ContainerRecoveryHoldTests | Updated gateway listener/certificate/workload doubles; C4 assertions unchanged. |
+| test_hold_lifecycle.ContainerRunHoldTests | Same update; both C3 methods and inherited assertions unchanged. |
+| test_container_launch_journal.fake_launcher | Extracted its existing doubles for reuse; existing callers retain their setup. |
+| test_s26_container_dispatch, test_golive_identity, test_golive_recovery, test_container_launch | Already use the current shared fake launcher with FakeNetPodman; no stale dispatch fixture. |
+| test_golive_results, test_golive_results_fix1, test_golive_results_fix2, test_golive_results_accc | Follow current dispatch/result/transport setup through inherited or aliased fixtures. |
+| test_golive_logins, test_golive_profiles, test_golive_custody, test_golive_transport, test_golive_routing, test_golive_scope, test_golive_exchange, test_golive_u21_binding, test_s15_owner_caps, test_s47e_acceptance, test_unfreeze_refusals, test_s20_image | Shared fake_launcher consumers, or deliberate pre-launch refusals; no separate old networked dispatch setup. |
+| test_container_stop, test_health_containers, test_golive_orphans, test_container_machine, test_container_machine_wiring, test_golive_activation | Direct launcher fixtures exercise low-level start/stop/recovery, machine selection or gate refusals; no old provider dispatch needing these doubles. Real-engine fixtures remain unchanged. |
+| test_container_runtime, test_test_receipt, test_golive_identity_markers, test_golive_s20d, test_health_vm, test_run_network, test_golive_network, test_s20_security | Remaining fake-engine grep hits test primitives/network components or identity checks, not an old ContainerLauncher provider dispatch. |
+
+### Verification and native hand-off
+
+- Socket-free probe invoked each of the **two actual updated setUp methods**, with
+  only the parent service bootstrap replaced by private project/state folders.
+  For each: real launcher_for, sign-in binding, admission/before observation,
+  start_dispatch and stop all completed over fake engines. Both printed STARTED
+  and stop=True. This proves fixture network preparation, not service recovery.
+  Probe: /private/tmp/u21c2-s6-exercise.py.
+- Registered owner launch, identity, dispatch, lifetime guard and activation run:
+  **140 checks: 138 PASS, 1 SKIP, 1 FAIL**; elapsed 21.177 s, preflight 13.528 s,
+  metadata_errors=[], zero layer violations. Only the unchanged activation K2
+  boot-identity assertion fails; Linux listener proof is skipped on Darwin.
+  Evidence: /private/tmp/u21c2-s6-fixtures.json.run.json and matching .log.
+  Initial system-Python attempt lacked Hypothesis at discovery; rerun used the
+  prepared cocolo-tfvenv interpreter and completed as above.
+- Ruff on all three edited Python files PASS; git diff --check PASS.
+
+Primary native run must include the complete **tests.test_container_recovery**,
+**tests.test_hold_lifecycle** and **tests.test_container_launch_journal** modules,
+plus the existing H-U21C2-NATIVE list. In particular rerun unchanged C4
+`ContainerRecoveryHoldTests.test_C4_a_lost_services_running_container_is_stopped_and_its_slot_freed_by_the_next_service`
+and both C3 methods of `ContainerRunHoldTests`:
+`test_C3_a_cancelled_run_frees_its_slot_once_its_container_is_gone` and
+`test_C3_a_container_that_does_not_stop_keeps_its_slot_until_a_retried_stop_proves_it_gone`.
+Their real service/socket lifecycle cannot be established by this sandbox probe;
+none is counted as a native pass. All earlier native/live hand-offs remain open.

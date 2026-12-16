@@ -53,7 +53,7 @@ import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, REPOSITORY_ROOT, SHORT_TMP
 from tests import real_probe
 from tests.test_container_launch_journal import (BRIDGE, CONTAINER_PROJECT, HANDLE, OTHER_BRIDGE, TimeoutPodman,
-                                                 deadline_ms, private_folder, reviewed_fixture, write_intent)
+                                                 deadline_ms, private_folder, reviewed_fixture, trusted_network_doubles, write_intent)
 from tests.test_bridge import null_filled, result
 from tests.test_container_runtime import FakeClock, FakeHostFiles, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 from tests.test_lost_run_settlement import LostRunAfterStopTests
@@ -688,6 +688,7 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
         reviewed_fixture(self, os.path.realpath(folder.name))
         self.podman_host = FakeHostFiles()
         self.podman = TimeoutPodman(self.podman_host)
+        trusted_network_doubles(self, self.podman)
         clock = FakeClock()  # the primitive's own polling only; back-off and sweeps run on real time
 
         def launcher_for(project_id, journal, settings=None):
