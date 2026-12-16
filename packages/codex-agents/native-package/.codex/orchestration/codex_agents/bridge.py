@@ -73,6 +73,7 @@ from .host_paths import (
     host_scratch_base,
     overlaps_untrusted,
     private_directory,
+    open_private_directories,
     redact_home,
     remove_private_directory,
     temp_roots,
@@ -1670,6 +1671,150 @@ def private_workspace(prefix: str, *, claude: bool, project_root: Path | None) -
         remove_private_directory(workspace)
         raise
     return workspace
+
+
+CONTAINED_EXPORT_RECORD = 'contained-export.json'
+
+
+def _folder_identity(folder: Path) -> list[int]:
+    """Require a private canonical folder, and bind its path to the opened object."""
+    from . import container_launch
+    container_launch._require_private_folder(folder)
+    descriptor = open_private_directories(folder, (), create=False)
+    try:
+        opened, named = os.fstat(descriptor), folder.lstat()
+        if (not stat.S_ISDIR(opened.st_mode) or opened.st_uid != os.geteuid()
+                or stat.S_IMODE(opened.st_mode) != 0o700
+                or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)):
+            raise ValueError('a workspace folder changed identity')
+        return [opened.st_dev, opened.st_ino]
+    finally:
+        os.close(descriptor)
+
+
+def contained_export(workspace: Path, runtime) -> Path:
+    """N094: allocate only export in the approved share; keep its custody record private.
+
+    The caller supplies explicit contained admission, never a provider heuristic.
+    No engine is called. An incomplete custody record deliberately prevents cleanup
+    from claiming success after an allocation or record-write failure.
+    """
+    from .container_launch import egress_share_root, machine_for
+    from .container_runtime import MachineSpec, overlaps_protected, protected_roots, share_layout
+    from .learning_contracts import canonical_json
+    if runtime is None or runtime.unavailable is not None:
+        raise ValueError('a contained runtime is required')
+    spec = runtime.machine_spec
+    if spec is None and runtime.machine is not None:
+        spec = machine_for(runtime.state_root)
+        if not isinstance(spec, MachineSpec) or spec.name != runtime.machine:
+            raise ValueError('the machine share is unknown')
+    raw = spec.workspace_root if spec is not None else (runtime.workspace_base or os.environ.get('XDG_RUNTIME_DIR'))
+    if not raw or not os.path.isabs(raw) or '..' in Path(raw).parts or os.path.realpath(raw) != str(raw):
+        raise ValueError('the contained workspace root is unknown or aliased')
+    root = Path(egress_share_root(runtime))
+    if str(root) != str(raw):
+        raise ValueError('the contained workspace root differs from the runtime root')
+    layout = share_layout(str(root))
+    protected = (*protected_roots(runtime.state_root), str(workspace.parent))
+    # Linux binds only individual leaves: its XDG base may also hold private
+    # scratch. On a machine the entire root is shared and must exclude it.
+    if ((spec is not None and overlaps_protected(str(root), protected))
+            or overlaps_protected(layout.workspace, protected)):
+        raise ValueError('the workspace share reaches protected folders')
+    root_id = _folder_identity(root)
+    _folder_identity(workspace)
+    descriptor = open_private_directories(root, (Path(layout.workspace).name,), create=True)
+    os.close(descriptor)
+    _folder_identity(Path(layout.workspace))
+    record_fd = os.open(workspace/CONTAINED_EXPORT_RECORD,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    run, run_identity = None, None
+    try:
+        with os.fdopen(record_fd, 'wb') as record_file:
+            run = private_directory(root, Path(layout.workspace).name, 'run-')
+            run_identity = _folder_identity(run)
+            record = {'version': 1, 'root': str(root), 'root_identity': root_id,
+                'workspaces_identity': _folder_identity(run.parent), 'run': run.name,
+                'run_identity': run_identity, 'private_identity': _folder_identity(workspace),
+                'state_root': str(runtime.state_root), 'export_identity': None}
+            record_file.write(canonical_json(record))
+            record_file.flush()
+            os.fsync(record_file.fileno())
+            descriptor = open_private_directories(run, ('export',), create=True)
+            os.close(descriptor)
+            record['export_identity'] = _folder_identity(run/'export')
+            record_file.seek(0)
+            record_file.write(canonical_json(record))
+            record_file.truncate()
+            record_file.flush()
+            os.fsync(record_file.fileno())
+    except BaseException:
+        # A serialization/creation failure must not orphan a run when we can
+        # still prove ownership and removal. Otherwise retain private custody.
+        try:
+            if run is not None and run_identity is not None and _folder_identity(run) == run_identity:
+                try:
+                    remove_private_directory(run)
+                except BaseException:
+                    pass
+                try:
+                    run.lstat()
+                except FileNotFoundError:
+                    (workspace/CONTAINED_EXPORT_RECORD).unlink()
+        except BaseException:
+            pass
+        raise
+    # The unused private export must not masquerade as the child's workspace.
+    (workspace/'export').rmdir()
+    export = run/'export'
+    check_contained_export(workspace, export)
+    return export
+
+
+def contained_run(workspace: Path, *, export: Path | None = None) -> Path | None:
+    """Read bounded private custody, refusing replaced folders and forged cleanup paths."""
+    from .container_runtime import overlaps_protected, protected_roots, share_layout
+    path = workspace/CONTAINED_EXPORT_RECORD
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(descriptor, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > 8192):
+            raise ValueError('invalid contained custody record')
+        record = json.loads(stream.read(8193))
+    if (type(record) is not dict or record.keys() != {'version', 'root', 'root_identity', 'workspaces_identity',
+            'run', 'run_identity', 'private_identity', 'state_root', 'export_identity'} or record['version'] != 1
+            or type(record['root']) is not str or type(record['state_root']) is not str
+            or type(record['run']) is not str or re.fullmatch(r'run-[0-9a-f]{8}', record['run']) is None):
+        raise ValueError('invalid contained custody record')
+    root = Path(record['root'])
+    run = Path(share_layout(str(root)).workspace)/record['run']
+    if overlaps_protected(str(run), (*protected_roots(record['state_root']), str(workspace.parent))):
+        raise ValueError('contained custody reaches protected folders')
+    for folder, key in ((workspace, 'private_identity'), (root, 'root_identity'),
+                        (run.parent, 'workspaces_identity'), (run, 'run_identity')):
+        try:
+            actual = _folder_identity(folder)
+        except FileNotFoundError:
+            if folder == run:
+                continue  # Already removed; both-location cleanup can resume.
+            raise
+        if actual != record[key]:
+            raise ValueError('contained custody folder changed identity')
+    if export is not None and (export != run/'export' or _folder_identity(export) != record['export_identity']):
+        raise ValueError('the contained export changed identity')
+    return run
+
+
+def check_contained_export(workspace: Path, export: Path) -> None:
+    run = contained_run(workspace, export=export)
+    if run is None or export != run/'export':
+        raise ValueError('the contained export differs from its custody record')
+    _folder_identity(export)
 
 
 def check_context_boundary(workspace: Path) -> None:

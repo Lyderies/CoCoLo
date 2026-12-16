@@ -73,6 +73,7 @@ class PreparedCodexInputs:
     export_info: tuple
     inputs_digest: str
     client_identity: tuple
+    export: Path | None = None
 
 
 class PreparationHandle:
@@ -86,6 +87,7 @@ class _Artifact:
     export_info: tuple
     inputs_digest: str
     client_identity: tuple
+    export: Path
 
 
 @dataclass(repr=False)
@@ -129,6 +131,23 @@ def preparation_payload(prospective, project_root, bundle_root, environ, *, expe
 
 
 def _remove(workspace):
+    # Keep the private custody record until the shared run is observed absent.
+    # Failed removal stays chargeable/retryable through the original workspace.
+    try:
+        shared = bridge.contained_run(workspace)
+        if shared is not None:
+            try:
+                remove_private_directory(shared)
+            except BaseException:
+                pass
+            try:
+                shared.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                return False
+    except BaseException:
+        return False
     try:
         remove_private_directory(workspace)
     except BaseException:
@@ -232,9 +251,11 @@ def _worker_input(prospective, endpoint, supplied=None):
     return parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
 
 
-def _build(payload, scope, marker=None):
+def _build(payload, scope, marker=None, *, contained=False, runtime=None):
     workspace, started, stage = None, False, 'decode'
     try:
+        if type(contained) is not bool or (contained and runtime is None):
+            raise PreparationError('preparation_invalid_input')
         value = parse_bounded_json(payload, max_bytes=MAX_INPUT_BYTES)
         if (type(value) is not dict or value.keys() != {'prospective', 'project_root', 'bundle_root',
                 'environ', 'expected_export_commit', 'history_endpoint', 'worker_result'}):
@@ -285,30 +306,33 @@ def _build(payload, scope, marker=None):
         stage = 'workspace'
         workspace = bridge.private_workspace('prepare-', claude=claude, project_root=root)
         _write_owner_marker(workspace, marker)
+        export = bridge.contained_export(workspace, runtime) if contained else workspace/'export'
         try:
-            metadata = bridge.export_committed_snapshot(root, paths, workspace/'export',
+            metadata = bridge.export_committed_snapshot(root, paths, export,
                 expected_commit=value['expected_export_commit'])
         except Exception:
             raise PreparationError('preparation_export_failed') from None
         stage = 'worker_result'
-        worker_path = None if worker_result is None else bridge.place_worker_result(workspace/'export', worker_result)
-        refusal = adapter.preparation_refusal(bridge, environment, workspace / 'export', identity[0], workspace)
+        worker_path = None if worker_result is None else bridge.place_worker_result(export, worker_result)
+        refusal = adapter.preparation_refusal(bridge, environment, export, identity[0], workspace)
         if refusal is not None:
             raise PreparationError(refusal)
+        if contained:
+            bridge.check_contained_export(workspace, export)
         stage = 'client_recheck'
         if resolve_client(provider, untrusted=[root]) != identity:
             raise PreparationError('preparation_client_changed')
         stage = 'body'
         body = canonical_json({'task': prospective.task, 'route': route, 'assignment': assignment,
             'parent_grant': prospective.parent_grant, 'schema': None if schema is None else schema.decode('utf-8'),
-            'export': str(workspace/'export'), 'control': str(workspace/'control'), 'executable': identity[0],
+            'export': str(export), 'control': str(workspace/'control'), 'executable': identity[0],
             'environ': environment, 'role_prompt': role_prompt, 'worker_result_path': worker_path})
         if len(body) > MAX_INPUT_BYTES:
             raise PreparationError('preparation_invalid_input')
         stage = 'decode_check'
         _decode_input(body)  # The original execution decoder must accept it before account readiness.
         artifact = _Artifact(body, workspace, (metadata['file_count'], metadata['commit'], metadata['manifest_digest']),
-            open_inputs_digest(assignment, prospective.task, route, prospective.parent_grant), identity)
+            open_inputs_digest(assignment, prospective.task, route, prospective.parent_grant), identity, export)
         return artifact, None, workspace, False
     except BaseException as error:
         # No exception text, traceback or rejected/private input is retained: only the
@@ -323,13 +347,15 @@ def _build(payload, scope, marker=None):
 
 
 class CodexPreparationLane:
-    def __init__(self, scope, pool, limits, *, authorizer=None):
+    def __init__(self, scope, pool, limits, *, authorizer=None, contained=False, runtime=None):
         if (type(scope) is not OrchestrationScope or type(pool) is not CodexWorkerPool
-                or type(limits) is not PreparationLimits or (authorizer is not None and not callable(authorizer))):
+                or type(limits) is not PreparationLimits or (authorizer is not None and not callable(authorizer))
+                or type(contained) is not bool or (contained and runtime is None)):
             raise PreparationError('preparation_invalid_input')
         pool._owner()
         limits.__post_init__()
         self._limits = PreparationLimits(limits.workers, limits.retained_bytes, limits.export_bytes)
+        self._contained, self._runtime = contained, runtime
         self._reserved_bytes = self._reserved_export_bytes = 0
         self._scope, self._pool, self._authorizer = OrchestrationScope(**scope.as_data()), pool, authorizer
         self._pid, self._owner_thread = os.getpid(), threading.current_thread()
@@ -417,9 +443,9 @@ class CodexPreparationLane:
                     self._authorize(job)
                     worker = self._pool.prepare(job.artifact.payload, client_sha256=job.artifact.client_identity[1])
                     job.prepared = PreparedCodexInputs(worker, job.workspace, job.artifact.export_info,
-                        job.artifact.inputs_digest, job.artifact.client_identity)
+                        job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
                     job.prepared_snapshot = (worker, job.workspace, job.artifact.export_info,
-                        job.artifact.inputs_digest, job.artifact.client_identity)
+                        job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
                     self._authorize(job)
                     with self._lock:
                         job.artifact, job.state = None, 'ready'
@@ -445,7 +471,7 @@ class CodexPreparationLane:
                     raise PreparationError('preparation_not_ready')
                 value = job.prepared
                 if (value.worker, value.workspace, value.export_info, value.inputs_digest,
-                        value.client_identity) != job.prepared_snapshot:
+                        value.client_identity, value.export) != job.prepared_snapshot:
                     raise PreparationError('preparation_not_authorized')
                 return value
         finally:
@@ -579,7 +605,8 @@ class CodexPreparationLane:
                         job.state = 'exporting'
                     marker = self._marker
                 if state == 'queued':
-                    artifact, reason, workspace, unknown = _build(job.payload, self._scope, marker)
+                    artifact, reason, workspace, unknown = _build(job.payload, self._scope, marker,
+                        contained=self._contained, runtime=self._runtime)
                     with self._lock:
                         job.artifact, job.reason, job.workspace = artifact, reason, workspace
                         cleanup = artifact is not None and (job.cancelled or self._closing)
