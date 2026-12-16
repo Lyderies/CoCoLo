@@ -692,7 +692,9 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
         clock = FakeClock()  # the primitive's own polling only; back-off and sweeps run on real time
 
         def launcher_for(project_id, journal, settings=None):
+            # The local fake models a Linux engine, not a Darwin CoCoLo machine.
             runtime = cr.ContainerRuntime(project_id, runner=self.podman, host_files=self.podman_host,
+                                          platform='linux',
                                           monotonic=clock.monotonic, sleep=clock.sleep,
                                           workspace_base=self.project.parent,
                                           state_root=container_launch.journal_state_root(journal))

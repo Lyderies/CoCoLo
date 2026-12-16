@@ -4711,6 +4711,17 @@
    "kind": "bytes",
    "ends": "One private control frame; the reader refuses oversized input and teardown closes the pipe, so no frames persist across runs.",
    "test": "test_listener_control_frame_limit_retains_custody"
+  },
+  "contained_custody.py::remove": {
+   "checks": 3,
+   "ends": "N094 G3: depth and total entries bound one contained cleanup attempt; excessive work retains custody. A later attempt has a fresh budget and can resume an isolated owned tree.",
+   "test": "test_cleanup_depth_and_entry_limits_retain_custody",
+   "kind": "count"
+  },
+  "contained_custody.py::_removal_target": {
+   "checks": 1,
+   "ends": "N094 G3: read-only staging recovery scans at most the entry budget per attempt, then retains private custody; no persistent lifetime quota.",
+   "kind": "read_only"
   }
  }
 }

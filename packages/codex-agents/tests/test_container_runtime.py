@@ -387,7 +387,7 @@ class RuntimeCase(unittest.TestCase):
 
     def make_runtime(self, runtime_class=None):
         return (runtime_class or cr.ContainerRuntime)(
-            self.project, runner=self.podman, host_files=self.host,
+            self.project, runner=self.podman, host_files=self.host, platform='linux',
             workspace_base=self.root, state_root=os.path.join(self.root, 'state'),
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
 

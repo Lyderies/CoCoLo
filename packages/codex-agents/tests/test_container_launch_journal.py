@@ -104,13 +104,14 @@ def private_folder(test):
 
 def reviewed_fixture(test, root, *, workspace_base=None):
     """S20 round 2 neighbour fixture: the fake reviewed recipe (output image + ENV) and the explicit workspace_base and
-    state_root a ContainerRuntime needs; returns the runtime options. Same values as fake_launcher below."""
+    state_root a ContainerRuntime needs; returns the runtime options. The fake engine models Linux without a Mac
+    machine, as does fake_launcher below, so select that platform explicitly even on Darwin."""
     test.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
                         'environment': {'PATH': '/usr/bin:/bin'}}
     review = mock.patch.object(cr, 'reviewed_recipe', return_value=test.fake_recipe)
     review.start()
     test.addCleanup(review.stop)
-    return {'workspace_base': workspace_base or root, 'state_root': Path(root) / 'state'}
+    return {'workspace_base': workspace_base or root, 'state_root': Path(root) / 'state', 'platform': 'linux'}
 
 
 def trusted_network_doubles(test, podman, *, trusted_tls=False):
@@ -183,7 +184,7 @@ def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1, trusted_t
     review = mock.patch.object(cr, 'reviewed_recipe', return_value=test.fake_recipe)
     review.start()
     test.addCleanup(review.stop)
-    runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host,
+    runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host, platform='linux',
                                   workspace_base=root, state_root=Path(getattr(test, 'root', root)) / 'state',
                                   monotonic=test.clock.monotonic, sleep=test.clock.sleep)
     if journal is None:

@@ -39,6 +39,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from .owned_execution import ExecutionCustodyError, ExecutionTicket
 from .strict_schema import accepts_strict_schema
+from .contained_custody import pinned_contained_export, write_contained_file, write_contained_worker_result
 
 from .catalog import CatalogError as CatalogError, parse_claude_agent as parse_claude_agent
 from .claude_activity import ClaudeActivity as ClaudeActivity, ClaudeActivityError as ClaudeActivityError
@@ -567,21 +568,29 @@ def export_committed_snapshot(
     max_bytes: int = MAX_EXPORT_BYTES,
     max_files: int = MAX_EXPORT_FILES,
     expected_commit: str | None = None,
+    contained_workspace: Path | None = None,
 ) -> dict[str, Any]:
     deadline = time.monotonic() + MAX_EXPORT_SECONDS
-    manifest = committed_export_manifest(
-        repository_root, paths, max_bytes=max_bytes, max_files=max_files, expected_commit=expected_commit,
-        _deadline=deadline,
-    )
-    for entry in manifest["files"]:
-        blob = _export_git(repository_root.resolve(), "cat-file", "blob", entry["object_id"], deadline=deadline)
-        if blob.returncode != 0 or len(blob.stdout) != entry["size_bytes"]:
-            raise BridgeRefused("assignment read path is unavailable")
-        target = destination.joinpath(*PurePosixPath(entry["path"]).parts)
-        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(blob.stdout)
+    pin = (contextlib.nullcontext(None) if contained_workspace is None
+           else pinned_contained_export(contained_workspace, destination))
+    with pin as export_fd:
+        manifest = committed_export_manifest(
+            repository_root, paths, max_bytes=max_bytes, max_files=max_files, expected_commit=expected_commit,
+            _deadline=deadline,
+        )
+        for entry in manifest["files"]:
+            blob = _export_git(repository_root.resolve(), "cat-file", "blob", entry["object_id"], deadline=deadline)
+            if blob.returncode != 0 or len(blob.stdout) != entry["size_bytes"]:
+                raise BridgeRefused("assignment read path is unavailable")
+            parts = PurePosixPath(entry["path"]).parts
+            if export_fd is None:
+                target = destination.joinpath(*parts)
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(descriptor, "wb") as handle:
+                    handle.write(blob.stdout)
+            else:
+                write_contained_file(export_fd, parts, blob.stdout)
     if time.monotonic() >= deadline:
         raise BridgeRefused("assignment export deadline exceeded")
     return {key: manifest[key] for key in ("commit", "manifest_digest", "file_count", "total_bytes")}
@@ -1276,30 +1285,28 @@ RESERVED_WORKER_RESULT_NAME = "worker-result.json"
 VERIFIER_WORKER_RESULT_PATH = f"{RESERVED_INPUT_DIRECTORY}/{RESERVED_WORKER_RESULT_NAME}"
 
 
-def place_worker_result(export: Path, worker_result: dict[str, Any]) -> str:
-    """Create the reserved input directory in an export and write the worker result.
-
-    Called after the export, so the directory must not exist yet; nothing is
-    followed or overwritten. The file is left read-only. Returns its path
-    relative to the export.
-    """
-
+def place_worker_result(export: Path, worker_result: dict[str, Any], *, contained_workspace: Path | None = None) -> str:
+    """Create the reserved input once, pinning contained destinations through use."""
     from .learning_contracts import canonical_json
     encoded = canonical_json(worker_result)
     if len(encoded) > MAX_RESULT_BODY_BYTES:
         raise BridgeRefused("verifier input exceeds its byte limit")
-    directory = export / RESERVED_INPUT_DIRECTORY
-    try:
-        os.mkdir(directory, 0o700)
-        descriptor = os.open(
-            directory / RESERVED_WORKER_RESULT_NAME,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
-        )
-    except OSError as exc:
-        raise BridgeRefused("verifier input could not be placed") from exc
-    with os.fdopen(descriptor, "wb") as handle:
-        handle.write(encoded)
-        os.fchmod(handle.fileno(), 0o400)
+    pin = (contextlib.nullcontext(None) if contained_workspace is None
+           else pinned_contained_export(contained_workspace, export))
+    with pin as export_fd:
+        if export_fd is None:
+            directory = export / RESERVED_INPUT_DIRECTORY
+            try:
+                os.mkdir(directory, 0o700)
+                descriptor = os.open(directory / RESERVED_WORKER_RESULT_NAME,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            except OSError as exc:
+                raise BridgeRefused("verifier input could not be placed") from exc
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(encoded)
+                os.fchmod(handle.fileno(), 0o400)
+        else:
+            write_contained_worker_result(export_fd, RESERVED_INPUT_DIRECTORY, RESERVED_WORKER_RESULT_NAME, encoded)
     return VERIFIER_WORKER_RESULT_PATH
 
 

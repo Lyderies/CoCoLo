@@ -419,7 +419,7 @@ class CodexPreparationTests(unittest.TestCase):
             job.state, job.workspace = 'exported', prepared.workspace
         self.discard(handle)
 
-    @requirements('PREPCLEAN-4', why_not_scenario='Real folders: a recorded path is removed only when it is one of this host\'s own preparation folders, and only observed absence is proof.')
+    @requirements('PREPCLEAN-4', 'N094B-R4', why_not_scenario='Real folders: a recorded path is removed only when it is one of this host\'s own preparation folders, and only observed absence is proof.')
     def test_PREPCLEAN_4_recorded_folder_removal_checks_ownership_and_proves_by_absence(self):
         handle, prepared = self.prepare()
         folder = prepared.workspace

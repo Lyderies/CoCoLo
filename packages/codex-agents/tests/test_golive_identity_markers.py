@@ -447,7 +447,8 @@ class DeathProofTests(MarkerCase):
             'output_image': 'python@sha256:' + 'a' * 64, 'environment': {'PATH': '/usr/bin:/bin'}})
         review.start()
         self.addCleanup(review.stop)
-        self.runtime = cr.ContainerRuntime(PROJECT_ID, runner=self.podman, host_files=self.host,
+        # This fake launch/stop fixture exercises the Linux engine without a Mac machine.
+        self.runtime = cr.ContainerRuntime(PROJECT_ID, runner=self.podman, host_files=self.host, platform='linux',
                                            workspace_base=str(self.root), state_root=str(self.state),
                                            monotonic=self.clock.monotonic, sleep=self.clock.sleep)
         self.store.login('claude', 'unsafe')
