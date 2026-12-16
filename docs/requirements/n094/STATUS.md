@@ -1,6 +1,60 @@
 # H-N09-4 / N094 contained preparation
 
-Builder b-n094, branch `fix/112-n094`, current base `6ec31b9d3` (original baseline `3faad3e10`). Built; new tests green, primary native acceptance and outgoing integration remain OPEN. Containers OFF; activation blockers and version unchanged. Baseline red tests committed as `67d8cba80`; baseline implementation green committed as `4899b5472` by the primary. Round-1 tests and code were committed by the primary as `1e946bcc5` and `6ec31b9d3`, with inventory re-pinned; round-2 changes remain UNCOMMITTED per routed sandbox instruction; assertion replacements are listed in `assertions.md`.
+Builder b-n094, branch `fix/112-n094`, current base `e6dddb4ea` (original baseline `3faad3e10`). The primary committed round 2; the fixture-only completion below is UNCOMMITTED per routed sandbox instruction. Primary native acceptance and outgoing integration remain OPEN. Containers OFF; activation blockers and version unchanged. Baseline red tests committed as `67d8cba80`; baseline implementation green committed as `4899b5472` by the primary. Round-1 tests and code were committed by the primary as `1e946bcc5` and `6ec31b9d3`, with inventory re-pinned; historical assertion replacements are listed in `assertions.md`. Earlier round-2 uncommitted statements below describe the earlier fixer hand-off, before the primary's commit.
+
+## Round-2 fixture completion on e6dddb4ea (2026-12-17; not a third fix round)
+
+Primary approval: D1849 / G5, COCOLO-EXCEPTION via `tools/cocolo-builder.sh`. The primary's native `ContainerRecoveryHoldTests.test_C4_*` dispatch reports `dispatch_not_authorized`: its fake Linux engine inherited Darwin while supplying no CoCoLo machine. G5's Darwin refusal is correct and stays unchanged. No production code, assertions, refusal expectations, skips, registrations, inventory pins, version or digest changed. No commit, service/socket run, real-engine run, install or push by this fixer.
+
+Fixture changes select `platform='linux'` for the local fake-engine service launchers in `test_container_recovery` and `test_hold_lifecycle`, the shared `reviewed_fixture` used by fake recovery/stop launches, and `DeathProofTests` in `test_golive_identity_markers`. Both replacement runtimes in `test_golive_recovery` preserve the original launcher's explicit Linux platform. The test-only `real_probe.options` selects Linux for generic Linux-container primitive probes, including when the existing test engine lives inside Podman's VM on Darwin; these tests do not exercise CoCoLo machine selection. Machine-specific fixtures retain their machine specs and binding tests. Existing `fake_launcher`, `RuntimeCase.make_runtime` and contained-preparation fixtures already selected Linux on this base.
+
+### Complete constructor grep and fixture disposition
+
+Audited repository-wide `rg -n 'ContainerRuntime\(|ContainerLauncher\(' --glob '*test*.py'`, then all `ContainerRuntime` references (including subclass/factory construction, imported helpers and embedded child scripts). Traced `reviewed_fixture`, `fake_launcher`, `real_probe.options`, `RuntimeCase.make_runtime`, and inherited recovery/stop fixtures. The following lists every test module with constructor hits, including those requiring no edit:
+
+| Test module (codex `tests.` prefix unless stated) | Fixture disposition |
+| --- | --- |
+| `test_container_recovery` | Both fake RecoveryCase/NetworkLabelTests use corrected `reviewed_fixture`; service-dispatch launcher explicitly selects Linux; real launch/recovery and child script use corrected `real_probe.options`. |
+| `test_hold_lifecycle` | Service-dispatch launcher explicitly selects Linux. |
+| `test_container_stop` | `stop_launcher` uses corrected `reviewed_fixture`; real launch and child script use corrected `real_probe.options`; watchdog-config-only constructor does not prepare or launch. |
+| `test_container_launch_journal` | Shared `reviewed_fixture` corrected; fake launcher already Linux; real launch/child script use corrected `real_probe.options`; crashing-service constructor writes intent only. |
+| `test_container_runtime_2` | Launch and runtime-subclass fixtures use corrected `real_probe.options` through `self.options()`. |
+| `test_container_runtime_3` | Inherits corrected part-2 fixture; foreign-project launch also uses inherited `self.options()`. |
+| `test_run_network` | Real contained launch uses corrected `real_probe.options`; other constructors only build create arguments/identities. |
+| `test_golive_recovery` | Both replacement runtimes preserve the fake launcher's explicit platform; initial one dispatches. |
+| `test_golive_identity_markers` | DeathProofTests launch fixture explicitly Linux; other constructor only exercises login recovery. |
+| `test_golive_orphans` | Inherited RecoveryCase launch fixture corrected through `reviewed_fixture`; own constructors classify/stop synthetic labelled containers, without preparing workspaces. |
+| `test_container_runtime` | Shared fake launch factory already Linux; other constructors only test identity, stop, missing-engine and client environment paths. |
+| `test_contained_preparation` | Already Linux for default fixture; intentional Darwin missing-machine refusal and explicit spec/name positive cases retained. |
+| `test_container_machine` | Launch fixtures supply machine specs or a stored named machine; intentional invalid/missing cases retained. |
+| `test_golive_mounts` | Effective launches inherit the already-Linux RuntimeCase; machine launches provide specs. Own constructors build plans/create arguments or egress/network records, without contained preparation. |
+| `test_s26_container_dispatch` | Dispatch uses already-Linux shared fake launcher. Own replacement launchers recover existing containers; other constructors only make orphan identities. |
+| `test_health_containers` | Journals, labels, synthetic/existing-container stop/sweep only; no contained workspace preparation or product launch. |
+| `test_golive_profiles` | Reuses the already-Linux fake launcher runtime with a changed config. |
+| `test_golive_activation` | Direct-launcher fixture checks refusal before any preparation/engine operation. |
+| `test_golive_transport` | Own runtime only builds attach arguments; launch fixture comes from already-Linux fake launcher. |
+| root `tests.test_linux_limits_check` | Constructors only build create arguments or validate specs; no contained allocation/effective launch. |
+
+Additional inherited affected module without its own constructor hit: `tests.test_cand1_stop_alert` inherits `ContainerStopCase`, corrected through `reviewed_fixture`. Other fake-launcher/RuntimeCase consumers already inherit explicit Linux and need no edits.
+
+### Verification and primary native replay
+
+Before edits, the named DeathProofTests/lifetime/activation run reproduced six launch failures plus the known activation boot-identity failure; that first invocation also had one invalid test selector, so its aggregate is not acceptance evidence. Corrected named `RealLedgerRecoveryTests.test_container_route_crash_settles_once_on_the_real_ledger` + lifetime + activation run: **26 tests / 8.512 s**, recovery errors at the effective-mount refusal and the known activation boot failure. No service sockets or real engine were run.
+
+After fixture edits, named wrapper modules `tests.test_container_runtime tests.test_container_launch_journal tests.test_golive_recovery tests.test_golive_identity_markers tests.test_contained_preparation tests.test_lifetime_cap_guard tests.test_golive_activation`: **275 tests / 90.158 s, 58 failures / 84 errors**. Contained preparation **30/30 PASS**, lifetime **7/7 PASS**. The sandbox still cannot supply native protected scratch, process tracking or activation boot identity; generic effective-mount launches refuse and process tests report `process_tracking_unavailable`. This is NOT native green evidence. The primary must replay the modules below. Ruff 0.16.3 whole repository: PASS; `git diff --check`: PASS; AST comparison of every changed Python file confirms all assertion/fail/skip calls and Python assert statements unchanged. No new/renamed/retagged tests, so no catalogue regeneration needed. All wrapper runs finished; no test remains in flight.
+
+Primary native module set for every corrected fixture and inherited consumer (split named wrapper runs within budget, always include lifetime + activation with S26 modules):
+
+```text
+tests.test_container_recovery tests.test_hold_lifecycle tests.test_container_stop
+tests.test_container_launch_journal tests.test_container_runtime_2 tests.test_container_runtime_3
+tests.test_run_network tests.test_golive_recovery tests.test_golive_identity_markers
+tests.test_golive_orphans tests.test_cand1_stop_alert tests.test_real_probe_helpers
+tests.test_container_runtime tests.test_contained_preparation
+tests.test_lifetime_cap_guard tests.test_golive_activation
+```
+
+This includes the primary's failing `ContainerRecoveryHoldTests.test_C4_*`; those service/socket tests and ContainerRunHoldTests were deliberately left to native execution. Keep the prior primary native preparation/socket and mount-regression lists below as well, especially `tests.test_s26_container_dispatch tests.test_golive_mounts tests.test_golive_profiles tests.test_workspace tests.test_health_containers tests.test_container_machine tests.test_container_machine_wiring tests.test_golive_transport`. Use `<control>/tools/run-tests.sh <q20> fix/112-n094 codex <named modules>`; named wrappers keep real-engine tests skipped. No real-engine execution was requested here. H-U21C2-WS and H-N094-ORPHAN remain open as recorded below.
 
 ## Accepted scope and implementation
 

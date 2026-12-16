@@ -60,6 +60,7 @@ class RealLedgerRecoveryTests(unittest.TestCase):
         self.enterContext(mock.patch.object(bridge, "scratch_base", return_value=old_workspace.parent))
         old = self.launcher.runtime
         self.launcher.runtime = container_runtime.ContainerRuntime(f.project, runner=self.podman,
+            platform=old.platform,
             host_files=self.host, workspace_base=Path(self.workspace).parent, state_root=old.state_root,
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
         self.launcher.config = replace(self.launcher.config, login_names=(('codex', 'reader'),))
@@ -1506,6 +1507,7 @@ class OverlappingRecoveryTests(unittest.TestCase):
             self.assertEqual(73, holder.returncode)
         self.assertTrue(c.journal.instance_stopped(owner))
         c.launcher.runtime = container_runtime.ContainerRuntime(c.fixture.project, runner=c.podman,
+            platform=old.platform,
             host_files=c.host, workspace_base=Path(c.workspace).parent, state_root=old.state_root,
             monotonic=c.clock.monotonic, sleep=c.clock.sleep)
         c.live_driver()
