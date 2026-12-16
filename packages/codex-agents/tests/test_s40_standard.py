@@ -756,6 +756,20 @@ class Round2DriftTests(unittest.TestCase):
             if str(root) in sys.path:
                 sys.path.remove(str(root))
 
+    @requirements('S40-LEAK-1')
+    def test_a_mutated_copy_leaves_no_live_spawn_guard_behind(self):
+        import sys
+        self.assertEqual([], self.mutated_check({}))
+        try:
+            sys.audit('subprocess.Popen', 'true', ['true'], None, None)
+        except ModuleNotFoundError as error:  # the copy's audit hook still runs after the copy is gone
+            self.fail('a deleted runtime copy still answers spawn events: %s' % error)
+        except Exception:  # noqa: BLE001 -- the real guard may refuse this event; only a stale copy is a failure here
+            pass
+        self.assertEqual([], [m for m in sys.modules if m.startswith('cocolo_mutant_')])
+        self.assertEqual([], [p for p in sys.path if 'native-package' in p and p.endswith('.codex/orchestration')
+                              and not p.startswith(str(support.ORCHESTRATION_ROOT.parent.parent))])
+
     @requirements('STD-24')
     def test_an_unchanged_copy_of_the_runtime_passes(self):
         self.assertEqual([], self.mutated_check({}))
