@@ -189,3 +189,12 @@ an already-absent workspace: accounting effect on host runs checked.
 Dark-safety evidence: no released version writes or reads contained custody records (git grep of contained-export.json,
 contained-mode, remove_contained_run: v0.3.0..v0.3.4 and 0.4.0 base 3faad3e10 = 0 files; installed 0.8.111 runtime = 0 files);
 only this branch writes them, only with explicit contained=True, which no production caller passes while the runner is off.
+Added by the decision confirmation (reviews/040-n094-decision2-run-20261217-090411): AB8 native replay accepted for test_golive_mounts,
+test_golive_profiles, test_workspace and every socket suite on the activation build, not only the AB5 mismatch. AB9 the remaining
+named rmdir/unlink windows after identity checks are closed or shown unreachable. AB10 an absent private workspace never ends shared
+custody (_remove true without a shared-removal proof). AB11 Darwin alias-check input for a name-only machine uses the resolved
+machine root (code path contained_export alias check), with a test.
+Complete history evidence: git log -S for contained-export.json, contained-mode, remove_contained_run, contained_export over the
+whole version/0.4.0 line (3faad3e10, 3279 commits: every 0.8.x build), all tags (v0.2.0..v0.3.4) and main: 0 commits each.
+Production callers: the only lane construction, project_runtime.py:120, passes no contained flag (default False); contained_export
+is called only at codex_preparation.py:320 under `if contained`.
