@@ -152,11 +152,12 @@ def _remove(workspace):
     try:
         workspace.lstat()
     except FileNotFoundError:
-        return True
+        return _absent_workspace_proves_cleanup(workspace)
     except BaseException:
         return False
     try:
-        bridge.remove_contained_run(workspace)
+        if bridge.remove_contained_run(workspace) is False:
+            return False
     except BaseException:
         return False
     try:
@@ -168,10 +169,37 @@ def _remove(workspace):
     try:
         workspace.lstat()
     except FileNotFoundError:
+        # Shared cleanup was proved above. Only now may external custody go.
+        marker = bridge.contained_custody_marker(workspace)
+        try:
+            marker.lstat()
+        except FileNotFoundError:
+            return True
+        except BaseException:
+            return False
+        try:
+            parent = bridge.open_private_directories(workspace.parent, (), create=False)
+            try:
+                os.unlink(marker.name, dir_fd=parent)
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+        except BaseException:
+            return False
         return True
     except BaseException:
         pass
     return False
+
+
+def _absent_workspace_proves_cleanup(workspace):
+    try:
+        bridge.contained_custody_marker(workspace).lstat()
+    except FileNotFoundError:
+        return True  # PREPCLEAN-4: an absent host workspace is already clean.
+    except BaseException:
+        return False
+    return False  # Lost contained custody cannot prove shared removal.
 
 
 def _write_owner_marker(workspace, marker):
@@ -208,7 +236,7 @@ def _write_owner_marker(workspace, marker):
 
 
 def remove_recorded_workspace(recorded):
-    """Remove a folder an earlier service recorded as not yet removed (PREPCLEAN-4); True once it is observed absent.
+    """Remove a folder an earlier service recorded as not yet removed (PREPCLEAN-4); True once host absence or contained cleanup is proven.
 
     The record is data from the store, never trusted as a path: only this host's own preparation folder (a real
     directory of this user, named `prepare-*`, directly in the scratch container) is removed. A record that names
@@ -223,7 +251,7 @@ def remove_recorded_workspace(recorded):
         try:
             info = os.lstat(path)
         except FileNotFoundError:
-            return True
+            return _absent_workspace_proves_cleanup(path)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or os.path.realpath(container) != str(container):
             return False
     except Exception:
@@ -267,6 +295,10 @@ def _build(payload, scope, marker=None, *, contained=False, runtime=None):
     try:
         if type(contained) is not bool or (contained and runtime is None):
             raise PreparationError('preparation_invalid_input')
+        if contained:
+            from .runner import runner_refused
+            if runner_refused():
+                raise PreparationError('preparation_not_authorized')
         value = parse_bounded_json(payload, max_bytes=MAX_INPUT_BYTES)
         if (type(value) is not dict or value.keys() != {'prospective', 'project_root', 'bundle_root',
                 'environ', 'expected_export_commit', 'history_endpoint', 'worker_result'}):

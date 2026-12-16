@@ -1697,6 +1697,25 @@ CONTAINED_EXPORT_RECORD = 'contained-export.json'
 CONTAINED_MODE_RECORD = 'contained-mode'
 
 
+def contained_custody_marker(workspace):
+    # Outside private custody, so loss of that folder cannot look like host cleanup.
+    return workspace.with_name('.' + workspace.name + '.contained')
+
+
+def _mark_contained_workspace(workspace):
+    parent = open_private_directories(workspace.parent, (), create=False)
+    try:
+        descriptor = os.open(contained_custody_marker(workspace).name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write(b'contained\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+
+
 def _descriptor_identity(descriptor):
     info = os.fstat(descriptor)
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
@@ -1750,6 +1769,8 @@ def _write_custody(private, record):
     """Replace a complete record atomically, then persist its directory entry."""
     from .learning_contracts import canonical_json
     encoded = canonical_json(record)
+    if len(encoded) > 8192:
+        raise ValueError('contained custody record exceeds limit')
     name = CONTAINED_EXPORT_RECORD + '.' + secrets.token_hex(16)
     descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
                          0o600, dir_fd=private)
@@ -1773,6 +1794,9 @@ def contained_export(workspace: Path, runtime) -> Path:
     durable. Missing or malformed custody never falls back to host cleanup.
     """
     from .container_runtime import contained_share_root, overlaps_protected, protected_roots, share_layout
+    from .runner import runner_refused
+    if runner_refused():
+        raise ValueError('contained custody refused: containers are switched off')
     if runtime is None or runtime.unavailable is not None:
         raise ValueError('a contained runtime is required')
     # Exactly the accessor used by the child guard, including name-only machines
@@ -1795,6 +1819,8 @@ def contained_export(workspace: Path, runtime) -> Path:
         stack.callback(os.close, root_fd)
         if _descriptor_identity(private) != private_id or _descriptor_identity(root_fd) != root_id:
             raise ValueError('contained custody folder changed identity')
+        # Persist outside the private folder BEFORE the first shared allocation.
+        _mark_contained_workspace(workspace)
         workspaces = stack.enter_context(_private_child_at(root_fd, 'workspaces', create=True))
         os.fsync(root_fd)
         name = 'run-' + secrets.token_hex(16)
@@ -1852,8 +1878,25 @@ def _contained_record(workspace):
             raise ValueError('invalid contained custody record')
         if record.get('version') == 1 and record.keys() == keys:
             record = {**record, 'phase': 'ready' if record['export_identity'] is not None else 'allocated'}
-        elif record.get('version') != 2 or record.keys() != keys | {'phase'}:
+        elif not ((record.get('version') == 2 and record.keys() == keys | {'phase'})
+                  or (record.get('version') == 3 and record.keys() == keys | {'phase', 'detachments', 'rejections'})):
             raise ValueError('invalid contained custody record')
+        detachments = record.get('detachments', {})
+        if type(detachments) is not dict:
+            raise ValueError('invalid contained detachments')
+        for stage, identity in detachments.items():
+            if (type(stage) is not str or re.fullmatch(r'[0-9]+:[0-9]+', stage) is None
+                    or type(identity) is not list or len(identity) != 2
+                    or any(type(n) is not int or n < 0 for n in identity)):
+                raise ValueError('invalid contained detachment identity')
+        rejections = record.get('rejections', [])
+        if type(rejections) is not list:
+            raise ValueError('invalid contained rejections')
+        for identity in rejections:
+            if (type(identity) is not list or len(identity) != 2
+                    or any(type(n) is not int or n < 0 for n in identity)):
+                raise ValueError('invalid contained rejected identity')
+        record.update(version=3, detachments=detachments, rejections=rejections)
         if (record['phase'] not in {'reserved', 'allocated', 'ready', 'removed'}
                 or type(record['root']) is not str or type(record['state_root']) is not str
                 or type(record['run']) is not str or re.fullmatch(r'run-(?:[0-9a-f]{8}|[0-9a-f]{32})', record['run']) is None
@@ -1956,7 +1999,7 @@ CONTAINED_REMOVE_MAX_ENTRIES = 4096
 
 
 @contextlib.contextmanager
-def _detached_contained_child(parent, name, identity, *, isolated=False):
+def _detached_contained_child(parent, name, identity, *, isolated=False, record, persist):
     """Remove only from a private namespace, never the checked source name.
 
     Check the open source, atomically detach its current name, then re-open the
@@ -1975,12 +2018,23 @@ def _detached_contained_child(parent, name, identity, *, isolated=False):
     os.mkdir(holding, 0o700, dir_fd=parent)
     os.fsync(parent)
     with _private_child_at(parent, holding, verify_exit=False) as staging:
+        stage_identity = ':'.join(map(str, _descriptor_identity(staging)))
+        # Persist the expected child BEFORE detach. A crash or identity rejection
+        # must never let a later traversal adopt the staged replacement.
+        record['detachments'][stage_identity] = identity
         try:
+            persist()
             with _private_child_at(parent, name, identity=identity, verify_exit=False):
                 os.rename(name, 'tree', src_dir_fd=parent, dst_dir_fd=staging)
                 os.fsync(parent)
                 os.fsync(staging)
-            with _private_child_at(staging, 'tree', identity=identity, verify_exit=False) as descriptor:
+            with _private_child_at(staging, 'tree', verify_exit=False) as descriptor:
+                actual = _descriptor_identity(descriptor)
+                if actual != identity:
+                    if actual not in record['rejections']:
+                        record['rejections'].append(actual)
+                    persist()
+                    raise ValueError('contained custody folder changed identity')
                 yield descriptor
                 os.rmdir('tree', dir_fd=staging)
                 os.fsync(staging)
@@ -1988,9 +2042,11 @@ def _detached_contained_child(parent, name, identity, *, isolated=False):
             if not os.listdir(staging):
                 os.rmdir(holding, dir_fd=parent)
                 os.fsync(parent)
+                record['detachments'].pop(stage_identity)
+                persist()
 
 
-def _remove_contained_tree(parent, name, identity, *, isolated=False):
+def _remove_contained_tree(parent, name, identity, *, isolated=False, record, persist):
     """Bounded descriptor-relative deletion; each directory is isolated first."""
     def remove(source, child, expected, depth, budget, isolated=False):
         if depth > CONTAINED_REMOVE_MAX_DEPTH:
@@ -1998,12 +2054,20 @@ def _remove_contained_tree(parent, name, identity, *, isolated=False):
         budget[0] += 1
         if budget[0] > CONTAINED_REMOVE_MAX_ENTRIES:
             raise ValueError('contained cleanup entries exceed limit')
-        with _detached_contained_child(source, child, expected, isolated=isolated) as descriptor:
+        with _detached_contained_child(source, child, expected, isolated=isolated, record=record, persist=persist) as descriptor:
+            staged_expected = record['detachments'].get(':'.join(map(str, _descriptor_identity(descriptor))))
             with os.scandir(descriptor) as entries:
                 for entry in entries:
                     info = entry.stat(follow_symlinks=False)
+                    if [info.st_dev, info.st_ino] in record['rejections']:
+                        raise ValueError('contained cleanup skips a rejected identity; retain custody')
+                    if staged_expected is not None and entry.name != 'tree':
+                        raise ValueError('unexpected contained staging entry; retain custody')
                     if stat.S_ISDIR(info.st_mode):
-                        remove(descriptor, entry.name, [info.st_dev, info.st_ino], depth+1, budget)
+                        expected_child = staged_expected if staged_expected is not None else [info.st_dev, info.st_ino]
+                        remove(descriptor, entry.name, expected_child, depth+1, budget)
+                    elif staged_expected is not None:
+                        raise ValueError('contained staged tree changed identity; retain custody')
                     else:
                         budget[0] += 1
                         if budget[0] > CONTAINED_REMOVE_MAX_ENTRIES:
@@ -2050,8 +2114,20 @@ def _removal_target(parent, record):
 def remove_contained_run(workspace):
     """Prove shared cleanup before private custody is discarded; removed is terminal."""
     record = _contained_record(workspace)
-    if record is None or record['phase'] == 'removed':
+    if record is None:
         return
+    from .runner import runner_refused
+    if runner_refused():
+        print('Contained cleanup retained custody because containers are switched off.', file=sys.stderr)
+        return False
+    if record['phase'] == 'removed':
+        return
+    def persist():
+        private = open_private_directories(workspace, (), create=False)
+        try:
+            _write_custody(private, record)
+        finally:
+            os.close(private)
     with _contained_parent(workspace, record) as (parent, _run):
         with _removal_target(parent, record) as (target, name, isolated):
             if name is None and record['run_identity'] is not None:
@@ -2067,7 +2143,7 @@ def remove_contained_run(workspace):
                         _write_custody(private, record)
                     finally:
                         os.close(private)
-                _remove_contained_tree(target, name, record['run_identity'], isolated=isolated)
+                _remove_contained_tree(target, name, record['run_identity'], isolated=isolated, record=record, persist=persist)
         if _recorded_run_name(parent, record) is not None:
             raise ValueError('contained run removal unproved')
         record['phase'] = 'removed'
