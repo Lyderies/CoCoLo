@@ -54,7 +54,7 @@ def slow_checks(world) -> None:
 WRAPPER = """#!/bin/sh
 d="${0%/*}"
 echo "$(date +%s) $*" >> "$d/claude-calls.log"
-case "$1" in --version|auth) if [ -f "$d/claude-meta-delay" ]; then echo "$(date +%s) $1" >> "$d/claude-delay-hits"; sleep "$(cat "$d/claude-meta-delay")"; fi;; esac
+case "$1" in --version|auth) if [ -f "$d/claude-meta-delay" ]; then t=$(date +%s); sleep "$(cat "$d/claude-meta-delay")"; echo "$(( $(date +%s) - t )) $1" >> "$d/claude-delay-hits"; fi;; esac
 case "$*" in *--json-schema*) f=claude-child-frames.jsonl;; *) f=claude-probe-frames.jsonl;; esac
 [ -f "$d/$f" ] && cp "$d/$f" "$d/claude-frames.jsonl"
 exec "%PYTHON%" "$d/fake_child.py" "$d" claude "$@"
@@ -218,8 +218,8 @@ class SlowProviderReviewTests(unittest.TestCase):
         watcher = threading.Thread(target=watch, daemon=True)
         watcher.start()
         self.addCleanup(lambda: (stop.set(), watcher.join(5), delay.unlink(missing_ok=True)))
-        # T110-3: the delay must really have been spent. The wrapper appends a line to claude-delay-hits each time it
-        # sleeps for the delay; the count after each stage shows the delayed launch checks that stage made.
+        # T110-3: the delay must really have been spent. The wrapper appends a line to claude-delay-hits (the seconds it
+        # slept) each time it sleeps for the delay; the count after each stage shows the delayed launch checks that stage made.
         hits, seen = self.world.tools / "claude-delay-hits", {}
         count = lambda: len(hits.read_text().split("\n")) - 1 if hits.exists() else 0  # noqa: E731
 
@@ -231,6 +231,10 @@ class SlowProviderReviewTests(unittest.TestCase):
         # delayed check in the run that added this (cause not investigated: handed to the primary as H-T110-1), so for
         # verify only the old bound applies.
         self.assertGreaterEqual(seen["worker"], 1, "worker: no launch check waited for the prepare delay")
+        # each line of claude-delay-hits is the whole seconds the wrapper really slept (written after the sleep), so a
+        # wrapper that logs the hit but skips the wait records 0 and fails here (the clock has whole-second resolution)
+        slept = [int(line.split()[0]) for line in hits.read_text().splitlines()]
+        self.assertTrue(slept and min(slept) >= PREPARE_CLIENT_SECONDS - 1, f"a launch check did not wait the delay: {slept}")
         # the delayed checks run one after another before the client's own wait: the stage cannot be shorter than both
         self.assertGreater(replies["worker"][2], SLOW_SECONDS + PREPARE_CLIENT_SECONDS, "the preparation was not slow")
         self.assertGreater(replies["verify"][2], OLD_LIMIT_SECONDS + PREPARE_CLIENT_SECONDS)
