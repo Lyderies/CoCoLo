@@ -751,6 +751,11 @@ class Round2DriftTests(unittest.TestCase):
         try:
             return standard().check(write=False, runtime=(root, name))
         finally:
+            # child_launch in the copy installed a spawn audit hook; hooks cannot be removed, so make it inert
+            # before the copy goes (S40-LEAK-1), else every later spawn imports the deleted package.
+            launch = sys.modules.get(name + '.child_launch')
+            if launch is not None:
+                launch._SPAWN_EVENTS = frozenset()
             for module in [m for m in sys.modules if m == name or m.startswith(name + '.')]:
                 del sys.modules[module]
             if str(root) in sys.path:
