@@ -1,5 +1,16 @@
 # U21C2 assertion-change approval request
 
+## Session-5 record rotation — APPROVED D1852 standing approval, applied
+
+`test_run_network.RecordTests.test_the_record_is_bounded_by_rotation`:
+old directory entries exactly `[egress.log, egress.log.1]` -> record files exactly
+`[egress.log, egress.log.1]`, with `egress.log.lock` the only other entry, empty,
+and neither group nor world writable (`st_mode & 0o022 == 0`). Preserve the
+2000-byte bound on each record file and the latest-host and ordering assertions.
+The lock remains alongside the shared records so project-proxy and trusted
+per-run writers serialize the same rotations; it contains no authority material.
+No production behavior changes.
+
 Status: APPROVED D1849, applied. The primary approved these exact requirement-driven
 assertion and setup changes on 2026-12-17; all unrelated assertions are preserved; D1850 additions are recorded below.
 
