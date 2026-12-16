@@ -21,7 +21,7 @@ corrections win). Containers stay off: ACTIVATION_BLOCKERS and SETTINGS unchange
   or while persistence is unavailable (the production default: SWITCHED OFF); otherwise calls the controller.
 - PRODUCTION CALL SITE of VMLoginController.sign_in: login_store.py:1224
   `controller.sign_in(provider, name, commit_credentials=persistence.commit)`, the only one in the runtime
-  (test_no_settings_or_container_route_reaches_the_entry pins that count). A busy writer (LoginBusy from reserve)
+  (test_no_settings_or_container_route_reaches_the_entry pins that count). A failed reservation (LoginBusy from reserve: held, unsettled, awaiting reconciliation or an exclusive-create collision; the text names no holder)
   returns a plain refusal with nothing changed. The binder is not duplicated; the gated runner writer
   (container_launch.py:526-530) is not used; container_launch.py does not reference the entry or controller.
 - The entry takes no settings or launcher argument; persistence/identity_source are the provider implementation slots.

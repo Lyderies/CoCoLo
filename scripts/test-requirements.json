@@ -3828,6 +3828,7 @@
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_calls_the_controller_for_the_selected_writer_and_binds",
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_refuses_from_a_child_or_container_before_touching_state",
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_refuses_when_a_marker_absence_cannot_be_confirmed",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_exclusive_create_collision_with_a_released_empty_lock_names_no_holder",
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_fresh_store_reserve_failure_says_exactly_what_may_remain",
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_no_settings_or_container_route_reaches_the_entry",
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_production_identity_source_is_unobservable_and_says_nothing_was_bound",
@@ -7200,6 +7201,7 @@
   "checks": [
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_busy_login_refuses_with_the_store_files_unchanged",
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_crash_after_persistence_leaves_the_login_unbound_and_resign_in_recovers",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_exclusive_create_collision_with_a_released_empty_lock_names_no_holder",
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_fresh_store_reserve_failure_says_exactly_what_may_remain",
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_re_sign_in_replaces_the_binding_only_through_the_entry",
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_reused_controller_reports_a_later_reserve_failure_as_not_started",

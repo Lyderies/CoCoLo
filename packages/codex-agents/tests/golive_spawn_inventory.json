@@ -489,7 +489,7 @@
   "module_ast_sha256": "f218c69aeba641fe4141ed90cd968eaa56f624c2ed1ab5f8465fc555bcebf467"
  },
  "codex_agents/login_store.py": {
-  "module_ast_sha256": "bd8bab2ca8f4259a01e6ee0a2f6aa08385fd101eba0c37d1db168fb49b5ec425"
+  "module_ast_sha256": "cf45a31cf2225f0f08bff9ae1d37067ff58d4cb447b69b94dba76acf34e34cb6"
  },
  "codex_agents/lost_run_closure.py": {
   "module_ast_sha256": "fae1d346cf08307a35f45953da3edca6c99d9abc25d3fd5ff455c49a4c33911a"

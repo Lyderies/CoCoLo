@@ -42,3 +42,14 @@ d1df7d1702a0eb0f00bfc31a851bef7193722dac86cf9d356e5eb2901a95a297 -> ab9c54d74704
   resets `reserved` at the start of sign_in) and test_unsettled_writer_busy_text_does_not_promise_a_running_owner (the busy
   text also covers an unsettled writer or one awaiting reconciliation). Both failed on dc0f61384, pass now.
 - login_store.py pin 8db1731c.. -> bd8bab2ca8f4259a01e6ee0a2f6aa08385fd101eba0c37d1db168fb49b5ec425.
+
+## Independent-decision correction (reviews/040-n20-decision: Codex verifier asked for two narrow wording fixes)
+- Busy text no longer names a holder ("could not be reserved: another writer may hold or have claimed it, or recovery or
+  your reconciliation may be needed"). Changed assertions, same requirement N20-3 (wording only, nothing weakened):
+  'in use' -> 'could not be reserved' in test_busy_login_refuses_with_the_store_files_unchanged and the busy part of
+  test_stale_completion_through_the_entry; assertNotIn 'in use' -> 'could not be reserved' in
+  test_unexpected_error_after_reserve_never_claims_no_sign_in_started; 'waits for recovery or your reconciliation (see its
+  status)' -> 'recovery or your reconciliation may be needed' in test_unsettled_writer_busy_text_does_not_promise_a_running_owner.
+- Unreadable availability gets a cause-neutral refusal; test_unreadable_availability gains two assertions.
+- New test_exclusive_create_collision_with_a_released_empty_lock_names_no_holder.
+- Red proof: 5 tests failed on efc0936a2's login_store.py; all pass now. Pin bd8bab2c.. -> cf45a31cf2225f0f08bff9ae1d37067ff58d4cb447b69b94dba76acf34e34cb6.

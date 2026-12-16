@@ -420,7 +420,7 @@ class OwnerSignInEntryTests(unittest.TestCase):
         # While the successor holds the writer, the entry refuses plainly and changes nothing.
         persistence = FakePersistence(self)
         result = self.entry(persistence=persistence, identity_source=FakeSource(B))
-        self.assertIn('in use', result)
+        self.assertIn('could not be reserved', result)
         self.assertIn('no credential or binding was changed', result)
         self.assertEqual([], persistence.calls)
         self.assertTrue(successor[0].writer.active)
@@ -581,6 +581,8 @@ class OwnerSignInEntryTests(unittest.TestCase):
             result = self.entry(persistence=Raising(), identity_source=FakeSource(B))
         sign_in.assert_not_called()
         self.assertIn('nothing was changed', result)
+        self.assertIn('could not confirm that its trusted credential persistence is available', result)
+        self.assertNotIn('live sign-in facts', result)  # cause unknown: name none (decision correction)
         self.assertNotIn('SECRET', result)
         self.assertEqual(before, self.snapshot())
         self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
@@ -704,7 +706,7 @@ class OwnerSignInEntryTests(unittest.TestCase):
                     result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
                 self.assertNotIn('no sign-in started', result)
                 self.assertNotIn('nothing was changed', result)
-                self.assertNotIn('in use', result)
+                self.assertNotIn('could not be reserved', result)
                 self.assertIn('stopped unexpectedly after it reserved this login', result)
                 self.assertIn('sign in to this login again before using it', result)
                 self.assertNotIn('SECRET', result)
@@ -734,8 +736,33 @@ class OwnerSignInEntryTests(unittest.TestCase):
         with mock.patch.object(login_store.LoginStore, 'reserve',
                                side_effect=login_store.LoginBusy('the login has an unsettled writer')):
             result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
-        self.assertIn('waits for recovery or your reconciliation (see its status)', result)
+        self.assertIn('recovery or your reconciliation may be needed', result)
         self.assertIn('no credential or binding was changed', result)
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_exclusive_create_collision_with_a_released_empty_lock_names_no_holder(self):
+        # Decision correction: another creator made the lock file after the absence check and already released it
+        # (empty, unlocked). The refusal must not claim the login is in use, and nothing may change.
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+        before = self.snapshot()
+        real_lstat = login_store.os.lstat
+
+        def lstat(path, *args, **kwargs):
+            if str(path).endswith('codex-primary.lock'):
+                raise FileNotFoundError(path)
+            return real_lstat(path, *args, **kwargs)
+        persistence = FakePersistence(self)
+        with mock.patch.object(login_store.os, 'lstat', side_effect=lstat):
+            result = self.entry(persistence=persistence, identity_source=FakeSource(B))
+        self.assertIn('could not be reserved', result)
+        self.assertIn('may hold or have claimed it', result)
+        self.assertNotIn('in use', result)
+        self.assertIn('no credential or binding was changed', result)
+        self.assertEqual([], persistence.calls)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
+        # The released lock stays usable: the next reservation succeeds.
+        self.store().reserve('codex', 'primary').writer.finish(gone=True)
 
     @requirements('N20-3', 'GL-ID-1')
     def test_busy_login_refuses_with_the_store_files_unchanged(self):
@@ -745,7 +772,7 @@ class OwnerSignInEntryTests(unittest.TestCase):
         before = self.snapshot()
         persistence = FakePersistence(self)
         result = self.entry(persistence=persistence, identity_source=FakeSource(B))
-        self.assertIn('in use', result)
+        self.assertIn('could not be reserved', result)
         self.assertIn('no credential or binding was changed', result)
         self.assertEqual([], persistence.calls)
         self.assertEqual(before, self.snapshot())

@@ -1236,8 +1236,10 @@ def owner_vm_sign_in(state_root, provider, name, *, persistence=None, identity_s
     try:
         available = getattr(persistence, 'available', False) is True
     except Exception:
-        # H-N20 F3: an unreadable availability is not availability; its error may carry provider detail.
-        available = False
+        # H-N20 F3: an unreadable availability is not availability; its error may carry provider detail. Its cause is
+        # unknown, so the message names none (independent decision correction).
+        return (f'CoCoLo sign-in for {provider} could not confirm that its trusted credential persistence is available; '
+                'nothing was changed.')
     if not available:
         return (f'CoCoLo sign-in for {provider} is not available yet: its trusted credential persistence waits for the '
                 'live sign-in facts; nothing was changed.')
@@ -1255,9 +1257,11 @@ def owner_vm_sign_in(state_root, provider, name, *, persistence=None, identity_s
         # Opening the store or reserving the writer failed: no credential or binding was touched, but on a fresh store
         # LoginStore()/reserve() may already have made the login folders or an empty writer lock file (fix r2 G1).
         if isinstance(error, LoginBusy):
-            # reserve() also raises LoginBusy for an unsettled writer or one awaiting the owner's reconciliation.
-            return ('This CoCoLo login is in use, or waits for recovery or your reconciliation (see its status); no '
-                    'sign-in started and no credential or binding was changed. Try again when it is free.')
+            # LoginBusy proves only that this reservation failed: a held lock, an unsettled writer, a pending owner
+            # reconciliation, or a lock file another creator made (and may already have released). Name no holder.
+            return ('This CoCoLo login could not be reserved: another writer may hold or have claimed it, or recovery or '
+                    'your reconciliation may be needed; no sign-in started and no credential or binding was changed. '
+                    'Check its status and try again.')
         return ('CoCoLo sign-in could not open or reserve this login; no sign-in started and no credential or binding '
                 'was changed (an empty login folder or writer lock file may remain). Check this login\'s status and '
                 'try again.')
