@@ -55,24 +55,27 @@ class SlowReviewStepStopTests(unittest.TestCase):
                 cli.parent.mkdir(parents=True)
                 cli.write_text(SLOW_CHILD)
                 marker = project / 'pids'
-                self.addCleanup(self._stop_recorded, marker)
-                real_step_limits = review_runner.step_limits
-                self.assertEqual((LIMIT_SECONDS, review_runner.STEP_REPLY_CAP),
-                                 self._limits(real_step_limits, project))
-                with mock.patch.object(review_runner, 'OPEN_STEP_SECONDS', LIMIT_SECONDS), \
-                        mock.patch.object(installed_helpers, 'protected_helper',
-                                          return_value=contextlib.nullcontext(cli)), \
-                        mock.patch.object(review_runner, '_claude_primary_caller', return_value=claude):
-                    started = time.monotonic()
-                    reply = review_runner.project_cli(project)('learning-route', str(marker))
-                    seconds = time.monotonic() - started
-                self.assertEqual({'ready': False, 'reason_code': 'review_step_unreadable'}, reply)
-                self.assertGreaterEqual(seconds, LIMIT_SECONDS - 0.5, 'the step was not given its limit')
-                self.assertLess(seconds, LIMIT_SECONDS + 15, 'the step ran past its limit')
-                self.assertTrue(wait_for(marker), 'the slow child never wrote its pid marker: it did not start before the stop')
-                leader, grandchild = (int(part) for part in marker.read_text().split())
-                self.assertTrue(gone(leader), 'the slow child is still alive')
-                self.assertTrue(gone(grandchild), 'the slow child left its grandchild running')
+                # stop survivors while the marker still exists (an addCleanup would run after the folder is gone)
+                try:
+                    real_step_limits = review_runner.step_limits
+                    self.assertEqual((LIMIT_SECONDS, review_runner.STEP_REPLY_CAP),
+                                     self._limits(real_step_limits, project))
+                    with mock.patch.object(review_runner, 'OPEN_STEP_SECONDS', LIMIT_SECONDS), \
+                            mock.patch.object(installed_helpers, 'protected_helper',
+                                              return_value=contextlib.nullcontext(cli)), \
+                            mock.patch.object(review_runner, '_claude_primary_caller', return_value=claude):
+                        started = time.monotonic()
+                        reply = review_runner.project_cli(project)('learning-route', str(marker))
+                        seconds = time.monotonic() - started
+                    self.assertEqual({'ready': False, 'reason_code': 'review_step_unreadable'}, reply)
+                    self.assertGreaterEqual(seconds, LIMIT_SECONDS - 0.5, 'the step was not given its limit')
+                    self.assertLess(seconds, LIMIT_SECONDS + 15, 'the step ran past its limit')
+                    self.assertTrue(wait_for(marker), 'the slow child never wrote its pid marker: it did not start before the stop')
+                    leader, grandchild = (int(part) for part in marker.read_text().split())
+                    self.assertTrue(gone(leader), 'the slow child is still alive')
+                    self.assertTrue(gone(grandchild), 'the slow child left its grandchild running')
+                finally:
+                    self._stop_recorded(marker)
 
     def _stop_recorded(self, marker):
         # a regression must not leak the 300 s sleepers: stop only the pids the child itself recorded, if they survive

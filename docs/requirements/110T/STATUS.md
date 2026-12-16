@@ -19,3 +19,6 @@ reviews/040-110-analysis/brief-110t.md.
 
 ## Outgoing hand-offs
 - H-T110-1 (primary, review): in e2e case (c) the verify stage's preparation makes no delayed launch check (claude --version or auth), only the worker stage does; cause not investigated (probably a cached launch check).
+
+## Acceptance correction (primary, after confirmation review reviews/040-110t-confirm-run)
+T110-1 cleanup moved from addCleanup (ran after the temporary folder was removed, so it never saw the marker) to try/finally inside the folder scope. Proven: with runner_proc group and tracked kills disabled (temporary edit, reverted) the test fails on both paths ("the slow child is still alive") and no sleeper survives. Green: test_review_step_stop_process + test_review_step_limits.
