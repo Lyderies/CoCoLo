@@ -5931,6 +5931,7 @@
    "root:test_install_journal.HandoverDecisionTests.test_receiver_and_refusal_exclude_each_other_after_process_exit",
    "root:test_install_journal.HandoverDecisionTests.test_receiver_refuses_a_replaced_prepared_directory",
    "root:test_install_journal.HandoverDecisionTests.test_restart_refuses_missing_partial_changed_or_busy_decisions",
+   "root:test_install_journal.HandoverDecisionTests.test_the_start_proof_lets_the_destructive_proof_run_only_when_the_other_release_published_nothing",
    "root:test_install_journal.HandoverDecisionTests.test_wizard_excludes_a_second_attempt_until_registration_then_allows_retry"
   ],
   "lifecycle_checks": [
@@ -8254,14 +8255,20 @@
  },
  "R110S-1": {
   "checks": [
-   "root:test_e2e_update_chain.UpdateChainTests.test_an_update_killed_after_prepared_does_not_stop_a_different_release"
+   "root:test_e2e_update_chain.UpdateChainTests.test_an_update_killed_after_prepared_does_not_stop_a_different_release",
+   "root:test_install_journal.HandoverDecisionTests.test_a_changed_or_partly_published_earlier_handover_still_blocks_a_different_release",
+   "root:test_install_journal.HandoverDecisionTests.test_an_interrupted_prepared_handover_of_an_earlier_release_lets_a_different_release_prepare"
   ],
   "source": "tests/requirements/110s.json#R110S-1",
   "statement": "a hand-over left `prepared` (never entered) by an update does not stop a later update to a different runtime: it is judged against its own runtime, interpreter and snapshot, then fenced; a changed one stays refused."
  },
  "R110S-2": {
   "checks": [
-   "root:test_e2e_update_chain.UpdateChainTests.test_an_update_killed_while_preparing_with_a_stage_does_not_stop_a_different_release"
+   "root:test_e2e_update_chain.UpdateChainTests.test_an_update_killed_while_preparing_with_a_stage_does_not_stop_a_different_release",
+   "root:test_install_journal.HandoverDecisionTests.test_a_changed_or_partly_published_earlier_handover_still_blocks_a_different_release",
+   "root:test_install_journal.HandoverDecisionTests.test_a_preparing_or_fenced_handover_with_a_stage_of_an_earlier_release_is_superseded",
+   "root:test_install_journal.HandoverDecisionTests.test_an_interrupted_prepared_handover_of_an_earlier_release_lets_a_different_release_prepare",
+   "root:test_install_journal.HandoverDecisionTests.test_the_start_proof_lets_the_destructive_proof_run_only_when_the_other_release_published_nothing"
   ],
   "source": "tests/requirements/110s.json#R110S-2",
   "statement": "a hand-over left `preparing`, `prepared` or `fenced` with a stage from another release, with nothing published, is superseded on its own evidence; same-release retry behaviour is unchanged."

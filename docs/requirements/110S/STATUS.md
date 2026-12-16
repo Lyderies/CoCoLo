@@ -25,6 +25,17 @@ Branch fix/110-ho2, worktree q13, base a21f4a026. Brief: control project reviews
   test_generate_test_metadata, test_s1_launch_metadata; codex test_runtime_release, test_lifetime_cap_guard, test_golive_activation,
   test_review_verdict_required; ruff clean.
 
+## Fix round 1 (R2 review, findings 1, 2, 3, 5)
+- Red commit 9d35f6d5e (test_install_journal: registered-pin subtests, startup_proof test; unit tests now tagged R110S-1/R110S-2 plus L11.2).
+- Fix 1: superseded also requires no registration pin (preparing prior had no registration check). Fix 2: startup_proof `other`
+  needs _nothing_published for the prior's own runtime, so the destructive proof never runs for a prior that published anything.
+  Limit: a preparing record holds no stage contents to compare, so "changed stage" for preparing is covered by the project,
+  protected, record, lifetime and registration checks only.
+- Fix 3: tests/test_e2e_update_chain.py reads the on-disk record read-only (hand_over_record): prepared/preparing + stage after
+  the kill; prepared prior `fenced` after the good update; preparing prior leaves a different active run.
+- Fix 5: release_cut_problems sorts versions and allows a minor bump to patch 0 (test cases added).
+- Finding 4 (stage dirs left) stays for 0.5.0.
+
 ## Open
 - A superseded stage folder (`.cocolo-stage-<run>` in the project and the protected store) is left on disk; cleanup is not part of 110S.
 - "fenced" as the ACTIVE record is covered by unit tests only; the real rehearsal reaches it during the later update (prepared prior is fenced by it).

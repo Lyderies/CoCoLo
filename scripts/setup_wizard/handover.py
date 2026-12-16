@@ -245,6 +245,13 @@ def _previous(folder, project):
     return record
 
 
+def _nothing_published(home, root, project, runtime, interpreter):
+    """110S: no project or protected copy, record, lifetime pin or registration exists for this release."""
+    facts = _snapshot(home, root, project, runtime, interpreter)
+    facts["registration"] = _identity(home, (".codex", "agent-orchestration", project[:12], ".pins", runtime + ".registered"))
+    return all(fact[-1] is None for fact in facts.values())
+
+
 @contextlib.contextmanager
 def startup_proof(home, root, runtime=None, interpreter=None):
     """Keep the existing decision locked while proving a previous run's bytecode. 110S-2: an unfinished preparation
@@ -256,7 +263,8 @@ def startup_proof(home, root, runtime=None, interpreter=None):
     with locked(home, project, create=False) as folder:
         prior = _previous(folder, project) if folder is not None else None
         other = (prior is not None and runtime is not None
-                 and (prior.get("runtime"), prior.get("interpreter")) != (runtime, interpreter))
+                 and (prior.get("runtime"), prior.get("interpreter")) != (runtime, interpreter)
+                 and _nothing_published(home, Path(root).resolve(), project, *_own_release(prior)))
         yield not (prior and prior["phase"] == "preparing" and "stage" in prior and not other)
 
 
@@ -388,7 +396,7 @@ def preparation(home, root, runtime, interpreter, *, private=False):
             # new record with a new stage. Anything published, or a stage that changed, stays refused.
             superseded = (earlier != (runtime, interpreter) and prior["phase"] in ("preparing", "prepared", "fenced")
                           and not complete and all(current[k][-1] is None for k in
-                                                   ("project", "protected", "record", "lifetime"))
+                                                   ("project", "protected", "record", "lifetime", "registration"))
                           and (prior["phase"] == "preparing" or prior.get("after") == current))
             if moved or discarded or superseded:
                 stage = None  # ordinary native verification is still required

@@ -7,6 +7,7 @@ HOME and project); no hand-over function is called here and no record is built b
  CH-3 an update to N-1 killed while `preparing` with its stage built, then this build updates.
 Runtime: real macOS World like the version-jump test (about three updates per scene, each about a minute); skipped elsewhere.
 The kills are one explicit source rewrite of the earlier release's copy (never of the product under test)."""
+import hashlib
 import json
 import subprocess
 import sys
@@ -77,6 +78,13 @@ def assert_stopped(case, run) -> None:
     case.assertEqual(75, run.code, run.text[-1500:])
 
 
+def hand_over_record(world, run=None) -> dict:
+    """Read the on-disk hand-over record (the active one, or a named run) read-only; no hand-over function is called."""
+    folder = world.home / ".codex" / "cocolo-setup" / hashlib.sha256(str(world.project.resolve()).encode()).hexdigest()
+    run = run or (folder / "active").read_text().split(":")[0]
+    return json.loads((folder / (run + ".json")).read_bytes())
+
+
 @unittest.skipIf(sys.platform != "darwin", "the World's launch interposer is macOS only; CI's macOS job runs it")
 class UpdateChainTests(unittest.TestCase):
     def installed_older(self, world):
@@ -115,7 +123,11 @@ class UpdateChainTests(unittest.TestCase):
             previous = self.installed_older(world)
             kill_update_of(previous, after="prepared")
             assert_stopped(self, update_with(world, previous, refuses=True))
+            killed = hand_over_record(world)
+            self.assertEqual("prepared", killed["phase"])
+            self.assertIn("stage", killed)
             assert_updated(self, world, update_with(world, ROOT), uh.HEAD_VERSION)
+            self.assertEqual("fenced", hand_over_record(world, killed["run"])["phase"])
 
     @requirements("R110S-3", "R110S-2", why_not_scenario=SCENARIO)
     def test_an_update_killed_while_preparing_with_a_stage_does_not_stop_a_different_release(self):
@@ -123,7 +135,11 @@ class UpdateChainTests(unittest.TestCase):
             previous = self.installed_older(world)
             kill_update_of(previous, after="preparing")
             assert_stopped(self, update_with(world, previous, refuses=True))
+            killed = hand_over_record(world)
+            self.assertEqual("preparing", killed["phase"])
+            self.assertTrue(killed["stage"].startswith(".cocolo-stage-"))
             assert_updated(self, world, update_with(world, ROOT), uh.HEAD_VERSION)
+            self.assertNotEqual(killed["run"], hand_over_record(world)["run"])
 
 
 if __name__ == "__main__":

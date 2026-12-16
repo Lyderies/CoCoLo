@@ -129,6 +129,9 @@ class RuntimeReleaseTests(unittest.TestCase):
         self.assertTrue(release_cut_problems({"0.8.1": "a" * 64, "0.8.2": "a" * 64}))
         self.assertTrue(release_cut_problems({"0.8.1": "a" * 64, "0.8.3": "b" * 64}))
         self.assertEqual([], release_cut_problems({"0.8.1": "a" * 64, "0.8.2": "b" * 64}))
+        self.assertEqual([], release_cut_problems({"0.8.2": "b" * 64, "0.9.0": "c" * 64}))
+        self.assertTrue(release_cut_problems({"0.8.2": "b" * 64, "0.9.1": "c" * 64}))
+        self.assertTrue(release_cut_problems({"0.8.3": "b" * 64, "0.8.1": "a" * 64}))
 
 
 UNRELEASED = {"0.8.39"}
@@ -138,9 +141,10 @@ def release_cut_problems(releases: dict) -> list[str]:
     problems = []
     digests = list(releases.values())
     problems += [f"duplicate digest {d[:12]}" for d in set(digests) if digests.count(d) > 1]
-    keys = [_version_key(v) for v in releases]
+    keys = sorted(_version_key(v) for v in releases)
     for before, after in zip(keys, keys[1:]):
-        gap = after[:2] != before[:2] or after[2] != before[2] + 1
+        bump = after[:2] == (before[0], before[1] + 1) and after[2] == 0
+        gap = not bump and (after[:2] != before[:2] or after[2] != before[2] + 1)
         skipped = ".".join(map(str, (*before[:2], before[2] + 1)))
         if gap and not (after[:2] == before[:2] and after[2] == before[2] + 2 and skipped in UNRELEASED):
             problems.append(f"version gap after {'.'.join(map(str, before))}")
