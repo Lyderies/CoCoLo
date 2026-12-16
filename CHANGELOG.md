@@ -106,6 +106,11 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.111
+  - New tests cover the review time and size limits from the 110 batch (110T).
+  - The approved child image is recorded; switching it on stays blocked until it is activated.
+  - The owner sign-in entry on the virtual machine is switched off.
+  - The virtual machine now checks the guest folder mounts, keeps proxy records outside the state root, plans the runner write mount, and reads back the effective mounts before a child starts.
 - Local package 0.8.110
   - Review steps are no longer cut off at 15 seconds: each step of a review now has its own time limit and reply size cap, taken from one table that follows the real budgets, so a slow but healthy review finishes instead of being stopped.
   - Setup now copes with an interrupted update followed by a newer release: an earlier hand-over that was left half done is judged against the release that recorded it, and a discarded or invalid earlier candidate no longer blocks preparing the new one.
