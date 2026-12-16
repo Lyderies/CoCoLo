@@ -335,7 +335,7 @@ def preparation(home, root, runtime, interpreter, *, private=False):
     root = Path(root).resolve(strict=True)
     project = hashlib.sha256(str(root).encode()).hexdigest()
 
-    def snapshot():
+    def snapshot(runtime=runtime, interpreter=interpreter):
         facts = _snapshot(home, root, project, runtime, interpreter)
         if stage:
             pins = (".codex", "agent-orchestration", project[:12], ".pins")
@@ -353,7 +353,12 @@ def preparation(home, root, runtime, interpreter, *, private=False):
         if stage and _isolation_complete(folder, root, prior):
             stage = None
         if stage:
-            current = snapshot()
+            # 110H: an earlier hand-over published the files of the release it recorded, so its publication is
+            # judged against that release's runtime and interpreter, never the incoming release's.
+            earlier = (prior.get("runtime"), prior.get("interpreter"))
+            if not all(isinstance(part, str) and re.fullmatch("[0-9a-f]{64}", part) for part in earlier):
+                raise ValueError("invalid handover record")
+            current = snapshot(*earlier)
             moved = (prior["phase"] == "entered" and all(current[k][-1] is None
                      for k in ("project_stage", "protected_stage")) and all(current[k][-1] is not None
                      for k in ("project", "protected", "record", "lifetime")))
