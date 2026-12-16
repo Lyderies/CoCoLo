@@ -181,7 +181,7 @@ class EnvironmentReadBackTests(RuntimeCase):
     def test_engine_names_are_reviewed_in_the_recipe_and_unknown_names_refuse_before_create(self):
         bundled = json.loads(Path(cr.__file__).with_name('child-image-recipe.json').read_bytes())
         self.assertEqual(ENGINE_NAMES, bundled['engine_environment'])
-        self.assertIsNone(bundled['output_image'], 'no image is approved by this unit')
+        self.assertEqual('localhost/cocolo-child@sha256:f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f', bundled['output_image'], 'the approved image (IMG-1)')
         for listed in (['container', 'PATH'], ['HTTPS_PROXY'], 'container', ['container', 'container'], [1]):
             with self.subTest(listed=listed):
                 self.fake_recipe['engine_environment'] = listed

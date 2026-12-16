@@ -7,7 +7,9 @@ answer but True or False) never starts it: the stopped machine is reported as un
 reported, plainly and
 without the owner's paths: a missing machine (setup asks the owner; nothing here ever creates one), podman not
 answering, a machine that is not CoCoLo's own, one below the minimum size, memory not as set, shares that are not
-exactly the workspace root (runs are refused, see `container_runtime.machine_refusal`).
+exactly the workspace root (runs are refused, see `container_runtime.machine_refusal`), and (H-N09) a shared root that
+reaches CoCoLo's private state or scratch, through the same production guest adapter every launch uses
+(`container_runtime.guest_layout_refusal`).
 
 The machine commands issued are `inspect`, a read-only read inside the machine, and `start`; never `init`, `rm`, `stop`,
 `reset` or `set`. No machine setting (`spec()` gives None: containers are off, as shipped) means no podman call.
@@ -22,8 +24,8 @@ from pathlib import Path
 import threading
 import time
 
-from .container_runtime import (MachineSpec, Refusal, SubprocessPodman, inspect_machine, machine_refusal,
-                                machine_spec_refusal, machine_start)
+from .container_runtime import (MachineSpec, Refusal, SubprocessPodman, guest_layout_refusal, inspect_machine,
+                                machine_spec_refusal, machine_start, protected_roots)
 from .health_monitor import MAX_TEXT, PROJECT_ID, Check, Finding
 from .launch_journal import container_tokens
 
@@ -45,6 +47,12 @@ _REPORTS = {
                        'refused until it does.'),
     'machine_mounts': ('vm_mounts', "CoCoLo's machine mounts something besides the workspace folder; new runs are "
                        'refused until it is created again with only that folder.'),
+    # H-N09: the production guest adapter's own refusals (container_runtime.guest_layout_refusal).
+    'machine_share_protected': ('vm_share_protected', "CoCoLo's machine shares a folder that is, holds or lies inside "
+                                "CoCoLo's private state, its private scratch or your home folder; new runs are refused "
+                                'until it is created again with its own shared folder.'),
+    'guest_mounts_incomplete': ('vm_unreadable', "CoCoLo's machine could not be inspected completely, so new runs are "
+                                'refused until it can be.'),
     'podman_unavailable': ('vm_unreachable', 'podman did not answer, so the state of its machine is unknown.'),
     'podman_missing': ('vm_unreachable', 'podman is not installed, so its machine cannot be checked.'),
     'podman_timeout': ('vm_unreachable', 'podman did not answer in time, so the state of its machine is unknown.'),
@@ -180,7 +188,11 @@ class VmCheck(Check):
                                  '(another machine may be running: only one runs at a time on a Mac). It is tried '
                                  'again at the next pass.')]
             return [_finding('fixed', 'vm_started', "CoCoLo's machine was stopped with no run live; it was started.")]
-        verdict = machine_refusal(spec, state)
+        try:
+            protected = protected_roots(self.projects.parent)
+        except ValueError:
+            protected = None
+        verdict = guest_layout_refusal(spec, state, protected)  # H-N09: the same adapter as every launch
         return [] if verdict is None else [_report(verdict)]
 
 

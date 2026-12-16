@@ -271,7 +271,7 @@ class SecurityTests(RuntimeCase):
         source = REPOSITORY_ROOT.parents[1] / 'images/child/recipe.json'
         bundled = Path(cr.__file__).with_name('child-image-recipe.json')
         self.assertEqual(source.read_bytes(), bundled.read_bytes())
-        self.assertIsNone(json.loads(bundled.read_bytes())['output_image'])
+        self.assertEqual('localhost/cocolo-child@sha256:f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f', json.loads(bundled.read_bytes())['output_image'])
         self.recipe['output_image'] = None
         self.assert_refused(self.launch(), 'invalid_spec')
         self.assertEqual([], self.podman.calls)

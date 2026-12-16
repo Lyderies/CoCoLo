@@ -989,7 +989,7 @@ class RealEnvLogicTests(unittest.TestCase):
         self.addCleanup(llc.unload_probe_runtime, runtime)
         recipe = json.loads(llc.PROBE_RECIPE.read_text())
         self.assertEqual(recipe, runtime.reviewed_recipe())
-        self.assertIsNone(json.loads(original)["output_image"])
+        self.assertEqual("localhost/cocolo-child@sha256:f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f", json.loads(original)["output_image"])
         self.assertEqual(original, (source / "child-image-recipe.json").read_bytes())
         self.assertEqual((source / "container_runtime.py").read_bytes(), Path(runtime.__file__).read_bytes())
         self.assertEqual([], runtime.reviewed_image_problems(recipe["output_image"]))

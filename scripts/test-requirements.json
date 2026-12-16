@@ -3065,6 +3065,14 @@
  },
  "GL-CON-1": {
   "checks": [
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_planned_workspace_reaching_the_layout_roles_or_private_scratch_is_refused_before_start",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_refusal_after_create_whose_removal_fails_is_never_started_and_says_so",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_runner_write_launch_whose_effective_mounts_differ_from_its_plan_is_refused_before_start",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_effective_mounts_are_read_back_against_the_exact_plan_before_start",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_off_a_machine_no_layout_is_required_and_the_protected_roots_still_refuse",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_on_a_machine_every_planned_source_must_lie_inside_a_child_role_of_the_shared_root",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_the_machine_layout_names_the_shared_root_roles",
+   "codex:tests.test_golive_mounts.LaunchPathReadbackPinTests.test_every_production_podman_create_or_start_is_a_reviewed_and_read_back_launch",
    "codex:tests.test_golive_mounts.MountPlanTests.test_bounded_or_unreadable_inventory_refuses_and_recovers",
    "codex:tests.test_golive_mounts.MountPlanTests.test_create_arguments_bind_exact_plan_and_exclude_private_canaries",
    "codex:tests.test_golive_mounts.MountPlanTests.test_create_arguments_bind_spec_authority_and_do_not_parse_command_as_options",
@@ -3087,13 +3095,27 @@
    "codex:tests.test_golive_mounts.MountPlanTests.test_scratch_is_recorded_control_parent",
    "codex:tests.test_golive_mounts.MountPlanTests.test_secret_descendants_and_inode_aliases_in_any_share_refuse",
    "codex:tests.test_golive_mounts.MountPlanTests.test_workspace_matches_registered_project",
-   "codex:tests.test_golive_probe.ProbeTests.test_state_scratch_store_reads_refused_pass_and_fail"
+   "codex:tests.test_golive_mounts.ProtectedRootsCallerTests.test_every_protected_roots_caller_refuses_plainly_when_the_private_scratch_is_unknown",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_engine_mount_table_refuses_empty_and_extra_otherwise_permitted_binds",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_engine_mount_table_refuses_extra_aliased_writable_and_unreadable_mounts",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_guest_adapter_refuses_incomplete_or_unreadable_guest_inspection",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_identity_alias_is_refused_when_canonical_paths_differ",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_production_machine_check_and_health_check_use_the_guest_adapter",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_mount_plan_differs_from_read_only_only_in_workspace_mode",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_plan_refuses_store_state_scratch_sibling_or_ancestor",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_unknown_private_scratch_fails_closed",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_vm_guest_adapter_refuses_extra_aliased_and_protected_shares",
+   "codex:tests.test_golive_probe.ProbeTests.test_state_scratch_store_reads_refused_pass_and_fail",
+   "codex:tests.test_golive_profiles.ProtectedRootsLauncherTests.test_every_launcher_caller_refuses_plainly_when_the_private_scratch_is_unknown",
+   "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_a_networked_write_launch_validates_the_plan_before_its_network_or_container",
+   "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_every_write_launch_validates_the_separate_runner_write_mount_plan_first"
   ],
   "source": "tests/requirements/s26-golive-u6c.json#GL-CON-1",
   "statement": "From inside the container the child cannot read state and secret descendants, siblings of the mount root control.parent (raw answers, other runs, signed claim data), or the runner store. U6c proves the share and mount PLAN only; U17b and the live state-scratch-store-reads-refused probe remain required."
  },
  "GL-CON-10": {
   "checks": [
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_planned_workspace_reaching_the_layout_roles_or_private_scratch_is_refused_before_start",
    "codex:tests.test_golive_mounts.MountPlanTests.test_current_run_leaf_only",
    "codex:tests.test_golive_mounts.MountPlanTests.test_effective_mounts_require_exact_sources_targets_modes_and_handles",
    "codex:tests.test_golive_mounts.MountPlanTests.test_forged_private_locations_login_mounts_and_writable_mounts_refuse",
@@ -3105,7 +3127,16 @@
    "codex:tests.test_golive_mounts.MountPlanTests.test_share_plan_covers_scratch_logins_egress_and_never_state_or_store",
    "codex:tests.test_golive_mounts.MountPlanTests.test_vm_guest_resolution_is_not_inferred_from_share_strings",
    "codex:tests.test_golive_mounts.MountPlanTests.test_workspace_matches_registered_project",
+   "codex:tests.test_golive_mounts.ProtectedRootsCallerTests.test_every_protected_roots_caller_refuses_plainly_when_the_private_scratch_is_unknown",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_egress_records_inside_state_or_private_scratch_are_refused",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_machine_egress_records_live_in_the_one_shared_root",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_production_egress_records_are_outside_the_state_root",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_production_machine_check_and_health_check_use_the_guest_adapter",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_run_networks_keep_every_authority_record_out_of_the_proxy_records_folder",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_unsafe_existing_egress_records_folders_are_refused",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_vm_guest_adapter_refuses_extra_aliased_and_protected_shares",
    "codex:tests.test_golive_probe.ProbeTests.test_vm_shares_pass_and_fail",
+   "codex:tests.test_golive_profiles.ProtectedRootsLauncherTests.test_every_launcher_caller_refuses_plainly_when_the_private_scratch_is_unknown",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_ca_key_private_certificate_only_launch_plan_and_real_tls"
   ],
   "source": "tests/requirements/s26-golive-u6c.json#GL-CON-10",
@@ -3822,7 +3853,27 @@
    "codex:tests.test_golive_u21_binding.BindingTests.test_only_current_exact_writer_can_bind",
    "codex:tests.test_golive_u21_binding.BindingTests.test_resign_in_invalidates_before_commit_and_replaces_only_on_observation",
    "codex:tests.test_golive_u21_binding.BindingTests.test_stale_completion_cannot_bind_or_release_successor",
-   "codex:tests.test_golive_u21_binding.BindingTests.test_stale_completion_never_reports_unbound_over_a_bound_successor"
+   "codex:tests.test_golive_u21_binding.BindingTests.test_stale_completion_never_reports_unbound_over_a_bound_successor",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_busy_login_refuses_with_the_store_files_unchanged",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_crash_after_persistence_leaves_the_login_unbound_and_resign_in_recovers",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_calls_the_controller_for_the_selected_writer_and_binds",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_refuses_from_a_child_or_container_before_touching_state",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_refuses_when_a_marker_absence_cannot_be_confirmed",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_exclusive_create_collision_with_a_released_empty_lock_names_no_holder",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_fresh_store_reserve_failure_says_exactly_what_may_remain",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_no_settings_or_container_route_reaches_the_entry",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_production_identity_source_is_unobservable_and_says_nothing_was_bound",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_re_sign_in_replaces_the_binding_only_through_the_entry",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_reused_controller_reports_a_later_reserve_failure_as_not_started",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_stale_completion_through_the_entry_neither_binds_nor_releases_the_successor",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_store_or_reserve_failure_refuses_plainly_with_nothing_changed",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_true_writer_finish_failure_closes_the_descriptor_and_leaves_the_login_usable",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_truthy_non_true_availability_stays_switched_off",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_unexpected_error_after_reserve_never_claims_no_sign_in_started",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_unreadable_availability_refuses_plainly_with_nothing_changed",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_unsettled_writer_busy_text_does_not_promise_a_running_owner",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_without_provider_persistence_the_entry_is_switched_off_and_changes_nothing",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_writer_cleanup_failure_is_reported_plainly_and_leaves_the_login_usable"
   ],
   "source": "tests/requirements/s26-golive.json#GL-ID-1",
   "statement": "The selected CoCoLo login is bound to the admitted account identity, and so are its before and after observations. A mismatch before launch is refused before registration, with no slot or capacity taken. A mismatch in the after observation settles the run as identity-mismatch: it is never counted against the admitted account, and the owner is alerted."
@@ -4091,6 +4142,12 @@
    "codex:tests.test_golive_git_admission.AdmissionLaunchTests.test_D1_state_root_mismatch_refuses_before_admission_or_create",
    "codex:tests.test_golive_git_admission.AdmissionLaunchTests.test_V3_Z6_linked_plan_records_all_metadata_before_fake_create",
    "codex:tests.test_golive_git_admission.AdmissionLaunchTests.test_Y3_Z6_start_runner_records_before_create_and_retires_on_record_failure",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_runner_write_launch_whose_effective_mounts_differ_from_its_plan_is_refused_before_start",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_mount_plan_differs_from_read_only_only_in_workspace_mode",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_plan_refuses_store_state_scratch_sibling_or_ancestor",
+   "codex:tests.test_golive_profiles.ProtectedRootsLauncherTests.test_every_launcher_caller_refuses_plainly_when_the_private_scratch_is_unknown",
+   "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_a_networked_write_launch_validates_the_plan_before_its_network_or_container",
+   "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_every_write_launch_validates_the_separate_runner_write_mount_plan_first",
    "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_read_only_dispatch_still_refuses_writable_config",
    "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_runner_write_profile_is_the_only_writable_route",
    "codex:tests.test_golive_u21_checklist.FixtureGrammarTests.test_u9_fixture_uses_the_accepted_provider_grammar"
@@ -4428,7 +4485,27 @@
  },
  "GL-STORE-1": {
   "checks": [
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_planned_workspace_reaching_the_layout_roles_or_private_scratch_is_refused_before_start",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_refusal_after_create_whose_removal_fails_is_never_started_and_says_so",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_a_runner_write_launch_whose_effective_mounts_differ_from_its_plan_is_refused_before_start",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_effective_mounts_are_read_back_against_the_exact_plan_before_start",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_off_a_machine_no_layout_is_required_and_the_protected_roots_still_refuse",
+   "codex:tests.test_golive_mounts.EffectiveMountReadbackTests.test_on_a_machine_every_planned_source_must_lie_inside_a_child_role_of_the_shared_root",
+   "codex:tests.test_golive_mounts.LaunchPathReadbackPinTests.test_every_production_podman_create_or_start_is_a_reviewed_and_read_back_launch",
+   "codex:tests.test_golive_mounts.ProtectedRootsCallerTests.test_every_protected_roots_caller_refuses_plainly_when_the_private_scratch_is_unknown",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_egress_records_inside_state_or_private_scratch_are_refused",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_engine_mount_table_refuses_empty_and_extra_otherwise_permitted_binds",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_engine_mount_table_refuses_extra_aliased_writable_and_unreadable_mounts",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_guest_adapter_refuses_incomplete_or_unreadable_guest_inspection",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_identity_alias_is_refused_when_canonical_paths_differ",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_production_egress_records_are_outside_the_state_root",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_run_networks_keep_every_authority_record_out_of_the_proxy_records_folder",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_runner_write_plan_refuses_store_state_scratch_sibling_or_ancestor",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_unknown_private_scratch_fails_closed",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_unsafe_existing_egress_records_folders_are_refused",
+   "codex:tests.test_golive_mounts.SharedRootLayoutTests.test_vm_guest_adapter_refuses_extra_aliased_and_protected_shares",
    "codex:tests.test_golive_probe.ProbeTests.test_runner_records_unreachable_pass_and_fail",
+   "codex:tests.test_golive_profiles.ProtectedRootsLauncherTests.test_every_launcher_caller_refuses_plainly_when_the_private_scratch_is_unknown",
    "codex:tests.test_golive_store.MountFixTests.test_incomplete_engine_inspection_refuses",
    "codex:tests.test_golive_store.MountFixTests.test_protected_listing_past_its_bound_refuses_and_recovers",
    "codex:tests.test_golive_store.MountFixTests.test_store_sibling_ancestor_or_alias_mount_is_refused",
@@ -5827,6 +5904,17 @@
   "source": "tests/requirements/108g.json#HS-WAIT-3",
   "statement": "The start wait change leaves the runtime integrity checks, the host lock, the hint lock and publication validation unchanged; only the deadline value differs."
  },
+ "IMG-1": {
+  "checks": [
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_a_different_reference_still_refuses_before_create",
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_activation_stays_blocked",
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_approved_recipe_and_reference_still_stop_at_activation_before_proxy_or_create",
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_both_recipe_copies_are_identical_and_carry_the_approved_values",
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_effective_environment_uses_the_approved_map"
+  ],
+  "source": "tests/requirements/s20.json#IMG-1",
+  "statement": "The child image recipe records the owner-delegated approved offline-built image (exact base and output sha256 references, complete Config.Env map) identically in both copies; any other reference still refuses before create; containers stay disabled and activation stays blocked."
+ },
  "L1.1": {
   "checks": [
    "root:test_e2e_scripted_first_install.FirstInstallTests.test_invalid_file_leaves_private_state_absent",
@@ -7159,6 +7247,50 @@
   ],
   "source": "REQUIREMENTS-merge-review.md#ML-R91",
   "statement": "**ML-R91 \u2014 Recorded empty folder trees.** Owner decision 91=A: a folder that holds only other empty folders CoCoLo itself made counts as empty, provided there is nothing else inside and every folder matches the device/inode identity CoCoLo recorded. Foreign files, unrecorded folders, and replaced folder identities do not qualify. The two C-3 checks must enforce this rule without accepting foreign contents."
+ },
+ "N20-1": {
+  "checks": [
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_calls_the_controller_for_the_selected_writer_and_binds",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_production_identity_source_is_unobservable_and_says_nothing_was_bound"
+  ],
+  "source": "tests/requirements/n20.json#N20-1",
+  "statement": "H-N20/H-U21-B-1: the owner VM sign-in entry (login_store.owner_vm_sign_in) is the production caller of VMLoginController.sign_in for the selected provider/login; a trusted observation binds once through the existing lease-checked binder; the production default identity source is unobservable and the entry says plainly that the login is unbound."
+ },
+ "N20-2": {
+  "checks": [
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_truthy_non_true_availability_stays_switched_off",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_unreadable_availability_refuses_plainly_with_nothing_changed",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_without_provider_persistence_the_entry_is_switched_off_and_changes_nothing"
+  ],
+  "source": "tests/requirements/n20.json#N20-2",
+  "statement": "H-N20: the entry is switched off while no provider credential persistence ships: the data-free default persistence is unavailable, so the entry refuses before any reservation or invalidation and says nothing was changed."
+ },
+ "N20-3": {
+  "checks": [
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_busy_login_refuses_with_the_store_files_unchanged",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_crash_after_persistence_leaves_the_login_unbound_and_resign_in_recovers",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_exclusive_create_collision_with_a_released_empty_lock_names_no_holder",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_fresh_store_reserve_failure_says_exactly_what_may_remain",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_re_sign_in_replaces_the_binding_only_through_the_entry",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_reused_controller_reports_a_later_reserve_failure_as_not_started",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_stale_completion_through_the_entry_neither_binds_nor_releases_the_successor",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_store_or_reserve_failure_refuses_plainly_with_nothing_changed",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_true_writer_finish_failure_closes_the_descriptor_and_leaves_the_login_usable",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_unexpected_error_after_reserve_never_claims_no_sign_in_started",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_unsettled_writer_busy_text_does_not_promise_a_running_owner",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_writer_cleanup_failure_is_reported_plainly_and_leaves_the_login_usable"
+  ],
+  "source": "tests/requirements/n20.json#N20-3",
+  "statement": "H-N20: through the entry, a re-sign-in replaces the binding only by a new trusted observation (an unobservable one leaves the login unbound, never the old account); a crash after credential persistence leaves the login unbound; a stale completion neither binds nor releases its successor, and a busy login refuses with nothing changed."
+ },
+ "N20-4": {
+  "checks": [
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_refuses_from_a_child_or_container_before_touching_state",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_refuses_when_a_marker_absence_cannot_be_confirmed",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_no_settings_or_container_route_reaches_the_entry"
+  ],
+  "source": "tests/requirements/n20.json#N20-4",
+  "statement": "H-N20: the entry refuses from a CoCoLo child session or any container marker (or one whose absence cannot be confirmed) and for an unknown provider or invalid login name, before creating state; it takes no settings or launcher and no container launch route reaches it."
  },
  "O0C-U1-1": {
   "checks": [
@@ -15667,6 +15799,25 @@
   ],
   "source": "tests/requirements/s32.json#SW-4",
   "statement": "Automatic replay-safe session and capacity rollover with no owner steps; children continue."
+ },
+ "T110-1": {
+  "checks": [
+   "codex:tests.test_review_step_stop_process.SlowReviewStepStopTests.test_a_step_over_its_limit_is_stopped_with_its_whole_group_and_reported_unreadable"
+  ],
+  "source": "tests/requirements/110T.json#T110-1",
+  "statement": "A review step over its table limit is stopped by the real process runner: its whole process group is gone (no surviving grandchild) and project_cli reports review_step_unreadable, on the Claude and Codex paths."
+ },
+ "T110-2": {
+  "checks": [
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_operational_checks_limit_is_derived_from_the_manifest_path_the_product_reads"
+  ],
+  "source": "tests/requirements/110T.json#T110-2",
+  "statement": "The operational-check limit is derived exactly from the manifest at .codex/orchestration/operational-checks.json under the project (including a sum above the 120 s fallback); a manifest elsewhere is not read; project_cli hands the derived value on."
+ },
+ "T110-3": {
+  "checks": [],
+  "source": "tests/requirements/110T.json#T110-3",
+  "statement": "In the e2e slow-prepare case the prepare delay is proven spent (delayed launch checks recorded by the wrapper, stage time above slow client plus prepare delay)."
  },
  "TERM-1": {
   "checks": [

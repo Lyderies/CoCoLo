@@ -1,10 +1,27 @@
 # S20 child image review description
 
-`recipe.json` is the offline build and provenance contract. It is not a built image or a claim that an output digest
-has been approved. No base/provider artifact digests were supplied with this build round, so base and output references
-remain null rather than fabricated. The owner must provide the exact locally available base and client artifacts,
-review each sha256, build without fetching anything, and record the output repository@sha256 reference. Unpinned product
-launch references fail before create. The only synthetic digests in tests are explicitly fake image references.
+`recipe.json` is the offline build and provenance contract. It now records the owner-delegated approved image
+(D1831, CoCoLo decision D1835, control project `reviews/040-g1-image-decision-run-20261216-224415`): base
+`docker.io/library/alpine@sha256:b5ac4df5e99669dffdfe70f57cf3002dc86c84de66424814811c8c035428ed4a`, output
+`localhost/cocolo-child@sha256:f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f` (image id
+`23d5afad0c291c5baecb29467edba350085833587d79707a2d1a685a188c36a1`), environment PATH and USE_BUILTIN_RIPGREP=0.
+Approved inputs: Alpine 3.25.1 arm64, git 2.56.1, codex 0.177.3 musl (signed by openai/codex rust-release.yml), claude 2.1.345
+musl (PGP key 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE). The recipe status is `approved-image-activation-blocked`: this approves
+the image content only. Unshare denial, engine `--init`, owner sign-ins and activation have NOT passed; containers stay
+disabled (ACTIVATION_BLOCKERS unchanged). Unpinned or different product launch references still fail before create.
+
+Offline build: `podman build --pull=never --network=none --platform linux/arm64`. Digest-keeping transfer:
+`podman push <ref> dir:<path>` then `podman pull dir:<path>` (oci-archive and save re-serialize the manifest and change the digest).
+Known defect for the next rebuild: dangling `/bin/linux32` and `/bin/linux64`.
+
+LATER GATES (each still open): engine --init reaping; private HOME tmpfs 0700; workspace and login mounts; non-root run user and
+capability drop; arm64 seccomp; unshare/nsenter/setpriv denial; VM platform probe; whether the USE_BUILTIN_RIPGREP override is
+needed at run time; explicit acceptance of Git file-transport local-path exposure and config-override tests (git-remote-ext and
+fd remain); egress tests for every BusyBox network applet (nc, wget, udhcpc, ntpd, rdate, sendmail, nbd-client, arping, ip,
+route and others) plus Python and client sockets; configuring the exact repository@sha256 reference only after owner sign-in tests, and only once it is confirmed to
+resolve to the reviewed content: manifest sha256:f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f and
+image id 23d5afad0c291c5baecb29467edba350085833587d79707a2d1a685a188c36a1 (a local tag is mutable; re-serialising
+transfers change the manifest digest).
 
 The recipe requires git >= 2.50.1, both reviewed provider clients at the adapter command paths (`/usr/local/bin/claude`
 and `/usr/local/bin/codex`), Python 3 with the standard library, the shell gate tools, util-linux unshare and container

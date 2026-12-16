@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/n20/STATUS.md",
+ "requirements": [
+  {
+   "id": "N20-1",
+   "source": "tests/requirements/n20.json#N20-1",
+   "statement": "H-N20/H-U21-B-1: the owner VM sign-in entry (login_store.owner_vm_sign_in) is the production caller of VMLoginController.sign_in for the selected provider/login; a trusted observation binds once through the existing lease-checked binder; the production default identity source is unobservable and the entry says plainly that the login is unbound."
+  },
+  {
+   "id": "N20-2",
+   "source": "tests/requirements/n20.json#N20-2",
+   "statement": "H-N20: the entry is switched off while no provider credential persistence ships: the data-free default persistence is unavailable, so the entry refuses before any reservation or invalidation and says nothing was changed."
+  },
+  {
+   "id": "N20-3",
+   "source": "tests/requirements/n20.json#N20-3",
+   "statement": "H-N20: through the entry, a re-sign-in replaces the binding only by a new trusted observation (an unobservable one leaves the login unbound, never the old account); a crash after credential persistence leaves the login unbound; a stale completion neither binds nor releases its successor, and a busy login refuses with nothing changed."
+  },
+  {
+   "id": "N20-4",
+   "source": "tests/requirements/n20.json#N20-4",
+   "statement": "H-N20: the entry refuses from a CoCoLo child session or any container marker (or one whose absence cannot be confirmed) and for an unknown provider or invalid login name, before creating state; it takes no settings or launcher and no container launch route reaches it."
+  }
+ ]
+}

@@ -5,7 +5,7 @@ adapters. A transport must retain the returned lease until OS proof of gone; fai
 after create must return a handle, not raise (an exception means no effects occurred).
 Locks sit outside mounted login folders, so a child cannot unlink a writer's lock.
 """
-from .child_launch import child_launch
+from .child_launch import CHILD_CONTAINMENT_FILE, _marker_present, child_launch
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -1122,9 +1122,28 @@ class VMLoginController:
     def __init__(self, store, *, identity_source=None):
         self.store = store
         self.identity_source = TrustedIdentitySource() if identity_source is None else identity_source
+        # H-N20 fix r2 G3: True once this controller holds the selected writer, so the owner entry never reports a
+        # later unexpected error as an open/reserve failure.
+        self.reserved = False
 
     def sign_in(self, provider, name, *, commit_credentials):
+        self.reserved = False  # acceptance correction: never stale when a controller is reused
         selected = self.store.reserve(provider, name)
+        self.reserved = True
+        try:
+            result = self._sign_in_selected(provider, name, selected, commit_credentials)
+        finally:
+            try:
+                selected.writer.finish(gone=True)
+                released = True
+            except Exception:
+                # H-N20 F3: the lease closes its descriptor even when clearing the lock fails; never pass the raw error.
+                released = False
+        if not released:
+            return result + " Its login writer could not be released cleanly; check this login's status before using it."
+        return result
+
+    def _sign_in_selected(self, provider, name, selected, commit_credentials):
         try:
             try:
                 self.store._invalidate_sign_in_identity(selected)
@@ -1159,8 +1178,6 @@ class VMLoginController:
         except Exception:
             # Provider errors may contain credentials. Do not return or chain them to owner-facing output.
             return self._unbound_unless_superseded(provider, name, 'CoCoLo sign-in completion failed; the login is unbound.')
-        finally:
-            selected.writer.finish(gone=True)
 
     def _unbound_unless_superseded(self, provider, name, unbound_message):
         # D1332: this sign-in wrote no binding of its own (its start removed any earlier one). 'Unbound' is said only
@@ -1174,6 +1191,80 @@ class VMLoginController:
             return unbound_message
         return ('CoCoLo sign-in did not record an identity; a later sign-in of this login holds its current '
                 'binding.')
+
+
+class TrustedCredentialPersistence:
+    """H-N20 data-free contract: the trusted VM-side store of the selected login's credentials (D1325).
+
+    A provider implementation persists the credentials of the owner's sign-in for `selected` (holding its writer) and
+    returns exactly True only after persistence succeeded and every credential writer stopped. Its result is never
+    identity evidence. No provider implementation ships until the owner's live sign-in facts exist (H-U21-B-1), so the
+    default is unavailable and the owner VM sign-in entry stays switched off.
+    """
+
+    available = False
+
+    def commit(self, selected):
+        return False
+
+
+# H-N20: the owner VM sign-in entry never runs inside a CoCoLo child or any container; a marker whose absence cannot be
+# confirmed counts as present (child_launch._marker_present).
+SIGN_IN_CONTAINMENT_MARKERS = (CHILD_CONTAINMENT_FILE, '/run/.containerenv', '/.dockerenv')
+
+
+def _sign_in_contained():
+    if CHILD_SESSION_ENVIRONMENT in os.environ:
+        return True
+    return any(_marker_present(path) for path in SIGN_IN_CONTAINMENT_MARKERS)
+
+
+def owner_vm_sign_in(state_root, provider, name, *, persistence=None, identity_source=None):
+    """H-N20 / H-U21-B-1: the owner's VM sign-in entry, the only production caller of VMLoginController.sign_in.
+
+    It runs on the trusted VM side for one selected CoCoLo login. `persistence` and `identity_source` are the provider's
+    trusted implementations; none ships yet, so with the defaults the entry refuses before reserving anything. The
+    controller reserves the selected writer, forgets the old account, commits the credentials, observes the account and
+    binds through the lease-checked binder; this entry adds no binding of its own. Returns a plain owner message.
+    """
+    if _sign_in_contained():
+        return ('CoCoLo sign-in runs only on the trusted VM side, not from a CoCoLo child or container; '
+                'nothing was changed.')
+    if provider not in PROVIDERS or not isinstance(name, str) or not _NAME.fullmatch(name):
+        return 'CoCoLo sign-in needs a known provider and a valid CoCoLo login name; nothing was changed.'
+    persistence = TrustedCredentialPersistence() if persistence is None else persistence
+    try:
+        available = getattr(persistence, 'available', False) is True
+    except Exception:
+        # H-N20 F3: an unreadable availability is not availability; its error may carry provider detail. Its cause is
+        # unknown, so the message names none (independent decision correction).
+        return (f'CoCoLo sign-in for {provider} could not confirm that its trusted credential persistence is available; '
+                'nothing was changed.')
+    if not available:
+        return (f'CoCoLo sign-in for {provider} is not available yet: its trusted credential persistence waits for the '
+                'live sign-in facts; nothing was changed.')
+    controller = None
+    try:
+        controller = VMLoginController(LoginStore(state_root), identity_source=identity_source)
+        return controller.sign_in(provider, name, commit_credentials=persistence.commit)
+    except Exception as error:
+        # The raw error is never shown (provider errors may carry credentials).
+        if controller is not None and controller.reserved:
+            # H-N20 fix r2 G3: sign_in answers its own failures, so this is unexpected; credentials or the binding may
+            # have changed. sign_in's finally has already tried to release the writer.
+            return ('CoCoLo sign-in stopped unexpectedly after it reserved this login; its credentials or binding may '
+                    'have changed. Check its status and sign in to this login again before using it.')
+        # Opening the store or reserving the writer failed: no credential or binding was touched, but on a fresh store
+        # LoginStore()/reserve() may already have made the login folders or an empty writer lock file (fix r2 G1).
+        if isinstance(error, LoginBusy):
+            # LoginBusy proves only that this reservation failed: a held lock, an unsettled writer, a pending owner
+            # reconciliation, or a lock file another creator made (and may already have released). Name no holder.
+            return ('This CoCoLo login could not be reserved: another writer may hold or have claimed it, or recovery or '
+                    'your reconciliation may be needed; no sign-in started and no credential or binding was changed. '
+                    'Check its status and try again.')
+        return ('CoCoLo sign-in could not open or reserve this login; no sign-in started and no credential or binding '
+                'was changed (an empty login folder or writer lock file may remain). Check this login\'s status and '
+                'try again.')
 
 
 class ReconcileNoteError(OSError):

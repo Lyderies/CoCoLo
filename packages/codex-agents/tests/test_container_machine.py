@@ -183,6 +183,17 @@ class MachineFake(FakePodman):
         return cr.PodmanResult(125, '', 'Error: unknown machine command ' + verb)
 
 
+def isolated_share(case):
+    """H-N09 B4: a machine launch's mounts must lie in a child role of the share layout, so these launch cases use a
+    temporary share strictly inside the case's workspace base and a fresh 0700 run folder under <share>/workspaces/.
+    Returns the share; the case's `workspace` is the run folder."""
+    share = os.path.join(case.root, 'share')
+    os.mkdir(share, 0o700)
+    os.mkdir(os.path.join(share, 'workspaces'), 0o700)
+    case.workspace = tempfile.mkdtemp(dir=os.path.join(share, 'workspaces'))
+    return share
+
+
 def spec(**changes):
     values = dict(name='cocolo', workspace_root=ROOT_DIR, memory_mib=4096, cpus=2, disk_gib=30,
                   workspace_base=BASE_DIR)
@@ -292,6 +303,9 @@ class MachineCheckTests(RuntimeCase):
 
     @requirements('S19-2')
     def test_a_machine_that_is_as_set_lets_the_launch_go_on(self):
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        self.machine = spec(workspace_root=share, workspace_base=self.root)
         result = self.launch(runtime=self.machine_runtime())
         self.assertTrue(result.ok, result)
         self.assertIn('inspect', self.podman.verbs())
@@ -391,7 +405,9 @@ class MachineBindingTests(RuntimeCase):
 
     @requirements('S19-3a')
     def test_a_runtime_given_only_the_machine_spec_reads_and_runs_in_the_named_machine(self):
-        result = self.launch(runtime=self.bound())  # no host_files, no machine: the spec alone binds everything
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        result = self.launch(runtime=self.bound(machine_spec=spec(workspace_root=share, workspace_base=self.root)))  # no host_files, no machine: the spec alone binds everything
         self.assertTrue(result.ok, result)
         self.assertIn(('machine', 'inspect', 'cocolo'), self.machine_argv())
         ssh = [call for call in self.machine_argv() if call[1] == 'ssh']
@@ -405,7 +421,10 @@ class MachineBindingTests(RuntimeCase):
 
     @requirements('S19-3a')
     def test_the_exact_commands_of_a_checked_launch(self):
-        self.assertTrue(self.launch(runtime=self.bound(host_files=self.host)).ok)
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        machine = spec(workspace_root=share, workspace_base=self.root)
+        self.assertTrue(self.launch(runtime=self.bound(host_files=self.host, machine_spec=machine)).ok)
         self.assertEqual(('machine', 'inspect', 'cocolo'), self.machine_argv()[0])
         reads = [call for call in self.machine_argv() if call[1] == 'ssh']
         self.assertEqual(('machine', 'ssh', 'cocolo'), reads[0][:3])
@@ -585,9 +604,11 @@ class MountCompareTests(RuntimeCase):
 
     @requirements('S19-1b')
     def test_a_realistic_machine_with_only_the_root_is_accepted(self):
-        self.podman.add_machine()
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        self.machine = spec(workspace_root=share, workspace_base=self.root)
         state = cr.inspect_machine(self.podman, self.machine)
-        self.assertEqual((ROOT_DIR,), state.shares)
+        self.assertEqual((share,), state.shares)
         self.assertIsNone(cr.machine_refusal(self.machine, state))
         self.assertTrue(self.launch(runtime=self.runtime_for(self.machine)).ok)
 
@@ -625,8 +646,9 @@ class MountCompareTests(RuntimeCase):
 
     @requirements('S19-1b')
     def test_the_root_given_with_a_trailing_slash_matches_its_share(self):
-        self.podman.add_machine()
-        self.machine = spec(workspace_root=ROOT_DIR + '/')
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        self.machine = spec(workspace_root=share + '/', workspace_base=self.root)
         self.assertTrue(self.launch(runtime=self.runtime_for(self.machine)).ok)
 
 

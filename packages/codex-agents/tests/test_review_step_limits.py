@@ -99,6 +99,31 @@ class ReviewStepLimitTests(unittest.TestCase):
         unreadable, _ = self.limits('learning-run-operational-checks')
         self.assertGreaterEqual(unreadable, 60, 'an unreadable manifest is refused quickly by the CLI itself')
 
+    @requirements('T110-2')
+    def test_operational_checks_limit_is_derived_from_the_manifest_path_the_product_reads(self):
+        from codex_agents import installed_helpers
+        manifest = self.project / '.codex' / 'orchestration' / 'operational-checks.json'
+        fallback = review_runner.OPEN_STEP_SECONDS + review_runner.STEP_MARGIN_SECONDS
+        self.assertEqual(120, fallback)
+        timeouts = [300, 450, 600, 900]  # sums well above the 120 s fallback
+        _checks_manifest(self.project, timeouts)
+        self.assertTrue(manifest.is_file(), 'the manifest is at the path the CLI and the validator read')
+        expected = (sum(timeouts) + len(timeouts) * review_runner.OPERATIONAL_CHECK_START_SECONDS
+                    + review_runner.STEP_MARGIN_SECONDS)
+        self.assertGreater(expected, fallback)
+        self.assertEqual((expected, 2 << 20), self.limits('learning-run-operational-checks'))
+        # project_cli hands exactly this derived value to the process runner
+        with mock.patch.object(installed_helpers, 'protected_helper',
+                               return_value=contextlib.nullcontext(self.project / 'cli.py')), \
+                mock.patch.object(review_runner, '_claude_primary_caller', return_value=True), \
+                mock.patch.object(runner_proc, 'run',
+                                  return_value=runner_proc.Result(0, b'{"ready":true}', b'', False, False)) as run:
+            review_runner.project_cli(self.project)('learning-run-operational-checks')
+        self.assertEqual(expected, run.call_args.kwargs['timeout'])
+        # a manifest anywhere else is not read: only the fallback applies
+        manifest.rename(self.project / 'operational-checks.json')
+        self.assertEqual(fallback, self.limits('learning-run-operational-checks')[0])
+
     @requirements('L110-1', 'L110-3')
     def test_open_record_and_close_steps_get_about_a_minute(self):
         for name in ('learning-open-orchestration', 'learning-open-host-run', 'learning-record-host-result',

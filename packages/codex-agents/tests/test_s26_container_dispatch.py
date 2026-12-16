@@ -620,7 +620,7 @@ class DispatchTests(unittest.TestCase):
         manager.ensure_proxy.side_effect = lambda: seen.append(container_launch.NETWORK_LOCK._is_owned())
         path = runtime.state_root / 'projects' / runtime.project_id / 'egress'
         path.mkdir(mode=0o700)
-        manager.records_dir = str(path)
+        manager.authority_dir = str(path)  # H-N09: the policy lock's protected folder
         check = health_containers.ContainerCheck(runtime.state_root, runner=self.podman, host_files=self.host)
         with mock.patch.object(container_launch, 'networks_for_runtime', return_value=manager):
             check._network_maintenance(self.launcher.config, self.podman, None)
@@ -630,7 +630,7 @@ class DispatchTests(unittest.TestCase):
     def test_low3_network_policy_lock_excludes_other_process_descriptors(self):
         # flock on an independent open file description has the same exclusion as another process.
         with container_launch.network_policy(self.networks):
-            fd = os.open(Path(self.networks.records_dir) / 'policy.lock', os.O_RDWR)
+            fd = os.open(Path(self.networks.authority_dir) / 'policy.lock', os.O_RDWR)
             try:
                 with self.assertRaises(BlockingIOError):
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1140,7 +1140,8 @@ class DispatchTests(unittest.TestCase):
     @contextlib.contextmanager
     def held_policy(self):
         """Another process holding the shared policy flock (an independent open file description)."""
-        fd = os.open(Path(self.networks.records_dir) / 'policy.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        Path(self.networks.authority_dir).mkdir(mode=0o700, parents=True, exist_ok=True)  # H-N09: protected folder
+        fd = os.open(Path(self.networks.authority_dir) / 'policy.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
