@@ -20,6 +20,26 @@
    "id": "N094-4",
    "source": "tests/requirements/n094.json#N094-4",
    "statement": "Real bridge preparation produces an export accepted by the production child mount guard and refuses protected paths."
+  },
+  {
+   "id": "N094B-R1",
+   "source": "tests/requirements/n094.json#N094B-R1",
+   "statement": "Contained creation refuses before any allocation when the existing GL-ACT-3 runner gate is closed."
+  },
+  {
+   "id": "N094B-R2",
+   "source": "tests/requirements/n094.json#N094B-R2",
+   "statement": "Runner-off cleanup retains contained private custody without touching shared paths; no-record cleanup is unchanged."
+  },
+  {
+   "id": "N094B-R3",
+   "source": "tests/requirements/n094.json#N094B-R3",
+   "statement": "Nested replacements rejected during detach survive later cleanup retries with their contents."
+  },
+  {
+   "id": "N094B-R4",
+   "source": "tests/requirements/n094.json#N094B-R4",
+   "statement": "Absent host workspaces still prove cleanup (PREPCLEAN-4); absent contained workspaces retain custody using evidence persisted outside the private workspace before any shared allocation."
   }
  ]
 }

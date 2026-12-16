@@ -7311,6 +7311,38 @@
   "source": "tests/requirements/n094.json#N094-4",
   "statement": "Real bridge preparation produces an export accepted by the production child mount guard and refuses protected paths."
  },
+ "N094B-R1": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_creates_no_contained_custody"
+  ],
+  "source": "tests/requirements/n094.json#N094B-R1",
+  "statement": "Contained creation refuses before any allocation when the existing GL-ACT-3 runner gate is closed."
+ },
+ "N094B-R2": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_cleanup_retains_custody_without_shared_access"
+  ],
+  "source": "tests/requirements/n094.json#N094B-R2",
+  "statement": "Runner-off cleanup retains contained private custody without touching shared paths; no-record cleanup is unchanged."
+ },
+ "N094B-R3": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_detach_intent_write_failure_leaves_owned_tree_retryable",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_nested_directory_replacement_before_removal_is_not_deleted"
+  ],
+  "source": "tests/requirements/n094.json#N094B-R3",
+  "statement": "Nested replacements rejected during detach survive later cleanup retries with their contents."
+ },
+ "N094B-R4": {
+  "checks": [
+   "codex:tests.test_codex_preparation.CodexPreparationTests.test_PREPCLEAN_4_recorded_folder_removal_checks_ownership_and_proves_by_absence",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_absent_host_workspace_still_proves_cleanup",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_absent_private_workspace_does_not_prove_shared_cleanup",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_evidence_precedes_any_shared_allocation"
+  ],
+  "source": "tests/requirements/n094.json#N094B-R4",
+  "statement": "Absent host workspaces still prove cleanup (PREPCLEAN-4); absent contained workspaces retain custody using evidence persisted outside the private workspace before any shared allocation."
+ },
  "N20-1": {
   "checks": [
    "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_calls_the_controller_for_the_selected_writer_and_binds",

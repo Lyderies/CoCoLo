@@ -8,7 +8,7 @@ from unittest import mock
 import unittest
 
 from tests import test_bridge as fixtures
-from codex_agents import bridge, codex_preparation as preparation, container_runtime as cr
+from codex_agents import bridge, codex_preparation as preparation, container_runtime as cr, container_launch
 from codex_agents.child_launch import CHILD_CONTAINMENT_FILE
 from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
 from codex_agents.open_scope_contracts import OpenScopeContext
@@ -19,6 +19,8 @@ from codex_agents.host_paths import host_scratch_base as real_host_scratch_base
 
 class ContainedPreparationTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(mock.patch.object(container_launch, 'SETTINGS', container_launch.ContainerLaunchConfig('image', 'profile')))
+        self.enterContext(mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ()))
         self.fixture = fixtures.BridgeTestCase(methodName='runTest')
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -660,7 +662,7 @@ class ContainedPreparationTests(unittest.TestCase):
                     self.assertEqual(configured/'workspaces', Path(data['export']).parent.parent)
                     self.assertTrue(all(call.args == (self.runtime, config) for call in accessor.call_args_list))
 
-    @requirements('N094-2', why_not_scenario='Nested directory replacement at final removal must survive just like a replaced run root.')
+    @requirements('N094-2', 'N094B-R3', why_not_scenario='Nested directory replacement at final removal must survive just like a replaced run root.')
     def test_nested_directory_replacement_before_removal_is_not_deleted(self):
         artifact, data = self.build(contained=True, runtime=self.runtime)
         (Path(data['export'])/'nested-race').mkdir(mode=0o700)
@@ -670,6 +672,13 @@ class ContainedPreparationTests(unittest.TestCase):
             if name == 'nested-race' and not replacements:
                 original_rename(name, 'saved-nested', src_dir_fd=parent, dst_dir_fd=parent)
                 os.mkdir(name, 0o700, dir_fd=parent)
+                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=parent)
+                try:
+                    fd = os.open('keep', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=child)
+                    os.write(fd, b'replacement contents')
+                    os.close(fd)
+                finally:
+                    os.close(child)
                 info = os.stat(name, dir_fd=parent, follow_symlinks=False)
                 replacements.append((info.st_dev, info.st_ino))
         def rmdir(name, *args, **kwargs):
@@ -685,5 +694,146 @@ class ContainedPreparationTests(unittest.TestCase):
                      and (p.stat().st_dev, p.stat().st_ino) == replacements[0]]
         self.assertEqual(1, len(surviving), 'nested replacement must not be deleted')
         self.assertTrue(artifact.workspace.exists())
-        surviving[0].rmdir()
+        record = bridge._contained_record(artifact.workspace)
+        self.assertIsNotNone(record)
+        self.assertIn(list(replacements[0]), record.get('rejections', []))
+        for _ in range(2):
+            self.assertFalse(preparation._remove(artifact.workspace))
+            surviving = [p for p in (self.share/'workspaces').rglob('*') if p.is_dir()
+                         and (p.stat().st_dev, p.stat().st_ino) == replacements[0]]
+            self.assertEqual(1, len(surviving), 'replacement inode must survive every retry')
+            self.assertEqual('replacement contents', (surviving[0]/'keep').read_text())
+            self.assertTrue((artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).exists())
+
+    @requirements('N094B-R1', why_not_scenario='Closed real GL-ACT-3 gate refuses helper and actual preparation lane without any allocation.')
+    def test_runner_off_creates_no_contained_custody(self):
+        import time
+        from codex_agents.codex_worker import CodexWorkerPool, CodexWorkerLimits, MAX_PACKET_BYTES
+        from codex_agents.owned_execution import OwnedExecutionRegistry
+        workspace = bridge.private_workspace('prepare-', claude=False, project_root=self.fixture.project)
+        self.addCleanup(preparation._remove, workspace)
+        initial = set(workspace.rglob('*'))
+        context = preparation.PreparationContext(self.payload)
+        pool = CodexWorkerPool(OwnedExecutionRegistry(), CodexWorkerLimits(1, 2*MAX_PACKET_BYTES))
+        self.addCleanup(pool.close)
+        for settings, blockers in ((None, ()), (container_launch.SETTINGS, (('test', 'closed'),))):
+            with self.subTest(settings=settings, blockers=blockers), \
+                    mock.patch.object(container_launch, 'SETTINGS', settings), \
+                    mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', blockers):
+                with self.assertRaisesRegex(ValueError, 'containers are switched off'):
+                    bridge.contained_export(workspace, self.runtime)
+                self.assertEqual(initial, set(workspace.rglob('*')))
+                self.assertEqual([], list(self.share.iterdir()))
+                before = set(self.fixture.dispatch_parent.rglob('*'))
+                lane = preparation.CodexPreparationLane(self.scope, pool,
+                    preparation.PreparationLimits(1, preparation.MAX_PREPARATION_BYTES, preparation.MAX_PREPARATION_EXPORT_BYTES),
+                    authorizer=lambda value: value is context, contained=True, runtime=self.runtime)
+                lane.set_owner(self.fixture.state.root, self.scope.project_id, 'f'*32)
+                try:
+                    allocation = mock.patch.object(bridge, 'private_workspace', wraps=bridge.private_workspace)
+                    allocated = allocation.start()
+                    self.addCleanup(allocation.stop)
+                    handle = lane.submit(context)
+                    deadline = time.monotonic()+10
+                    while lane.snapshot(handle)['state'] not in {'ready', 'failed', 'unknown'}:
+                        lane.drive()
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(.002)
+                    self.assertEqual('failed', lane.snapshot(handle)['state'])
+                    allocated.assert_not_called()
+                    allocation.stop()
+                    self.assertEqual(before, set(self.fixture.dispatch_parent.rglob('*')))
+                    self.assertEqual([], list(self.share.iterdir()))
+                finally:
+                    lane.request_close()
+                    for slot in lane._slots:
+                        slot.thread.join(5)
+                        self.assertFalse(slot.thread.is_alive())
+
+    @requirements('N094B-R2', why_not_scenario='Closed gate retains existing custody and never opens the share; host no-record cleanup remains unchanged.')
+    def test_runner_off_cleanup_retains_custody_without_shared_access(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        record = (artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).read_bytes()
+        with mock.patch.object(container_launch, 'SETTINGS', None), \
+                mock.patch.object(bridge, '_contained_parent', side_effect=AssertionError('shared access')), \
+                mock.patch('sys.stderr') as stderr:
+            self.assertFalse(bridge.remove_contained_run(artifact.workspace))
+            self.assertFalse(preparation._remove(artifact.workspace))
+        self.assertEqual(record, (artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).read_bytes())
+        self.assertTrue(Path(data['export']).exists())
+        lines = ''.join(c.args[0] for c in stderr.write.call_args_list).splitlines()
+        self.assertEqual(['Contained cleanup retained custody because containers are switched off.']*2, lines)
+        host, _ = self.build()
+        with mock.patch.object(container_launch, 'SETTINGS', None), \
+                mock.patch.object(bridge, '_contained_parent', side_effect=AssertionError('shared access')):
+            self.assertIsNone(bridge.remove_contained_run(host.workspace))
+            self.assertTrue(preparation._remove(host.workspace))
+        self.assertFalse(host.workspace.exists())
+
+    @requirements('N094B-R4', why_not_scenario='Private custody loss cannot prove disappearance of a surviving shared run.')
+    def test_absent_private_workspace_does_not_prove_shared_cleanup(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        marker = artifact.workspace.with_name('.' + artifact.workspace.name + '.contained')
+        self.assertEqual(b'contained\n', marker.read_bytes())
+        import shutil
+        shutil.rmtree(artifact.workspace)
+        self.assertFalse(preparation.remove_recorded_workspace(str(artifact.workspace)))
+        self.assertFalse(preparation._remove(artifact.workspace))
+        self.assertEqual('marker\n', (Path(data['export'])/'source.txt').read_text())
+        self.assertEqual(b'contained\n', marker.read_bytes())
+
+    @requirements('N094B-R4', why_not_scenario='Real host cleanup retains the original already-absent success behavior.')
+    def test_absent_host_workspace_still_proves_cleanup(self):
+        artifact, _ = self.build()
         self.assertTrue(preparation._remove(artifact.workspace))
+        self.assertTrue(preparation._remove(artifact.workspace))
+        self.assertTrue(preparation.remove_recorded_workspace(str(artifact.workspace)))
+        contained, _ = self.build(contained=True, runtime=self.runtime)
+        marker = contained.workspace.with_name('.' + contained.workspace.name + '.contained')
+        self.assertTrue(marker.exists())
+        self.assertTrue(preparation._remove(contained.workspace))
+        self.assertFalse(marker.exists())
+        self.assertTrue(preparation._remove(contained.workspace))
+        self.assertTrue(preparation.remove_recorded_workspace(str(contained.workspace)))
+
+    @requirements('N094B-R4', why_not_scenario='Crash at the first shared allocation leaves durable external contained evidence.')
+    def test_contained_evidence_precedes_any_shared_allocation(self):
+        workspace = bridge.private_workspace('prepare-', claude=False, project_root=self.fixture.project)
+        marker = workspace.with_name('.' + workspace.name + '.contained')
+        original_mkdir, original_sync = os.mkdir, os.fsync
+        synced = []
+        def sync(descriptor):
+            info = os.fstat(descriptor)
+            synced.append((info.st_dev, info.st_ino))
+            return original_sync(descriptor)
+        def crash(path, *args, **kwargs):
+            if path == 'workspaces':
+                self.assertEqual(b'contained\n', marker.read_bytes())
+                self.assertEqual(0o600, stat.S_IMODE(marker.stat().st_mode))
+                for entry in (marker, marker.parent):
+                    info = entry.stat()
+                    self.assertIn((info.st_dev, info.st_ino), synced)
+                import shutil
+                shutil.rmtree(workspace)
+                raise OSError('crash before first shared allocation')
+            return original_mkdir(path, *args, **kwargs)
+        with mock.patch.object(os, 'mkdir', side_effect=crash), mock.patch.object(os, 'fsync', side_effect=sync):
+            with self.assertRaisesRegex(OSError, 'crash before first shared allocation'):
+                bridge.contained_export(workspace, self.runtime)
+        self.assertFalse((self.share/'workspaces').exists())
+        self.assertFalse(preparation._remove(workspace))
+        self.assertFalse(preparation.remove_recorded_workspace(str(workspace)))
+        self.assertEqual(b'contained\n', marker.read_bytes())
+
+    @requirements('N094B-R3', why_not_scenario='Failure to persist detach intent must precede every destructive shared rename.')
+    def test_detach_intent_write_failure_leaves_owned_tree_retryable(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        run = Path(data['export']).parent
+        saved = (artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).read_bytes()
+        with mock.patch.object(bridge, '_write_custody', side_effect=OSError('intent not durable')):
+            self.assertFalse(preparation._remove(artifact.workspace))
+        self.assertEqual(saved, (artifact.workspace/bridge.CONTAINED_EXPORT_RECORD).read_bytes())
+        self.assertEqual('marker\n', (run/'export'/'source.txt').read_text())
+        self.assertEqual([run], list(run.parent.iterdir()))
+        self.assertTrue(preparation._remove(artifact.workspace))
+        self.assertFalse(run.exists())
