@@ -1,4 +1,4 @@
-"""110L-4: a real learning-review whose provider clients are slower than the old 15 s step limit.
+"""L110-4: a real learning-review whose provider clients are slower than the old 15 s step limit.
 
 `review_runner.project_cli` gave every step it runs 15 s and 1 MiB, so a real dispatch, a first billing probe and the
 operational checks were cut and shown as `review_step_unreadable` (D1819); every mocked test passed. Here nothing of the
@@ -8,7 +8,7 @@ provider clients on the World's PATH (`claude`, `codex`), which wait 25 s (more 
 operational check also waits 18 s. Case (d) runs as a Codex primary: a Codex session record made by the harness's own
 session-recording path (World.codex_session), the protected runtime copy's own session guard deciding.
 
-Runtime: one World (about 25 s to set up) and four reviews (each worker, verify, finish); about 8 minutes in all, well
+Runtime: one World (about 25 s to set up) and four reviews (each worker, verify, finish); about 8 minutes in all (472 s measured), well
 inside the 15 minute bound. Part of the e2e stage."""
 import hashlib
 import json
@@ -142,7 +142,7 @@ class SlowProviderReviewTests(unittest.TestCase):
                                                     thread=CODEX_THREAD, timeout=900)
         return code, reply, round(time.monotonic() - started, 1), text
 
-    def whole_review(self, primary: str, name: str, *, worker_details: str = "alpha=3",
+    def whole_review(self, primary: str, name: str, *, verifier_details: str = "alpha=3",
                      stages=("worker", "verify", "finish")):
         """worker, verify and finish of one review; every stage must be ready. Returns the stage replies and seconds."""
         spec, work = self.spec(name), self.world.base / (name + "-work")
@@ -152,7 +152,7 @@ class SlowProviderReviewTests(unittest.TestCase):
             if stage not in stages:
                 continue
             if assignment is not None:
-                self.slow_clients(answer(assignment, details=worker_details if stage == "worker" else "alpha=3"))
+                self.slow_clients(answer(assignment, details=verifier_details if stage == "verify" else "alpha=3"))
             code, reply, seconds, text = self.stage(primary, stage, spec, work)
             replies[stage] = (code, reply, seconds)
             self.assertEqual(0, code, "%s stage of %s: %s" % (stage, name, text[-900:]))
@@ -170,28 +170,31 @@ class SlowProviderReviewTests(unittest.TestCase):
 
     # The four cases (run in this order: the first review makes the world's first billing probe) --
 
-    @requirements("110L-4", why_not_scenario="This is the scenario: a real review through real services and processes.")
+    @requirements("L110-4", why_not_scenario="This is the scenario: a real review through real services and processes.")
     def test_a_claude_primary_review_with_slow_clients_and_checks_completes(self):
         replies = self.whole_review("claude", "rl-a")
         self.assert_slow_stages_finished(replies)
         self.assertEqual("pass", replies["worker"][1].get("verdict"), replies["worker"][1])
 
-    @requirements("110L-4", why_not_scenario="This is the scenario: a real review through real services and processes.")
+    @requirements("L110-4", why_not_scenario="This is the scenario: a real review through real services and processes.")
     def test_b_a_one_mebibyte_result_comes_back_whole(self):
-        # The worker's result is near the 1 MiB result limit: its dispatch reply (the result in its wrapper) passes the
-        # old 1 MiB cap, so the old step ended `review_step_unreadable` at `dispatch` however fast the client was.
+        # The verifier's result (the one the host returns whole to the primary) is near the 1 MiB result limit, so its
+        # dispatch reply (the result in its wrapper, about 1.2 KB) is more than the old 1 MiB cap: the old step ended
+        # `review_step_unreadable` at `dispatch` however fast the client was.
         canonical = lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"))  # noqa: E731
-        details = "alpha=3 " + "x" * (BIG_RESULT_BYTES - len(canonical(answer("rl-b-a1", details="alpha=3 "))))
-        self.assertEqual(BIG_RESULT_BYTES, len(canonical(answer("rl-b-a1", details=details))))
+        name = "rl-b-verify-a1"
+        details = "alpha=3 " + "x" * (BIG_RESULT_BYTES - len(canonical(answer(name, details="alpha=3 "))))
+        self.assertEqual(BIG_RESULT_BYTES, len(canonical(answer(name, details=details))))
         # Only worker and verify: with a result this large the project's operational QA admission itself refuses the
         # pair (`history_execution_not_ready`, the same from the CLI called directly, so not this review path; handed to
-        # the primary as H-110L-2). A 300 KiB result passes the whole review.
-        replies = self.whole_review("claude", "rl-b", worker_details=details, stages=("worker", "verify"))
+        # the primary as H-L110-2). A 300 KiB result passes the whole review.
+        replies = self.whole_review("claude", "rl-b", verifier_details=details, stages=("worker", "verify"))
         self.assert_slow_stages_finished(replies)
-        reply = (self.world.base / "rl-b-work" / "dispatch.json").stat().st_size
-        self.assertGreater(reply, 1 << 20, "the dispatch reply must be larger than the old 1 MiB cap")
+        work = self.world.base / "rl-b-work"
+        self.assertGreaterEqual((work / "vresult.json").stat().st_size, BIG_RESULT_BYTES)
+        self.assertGreater((work / "vdispatch.json").stat().st_size, 1 << 20, "the reply must pass the old 1 MiB cap")
 
-    @requirements("110L-4", why_not_scenario="This is the scenario: a real review through real services and processes.")
+    @requirements("L110-4", why_not_scenario="This is the scenario: a real review through real services and processes.")
     def test_c_a_slow_prepare_is_waited_for(self):
         # While a run is being prepared (after `learning-open-host-run` saved open.json, before `dispatch` saved its
         # reply) every client launch check (`--version`, `auth status`) waits PREPARE_CLIENT_SECONDS: the preparation
@@ -218,7 +221,7 @@ class SlowProviderReviewTests(unittest.TestCase):
         for stage in ("worker", "verify"):
             self.assertGreater(replies[stage][2], OLD_LIMIT_SECONDS + PREPARE_CLIENT_SECONDS, "the preparation was not slow")
 
-    @requirements("110L-4", why_not_scenario="This is the scenario: a real review through real services and processes.")
+    @requirements("L110-4", why_not_scenario="This is the scenario: a real review through real services and processes.")
     def test_d_a_codex_primary_with_a_recorded_session_completes(self):
         self.world.codex_session(self.world.project, thread=CODEX_THREAD)
         replies = self.whole_review("codex", "rl-d")

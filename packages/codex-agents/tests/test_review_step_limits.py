@@ -54,7 +54,7 @@ class ReviewStepLimitTests(unittest.TestCase):
     def limits(self, name, *args):
         return review_runner.step_limits(name, args, self.project)
 
-    @requirements('110L-3')
+    @requirements('L110-3')
     def test_every_step_the_runner_calls_is_in_the_limit_table(self):
         steps = _called_steps()
         self.assertGreaterEqual(len(steps), 10, steps)
@@ -64,7 +64,7 @@ class ReviewStepLimitTests(unittest.TestCase):
         for name in review_runner.REVIEW_STEPS:
             self.assertIn(name, steps, 'a table entry for a step the runner never runs')
 
-    @requirements('110L-1', '110L-3')
+    @requirements('L110-1', 'L110-3')
     def test_dispatch_limit_covers_prepare_child_wait_and_stop_wait(self):
         from codex_agents.client_runtime import DISPATCH_STOP_WAIT_SECONDS
         from codex_agents.contracts import effective_dispatch_limits
@@ -76,7 +76,7 @@ class ReviewStepLimitTests(unittest.TestCase):
         self.assertGreater(timeout, budget, 'the limit must leave a margin over the whole dispatch budget')
         self.assertGreater(budget, 15)
 
-    @requirements('110L-1', '110L-3')
+    @requirements('L110-1', 'L110-3')
     def test_billing_probe_limit_covers_the_probe_deadline_and_its_socket_wait(self):
         from codex_agents.bridge import PROBE_DEADLINE_SECONDS
         timeout, _ = self.limits('provider-observe', *BILLING_PROBE)
@@ -85,7 +85,7 @@ class ReviewStepLimitTests(unittest.TestCase):
         self.assertGreaterEqual(plain, 60, 'a plain observation waits on the account socket up to 60 s')
         self.assertLess(plain, timeout)
 
-    @requirements('110L-1', '110L-3')
+    @requirements('L110-1', 'L110-3')
     def test_operational_checks_limit_covers_the_manifest_timeouts_and_is_bounded(self):
         timeout, _ = self.limits('learning-run-operational-checks')
         self.assertGreater(timeout, 40)
@@ -99,7 +99,7 @@ class ReviewStepLimitTests(unittest.TestCase):
         unreadable, _ = self.limits('learning-run-operational-checks')
         self.assertGreaterEqual(unreadable, 60, 'an unreadable manifest is refused quickly by the CLI itself')
 
-    @requirements('110L-1', '110L-3')
+    @requirements('L110-1', 'L110-3')
     def test_open_record_and_close_steps_get_about_a_minute(self):
         for name in ('learning-open-orchestration', 'learning-open-host-run', 'learning-record-host-result',
                      'learning-record-operational-qa', 'learning-close-orchestration', 'learning-route',
@@ -109,7 +109,7 @@ class ReviewStepLimitTests(unittest.TestCase):
                 self.assertGreaterEqual(timeout, 60)
                 self.assertLessEqual(timeout, 120)
 
-    @requirements('110L-2', '110L-3')
+    @requirements('L110-2', 'L110-3')
     def test_reply_caps_have_headroom_over_the_largest_legitimate_reply(self):
         from codex_agents.result_contracts import MAX_RESULT_BODY_BYTES
         _, cap = self.limits('dispatch')
@@ -119,12 +119,12 @@ class ReviewStepLimitTests(unittest.TestCase):
                 _, cap = self.limits(name)
                 self.assertGreaterEqual(cap, 2 << 20)
 
-    @requirements('110L-1')
+    @requirements('L110-1')
     def test_a_command_that_is_not_a_review_step_keeps_fifteen_seconds_and_one_mebibyte(self):
         self.assertEqual((15, 1 << 20), self.limits('learning-update-check'))
         self.assertEqual((15, 1 << 20), self.limits('inventory'))
 
-    @requirements('110L-1', '110L-2')
+    @requirements('L110-1', 'L110-2')
     def test_project_cli_hands_the_table_to_the_process_runner_on_both_paths(self):
         from codex_agents import installed_helpers
         for claude in (True, False):
@@ -141,7 +141,7 @@ class ReviewStepLimitTests(unittest.TestCase):
                 self.assertEqual(expected, (run.call_args.kwargs['timeout'], run.call_args.kwargs['limit']))
                 self.assertGreater(expected[0], 15 if name != 'learning-run-operational-checks' else 40)
 
-    @requirements('110L-3')
+    @requirements('L110-3')
     def test_socket_client_timeouts_on_the_review_path_cover_their_jobs(self):
         """Each literal client timeout on the review path, by (function, client class), against the job it serves.
         Short ones are deliberate: a per-poll exchange (DispatchClient, 2 s) is repeated until the child ends, and an
@@ -163,7 +163,7 @@ class ReviewStepLimitTests(unittest.TestCase):
             ('open_codex_client', 'AccountClient'): (10, 'one local socket request that opens a run'),
             ('observe_provider_client', 'AccountClient'): (60, 'the account service answers a plain observation'),
             # The transport refuses any wait over MAX_TIMEOUT_SECONDS (60 s), so the probe's socket wait is already at the
-            # largest value that exists. The probe's own deadline (120 s) is longer: handed to the primary as H-110L-1.
+            # largest value that exists. The probe's own deadline (120 s) is longer: handed to the primary as H-L110-1.
             ('billing_probe_client', 'AccountClient'): (MAX_TIMEOUT_SECONDS, 'at the transport maximum, deliberately'),
             ('dispatch_codex_client', 'DispatchClient'): (2, 'deliberately short: one poll of a repeated exchange'),
             ('_dispatch_enrolled', 'ControlClient'): (2, 'deliberately short: an unacknowledged cancel is not confirmed'),
