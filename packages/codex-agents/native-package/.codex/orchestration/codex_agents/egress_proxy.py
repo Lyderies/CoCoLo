@@ -289,7 +289,7 @@ class RecordLog:
         except OSError:
             self.size = 0
 
-    def write(self, record: dict, *, deadline=None) -> None:
+    def write(self, record: dict, *, deadline=None, completed=False) -> None:
         deadline = time.monotonic() + 1 if deadline is None else deadline
         line = (json.dumps(record, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
         acquired = self.lock.acquire(timeout=max(0, deadline - time.monotonic()))
@@ -312,31 +312,40 @@ class RecordLog:
             finally:
                 os.close(lock)
         except TimeoutError:
-            # This independent bounded file does not require the lost main lock.
-            # The request is refused even if it had already reached upstream.
-            refusal = {**record, 'decision': 'deny', 'reason': 'record lock deadline expired'}
-            fallback = self.path + '.refused'
-            fd = os.open(fallback + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             try:
-                fallback_deadline = time.monotonic() + .1
-                while True:
-                    try:
-                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        break
-                    except BlockingIOError:
-                        if time.monotonic() >= fallback_deadline:
-                            # Even loss of the independent refusal lock must be
-                            # visible to the host/container error log.
-                            print(json.dumps(refusal, sort_keys=True), file=sys.stderr, flush=True)
-                            raise TimeoutError('refusal record lock deadline expired') from None
-                        time.sleep(.001)
-                self._append(fallback, (json.dumps(refusal, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii'))
-            finally:
-                os.close(fd)
+                self.write_refusal(record, completed=completed)
+            except OSError:
+                pass  # refusal evidence was emitted to stderr; preserve the original timeout
             raise
         finally:
             if acquired:
                 self.lock.release()
+
+    def write_refusal(self, record, *, completed=False):
+        """Retry audit evidence independently of the main lock; never relabel a completion as a denial."""
+        refusal = {**record, 'audit_required': True, 'record_error': 'record lock deadline expired'}
+        if not completed:
+            refusal.update(decision='deny', reason='record lock deadline expired')
+        fallback = self.path + '.refused'
+        fd = None
+        try:
+            fd = os.open(fallback + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            fallback_deadline = time.monotonic() + .1
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= fallback_deadline:
+                        raise TimeoutError('refusal record lock deadline expired') from None
+                    time.sleep(.001)
+            self._append(fallback, (json.dumps(refusal, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii'))
+        except OSError:
+            print(json.dumps(refusal, sort_keys=True), file=sys.stderr, flush=True)
+            raise
+        finally:
+            if fd is not None:
+                os.close(fd)
 
     def _append(self, path, line):
         try:
@@ -485,6 +494,13 @@ class EgressProxy:
             self.log.write({"time": _now(), "run": run, "client": _printable(client, 64), "host": _printable(host),
                             "port": port, "decision": decision, "reason": reason})
             return True
+        except TimeoutError:
+            try:
+                self.log.write_refusal({"time": _now(), "run": run, "client": _printable(client, 64),
+                    "host": _printable(host), "port": port, "decision": decision, "reason": reason})
+            except OSError:
+                pass  # the independent retry emitted the audit record to stderr
+            return False
         except OSError:
             return False
 
@@ -558,6 +574,9 @@ class EgressProxy:
             self._record(decision.run, client, name, port, "deny", reason)
             self._answer(connection, "403 Forbidden", reason)
             return
+        if not self._record(decision.run, client, name, port, "allow", decision.reason):
+            self._answer(connection, "503 Service Unavailable", "the attempt could not be recorded")
+            return
         upstream = None
         for address in addresses:
             try:
@@ -570,9 +589,6 @@ class EgressProxy:
             self._answer(connection, "502 Bad Gateway", "the host could not be reached")
             return
         with upstream:
-            if not self._record(decision.run, client, name, port, "allow", decision.reason):
-                self._answer(connection, "503 Service Unavailable", "the attempt could not be recorded")
-                return
             connection.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
             if rest:
                 upstream.sendall(rest)

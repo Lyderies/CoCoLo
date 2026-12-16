@@ -631,7 +631,10 @@ class ProxyTransport:
             return self._connect_host(peer, head)
         except Exception:
             if self.record is not None:
-                self.record(peer, "", "deny", "CONNECT refused")
+                try:
+                    self.record(peer, "", "deny", "CONNECT refused")
+                except TimeoutError:
+                    pass  # record_attempt retained the refusal; CONNECT still refuses below
         _refuse()
 
     def _connect_host(self, peer, head):

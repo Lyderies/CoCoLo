@@ -306,6 +306,11 @@ class NetworkPolicyBusy(RuntimeError):
 def network_policy(manager, *, wait=None):
     """Serialize S26 proxy edits across the project host AND the collector's HM-1 process, waiting at most `wait`
     seconds (default NETWORK_POLICY_WAIT_SECONDS, read at each call); NetworkPolicyBusy when the lock stays held."""
+    # Lock order for registration/preparation/release/recovery: policy lock ->
+    # owner record -> launch journal. Owner records have no independent lock;
+    # this policy flock serializes their reads/writes across processes. Never
+    # hold the launch journal gate while acquiring policy. NETWORK_LOCK is the
+    # reentrant local part of policy; never nest the non-reentrant OS flock.
     limit = max(0.0, NETWORK_POLICY_WAIT_SECONDS if wait is None else float(wait))
     deadline = time.monotonic() + limit
     if not NETWORK_LOCK.acquire(timeout=limit):
@@ -406,21 +411,29 @@ class TrustedContainerRuntime(ContainerRuntime):
                 # The runtime's stop/recovery paths also enter here (HM-1 and C4 may
                 # prove death without calling ContainerLauncher.complete_custody).
                 folder = Path(self.state_root) / 'projects' / self.project_id / 'egress' / 'owners'
-                if not folder.exists():
-                    return True
+                launcher = getattr(self, '_custody_launcher', None)
+                if launcher is None:
+                    return not folder.exists()
+                deadline = self._custody_deadline
+                manager = launcher.networks_for(self)
+                tokens = []
                 from .login_store import _read_private
-                for path in folder.glob('*.json'):
-                    text = _read_private(path, 65536)
-                    if text is None:
+                with network_policy(manager, wait=max(0, deadline - time.monotonic())):
+                    if not folder.exists():
+                        return True
+                    for path in folder.glob('*.json'):
+                        text = _read_private(path, 65536)
+                        if text is None:
+                            return False
+                        data = json.loads(text)
+                        if self.identity(data['token']).name == ref and data['phase'] != 'released':
+                            tokens.append(data['token'])
+                # Do not nest OS flocks. Each release reacquires policy and reloads
+                # the owner, so a preparation between scan and release is seen.
+                for token in tokens:
+                    if not (proof if proof is not None else self.gone(ref)).gone:
                         return False
-                    data = json.loads(text)
-                    if self.identity(data['token']).name != ref or data['phase'] == 'released':
-                        continue
-                    launcher = getattr(self, '_custody_launcher', None)
-                    if launcher is None or not (proof if proof is not None else self.gone(ref)).gone:
-                        return False
-                    deadline = getattr(self, '_custody_deadline', None)
-                    if not launcher._release_network(data['token'], self, deadline=deadline):
+                    if not launcher._release_network(token, self, deadline=deadline):
                         return False
                 return True
         except Exception:
@@ -522,6 +535,7 @@ class TrustedRunOwner:
         self.deadline = None
         from .egress_proxy import RecordLog
         self.record_log = RecordLog.shared(manager.records_dir, manager.max_record_bytes)
+        self.audit_required = False
         self.public_path = Path(runtime.workspace_base) / 'workspaces' / ('trust-' + token) / 'ca.pem'
         if spec is not None:
             binding = launcher.journal.entry(token).get('identity_binding')
@@ -571,9 +585,20 @@ class TrustedRunOwner:
 
     def record_attempt(self, peer, host, decision, reason):
         from . import egress_proxy
-        self.record_log.write({
+        record = {
             'time': egress_proxy._now(), 'run': self.token, 'client': egress_proxy._printable(peer, 64),
-            'host': egress_proxy._printable(host), 'port': 443, 'decision': decision, 'reason': reason})
+            'host': egress_proxy._printable(host), 'port': 443, 'decision': decision, 'reason': reason}
+        try:
+            self.record_log.write(record, completed=reason == 'provider request completed')
+        except TimeoutError:
+            self.audit_required = True
+            # A denial cannot undo a completed provider exchange. Preserve its
+            # actual completion and run identity in the independent refusal log.
+            try:
+                self.record_log.write_refusal(record, completed=reason == 'provider request completed')
+            except OSError:
+                pass  # the retry emitted the exact audit record to stderr
+            raise
 
     def prepare(self, spec, provider):
         from .login_store import _private_directory
@@ -1649,9 +1674,6 @@ class ContainerLauncher:
         return True
 
     def _release_network(self, token, runtime=None, *, deadline=None):
-        entry = self.journal.entry(token)
-        if entry is not None and 'helpers' in entry and not self.journal.custody_closed(token):
-            return False
         deadline = time.monotonic() + NETWORK_RELEASE_WAIT_SECONDS if deadline is None else deadline
         if not self._network_lock.acquire(timeout=max(0, deadline - time.monotonic())):
             return False
@@ -1667,7 +1689,9 @@ class ContainerLauncher:
                 if owner is None:
                     path = Path(manager.authority_dir) / 'owners' / (token + '.json')
                     if not path.exists():
-                        return True
+                        entry = self.journal.entry(token)
+                        return not (entry is not None and 'helpers' in entry
+                                    and not self.journal.custody_closed(token))
                     owner = TrustedRunOwner(self, runtime, manager, token)
                     self._network_runs[token] = owner
                 # Never trust the phase/process flags captured before acquiring
@@ -1677,6 +1701,9 @@ class ContainerLauncher:
                         or current.get('owner_id') != owner.data.get('owner_id')):
                     return False
                 owner.data = current
+                entry = self.journal.entry(token)
+                if entry is not None and 'helpers' in entry and not self.journal.custody_closed(token):
+                    return False
                 if current['phase'] == 'registered':
                     owner.deadline = deadline
                     owner.phase('released')
@@ -1687,9 +1714,9 @@ class ContainerLauncher:
                 self._network_runs.pop(token, None)
             return released
         except Exception:
-            # Preserve the unknown reconstruction result; neither None nor False
-            # permits custody release, and registered owners remain retryable.
-            return None if owner is None else False
+            # An unknown reconstruction or lock timeout refuses release;
+            # existing owners and runtime/login custody remain retryable.
+            return False
         finally:
             self._network_lock.release()
 
@@ -1816,6 +1843,10 @@ class ContainerLauncher:
     def _attempt(self, record):
         """One stop (under the record's lock): `stopping`, the primitive's stop, then its answer."""
         token = record.started.token
+        owner = self._network_runs.get(token)
+        if owner is not None:
+            owner.transport._retirement.set()
+            owner.transport._active = False
         entry = self.journal.entry(token)
         if entry is not None and 'helpers' in entry:
             self.runtime_of(record.started).custody_guard = self._custody_release_allowed
@@ -1825,10 +1856,14 @@ class ContainerLauncher:
                 self._cleanup_stopped(record)
                 return True
             return False
+        record.attempts += 1
+        # Book a retry before a journal call can block; the record lock prevents
+        # another stop from racing it while custody stays held.
+        record.retry_at = self._clock() + stop_retry_delay(record.attempts)
         try:
             self.journal.stopping(token, record.reason)
-        except JournalError:
-            pass  # Stopped all the same; whether it is gone is recorded below if it can be.
+        except (JournalError, OSError):
+            return False  # no durable stop intent: keep all custody and retry
         try:
             # C4: only a container that carries this run's own labels is stopped under its name.
             result = self.runtime_of(record.started).stop(
@@ -1839,7 +1874,6 @@ class ContainerLauncher:
             gone, detail = result.gone, result.detail
         except Exception as error:  # A primitive fault is never "gone".
             gone, detail = False, f'the stop failed: {type(error).__name__}; hold its slot and tell the owner'
-        record.attempts += 1
         if gone:
             owner = self._network_runs.get(token)
             if owner is not None:
@@ -1912,6 +1946,10 @@ class ContainerLauncher:
 
     def _record_stop(self, token, reason, gone, detail):
         """A stop the primitive already made (a refused launch's cleanup): its reason and answer."""
+        owner = self._network_runs.get(token)
+        if owner is not None:
+            owner.transport._retirement.set()
+            owner.transport._active = False
         try:
             self.journal.stopping(token, reason)
             self.journal.stopped(token, gone, detail)
