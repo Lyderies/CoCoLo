@@ -36,3 +36,9 @@ d1df7d1702a0eb0f00bfc31a851bef7193722dac86cf9d356e5eb2901a95a297 -> ab9c54d74704
 - Pin data: golive_spawn_inventory.json codex_agents/login_store.py module_ast_sha256
   79653bc8c85c5cba7b624081d4be2985d381113d2f080ca5c60cd991bda4a7be ->
   8db1731c0b32b95f7ecbd2438ceabd768fd1d496ce843488e7a225d436b03f58.
+
+## Acceptance correction (primary, after fix round 2; confirmation reviews/040-n20-confirm2)
+- No existing assertion changed. Added test_reused_controller_reports_a_later_reserve_failure_as_not_started (VMLoginController
+  resets `reserved` at the start of sign_in) and test_unsettled_writer_busy_text_does_not_promise_a_running_owner (the busy
+  text also covers an unsettled writer or one awaiting reconciliation). Both failed on dc0f61384, pass now.
+- login_store.py pin 8db1731c.. -> bd8bab2ca8f4259a01e6ee0a2f6aa08385fd101eba0c37d1db168fb49b5ec425.

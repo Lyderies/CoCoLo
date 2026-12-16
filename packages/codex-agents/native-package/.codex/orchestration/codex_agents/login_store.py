@@ -1127,6 +1127,7 @@ class VMLoginController:
         self.reserved = False
 
     def sign_in(self, provider, name, *, commit_credentials):
+        self.reserved = False  # acceptance correction: never stale when a controller is reused
         selected = self.store.reserve(provider, name)
         self.reserved = True
         try:
@@ -1254,8 +1255,9 @@ def owner_vm_sign_in(state_root, provider, name, *, persistence=None, identity_s
         # Opening the store or reserving the writer failed: no credential or binding was touched, but on a fresh store
         # LoginStore()/reserve() may already have made the login folders or an empty writer lock file (fix r2 G1).
         if isinstance(error, LoginBusy):
-            return ('This CoCoLo login is in use by a run or another sign-in; no sign-in started and no credential or '
-                    'binding was changed. Try again when it ends.')
+            # reserve() also raises LoginBusy for an unsettled writer or one awaiting the owner's reconciliation.
+            return ('This CoCoLo login is in use, or waits for recovery or your reconciliation (see its status); no '
+                    'sign-in started and no credential or binding was changed. Try again when it is free.')
         return ('CoCoLo sign-in could not open or reserve this login; no sign-in started and no credential or binding '
                 'was changed (an empty login folder or writer lock file may remain). Check this login\'s status and '
                 'try again.')

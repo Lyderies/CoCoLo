@@ -716,6 +716,28 @@ class OwnerSignInEntryTests(unittest.TestCase):
         self.assertNotIn('stopped unexpectedly', result)
 
     @requirements('N20-3', 'GL-ID-1')
+    def test_reused_controller_reports_a_later_reserve_failure_as_not_started(self):
+        # Acceptance correction: `reserved` is reset per call, so a reused controller whose later reserve fails is never
+        # read as holding the writer from its earlier call.
+        controller = login_store.VMLoginController(self.store(), identity_source=FakeSource(A))
+        controller.sign_in('codex', 'primary', commit_credentials=FakePersistence(self).commit)
+        self.assertTrue(controller.reserved)
+        with mock.patch.object(controller.store, 'reserve', side_effect=login_store.LoginBusy('busy')):
+            with self.assertRaises(login_store.LoginBusy):
+                controller.sign_in('codex', 'primary', commit_credentials=FakePersistence(self).commit)
+        self.assertFalse(controller.reserved)
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_unsettled_writer_busy_text_does_not_promise_a_running_owner(self):
+        # Acceptance correction: an unsettled writer also raises LoginBusy; the text points at status, not only a run.
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+        with mock.patch.object(login_store.LoginStore, 'reserve',
+                               side_effect=login_store.LoginBusy('the login has an unsettled writer')):
+            result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
+        self.assertIn('waits for recovery or your reconciliation (see its status)', result)
+        self.assertIn('no credential or binding was changed', result)
+
+    @requirements('N20-3', 'GL-ID-1')
     def test_busy_login_refuses_with_the_store_files_unchanged(self):
         self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
         holder = self.store().reserve('codex', 'primary')
