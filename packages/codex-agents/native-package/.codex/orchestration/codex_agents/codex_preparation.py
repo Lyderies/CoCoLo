@@ -76,6 +76,21 @@ class PreparedCodexInputs:
     export: Path | None = None
 
 
+def verify_contained_mount(prepared, *, remove_created):
+    """Launcher gate AFTER create, BEFORE start; remove the created child on refusal.
+
+    The launcher must call this with the original prepared inputs and its own
+    created-container cleanup callback. Mount inspection remains mandatory.
+    Private preparation custody stays with the lane until child removal proves
+    it is safe to discard; a cleanup error must also prevent start.
+    """
+    try:
+        bridge.check_contained_export(prepared.workspace, prepared.export)
+    except (ValueError, OSError, TypeError):
+        remove_created()
+        raise PreparationError('preparation_not_authorized') from None
+
+
 class PreparationHandle:
     pass
 
