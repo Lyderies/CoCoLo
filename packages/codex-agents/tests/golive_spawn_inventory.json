@@ -809,7 +809,7 @@
   "module_ast_sha256": "b1dc77c11ac98cfd6f62cbcea57949372e2f6e293b91b4553a772dbdef0abce3"
  },
  "codex_agents/runtime_files.py": {
-  "module_ast_sha256": "3258f4be84be2649306e722cb86bd70c07d748caf3608ac3f4b8a56d6ba192e1"
+  "module_ast_sha256": "9a788153017aa32bac8ed042e7b08a22b57abf2ceed38f0fa962859c109d80a1"
  },
  "codex_agents/runtime_lineage.py": {
   "module_ast_sha256": "d9198fa6f1fd1aed0ce58313fe18f4bfc45cdac828fb8799d373349d0e15face"
