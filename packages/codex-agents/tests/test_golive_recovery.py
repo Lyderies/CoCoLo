@@ -55,11 +55,14 @@ class RealLedgerRecoveryTests(unittest.TestCase):
         self.launcher = launcher_factory(self)
         self.addCleanup(self.launcher.close)
         old_workspace = Path(self.workspace)
-        self.workspace = str(old_workspace.with_name(bridge.SCRATCH_CONTAINER) / "prepare-recovery")
+        # Synthetic exported workspace, outside the fake host's protected scratch.
+        # The legacy cleanup double has its own isolated base; no control data is mounted.
+        shared = old_workspace.parent / 'recovery-exports'
+        self.workspace = str(shared / bridge.SCRATCH_CONTAINER / "prepare-recovery")
         Path(self.workspace).mkdir(parents=True, mode=0o700)
-        self.enterContext(mock.patch.object(bridge, "scratch_base", return_value=old_workspace.parent))
+        self.enterContext(mock.patch.object(bridge, "scratch_base", return_value=shared))
         old = self.launcher.runtime
-        self.launcher.runtime = container_runtime.ContainerRuntime(f.project, runner=self.podman,
+        self.launcher.runtime = container_launch.TrustedContainerRuntime(f.project, runner=self.podman,
             host_files=self.host, workspace_base=Path(self.workspace).parent, state_root=old.state_root,
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
         self.launcher.config = replace(self.launcher.config, login_names=(('codex', 'reader'),))
@@ -77,7 +80,7 @@ class RealLedgerRecoveryTests(unittest.TestCase):
         self.launcher.admit_dispatch(f.scope.run_handle, 'codex', self.admitted)
         self.launcher.bind_observation(f.scope.run_handle, self.admitted)
         self.netpod = FakeNetPodman()
-        records = getattr(self, 'network_records', self.launcher.runtime.state_root / 'network-records')
+        records = getattr(self, 'network_records', shared / 'records')
         records.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.networks = run_network.RunNetworks(f.project, str(records), self.launcher.config.image,
             runner=self.netpod, state_root=str(self.launcher.runtime.state_root))
@@ -1291,7 +1294,7 @@ class OverlappingRecoveryTests(unittest.TestCase):
         project = case.root / 'state' / 'projects' / case.fixture.project
         for folder in (project.parent.parent, project.parent, project):
             folder.mkdir(mode=0o700)
-        case.network_records = project / 'egress'
+        case.network_records = case.root / 'public-records'
         journal = launch_journal.LaunchJournal(project / 'launches')
         case.addCleanup(journal.release)
         return fake_launcher(case, journal=journal)

@@ -17834,12 +17834,12 @@
  "U21-C4": {
   "checks": [
    "codex:tests.test_golive_proxy_transport.TransportTests.test_ca_key_private_certificate_only_launch_plan_and_real_tls",
-   "codex:tests.test_golive_proxy_transport.TransportTests.test_invalid_upstream_certificate_refused_before_credentials",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_invalid_upstream_certificate_refused_before_credential_transmission",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_launch_plan_refuses_workload_mount_of_private_keys",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_native_listener_connect_tls_request_and_stop"
   ],
   "source": "tests/requirements/s26-golive-u21.json#U21-C4",
-  "statement": "D1325 Stage C4: provider-only TLS interception, trusted private CA, certificate-only workload trust plan, verified system-store upstream TLS before credentials."
+  "statement": "D1325 Stage C4: provider-only TLS interception, trusted private CA, certificate-only workload trust plan, verified system-store upstream TLS before credential transmission."
  },
  "U21-C4-1": {
   "checks": [
@@ -17867,34 +17867,65 @@
  },
  "U21C2-R1": {
   "checks": [
-   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_creates_run_network_with_explicit_subnet_and_gateway"
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_control_reply_handles_partial_pipe_writes",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_creates_run_network_with_explicit_subnet_and_gateway",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_inspects_distinct_workload_and_listener_peers",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_rejects_cross_run_header_and_retired_peer",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_dies_before_workload_start_is_refused",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R1",
   "statement": "placement: one trusted listener per contained login run, never a container, bound to the run network's gateway; run networks are created with an explicit --subnet and --gateway. Traffic is attributed by socket peer equal to the INSPECTED workload container address on the run network (not the egress proxy's address, not the gateway); cross-run, header and retired peers are refused."
  },
  "U21C2-R2": {
   "checks": [
-   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_stages_a_read_only_public_ca_row"
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_effective_ca_mount_tamper_refuses_before_start",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_stages_a_read_only_public_ca_row",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_stages_public_ca_only_and_refuses_empty_roots",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_empty_and_incomplete_roots_refuse_before_start_or_trust"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R2",
   "statement": "trust material: only the public CA certificate bytes reach the workload, through one new read-only plan row (/run/cocolo-trust/ca.pem) that the effective mount read-back matches exactly; no CA key, TLS folder, credential or state-root path in any container's mounts, environment or inputs. The launch path refuses empty or incomplete workload roots before any trust material is issued."
  },
  "U21C2-R3": {
   "checks": [
-   "codex:tests.test_container_launch.TrustedLaunchTests.test_login_launch_sets_only_https_proxy_in_both_cases"
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_rejects_cross_run_header_and_retired_peer",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_login_launch_sets_only_https_proxy_in_both_cases",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R3",
   "statement": "routing: login runs use a dedicated client spec (HTTPS_PROXY and https_proxy only, to the listener; caller proxy variables refused); the listener applies the C3 allowlist and records every attempt in the egress records folder in the egress proxy's record format."
  },
  "U21C2-R4": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_refusing_hook_opens_no_upstream",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence"
+  ],
   "source": "tests/requirements/u21c2.json#U21C2-R4",
   "statement": "credential hook before upstream: a credential hook that refuses (any hook, not only the default) opens no upstream connection."
  },
  "U21C2-R5": {
   "checks": [
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_control_reply_handles_partial_pipe_writes",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_failed_listener_absence_proof_keeps_login_network_and_runtime",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_last_run_removes_proxy_without_interrupting_other_runs",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_control_frame_limit_retains_custody",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_dies_before_workload_start_is_refused",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_partial_prepare_and_spec_failure_leave_no_orphans",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_public_plan_failure_cleans_owned_resources",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_release_cancels_forward_before_joining_listener_control",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_release_engine_calls_share_one_remaining_deadline",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_release_timeout_retains_recoverable_custody",
-   "codex:tests.test_container_launch.TrustedLaunchTests.test_spec_failure_removes_the_partial_project_proxy"
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_replaced_network_nonce_refuses_and_never_removes_foreign_network",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_restart_recovery_is_ordered_and_idempotent",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_skipped_login_recovery_keeps_selected_writer_and_runtime",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_spec_failure_removes_the_partial_project_proxy",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_start_and_plan_exceptions_leave_no_owned_orphans",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_unknown_partial_network_effect_recovers_by_durable_nonce"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R5",
   "statement": "lifecycle owner: one per-run owner, its ownership record written durably before preparation and each phase before its effect. Release only after durable child death or proven no-create, in order: retire listener, cancel and join forwards, disconnect proxy and remove the owned run network, last-user teardown of the project egress proxy and its network (never disturbing another admitted run), remove TLS, unlock, THEN finish login custody. Custody is kept on lock timeout, skipped, refused, in_use, unknown effects or failed absence proof; one remaining deadline; restart recovery ordered and idempotent; absence proofs check the listener as well as the network. Exceptions from transport start, plan construction and client_spec leave no orphans and never remove a network the run does not own."

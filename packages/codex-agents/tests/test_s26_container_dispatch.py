@@ -331,9 +331,8 @@ class DispatchTests(unittest.TestCase):
         self.journal.admitted(self.token, self.bridge_id, deadline_ms())
 
     def start(self, adapter):
-        return self.launcher.start_provider(self.bridge_id, adapter, self.store, 'reader',
-            request={'prompt': 'S26_TASK_ONLY_ON_STDIN'}, workspace=self.workspace, networked=True,
-            run_tag='a' * 32, deadline_ns=time.monotonic_ns() + 60_000_000_000).handle
+        return self.launcher.start_dispatch(self.bridge_id, adapter, {'prompt': 'S26_TASK_ONLY_ON_STDIN'},
+            workspace=self.workspace, run_tag='a' * 32, deadline_ns=time.monotonic_ns() + 60_000_000_000)
 
     def ticket(self):
         registry = OwnedExecutionRegistry()
@@ -530,10 +529,14 @@ class DispatchTests(unittest.TestCase):
         os.close(lease._fd)
         lease._fd = None
         self.journal.release()
+        # Model host OS descriptor closure; listener resources remain recoverable.
+        for owner in self.launcher._network_runs.values():
+            owner.transport._unlock()
         journal = LaunchJournal(self.journal.directory)
         self.addCleanup(journal.release)
-        runtime = cr.ContainerRuntime(self.launcher.runtime.project_id, runner=self.podman,
-            host_files=self.host, state_root=self.launcher.runtime.state_root,
+        runtime = container_launch.TrustedContainerRuntime(self.launcher.runtime.project_id, runner=self.podman,
+            host_files=self.host, workspace_base=str(Path(self.workspace).parent),
+            state_root=self.launcher.runtime.state_root,
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
         launcher = container_launch.ContainerLauncher(runtime, journal, self.launcher.config,
                                                        clock=self.clock.monotonic)
@@ -1047,9 +1050,16 @@ class DispatchTests(unittest.TestCase):
             created.append(original(launcher, *args, **kwargs).handle)
             raise RuntimeError('lost start reply after engine effect')
         options = SimpleNamespace(machine=None, image=self.launcher.config.image)
+        def probe_runtime(*args, **kwargs):
+            # This fake runtime retains its fixture project identity; prepare that
+            # project's private parent too, alongside the probe's random project.
+            (root / 'state' / 'projects' / self.launcher.runtime.project_id).mkdir(mode=0o700, exist_ok=True)
+            return self.launcher.runtime
         with mock.patch.object(self.launcher.runtime, 'state_root', root / 'state'), \
                 mock.patch.object(self.networks, 'state_root', root / 'state'), \
-                mock.patch.object(probe.cr, 'ContainerRuntime', return_value=self.launcher.runtime), \
+                mock.patch.object(self.networks, 'authority_dir',
+                    str(root / 'state' / 'projects' / self.launcher.runtime.project_id / 'egress')), \
+                mock.patch.object(probe.cr, 'ContainerRuntime', side_effect=probe_runtime), \
                 mock.patch.object(container_launch, 'networks_for_runtime', return_value=self.networks), \
                 mock.patch.object(container_launch.ContainerLauncher, 'start_provider', lost_reply), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -1225,6 +1235,19 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual('gone', self.journal.entry(self.token)['state'])
         self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
         self.assertEqual('container:someone-else\n', unsafe.read_text())  # skipped, never cleared
+        from codex_agents.login_store import LoginBusy
+        with self.assertRaises(LoginBusy):
+            self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)
+        os.chmod(unsafe, 0o600)
+        self.assertFalse(self.launcher.complete_custody(started))  # noted inode still needs reconciliation
+        with self.assertRaises(LoginBusy):
+            self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)
+        replacement = unsafe.with_suffix('.replacement')
+        replacement.write_text(unsafe.read_text())
+        os.chmod(replacement, 0o600)
+        os.replace(replacement, unsafe)  # model reconciliation with a new private inode
+        self.assertTrue(self.launcher.complete_custody(started))
+        self.assertEqual('container:someone-else\n', unsafe.read_text())
         lease = self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)
         lease.finish(gone=True)
 
@@ -1236,10 +1259,14 @@ class DispatchTests(unittest.TestCase):
         self.launcher.start_dispatch(self.bridge_id, CodexAdapter(), {'prompt': 'fixture'},
             workspace=self.workspace, run_tag='a' * 32, deadline_ns=time.monotonic_ns() + 60_000_000_000)
         self.journal.release()
+        # Model host OS descriptor closure; listener resources remain recoverable.
+        for owner in self.launcher._network_runs.values():
+            owner.transport._unlock()
         journal = LaunchJournal(self.journal.directory)
         self.addCleanup(journal.release)
-        runtime = cr.ContainerRuntime(self.launcher.runtime.project_id, runner=self.podman,
-            host_files=self.host, state_root=self.launcher.runtime.state_root,
+        runtime = container_launch.TrustedContainerRuntime(self.launcher.runtime.project_id, runner=self.podman,
+            host_files=self.host, workspace_base=str(Path(self.workspace).parent),
+            state_root=self.launcher.runtime.state_root,
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
         launcher = container_launch.ContainerLauncher(runtime, journal, self.launcher.config,
                                                        clock=self.clock.monotonic)

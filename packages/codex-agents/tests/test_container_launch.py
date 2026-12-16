@@ -6,18 +6,26 @@ No test calls ProxyTransport, release_run or validate_effective directly.
 """
 from pathlib import Path
 import time
+import os
+import socket
+import ssl
+import sys
+import unittest
 from unittest import mock
 
 import tests.support  # noqa: F401
 from test_framework import requirements
 from tests.test_container_launch_journal import HANDLE
-from tests.test_golive_identity import ADMITTED, ContainedCase
+from tests.test_golive_identity import ADMITTED, ContainedCase, FakeListenerProcess
 from tests.test_run_network import option_values
-from codex_agents import container_launch, host_paths, run_network
+from codex_agents import container_launch, host_paths, run_network, login_proxy
 from codex_agents.adapters.codex import CodexAdapter
+
+REAL_LISTENER_PROCESS = login_proxy.ListenerProcess
 
 
 class TrustedLaunchTests(ContainedCase):
+    trusted_tls = True
     __why_not_scenario__ = ('Real admitted launch and durable journal with fake engines; native listener/process '
                             'and live platform proofs remain separate acceptance gates.')
 
@@ -105,3 +113,359 @@ class TrustedLaunchTests(ContainedCase):
             recover.assert_not_called()
         self.assertIn(started.token, self.launcher._network_runs)
         self.assertIn(started.token, self.launcher._runtimes)
+
+    @requirements('U21C2-R1')
+    def test_launch_inspects_distinct_workload_and_listener_peers(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        self.assertIsInstance(owner, container_launch.TrustedRunOwner)
+        self.assertEqual('10.89.2.1', owner.transport.peer.listen)
+        self.assertNotEqual(owner.network.proxy_address, owner.transport.peer.peer)
+        inspected = self.launcher.runtime_of(started).inspect_container(started.name)
+        self.assertEqual(inspected['NetworkSettings']['Networks'][owner.network.name]['IPAddress'],
+                         owner.transport.peer.peer)
+        self.assertTrue(owner.process.ready)
+
+    @requirements('U21C2-R2')
+    def test_launch_stages_public_ca_only_and_refuses_empty_roots(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        with self.assertRaises(login_proxy.ProxyRefused):
+            owner.transport.launch_plan()
+        with self.assertRaises(login_proxy.ProxyRefused):
+            owner.transport.launch_plan(workload_roots=(self.workspace,))
+        self.assertEqual(owner.roots, owner.transport.required_roots)
+        self.assertNotIn(b'PRIVATE KEY', owner.transport.launch_plan(workload_roots=owner.roots).certificate)
+        for arguments in [*self.podman.commands('create'), *self.netpod.commands('create')]:
+            wire = repr(arguments)
+            for private in (str(self.state), str(owner.transport.tls_path), 'ca.key'):
+                self.assertNotIn(private, wire)
+        self.assertEqual('prepared', owner.read_record()['phase'])
+
+    @requirements('U21C2-R4')
+    def test_launch_refusing_hook_opens_no_upstream(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        owner.transport.policy = login_proxy.TransportPolicy(frozenset({'api.openai.com'}),
+            frozenset({('POST', 'api.openai.com', '/v1/responses')}))
+        for hook in (mock.Mock(return_value=None), mock.Mock(side_effect=RuntimeError('private'))):
+            upstream = mock.Mock()
+            owner.transport.credential = hook
+            factory = mock.Mock(return_value=upstream)
+            owner.transport.upstream_factory = factory
+            with self.assertRaises(login_proxy.ProxyRefused):
+                owner.transport.forward(peer=owner.transport.peer.peer, host='api.openai.com',
+                    method='POST', path='/v1/responses', headers={}, body=b'{}')
+            hook.assert_called_once()
+            factory.assert_not_called()
+            upstream.verify.assert_not_called()
+            upstream.send.assert_not_called()
+        self.assertEqual(2, len(self.networks.records(started.token)))
+
+    @requirements('U21C2-R1', 'U21C2-R3')
+    def test_launch_rejects_cross_run_header_and_retired_peer(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        owner.transport.policy = login_proxy.TransportPolicy(frozenset({'api.openai.com'}))
+        for peer, extra in (('10.99.0.2', b''), (owner.transport.peer.peer, b'X-Run: trusted\r\n')):
+            with self.assertRaises(login_proxy.ProxyRefused):
+                owner.transport.connect_host(peer,
+                    b'CONNECT api.openai.com:443 HTTP/1.1\r\n' + extra + b'\r\n')
+        self.assertTrue(self.launcher.stop(started, now=True))
+        self.assertTrue(self.launcher.complete_custody(started))
+        with self.assertRaises(login_proxy.ProxyRefused):
+            owner.transport.connect_host(owner.transport.peer.peer,
+                b'CONNECT api.openai.com:443 HTTP/1.1\r\n\r\n')
+        self.assertFalse(owner.process.ready)
+
+    @requirements('U21C2-R5')
+    def test_partial_prepare_and_spec_failure_leave_no_orphans(self):
+        with mock.patch.object(run_network.RunNetworks, '_join', side_effect=run_network._Refused(
+                container_launch.Refusal('proxy_unavailable', 'synthetic join failure'))):
+            with self.assertRaises(container_launch.ContainerLaunchRefused):
+                self.dispatch()
+        self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+        self.assertNotIn(self.networks.proxy_name, self.netpod.containers)
+        self.assertNotIn(self.networks.egress_name, self.netpod.networks)
+
+    @requirements('U21C2-R5')
+    def test_last_run_removes_proxy_without_interrupting_other_runs(self):
+        other = self.networks.prepare_run('other-admitted-run', 'claude')
+        started = self.dispatch()
+        self.assertTrue(self.launcher.stop(started, now=True))
+        self.assertTrue(self.launcher.complete_custody(started))
+        self.assertIn(other.name, self.netpod.networks)
+        self.assertIn(self.networks.proxy_name, self.netpod.containers)
+        self.assertNotIn(self.networks.network_name(started.token), self.netpod.networks)
+
+    @requirements('U21C2-R5')
+    def test_restart_recovery_is_ordered_and_idempotent(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        lock = mock.Mock()
+        lock.acquire.return_value = False
+        with mock.patch.object(self.launcher, '_network_lock', lock):
+            self.assertTrue(self.launcher.stop(started, now=True))
+        os.close(owner.transport._lock_file)  # simulate the dead service closing its OS descriptors
+        owner.transport._lock_file = None
+        self.launcher._network_runs.clear()  # lose only volatile owner references
+        self.assertTrue(self.launcher.complete_custody(started))
+        self.assertTrue(self.launcher.complete_custody(started))
+        self.assertEqual('released', owner.read_record()['phase'])
+        self.assertNotIn(self.networks.proxy_name, self.netpod.containers)
+        self.assertNotIn(self.networks.egress_name, self.netpod.networks)
+        self.assertFalse(owner.transport.tls_path.exists())
+
+    @requirements('U21C2-R5')
+    def test_listener_control_frame_limit_retains_custody(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        owner.process.child = mock.Mock()
+        with mock.patch('select.select', return_value=([owner.process.child.stdout], [], [])), \
+                mock.patch.object(login_proxy.os, 'read', return_value=b'x' * 65536):
+            with self.assertRaises(login_proxy.ProxyRefused):
+                owner.process._read(time.monotonic() + 2)
+        self.assertIn(started.token, self.launcher._network_runs)
+        self.assertFalse(self.writer_free())
+
+    @requirements('U21C2-R5')
+    def test_failed_listener_absence_proof_keeps_login_network_and_runtime(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        with mock.patch.object(owner.process, 'stop', return_value=False):
+            self.assertTrue(self.launcher.stop(started, now=True))
+            self.assertFalse(self.launcher.complete_custody(started))
+        self.assertFalse(self.writer_free())
+        self.assertIn(owner.network.name, self.netpod.networks)
+        self.assertIn(started.token, self.launcher._runtimes)
+        self.assertTrue(self.launcher.complete_custody(started))
+        self.assertTrue(self.writer_free())
+
+    @requirements('U21C2-R5')
+    def test_start_and_plan_exceptions_leave_no_owned_orphans(self):
+        with mock.patch.object(FakeListenerProcess, 'start', side_effect=RuntimeError('start failed')):
+            with self.assertRaises(container_launch.ContainerLaunchRefused):
+                self.dispatch()
+        self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+        self.assertNotIn(self.networks.proxy_name, self.netpod.containers)
+        self.assertNotIn(self.networks.egress_name, self.netpod.networks)
+        self.assertEqual([], list((Path(self.networks.authority_dir) / 'tls').glob('*.tls')))
+        self.assertTrue(self.writer_free())
+
+    @requirements('U21C2-R2')
+    def test_effective_ca_mount_tamper_refuses_before_start(self):
+        inspect = self.podman.inspect_json
+        def tampered(container):
+            info = inspect(container)
+            for row in info['Mounts']:
+                if row.get('Destination') == '/run/cocolo-trust/ca.pem':
+                    row['RW'] = True
+            return info
+        with mock.patch.object(self.podman, 'inspect_json', side_effect=tampered):
+            with self.assertRaises(container_launch.ContainerLaunchRefused):
+                self.dispatch()
+        self.assertEqual([], self.podman.commands('start'))
+        self.assertNotIn(self.networks.proxy_name, self.netpod.containers)
+
+    @requirements('U21C2-R5')
+    def test_replaced_network_nonce_refuses_and_never_removes_foreign_network(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        self.netpod.networks[owner.network.name]['labels']['cocolo.network-owner'] = 'foreign'
+        self.assertTrue(self.launcher.stop(started, now=True))
+        self.assertFalse(self.launcher.complete_custody(started))
+        self.assertFalse(self.writer_free())
+        self.assertIn(owner.network.name, self.netpod.networks)
+
+    @requirements('U21C2-R5')
+    def test_release_engine_calls_share_one_remaining_deadline(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        calls = []
+        run = self.netpod.__call__
+        def slow(args, timeout):
+            calls.append(timeout)
+            if list(args[:2]) == ['network', 'disconnect']:
+                time.sleep(.03)
+            return run(args, timeout)
+        with mock.patch.object(self.networks, 'runner', side_effect=slow), \
+                mock.patch.object(container_launch, 'NETWORK_RELEASE_WAIT_SECONDS', .02):
+            self.assertTrue(self.launcher.stop(started, now=True))
+            self.assertFalse(self.launcher.complete_custody(started))
+        self.assertTrue(calls)
+        self.assertLessEqual(max(calls), .02)
+        self.assertFalse(self.writer_free())
+        self.assertTrue(self.launcher.complete_custody(started))
+        self.assertFalse(owner.process.ready)
+
+    @requirements('U21C2-R3', 'U21C2-R2')
+    def test_symlinked_records_refuse_without_writing_private_target(self):
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        target = self.state / 'PRIVATE-LOG-SENTINEL'
+        target.write_bytes(b'unchanged')
+        (Path(self.networks.records_dir) / 'egress.log').symlink_to(target)
+        with self.assertRaises(login_proxy.ProxyRefused):
+            owner.transport.forward(peer=owner.transport.peer.peer, host='api.openai.com',
+                method='POST', path='/v1/responses', headers={}, body=b'{}')
+        self.assertEqual(b'unchanged', target.read_bytes())
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux process/socket proof; Mac gateway placement remains live-blocked')
+    @requirements('U21C2-R1', 'U21C2-R2', 'U21C2-R3', 'U21C2-R4', 'U21C2-R5')
+    def test_native_trusted_listener_process_tls_and_absence(self):
+        # Only namespace selection is doubled. Real process, pipes, CA, TLS,
+        # socket peer, credential refusal, cancellation and absence proof run.
+        engine = self.netpod.__call__
+        def loopback(args, timeout):
+            result = engine(args, timeout)
+            if list(args[:2]) == ['network', 'create'] and '--internal' in args:
+                self.netpod.networks[args[-1]]['subnets'] = [
+                    {'subnet': '127.0.0.0/24', 'gateway': '127.0.0.1'}]
+            return result
+        def command(process):
+            root = str(Path(login_proxy.__file__).parent.parent)
+            source = ('import sys; sys.path.insert(0, ' + repr(root) + '); '
+                      'from codex_agents.login_proxy import listener_worker; listener_worker()')
+            return [sys.executable, '-I', '-B', '-c', source, process.marker]
+        policy = login_proxy.TransportPolicy(frozenset({'api.openai.com'}),
+            frozenset({('POST', 'api.openai.com', '/v1/responses')}))
+        with mock.patch.object(login_proxy, 'ListenerProcess', REAL_LISTENER_PROCESS), \
+                mock.patch.object(REAL_LISTENER_PROCESS, 'command', command), \
+                mock.patch.object(login_proxy, 'TransportPolicy', return_value=policy), \
+                mock.patch.object(self.networks, 'runner', side_effect=loopback):
+            started = self.dispatch()
+            owner = self.launcher._network_runs[started.token]
+            self.assertNotEqual(os.getpid(), owner.process.child.pid)
+            self.assertTrue(owner.process.ready)
+            upstream = mock.Mock()
+            upstream.verify.return_value = True
+            upstream.send.return_value = login_proxy.ProxyResponse(200, b'{}')
+            owner.transport.upstream_factory = lambda: upstream
+            for token in (None, 'SYNTHETIC'):
+                owner.transport.credential = mock.Mock(return_value=token)
+                with socket.socket() as raw:
+                    raw.bind((owner.transport.peer.peer, 0))
+                    raw.settimeout(3)
+                    raw.connect(owner.transport.address)
+                    raw.sendall(b'CONNECT api.openai.com:443 HTTP/1.1\r\n\r\n')
+                    self.assertIn(b'200', raw.recv(4096))
+                    trust = owner.transport.launch_plan(workload_roots=owner.roots)
+                    context = ssl.create_default_context(cadata=trust.certificate.decode())
+                    with context.wrap_socket(raw, server_hostname='api.openai.com') as tls:
+                        tls.sendall(b'POST /v1/responses HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}')
+                        response = tls.recv(4096)
+                        if token is None:
+                            self.assertNotIn(b'200 OK', response)
+                            upstream.verify.assert_not_called()
+                        else:
+                            self.assertIn(b'200 OK', response)
+            self.assertTrue(self.launcher.stop(started, now=True))
+            self.assertTrue(self.launcher.complete_custody(started))
+            self.assertIsNotNone(owner.process.child.poll())
+            self.assertFalse(owner.process.ready)
+            self.assertFalse(owner.transport.tls_path.exists())
+
+    @requirements('U21C2-R5')
+    def test_public_plan_failure_cleans_owned_resources(self):
+        with mock.patch.object(login_proxy.ProxyTransport, 'launch_plan', side_effect=RuntimeError('plan failed')):
+            with self.assertRaises(container_launch.ContainerLaunchRefused):
+                self.dispatch()
+        self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+        self.assertNotIn(self.networks.proxy_name, self.netpod.containers)
+        self.assertNotIn(self.networks.egress_name, self.netpod.networks)
+        self.assertEqual([], list((Path(self.networks.authority_dir) / 'tls').glob('*.tls')))
+        self.assertTrue(self.writer_free())
+
+    @requirements('U21C2-R5')
+    def test_unknown_partial_network_effect_recovers_by_durable_nonce(self):
+        with mock.patch.object(run_network.RunNetworks, '_join', side_effect=RuntimeError('lost create reply')):
+            with self.assertRaises(container_launch.ContainerLaunchRefused):
+                self.dispatch()
+        self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)
+        self.assertNotIn(self.networks.proxy_name, self.netpod.containers)
+        self.assertNotIn(self.networks.egress_name, self.netpod.networks)
+        self.assertTrue(self.writer_free())
+
+    @requirements('U21C2-R5')
+    def test_release_cancels_forward_before_joining_listener_control(self):
+        import threading
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        entered, cancelled = threading.Event(), threading.Event()
+        upstream = mock.Mock()
+        upstream.verify.return_value = True
+        def send(**kwargs):
+            entered.set()
+            cancelled.wait(5)
+            return login_proxy.ProxyResponse(200, b'{}')
+        upstream.send.side_effect = send
+        upstream.close.side_effect = lambda **kwargs: cancelled.set() or True
+        owner.transport.policy = login_proxy.TransportPolicy(frozenset({'api.openai.com'}),
+            frozenset({('POST', 'api.openai.com', '/v1/responses')}))
+        owner.transport.credential = lambda selected: 'SYNTHETIC'
+        owner.transport.upstream_factory = lambda: upstream
+        def control():
+            try:
+                owner.transport.forward(peer=owner.transport.peer.peer, host='api.openai.com',
+                    method='POST', path='/v1/responses', headers={}, body=b'{}')
+            except login_proxy.ProxyRefused:
+                pass
+        worker = owner.process.thread = threading.Thread(target=control)
+        def stop(deadline, *, join=True):
+            FakeListenerProcess.active.discard(owner.process.marker)
+            if join:
+                worker.join(max(0, deadline - time.monotonic()))
+                return not worker.is_alive()
+            return True
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(1))
+            with mock.patch.object(owner.process, 'stop', side_effect=stop), \
+                    mock.patch.object(container_launch, 'NETWORK_RELEASE_WAIT_SECONDS', 1.5):
+                self.assertTrue(self.launcher.stop(started, now=True))
+                self.assertTrue(self.launcher.complete_custody(started))
+            self.assertFalse(worker.is_alive())
+            self.assertTrue(cancelled.is_set())
+        finally:
+            cancelled.set()
+            worker.join(2)
+
+    @requirements('U21C2-R5')
+    def test_skipped_login_recovery_keeps_selected_writer_and_runtime(self):
+        started = self.dispatch()
+        runtime = self.launcher.runtime_of(started)
+        with mock.patch.object(runtime, 'recover_login', return_value=('unsafe.lock',)):
+            self.assertTrue(self.launcher.stop(started, now=True))
+            self.assertFalse(self.launcher.complete_custody(started))
+            self.assertFalse(self.writer_free())
+            self.assertIn(started.token, self.launcher._runtimes)
+        self.assertTrue(self.launcher.complete_custody(started))
+        self.assertTrue(self.writer_free())
+
+    @requirements('U21C2-R1', 'U21C2-R5')
+    def test_control_reply_handles_partial_pipe_writes(self):
+        import json
+        started = self.dispatch()
+        owner = self.launcher._network_runs[started.token]
+        owner.process.child = mock.Mock()
+        written = bytearray()
+        def partial(fd, data):
+            part = bytes(data[:7])
+            written.extend(part)
+            return len(part)
+        with mock.patch('select.select', return_value=([], [owner.process.child.stdin], [])), \
+                mock.patch.object(login_proxy.os, 'write', side_effect=partial):
+            owner.process._send({'body': '1234567890' * 20}, time.monotonic() + 1)
+        self.assertEqual({'body': '1234567890' * 20}, json.loads(written))
+
+    @requirements('U21C2-R1', 'U21C2-R5')
+    def test_listener_dies_before_workload_start_is_refused(self):
+        def die(arguments):
+            owner = self.launcher._network_runs[self.token]
+            FakeListenerProcess.active.discard(owner.process.marker)
+        self.podman.on_create = die
+        with self.assertRaises(container_launch.ContainerLaunchRefused):
+            self.dispatch()
+        self.assertEqual([], self.podman.commands('start'))
+        self.assertNotIn(self.networks.proxy_name, self.netpod.containers)
+        self.assertTrue(self.writer_free())

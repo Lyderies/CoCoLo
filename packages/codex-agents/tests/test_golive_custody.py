@@ -408,6 +408,9 @@ class InterruptedCompositeTests(CompositeCustodyTests):
         lease = mock.Mock()
         self.launcher.runtime._login_leases[a._started.name] = lease
         network = mock.Mock()
+        network.data = {'phase': 'prepared'}
+        network.manager.authority_dir = str(Path(self.workspace).parent / 'network-authority')
+        network.release.return_value = True
         self.launcher._network_runs[self.token] = network
         a.proc.gone = False
         self.assertFalse(a.close())

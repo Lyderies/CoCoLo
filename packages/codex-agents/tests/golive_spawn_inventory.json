@@ -256,7 +256,7 @@
   "module_ast_sha256": "5fdfc636a2caede25345f8b4606b7ed9b367a2b8d2077b6774fb98d0a2a19e90"
  },
  "codex_agents/container_launch.py": {
-  "module_ast_sha256": "97a0bc9f0c723d578b0fd97dbd45945b725fc4ffaee558cda05475c301e29532"
+  "module_ast_sha256": "79aa1b85c4f4ee9c2cb2ea4ee2e93573b49c6e8ebe7860836e4b7b490f2ee79b"
  },
  "codex_agents/container_recovery.py": {
   "module_ast_sha256": "beda4124552928a9c773392ea08766a08b801002839912e866be319c10d79edf"
@@ -291,7 +291,7 @@
   "module_ast_sha256": "b24eadf0e0d66cfe440e2f8b6eee699c49b99082b27ad2d0fc3a10fb5b85f483"
  },
  "codex_agents/egress_proxy.py": {
-  "module_ast_sha256": "2efd2556cd4eb44d0a53208467544bb0e816153f3d0fbf092d5e159c4132679f"
+  "module_ast_sha256": "6d05a25b8adfc0392ff6ddacc1679083b38e237564b68367e9ca2590406f84cf"
  },
  "codex_agents/enforce_guard.py": {
   "module_ast_sha256": "bdfa8c0a0b9a701bae2221f08bcc7bc10f087b735b2d7ec57657570a636f1f36"
@@ -482,11 +482,19 @@
   "module_ast_sha256": "4aff4559501834bdc81778be768da00cafc217017f483bdfcf4249cb6375619e"
  },
  "codex_agents/login_proxy.py": {
-  "module_ast_sha256": "f218c69aeba641fe4141ed90cd968eaa56f624c2ed1ab5f8465fc555bcebf467"
+  "module_ast_sha256": "b979805d35ba41d344e269a182bae275ddba7b41937b87a6e8bd71820ae5a530"
+ },
+ "codex_agents/login_proxy.py:ListenerProcess._members:subprocess.run:0": {
+  "call": "subprocess.run([os.path.realpath('/bin/ps'), '-axo', 'pid=,uid=,command='], capture_output=True, text=True, check=True, timeout=min(1, max(0.001, deadline - time.monotonic())) if deadline is not None else 1)",
+  "module_ast_sha256": "b979805d35ba41d344e269a182bae275ddba7b41937b87a6e8bd71820ae5a530"
+ },
+ "codex_agents/login_proxy.py:ListenerProcess.start:subprocess.Popen:0": {
+  "call": "subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=runner.client_environment() if hasattr(runner, 'client_environment') else {'PATH': '/usr/bin:/bin'}, start_new_session=True, bufsize=0)",
+  "module_ast_sha256": "b979805d35ba41d344e269a182bae275ddba7b41937b87a6e8bd71820ae5a530"
  },
  "codex_agents/login_proxy.py:ProxyTransport._openssl:subprocess.run:0": {
   "call": "subprocess.run(['/usr/bin/openssl', *args], cwd=self.tls_path, env={'PATH': '/usr/bin:/bin'}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=10)",
-  "module_ast_sha256": "f218c69aeba641fe4141ed90cd968eaa56f624c2ed1ab5f8465fc555bcebf467"
+  "module_ast_sha256": "b979805d35ba41d344e269a182bae275ddba7b41937b87a6e8bd71820ae5a530"
  },
  "codex_agents/login_store.py": {
   "module_ast_sha256": "cf45a31cf2225f0f08bff9ae1d37067ff58d4cb447b69b94dba76acf34e34cb6"
@@ -748,7 +756,7 @@
   "module_ast_sha256": "6119cd76cd6939541ead0626de184a4869a42951f50a1866c08f24a18d80bf3f"
  },
  "codex_agents/run_network.py": {
-  "module_ast_sha256": "be2a1b9f6a958dc6517ed1cfacbd1602fd0fcd2207fa747024dbc1ffdfb42654"
+  "module_ast_sha256": "31ceec15761167bad5494f70e075cc3b562ce73460edec572ccfb0e3c00e128e"
  },
  "codex_agents/run_provenance.py": {
   "module_ast_sha256": "d4622bfbf980334f3b81ba3a03a884148e9e795229457a4f14c4ed64dad050ec"

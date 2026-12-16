@@ -507,7 +507,10 @@ class FakeNetPodman:
                 return cr.PodmanResult(125, "", f"Error: network name {name} already used: network already exists")
             labels = dict(value.split("=", 1) for value in option_values(args, "--label"))
             internal = "--internal" in args and not self.network_create_ignores_internal
-            self.add_network(name, labels, internal=internal, dns="--disable-dns" not in args)
+            row = self.add_network(name, labels, internal=internal, dns="--disable-dns" not in args)
+            if option_values(args, '--subnet'):
+                row['subnets'] = [{'subnet': option_values(args, '--subnet')[-1],
+                                   'gateway': option_values(args, '--gateway')[-1]}]
             return cr.PodmanResult(0, name + "\n", "")
         if args[:2] == ("network", "connect"):
             network, name = args[-2], args[-1]

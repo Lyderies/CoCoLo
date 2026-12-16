@@ -107,6 +107,7 @@ class RecoveryCase(unittest.TestCase):
 
     def setUp(self):
         root = private_folder(self)
+        self.enterContext(mock.patch('codex_agents.host_paths.host_scratch_base', return_value=root))
         self.workspace = os.path.join(root, 'workspace')
         os.mkdir(self.workspace)
         self.seccomp = os.path.join(root, 'seccomp.json')
@@ -629,6 +630,7 @@ class StatusTokenTests(RecoveryCase):
 class NetworkLabelTests(unittest.TestCase):
     def setUp(self):
         root = private_folder(self)
+        self.enterContext(mock.patch('codex_agents.host_paths.host_scratch_base', return_value=root))
         self.host = FakeHostFiles()
         self.podman = TimeoutPodman(self.host)
         self.clock = FakeClock()

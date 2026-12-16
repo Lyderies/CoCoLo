@@ -22,6 +22,7 @@ class TransportTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
+        (self.root / 'workload').mkdir()
         self.store = login_store.LoginStore(self.root / 'state')
         self.login = self.store.reserve('codex', 'primary')
         self.addCleanup(self.login.writer.finish, gone=True)
@@ -47,8 +48,24 @@ class TransportTests(unittest.TestCase):
         # No serving thread needed for deterministic acceptor/lifecycle tests.
         with mock.patch.object(api.socket, 'socket', return_value=self.listener), mock.patch.object(api.threading, 'Thread') as thread:
             thread.return_value.is_alive.return_value = False
-            self.transport.start()
+            self.transport.start(workload_roots=(self.root / "workload",))
         return self.transport
+
+    @requirements('U21C2-R2')
+    def test_empty_and_incomplete_roots_refuse_before_start_or_trust(self):
+        self.transport.required_roots = (self.root / 'workload', self.root / 'public.pem')
+        for roots in ((), (self.root / 'workload',), (self.root / 'workload', self.root / 'missing')):
+            with self.assertRaises(api.ProxyRefused):
+                self.transport.start(workload_roots=roots)
+        self.network.start.assert_not_called()
+        self.assertFalse(self.transport.tls_path.exists())
+        (self.root / 'public.pem').write_bytes(b'public-only')
+        self.transport.required_roots = (self.root / 'workload',)
+        self.start_fake()
+        with self.assertRaises(api.ProxyRefused):
+            self.transport.launch_plan()
+        with self.assertRaises(api.ProxyRefused):
+            self.transport.launch_plan(workload_roots=(self.root / 'public.pem',))
 
     def request(self, **changes):
         args = dict(peer='127.0.0.2', host='api.openai.com', method='POST', path='/v1/responses',
@@ -62,7 +79,7 @@ class TransportTests(unittest.TestCase):
         self.listener.bind.assert_called_once_with(('127.0.0.1', 0))
         other = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private')
         with self.assertRaises(api.ProxyRefused):
-            other.start()
+            other.start(workload_roots=(self.root / "workload",))
         self.assertTrue(self.transport.stop())
         self.assertFalse(self.transport.ready)
         self.listener.close.assert_called()
@@ -75,7 +92,7 @@ class TransportTests(unittest.TestCase):
     def test_failed_start_and_incomplete_cleanup_retain_owner_for_retry(self):
         self.network.start.side_effect = RuntimeError('private diagnostic')
         with self.assertRaises(api.ProxyRefused):
-            self.transport.start()
+            self.transport.start(workload_roots=(self.root / "workload",))
         self.assertFalse(self.transport.ready)
         self.assertFalse(self.transport.tls_path.exists())
         self.network.start.side_effect = None
@@ -139,7 +156,7 @@ class TransportTests(unittest.TestCase):
     @requirements('U21-C4', 'GL-CON-10', 'GL-CON-11')
     def test_ca_key_private_certificate_only_launch_plan_and_real_tls(self):
         self.start_fake()
-        plan = self.transport.launch_plan()
+        plan = self.transport.launch_plan(workload_roots=(self.root / "workload",))
         self.assertIn(b'BEGIN CERTIFICATE', plan.certificate)
         self.assertNotIn(b'PRIVATE KEY', plan.certificate)
         self.assertNotIn(str(self.transport.tls_path), repr(plan))
@@ -165,12 +182,12 @@ class TransportTests(unittest.TestCase):
             self.transport.server_context('evil.invalid')
 
     @requirements('U21-C4')
-    def test_invalid_upstream_certificate_refused_before_credentials(self):
+    def test_invalid_upstream_certificate_refused_before_credential_transmission(self):
         self.start_fake()
         self.upstream.verify.side_effect = ssl.SSLCertVerificationError('invalid upstream')
         with self.assertRaises(api.ProxyRefused):
             self.request()
-        self.credential.assert_not_called()
+        self.credential.assert_called_once_with(self.login)
         self.upstream.send.assert_not_called()
         with mock.patch.object(api.http.client, 'HTTPSConnection') as connection:
             connection.return_value.connect.side_effect = ssl.SSLCertVerificationError('invalid')
@@ -218,8 +235,8 @@ class TransportTests(unittest.TestCase):
     def test_native_listener_connect_tls_request_and_stop(self):
         # Explicit native proof: no skipping or replacing real sockets in this test.
         self.network.start.return_value = api.NetworkPeer('network-1', '127.0.0.1', '127.0.0.1')
-        self.transport.start()
-        plan = self.transport.launch_plan()
+        self.transport.start(workload_roots=(self.root / "workload",))
+        plan = self.transport.launch_plan(workload_roots=(self.root / "workload",))
         with socket.create_connection(self.transport.address, timeout=3) as raw:
             raw.sendall(b'CONNECT api.openai.com:443 HTTP/1.1\r\nHost: api.openai.com:443\r\n\r\n')
             self.assertIn(b'200', raw.recv(4096))
@@ -245,7 +262,7 @@ class TransportTests(unittest.TestCase):
         canary.write_text('owned recovery state')
         other = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private')
         with self.assertRaises(api.ProxyRefused):
-            other.start()
+            other.start(workload_roots=(self.root / "workload",))
         self.assertTrue(canary.exists(), 'start must not silently erase unreconciled recovery state')
         self.assertTrue(other.recover())
         self.assertFalse(canary.exists())
@@ -382,6 +399,8 @@ class TransportTests(unittest.TestCase):
                 with self.assertRaises(api.ProxyRefused):
                     self.request()
                 self.assertTrue(entered.is_set())
+                self.credential.assert_called_once_with(self.login)
+                calls_before_retirement = self.credential.call_count
                 self.assertFalse(self.transport.stop(), 'unfinished worker cannot claim absence')
                 self.assertFalse(self.transport.ready)
                 self.assertTrue(self.transport.tls_path.exists())
@@ -390,7 +409,8 @@ class TransportTests(unittest.TestCase):
             finally:
                 release.set()
                 self.transport._operation.thread.join(1)
-        self.credential.assert_not_called()
+        self.credential.assert_called_once_with(self.login)
+        self.assertEqual(calls_before_retirement, self.credential.call_count)
         connection.request.assert_not_called()
         connection.close.assert_called()
         self.assertTrue(self.transport.stop())
@@ -424,7 +444,7 @@ class TransportTests(unittest.TestCase):
             def upstream():
                 result = api.VerifiedUpstream(addresses={'api.openai.com': '127.0.0.1'})
                 result.context = ssl.create_default_context(
-                    cadata=self.transport.launch_plan().certificate.decode())
+                    cadata=self.transport.launch_plan(workload_roots=(self.root / "workload",)).certificate.decode())
                 numeric_connect = result._connect_tcp
                 def checked_connect(address, *args, **kwargs):
                     self.assertEqual(('api.openai.com', 443), address)
@@ -500,11 +520,14 @@ class TransportTests(unittest.TestCase):
                 results.append('refused')
         with mock.patch.object(api.socket, 'socket', return_value=raw), \
                 mock.patch.object(api.socket, 'create_connection', side_effect=legacy_connect), \
-                mock.patch.object(api, 'STOP_TIMEOUT_SECONDS', 0.3):
+                mock.patch.object(api, 'STOP_TIMEOUT_SECONDS', 0.3), \
+                mock.patch.object(api.http.client.HTTPSConnection, 'request') as connection_request:
             worker = threading.Thread(target=request)
             worker.start()
             try:
                 self.assertTrue(entered.wait(1))
+                self.credential.assert_called_once_with(self.login)
+                calls_before_retirement = self.credential.call_count
                 started = time.monotonic()
                 self.assertTrue(self.transport.stop(), 'stop must cancel ' + phase + ' and prove absence')
                 self.assertLess(time.monotonic() - started, 0.5)
@@ -515,7 +538,9 @@ class TransportTests(unittest.TestCase):
                 self.assertFalse(self.transport.tls_path.exists())
                 self.assertIsNone(self.transport._lock_file)
                 (raw if phase == 'connect' else tls).close.assert_called()
-                self.credential.assert_not_called()
+                self.credential.assert_called_once_with(self.login)
+                self.assertEqual(calls_before_retirement, self.credential.call_count)
+                connection_request.assert_not_called()
             finally:
                 release.set()
                 worker.join(3)
@@ -596,7 +621,7 @@ class TransportTests(unittest.TestCase):
             return original(*args)
         def start():
             try:
-                self.transport.start()
+                self.transport.start(workload_roots=(self.root / "workload",))
                 results.append('started')
             except api.ProxyRefused:
                 results.append('refused')
@@ -701,7 +726,7 @@ class TransportTests(unittest.TestCase):
             original_lock()
         def start():
             try:
-                self.transport.start()
+                self.transport.start(workload_roots=(self.root / "workload",))
                 results.append('started')
             except api.ProxyRefused:
                 results.append('refused')
@@ -744,7 +769,7 @@ class TransportTests(unittest.TestCase):
                 mock.patch.object(api.socket, 'socket') as listener:
             listener.return_value.getsockname.return_value = ('127.0.0.1', 4567)
             with self.assertRaises(api.ProxyRefused):
-                self.transport.start()
+                self.transport.start(workload_roots=(self.root / "workload",))
         self.network.start.assert_not_called()
         listener.assert_not_called()
         self.assertFalse(self.transport.ready)
@@ -752,7 +777,7 @@ class TransportTests(unittest.TestCase):
         self.assertFalse(self.transport.tls_path.exists())
         self.assertTrue(self.transport.recover())
         with self.assertRaises(api.ProxyRefused):
-            self.transport.start()
+            self.transport.start(workload_roots=(self.root / "workload",))
 
     @requirements('U21-C4-2')
     def test_transient_connection_close_retries_and_stop_completes(self):
