@@ -1,6 +1,7 @@
 """D1325: selected writer authority and trusted VM completion, with no provider implementation."""
 from dataclasses import replace
 import inspect
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -257,3 +258,213 @@ class BindingTests(unittest.TestCase):
         store.start.assert_not_called()
         launcher.start.assert_not_called()
         self.assertIsNone(container_launch.SETTINGS)
+
+
+class FakePersistence:
+    """H-N20 fake trusted credential persistence: writes a placeholder into the selected login folder only."""
+    available = True
+
+    def __init__(self, test, *, crash=None, result=True):
+        self.test, self.crash, self.result, self.calls = test, crash, result, []
+
+    def commit(self, selected):
+        self.test.assertTrue(selected.writer.active)
+        (selected.path / 'fake-credential').write_text(f'placeholder-{len(self.calls)}\n')
+        self.calls.append((selected.provider, selected.name))
+        if self.crash is not None:
+            raise self.crash
+        return self.result
+
+
+class FakeSource:
+    def __init__(self, *values):
+        self.values, self.seen = list(values), []
+
+    def observe(self, selected):
+        self.seen.append((selected.provider, selected.name, selected.writer.active))
+        value = self.values.pop(0)
+        return value(selected) if callable(value) else value
+
+
+class OwnerSignInEntryTests(unittest.TestCase):
+    """H-N20 / H-U21-B-1 (provider-independent): the owner VM sign-in entry is the production caller of
+    VMLoginController.sign_in. Fakes only: no provider persistence or identity source ships (D1325)."""
+
+    def setUp(self):
+        self.temp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.state = self.temp / 'state'
+        self.markers = (str(self.temp / 'absent-a'), str(self.temp / 'absent-b'))
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop('COCOLO_CHILD_SESSION', None)
+
+    def entry(self, provider='codex', name='primary', **kwargs):
+        api = getattr(login_store, 'owner_vm_sign_in', None)
+        self.assertTrue(callable(api), 'the owner VM sign-in entry is missing')
+        with mock.patch.object(login_store, 'SIGN_IN_CONTAINMENT_MARKERS', self.markers):
+            return api(self.state, provider, name, **kwargs)
+
+    def store(self):
+        return login_store.LoginStore(self.state)
+
+    @requirements('N20-1', 'GL-ID-1')
+    def test_entry_calls_the_controller_for_the_selected_writer_and_binds(self):
+        for provider in ('codex', 'claude'):
+            with self.subTest(provider=provider):
+                persistence, source = FakePersistence(self), FakeSource(A)
+                real = login_store.VMLoginController.sign_in
+                calls = []
+
+                def spy(controller, *args, **kwargs):
+                    calls.append((controller.identity_source, args))
+                    return real(controller, *args, **kwargs)
+                with mock.patch.object(login_store.VMLoginController, 'sign_in', spy), \
+                        mock.patch.object(login_store.LoginStore, 'bind_identity',
+                                          autospec=True, side_effect=login_store.LoginStore.bind_identity) as bind:
+                    result = self.entry(provider, persistence=persistence, identity_source=source)
+                self.assertEqual([(source, (provider, 'primary'))], calls)
+                self.assertEqual(1, bind.call_count, 'the existing lease-checked binder is used, once')
+                self.assertEqual([(provider, 'primary')], persistence.calls)
+                self.assertEqual([(provider, 'primary', True)], source.seen)
+                self.assertIn('bound', result)
+                self.assertNotIn('unbound', result)
+                self.assertEqual(A, self.store().bound_identity(provider, 'primary'))
+                # The writer is released after the entry returns.
+                self.store().reserve(provider, 'primary').writer.finish(gone=True)
+
+    @requirements('N20-1', 'GL-ID-1')
+    def test_production_identity_source_is_unobservable_and_says_nothing_was_bound(self):
+        persistence = FakePersistence(self)
+        with mock.patch.object(login_store.TrustedIdentitySource, 'observe',
+                               autospec=True, side_effect=login_store.TrustedIdentitySource.observe) as observe:
+            result = self.entry(persistence=persistence)
+        self.assertEqual(1, observe.call_count, 'the production default source was consulted')
+        self.assertIn('unbound', result)
+        self.assertIsNone(self.store().bound_identity('codex', 'primary'))
+        for source in (FakeSource(None), FakeSource('A' * 64), FakeSource(lambda s: (_ for _ in ()).throw(
+                RuntimeError('SECRET-TOKEN')))):
+            result = self.entry(persistence=FakePersistence(self), identity_source=source)
+            self.assertIn('unbound', result)
+            self.assertNotIn('SECRET', result)
+            self.assertIsNone(self.store().bound_identity('codex', 'primary'))
+        source = FakeSource(A)
+        result = self.entry(persistence=FakePersistence(self, result=False), identity_source=source)
+        self.assertIn('unbound', result)
+        self.assertEqual([], source.seen, 'no observation after a failed credential commit')
+
+    @requirements('N20-2', 'GL-ID-1')
+    def test_without_provider_persistence_the_entry_is_switched_off_and_changes_nothing(self):
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+        lock = self.state / 'login-locks/codex-primary.lock'
+        before = {p: p.read_bytes() for p in self.state.rglob('*') if p.is_file()}
+        for persistence in (None, login_store.TrustedCredentialPersistence(), object()):
+            with self.subTest(persistence=persistence), \
+                    mock.patch.object(login_store.VMLoginController, 'sign_in') as sign_in:
+                result = self.entry(persistence=persistence, identity_source=FakeSource(B))
+                sign_in.assert_not_called()
+                self.assertIn('not available yet', result)
+                self.assertIn('nothing was changed', result)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.state.rglob('*') if p.is_file()})
+        self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
+        self.assertTrue(lock.exists())
+        self.assertIsNot(login_store.TrustedCredentialPersistence.available, True)
+        self.assertIsNot(login_store.TrustedCredentialPersistence().commit(None), True)
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_re_sign_in_replaces_the_binding_only_through_the_entry(self):
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+        self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
+        # A bind outside the entry (no writer) changes nothing.
+        with self.assertRaises(ValueError):
+            self.store().bind_identity('codex', 'primary', B)
+        self.assertEqual(A, self.store().bound_identity('codex', 'primary'))
+        # An unobservable re-sign-in forgets the old account; it is never kept as a guess.
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(None))
+        self.assertIsNone(self.store().bound_identity('codex', 'primary'))
+        self.store().hold_identity_mismatch('codex', 'primary', container='cocolo-test')
+        result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
+        self.assertIn('bound', result)
+        self.assertEqual(B, self.store().bound_identity('codex', 'primary'))
+        self.assertFalse((self.state / 'login-identities/codex-primary.held').exists())
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_crash_after_persistence_leaves_the_login_unbound_and_resign_in_recovers(self):
+        self.entry(persistence=FakePersistence(self), identity_source=FakeSource(A))
+
+        class Crash(BaseException):
+            pass
+        source = FakeSource(B)
+        persistence = FakePersistence(self, crash=Crash())
+        with self.assertRaises(Crash):
+            self.entry(persistence=persistence, identity_source=source)
+        self.assertEqual([('codex', 'primary')], persistence.calls, 'credentials were persisted before the crash')
+        self.assertEqual([], source.seen)
+        self.assertIsNone(login_store.LoginStore(self.state).bound_identity('codex', 'primary'))
+        result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(B))
+        self.assertIn('bound', result)
+        self.assertEqual(B, self.store().bound_identity('codex', 'primary'))
+
+    @requirements('N20-3', 'GL-ID-1')
+    def test_stale_completion_through_the_entry_neither_binds_nor_releases_the_successor(self):
+        successor = []
+
+        def lose(selected):
+            selected.writer.finish(gone=True)
+            successor.append(self.store().reserve('codex', 'primary'))
+            return A
+        result = self.entry(persistence=FakePersistence(self), identity_source=FakeSource(lose))
+        self.addCleanup(successor[0].writer.finish, gone=True)
+        self.assertIn('unbound', result)
+        self.assertIsNone(self.store().bound_identity('codex', 'primary'))
+        self.assertTrue(successor[0].writer.active)
+        # While the successor holds the writer, the entry refuses plainly and changes nothing.
+        persistence = FakePersistence(self)
+        result = self.entry(persistence=persistence, identity_source=FakeSource(B))
+        self.assertIn('in use', result)
+        self.assertIn('nothing was changed', result)
+        self.assertEqual([], persistence.calls)
+        self.assertTrue(successor[0].writer.active)
+
+    @requirements('N20-4', 'GL-ID-1')
+    def test_entry_refuses_from_a_child_or_container_before_touching_state(self):
+        cases = [('env', '1'), ('env', 'other'), ('marker', 0), ('marker', 1)]
+        for kind, value in cases:
+            with self.subTest(kind=kind, value=value):
+                persistence, source = FakePersistence(self), FakeSource(A)
+                markers = list(self.markers)
+                env = {}
+                if kind == 'env':
+                    env['COCOLO_CHILD_SESSION'] = value
+                else:
+                    Path(markers[value]).write_text('')
+                    self.addCleanup(Path(markers[value]).unlink)
+                with mock.patch.dict(os.environ, env), \
+                        mock.patch.object(login_store.VMLoginController, 'sign_in') as sign_in, \
+                        mock.patch.object(login_store, 'SIGN_IN_CONTAINMENT_MARKERS', tuple(markers)):
+                    result = login_store.owner_vm_sign_in(self.state, 'codex', 'primary',
+                                                          persistence=persistence, identity_source=source)
+                sign_in.assert_not_called()
+                self.assertIn('not from a CoCoLo child or container', result)
+                self.assertIn('nothing was changed', result)
+                self.assertEqual([], persistence.calls)
+                self.assertFalse(self.state.exists())
+        from codex_agents import child_launch
+        self.assertEqual({child_launch.CHILD_CONTAINMENT_FILE, '/run/.containerenv', '/.dockerenv'},
+                         set(login_store.SIGN_IN_CONTAINMENT_MARKERS))
+
+    @requirements('N20-4', 'GL-ID-1')
+    def test_no_settings_or_container_route_reaches_the_entry(self):
+        params = inspect.signature(login_store.owner_vm_sign_in).parameters
+        self.assertEqual(['state_root', 'provider', 'name', 'persistence', 'identity_source'], list(params))
+        launch = inspect.getsource(container_launch)
+        self.assertNotIn('owner_vm_sign_in', launch)
+        self.assertNotIn('VMLoginController', launch)
+        # Exactly one production caller of the controller: the entry.
+        self.assertEqual(1, inspect.getsource(login_store).count('VMLoginController('))
+        self.assertIn('VMLoginController(', inspect.getsource(login_store.owner_vm_sign_in))
+        for bad in (('nobody', 'primary'), ('codex', '../x'), ('codex', '')):
+            with self.subTest(bad=bad):
+                persistence = FakePersistence(self)
+                result = self.entry(*bad, persistence=persistence, identity_source=FakeSource(A))
+                self.assertIn('nothing was changed', result)
+                self.assertEqual([], persistence.calls)
+        self.assertFalse(self.state.exists())
