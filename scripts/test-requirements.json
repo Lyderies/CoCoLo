@@ -5940,6 +5940,49 @@
   "source": "PLAN-0.4.0.md T7",
   "statement": "A failed upgrade forced part-way leaves the records unchanged, the installer's automatic rollback of a failed update works and the next attempt succeeds."
  },
+ "L110-1": {
+  "checks": [
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_a_command_that_is_not_a_review_step_keeps_fifteen_seconds_and_one_mebibyte",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_billing_probe_limit_covers_the_probe_deadline_and_its_socket_wait",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_dispatch_limit_covers_prepare_child_wait_and_stop_wait",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_open_record_and_close_steps_get_about_a_minute",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_operational_checks_limit_covers_the_manifest_timeouts_and_is_bounded",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_project_cli_hands_the_table_to_the_process_runner_on_both_paths"
+  ],
+  "source": "tests/requirements/110L.json#L110-1",
+  "statement": "Each review step run by review_runner.project_cli has its own time limit from one table, at least the job's real budget derived from the real constants (dispatch, billing probe, operational-check manifest, open/record/close); same table for the Claude path and the Codex protected-copy path; a command that is not a review step keeps 15 s and 1 MiB."
+ },
+ "L110-2": {
+  "checks": [
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_project_cli_hands_the_table_to_the_process_runner_on_both_paths",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_reply_caps_have_headroom_over_the_largest_legitimate_reply"
+  ],
+  "source": "tests/requirements/110L.json#L110-2",
+  "statement": "The dispatch reply cap is at least MAX_RESULT_BODY_BYTES plus wrapper headroom (3 MiB); every other review step's cap has headroom over its largest legitimate reply (2 MiB)."
+ },
+ "L110-3": {
+  "checks": [
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_billing_probe_limit_covers_the_probe_deadline_and_its_socket_wait",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_dispatch_limit_covers_prepare_child_wait_and_stop_wait",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_every_step_the_runner_calls_is_in_the_limit_table",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_open_record_and_close_steps_get_about_a_minute",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_operational_checks_limit_covers_the_manifest_timeouts_and_is_bounded",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_reply_caps_have_headroom_over_the_largest_legitimate_reply",
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_socket_client_timeouts_on_the_review_path_cover_their_jobs"
+  ],
+  "source": "tests/requirements/110L.json#L110-3",
+  "statement": "A test enumerates every step project_cli runs and asserts limit >= derived budget and cap >= max reply, and lists the socket client timeouts on the review path, asserting each is at least its job (short ones documented)."
+ },
+ "L110-4": {
+  "checks": [
+   "root:test_e2e_review_limits.SlowProviderReviewTests.test_a_claude_primary_review_with_slow_clients_and_checks_completes",
+   "root:test_e2e_review_limits.SlowProviderReviewTests.test_b_a_one_mebibyte_result_comes_back_whole",
+   "root:test_e2e_review_limits.SlowProviderReviewTests.test_c_a_slow_prepare_is_waited_for",
+   "root:test_e2e_review_limits.SlowProviderReviewTests.test_d_a_codex_primary_with_a_recorded_session_completes"
+  ],
+  "source": "tests/requirements/110L.json#L110-4",
+  "statement": "A real end-to-end review (real project_cli and CLI processes, nothing patched) with a provider client slower than the old 15 s limit completes: Claude primary through dispatch, first billing probe, operational checks and finish; a result of about 1 MiB; a slow prepare; a Codex primary with a real recorded Codex session."
+ },
  "L12.1": {
   "checks": [],
   "lifecycle_checks": [

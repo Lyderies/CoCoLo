@@ -4548,5 +4548,7 @@
  "codex:tests.test_collector_startup_guard_socket": 2.0,
  "codex:tests.test_real_probe_process": 2.0,
  "codex:tests.test_real_probe_helpers": 0.1,
- "codex:tests.test_review_claude_host": 15.0
+ "codex:tests.test_review_claude_host": 15.0,
+ "codex:tests.test_review_step_limits": 1.0,
+ "root:test_e2e_review_limits": 480.0
 }

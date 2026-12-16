@@ -149,6 +149,59 @@ def _claude_primary_caller() -> bool:
     return claude is not None and host in claude['host_clients']
 
 
+# 110L: one table of time limits and reply caps for the steps `project_cli` runs. Every limit derives from the real
+# constants of the job it covers (the 15 s that every step once had cut a real dispatch, billing probe and operational
+# check; D1819). Imports are inside the functions: this module is imported without the client runtime.
+REVIEW_CHILD_BOUNDS = {'max_attempts': 2, 'max_steers_per_attempt': 1, 'max_no_progress_events': 2,
+                       'wait_seconds': 60, 'timeout_seconds': 1800, 'max_tool_calls': 30}
+STEP_MARGIN_SECONDS = 60          # slack over a job's own budget (process start, JSON, a slow disk)
+OPEN_STEP_SECONDS = 60            # open, record, close, route and the validation steps: local socket calls
+OPERATIONAL_CHECK_START_SECONDS = 30   # per check: snapshot, sandbox set-up and clean-up around its own timeout
+OPERATIONAL_CHECKS_MAX_SECONDS = 14_400  # the bound: a manifest asking for more is still stopped here
+STEP_REPLY_CAP = 2 << 20          # every review step's reply: headroom over its largest legitimate reply
+DISPATCH_REPLY_CAP = 3 << 20      # a dispatch reply carries a result of up to MAX_RESULT_BODY_BYTES (1 MiB) in a wrapper
+OTHER_STEP_LIMITS = (15, 1 << 20)  # a command that is not a review step (update check, inventory): unchanged
+REVIEW_STEPS = ('learning-open-orchestration', 'learning-route', 'validate-assignment', 'result-preflight',
+                'provider-observe', 'learning-open-host-run', 'dispatch', 'learning-record-host-result',
+                'learning-run-operational-checks', 'learning-record-operational-qa', 'learning-close-orchestration')
+
+
+def _dispatch_seconds() -> int:
+    from .client_runtime import DISPATCH_STOP_WAIT_SECONDS
+    from .contracts import effective_dispatch_limits
+    from .preparation_reasons import PREPARE_WAIT_SECONDS
+    bounds = {'bounds': dict(REVIEW_CHILD_BOUNDS)}
+    seconds, _ = effective_dispatch_limits(bounds, bounds)
+    # the prepare wait, then the child's own wait (seconds + 60, client_runtime._dispatch_enrolled), then the stop wait
+    return int(PREPARE_WAIT_SECONDS + seconds + 60 + DISPATCH_STOP_WAIT_SECONDS + 2 * STEP_MARGIN_SECONDS)
+
+
+def _operational_checks_seconds(project_root) -> int:
+    try:
+        raw = json.loads((Path(project_root) / '.codex/orchestration/operational-checks.json').read_text())
+        checks = [check for group in ('deterministic_checks', 'security_checks') for check in raw[group]]
+        total = sum(int(check['timeout_seconds']) + OPERATIONAL_CHECK_START_SECONDS for check in checks)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return OPEN_STEP_SECONDS + STEP_MARGIN_SECONDS  # the CLI itself refuses an unreadable manifest at once
+    return min(OPERATIONAL_CHECKS_MAX_SECONDS, total + STEP_MARGIN_SECONDS)
+
+
+def step_limits(name, args, project_root):
+    """(time limit in seconds, reply cap in bytes) for one step `project_cli` runs, from the job's real budget (110L-1,
+    110L-2). Commands that are not review steps keep the old 15 s and 1 MiB."""
+    if name == 'dispatch':
+        return _dispatch_seconds(), DISPATCH_REPLY_CAP
+    if name == 'provider-observe':
+        from .bridge import PROBE_DEADLINE_SECONDS
+        # a plain observation waits on the account socket up to 60 s; a billing probe on the probe's own deadline
+        return (PROBE_DEADLINE_SECONDS if '--billing-probe' in args else 60) + STEP_MARGIN_SECONDS, STEP_REPLY_CAP
+    if name == 'learning-run-operational-checks':
+        return _operational_checks_seconds(project_root), STEP_REPLY_CAP
+    if name in REVIEW_STEPS:
+        return OPEN_STEP_SECONDS, STEP_REPLY_CAP
+    return OTHER_STEP_LIMITS
+
+
 def project_cli(project_root: Path):
     """The default caller: this project's installed CLI, isolated, one JSON reply per call.
 
@@ -165,9 +218,10 @@ def project_cli(project_root: Path):
                 target, cwd = Path(project_root) / '.codex/orchestration/cli.py', Path(project_root)
             else:
                 target, cwd = helper, helper.parent
+            timeout, cap = step_limits(name, args, project_root)
             done = runner_proc.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
                                     str(target), name, *args],
-                                   cwd=cwd, timeout=15, limit=1 << 20)
+                                   cwd=cwd, timeout=timeout, limit=cap)
         try:
             if done.timed_out or done.cut:
                 raise ValueError('review reply unavailable')
@@ -339,8 +393,7 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
                 'effort': route['effort'], 'attempt': 1, 'meaningful': True, 'owned_paths': [spec['packet']],
                 'context': context, 'permissions': grant, 'expected_output': spec['expected_output'],
                 'required_evidence': spec['evidence'], 'verification_required': route['verification_required'],
-                'bounds': {'max_attempts': 2, 'max_steers_per_attempt': 1, 'max_no_progress_events': 2,
-                           'wait_seconds': 60, 'timeout_seconds': 1800, 'max_tool_calls': 30},
+                'bounds': dict(REVIEW_CHILD_BOUNDS),
                 'stopping_conditions': ['Every requirement is assessed from the packet with line references.'],
                 'prohibited_actions': ['Changing any file.']}
 

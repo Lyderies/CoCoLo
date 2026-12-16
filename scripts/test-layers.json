@@ -780,5 +780,7 @@
  "codex:tests.test_collector_startup_guard_socket": "scenario",
  "codex:tests.test_real_probe_process": "scenario",
  "codex:tests.test_real_probe_helpers": "unit",
- "codex:tests.test_review_claude_host": "scenario"
+ "codex:tests.test_review_claude_host": "scenario",
+ "codex:tests.test_review_step_limits": "unit",
+ "root:test_e2e_review_limits": "scenario"
 }
