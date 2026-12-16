@@ -1,4 +1,7 @@
 """H-N09-4: real preparation exports, no engine or listener is started."""
+import ast
+import contextlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -769,6 +772,100 @@ class ContainedPreparationTests(unittest.TestCase):
             self.assertIsNone(bridge.remove_contained_run(host.workspace))
             self.assertTrue(preparation._remove(host.workspace))
         self.assertFalse(host.workspace.exists())
+
+    @requirements('N094B-R1', 'N094B-R2', why_not_scenario='Call custody and shared-path primitives directly with real descriptors under each closed runner gate.')
+    def test_runner_off_refuses_each_custody_primitive_without_filesystem_effects(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        workspace, export = artifact.workspace, Path(data['export'])
+        record = bridge._contained_record(workspace)
+        callbacks = []
+        def capture(*args, **kwargs):
+            callbacks.append(kwargs['persist'])
+            raise ValueError('capture persist without deletion')
+        with mock.patch.object(bridge, '_remove_contained_tree', side_effect=capture):
+            with self.assertRaisesRegex(ValueError, 'capture persist'):
+                bridge.remove_contained_run(workspace)
+        def snapshot(root):
+            result = {}
+            for path in (root, *sorted(root.rglob('*'))):
+                info = path.lstat()
+                result[str(path.relative_to(root))] = (
+                    info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns,
+                    path.read_bytes() if path.is_file() else None)
+            return result
+        with contextlib.ExitStack() as descriptors:
+            private = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            parent = os.open(export.parent.parent, os.O_RDONLY | os.O_DIRECTORY)
+            descriptors.callback(os.close, private)
+            descriptors.callback(os.close, parent)
+            cases = [
+                ('_mark_contained_workspace', lambda: bridge._mark_contained_workspace(workspace), False),
+                ('_write_custody', lambda: bridge._write_custody(private, record), False),
+                ('persist', callbacks[0], False),
+                ('contained_export', lambda: bridge.contained_export(workspace, self.runtime), False),
+                ('_contained_parent', lambda: bridge._contained_parent(workspace, record), True),
+                ('_remove_contained_tree', lambda: bridge._remove_contained_tree(parent, export.parent.name,
+                    record['run_identity'], record=record, persist=callbacks[0]), False),
+                ('_detached_contained_child', lambda: bridge._detached_contained_child(parent, export.parent.name,
+                    record['run_identity'], record=record, persist=callbacks[0]), True),
+                ('_removal_target', lambda: bridge._removal_target(parent, record), True),
+                ('contained_run', lambda: bridge.contained_run(workspace), False),
+                ('pinned_contained_export', lambda: bridge.pinned_contained_export(workspace, export), True),
+                ('check_contained_export', lambda: bridge.check_contained_export(workspace, export), False),
+                ('_recorded_run_name', lambda: bridge._recorded_run_name(parent, record), False),
+                ('_folder_identity', lambda: bridge._folder_identity(self.share), False),
+                ('_private_child_at', lambda: bridge._private_child_at(parent, export.parent.name, create=True), True),
+            ]
+            before = snapshot(workspace.parent), snapshot(self.share)
+            for settings, blockers in ((None, ()), (container_launch.SETTINGS, (('test', 'closed'),))):
+                for name, call, managed in cases:
+                    with self.subTest(helper=name, settings=settings, blockers=blockers), \
+                            mock.patch.object(container_launch, 'SETTINGS', settings), \
+                            mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', blockers):
+                        with contextlib.ExitStack() as effects:
+                            for operation in ('open', 'mkdir', 'rmdir', 'unlink', 'rename', 'scandir', 'listdir', 'stat', 'fsync'):
+                                effects.enter_context(mock.patch.object(bridge.os, operation,
+                                    side_effect=AssertionError('filesystem access before refusal: '+operation)))
+                            effects.enter_context(mock.patch.object(bridge, 'open_private_directories',
+                                side_effect=AssertionError('private access before refusal')))
+                            with self.assertRaisesRegex(ValueError, 'containers are switched off'):
+                                if managed:
+                                    with call():
+                                        self.fail('closed gate yielded a shared descriptor')
+                                else:
+                                    call()
+                        self.assertEqual(before, (snapshot(workspace.parent), snapshot(self.share)))
+
+    @requirements('N094B-R1', 'N094B-R2', why_not_scenario='Source audit prevents new contained helpers or custody writers from omitting the common runner guard.')
+    def test_contained_helpers_and_custody_writers_call_shared_guard(self):
+        source = inspect.getsource(bridge)
+        tree = ast.parse(source)
+        checked = []
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            # Exclude nested bodies: a guarded outer caller cannot stand in for a primitive's own check.
+            body = ast.Module(body=[part for part in node.body if not isinstance(
+                part, (ast.FunctionDef, ast.AsyncFunctionDef))], type_ignores=[])
+            calls = [call for call in ast.walk(body) if isinstance(call, ast.Call)]
+            writes_custody = any(isinstance(call.func, ast.Name) and call.func.id == '_write_custody'
+                                 for call in calls)
+            custody_open = any(isinstance(call.func, ast.Attribute) and call.func.attr == 'open'
+                and any(isinstance(arg, ast.Name) and arg.id in {
+                    'CONTAINED_EXPORT_RECORD', 'CONTAINED_MODE_RECORD'} for arg in call.args)
+                and 'O_CREAT' in ast.get_source_segment(source, call) for call in calls)
+            if ('contained' in node.name or node.name in {
+                    '_write_custody', 'persist', '_folder_identity', '_private_child_at', '_recorded_run_name'}
+                    or writes_custody or custody_open):
+                checked.append(node.name)
+                guards = [call for call in calls if isinstance(call.func, ast.Name)
+                          and call.func.id == '_guard_custody']
+                self.assertTrue(guards, node.name+' omits the shared guard')
+                if node.name not in {'contained_custody_marker', '_contained_record', 'remove_contained_run'}:
+                    self.assertTrue(any(not call.args and not call.keywords for call in guards),
+                                    node.name+' must refuse, rather than only observe the gate')
+        self.assertIn('persist', checked)
+        self.assertIn('_write_custody', checked)
 
     @requirements('N094B-R4', why_not_scenario='Private custody loss cannot prove disappearance of a surviving shared run.')
     def test_absent_private_workspace_does_not_prove_shared_cleanup(self):

@@ -7313,14 +7313,18 @@
  },
  "N094B-R1": {
   "checks": [
-   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_creates_no_contained_custody"
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_helpers_and_custody_writers_call_shared_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_creates_no_contained_custody",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_refuses_each_custody_primitive_without_filesystem_effects"
   ],
   "source": "tests/requirements/n094.json#N094B-R1",
   "statement": "Contained creation refuses before any allocation when the existing GL-ACT-3 runner gate is closed."
  },
  "N094B-R2": {
   "checks": [
-   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_cleanup_retains_custody_without_shared_access"
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_helpers_and_custody_writers_call_shared_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_cleanup_retains_custody_without_shared_access",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_refuses_each_custody_primitive_without_filesystem_effects"
   ],
   "source": "tests/requirements/n094.json#N094B-R2",
   "statement": "Runner-off cleanup retains contained private custody without touching shared paths; no-record cleanup is unchanged."
