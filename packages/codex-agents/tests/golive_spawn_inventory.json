@@ -176,11 +176,11 @@
   "module_ast_sha256": "0936cda9b94b478dbe5a3e1b3b6c15fe62271ddaa14b68a8fc7900ec06790f53"
  },
  "codex_agents/bridge.py": {
-  "module_ast_sha256": "9f7061cbf2f5ba7e7fa90d2390eb8eb91a7da88e3f8c40e223824a2bc8bcef1d"
+  "module_ast_sha256": "a6564833bca3bec0bcf73a3f00221afbd06cb2baf1888eb8b1a44242804518a7"
  },
  "codex_agents/bridge.py:_WatchdogOwner.start:subprocess.Popen:0": {
   "call": "subprocess.Popen([sys.executable, *PYTHON_ISOLATION_FLAGS, str(helper), str(root), birth, repr(deadline_monotonic), *tail], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True, env=environment)",
-  "module_ast_sha256": "9f7061cbf2f5ba7e7fa90d2390eb8eb91a7da88e3f8c40e223824a2bc8bcef1d"
+  "module_ast_sha256": "a6564833bca3bec0bcf73a3f00221afbd06cb2baf1888eb8b1a44242804518a7"
  },
  "codex_agents/bridge_liveness.py": {
   "module_ast_sha256": "a98d8ee01940aa37eba90cd2ddb8b82d6ac377099c96a4d8e4a89cb17060b064"
