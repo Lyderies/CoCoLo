@@ -146,7 +146,7 @@ class ReviewStepLimitTests(unittest.TestCase):
         """Each literal client timeout on the review path, by (function, client class), against the job it serves.
         Short ones are deliberate: a per-poll exchange (DispatchClient, 2 s) is repeated until the child ends, and an
         unacknowledged cancel (ControlClient, 2 s) is never counted as a confirmed cleanup."""
-        from codex_agents.bridge import PROBE_DEADLINE_SECONDS
+        from codex_agents.service_transport import MAX_TIMEOUT_SECONDS
         tree = ast.parse((ORCHESTRATION / 'client_runtime.py').read_text())
         found = {}
         for function in ast.walk(tree):
@@ -162,7 +162,9 @@ class ReviewStepLimitTests(unittest.TestCase):
             # (function, client): (minimum seconds the job can take, why this timeout is enough or deliberately short)
             ('open_codex_client', 'AccountClient'): (10, 'one local socket request that opens a run'),
             ('observe_provider_client', 'AccountClient'): (60, 'the account service answers a plain observation'),
-            ('billing_probe_client', 'AccountClient'): (PROBE_DEADLINE_SECONDS, 'the probe may run to its own deadline'),
+            # The transport refuses any wait over MAX_TIMEOUT_SECONDS (60 s), so the probe's socket wait is already at the
+            # largest value that exists. The probe's own deadline (120 s) is longer: handed to the primary as H-110L-1.
+            ('billing_probe_client', 'AccountClient'): (MAX_TIMEOUT_SECONDS, 'at the transport maximum, deliberately'),
             ('dispatch_codex_client', 'DispatchClient'): (2, 'deliberately short: one poll of a repeated exchange'),
             ('_dispatch_enrolled', 'ControlClient'): (2, 'deliberately short: an unacknowledged cancel is not confirmed'),
         }
@@ -170,8 +172,7 @@ class ReviewStepLimitTests(unittest.TestCase):
             with self.subTest(client=key, why=why):
                 self.assertIn(key, found, 'the review-path client moved: update this list')
                 for text in found[key]:
-                    seconds = eval(compile(ast.parse(text, mode='eval'), '<timeout>', 'eval'),  # noqa: S307
-                                   {'PROBE_DEADLINE_SECONDS': PROBE_DEADLINE_SECONDS})
+                    seconds = ast.literal_eval(text)
                     self.assertGreaterEqual(seconds, minimum, why)
 
 

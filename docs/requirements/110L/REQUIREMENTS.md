@@ -14,8 +14,8 @@ real dispatch (up to 600 s prepare + child time), a billing probe, or operationa
 - 110L-2 Reply caps: the dispatch cap is at least MAX_RESULT_BODY_BYTES plus wrapper headroom (3 MiB); every other step's cap
   has headroom over its largest legitimate reply (2 MiB).
 - 110L-3 A unit test enumerates every step `project_cli` runs and asserts limit >= derived budget and cap >= max reply. It
-  also lists the socket client timeouts on the review path and asserts each is at least its job; deliberately short ones are
-  documented in the test (billing probe socket timeout is raised to the probe deadline plus margin).
+  also lists the socket client timeouts on the review path and asserts each is at least its job;
+  deliberately short ones are documented in the test (the billing probe's socket wait is at the transport maximum, 60 s).
 - 110L-4 An end-to-end test of the real review path (real `project_cli`, real CLI processes, nothing patched) with a fake
   `claude` and `codex` that take longer than the old 15 s: (a) Claude-shaped primary through dispatch, first billing probe,
   operational checks and finish; (b) a result of about 1 MiB; (c) slow prepare; (d) Codex primary with a real recorded
