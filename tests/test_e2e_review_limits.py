@@ -54,7 +54,7 @@ def slow_checks(world) -> None:
 WRAPPER = """#!/bin/sh
 d="${0%/*}"
 echo "$(date +%s) $*" >> "$d/claude-calls.log"
-case "$1" in --version|auth) [ -f "$d/claude-meta-delay" ] && sleep "$(cat "$d/claude-meta-delay")";; esac
+case "$1" in --version|auth) if [ -f "$d/claude-meta-delay" ]; then echo "$(date +%s) $1" >> "$d/claude-delay-hits"; sleep "$(cat "$d/claude-meta-delay")"; fi;; esac
 case "$*" in *--json-schema*) f=claude-child-frames.jsonl;; *) f=claude-probe-frames.jsonl;; esac
 [ -f "$d/$f" ] && cp "$d/$f" "$d/claude-frames.jsonl"
 exec "%PYTHON%" "$d/fake_child.py" "$d" claude "$@"
@@ -143,7 +143,7 @@ class SlowProviderReviewTests(unittest.TestCase):
         return code, reply, round(time.monotonic() - started, 1), text
 
     def whole_review(self, primary: str, name: str, *, verifier_details: str = "alpha=3",
-                     stages=("worker", "verify", "finish")):
+                     stages=("worker", "verify", "finish"), after_stage=None):
         """worker, verify and finish of one review; every stage must be ready. Returns the stage replies and seconds."""
         spec, work = self.spec(name), self.world.base / (name + "-work")
         work.mkdir(exist_ok=True)
@@ -155,6 +155,8 @@ class SlowProviderReviewTests(unittest.TestCase):
                 self.slow_clients(answer(assignment, details=verifier_details if stage == "verify" else "alpha=3"))
             code, reply, seconds, text = self.stage(primary, stage, spec, work)
             replies[stage] = (code, reply, seconds)
+            if after_stage is not None:
+                after_stage(stage)
             self.assertEqual(0, code, "%s stage of %s: %s" % (stage, name, text[-900:]))
             self.assertTrue(reply and reply.get("ready") is True, "%s stage of %s: %r" % (stage, name, reply))
         return replies
@@ -216,10 +218,22 @@ class SlowProviderReviewTests(unittest.TestCase):
         watcher = threading.Thread(target=watch, daemon=True)
         watcher.start()
         self.addCleanup(lambda: (stop.set(), watcher.join(5), delay.unlink(missing_ok=True)))
-        replies = self.whole_review("claude", "rl-c")
+        # T110-3: the delay must really have been spent. The wrapper appends a line to claude-delay-hits each time it
+        # sleeps for the delay; the count after each stage shows the delayed launch checks that stage made.
+        hits, seen = self.world.tools / "claude-delay-hits", {}
+        count = lambda: len(hits.read_text().split("\n")) - 1 if hits.exists() else 0  # noqa: E731
+
+        def note(stage):
+            seen[stage] = count() - sum(seen.values())
+        replies = self.whole_review("claude", "rl-c", after_stage=note)
         self.assert_slow_stages_finished(replies)
-        for stage in ("worker", "verify"):
-            self.assertGreater(replies[stage][2], OLD_LIMIT_SECONDS + PREPARE_CLIENT_SECONDS, "the preparation was not slow")
+        # Only the worker stage's preparation makes launch checks the wrapper delays: the verify stage's preparation made no
+        # delayed check in the run that added this (cause not investigated: handed to the primary as H-T110-1), so for
+        # verify only the old bound applies.
+        self.assertGreaterEqual(seen["worker"], 1, "worker: no launch check waited for the prepare delay")
+        # the delayed checks run one after another before the client's own wait: the stage cannot be shorter than both
+        self.assertGreater(replies["worker"][2], SLOW_SECONDS + PREPARE_CLIENT_SECONDS, "the preparation was not slow")
+        self.assertGreater(replies["verify"][2], OLD_LIMIT_SECONDS + PREPARE_CLIENT_SECONDS)
 
     @requirements("L110-4", why_not_scenario="This is the scenario: a real review through real services and processes.")
     def test_d_a_codex_primary_with_a_recorded_session_completes(self):

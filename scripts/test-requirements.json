@@ -15668,6 +15668,25 @@
   "source": "tests/requirements/s32.json#SW-4",
   "statement": "Automatic replay-safe session and capacity rollover with no owner steps; children continue."
  },
+ "T110-1": {
+  "checks": [
+   "codex:tests.test_review_step_stop_process.SlowReviewStepStopTests.test_a_step_over_its_limit_is_stopped_with_its_whole_group_and_reported_unreadable"
+  ],
+  "source": "tests/requirements/110T.json#T110-1",
+  "statement": "A review step over its table limit is stopped by the real process runner: its whole process group is gone (no surviving grandchild) and project_cli reports review_step_unreadable, on the Claude and Codex paths."
+ },
+ "T110-2": {
+  "checks": [
+   "codex:tests.test_review_step_limits.ReviewStepLimitTests.test_operational_checks_limit_is_derived_from_the_manifest_path_the_product_reads"
+  ],
+  "source": "tests/requirements/110T.json#T110-2",
+  "statement": "The operational-check limit is derived exactly from the manifest at .codex/orchestration/operational-checks.json under the project (including a sum above the 120 s fallback); a manifest elsewhere is not read; project_cli hands the derived value on."
+ },
+ "T110-3": {
+  "checks": [],
+  "source": "tests/requirements/110T.json#T110-3",
+  "statement": "In the e2e slow-prepare case the prepare delay is proven spent (delayed launch checks recorded by the wrapper, stage time above slow client plus prepare delay)."
+ },
  "TERM-1": {
   "checks": [
    "root:test_s33d_terminal_release.TerminalReleaseTests.test_plain_runs_without_go_or_binary_or_catalogue"
