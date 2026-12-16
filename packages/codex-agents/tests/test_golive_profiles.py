@@ -333,10 +333,10 @@ class ProtectedRootsLauncherTests(LauncherFixture, unittest.TestCase):
                            deadline_ns=self.deadline())
         self.assertEqual('start_check_failed', caught.exception.reason)
         self.assertEqual([], self.podman.commands('start'))
-        # The release of a reconstructed run's network (`_release_network`): no answer, never an exception.
+        # The release of a reconstructed run's network (`_release_network`): refused, custody retained, never an exception.
         egress = Path(launcher.runtime.state_root) / 'projects' / launcher.runtime.project_id / 'egress'
         egress.mkdir(parents=True, exist_ok=True)
-        self.assertIsNone(launcher._release_network('lnc_' + '9' * 32, launcher.runtime))
+        self.assertIs(False, launcher._release_network('lnc_' + '9' * 32, launcher.runtime))
 
 
 class SealedLaunchTests(LauncherFixture, unittest.TestCase):
