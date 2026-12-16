@@ -6,3 +6,8 @@ Reason: the child image recipe now records the approved image (D1831, D1835); th
 - test_linux_limits_check test_S29a_8_isolated_recipe_uses_product_review...: production recipe output_image None -> approved digest (production file still unchanged by the probe).
 # STATUS
 Recipe, README and tests done; version not bumped (batch does it); containers disabled.
+
+## Fix round 1 (review 040-img1-review)
+- test_s20_image test_a_different_reference_still_refuses_before_create (new test in the prior commit, strengthened): loaded the fake default recipe -> now loads the approved recipe, adds a positive control (exact approved reference passes), and asserts the reference-comparison refusal text for wrong digest, tag only and same-digest-other-repository; still no create.
+- New: test_approved_recipe_and_reference_still_stop_at_activation_before_proxy_or_create (launcher_for with real ACTIVATION_BLOCKERS refuses before machine, runtime, proxy network or any engine call).
+- README later-gate line: exact repository@sha256 reference only after owner sign-in tests and confirmed to resolve to manifest f0d03058... / image id 23d5afad...

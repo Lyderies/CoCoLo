@@ -18,7 +18,10 @@ LATER GATES (each still open): engine --init reaping; private HOME tmpfs 0700; w
 capability drop; arm64 seccomp; unshare/nsenter/setpriv denial; VM platform probe; whether the USE_BUILTIN_RIPGREP override is
 needed at run time; explicit acceptance of Git file-transport local-path exposure and config-override tests (git-remote-ext and
 fd remain); egress tests for every BusyBox network applet (nc, wget, udhcpc, ntpd, rdate, sendmail, nbd-client, arping, ip,
-route and others) plus Python and client sockets; configuring the reference only after owner sign-in tests.
+route and others) plus Python and client sockets; configuring the exact repository@sha256 reference only after owner sign-in tests, and only once it is confirmed to
+resolve to the reviewed content: manifest sha256:f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f and
+image id 23d5afad0c291c5baecb29467edba350085833587d79707a2d1a685a188c36a1 (a local tag is mutable; re-serialising
+transfers change the manifest digest).
 
 The recipe requires git >= 2.50.1, both reviewed provider clients at the adapter command paths (`/usr/local/bin/claude`
 and `/usr/local/bin/codex`), Python 3 with the standard library, the shell gate tools, util-linux unshare and container

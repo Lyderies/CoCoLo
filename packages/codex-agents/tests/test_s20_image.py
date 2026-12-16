@@ -260,14 +260,25 @@ class ApprovedImageRecipeTests(RuntimeCase):
         self.fake_recipe.update(recipe)
         self.assertEqual([], cr.reviewed_image_problems(APPROVED_IMAGE))
 
+    def load_approved_recipe(self):
+        self.fake_recipe.clear()
+        self.fake_recipe.update(json.loads(self.both_copies()[1]))
+
     @requirements("IMG-1")
     def test_a_different_reference_still_refuses_before_create(self):
-        digest = "f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f"
-        for image in ("localhost/cocolo-child@sha256:" + "0" * 64, "localhost/cocolo-child:latest",
-                      "localhost/other@sha256:" + digest):
+        self.load_approved_recipe()
+        digest = APPROVED_IMAGE.rsplit(":", 1)[1]
+        # Positive control: the exact approved reference passes the review-gate comparison.
+        self.assertEqual([], cr.reviewed_image_problems(APPROVED_IMAGE))
+        differs = "the image differs from the reviewed recipe output digest"
+        for image in ("localhost/cocolo-child@sha256:" + "0" * 64,  # wrong digest
+                      "localhost/cocolo-child:latest",  # tag only
+                      "localhost/other@sha256:" + digest):  # same digest, other repository
             with self.subTest(image=image):
-                self.assertTrue(cr.reviewed_image_problems(image))
-                self.assert_refused(self.launch(self.spec(image=image)), "invalid_spec")
+                self.assertEqual([differs], cr.reviewed_image_problems(image))
+                result = self.launch(self.spec(image=image))
+                self.assert_refused(result, "invalid_spec")
+                self.assertIn(differs, result.message)
         self.assertFalse(self.podman.commands("create"))
 
     @requirements("IMG-1")
@@ -286,3 +297,24 @@ class ApprovedImageRecipeTests(RuntimeCase):
     @requirements("IMG-1")
     def test_activation_stays_blocked(self):
         self.assertTrue(container_launch.ACTIVATION_BLOCKERS)
+
+    @requirements("IMG-1")
+    def test_approved_recipe_and_reference_still_stop_at_activation_before_proxy_or_create(self):
+        """Production path: launcher_for with the real ACTIVATION_BLOCKERS refuses before machine, state, runtime,
+        proxy or create, even with the approved recipe and the exact approved reference configured."""
+        from unittest import mock
+        self.load_approved_recipe()
+        self.assertEqual([], cr.reviewed_image_problems(APPROVED_IMAGE))
+        config = container_launch.ContainerLaunchConfig(APPROVED_IMAGE, "profile")
+        self.assertIn("reviewed_image", dict(container_launch.ACTIVATION_BLOCKERS))
+        with mock.patch.object(container_launch, "SETTINGS", config), \
+                mock.patch.object(container_launch, "machine_for") as machine, \
+                mock.patch.object(container_launch, "runtime_for") as runtime, \
+                mock.patch.object(container_launch, "networks_for_runtime") as networks:
+            with self.assertRaisesRegex(container_launch.ContainerLaunchRefused, "S26 activation refused") as caught:
+                container_launch.launcher_for("project", object(), runtime_options={"runner": self.podman})
+            self.assertIn("reviewed child image digest has not been approved", str(caught.exception))
+            machine.assert_not_called()
+            runtime.assert_not_called()
+            networks.assert_not_called()
+        self.assertEqual([], self.podman.calls)

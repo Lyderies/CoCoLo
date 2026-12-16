@@ -5831,6 +5831,7 @@
   "checks": [
    "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_a_different_reference_still_refuses_before_create",
    "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_activation_stays_blocked",
+   "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_approved_recipe_and_reference_still_stop_at_activation_before_proxy_or_create",
    "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_both_recipe_copies_are_identical_and_carry_the_approved_values",
    "codex:tests.test_s20_image.ApprovedImageRecipeTests.test_effective_environment_uses_the_approved_map"
   ],
