@@ -596,3 +596,19 @@ and both C3 methods of `ContainerRunHoldTests`:
 `test_C3_a_container_that_does_not_stop_keeps_its_slot_until_a_retried_stop_proves_it_gone`.
 Their real service/socket lifecycle cannot be established by this sandbox probe;
 none is counted as a native pass. All earlier native/live hand-offs remain open.
+
+## Activation register (independent decision reviews/040-u21c2-decision-run-20261217-095805: A, accepted dark for 0.8.112)
+The runner stays OFF until G4 proves every item. Kept: all items above (round-1 security, native, H-U21C2-WS, H-U21C2-LIVE).
+UAB1 non-timeout OSError on the completion record (e.g. unsafe record file) must write a refusal row and set audit_required.
+UAB2 audit_required owners and .refused rows need a consumer: hold, alert or reconciliation.
+UAB3 post-send outcomes (timeout, retirement, deadline cancel, non-2xx) after an upstream exchange must still leave a completion
+     record; completion logging under the lifecycle mutex.
+UAB4 proof that no journal method or custody callback re-enters network_policy (lock order inversion), and that the launcher
+     _network_lock is reentrant where start's failure path calls _release_network.
+UAB5 RecordLog._append must check the os.write count (complete audit writes).
+UAB6 promote the LATER list to activation: CONNECT head read before the peer check, per-forward refresh, record limit ValueError,
+     abspath key, read_records order, single-writer and positive-only M4 test gaps, broad except in _cleanup_stopped, on_gone
+     firing while cleanup is pending, outer-lock documentation (record.lock, _network_lock), uncaught journal.stopped OSError,
+     duplicate refusal rows, completion string match, _attempt early return not refreshing retry_at.
+UAB7 a separate check of the read-only provider dispatch gate, journal gate, custody callbacks, network manager internals and
+     _network_lock construction; native and live evidence for placement, process identity, cleanup and peer isolation.
