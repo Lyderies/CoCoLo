@@ -70,10 +70,11 @@ NAMESPACES = ('globals', 'locals', 'vars', 'dir')
 MODULE_LOADERS = ('import_module', '__import__', 'clone_module', 'reload', 'find_spec', 'spec_from_file_location',
                   'run_path', 'run_module')
 REFLECTIVE_ATTRIBUTES = ('__dict__', '__globals__', '__subclasses__', '__closure__')
-# The reviewed computed loads/lookups that exist today (U1 fix round 1). None names or reaches the launch module; a
-# new one fails the pin until it is reviewed and added here.
+# The reviewed computed loads/lookups that exist today (U1 fix round 1), plus N094's private-folder validator.
+# None reaches a launcher seam; a new access fails the pin until it is reviewed and added here.
 REVIEWED_COMPUTED_ACCESS = [
     ('codex_agents/adapters/runner_transport.py', 'computed-import', 'sys.modules.get(_SEAM_MODULE)'),
+    ('codex_agents/bridge.py', 'module-use', 'container_launch._require_private_folder'),
     ('codex_agents/collector_exit.py', 'computed-import', 'sys.modules.get(module_name)'),
     ('codex_agents/process_tree.py', 'computed-import', 'sys.modules.get(spec.name)'),
     ('codex_agents/result_persistence.py', 'computed-lookup', 'getattr(memory_holds, operation)'),
@@ -299,7 +300,7 @@ class DispatchTests(unittest.TestCase):
         self.enterContext(mock.patch.object(container_launch, 'machine_for', return_value=None))
         self.launcher = container_launch.launcher_for(project, self.journal, runtime_options={
             'runner': self.podman, 'host_files': self.host, 'monotonic': self.clock.monotonic,
-            'sleep': self.clock.sleep})
+            'sleep': self.clock.sleep, 'platform': 'linux'})
         self.addCleanup(self.launcher.close)
         # S26 go-live U2 (GL-ID-1): the owner's sign-in stand-in binds the logins and, as no run driver observes here,
         # the before observation at admission (fixture only, no assertion change; tests/login_identity_support.py).
@@ -533,7 +534,7 @@ class DispatchTests(unittest.TestCase):
         journal = LaunchJournal(self.journal.directory)
         self.addCleanup(journal.release)
         runtime = cr.ContainerRuntime(self.launcher.runtime.project_id, runner=self.podman,
-            host_files=self.host, state_root=self.launcher.runtime.state_root,
+            host_files=self.host, state_root=self.launcher.runtime.state_root, platform=self.launcher.runtime.platform,
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
         launcher = container_launch.ContainerLauncher(runtime, journal, self.launcher.config,
                                                        clock=self.clock.monotonic)
@@ -1239,7 +1240,7 @@ class DispatchTests(unittest.TestCase):
         journal = LaunchJournal(self.journal.directory)
         self.addCleanup(journal.release)
         runtime = cr.ContainerRuntime(self.launcher.runtime.project_id, runner=self.podman,
-            host_files=self.host, state_root=self.launcher.runtime.state_root,
+            host_files=self.host, state_root=self.launcher.runtime.state_root, platform=self.launcher.runtime.platform,
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
         launcher = container_launch.ContainerLauncher(runtime, journal, self.launcher.config,
                                                        clock=self.clock.monotonic)
@@ -1435,7 +1436,8 @@ class DefaultTests(unittest.TestCase):
                          [hit for path in sources for hit in launcher_seam_references(path, orchestration, scripts)])
         # U1 fix round 1 (L1): the scripts root is really scanned, nested scripts included, the probe only at its
         # exact path. (M1): computed access fails closed; these are the reviewed existing computed loads, none of
-        # which names or reaches the launch module (test seams, exception typing, bytecode loading, owner tools).
+        # which reaches a launcher seam (test seams, exception typing, bytecode loading, owner tools, and N094's
+        # private-folder validation).
         self.assertIn(scripts / 'setup_wizard' / 'effects.py', sources)
         self.assertNotIn(scripts / PROBE, sources)
         self.assertEqual(REVIEWED_COMPUTED_ACCESS,
