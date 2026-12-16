@@ -4244,6 +4244,7 @@
    "codex:tests.test_golive_transport.TransportTests.test_invalid_utf8_line_does_not_end_reader",
    "codex:tests.test_golive_transport.TransportTests.test_late_container_rotation_without_useful_room_ends_at_deadline",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_existing_entries_are_byte_preserved",
+   "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_body_under_renamed_key",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_or_unexplained_missing_entry",
    "codex:tests.test_golive_transport.TransportTests.test_malformed_event_stop_request_failure_is_controlled",
    "codex:tests.test_golive_transport.TransportTests.test_multi_turn_delivery_through_the_container",
@@ -4295,6 +4296,7 @@
    "codex:tests.test_golive_transport.TransportTests.test_invalid_utf8_line_does_not_end_reader",
    "codex:tests.test_golive_transport.TransportTests.test_late_container_rotation_without_useful_room_ends_at_deadline",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_existing_entries_are_byte_preserved",
+   "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_body_under_renamed_key",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_or_unexplained_missing_entry",
    "codex:tests.test_golive_transport.TransportTests.test_malformed_event_stop_request_failure_is_controlled",
    "codex:tests.test_golive_transport.TransportTests.test_multi_turn_delivery_through_the_container",
@@ -5437,10 +5439,11 @@
  "GL-U15-B2": {
   "checks": [
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_existing_entries_are_byte_preserved",
+   "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_body_under_renamed_key",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_or_unexplained_missing_entry"
   ],
   "source": "tests/requirements/s26-golive-u15.json#GL-U15-B2",
-  "statement": "Stage B integration: all surviving pre-U10 lifetime registry entries remain byte-identical under the original hash; only runner.py::main may be missing because U8 removed main() (fecd50b07; registry integration correction fdd7dee00). Changed entries and unexplained deletions fail assertions."
+  "statement": "Stage B integration: surviving pre-U10 lifetime registry entries retain identical body bytes under the original hash. Only runner.py::main may be missing because U8 removed main() (fecd50b07; registry integration correction fdd7dee00). U21c2 may rename egress_proxy.py::write to egress_proxy.py::_append (D1849). Changed bodies, unexplained renames and unexplained deletions fail assertions."
  },
  "GL-U15-C1": {
   "checks": [
