@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/110L/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "110L-1",
+   "source": "tests/requirements/110L.json#110L-1",
+   "statement": "Each review step run by review_runner.project_cli has its own time limit from one table, at least the job's real budget derived from the real constants (dispatch, billing probe, operational-check manifest, open/record/close); same table for the Claude path and the Codex protected-copy path; a command that is not a review step keeps 15 s and 1 MiB."
+  },
+  {
+   "id": "110L-2",
+   "source": "tests/requirements/110L.json#110L-2",
+   "statement": "The dispatch reply cap is at least MAX_RESULT_BODY_BYTES plus wrapper headroom (3 MiB); every other review step's cap has headroom over its largest legitimate reply (2 MiB)."
+  },
+  {
+   "id": "110L-3",
+   "source": "tests/requirements/110L.json#110L-3",
+   "statement": "A test enumerates every step project_cli runs and asserts limit >= derived budget and cap >= max reply, and lists the socket client timeouts on the review path, asserting each is at least its job (short ones documented)."
+  },
+  {
+   "id": "110L-4",
+   "source": "tests/requirements/110L.json#110L-4",
+   "statement": "A real end-to-end review (real project_cli and CLI processes, nothing patched) with a provider client slower than the old 15 s limit completes: Claude primary through dispatch, first billing probe, operational checks and finish; a result of about 1 MiB; a slow prepare; a Codex primary with a real recorded Codex session."
+  }
+ ]
+}
