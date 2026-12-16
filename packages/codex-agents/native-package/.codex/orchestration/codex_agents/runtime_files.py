@@ -85,6 +85,7 @@ RUNTIME_FILES = (
     "codex_agents/billing_probe_schema.py",
     "codex_agents/billing_probe_worker.py",
     "codex_agents/bridge.py",
+    "codex_agents/contained_custody.py",
     "codex_agents/bridge_liveness.py",
     "codex_agents/capacity_status_contracts.py",
     "codex_agents/catalog.py",

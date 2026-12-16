@@ -14,7 +14,7 @@ import stat
 import threading
 
 from .preparation_reasons import PREPARATION_STAGE_REASONS
-from . import bridge
+from . import bridge, contained_custody
 from .codex_worker import MAX_INPUT_BYTES, CodexWorkerError, CodexWorkerPool, _decode_input
 from .contracts import validate_assignment
 from .history_api import HistoryClient
@@ -85,7 +85,7 @@ def verify_contained_mount(prepared, *, remove_created):
     it is safe to discard; a cleanup error must also prevent start.
     """
     try:
-        bridge.check_contained_export(prepared.workspace, prepared.export)
+        contained_custody.check_contained_export(prepared.workspace, prepared.export)
     except (ValueError, OSError, TypeError):
         remove_created()
         raise PreparationError('preparation_not_authorized') from None
@@ -156,7 +156,7 @@ def _remove(workspace):
     except BaseException:
         return False
     try:
-        if bridge.remove_contained_run(workspace) is False:
+        if contained_custody.remove_contained_run(workspace) is False:
             return False
     except BaseException:
         return False
@@ -170,7 +170,7 @@ def _remove(workspace):
         workspace.lstat()
     except FileNotFoundError:
         # Shared cleanup was proved above. Only now may external custody go.
-        marker = bridge.contained_custody_marker(workspace)
+        marker = contained_custody.contained_custody_marker(workspace)
         try:
             marker.lstat()
         except FileNotFoundError:
@@ -178,12 +178,7 @@ def _remove(workspace):
         except BaseException:
             return False
         try:
-            parent = bridge.open_private_directories(workspace.parent, (), create=False)
-            try:
-                os.unlink(marker.name, dir_fd=parent)
-                os.fsync(parent)
-            finally:
-                os.close(parent)
+            contained_custody.discard_contained_marker(workspace)
         except BaseException:
             return False
         return True
@@ -194,7 +189,7 @@ def _remove(workspace):
 
 def _absent_workspace_proves_cleanup(workspace):
     try:
-        bridge.contained_custody_marker(workspace).lstat()
+        contained_custody.contained_custody_marker(workspace).lstat()
     except FileNotFoundError:
         return True  # PREPCLEAN-4: an absent host workspace is already clean.
     except BaseException:
@@ -349,7 +344,7 @@ def _build(payload, scope, marker=None, *, contained=False, runtime=None):
         stage = 'workspace'
         workspace = bridge.private_workspace('prepare-', claude=claude, project_root=root)
         _write_owner_marker(workspace, marker)
-        export = bridge.contained_export(workspace, runtime) if contained else workspace/'export'
+        export = contained_custody.contained_export(workspace, runtime) if contained else workspace/'export'
         try:
             metadata = bridge.export_committed_snapshot(root, paths, export,
                 expected_commit=value['expected_export_commit'],
@@ -363,7 +358,7 @@ def _build(payload, scope, marker=None, *, contained=False, runtime=None):
         if refusal is not None:
             raise PreparationError(refusal)
         if contained:
-            bridge.check_contained_export(workspace, export)
+            contained_custody.check_contained_export(workspace, export)
         stage = 'client_recheck'
         if resolve_client(provider, untrusted=[root]) != identity:
             raise PreparationError('preparation_client_changed')
@@ -490,8 +485,8 @@ class CodexPreparationLane:
                     job.prepared = PreparedCodexInputs(worker, job.workspace, job.artifact.export_info,
                         job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
                     if self._contained:
-                        bridge.check_contained_export(job.workspace, job.artifact.export)
-                        job.prepared_identity = tuple(bridge._folder_identity(job.artifact.export))
+                        contained_custody.check_contained_export(job.workspace, job.artifact.export)
+                        job.prepared_identity = tuple(contained_custody.folder_identity(job.artifact.export))
                     job.prepared_snapshot = (worker, job.workspace, job.artifact.export_info,
                         job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
                     self._authorize(job)
@@ -523,8 +518,8 @@ class CodexPreparationLane:
                     raise PreparationError('preparation_not_authorized')
                 if self._contained:
                     try:
-                        bridge.check_contained_export(value.workspace, value.export)
-                        if tuple(bridge._folder_identity(value.export)) != job.prepared_identity:
+                        contained_custody.check_contained_export(value.workspace, value.export)
+                        if tuple(contained_custody.folder_identity(value.export)) != job.prepared_identity:
                             raise ValueError('prepared export changed identity')
                     except (ValueError, OSError):
                         raise PreparationError('preparation_not_authorized') from None
