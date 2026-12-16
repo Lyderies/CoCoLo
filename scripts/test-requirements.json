@@ -3822,7 +3822,15 @@
    "codex:tests.test_golive_u21_binding.BindingTests.test_only_current_exact_writer_can_bind",
    "codex:tests.test_golive_u21_binding.BindingTests.test_resign_in_invalidates_before_commit_and_replaces_only_on_observation",
    "codex:tests.test_golive_u21_binding.BindingTests.test_stale_completion_cannot_bind_or_release_successor",
-   "codex:tests.test_golive_u21_binding.BindingTests.test_stale_completion_never_reports_unbound_over_a_bound_successor"
+   "codex:tests.test_golive_u21_binding.BindingTests.test_stale_completion_never_reports_unbound_over_a_bound_successor",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_crash_after_persistence_leaves_the_login_unbound_and_resign_in_recovers",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_calls_the_controller_for_the_selected_writer_and_binds",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_refuses_from_a_child_or_container_before_touching_state",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_no_settings_or_container_route_reaches_the_entry",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_production_identity_source_is_unobservable_and_says_nothing_was_bound",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_re_sign_in_replaces_the_binding_only_through_the_entry",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_stale_completion_through_the_entry_neither_binds_nor_releases_the_successor",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_without_provider_persistence_the_entry_is_switched_off_and_changes_nothing"
   ],
   "source": "tests/requirements/s26-golive.json#GL-ID-1",
   "statement": "The selected CoCoLo login is bound to the admitted account identity, and so are its before and after observations. A mismatch before launch is refused before registration, with no slot or capacity taken. A mismatch in the after observation settles the run as identity-mismatch: it is never counted against the admitted account, and the owner is alerted."
@@ -7159,6 +7167,38 @@
   ],
   "source": "REQUIREMENTS-merge-review.md#ML-R91",
   "statement": "**ML-R91 \u2014 Recorded empty folder trees.** Owner decision 91=A: a folder that holds only other empty folders CoCoLo itself made counts as empty, provided there is nothing else inside and every folder matches the device/inode identity CoCoLo recorded. Foreign files, unrecorded folders, and replaced folder identities do not qualify. The two C-3 checks must enforce this rule without accepting foreign contents."
+ },
+ "N20-1": {
+  "checks": [
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_calls_the_controller_for_the_selected_writer_and_binds",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_production_identity_source_is_unobservable_and_says_nothing_was_bound"
+  ],
+  "source": "tests/requirements/n20.json#N20-1",
+  "statement": "H-N20/H-U21-B-1: the owner VM sign-in entry (login_store.owner_vm_sign_in) is the production caller of VMLoginController.sign_in for the selected provider/login; a trusted observation binds once through the existing lease-checked binder; the production default identity source is unobservable and the entry says plainly that the login is unbound."
+ },
+ "N20-2": {
+  "checks": [
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_without_provider_persistence_the_entry_is_switched_off_and_changes_nothing"
+  ],
+  "source": "tests/requirements/n20.json#N20-2",
+  "statement": "H-N20: the entry is switched off while no provider credential persistence ships: the data-free default persistence is unavailable, so the entry refuses before any reservation or invalidation and says nothing was changed."
+ },
+ "N20-3": {
+  "checks": [
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_crash_after_persistence_leaves_the_login_unbound_and_resign_in_recovers",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_re_sign_in_replaces_the_binding_only_through_the_entry",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_stale_completion_through_the_entry_neither_binds_nor_releases_the_successor"
+  ],
+  "source": "tests/requirements/n20.json#N20-3",
+  "statement": "H-N20: through the entry, a re-sign-in replaces the binding only by a new trusted observation (an unobservable one leaves the login unbound, never the old account); a crash after credential persistence leaves the login unbound; a stale completion neither binds nor releases its successor, and a busy login refuses with nothing changed."
+ },
+ "N20-4": {
+  "checks": [
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_entry_refuses_from_a_child_or_container_before_touching_state",
+   "codex:tests.test_golive_u21_binding.OwnerSignInEntryTests.test_no_settings_or_container_route_reaches_the_entry"
+  ],
+  "source": "tests/requirements/n20.json#N20-4",
+  "statement": "H-N20: the entry refuses from a CoCoLo child session or any container marker (or one whose absence cannot be confirmed) and for an unknown provider or invalid login name, before creating state; it takes no settings or launcher and no container launch route reaches it."
  },
  "O0C-U1-1": {
   "checks": [
