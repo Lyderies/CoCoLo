@@ -71,7 +71,7 @@ class ContainedCase(unittest.TestCase):
         self.enterContext(mock.patch.object(container_launch, 'machine_for', return_value=None))
         self.launcher = container_launch.launcher_for(PROJECT, self.journal, runtime_options={
             'runner': self.podman, 'host_files': self.host, 'monotonic': self.clock.monotonic,
-            'sleep': self.clock.sleep})
+            'sleep': self.clock.sleep, 'platform': 'linux'})
         self.addCleanup(self.launcher.close)
         self.netpod = FakeNetPodman()
         records = Path(self.workspace).parent / 'records'

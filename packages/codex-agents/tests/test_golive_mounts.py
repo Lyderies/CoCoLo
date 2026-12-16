@@ -1414,6 +1414,8 @@ class LaunchPathReadbackPinTests(unittest.TestCase):
 
     @requirements('GL-CON-1', 'GL-STORE-1')
     def test_every_production_podman_create_or_start_is_a_reviewed_and_read_back_launch(self):
+        import ast
+
         self.assertEqual([('ContainerRuntime._launch_reviewed', 'start'),
                           ('ContainerRuntime.create_arguments', 'create')],
                          self.literal_sites('container_runtime.py'))
@@ -1437,9 +1439,18 @@ class LaunchPathReadbackPinTests(unittest.TestCase):
         self.assertEqual([('container_runtime.py', 'ContainerRuntime._launch_reviewed'),
                           ('runner_store.py', 'planned_create_arguments')], self.callers('create_arguments'))
         self.assertEqual([], self.callers('planned_create_arguments'), 'the U6c plan has no production caller')
-        self.assertEqual([('container_runtime.py', 'ContainerRuntime.launch')], self.callers('_launch_reviewed'))
-        self.assertEqual([('container_runtime.py', 'ContainerRuntime._launch_reviewed')],
+        self.assertEqual([('container_launch.py', 'TrustedContainerRuntime._launch_reviewed'),
+                          ('container_runtime.py', 'ContainerRuntime.launch')], self.callers('_launch_reviewed'))
+        self.assertEqual([('container_launch.py', 'TrustedContainerRuntime._effective_mount_refusal'),
+                          ('container_runtime.py', 'ContainerRuntime._launch_reviewed')],
                          self.callers('_effective_mount_refusal'))
+        trusted_source = self.walk('container_launch.py')
+        for method in ('_launch_reviewed', '_effective_mount_refusal'):
+            self.assertEqual([f'super().{method}'], [
+                ast.unparse(node.func) for node, where in trusted_source
+                if where == f'TrustedContainerRuntime.{method}' and isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute) and node.func.attr == method
+            ])
         # Inside the reviewed launch: create, then the read-back (refusing returns), then the one start.
         name = 'container_runtime.py'
         [create] = self.lines(name, '_launch_reviewed', 'self._podman(arguments)')

@@ -2,6 +2,11 @@
 
 - `test_golive_transport` (GL-U15-B2, D1849) — the pinned pre-U10 registry required `egress_proxy.py::write` → the approved U21c2 rename to `egress_proxy.py::_append` restores the historical key only for hashing. The original `0ea85c8f…` hash requires byte-identical entry bodies. The new regression test changes the body under the renamed key and verifies rejection.
 
+## Cross-unit launch tests (D1849)
+
+- F1 (GL-CON-1, GL-STORE-1, H-U21C-2) — `test_golive_mounts` pinned `[('container_runtime.py', 'ContainerRuntime.launch')]` → `[('container_launch.py', 'TrustedContainerRuntime._launch_reviewed'), ('container_runtime.py', 'ContainerRuntime.launch')]`. The launch override prepares the private seccomp profile and delegates to the base implementation, which creates the container, checks effective mounts and then starts it. The next caller pin also failed after this correction. For `_effective_mount_refusal`, `[('container_runtime.py', 'ContainerRuntime._launch_reviewed')]` → `[('container_launch.py', 'TrustedContainerRuntime._effective_mount_refusal'), ('container_runtime.py', 'ContainerRuntime._launch_reviewed')]`. The read-back override calls the base check first, preserves any refusal and binds the inspected workload peer only after the check passes. The new AST assertion requires both overrides to call their respective `super()` methods. The existing Podman call-site and read-back order assertions still apply.
+- F2 and F3 (N094-1, N094-4, G5) — the shared `ContainedCase` fake-engine launcher inherited `sys.platform` → it supplies `platform='linux'` explicitly. This covers both `IdentityBindingTests` and `TrustedLaunchTests`, including the forked preparation test. Scratch diagnostics traced the masked `ExecutionCustodyError`, direct launch refusal and child exit status 256 to the mount guard refusing a Darwin runtime without a configured machine. The fixture uses a fake Linux engine and supplies no machine. Its behavior assertions are unchanged.
+
 ## Version bump 0.8.111 → 0.8.112 (D1771)
 
 - `test_runtime_release` pins the current version from `0.8.111` → `0.8.112` and expands the release list from `[-19:]` ending in `0.8.111` → `[-20:]` ending in `0.8.112`.
