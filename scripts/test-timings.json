@@ -3894,6 +3894,7 @@
  "root:test_e2e_update_history": 6.35,
  "root:test_e2e_update_safety": 1.03,
  "root:test_e2e_version_jump": 80.0,
+ "root:test_e2e_update_chain": 240.0,
  "root:test_engine_session": 44.6,
  "root:test_engine_session.EngineSessionTests.test_a_second_start_is_one_python_launch_and_session_open_reaches_an_authenticated_core": 2.05,
  "root:test_engine_session.EngineSessionTests.test_a_set_up_over_the_protocol_authorises_apply_only_by_this_previews_answer_and_the_engine_survives_runs": 1.69,

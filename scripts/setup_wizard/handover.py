@@ -246,15 +246,18 @@ def _previous(folder, project):
 
 
 @contextlib.contextmanager
-def startup_proof(home, root):
-    """Keep the existing decision locked while proving a previous run's bytecode."""
+def startup_proof(home, root, runtime=None, interpreter=None):
+    """Keep the existing decision locked while proving a previous run's bytecode. 110S-2: an unfinished preparation
+    of ANOTHER release (the incoming one is given) is superseded by the preparation that follows, not a reason to stop."""
     if home is None:
         yield True
         return
     project = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()
     with locked(home, project, create=False) as folder:
         prior = _previous(folder, project) if folder is not None else None
-        yield not (prior and prior["phase"] == "preparing" and "stage" in prior)
+        other = (prior is not None and runtime is not None
+                 and (prior.get("runtime"), prior.get("interpreter")) != (runtime, interpreter))
+        yield not (prior and prior["phase"] == "preparing" and "stage" in prior and not other)
 
 
 class PublicationUnconfirmed(ValueError):
@@ -316,15 +319,24 @@ def _isolation_complete(folder, root, record):
     return True
 
 
-def _exclude_late_entry(folder, previous, runtime, interpreter, snapshot):
+def _exclude_late_entry(folder, previous, snapshot):
+    """Fence a request that was verified but never entered. 110S-1: it is judged against its OWN runtime,
+    interpreter and snapshot (as 110H does for a published hand-over), never the incoming release's."""
     if previous is None or previous["phase"] != "prepared":
         # Only a verified prepared request can still enter. An intent alone
         # never dispatched. Entered requests stay with the owner journal.
         return
-    if (previous.get("runtime") != runtime or previous.get("interpreter") != interpreter
-            or previous.get("after") != snapshot()):
+    earlier = _own_release(previous)
+    if previous.get("after") != snapshot(*earlier):
         raise ValueError("earlier preparation changed")
     decide(folder, previous, "fenced")
+
+
+def _own_release(record):
+    earlier = (record.get("runtime"), record.get("interpreter"))
+    if not all(isinstance(part, str) and re.fullmatch("[0-9a-f]{64}", part) for part in earlier):
+        raise ValueError("invalid handover record")
+    return earlier
 
 
 @contextlib.contextmanager
@@ -349,15 +361,13 @@ def preparation(home, root, runtime, interpreter, *, private=False):
         stage = (prior or {}).get("stage")
         if stage is not None and (not isinstance(stage, str) or not re.fullmatch(r"\.cocolo-stage-[a-f0-9]{32}", stage)):
             raise ValueError("invalid staging name")
-        _exclude_late_entry(folder, prior, runtime, interpreter, snapshot)
+        _exclude_late_entry(folder, prior, snapshot)
         if stage and _isolation_complete(folder, root, prior):
             stage = None
         if stage:
             # 110H: an earlier hand-over published the files of the release it recorded, so its publication is
             # judged against that release's runtime and interpreter, never the incoming release's.
-            earlier = (prior.get("runtime"), prior.get("interpreter"))
-            if not all(isinstance(part, str) and re.fullmatch("[0-9a-f]{64}", part) for part in earlier):
-                raise ValueError("invalid handover record")
+            earlier = _own_release(prior)
             current = snapshot(*earlier)
             moved = (prior["phase"] == "entered" and all(current[k][-1] is None
                      for k in ("project_stage", "protected_stage")) and all(current[k][-1] is not None
@@ -373,7 +383,14 @@ def preparation(home, root, runtime, interpreter, *, private=False):
                          and all(current[k][-1] is not None for k in ("protected", "record", "lifetime")))
             if moved != complete and not discarded:
                 raise PublicationUnconfirmed
-            if moved or discarded:
+            # 110S-2: a hand-over of another release that never entered (preparing, or fenced here or earlier) and
+            # published nothing is superseded on its own evidence: only its stage may exist, so this release starts a
+            # new record with a new stage. Anything published, or a stage that changed, stays refused.
+            superseded = (earlier != (runtime, interpreter) and prior["phase"] in ("preparing", "prepared", "fenced")
+                          and not complete and all(current[k][-1] is None for k in
+                                                   ("project", "protected", "record", "lifetime"))
+                          and (prior["phase"] == "preparing" or prior.get("after") == current))
+            if moved or discarded or superseded:
                 stage = None  # ordinary native verification is still required
             elif (not private or prior.get("after") != current or prior.get("runtime") != runtime
                   or prior.get("interpreter") != interpreter):

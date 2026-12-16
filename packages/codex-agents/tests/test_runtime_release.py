@@ -121,6 +121,31 @@ class RuntimeReleaseTests(unittest.TestCase):
         self.assertEqual(versions, sorted(versions, key=_version_key))
         self.assertEqual(len(set(releases.values())), len(releases))
 
+    @requirements("R110S-4")
+    def test_release_cut_has_no_duplicate_digest_and_no_version_gap(self) -> None:
+        """R110S-4: runtime_lineage.release_versions empties the whole map on one duplicate digest, and a missing
+        version breaks the chain of verified predecessors. 0.8.39 was a candidate that was never released."""
+        self.assertEqual([], release_cut_problems(json.loads(RELEASES.read_text(encoding="utf-8"))))
+        self.assertTrue(release_cut_problems({"0.8.1": "a" * 64, "0.8.2": "a" * 64}))
+        self.assertTrue(release_cut_problems({"0.8.1": "a" * 64, "0.8.3": "b" * 64}))
+        self.assertEqual([], release_cut_problems({"0.8.1": "a" * 64, "0.8.2": "b" * 64}))
+
+
+UNRELEASED = {"0.8.39"}
+
+
+def release_cut_problems(releases: dict) -> list[str]:
+    problems = []
+    digests = list(releases.values())
+    problems += [f"duplicate digest {d[:12]}" for d in set(digests) if digests.count(d) > 1]
+    keys = [_version_key(v) for v in releases]
+    for before, after in zip(keys, keys[1:]):
+        gap = after[:2] != before[:2] or after[2] != before[2] + 1
+        skipped = ".".join(map(str, (*before[:2], before[2] + 1)))
+        if gap and not (after[:2] == before[:2] and after[2] == before[2] + 2 and skipped in UNRELEASED):
+            problems.append(f"version gap after {'.'.join(map(str, before))}")
+    return problems
+
 
 if __name__ == "__main__":
     unittest.main()
