@@ -55,6 +55,8 @@
     "learning_engine.py:OwnerGrantAuthority._verify_payload:run",
     "learning_engine.py:operational_sandbox_preflight:run",
     "learning_engine.py:run_operational_check_suite:Popen",
+    "login_proxy.py:ListenerProcess._members:run",
+    "login_proxy.py:ListenerProcess.start:Popen",
     "login_proxy.py:ProxyTransport._openssl:run",
     "owned_execution.py:ExecutionTicket.spawn:spawn",
     "process_tree.py:create_child:factory",

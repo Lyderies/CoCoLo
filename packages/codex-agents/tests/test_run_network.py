@@ -317,8 +317,14 @@ class RecordTests(LocalProxyCase):
             log.write({"time": "2026-11-21T00:00:00Z", "run": "run:a", "client": "10.89.1.5",
                        "host": f"host{number}.example", "port": 443, "decision": "deny", "reason": "not allowed"})
         files = sorted(os.listdir(self.records))
-        self.assertEqual([ep.RECORD_FILE, ep.RECORD_FILE + ".1"], files)
-        for name in files:
+        lock_name = ep.RECORD_FILE + ".lock"
+        record_files = [name for name in files if name != lock_name]
+        self.assertEqual([ep.RECORD_FILE, ep.RECORD_FILE + ".1"], record_files)
+        self.assertEqual([lock_name], [name for name in files if name not in record_files])
+        lock_path = Path(self.records, lock_name)
+        self.assertEqual(b"", lock_path.read_bytes())
+        self.assertEqual(0, lock_path.stat().st_mode & 0o022)
+        for name in record_files:
             self.assertLessEqual(os.path.getsize(os.path.join(self.records, name)), 2000)
         rows = ep.read_records(self.records)
         self.assertEqual("host199.example", rows[-1]["host"])
@@ -507,7 +513,10 @@ class FakeNetPodman:
                 return cr.PodmanResult(125, "", f"Error: network name {name} already used: network already exists")
             labels = dict(value.split("=", 1) for value in option_values(args, "--label"))
             internal = "--internal" in args and not self.network_create_ignores_internal
-            self.add_network(name, labels, internal=internal, dns="--disable-dns" not in args)
+            row = self.add_network(name, labels, internal=internal, dns="--disable-dns" not in args)
+            if option_values(args, '--subnet'):
+                row['subnets'] = [{'subnet': option_values(args, '--subnet')[-1],
+                                   'gateway': option_values(args, '--gateway')[-1]}]
             return cr.PodmanResult(0, name + "\n", "")
         if args[:2] == ("network", "connect"):
             network, name = args[-2], args[-1]
