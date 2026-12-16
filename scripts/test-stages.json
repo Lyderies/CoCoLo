@@ -782,5 +782,6 @@
  "codex:tests.test_real_probe_helpers": "unit",
  "codex:tests.test_review_claude_host": "integration",
  "codex:tests.test_review_step_limits": "unit",
+ "codex:tests.test_review_step_stop_process": "integration",
  "root:test_e2e_review_limits": "e2e"
 }
