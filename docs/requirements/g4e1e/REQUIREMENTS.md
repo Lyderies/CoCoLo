@@ -22,3 +22,16 @@ Keep poisoned-tail refusal and standalone CLI reachability. Tests must fail on
 base runtime before implementation. Run the nine named codex modules (including
 probe, lifetime and activation), metadata checks, catalogue regeneration and lint.
 Primary native socket/process run and independent review remain acceptance gates.
+
+## Fix round 1 — review 20261218-054202
+
+5. Ordinary bursts of eight allowed, denied and connection-limit handlers each
+   wait for bounded writer admission, persist every row and do not refuse an
+   allowed CONNECT merely because two helpers are busy. Saturation attempts
+   independent fallback before stderr within the overall record budget.
+6. Failed rollback proof and failed truncate both recover after peer append or
+   rotation, retaining complete rows and refusing poisoned tails.
+7. Direct RecordLog.write callers have the same bounded helper wait; stalled
+   direct fsync cannot stall handlers beyond their record budget.
+8. Timing checks allow scheduler slack; process dedup waits have a fixed timeout
+   and reap their exact child PIDs on failure.

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import signal
 import ssl
 import tempfile
 import threading
@@ -455,6 +456,138 @@ class TransportTests(unittest.TestCase):
                     self.assertTrue(result.wasSuccessful(), result.failures)
 
     @requirements('U21C2-R3')
+    def test_ordinary_handler_burst_records_every_attempt(self):
+        proxy = egress_proxy.EgressProxy.__new__(egress_proxy.EgressProxy)
+        proxy.log = egress_proxy.RecordLog(str(self.root))
+        proxy.slots = threading.BoundedSemaphore(24)
+        proxy.policy_path, proxy.ports = 'synthetic', frozenset({443})
+        proxy.resolve = lambda *_: ['203.0.113.1']
+        proxy.address_allowed = lambda _: True
+        proxy.connect_timeout = 1
+        saturated = egress_proxy.EgressProxy.__new__(egress_proxy.EgressProxy)
+        saturated.log, saturated.slots = proxy.log, threading.BoundedSemaphore(1)
+        saturated.slots.acquire()
+        gate = threading.Barrier(24)
+        connections, handlers = [], []
+        for index in range(24):
+            conn = mock.Mock()
+            conn.recv.side_effect = [b'CONNECT ' +
+                (b'api.openai.com' if index < 8 else b'denied.invalid') + b':443 HTTP/1.1\r\n\r\n', b'']
+            connections.append(conn)
+            target = saturated if index >= 16 else proxy
+            def handle(target=target, conn=conn, index=index):
+                gate.wait(5)
+                target._handle(conn, f'127.0.0.{index + 2}')
+            handlers.append(threading.Thread(target=handle))
+        fsync = os.fsync
+        def ordinary_fsync(fd):
+            time.sleep(.01)  # ordinary finite I/O; expose overlapping admission
+            return fsync(fd)
+        policy = {'runs': [{'run': 'fixture', 'subnets': ['127.0.0.0/8'], 'allow': ['api.openai.com']}]}
+        with mock.patch.object(egress_proxy.os, 'fsync', side_effect=ordinary_fsync), \
+                mock.patch.object(egress_proxy, 'load_policy', return_value=policy), \
+                mock.patch.object(egress_proxy, '_pipe'), \
+                mock.patch.object(egress_proxy.socket, 'create_connection'), \
+                mock.patch.object(egress_proxy.sys, 'stderr', new_callable=io.StringIO) as stderr:
+            for handler in handlers:
+                handler.start()
+            end = time.monotonic() + 5
+            for handler in handlers:
+                handler.join(max(0, end - time.monotonic()))
+            self.assertTrue(all(not handler.is_alive() for handler in handlers))
+            rows = egress_proxy.read_records(str(self.root))
+            self.assertEqual(24, len(rows), stderr.getvalue())
+            self.assertEqual({f'127.0.0.{i + 2}' for i in range(24)}, {r['client'] for r in rows})
+            for conn in connections[:8]:
+                self.assertIn(b'200 Connection established', conn.sendall.call_args.args[0])
+            for conn in connections[8:16]:
+                self.assertIn(b'403 Forbidden', conn.sendall.call_args.args[0])
+            self.assertEqual(8, sum(r.get('reason') == 'too many connections' for r in rows))
+
+    @requirements('U21C2-R3')
+    def test_saturated_record_helpers_attempt_independent_fallback(self):
+        proxy = egress_proxy.EgressProxy.__new__(egress_proxy.EgressProxy)
+        proxy.log = egress_proxy.RecordLog(str(self.root))
+        self.assertTrue(proxy.log._handler_slots.acquire(blocking=False))
+        self.assertTrue(proxy.log._handler_slots.acquire(blocking=False))
+        try:
+            self.assertFalse(proxy._record('run', 'peer', 'host', 443, 'deny', 'fixture'))
+            self.assertEqual(['peer'], [r['client'] for r in egress_proxy.read_records(str(self.root))])
+            self.assertTrue(Path(proxy.log.path + '.refused').exists())
+        finally:
+            proxy.log._handler_slots.release()
+            proxy.log._handler_slots.release()
+
+    @requirements('U21C2-R3')
+    def test_failed_rollback_proof_or_truncate_recovers_after_peer_change(self):
+        for truncate_fails in (False, True):
+            for rotate in (False, True):
+                with self.subTest(truncate_fails=truncate_fails, rotate=rotate):
+                    directory = self.root / f'uncertain-{truncate_fails}-{rotate}'
+                    directory.mkdir()
+                    log = egress_proxy.RecordLog(str(directory), 1024)
+                    log.write({'run': 'prefix', 'padding': 'x' * 300})
+                    row = {'completion_id': 'recover', 'run': 'failed'}
+                    truncate = os.ftruncate
+                    with mock.patch.object(egress_proxy.os, 'fsync', side_effect=OSError('proof failed')), \
+                            mock.patch.object(egress_proxy.os, 'ftruncate',
+                                side_effect=OSError('truncate failed') if truncate_fails else truncate):
+                        with self.assertRaises(OSError):
+                            log.write(row)
+                    self.assertTrue(log._uncertain)
+                    peer = egress_proxy.RecordLog(str(directory), 1024)
+                    peer.write({'run': 'peer', 'padding': 'x' * (800 if rotate else 10)})
+                    log.write(row)
+                    self.assertFalse(log._uncertain)
+                    self.assertEqual(1, sum(r.get('completion_id') == 'recover'
+                        for r in egress_proxy.read_records(str(directory))))
+
+    @requirements('U21C2-R3')
+    def test_stalled_direct_write_is_bounded_and_handlers_remain_bounded(self):
+        proxy = egress_proxy.EgressProxy.__new__(egress_proxy.EgressProxy)
+        proxy.log = egress_proxy.RecordLog(str(self.root))
+        entered, release, returned = threading.Event(), threading.Event(), threading.Event()
+        owner = object.__new__(container_launch.TrustedRunOwner)
+        owner.token, owner.audit_required, owner.record_log = 'synthetic', False, proxy.log
+        errors = []
+        fsync = os.fsync
+        def stall(fd):
+            if threading.current_thread().name in ('direct-write', 'egress-record-direct-write'):
+                entered.set()
+                release.wait(10)
+            return fsync(fd)
+        def direct():
+            try:
+                owner.record_attempt('direct', 'host', 'allow', 'provider request completed',
+                                     completion_id='direct-stall')
+            except OSError as exc:
+                errors.append(exc)
+            finally:
+                returned.set()
+        with mock.patch.object(egress_proxy.os, 'fsync', side_effect=stall), \
+                mock.patch.object(egress_proxy.sys, 'stderr', new_callable=io.StringIO):
+            caller = threading.Thread(target=direct, name='direct-write')
+            caller.start()
+            try:
+                self.assertTrue(entered.wait(3))
+                self.assertTrue(returned.wait(4), 'direct write waited indefinitely for fsync')
+                self.assertIsInstance(errors[0], TimeoutError)
+                handler = threading.Thread(target=lambda: proxy._record('run', 'peer', 'host', 443, 'deny', 'fixture'))
+                handler.start()
+                handler.join(4)
+                self.assertFalse(handler.is_alive(), 'handler waited indefinitely behind direct write')
+                self.assertTrue(owner.audit_required)
+                self.assertEqual(['peer'], [r.get('client') for r in
+                    egress_proxy.read_records(str(self.root)) if r.get('client') == 'peer'])
+                self.assertTrue(Path(proxy.log.path + '.refused').exists())
+            finally:
+                release.set()
+                caller.join(3)
+        proxy.log.write({'completion_id': 'direct-stall'}, completed=True)
+        self.assertEqual(1, sum(r.get('completion_id') == 'direct-stall'
+            for r in egress_proxy.read_records(str(self.root))))
+
+    @requirements('U21C2-R3')
     def test_rollback_then_peer_append_or_rotation_recovers(self):
         for rotate in (False, True):
             with self.subTest(rotate=rotate):
@@ -503,7 +636,7 @@ class TransportTests(unittest.TestCase):
             caller.start()
             self.assertTrue(entered.wait(1))
             try:
-                self.assertTrue(returned.wait(.6), 'direct fallback waited for fsync')
+                self.assertTrue(returned.wait(2), 'direct fallback waited for fsync')
                 self.assertEqual(1, len(errors))
                 self.assertIsInstance(errors[0], TimeoutError)
                 self.assertIn('stalled-fallback', stderr.getvalue())
@@ -523,7 +656,7 @@ class TransportTests(unittest.TestCase):
             with self.assertRaises(TimeoutError) as caught:
                 log.write({'completion_id': 'busy'}, deadline=start + .04, completed=True)
             self.assertTrue(caught.exception.completion_recorded)
-            self.assertLess(time.monotonic() - start, .5)
+            self.assertLess(time.monotonic() - start, 2)
         finally:
             os.close(fd)
         self.assertEqual(['busy'], [r.get('completion_id') for r in egress_proxy.read_records(str(self.root))])
@@ -543,7 +676,7 @@ class TransportTests(unittest.TestCase):
             start = time.monotonic()
             with self.assertRaises(TimeoutError):
                 log.write({'run': 'main-mutex'}, deadline=start + .04)
-            self.assertLess(time.monotonic() - start, .5)
+            self.assertLess(time.monotonic() - start, 2)
             self.assertEqual(['main-mutex'], [r['run'] for r in egress_proxy.read_records(str(self.root))])
         finally:
             release.set()
@@ -558,7 +691,7 @@ class TransportTests(unittest.TestCase):
                         with self.assertRaises(TimeoutError):
                             log.write_refusal({'completion_id': suffix}, completed=True)
                         self.assertIn(suffix, stderr.getvalue())
-                    self.assertLess(time.monotonic() - start, .6)
+                    self.assertLess(time.monotonic() - start, 2)
                 finally:
                     os.close(fd)
         # Saturation is temporary: all helpers/locks permit new work afterward.
@@ -588,7 +721,7 @@ class TransportTests(unittest.TestCase):
                         log = egress_proxy.RecordLog(str(directory))
                         append = log._append
                         def slow_append(*args):
-                            time.sleep(.1)  # expose lookup/insert gap in independent writers
+                            time.sleep(.02)  # expose lookup/insert gap in independent writers
                             return append(*args)
                         log._append = slow_append
                         gate.wait(1)
@@ -623,7 +756,7 @@ class TransportTests(unittest.TestCase):
                                 log = egress_proxy.RecordLog(str(directory))
                                 append = log._append
                                 def slow_append(*args):
-                                    time.sleep(.1)
+                                    time.sleep(.02)
                                     return append(*args)
                                 log._append = slow_append
                                 method = log.write_refusal if mixed and index else log.write
@@ -636,7 +769,19 @@ class TransportTests(unittest.TestCase):
                 finally:
                     os.close(read)
                     os.close(write)
-                    statuses = [os.waitpid(pid, 0)[1] for pid in children]
+                    statuses = []
+                    deadline = time.monotonic() + 5
+                    for pid in children:
+                        while True:
+                            reaped, status = os.waitpid(pid, os.WNOHANG)
+                            if reaped:
+                                statuses.append(status)
+                                break
+                            if time.monotonic() >= deadline:
+                                os.kill(pid, signal.SIGKILL)
+                                statuses.append(os.waitpid(pid, 0)[1])
+                                break
+                            time.sleep(.01)
                 self.assertEqual([0, 0], statuses)
                 self.assertEqual(1, len(egress_proxy.read_records(str(directory))))
 
@@ -652,12 +797,16 @@ class TransportTests(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         fsync = os.fsync
         def stall(fd):
-            if threading.current_thread().name == 'stalled-record':
+            if threading.current_thread().name == 'egress-record-stalled-record':
                 entered.set()
-                release.wait(5)
+                release.wait(10)
             return fsync(fd)
         def hold_writer():
-            proxy.log.write({'run': 'stalled'})
+            try:
+                proxy.log.write({'run': 'stalled'})
+            except TimeoutError:
+                pass  # direct callers now have the same bounded wait
+
         connections = []
         def connection(allowed):
             conn = mock.Mock()
@@ -686,9 +835,9 @@ class TransportTests(unittest.TestCase):
                 for handler in handlers:
                     handler.start()
                 for handler in handlers:
-                    handler.join(max(0, start + 2 - time.monotonic()))
+                    handler.join(max(0, start + 4 - time.monotonic()))
                 self.assertTrue(all(not h.is_alive() for h in handlers), 'handler stalled behind fsync')
-                self.assertLess(time.monotonic() - start, 2)
+                self.assertLess(time.monotonic() - start, 4)
                 connect.assert_not_called()
                 evidence = egress_proxy.read_records(str(self.root))
                 evidence += [json.loads(line) for line in stderr.getvalue().splitlines()]

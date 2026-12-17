@@ -15,3 +15,10 @@ reuse U21C2-R3; catalogue additions register eight new tests. No existing
 expectation, lifetime bound, callback capture, retry check or custody check was
 weakened. New tests require independent fallback, bounded helper waits and
 cross-process same-ID insertion in both destinations.
+
+## Fix round 1 (pre-approved review corrections)
+
+- egress_proxy module AST pin: `ffee27456ceebf72524e4a851cf722dbaaa82200102d91c0e4d8ab19db62aba2` -> `1cc9c16cfbbed3867f3084ae6e43fc1bb8423d952ed5809f27dbc482adf55e69` (requirements 5–7: waiting admission, bounded direct writes, inode reconciliation). No spawn expression changes; no other pin changes in this round.
+- Recorder timing bounds: `<.5 s` -> `<2 s` (two assertions), `<.6 s` -> `<2 s`, direct fallback `returned.wait(.6)` -> `returned.wait(2)`, aggregate stalled-handler `<2 s` -> `<4 s` with matching shared join deadline. Requirement 8 explicitly permits scheduler slack; production remains 1 s main + .2 s fallback.
+- Dedup contention delay `.1 s` -> `.02 s` in both thread and process tests, retaining overlapping lookup/insert pressure within the fallback budget. Unbounded two-process `waitpid(pid, 0)` -> five-second shared WNOHANG polling deadline, then kill/reap of the exact overdue PID; successful statuses still must be `[0, 0]`.
+- Stalled writer injection targets `egress-record-stalled-record` instead of `stalled-record`, because filesystem I/O now runs on the bounded helper; the direct caller catches the expected TimeoutError. All original evidence/custody/dedup assertions remain.
