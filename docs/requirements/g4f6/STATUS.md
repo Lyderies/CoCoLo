@@ -35,7 +35,7 @@ under the Codex sandbox rule. Runner remains OFF; no installed service changed.
 
 Red-test file: `packages/codex-agents/tests/test_g4f6_owner.py`.
 Five deterministic failures on exact base runner.py, 21 tests / 6.883 seconds;
-see FIX2-RED-EVIDENCE.md for each test and actual failure. All 21 pass with the
+the per-test red evidence is kept in the private control packet (raw evidence stays off product branches). All 21 pass with the
 fix. Factory-effects and live-predecessor coverage already pass on the base;
 they supply missing proof and are not represented as newly fixed regressions.
 Raw red log: /private/tmp/g4f6-fix2-final-red.log.
