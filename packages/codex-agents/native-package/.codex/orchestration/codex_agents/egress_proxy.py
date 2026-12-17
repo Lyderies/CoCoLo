@@ -543,27 +543,33 @@ class RecordLog:
             size = 0
         descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         appended = False
-        info = os.fstat(descriptor)
-        inode = (info.st_dev, info.st_ino)
+        inode, bytes_written = None, 0
         try:
+            info = os.fstat(descriptor)
+            inode = (info.st_dev, info.st_ino)
             remaining = memoryview(line)
             while remaining:
                 written = os.write(descriptor, remaining)
                 if written <= 0:
                     raise OSError('record write made no progress')
+                bytes_written += written
                 remaining = remaining[written:]
             os.fsync(descriptor)
             appended = True
         except OSError:
-            self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), False, inode)
-            # The caller still holds the writer/flock. Remove a failed prefix
-            # so the next successful append cannot be glued to an invalid row.
-            with contextlib.suppress(OSError):
-                os.ftruncate(descriptor, size)
-                self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), True, inode)
-                # Prove rollback while still holding the destination flock.
-                os.fsync(descriptor)
-                del self._uncertain[path]
+            # POSIX write errors and zero returns append no bytes. With no
+            # successful write there is no uncertain tail to reconcile, even
+            # if truncation would fail and a peer subsequently appends here.
+            if bytes_written:
+                self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), False, inode)
+                # The caller still holds the writer/flock. Remove a failed
+                # prefix so the next append cannot be glued to an invalid row.
+                with contextlib.suppress(OSError):
+                    os.ftruncate(descriptor, size)
+                    self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), True, inode)
+                    # Prove rollback while still holding the destination flock.
+                    os.fsync(descriptor)
+                    del self._uncertain[path]
             raise
         finally:
             if appended:
