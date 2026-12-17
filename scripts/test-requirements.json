@@ -4095,7 +4095,10 @@
  },
  "GL-ID-5": {
   "checks": [
-   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_denied_claim_without_dispatch_releases_the_login_reservation"
+   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_denied_claim_without_dispatch_releases_the_login_reservation",
+   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_failed_denial_settlement_releases_a_remaining_login_reservation",
+   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_fencing_denied_claim_releases_the_login_reservation",
+   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_undecided_claim_keeps_the_login_reservation_after_claim_failure"
   ],
   "source": "tests/requirements/s26-golive.json#GL-ID-5",
   "statement": "A claim that was sent and then denied, with no dispatch, releases its login admission reservation."
