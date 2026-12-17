@@ -18012,7 +18012,16 @@
    "codex:tests.test_container_launch.TrustedLaunchTests.test_record_lock_deadline_records_refusal_elsewhere",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_across_processes",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_for_ordinary_thread_contention",
-   "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target"
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_oserror_retains_refusal_row_and_marks_owner",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_deadline_cancel_after_send_still_records_completion",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_failed_short_write_does_not_corrupt_the_next_record",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_non_2xx_still_records_completion_under_lifecycle_mutex",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_retirement_racing_inflight_send_keeps_completion",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_send_timeout_still_records_completion_under_lifecycle_mutex",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_short_audit_write_keeps_the_complete_json_row",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_stop_keeps_completion_before_forward_caller_resumes",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_zero_audit_write_refuses_instead_of_claiming_success"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R3",
   "statement": "routing: login runs use a dedicated client spec (HTTPS_PROXY and https_proxy only, to the listener; caller proxy variables refused); the listener applies the C3 allowlist and records every attempt in the egress records folder in the egress proxy's record format."
@@ -18020,7 +18029,9 @@
  "U21C2-R4": {
   "checks": [
    "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_refusing_hook_opens_no_upstream",
-   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence"
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_direct_owner_retirement_uses_the_send_admission_mutex",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_retirement_before_send_admission_prevents_send"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R4",
   "statement": "credential hook before upstream: a credential hook that refuses (any hook, not only the default) opens no upstream connection."
