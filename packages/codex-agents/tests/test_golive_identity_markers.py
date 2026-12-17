@@ -133,6 +133,7 @@ class SkippedMarkerTests(MarkerCase):
             store.reserve('claude', 'other')
         self.assertEqual(1, len(self.steps(self.status())))
         self.lock.unlink()  # explicit owner reconciliation, as the status step directs
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
         self.assertEqual([], self.steps(self.status()))
         lease = store.reserve('claude', 'other').writer
         self.addCleanup(lease.finish, gone=True)
@@ -150,6 +151,7 @@ class SkippedMarkerTests(MarkerCase):
         with self.assertRaises((ValueError, ls.LoginBusy)):
             self.store.reserve('claude', 'other')
         self.lock.unlink()
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
         lease = self.store.reserve('claude', 'other').writer
         self.addCleanup(lease.finish, gone=True)
 
@@ -223,6 +225,7 @@ class SkippedMarkerTests(MarkerCase):
         self.assertEqual(CONTAINER, again['container'])
         # The owner reconciles as the step says: the step goes, and the login can be selected again.
         self.lock.unlink()
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
         self.assertEqual([], self.steps(self.status()))
         lease = self.store.reserve('claude', 'other').writer
         lease.finish(gone=True)
@@ -251,6 +254,8 @@ class SkippedMarkerTests(MarkerCase):
         self.lock.unlink()
         self.lock.write_text('active\n')  # a fresh writer's new file after the owner deleted the old one
         os.chmod(self.lock, 0o600)
+        self.assertEqual(1, len(self.steps(self.status())))
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
         self.assertEqual([], self.steps(self.status()))
 
     @requirements('GL-ID-4')
@@ -331,6 +336,7 @@ class SkippedMarkerTests(MarkerCase):
         self.assertEqual(1, len(list(folder.iterdir())))
         # Once the owner reconciled, the next recovery removes the stale note.
         self.lock.unlink()
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
         self.store.recover_container(CONTAINER)
         self.assertEqual([], list(folder.iterdir()))
 
@@ -433,6 +439,7 @@ class FixRound1Tests(MarkerCase):
         self.assertEqual(('unsafe', CONTAINER), (item['reason'], item['container']))
         # A safe, readable active marker is not skipped: it stays refused as an unsettled writer, without a note.
         self.lock.unlink()
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
         self.store.recover_container(CONTAINER)
         self.plant(content='active\n')
         self.assertEqual((), self.store.recover_container(CONTAINER))
@@ -498,6 +505,7 @@ class FixRound1Tests(MarkerCase):
         self.assertEqual(['unsafe'], [item['reason'] for item in self.steps(self.status())])
         # An empty noted lock (a reservation that was never claimed) made safe again is never reused either.
         self.lock.unlink()
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
         self.store.recover_container(CONTAINER)
         self.noted(content='')
         os.chmod(self.lock, 0o600)
@@ -508,6 +516,7 @@ class FixRound1Tests(MarkerCase):
         # The owner's reconciliation (delete the lock file) ends it; the fresh reservation drops the stale note even
         # if the new file got the old inode number.
         self.lock.unlink()
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
         lease = self.store.reserve('claude', 'other').writer
         self.addCleanup(lease.finish, gone=True)
         self.assertFalse(self.note_path().exists())
@@ -821,8 +830,11 @@ class ReusedInodeTests(MarkerCase):
         self.replace()
         before = self.snapshot()
         with self.reuse_identity_of(noted, self.lock):
-            self.assertEqual([], self.steps(self.status()))
+            self.assertEqual(1, len(self.steps(self.status())))
         self.assertEqual(before, self.snapshot())  # status wrote nothing
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
+        with self.reuse_identity_of(noted, self.lock):
+            self.assertEqual([], self.steps(self.status()))
 
     @requirements('GL-ID-4R')
     def test_reservation_recognises_a_replacement_that_reuses_the_noted_inode(self):
@@ -830,6 +842,10 @@ class ReusedInodeTests(MarkerCase):
         with self.assertRaises(ls.LoginBusy):
             self.store.reserve('claude', 'other')
         self.replace()
+        with self.reuse_identity_of(noted, self.lock):
+            with self.assertRaises(ls.LoginBusy):
+                self.store.reserve('claude', 'other')
+        self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
         with self.reuse_identity_of(noted, self.lock):
             lease = self.store.reserve('claude', 'other').writer
         lease.finish(gone=True)
@@ -998,3 +1014,180 @@ class ReusedInodeTests(MarkerCase):
                 self.assertEqual(1, len(self.steps(self.status())))
                 with self.assertRaises(ls.LoginBusy):
                     self.store.reserve('claude', 'other')
+
+
+class F2dTests(MarkerCase):
+    def settle_fault(self, operation, *, content=f'container:{CONTAINER}\n'):
+        self.plant(content)
+        inode = self.lock.stat().st_ino
+        original = getattr(ls.os, operation)
+
+        def fail(target, *args, **kwargs):
+            is_lock = (str(target) == str(self.lock) if operation == 'open'
+                       else os.stat(self.lock).st_ino == real_fstat(target).st_ino)
+            if is_lock:
+                raise OSError(5, 'synthetic lock failure')
+            return original(target, *args, **kwargs)
+
+        real_fstat = os.fstat
+        runtime = cr.ContainerRuntime(PROJECT_ID, runner=mock.Mock(), host_files=mock.Mock(),
+                                      state_root=str(self.state))
+        recovery = container_recovery.ContainerRecovery(
+            SimpleNamespace(runtime=runtime, release_runner_binding=mock.Mock()), mock.Mock(),
+            fence=mock.Mock(return_value={'receipt': {'state': 'denied'}}),
+            settle=mock.Mock(), remove_workspace=mock.Mock(return_value=True))
+        with mock.patch.object(ls.os, operation, side_effect=fail), \
+                mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'synthetic note failure')), \
+                mock.patch.object(ls.os, 'fchmod', side_effect=OSError(1, 'synthetic chmod failure')):
+            self.assertEqual('fenced', recovery._settle_gone(
+                {'token': 'gone-run', 'bridge_run_id': None, 'container_name': CONTAINER, 'workspace': None}))
+        self.assertEqual(inode, self.lock.stat().st_ino)
+        return runtime
+
+    def check_fault(self, operation):
+        runtime = self.settle_fault(operation)
+        marker = self.lock.read_bytes()
+        self.assertEqual(b'' if operation == 'fsync' else f'container:{CONTAINER}\n'.encode(), marker)
+        [step] = self.steps(self.status())
+        refusal = self.lock.with_suffix('.refused')
+        self.assertTrue(refusal.exists())
+        self.assertIn(str(refusal), step['step'])
+        self.assertIsNone(step['container'])
+        os.chmod(self.lock, 0o600)  # same inode; sticky may be ignored entirely by this OS
+        runtime.recover_login(CONTAINER)
+        self.assertEqual(marker, self.lock.read_bytes())
+        os.truncate(self.lock, 0)
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+        self.lock.unlink()
+        self.assertEqual(1, len(self.steps(self.status())))
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+        refusal.unlink()  # explicit owner reconciliation of the durable signal
+        lease = self.store.reserve('claude', 'other').writer
+        lease.finish(gone=True)
+
+    @requirements('GL-ID-4')
+    def test_f2d_pread_and_fchmod_and_note_failure(self):
+        self.check_fault('pread')
+
+    @requirements('GL-ID-4')
+    def test_f2d_ftruncate_and_note_failure(self):
+        self.check_fault('ftruncate')
+
+    @requirements('GL-ID-4')
+    def test_f2d_open_and_note_failure(self):
+        self.check_fault('open')
+
+    @requirements('GL-ID-4')
+    def test_f2d_fstat_and_note_failure(self):
+        self.check_fault('fstat')
+
+    @requirements('GL-ID-4')
+    def test_f2d_truncate_success_fsync_and_note_failure(self):
+        self.check_fault('fsync')
+        self.assertEqual(b'', self.lock.read_bytes())
+
+    def interleave(self, *, reserve=False, unsafe=False, noted=False):
+        self.plant('' if reserve else f'container:{CONTAINER}\n')
+        original = ls.fcntl.flock
+        fired = False
+
+        def flock(fd, flags):
+            nonlocal fired
+            if not fired:
+                fired = True
+                if unsafe:
+                    os.chmod(self.lock, 0o644)
+                elif noted:
+                    with mock.patch.object(ls.os, 'pread', side_effect=OSError(5, 'synthetic read failure')):
+                        self.store.recover_container(CONTAINER)
+                    os.chmod(self.lock, 0o600)
+                    self.lock.with_suffix('.refused').unlink(missing_ok=True)  # legacy note alone
+                else:
+                    with mock.patch.object(ls.os, 'pread', side_effect=OSError(5, 'synthetic read failure')), \
+                            mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'synthetic note failure')):
+                        with self.assertRaises(ls.ReconcileNoteError):
+                            self.store.recover_container(CONTAINER)
+            return original(fd, flags)
+
+        with mock.patch.object(ls.fcntl, 'flock', side_effect=flock):
+            if reserve:
+                with self.assertRaises((ls.LoginBusy, ValueError)):
+                    selected = self.store.reserve('claude', 'other')
+                    self.addCleanup(selected.writer.finish, gone=True)
+            else:
+                self.store.recover_container(CONTAINER)
+                self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+        self.assertTrue(fired)
+
+    @requirements('GL-ID-4')
+    def test_f2d_second_recovery_rechecks_refusal_after_flock(self):
+        self.interleave()
+
+    @requirements('GL-ID-4')
+    def test_f2d_reservation_rechecks_refusal_after_flock(self):
+        self.interleave(reserve=True)
+
+    @requirements('GL-ID-4')
+    def test_f2d_recovery_rechecks_mode_after_flock(self):
+        self.interleave(unsafe=True)
+
+    @requirements('GL-ID-4')
+    def test_f2d_reservation_rechecks_mode_after_flock(self):
+        self.interleave(reserve=True, unsafe=True)
+
+    @requirements('GL-ID-4')
+    def test_f2d_recovery_rechecks_note_after_flock(self):
+        self.interleave(noted=True)
+
+    @requirements('GL-ID-4')
+    def test_f2d_reservation_rechecks_note_after_flock(self):
+        self.interleave(reserve=True, noted=True)
+
+
+    def interleave_flag(self, *, reserve=False):
+        self.plant('' if reserve else f'container:{CONTAINER}\n')
+        original_flock, original_fstat = ls.fcntl.flock, ls.os.fstat
+        inode = self.lock.stat().st_ino
+        acquired = False
+
+        def flock(fd, flags):
+            nonlocal acquired
+            result = original_flock(fd, flags)
+            acquired = True
+            return result
+
+        def fstat(fd):
+            info = original_fstat(fd)
+            if acquired and info.st_ino == inode:
+                fields = list(info)
+                fields[0] |= stat.S_ISVTX  # independent of whether the platform stores sticky
+                return os.stat_result(fields)
+            return info
+
+        with mock.patch.object(ls.fcntl, 'flock', side_effect=flock), \
+                mock.patch.object(ls.os, 'fstat', side_effect=fstat):
+            if reserve:
+                with self.assertRaises(ls.LoginBusy):
+                    selected = self.store.reserve('claude', 'other')
+                    self.addCleanup(selected.writer.finish, gone=True)
+            else:
+                self.store.recover_container(CONTAINER)
+                self.assertEqual(f'container:{CONTAINER}\n', self.lock.read_text())
+
+    @requirements('GL-ID-4')
+    def test_f2d_recovery_rechecks_legacy_flag_after_flock(self):
+        self.interleave_flag()
+
+    @requirements('GL-ID-4')
+    def test_f2d_reservation_rechecks_legacy_flag_after_flock(self):
+        self.interleave_flag(reserve=True)
+
+    @requirements('GL-ID-4')
+    def test_f2d_later_recovery_never_invents_skipped_container(self):
+        runtime = self.settle_fault('pread')
+        runtime.recover_login('another-gone-container')
+        [step] = self.steps(self.status())
+        self.assertNotEqual('another-gone-container', step['container'])
+        self.assertIn(str(self.lock.with_suffix('.refused')), step['step'])

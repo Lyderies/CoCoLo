@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import time
+import os
+from test_framework import requirements
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -278,6 +280,47 @@ class LearningMigrationTests(unittest.TestCase):
         self.assertFalse(self.source.learning_moved(self.project))
 
 
+
+
+    @requirements('GL-ID-4', why_not_scenario=(
+        'Synthetic login state with injected marker and note I/O faults through real backup, isolated restore '
+        'and migration rollback APIs; no owner sign-in or engine.'))
+    def test_login_refusal_survives_real_project_backup_and_rollback(self):
+        from codex_agents import login_store as ls
+        # The real migration backs up, verifies, stages and rolls back a project.
+        # Login custody is machine state and must remain held throughout that path.
+        state = Path(self.source.state.root)
+        owner = state.parent / 'f2d-owner'
+        owner.mkdir(exist_ok=True)
+        store = ls.LoginStore(state, owner_home=owner)
+        store.login('claude', 'f2d')
+        lock = state / 'login-locks' / 'claude-f2d.lock'
+        lock.write_bytes(b'container:gone\n')
+        os.chmod(lock, 0o600)
+        with mock.patch.object(ls.os, 'pread', side_effect=OSError('synthetic read failure')), \
+                mock.patch.object(ls.os, 'fchmod', side_effect=OSError('synthetic chmod failure')), \
+                mock.patch.object(ls, '_write_note', side_effect=OSError('synthetic note failure')):
+            with self.assertRaises(ls.ReconcileNoteError):
+                store.recover_container('gone')
+        self.assertEqual(1, len(ls.reconciliation_steps(state)))
+        refusal = lock.with_suffix('.refused')
+        before = refusal.read_bytes()
+        backup = self.source.create_sanitized_backup(
+            self.project, file_id='f2d_refusal', expires_at_ms=now_ms() + 600_000)
+        self.assertTrue(backup.is_file())
+        verified = self.source.verify_sanitized_backup(self.project, file_id='f2d_refusal')
+        self.assertTrue(verified['verified'])
+        self.assertEqual('ok', verified['isolated_restore_integrity'])
+        self.assertEqual(before, refusal.read_bytes())
+        report = self.migrate()
+        self.assertEqual('complete', report['state'])
+        self.assertEqual('rolled_back', migration.rollback_project(self.source, self.target, self.project)['state'])
+        self.assertEqual(before, refusal.read_bytes())
+        os.chmod(lock, 0o600)
+        os.truncate(lock, 0)
+        with self.assertRaises(ls.LoginBusy):
+            ls.LoginStore(state, owner_home=owner).reserve('claude', 'f2d')
+        self.assertIn(str(refusal), ls.reconciliation_steps(state)[0]['step'])
 
 
 if __name__ == "__main__":

@@ -4027,6 +4027,20 @@
   "checks": [
    "codex:tests.test_golive_identity_markers.DeathProofTests.test_failed_or_missing_death_proof_writes_no_note",
    "codex:tests.test_golive_identity_markers.DeathProofTests.test_note_write_failure_after_proven_death_says_so_in_the_stop_detail",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_fstat_and_note_failure",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_ftruncate_and_note_failure",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_later_recovery_never_invents_skipped_container",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_open_and_note_failure",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_pread_and_fchmod_and_note_failure",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_recovery_rechecks_legacy_flag_after_flock",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_recovery_rechecks_mode_after_flock",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_recovery_rechecks_note_after_flock",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_reservation_rechecks_legacy_flag_after_flock",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_reservation_rechecks_mode_after_flock",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_reservation_rechecks_note_after_flock",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_reservation_rechecks_refusal_after_flock",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_second_recovery_rechecks_refusal_after_flock",
+   "codex:tests.test_golive_identity_markers.F2dTests.test_f2d_truncate_success_fsync_and_note_failure",
    "codex:tests.test_golive_identity_markers.FixRound1Tests.test_every_outstanding_marker_is_shown_and_bounded_alerts_say_how_many_more",
    "codex:tests.test_golive_identity_markers.FixRound1Tests.test_malformed_note_fields_are_shown_as_unreadable_never_raised",
    "codex:tests.test_golive_identity_markers.FixRound1Tests.test_note_write_failure_still_leaves_a_visible_step_or_says_so",
@@ -4052,7 +4066,8 @@
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_skipped_marker_shows_owner_reconciliation_step",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_switched_off_and_fresh_state_write_nothing",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_unreadable_bound_marker_keeps_login_refused_and_shows_step",
-   "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_unreadable_note_is_shown_never_hidden"
+   "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_unreadable_note_is_shown_never_hidden",
+   "codex:tests.test_learning_migration.LearningMigrationTests.test_login_refusal_survives_real_project_backup_and_rollback"
   ],
   "source": "tests/requirements/s26-golive-u3.json#GL-ID-4",
   "statement": "A login whose writer marker could not be recovered (skipped and noted since S26 round 1) shows a plain owner reconciliation step in status, and is never guessed away."
