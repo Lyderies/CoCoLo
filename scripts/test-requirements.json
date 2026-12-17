@@ -10266,8 +10266,10 @@
  "RU-1": {
   "checks": [
    "codex:tests.test_review_runner.ReviewStepRefusalTests.test_every_known_review_refusal_has_fixed_guidance",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_exit_zero_refusal_has_runner_owned_guidance",
    "codex:tests.test_review_runner.ReviewStepRefusalTests.test_guidance_import_failure_makes_the_review_step_unreadable",
    "codex:tests.test_review_runner.ReviewStepRefusalTests.test_guidance_lookup_exceptions_make_the_review_step_unreadable",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_invalid_exit_zero_refusals_are_unreadable",
    "codex:tests.test_review_runner.ReviewStepRefusalTests.test_unconfirmed_process_exit_makes_the_review_step_unreadable",
    "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_failed_process_surfaces_only_the_known_code_fixed_guidance_and_step",
    "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_invalid_failed_process_replies_are_unreadable",
@@ -10278,6 +10280,7 @@
  },
  "RU-2": {
   "checks": [
+   "codex:tests.test_review_runner.ReviewCommandTests.test_learning_review_prints_and_saves_fixed_step_refusal",
    "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_review_command_and_saved_step_show_the_process_refusal"
   ],
   "source": "tests/requirements/g4ru.json#RU-2",

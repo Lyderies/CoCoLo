@@ -117,6 +117,34 @@ class ReviewStepRefusalTests(unittest.TestCase):
             with self.subTest(returncode=returncode):
                 self.assertEqual(self.unreadable, self.refusal(returncode=returncode))
 
+    @requirements('RU-1', why_not_scenario='A completed process fixture isolates the refusal boundary.')
+    def test_exit_zero_refusal_has_runner_owned_guidance(self):
+        code = 'result_capacity_busy'
+        self.assertEqual({'ready': False, 'reason_code': code, 'next_step': refusal_steps.next_step(code),
+                          'step': self.command}, self.refusal(code, returncode=0))
+
+    @requirements('RU-1', why_not_scenario='A completed process fixture supplies invalid refusal envelopes.')
+    def test_invalid_exit_zero_refusals_are_unreadable(self):
+        refusal = {'ready': False, 'reason_code': 'result_capacity_busy',
+                   'error': 'child error', 'next_step': 'child guidance'}
+        raw = json.dumps(refusal).encode()
+        cases = {
+            'unknown code': json.dumps({**refusal, 'reason_code': 'result_unregistered'}).encode(),
+            'missing field': json.dumps({key: value for key, value in refusal.items() if key != 'error'}).encode(),
+            'extra field': json.dumps({**refusal, 'step': 'child step'}).encode(),
+            'duplicate field': raw[:-1] + b', "ready": false}',
+            'wrong field type': json.dumps({**refusal, 'next_step': None}).encode(),
+        }
+        for name, reply in cases.items():
+            with self.subTest(name=name):
+                self.process.return_value = runner_proc.Result(0, reply, b'', False, False)
+                self.assertEqual(self.unreadable, self.call(self.command))
+
+    def test_exit_zero_ready_reply_is_returned_as_emitted(self):
+        reply = {'ready': True, 'result': {'summary': 'done'}}
+        self.process.return_value = runner_proc.Result(0, json.dumps(reply).encode(), b'', False, False)
+        self.assertEqual(reply, self.call(self.command))
+
 
 class ReviewRunnerTests(unittest.TestCase):
     def setUp(self):
@@ -272,6 +300,38 @@ class ReviewVerifierCorrectionTests(ReviewRunnerTests):
 
 
 class ReviewCommandTests(ReviewRunnerTests):
+    @requirements('RU-2', why_not_scenario='The real CLI and review runner receive a synthetic completed dispatch process.')
+    def test_learning_review_prints_and_saves_fixed_step_refusal(self):
+        import contextlib
+        import io
+        from tests.test_bridge import cli
+
+        spec = self.work.parent / 'spec.json'
+        spec.write_text(json.dumps(self.spec))
+        code = 'result_capacity_busy'
+        raw = json.dumps({'ready': False, 'reason_code': code,
+                          'error': 'child error', 'next_step': 'child guidance'}).encode()
+        caller = review_runner.project_cli(self.root)
+        fake = FakeCli()
+
+        def invoke(name, *args):
+            return caller(name, *args) if name == 'dispatch' else fake(name, *args)
+
+        argv = ['cli.py', 'learning-review', 'worker', '--project-root', str(self.root), '--spec', str(spec),
+                '--work-dir', str(self.work), '--state-root', str(self.state)]
+        stdout = io.StringIO()
+        with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(stdout), \
+                mock.patch.object(review_runner, 'project_cli', return_value=invoke), \
+                mock.patch.object(review_runner, '_claude_primary_caller', return_value=False), \
+                mock.patch.object(installed_helpers, 'protected_helper',
+                                  return_value=nullcontext(self.root / 'cli.py')), \
+                mock.patch.object(runner_proc, 'run', return_value=runner_proc.Result(0, raw, b'', False, False)):
+            self.assertEqual(2, cli.main())
+        expected = {'ready': False, 'reason_code': code, 'step': 'dispatch',
+                    'next_step': refusal_steps.next_step(code)}
+        self.assertEqual({**expected, 'error': 'review stopped'}, json.loads(stdout.getvalue()))
+        self.assertEqual(expected, json.loads((self.work / 'dispatch.json').read_text()))
+
     def test_H1d_1_4_the_learning_review_command_refuses_a_bad_spec_with_its_next_step(self):
         import contextlib
         import io
