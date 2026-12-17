@@ -303,6 +303,9 @@ class Runner:
         self._shutdown_requested = False
         self._authority_lost = False
         self._check_mutex = threading.RLock()
+        # Journal callbacks run on the custody tracker while holding its journal
+        # lock. They must never wait for the runner's construction/loop mutex.
+        self._custody_write_mutex = threading.RLock()
         self.registry, self.catalogue, self.lifetime = registry, catalogue, lifetime
         self._handoff_dispatch = False
         self._lifetime_retry_at = 0.0
@@ -770,7 +773,8 @@ class Runner:
     def _lose_contained_authority(self, error):
         # No persistent stop record: another runner may already own this store.
         if not getattr(self, '_shutdown_requested', False):
-            self._authority_lost = True
+            with getattr(self, '_custody_write_mutex', contextlib.nullcontext()):
+                self._authority_lost = True
             self._stop = self._stop or 'runner_authority_lost'
             self.rc = 1
             self.display.on_alert(str(error))
@@ -2274,13 +2278,15 @@ class Runner:
                 Path(reserved).unlink(missing_ok=True)
         self.log_event("custody_unreadable_kept", copy=name)
 
-    @_runner_write
     def _write_custody(self, snapshot):
         # Write uncertainty first. A crash during replacement keeps an explicit hold,
         # including when the previous snapshot was empty or boot identity is unavailable.
-        orch_records.atomic_write(self.state_dir / "custody.json", {**snapshot, "pending": True},
-                                  durable=True, anchor=self.record_anchor)
-        orch_records.atomic_write(self.state_dir / "custody.json", snapshot, durable=True, anchor=self.record_anchor)
+        with getattr(self, '_custody_write_mutex', contextlib.nullcontext()):
+            if getattr(self, '_checks_stopped', False) or getattr(self, '_authority_lost', False):
+                return
+            orch_records.atomic_write(self.state_dir / "custody.json", {**snapshot, "pending": True},
+                                      durable=True, anchor=self.record_anchor)
+            orch_records.atomic_write(self.state_dir / "custody.json", snapshot, durable=True, anchor=self.record_anchor)
 
     def _earlier_sessions_ended(self):
         """A4T-2: before any session starts, every recorded process of an earlier runner's sessions is stopped by
@@ -3017,9 +3023,12 @@ class Runner:
 
     def _retire_check_authority(self):
         # The release caller holds the same mutex as verification and construction.
-        self._contained_owner_store = None
-        self._owner_run_thread = None
-        self._checks_stopped = True
+        # Drain any in-flight custody write and fence later callbacks before
+        # releasing authority. Never acquire the journal lock under this mutex.
+        with getattr(self, '_custody_write_mutex', contextlib.nullcontext()):
+            self._contained_owner_store = None
+            self._owner_run_thread = None
+            self._checks_stopped = True
         if getattr(self, "_check_receipt", None) is not None:
             orch_proc.retry_unfinished()
             if orch_proc.outstanding():
