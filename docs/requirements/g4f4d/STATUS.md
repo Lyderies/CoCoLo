@@ -1,47 +1,57 @@
-# F4d — Fix round 1
+# F4d — Fix round 2
 
-COCOLO-EXCEPTION via the authorized `tools/cocolo-builder.sh` route. Worktree `g4f4d`, branch `fix/113-f4d`, starting HEAD `68fdd2578`; accepted F4 base `497251d25`. Runner OFF. Fake credentials only. No commits, install, push, real engine or live-service actions. Production scope remains `result_scrubbing.py` only.
+COCOLO-EXCEPTION through the authorized `tools/cocolo-builder.sh` route. Worktree `g4f4d`, branch `fix/113-f4d`, starting/current HEAD `515050d80`. Runner OFF. Fake credentials only. No commit, push, merge, install, real-engine or live-service action. Product scope: `result_scrubbing.py` only. Both full NOT-READY review replies from `040-g4-f4d-confirm-run-20261218-080144` were read before tests or changes.
 
-## Requirement -> red -> green
+## Requirements and red-to-green evidence (GL-CON-5)
 
-Seven additive tests in `packages/codex-agents/tests/test_golive_results_fix1.py`, class `ScrubberFixTests`, refine existing GL-CON-5 and H-G4F4-1..5. Requirements were recorded before tests; all findings reproduced on the starting product before implementation. RED-test files for the primary: that Python module and `scripts/test-requirements.json`. The primary must commit the red tests separately; this Codex sandbox leaves all changes uncommitted.
+Accepted requirements were recorded before implementation: short boundary-valid suffix fallback; all protected raw credential lengths; complete secret-bearing base64 boundary sextets; auth-marker emission provenance; bounded shape/auth/active-key work; and coverage of the particular close-time shape tail. Discovery remains on ORIGINAL retained text.
 
-- Overlapping occurrences: `test_f4d_round1_overlapping_starts` RED in both whole and streaming 16+1+finish subtests (`[removed]a`); GREEN exactly `[removed]`.
-- Original short-encoding discovery: `test_f4d_round1_raw_overlap_preserves_short_encoded_candidate` RED (refusal after original evidence was destroyed); GREEN exactly `[removed]!` for the named two-frame witness.
-- Auth carry CPU/release: `test_f4d_round1_auth_carry_work_and_release` RED (80,601 slot visits against 12,000 budget); GREEN, with more than 380 of 401 frames releasable before finish.
-- Cyclic overlap CPU: `test_f4d_round1_cyclic_credential_work` RED (641,600 original characters visited against 96,000 budget); GREEN, exactly one marker over 400 alternating 8-character blocks.
-- Third CPU budget: `test_f4d_round1_auth_occurrences_have_linear_suffix_work` RED on BOTH starting HEAD and accepted `497251d25`: 14,487,500 suffix characters copied against a 580,000 budget. GREEN after one trailing-dot boundary scan. The earlier inherited raw-sizing test remains unchanged; this test supplies the missing accepted-base discrimination.
-- Deferred shape offset: `test_f4d_round1_shape_continuation_preserves_leading_prose` RED (` [removed]!`); GREEN (`see [removed]!`).
-- Uppercase escapes: `test_f4d_round1_uppercase_escape_forms_every_split` RED inside uppercase percent/Unicode escape sequences; GREEN at every split and for whole fields.
+The following are `ScrubberFixTests` in `packages/codex-agents/tests/test_golive_results_fix1.py`:
 
-The original five F4d tests remain unchanged. Original H-G4F4-4 and reverse-overlap regressions still cover every split and both credential orders. New whole/stream overlap subtests were separately rerun RED on the original snapshot after strengthening test reporting, then candidate bytes were restored before validation. Historical snapshot runs used exact `git show` product bytes, saved/restored locally; no Git index or commit changes.
+- `test_f4d_round2_short_boundary_failure_links`: RED at cut 4, `xq!q!q!` leaked fake `q!q`; GREEN `xq![removed]!`, whole field and every split. Shared failure links follow shorter boundary-valid suffixes.
+- `test_f4d_round2_short_raw_protected_values`: RED for protected ids, keys and usage values below eight characters, including `?`; GREEN refusal in whole and streaming APIs for every tested raw length.
+- `test_f4d_round2_embedded_base64_boundary_sextets`: RED with a secret-bearing residual `z` before the safe suffix; GREEN removes both dependent boundary sextets for all three byte alignments, whole and every split. Existing wrapped/ledger matrices now assert these stricter intervals too.
+- `test_f4d_round2_fully_deferred_auth_marker`: RED `!` at cut 23 of the specified Bearer witness; GREEN exactly `[removed]!` whole and every split. Continuations suppress only after their originating marker is emitted.
+- `test_f4d_round2_shape_regex_work`: RED 245,412 candidate token-byte visits against 24,020; GREEN. The implementation scans one trailing token run and searches only its fixed-size shape prefixes, removing the backtracking suffix quantifier.
+- `test_f4d_round2_whitespace_auth_work_and_release`: RED 47,257 `_tail` characters against 6,140; GREEN incremental whitespace handling, bounded unresolved separator state, preserved ordinary auth prose and prompt release after resolved auth. Beyond 4,096 marker/separator characters refuses and clears run state.
+- `test_f4d_round2_active_keys_are_incremental`: RED 60,100 dictionary-key visits against 12,000; GREEN identity/path indices and incremental blocked-frame counts. Per-identity whole-field results remain equal to the streamed output.
+- `test_f4d_round1_auth_occurrences_have_linear_suffix_work`: replaced the historical spelling-dependent line counter with AST instrumentation of evaluated string-slice lengths throughout the production module, including helpers. Confirmed RED on accepted `497251d25`: **14,487,695** characters against the unchanged **580,000** budget; GREEN with a nonzero-observation assertion. No historical product bytes remain in the worktree.
+- `test_f4d_round2_partial_shape_covers_this_tail`: RED whole closing field `[removed]! sk-abcd`; GREEN `[removed]! [removed]` for the whole closing field and every normal split. D1849 narrows the exemption to a span covering this particular tail, rather than any unrelated shape.
 
-## Implementation
+Additional integration corrections have their own red evidence: `test_f4d_round2_covered_shape_prefix_does_not_block_delivery` was RED (no delivered frame) before retaining already-emitted covered evidence in a private slot; `test_f4d_round2_init_fields_are_whole_values` was RED (init held) before resolving init metadata as whole values; `test_f4d_round2_private_suffix_charges_its_stream_key` was RED (22 source bytes versus a 2,013-byte key charge) before charging identity/path bookkeeping as well as source bytes. All are GREEN, with original source retained and exact whole/continuation results. `test_f4d_round2_message_boundaries_preserve_accounting` additionally checks wrapped messages across repeated identities and complete accounting cleanup.
 
-Credential discovery advances one original start past every regex hit, preserving literal-prefix optimization and including overlapping occurrences. Whole fields and retained original suffixes plus new frames are inspected before any mutation, including continuations and short encoded tails. Original intervals merge once; one batch per resolution renders all changes and sizes each changed field once.
+## Assertion and implementation scope
 
-Coverage intervals record whether a marker has already been emitted. Only intersections with unresolved suffix candidates survive into the next resolution; a connected cycle cannot pull retention back through all earlier matches. The first retained slot has an explicit source offset, so safe leading output is not rediscovered or consumed by continuation handling. Auth and other shape continuations carry explicit offsets. Already resolved auth bytes drain promptly. Tail normalization is limited to the maximum possible credential-form suffix, and incomplete escape hex digits use the same canonical case as complete forms.
+All old -> new assertions, including the protected-field threshold, boundary sextets, per-tail close rule, generic operation counter, explicitly delimited transport fixtures and lifetime-registry changes are in `assertions.md`. No assertion was silently removed. The two old protected-threshold test names remain for catalogue stability. The metadata-only transport fixture clears its fake bookkeeping token, as the other result fixtures already do.
 
-The existing aggregate pending budget, refusal latch, cleanup, ambiguous-dot threshold, protected fields, frame order and callback structure remain in force. The pre-approved lifetime registry count changes 3 -> 2 because two dot-limit comparisons now share one source line; existing refusal tests pass. Catalogue old -> new SHA and every behavior/budget change are in `assertions.md`.
+Raw and encoded prefix discovery share failure-link automata. Encoded matches preserve original source coordinates across supported wraps. Covered source can outlive its emitted frame in a private charged slot; it is never substituted with marker text before discovery. New key indices and retained evidence are discarded on close, finish or refusal. The aggregate cap, auth-dot limit, failure latch, protected structures, frame order and production callbacks remain enforced.
 
-## Validation
+RED-test files for the primary's separate red commit: `packages/codex-agents/tests/test_golive_results_fix1.py`, `packages/codex-agents/tests/test_golive_results.py`, `packages/codex-agents/tests/test_golive_results_accb.py`, plus generated `scripts/test-requirements.json`. Registry changes are in `packages/codex-agents/tests/lifetime_caps.json`. This Codex sandbox leaves everything uncommitted.
 
-Initial RED run: 36 tests / 19.031 s, seven failures plus the short-encoding refusal error (all seven new tests RED). Accepted-base third-budget run: 1 test / 0.012 s, RED. Whole/stream overlap confirmation: 1 test / 0.004 s, both subtests RED.
+## Final validation
 
-First focused GREEN: 52/52 / 21.010 s. Initial all-F4 run: 259 tests / 340.925 s; five existing wrapped-matrix subtests timed out at their 5-second containment deadlines, plus the established sandbox activation custody-boot failure and expected static lifetime registry re-pin failure. Literal-prefix matching and bounded tail normalization were then optimized, and the registry corrected without changing functional assertions. Final focused GREEN: 59/59 / 12.208 s, including all result-fix1, lifetime, continuation-offset, punctuation and accounting tests.
+- Full required F4d wrapper list: **271 tests / 222.056 s; 270 pass**. Every result, wrapped matrix, transport, routing, lifetime and review-catalogue test passes. The sole failure is the previously established sandbox activation test `test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing`, `custody['boot'] is None` at `test_golive_activation.py:747`. `metadata_errors: []`.
+- Root wrapper `test_generate_test_metadata tests.test_s1_launch_metadata`: **9/9 / 18.839 s**, `metadata_errors: []`.
+- Required metadata runner for all three touched modules: **64/64 tests, 10/10 units; 122.0 s elapsed**, exit 0, `metadata_errors: []`, `requirement_failures: []`. Report-only scenario budget debt: `test_golive_results` aggregate 253.670 s against its existing 60 s catalogue budget. No budget pin or waiver changed; local budgets are report-only under builder rules.
+- Catalogue generated twice byte-identically: `173dd99c1ba3a88c6046ae0feadd7b8ef65255f5e60de6b236bd694bfe7acf96`. No new module, requirement ID, layer, stage or timing entry.
+- Ruff passes. Final `git diff --check` and native-package `.codex` bytecode checks pass. Product SHA-256: `122dcb70847d4aeeffa4cb214d4d54c164bc358e022541457764c2ed14b756a5`.
 
-Final all-F4 run: **259 tests / 242.332 s**, 258 pass. The only failure is the previously recorded sandbox `test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing` (`custody['boot'] is None`); all eight contained-results tests, wrapped-output matrices, transport/routing tests, result-fix1/2, acceptance modules, lifetime guards and catalogue checks pass. `metadata_errors: []`. No production or test code changed after this run.
+Intermediate results are superseded, not acceptance evidence: an initial per-form boundary implementation hit the wrapper's 900-second lane limit; shared failure links removed that construction/scanning cost. The first complete matrix pass exposed the init-field ambiguity and covered-source delivery issues, which were reproduced with explicit red regressions before correction. The final required module list above ran again after the private key-accounting correction. No run remains in flight; only documentation changed afterward.
 
-Root wrapper: **9/9 / 19.494 s**, `metadata_errors: []`. Required `parallel_tests.py --module codex:tests.test_golive_results_fix1`: **36/36 / 13.1 s unit time (13.2 s elapsed)**, `metadata_errors: []`, `requirement_failures: []`, `failed_units: []`, private logs `/private/tmp/ptslyawjrz`. Catalogue generated twice byte-identically and compared equal with the candidate: SHA-256 `5c2568fe7ed6731f342cb4596232fb99d7566c2443a9b785dbbaa09bb0a4465d`. No new module, requirement ID, layer, stage or timing entry was introduced.
-
-Final Ruff and `git diff --check` pass. Native-package `.codex` has no `__pycache__`. Final product SHA-256: `5d340a1e90e7b38fad24441a9c7c19e4a06a71c7697e44697f065f200b69b9c6`. No run remains in flight. No native/live claim is made; primary native verification and independent acceptance remain required. Runner stays OFF.
-
-## Commands and private evidence
+Required commands (run from the control repository's tools; test target is this worktree):
 
 ```sh
 ~/Code/temp/orchestrator-child-liveness/tools/run-tests.sh ~/Code/temp/g4f4d fix/113-f4d codex tests.test_golive_results tests.test_lifetime_cap_guard tests.test_golive_activation tests.test_golive_results_fix1 tests.test_golive_results_fix2 tests.test_golive_results_acca tests.test_golive_results_accb tests.test_golive_results_accc tests.test_golive_results_accd tests.test_golive_results_acce tests.test_golive_results_accf tests.test_golive_results_accg tests.test_golive_results_acch tests.test_golive_transport tests.test_golive_routing tests.test_review_verdict_required
 ~/Code/temp/orchestrator-child-liveness/tools/run-tests.sh ~/Code/temp/g4f4d fix/113-f4d root test_generate_test_metadata tests.test_s1_launch_metadata
-COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --module codex:tests.test_golive_results_fix1
+COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --module codex:tests.test_golive_results_fix1 --module codex:tests.test_golive_results_accb --module codex:tests.test_golive_results
 ```
 
-Private evidence for owner cleanup: `/private/tmp/g4f4d-round1-{red,497-red,overlap-red,focused,focused2,full,full2}.log`, `/private/tmp/g4f4d-round1-{root,metadata}.log`, the two catalogue-generation outputs and wrapper directories named there. Product snapshots and helper scripts under the same prefix are temporary evidence only; no handoff depends on their continued existence. No new outgoing handoff; primary native activation/independent acceptance are existing gates.
+## Outgoing hand-offs
+
+| ID | Source | Exact obligation | Proof | Receiver/stage |
+| --- | --- | --- | --- | --- |
+| H-G4F4D-1 | `packages/codex-agents/tests/test_golive_activation.py:747` | Rerun the complete 16-module F4d command above outside the sandbox on this candidate and prove custody boot succeeds before acceptance. | native | Primary / F4d acceptance |
+
+Native escalation was attempted and rejected with **“approval request failed”**. This is an execution-permission failure, not a claimed native pass. The existing independent confirmation gate remains with the primary. No new owner decision is requested; Runner stays OFF.
+
+No raw logs or evidence files were added to the worktree. Required wrappers retain their own private temporary artifacts. Temporary source snapshots/helper scripts under `/private/tmp/g4f4d-*` are for owner cleanup; the durable handoff is this summary and the tests, not those files.
