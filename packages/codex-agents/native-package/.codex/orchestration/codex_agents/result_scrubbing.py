@@ -107,7 +107,8 @@ def _wrap_suffix(text, complete=False):
     return max((len(wrap) for wrap in choices if text.endswith(wrap)), default=0)
 
 
-_BASE64_TOKEN = re.compile(r'[A-Za-z0-9+/_-](?:' + _BASE64_WRAP + r'?[A-Za-z0-9+/_=-])*')
+_BASE64_TOKEN = re.compile(r'[A-Za-z0-9+/_-](?:' + _BASE64_WRAP
+                           + r'?[A-Za-z0-9+/_-])*(?:' + _BASE64_WRAP + r'?=){0,2}')
 
 _BASE64_PIECES = re.compile(_BASE64_WRAP + '|' + _BASE64_TOKEN.pattern)
 
@@ -212,6 +213,8 @@ class ResultScrubber:
         self._left_context_bytes = 0
         self._left_context_key_bytes = 0
         self._carry = {}
+        self._short_token_suffix = {}
+        self._short_token_bytes = 0
         self._pending = deque()
         self._pending_sizes = {}
         self._pending_bytes = 0
@@ -282,6 +285,8 @@ class ResultScrubber:
                     raise ValueError(REFUSAL)
                 self._identities[path] = identity
         if self._values != old or not self._forms:
+            self._short_token_suffix.clear()
+            self._short_token_bytes = 0
             self._forms = tuple(sorted({form for value in self._values for form in ({value} if len(value) < MIN_TRUNCATED_PREFIX else _forms(value))}, key=len, reverse=True))
             short = {value for value in self._values if len(value) < MIN_SECRET_LENGTH}
             self._base64_forms = {form for value in self._values if len(value) >= MIN_TRUNCATED_PREFIX
@@ -334,13 +339,21 @@ class ResultScrubber:
                 start = decoded.find(secret)
                 while start != -1:
                     stop = start + len(secret)
-                    if not any(start < right and stop > left for left, right in ranges):
-                        ranges.append((start, stop))
+                    ranges.append((start, stop))
                     start = decoded.find(secret, start + 1)
+            # Merge only overlapping byte intervals, in source order. Adjacent
+            # copies keep their individual markers; no occurrence searches all
+            # previously accepted ranges.
+            merged = []
+            for start, stop in sorted(ranges):
+                if merged and start < merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(stop, merged[-1][1]))
+                else:
+                    merged.append((start, stop))
             _, positions = _unwrapped(match[0])
             prefix = len(context) if context and not _BASE64_WRAPS.sub('', text[:match.start()]) else 0
             spans = []
-            for start, stop in sorted(ranges):
+            for start, stop in merged:
                 left = start * 8 // 6 - prefix
                 right = (stop * 8 + 5) // 6 - prefix
                 if stop == len(decoded):
@@ -393,9 +406,15 @@ class ResultScrubber:
 
     def _text(self, value, protected=False):
         from .bridge import _SECRET_ASSIGNMENT
-        if not protected:
-            for start, end in reversed(list(self._short_base64_spans(value))):
-                value = value[:start] + '[removed]' + value[end:]
+        spans = list(self._short_base64_spans(value))
+        if protected and spans:
+            raise ValueError(REFUSAL)
+        if spans:
+            pieces, cursor = [], 0
+            for start, end in spans:
+                pieces.extend((value[cursor:start], '[removed]'))
+                cursor = end
+            value = ''.join((*pieces, value[cursor:]))
         for matcher in (self._protected_matchers if protected else self._matchers):
             value = matcher.sub('[removed]', value)
         if not protected:
@@ -429,6 +448,8 @@ class ResultScrubber:
         except (OSError, ValueError, UnicodeError, RecursionError, UnsafeRecord):
             self._failed = True
             self._carry.clear()
+            self._short_token_suffix.clear()
+            self._short_token_bytes = 0
             self._left_context.clear()
             self._base64_context.clear()
             self._left_context_sizes.clear()
@@ -507,6 +528,33 @@ class ResultScrubber:
                 inserted = True
             offset = limit
 
+    def _replace_short_spans(self, slots, spans):
+        # Ordered disjoint spans address the original concatenated source.
+        # Visit each span/slot once and serialize each changed field once.
+        index, offset = 0, 0
+        for frame, node, key in slots:
+            text = node[key]
+            limit = offset + len(text)
+            pieces, cursor = [], 0
+            while index < len(spans) and spans[index][0] < limit:
+                start, end = spans[index]
+                pieces.append(text[cursor:max(0, start - offset)])
+                if start >= offset:
+                    pieces.append('[removed]')
+                cursor = min(end - offset, len(text))
+                if end > limit:
+                    break
+                index += 1
+            pieces.append(text[cursor:])
+            clean = ''.join(pieces)
+            if clean != text:
+                node[key] = clean
+                change = (len(json.dumps(clean, ensure_ascii=False).encode('utf-8'))
+                          - len(json.dumps(text, ensure_ascii=False).encode('utf-8')))
+                self._pending_sizes[id(frame)] += change
+                self._pending_bytes += change
+            offset = limit
+
     @staticmethod
     def _key_size(key):
         # Charge tuples/strings plus conservative dict/set/index bookkeeping.
@@ -570,8 +618,30 @@ class ResultScrubber:
         self._continuation_sizes.clear()
         self._continuation_bytes = 0
 
+    @staticmethod
+    def _extend_short_token(suffix, piece):
+        # Only the unfinished wrap is carried between frames. Padding or a
+        # delimiter resolves the held token, including assignment boundaries.
+        text = 'A' + suffix + piece
+        wrap = _wrap_suffix(text, complete=True)
+        body = text[:-wrap] if wrap else text
+        if '=' in body or not _BASE64_TOKEN.fullmatch(body):
+            return None
+        return text[-wrap:] if wrap else ''
+
+    def _hold_short_token(self, key, suffix=None):
+        previous = self._short_token_suffix.pop(key, None)
+        if previous is not None:
+            self._short_token_bytes -= previous[1]
+        if suffix is not None:
+            size = (previous[1] - len(previous[0]) if previous is not None
+                    else self._key_size(key)) + len(suffix)
+            self._short_token_suffix[key] = (suffix, size)
+            self._short_token_bytes += size
+
     def _resolve(self, key, closing=False):
         from .bridge import _SECRET_ASSIGNMENT
+        self._hold_short_token(key)
         slots = self._carry[key]
         originals = [node[field] for _, node, field in slots]
         left_context = self._left_context.get(key, '')
@@ -592,8 +662,7 @@ class ResultScrubber:
             if len(continuation) != len(text) - prefix or closing:
                 self._end_continuation(key)
             text = text[:prefix] + text[prefix + consumed:]
-        for start, end in reversed(list(self._short_base64_spans(text, closing, encoded_context))):
-            self._replace(slots, start, end, '[removed]')
+        self._replace_short_spans(slots, list(self._short_base64_spans(text, closing, encoded_context)))
         text = ''.join(node[field] for _, node, field in slots)
         # Apply each pattern to the current text, distributing edits into original
         # fields. No held bytes ever migrate to a different frame or item.
@@ -639,7 +708,8 @@ class ResultScrubber:
                     tail = max(tail, size)
         # Short auth words are held but are not themselves evidence of a secret.
         redaction_tail = tail
-        tail = max(tail, auth_tail, self._short_base64_tail(text) if not closing else 0)
+        short_tail = self._short_base64_tail(text) if not closing else 0
+        tail = max(tail, auth_tail, short_tail)
         auth = _AUTH_TAIL.search(text)
         if auth:
             if len(auth[0]) - len(auth[0].rstrip('.')) >= MAX_AUTH_DOTS:
@@ -679,6 +749,11 @@ class ResultScrubber:
             if self._short_matchers:
                 self._set_left_context(key, left_context, self._encoded_prefix(encoded_context, ''.join(released)))
             self._carry[key] = retained
+            if short_tail and self._short_boundary_pattern.search(
+                    _BASE64_WRAPS.sub('', text[-short_tail:])):
+                suffix = self._extend_short_token('', text[-short_tail:])
+                if suffix is not None:
+                    self._hold_short_token(key, suffix)
             if key in self._auth_continuations:
                 self._auth_continuations[key] = sum(len(node[field]) for _, node, field in retained) - auth_tail
         else:
@@ -692,7 +767,9 @@ class ResultScrubber:
                                        self._encoded_prefix(encoded_context, ''.join(originals)))
 
     def _drain(self):
-        blocked = {id(frame) for slots in self._carry.values() for frame, _, _ in slots}
+        # Pending frames drain in order. Each stream's first held frame blocks
+        # all its later frames, so extending one token never scans its history.
+        blocked = {id(slots[0][0]) for slots in self._carry.values() if slots}
         output = []
         while self._pending and id(self._pending[0]) not in blocked:
             frame = self._pending.popleft()
@@ -752,7 +829,12 @@ class ResultScrubber:
                     stream = (identity, kind, path)
                     active_paths.add(stream)
                     self._carry.setdefault(stream, []).append((clean, node, key))
-                    self._resolve(stream, closing=final)
+                    held = self._short_token_suffix.get(stream)
+                    suffix = self._extend_short_token(held[0], item) if held is not None and not final else None
+                    if suffix is None:
+                        self._resolve(stream, closing=final)
+                    else:
+                        self._hold_short_token(stream, suffix)
                 else:
                     node[key] = walk(item, path, protected)
             def walk(node, path=(), protected=False):
@@ -783,12 +865,14 @@ class ResultScrubber:
                     if key[0] == identity:
                         self._set_left_context(key)
             if (self._pending_bytes + self._left_context_bytes + self._left_context_key_bytes
-                    + self._continuation_bytes > MAX_INSPECTION_BYTES):
+                    + self._continuation_bytes + self._short_token_bytes > MAX_INSPECTION_BYTES):
                 raise ValueError(REFUSAL)
             return self._drain()
         except (OSError, ValueError, UnicodeError, RecursionError, UnsafeRecord, TypeError, AttributeError):
             self._failed = True
             self._carry.clear()
+            self._short_token_suffix.clear()
+            self._short_token_bytes = 0
             self._left_context.clear()
             self._base64_context.clear()
             self._left_context_sizes.clear()
@@ -805,6 +889,8 @@ class ResultScrubber:
         for key in list(self._carry):
             self._resolve(key, closing=True)
         self._clear_continuations()
+        self._short_token_suffix.clear()
+        self._short_token_bytes = 0
         self._left_context.clear()
         self._base64_context.clear()
         self._left_context_sizes.clear()
