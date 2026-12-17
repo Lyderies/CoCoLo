@@ -404,6 +404,8 @@ class _Forward:
         self.response = None
         self.sent = False
         self.completion_mutex = threading.Lock()
+        self.completion_thread = None
+        self.completion_requested = threading.Event()
         self.completion_recorded = False
         self.successful = None
         self.record_failed = False
@@ -439,8 +441,9 @@ class _Forward:
 
     def cleanup_complete(self):
         upstream = self.upstream
-        return (not isinstance(upstream, VerifiedUpstream)
-                or (upstream._closed.is_set() and not upstream._closer.is_alive()))
+        return ((self.completion_thread is None or not self.completion_thread.is_alive())
+                and (not isinstance(upstream, VerifiedUpstream)
+                     or (upstream._closed.is_set() and not upstream._closer.is_alive())))
 
     def _run(self, exchange):
         try:
@@ -463,6 +466,7 @@ class _Forward:
                     if self.finish is not None:
                         self.finish(self)
                 finally:
+                    self.completion_requested.set()
                     self.done.set()
 
 
@@ -706,6 +710,21 @@ class ProxyTransport:
                 else:
                     current.completion_recorded = True
 
+        def completion_retry(current):
+            current.completion_requested.wait()
+            complete(current)
+
+        def caller_complete(current):
+            # Callers never acquire completion_mutex or run a recorder. The helper
+            # is published at admission, so stop cannot miss its cleanup custody.
+            current.completion_requested.set()
+            if current.completion_recorded:
+                return time.monotonic() < current.deadline
+            pending = current.completion_thread
+            pending.join(max(0, current.deadline - time.monotonic()))
+            return (time.monotonic() < current.deadline
+                    and not pending.is_alive() and current.completion_recorded)
+
         try:
             if self.record is not None:
                 self.record(peer, host, "error", "request pending policy check")
@@ -753,6 +772,9 @@ class ProxyTransport:
 
                 operation = self._operation = _Forward(exchange)
                 operation.finish = complete
+                operation.completion_thread = threading.Thread(
+                    target=completion_retry, args=(operation,), name='trusted-login-complete', daemon=True)
+                operation.completion_thread.start()
                 operation.thread.start()
             # No request I/O holds the lifecycle mutex. A single monotonic deadline
             # includes factory, TLS connect, credential hook, send and complete read.
@@ -762,9 +784,9 @@ class ProxyTransport:
                 if not timely:
                     operation.cancel(deadline=operation.deadline)
                     _refuse()
-            # Logging may cross the request deadline. The operation was judged
-            # before logging, but retirement still invalidates its response.
-            complete(operation)
+            # Persistence can outlive the caller, but cannot extend its deadline.
+            if not caller_complete(operation):
+                _refuse()
             with self._mutex:
                 self._check_peer(peer)
                 candidate = operation.response
@@ -776,11 +798,14 @@ class ProxyTransport:
         except Exception:
             pass
         finally:
-            # A cancelled worker may not have returned yet. Preserve evidence
-            # before refusing its caller without waiting for unbounded hooks.
+            # A cancelled worker may not have returned yet. Retain a persistence
+            # participant without making the caller wait past its deadline.
             if operation is not None:
-                complete(operation)
-                if operation.record_failed:
+                if response is None:
+                    # An exceptional wait may bypass the timeout cancellation.
+                    operation.cancelled.set()
+                retained = caller_complete(operation)
+                if not retained or operation.record_failed:
                     response = None
         if response is not None:
             return response
@@ -846,7 +871,8 @@ class ProxyTransport:
             operation = self._operation
         if operation is not None and not operation.cancel(deadline=deadline):
             return False
-        for pending in (operation.thread if operation is not None else None, thread):
+        for pending in (operation.thread if operation is not None else None,
+                        operation.completion_thread if operation is not None else None, thread):
             if pending is not None:
                 pending.join(max(0, deadline - time.monotonic()))
                 if pending.is_alive():
