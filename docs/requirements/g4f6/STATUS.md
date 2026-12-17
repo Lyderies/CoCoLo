@@ -91,3 +91,13 @@ tools/run-tests.sh ~/Code/temp/g4f6 fix/113-f6 codex tests.test_g4f6_owner tests
 For the primary's red commit: stage the red-test file and catalogue against
 54fb0d956. Green contains runner.py and requirement/status/assertion/evidence docs.
 No git commit, full/heavy run, push or installation was performed by this builder.
+
+## Accepted dark (D1879, 18 Dec): independent decision A (Claude and Codex ready-with-corrections)
+`orch run` returns RUNNER_OFF before Runner construction while the container gate is closed; no regression in available commands.
+ACTIVATION BLOCKERS (follow-up unit F6d, failing tests first):
+- H-G4F6-1 (HIGH) current runner.lock check before launch (after _start_launch_record) and before each later send (pre-existing gap).
+- H-G4F6-2 (MED) shutdown intent visible to stopping(); no failed_start retries and no save_state after authority release.
+- H-G4F6-3 (HIGH) owner-check OSError on fresh Codex construction (retries, later starts) escapes the personal-instructions handler:
+  authority loss is a controlled stop before further writes.
+- H-G4F6-4 (MED) shutdown during _prepare_runner_writer must not reserve a writer (verification ignores shutdown intent).
+- Keep the registered-store authority refusal before provider construction (G4F6-OWNER, D1048); test a clean early refusal.
