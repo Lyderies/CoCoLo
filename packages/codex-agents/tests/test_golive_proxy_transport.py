@@ -177,7 +177,7 @@ class TransportTests(unittest.TestCase):
         results = []
         def send(**kwargs):
             entered.set()
-            release.wait()
+            self.assertTrue(release.wait(3), "send/recorder release timed out")
             return api.ProxyResponse(200, b'{}')
         self.upstream.send.side_effect = send
         self.upstream.close.side_effect = release.set if retire else None
@@ -197,6 +197,10 @@ class TransportTests(unittest.TestCase):
                 worker.join(1)
                 self.assertFalse(worker.is_alive())
                 self.assertEqual(['refused'], results)
+                helper = getattr(self.transport._operation, 'completion_thread', None)
+                if helper is not None:
+                    helper.join(1)
+                    self.assertFalse(helper.is_alive())
                 self.assertEqual(1, len(self.completion_rows(rows)))
                 self.assertEqual('error', self.completion_rows(rows)[0][2])
                 operation = self.transport._operation
@@ -225,10 +229,12 @@ class TransportTests(unittest.TestCase):
         results = []
         def verify(host):
             verifying.set()
-            return release_verify.wait(2)
+            self.assertTrue(release_verify.wait(2))
+            return True
         def pause_stop(timeout):
             retiring.set()  # stop has published retirement, before operation.cancel
-            return release_stop.wait(2)
+            self.assertTrue(release_stop.wait(2))
+            return True
         def request():
             try:
                 self.request()
@@ -286,13 +292,13 @@ class TransportTests(unittest.TestCase):
             def paused_wait(timeout):
                 complete = wait(timeout)
                 caller_paused.set()
-                resume_caller.wait()
+                self.assertTrue(resume_caller.wait(3), "caller resume timed out")
                 return complete
             result.done.wait = paused_wait
             return result
         def send(**kwargs):
             entered.set()
-            release.wait()
+            self.assertTrue(release.wait(3), "send/recorder release timed out")
             return api.ProxyResponse(200, b'{}')
         self.upstream.send.side_effect = send
         self.upstream.close.side_effect = release.set
@@ -339,6 +345,208 @@ class TransportTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 writer.write({'run': 'after'})
         self.assertEqual(prefix, Path(log.path).read_bytes())
+
+    @requirements('U21C2-R3', 'U21C2-R4')
+    def test_caller_final_completion_before_sent_prevents_late_admission(self):
+        self.start_fake()
+        original = api._Forward
+        for context in ('timeout', 'exception'):
+            with self.subTest(context=context):
+                verifying, release = threading.Event(), threading.Event()
+                attempts = []
+                self.upstream.send.reset_mock()
+                def verify(host):
+                    verifying.set()
+                    self.assertTrue(release.wait(3))
+                    return True
+                def record(*row):
+                    if row[3] == 'provider request completed':
+                        attempts.append(row)
+                        raise OSError('late worker recorder fails without fallback')
+                self.upstream.verify.side_effect = verify
+                self.transport.record = record
+                def operation(exchange):
+                    current = original(exchange)
+                    def wait(_):
+                        self.assertTrue(verifying.wait(1))
+                        self.assertFalse(current.sent)
+                        if context == 'exception':
+                            raise OSError('caller wait failed before send admission')
+                        return False  # force production timeout/cancel branch
+                    current.done.wait = wait
+                    return current
+                with mock.patch.object(api, '_Forward', side_effect=operation):
+                    try:
+                        with self.assertRaises(api.ProxyRefused):
+                            self.request()
+                        current = self.transport._operation
+                        self.assertFalse(current.sent)
+                        cancelled_before_release = current.cancelled.is_set()
+                    finally:
+                        release.set()
+                        current = self.transport._operation
+                        current.thread.join(2)
+                        helper = getattr(current, 'completion_thread', None)
+                        if helper is not None:
+                            helper.join(2)
+                            self.assertFalse(helper.is_alive())
+                self.assertFalse(current.thread.is_alive())
+                self.assertTrue(not current.sent or current.completion_recorded,
+                                'late worker recorder failure lost the completion after final caller exit')
+                self.assertTrue(cancelled_before_release)
+                self.upstream.send.assert_not_called()
+                self.assertEqual([], attempts, 'cancellation must close late admission')
+
+    @requirements('U21C2-R3')
+    def test_stalled_worker_recorder_forced_timeout_respects_caller_deadline(self):
+        self.start_fake()
+        entered, release = threading.Event(), threading.Event()
+        rows, results = [], []
+        def record(*row):
+            if row[3] == 'provider request completed':
+                entered.set()
+                self.assertTrue(release.wait(3))
+            rows.append(row)
+        self.transport.record = record
+        original = api._Forward
+        def operation(exchange):
+            current = original(exchange)
+            def timeout(_):
+                self.assertTrue(entered.wait(1))
+                self.assertTrue(current.successful)
+                return False  # directly exercise done.wait() == False, timely branch
+            current.done.wait = timeout
+            return current
+        def request():
+            try:
+                results.append(self.request())
+            except api.ProxyRefused:
+                results.append('refused')
+        with mock.patch.object(api, '_Forward', side_effect=operation), \
+                mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', .1):
+            caller = threading.Thread(target=request)
+            caller.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                caller.join(.5)
+                self.assertFalse(caller.is_alive(), 'completion lock exceeded caller deadline')
+                self.assertEqual(['refused'], results)
+                self.assertFalse(self.transport.stop(deadline=time.monotonic() + .05))
+            finally:
+                release.set()
+                caller.join(2)
+                self.transport._operation.thread.join(2)
+                helper = getattr(self.transport._operation, 'completion_thread', None)
+                if helper is not None:
+                    helper.join(2)
+                    self.assertFalse(helper.is_alive())
+        self.assertEqual(1, len(self.completion_rows(rows)))
+        self.assertTrue(self.transport._operation.completion_recorded)
+
+    @requirements('U21C2-R3')
+    def test_stalled_caller_recorder_retains_custody_after_worker_exits(self):
+        self.start_fake()
+        entered, release = threading.Event(), threading.Event()
+        rows, attempts, results = [], [], []
+        def record(*row):
+            if row[3] == 'provider request completed':
+                attempts.append(row)
+                if len(attempts) == 1:
+                    raise OSError('worker recorder failed without fallback')
+                entered.set()
+                self.assertTrue(release.wait(3))
+            rows.append(row)
+        self.transport.record = record
+        def request():
+            try:
+                results.append(self.request())
+            except api.ProxyRefused:
+                results.append('refused')
+        with mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', .1):
+            caller = threading.Thread(target=request)
+            caller.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                caller.join(.5)
+                self.assertFalse(caller.is_alive(), 'caller ran the stalled recorder itself')
+                self.assertEqual(['refused'], results)
+                current = self.transport._operation
+                self.assertFalse(current.thread.is_alive())
+                self.assertFalse(current.cleanup_complete(), 'helper must retain custody')
+                self.assertFalse(self.transport.stop(deadline=time.monotonic() + .05))
+                self.assertIsNotNone(self.transport._lock_file)
+                sends = self.upstream.send.call_count
+                with self.assertRaises(api.ProxyRefused):
+                    self.request()
+                self.assertEqual(sends, self.upstream.send.call_count)
+            finally:
+                release.set()
+                caller.join(2)
+                current = self.transport._operation
+                current.thread.join(2)
+                helper = getattr(current, 'completion_thread', None)
+                if helper is not None:
+                    helper.join(2)
+                    self.assertFalse(helper.is_alive())
+        self.assertEqual(1, len(self.completion_rows(rows)))
+        self.assertTrue(current.completion_recorded)
+        self.assertTrue(current.cleanup_complete())
+
+    @requirements('U21C2-R3')
+    def test_completion_mutex_all_caller_contexts_are_bounded(self):
+        self.start_fake()
+        original = api._Forward
+        for context in ('normal', 'timeout', 'exception'):
+            with self.subTest(context=context):
+                sent, release = threading.Event(), threading.Event()
+                rows, results = [], []
+                self.transport.record = lambda *row: rows.append(row)
+                def send(**kwargs):
+                    sent.set()
+                    self.assertTrue(release.wait(3))
+                    return api.ProxyResponse(200, b'{}')
+                self.upstream.send.side_effect = send
+                def operation(exchange):
+                    current = original(exchange)
+                    # The original revision predates this lock; supply the
+                    # fixture so that revision still executes the same schedule.
+                    if not hasattr(current, 'completion_mutex'):
+                        current.completion_mutex = threading.Lock()
+                    self.assertTrue(current.completion_mutex.acquire(timeout=1))
+                    def wait(_):
+                        self.assertTrue(sent.wait(1))
+                        if context == 'exception':
+                            raise OSError('caller wait failed')
+                        return context == 'normal'
+                    current.done.wait = wait
+                    return current
+                def request():
+                    try:
+                        results.append(self.request())
+                    except api.ProxyRefused:
+                        results.append('refused')
+                with mock.patch.object(api, '_Forward', side_effect=operation), \
+                        mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', .1):
+                    caller = threading.Thread(target=request)
+                    caller.start()
+                    try:
+                        self.assertTrue(sent.wait(1))
+                        caller.join(.5)
+                        self.assertFalse(caller.is_alive(), context + ' waited for completion_mutex')
+                        self.assertEqual(['refused'], results)
+                    finally:
+                        current = self.transport._operation
+                        current.completion_mutex.release()
+                        release.set()
+                        caller.join(2)
+                        current.thread.join(2)
+                        helper = getattr(current, 'completion_thread', None)
+                        if helper is not None:
+                            helper.join(2)
+                            self.assertFalse(helper.is_alive())
+                self.assertFalse(current.thread.is_alive())
+                self.assertEqual(1, len(self.completion_rows(rows)))
+                self.assertTrue(current.completion_recorded)
 
     @requirements('U21C2-R3')
     def test_completion_recorder_raises_once_other_participant_retains_one_row(self):
@@ -447,7 +655,7 @@ class TransportTests(unittest.TestCase):
         def record(*row):
             if row[3] == 'provider request completed':
                 entered.set()
-                release.wait()
+                self.assertTrue(release.wait(3), "send/recorder release timed out")
             rows.append(row)
         self.transport.record = record
         def request():
@@ -484,7 +692,10 @@ class TransportTests(unittest.TestCase):
                 self.assertFalse(worker.is_alive())
                 self.assertEqual([], errors)
                 self.assertEqual(1, len(self.completion_rows(rows)))
-                self.assertEqual(['refused'] if stop else [api.ProxyResponse(200, b'{}')], results)
+                self.assertEqual(['refused'], results)
+                if not stop:
+                    self.assertTrue(self.transport._operation.successful)
+                    self.assertEqual('allow', self.completion_rows(rows)[0][2])
             finally:
                 release.set()
                 worker.join(2)
@@ -715,7 +926,7 @@ class TransportTests(unittest.TestCase):
 
         def read(_):
             entered.set()
-            released.wait(2)
+            self.assertTrue(released.wait(2))
             return b'partial'
 
         response.read.side_effect = read
@@ -766,7 +977,7 @@ class TransportTests(unittest.TestCase):
         connection.request.side_effect = lambda *a, **kw: time.sleep(0.04)
         response = connection.getresponse.return_value
         response.status = 200
-        response.read.side_effect = lambda _: (released.wait(0.5), b'partial')[1]
+        response.read.side_effect = lambda _: (self.assertTrue(released.wait(0.5)), b'partial')[1]
         self.transport.upstream_factory = api.VerifiedUpstream
         with mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', 0.12, create=True), \
                 mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection):
@@ -815,7 +1026,7 @@ class TransportTests(unittest.TestCase):
 
         def connect():
             entered.set()
-            release.wait(2)
+            self.assertTrue(release.wait(2))
 
         connection.connect.side_effect = connect
         self.transport.upstream_factory = api.VerifiedUpstream
@@ -923,7 +1134,7 @@ class TransportTests(unittest.TestCase):
             sock.shutdown.side_effect = lambda *_: release.set()
         def block(*args, **kwargs):
             entered.set()
-            release.wait(2)
+            self.assertTrue(release.wait(2))
             raise OSError('cancelled synthetic connection')
         raw.connect.side_effect = block if phase == 'connect' else None
         tls.do_handshake.side_effect = block if phase == 'handshake' else None
@@ -996,11 +1207,11 @@ class TransportTests(unittest.TestCase):
         connection.sock.shutdown.side_effect = lambda *_: finish_read.set()
         def read(_):
             reading.set()
-            finish_read.wait(2)
+            self.assertTrue(finish_read.wait(2))
             return b'{}'
         def close():
             closing.set()
-            finish_close.wait(2)
+            self.assertTrue(finish_close.wait(2))
         connection.getresponse.return_value.read.side_effect = read
         connection.getresponse.return_value.status = 200
         connection.close.side_effect = close
@@ -1044,7 +1255,7 @@ class TransportTests(unittest.TestCase):
         original = self.transport._certificates if phase == 'certificates' else self.network.start
         def blocked(*args):
             entered.set()
-            release.wait(2)
+            self.assertTrue(release.wait(2))
             return original(*args)
         def start():
             try:
@@ -1094,7 +1305,7 @@ class TransportTests(unittest.TestCase):
         connection.getresponse.return_value.read.return_value = b'{}'
         def close():
             closing.set()
-            release.wait(2)
+            self.assertTrue(release.wait(2))
         connection.close.side_effect = close
         self.transport.upstream_factory = api.VerifiedUpstream
         with mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection), \

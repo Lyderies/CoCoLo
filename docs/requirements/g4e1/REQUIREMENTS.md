@@ -37,3 +37,17 @@ control repository's `tools/run-tests.sh`. Primary owns re-pins and native
 acceptance evidence.
 
 Fix-round merge bar: failed rollback refuses subsequent appends under the writer lock/flock. A blocked recorder cannot delay retirement beyond the stop deadline. Judge operation success against its deadline before logging latency; deterministic event schedules must prove caller recording while the worker remains pending and exactly once after late completion.
+
+Fix round 2 (last), caller-deadline clarification: a stalled completion recorder
+or completion mutex must not hold the caller past its remaining deadline. Refuse
+plainly at expiry; persistence may finish in a tracked participant after refusal,
+with cleanup custody retained until that participant finishes. This supersedes
+“retain evidence before returning” only when persistence exceeds that deadline;
+evidence must still be retained exactly once. Caller normal, timeout and exception
+cleanup paths all obey the same bound. Prove pre-sent caller completion followed
+by late admission unreachable using cancellation and the admission/publication
+critical section, or preserve evidence despite a late worker recorder failure.
+Codex builder leaves tests and runtime uncommitted; primary owns commits.
+Unsuccessful caller-finally must close send admission even when the caller's
+wait raises before the normal timeout cancellation. Such a caller cannot leave a
+later-admitted exchange with only one failing recorder participant.
