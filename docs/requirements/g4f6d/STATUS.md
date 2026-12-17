@@ -1,5 +1,94 @@
 # G4 F6d status
 
+## Fix round 2 — 2026-12-18
+
+Base: fix/113-f6d at 18bbafd73. Runner OFF. This round's changes are
+uncommitted; no git commit was run. Earlier sections below are historical.
+Scope: ONLY the startup drain/acknowledgement race, deterministic flock proof,
+and lost forced reconciliation in the latest confirmation verdict:
+040-g4-f6d-confirm-run-20261218-073841/vresult.json (control checkout).
+
+- H-G4F6-2: `drain_inbox` and `flush_acks` now hold the retirement mutex.
+  `_runner_write` observes current descriptor/inode/OS-lock ownership before
+  effects, including startup sync/question writers; each acknowledgement also
+  reobserves ownership immediately before `core.ack`. Serialized shutdown
+  writers can observe the lock without requiring the run thread. On observed
+  loss, cleanup fences subsequent writes while continuing resource retirement.
+  Retired drains cannot process commands, clear dirty or publish acknowledgements.
+  `save_state` returns True only after its durable atomic write; a skipped save
+  returns None, keeps dirty set and stops the drain before acknowledgement.
+- Four existing flock tests now observe TWO actual failed LOCK_NB acquisitions
+  against a separately held OS lock. They freeze monotonic time at 100 (deadline
+  101), block the second failure until shutdown intent is observed, and require
+  shutdown completion while the external holder still owns the lock. A separate
+  fake-clock test advances 100 -> 100.5 -> 101 with cancellation always false,
+  requiring three failed acquisitions before deadline expiry. Immediate
+  abandonment fails all four cancellation tests (4.755 s); ignoring cancellation
+  and relying only on expiry also fails all four (3.524 s). These temporary
+  product mutations were restored before final validation.
+- Forced goal decision reconciliation remains pending after a failed pass and
+  clears only on success. The test consumes a real goal trigger, times out at
+  the record-lock boundary with unchanged decision signature, then reconciles
+  on the next ordinary step at the same clock value, without a second iteration
+  or minute tick. A third pass verifies that successful reconciliation clears
+  the pending force.
+
+Red-test file: packages/codex-agents/tests/test_g4f6_owner.py.
+Exact-base product wrapper: 49 tests, 4 failures / 0 errors in 13.812 s,
+BEFORE product edits. These four new OwnerConstructionTests regressions are
+red -> green under existing H-G4F6-2 (no new requirement/module/stage/layer):
+
+- test_startup_retry_drain_after_shutdown_keeps_dirty_and_never_acks
+- test_external_unlock_before_ack_preserves_pending_and_staging
+- test_skipped_staging_save_does_not_clear_dirty_or_ack
+- test_forced_decisions_timeout_retries_without_new_trigger_or_tick
+
+The fifth new test,
+test_record_lock_deadline_requires_failed_acquisition_and_retry, passes on
+base and candidate: it strengthens proof for the already-correct bounded lock
+implementation. Existing flock assertion changes are mapped old -> new in
+assertions.md; no existing run-return or routing-count pin changed this round.
+Primary red-commit guidance: take the four regressions above against base
+product; the fifth test and four strengthened tests validate existing lock
+behavior. Keep the durable-save receipt and writer fencing with green product.
+
+Validation (all runs ENDED; no wrapper or scheduler remains in flight):
+
+- Focused owner + routing + S36e goal-runner wrapper: 167 tests pass, longest
+  lane 25.230 s (owner 49/49, 16.020 s; routing 68/68; goal-runner 50/50).
+  /private/tmp/g4f6d-fix2-green3.log.
+- Owner scheduler: 49 pass, 14.9 s, metadata_errors: [], failed_units: [].
+  /private/tmp/g4f6d-fix2-metadata.log; logs /private/tmp/pti5rtxmzr/.
+- Root test_generate_test_metadata + tests.test_s1_launch_metadata: 9 pass,
+  18.011 s, metadata_errors: []; /private/tmp/g4f6d-fix2-root.log.
+- Catalogue regenerated twice byte-identically; SHA256
+  3029e49189a7bb5f9d1f2a1f21be1eb94f17d1c280061a0632741cf1299e2f09.
+  Five checks added under existing H-G4F6-2. Repository Ruff 0.16.3 and
+  git diff --check pass.
+- Required 17-module wrapper (exact module list retained in the native command
+  below, including test_audit_a4r_runner and test_s32_runner_lifetime):
+  391 completed tests, 30 failures / 0 errors, longest completed lane 857.617 s.
+  Audit lane 1 hit the 900 s cap without a summary; this is NOT a full green
+  run. Completed failures are 21 custody, 8 authority/lifetime/runner/scope,
+  and the activation boot-identity check. All owner tests pass in that run.
+  /private/tmp/g4f6d-fix2-f6-sandbox.log and
+  /private/tmp/claude-501/rt-g4f6d-95063/.
+
+The requested native 17-module invocation was rejected BEFORE execution by
+automatic approval review: `approval request failed`. Sandbox `ps` was denied;
+its native read-only retry was also rejected with `approval request failed`.
+No descendant cleanup is claimed and no unverified PID was killed. Raw red,
+mutation and validation logs stay in /private/tmp, never in the repository:
+g4f6d-fix2-red.log, g4f6d-fix2-mutant-abandon.log,
+g4f6d-fix2-mutant-deadline-only.log, and the validation paths above.
+
+H-G4F6D-NATIVE-1 remains OPEN for the primary's acceptance stage and now covers
+this Fix round 2 candidate: inspect current process identities and clean any
+disposable test descendants, then run all 17 named modules natively. Its source
+is this validation paragraph and the existing Outgoing hand-offs entry below;
+proof class native, receiver primary before acceptance. Linux fdinfo and
+installed/live owner-store proof remain separate retained obligations.
+
 ## Fix round 1 — 2026-12-18
 
 Base: fix/113-f6d at 637847bbd. Runner OFF; changes left uncommitted.

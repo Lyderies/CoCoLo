@@ -5612,12 +5612,17 @@
   "checks": [
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_concurrent_shutdown_real_failed_start_no_retry_or_write_after_release",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_custody_publication_finishes_while_runner_mutex_is_held",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_external_unlock_before_ack_preserves_pending_and_staging",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_forced_decisions_timeout_retries_without_new_trigger_or_tick",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_pump_and_runner_poll_share_owner_then_transport_lock_order",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_record_lock_deadline_requires_failed_acquisition_and_retry",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cancels_goal_decisions_append_flock",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cancels_goal_decisions_folder_flock",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cancels_goal_proposals_flock",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cancels_inbox_folder_flock",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_skipped_staging_save_does_not_clear_dirty_or_ack",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_startup_orphan_close_after_shutdown_cannot_write",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_startup_retry_drain_after_shutdown_keeps_dirty_and_never_acks",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_startup_unreadable_custody_after_shutdown_cannot_write"
   ],
   "source": "tests/requirements/g4f6d.json#H-G4F6-2",

@@ -54,6 +54,16 @@ def _runner_write(method):
         with getattr(self, '_check_mutex', contextlib.nullcontext()):
             if getattr(self, '_checks_stopped', False) or getattr(self, '_authority_lost', False):
                 return None
+            if getattr(self, '_runner_lock_evidence', None) is not None:
+                try:
+                    self._observe_owner_lock()
+                except OSError as error:
+                    self._lose_contained_authority(error)
+                    if getattr(self, '_shutdown_requested', False):
+                        with self._custody_write_mutex:
+                            self._authority_lost = True
+                        return None  # cleanup still retires resources, without stale owner writes
+                    raise _RunnerAuthorityLost(str(error)) from error
             return method(self, *args, **kwargs)
     return write
 
@@ -371,6 +381,7 @@ class Runner:
         self.goal = None                # the attached goal engine (S36e); None keeps the runner exactly as before
         self._goal_triggers = []        # events that start an iteration: owner message, session start, unit finished ...
         self._goal_tick_at = 0.0
+        self._goal_decisions_pending = False
         self._goal_error = None
         self._handed_over = None        # context size of the session a hand-off just ended, for the owner's one line
         self._decisions_sig = None      # decisions.jsonl as last read for the goal (size, mtime, inode)
@@ -591,6 +602,7 @@ class Runner:
               "unfinished_groups": orch_proc.unfinished()}
         orch_records.atomic_write(self.state_dir / "state.json", st, durable=True,   # exclusive temp, fsync (r5)
                                   anchor=self.record_anchor)
+        return True  # explicit durable staging receipt; skipped writes return None
 
     def session_metered(self):
         return getattr(self.session.adapter, "metered", True)
@@ -819,11 +831,19 @@ class Runner:
                     or self.state_dir == self.project / '.orch'
                     or evidence is None or fd != evidence.fd):
                 raise OSError('A contained session requires an active owner-store runner holding its lock.')
-            info = os.fstat(fd)
-            held = os.stat(self.state_dir / 'runner.lock', follow_symlinks=False)
-            if evidence.identity != (info.st_dev, info.st_ino) or evidence.identity != (held.st_dev, held.st_ino):
-                raise OSError('The owner-store runner no longer holds the selected lock.')
-            evidence.verify()
+            self._observe_owner_lock()
+
+    def _observe_owner_lock(self):
+        """Observe current descriptor/inode ownership, also for serialized shutdown writers."""
+        evidence = self._runner_lock_evidence
+        fd = self._lock_fd
+        if evidence is None or fd != evidence.fd:
+            raise OSError('The owner-store runner no longer holds the selected lock.')
+        info = os.fstat(fd)
+        held = os.stat(self.state_dir / 'runner.lock', follow_symlinks=False)
+        if evidence.identity != (info.st_dev, info.st_ino) or evidence.identity != (held.st_dev, held.st_ino):
+            raise OSError('The owner-store runner no longer holds the selected lock.')
+        evidence.verify()
 
     def _open_runner_session(self, provider):
         # Factories only allocate inert, in-memory adapters: no reservation,
@@ -1301,7 +1321,9 @@ class Runner:
                 self._goal_tick_at = now + GOAL_TICK_SECONDS
                 engine.tick()
                 ran = True
-            self._goal_decisions(engine, force=bool(changed) or ran)
+            self._goal_decisions_pending = self._goal_decisions_pending or bool(changed) or ran
+            self._goal_decisions(engine, force=self._goal_decisions_pending)
+            self._goal_decisions_pending = False
             self._goal_error = None
         except Exception as e:      # noqa: BLE001 - the goal loop must never take the orchestrator down with it
             if self._goal_error != type(e).__name__:
@@ -1536,6 +1558,7 @@ class Runner:
         self.inbox_offset += pos
         return out
 
+    @_runner_write
     def drain_inbox(self):
         saved_inbox = self.inbox_offset
         msgs = self._read_inbox()
@@ -1555,7 +1578,8 @@ class Runner:
         for m in msgs:
             self._stage(m)
         if self._to_record or self.ledger.dirty or self.inbox_offset != saved_inbox:
-            self.save_state()      # offsets, held messages, questions and pending acknowledgements, together
+            if self.save_state() is not True:  # offsets, work and pending acknowledgements, together
+                return  # a skipped write cannot authorize acknowledgements or clear dirty
             self.ledger.dirty = False                                   # only once that save has succeeded
         todo, self._to_record = self._to_record, []
         for qid, m, unit, raw in todo:                                  # the records follow the saved state
@@ -1660,11 +1684,20 @@ class Runner:
                 self._stage(text, c["unit_id"], c.get("text") if c.get("action") == "message" else text)
         self.ledger.read(handle)
 
+    @_runner_write
     def flush_acks(self):
         """Write decided acknowledgements; one that cannot be written stays pending (and saved) for the next try."""
+        if self.ledger.dirty:
+            return
         pend = self.ledger.pending
         left = pend
         for i, a in enumerate(pend):
+            if getattr(self, '_runner_lock_evidence', None) is not None:
+                try:
+                    self._observe_owner_lock()
+                except OSError as error:
+                    self._lose_contained_authority(error)
+                    raise _RunnerAuthorityLost(str(error)) from error
             try:
                 self.core.ack({"command_id": a["command_id"], "action": a.get("action"), "unit_id": a.get("unit_id")},
                               a.get("state"), a.get("reason"))
