@@ -48,3 +48,12 @@ The sandbox denied macOS process inspection and creation of the end-to-end test 
 - The four focused tests went from seven failed assertions in 0.515 s to green in 0.512 s. Ruff passed. The two generated catalogues were byte-identical with SHA-256 `916f17d1e7b6a10520290002904bc4b09e9cd7bff37ad53035832e63f3a1e13d`. The targeted `parallel_tests.py` run reported `"metadata_errors": []`. Both catalogue checks and the lifetime-cap guard passed in the named runs.
 - The 13 named Codex modules ran 378 tests in 220.381 s with 123 sandbox failures. The project driver reported 114 collector endpoint failures. The Claude-host and subprocess modules had eight failures involving unreadable process replies or group custody. The activation check could not read the boot identity.
 - The four named root modules ran 57 passing tests in 90.214 s, with one additional setup error in `tests.test_e2e_review_limits` because the sandbox denied creation of its disposable account cache. The approval system rejected both native retry requests with `approval request failed`. Native verification remains pending for the four affected Codex modules and the root end-to-end module.
+
+## Accepted (D1877, 18 Dec)
+Confirmation round 2 (reviews/040-g4-ru-confirm2-run-*): Claude and Codex ready-with-corrections; RU-1 and RU-2 confirmed at 4732466d8,
+native 378 + 61 OK. Follow-ups (pre-existing, recorded for 0.5.0 unless the live overlap test needs them):
+- RU-F1: exit-zero replies are parsed without the uniqueness hook before classification (ready:false then ready:true bypasses).
+- RU-F2: exit-zero ready:true, valid:false with an arbitrary reason_code is propagated without vocabulary checks (output stays JSON and
+  the wrapper sanitizes the terminal).
+- RU-F3: a real dispatch_unavailable envelope with cause/detail stays review_step_unreadable by RU-1's exact four-key rule; if the live
+  overlap test after the 0.8.113 install shows only "unreadable", read the saved <stage>-reply and add cause/detail passthrough then.
