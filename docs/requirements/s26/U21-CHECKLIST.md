@@ -101,6 +101,10 @@ Two Codex native runs completed on the disabled feature branch at `6ec7e0170`. F
 - Stage C native acceptance (H-U21C-1) is reconciled at `4e6c5daf1`. The native run reported 130 tests with one expected runtime-digest failure and two skips. All 11 metadata tests passed, and three proxy transport repeats passed 30 tests each.
 
 ## H-U21-B-1 (incoming to U21 stage 0 / live acceptance)
+
+| ID | Source | Obligation | Proof | Receiver/stage | Status | Audit |
+|---|---|---|---|---|---|---|
+| H-U21-B-1 | docs/requirements/g4f8b/REQUIREMENTS.md:3 | Both providers' selected-credential persistence and trusted identity sources through owner VM entry; real successful/re-sign-in binding. | unit + native + owner-live + review | U21 Stage 0 / G3 / G4.6 | open | D1882 / F8b: native, review and owner-live proof pending |
 Source: U21-BRIEF.md:40 and STATUS-u21.md Stage B outgoing hand-offs. Implement/review both providers' trusted selected-credential persistence and identity sources, wire the owner VM sign-in entry to VMLoginController.sign_in, and prove real successful/re-sign-in binding through that entry (owner-live + review). OPEN; provider-independent B1/B2 unit evidence does not close H-N20 or H-OWNER-4.
 
 ## Stage C incoming hand-offs (D1325, 2026-12-08)

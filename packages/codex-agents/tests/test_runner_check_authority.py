@@ -1197,7 +1197,7 @@ class ProtectedOwnerRootEntryTests(unittest.TestCase):
         # learning-serve is the collector entry: it opens its state only after `require_authorized_collector_runtime`,
         # which refuses a state root that did not authorize this exact runtime. It is not an admission authority.
         collector = {'learning-serve'}
-        self.assertEqual({'git-retrust', 'learning-update-check'}, owner)
+        self.assertEqual({'git-retrust', 'learning-update-check', 'vm-sign-in'}, owner)
         self.assertLessEqual(collector, taking)
         owner_only = taking - primary - owner - collector
         # Owner-only commands: a protected copy refuses them all (not in PROTECTED_RUNTIME_COMMANDS). A new command
