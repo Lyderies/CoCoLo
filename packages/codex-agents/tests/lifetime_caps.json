@@ -4722,6 +4722,28 @@
    "checks": 1,
    "ends": "N094 G3: read-only staging recovery scans at most the entry budget per attempt, then retains private custody; no persistent lifetime quota.",
    "kind": "read_only"
+  },
+  "contained_custody.py::_remember_rejection": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "G4A1-AB12: 64 identities bound durable quarantine evidence within the 8192-byte record; no eviction or reset authorizes deletion. Saturation retains custody for explicit adjudication; terminal private cleanup removes the record.",
+   "test": "test_rejection_saturation_retains_custody_before_shared_access"
+  },
+  "contained_custody.py::remove_contained_run": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "G4A1-AB12: saturated durable evidence forbids shared access on every retry. It never evicts a rejection; explicit adjudication is required.",
+   "test": "test_rejection_saturation_retains_custody_before_shared_access"
+  },
+  "contained_custody.py::_verify_removal_evidence": {
+   "checks": 2,
+   "kind": "read_only",
+   "ends": "G4A1-AB13: depth and entry bounds limit each read-only evidence preflight; a fresh per-attempt budget never authorizes incomplete deletion."
+  },
+  "contained_custody.py::_reclaim_empty_run_staging": {
+   "checks": 1,
+   "kind": "precondition",
+   "ends": "G4A1-AB12: bound one complete parent scan before any empty staging reclamation; exceeding it retains custody. This is per-attempt work, never an accumulating quota."
   }
  }
 }

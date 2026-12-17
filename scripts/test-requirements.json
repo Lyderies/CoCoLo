@@ -2530,6 +2530,50 @@
   "source": "tests/requirements/g4a0.json#G4A0-AB11",
   "statement": "Contained export validates the resolved root of name-only machines, refuses protected aliases before allocation and accepts a safe root independently of unrelated workspace bases."
  },
+ "G4A1-AB12": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_detach_surfaces_first_error_when_housekeeping_also_fails",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_empty_interrupted_staging_retains_binding_and_reports_unknown",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_empty_root_staging_is_reclaimed_only_after_owned_run_removal",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_mount_refusal_surfaces_first_error_and_retains_cleanup_failure",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_outer_handled_error_does_not_suppress_temporary_cleanup_error",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_rejection_saturation_retains_custody_before_shared_access",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_retry_after_run_deletion_refuses_reused_identity",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_unbound_staging_parent_containing_owned_run_is_preserved"
+  ],
+  "source": "tests/requirements/g4a1.json#G4A1-AB12",
+  "statement": "Contained staging is safely reclaimed or retained with custody; first errors and evidence saturation are surfaced."
+ },
+ "G4A1-AB13": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_failed_leaf_rejection_persistence_refuses_retry",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_final_leaf_rejection_is_durable_across_retries",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_preflight_reopen_substitution_preserves_replacement",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_source_rejection_persist_failure_still_blocks_retry_deletion",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_source_reopen_rejection_survives_repeated_retries"
+  ],
+  "source": "tests/requirements/g4a1.json#G4A1-AB13",
+  "statement": "Nested source-reopen rejection persists replacement identity across retries."
+ },
+ "G4A1-AB9": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_checked_delete_preserves_replacements_and_pins_parent",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_failed_leaf_rejection_persistence_refuses_retry",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_final_detached_identity_rechecked_before_rmdir",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_final_leaf_rejection_is_durable_across_retries"
+  ],
+  "source": "tests/requirements/g4a1.json#G4A1-AB9",
+  "statement": "Contained cleanup rechecks identities relative to verified parent descriptors before deletion."
+ },
+ "G4A1-LATER": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_custody_serialization_failure_cleans_both_locations",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_marker_lookup_error_and_marker_only_crash_retain_private_custody",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_terminal_removed_custody_survives_private_cleanup_failure"
+  ],
+  "source": "tests/requirements/g4a1.json#G4A1-LATER",
+  "statement": "Contained marker lookup errors and marker-only crashes retain custody; later concerns have explicit dispositions."
+ },
  "G4C-1": {
   "checks": [
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_contained_lane_requires_bound_owner_and_runner_on",

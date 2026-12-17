@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import queue
 import stat
+import sys
 import threading
 import weakref
 
@@ -130,7 +131,11 @@ def verify_contained_mount(prepared, *, remove_created):
     try:
         contained_custody.check_contained_export(prepared.workspace, prepared.export)
     except (ValueError, OSError, TypeError):
-        remove_created()
+        try:
+            remove_created()
+        except BaseException as cleanup_error:
+            print('Contained created-child cleanup failed; custody retained.', file=sys.stderr)
+            raise PreparationError('preparation_not_authorized') from cleanup_error
         raise PreparationError('preparation_not_authorized') from None
 
 
@@ -203,6 +208,7 @@ def _remove(workspace):
         if contained_custody.remove_contained_run(workspace) is False:
             return False
     except BaseException:
+        print('Contained cleanup unproved; private custody retained for retry.', file=sys.stderr)
         return False
     try:
         remove_private_directory(workspace)
@@ -216,13 +222,13 @@ def _remove(workspace):
         # Shared cleanup was proved above. Only now may external custody go.
         marker = contained_custody.contained_custody_marker(workspace)
         try:
-            marker.lstat()
+            marker_info = marker.lstat()
         except FileNotFoundError:
             return True
         except BaseException:
             return False
         try:
-            contained_custody.discard_contained_marker(workspace)
+            contained_custody.discard_contained_marker(workspace, identity=[marker_info.st_dev, marker_info.st_ino])
         except BaseException:
             return False
         return True

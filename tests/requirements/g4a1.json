@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/g4a1/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "G4A1-AB13",
+   "source": "tests/requirements/g4a1.json#G4A1-AB13",
+   "statement": "Nested source-reopen rejection persists replacement identity across retries."
+  },
+  {
+   "id": "G4A1-AB9",
+   "source": "tests/requirements/g4a1.json#G4A1-AB9",
+   "statement": "Contained cleanup rechecks identities relative to verified parent descriptors before deletion."
+  },
+  {
+   "id": "G4A1-AB12",
+   "source": "tests/requirements/g4a1.json#G4A1-AB12",
+   "statement": "Contained staging is safely reclaimed or retained with custody; first errors and evidence saturation are surfaced."
+  },
+  {
+   "id": "G4A1-LATER",
+   "source": "tests/requirements/g4a1.json#G4A1-LATER",
+   "statement": "Contained marker lookup errors and marker-only crashes retain custody; later concerns have explicit dispositions."
+  }
+ ]
+}
