@@ -79,3 +79,16 @@ COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parall
 ```
 
 The direct-consumer grep covered `_forms`, `_base64_forms`, `_form_pattern`, `_refresh`, `_tail`, `ResultScrubber` and `result_scrubbing` across root, Claude and Codex tests. It names result fix1/fix2, acceptance a–h, routing and transport; all are in the command above. Review uses this evidence but does not close the native activation failure or turn the runner on.
+
+## Accepted dark (D1881, 18 Dec): after the independent decision (Claude A, Codex B on a new overlap regression) and an acceptance
+correction 371052bcc (narrow confirmation: Claude ready-with-corrections; Codex not-ready only on a streaming case). The decision's
+regression (short encoded match rewritten before raw matchers) is closed: _text and _resolve collect all matches on the original input
+and merge before one replacement. The remaining streaming case is PRE-EXISTING: base 731b59aab _resolve (lines ~371-394) also replaces a
+match and then recomputes the retained tail from the replaced text. Native 247 + 9 OK. The scrubber is reached only by contained launches.
+ACTIVATION BLOCKERS (follow-up unit F4d, failing tests first, CPU-budget regressions):
+- H-G4F4-1 (HIGH) undecided short-token prefix rescans on empty fragments (quadratic within the byte cap).
+- H-G4F4-2 (HIGH) prefix re-normalization per token with nonempty encoded context.
+- H-G4F4-3 (HIGH) per-occurrence _replace recopy and JSON sizing in _resolve.
+- H-G4F4-4 (HIGH, pre-existing) streaming deferred overlap: credentials 'abcdefghijklmnop' and 'ijklmnopqrstuvwx' in frames
+  'abcdefghijklmnop' + 'qrstuvwx' leave 'qrstuvwx'; keep unresolved overlapping candidates before committing a replacement.
+- H-G4F4-5 (MED tests) a reverse-overlap test that is red on 493b724cd; red/green evidence for the final tests.
