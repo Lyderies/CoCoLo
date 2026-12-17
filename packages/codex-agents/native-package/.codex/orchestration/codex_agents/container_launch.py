@@ -966,6 +966,8 @@ class ContainerLauncher:
         self._resolve, self._runtime_options = resolve, dict(runtime_options or {'name_prefix': runtime.name_prefix})
         self._runtime_options['launch_config'] = config
         self._preparation_runtime = None
+        self._preparation_runtimes = set()
+        self._child_deaths = {}  # generation-specific primitive proof, never composite stop success
         self._preparations = {}
         self._creation_lock = threading.RLock()  # row -> creation -> stop record; every stop route uses it
         self._generations = {}
@@ -1376,34 +1378,63 @@ class ContainerLauncher:
             if self._preparation_runtime is not None:
                 raise PreparationError('preparation_not_authorized')
             self._preparation_runtime = runtime
+            self._preparation_runtimes.add(runtime)
+
+    def preparation_runtime(self):
+        """Trusted fresh preparation only; old jobs and children keep their runtime."""
+        from .codex_preparation import require_contained_owner
+        require_contained_owner(self._preparation_runtime, self)
+        runtime = self.current_runtime()
+        if runtime.unavailable is not None:
+            refusal = runtime.unavailable
+            raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal)
+        with self._stops_lock:
+            for approved in self._preparation_runtimes:
+                if (approved.unavailable is None and approved.machine == runtime.machine
+                        and approved.machine_spec == runtime.machine_spec
+                        and approved.launch_config is self.config):
+                    require_contained_owner(approved, self)
+                    return approved
+            runtime._custody_launcher = self
+            self._preparation_runtimes.add(runtime)
+            require_contained_owner(runtime, self)
+            return runtime
 
     def register_preparation(self, prepared, runtime):
-        from .codex_preparation import PreparationError, require_contained_owner
+        from .codex_preparation import PreparationError, require_contained_owner, claim_preparation
         require_contained_owner(runtime, self)
-        if runtime is not self._preparation_runtime or prepared.export is None:
+        if prepared.export is None:
             raise PreparationError('preparation_not_authorized')
         key = os.fspath(prepared.export)
         if key != os.path.realpath(key):
             raise PreparationError('preparation_not_authorized')
         with self._stops_lock:
+            claim_preparation(prepared, self)
             previous = self._preparations.get(key)
             if previous is not None:
                 if previous['prepared'] is not prepared or previous['closed']:
                     raise PreparationError('preparation_not_authorized')
                 return
             self._preparations[key] = {'prepared': prepared, 'runtime': runtime,
-                'lock': threading.RLock(), 'tokens': {}, 'closed': False}
+                'lock': threading.RLock(), 'tokens': {}, 'closed': False, 'source': key}
 
     def stop_preparation(self, workspace):
         """Called by the lane's cleanup worker, before it invokes tree removal."""
+        from .codex_preparation import preparation_at
+        prepared = preparation_at(os.path.realpath(workspace))
+        if prepared is not None and prepared._owner is not self:
+            return False
         with self._stops_lock:
             rows = [(key, row) for key, row in self._preparations.items()
                     if row['prepared'].workspace == workspace]
         for key, row in rows:
             with row['lock']:
                 row['closed'] = True  # no late launch after a failed cleanup attempt
+                object.__setattr__(row['prepared'], '_retired', True)
                 for token, generation in row['tokens'].items():
                     with self._stops_lock:
+                        if self._child_deaths.get(token) is generation:
+                            continue
                         stopped = self._stops.get(token)
                     if stopped is not None:
                         with stopped.lock:
@@ -1421,32 +1452,31 @@ class ContainerLauncher:
         return True
 
     @contextmanager
-    def _preparation_start(self, workspace):
-        """Hold preparation custody across the whole reviewed start path."""
-        from .codex_preparation import PreparationError, require_contained_owner
-        supplied = os.fspath(workspace)
+    def _preparation_start(self, supplied, source, runtime):
+        """Authorize the exact mounted source against the actual per-launch namespace."""
+        from .codex_preparation import PreparationError, require_contained_owner, preparation_at
+        from .container_runtime import contained_share_root, share_layout
         with self._stops_lock:
             row = self._preparations.get(os.path.abspath(supplied))
-        # Admission depends on the export namespace, even for an unbound launcher.
-        # Both spellings matter: symlinks must not disguise a contained path.
-        contained = row is not None or self._preparation_runtime is not None
-        if not contained:
-            from .container_runtime import contained_share_root, share_layout
-            try:
-                root = str(share_layout(contained_share_root(self.runtime)).workspace)
-                contained = any(os.path.commonpath((root, path)) == root
-                                for path in (os.path.abspath(supplied), os.path.realpath(supplied)))
-            except (ValueError, OSError):
-                pass  # The ordinary runtime guard still refuses an unknown mount root.
-        if not contained:
+        # Ownership is independent of namespace classification, including removed rows.
+        prepared = preparation_at(source)
+        if prepared is not None and prepared._owner is not self:
+            raise PreparationError('preparation_not_authorized')
+        try:
+            root = str(share_layout(contained_share_root(runtime)).workspace)
+            contained = any(os.path.commonpath((root, path)) == root
+                            for path in (os.path.abspath(supplied), source))
+        except (ValueError, OSError):
+            raise PreparationError('preparation_not_authorized') from None
+        if not (contained or row is not None or prepared is not None or self._preparation_runtime is not None):
             yield None
             return
-        require_contained_owner(self._preparation_runtime, self)
-        if row is None or supplied != os.path.realpath(supplied) or supplied != os.fspath(row['prepared'].export):
+        if row is None or supplied != source or source != row['source']:
             raise PreparationError('preparation_not_authorized')
+        require_contained_owner(row['runtime'], self)
         with row['lock']:
             require_contained_owner(row['runtime'], self)
-            if row['closed']:
+            if row['closed'] or row['prepared']._owner is not self:
                 raise PreparationError('preparation_not_authorized')
             yield row
 
@@ -1464,7 +1494,18 @@ class ContainerLauncher:
         read-only profile. The profile alone decides the workspace mode (GL-LAUNCH-1); a writable launcher
         configuration is refused. A runner-write start also carries the child marker (GL-STORE-6).
         """
-        with self._preparation_start(workspace) as preparation, self._creation_lock:
+        if isinstance(arguments, SealedLaunch) and ACTIVATION_BLOCKERS:
+            with _SEAL_LOCK:
+                authorization = _RUNNER_AUTHORIZATIONS.get(arguments)
+            if authorization is not None:
+                raise ContainerLaunchRefused('invalid_spec', 'The runner launch is not authorized; no child was started.')
+        supplied = os.fspath(workspace)
+        source = os.path.realpath(supplied)
+        runtime = self.current_runtime()
+        if runtime.unavailable is not None:
+            refusal = runtime.unavailable
+            raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal)
+        with self._preparation_start(supplied, source, runtime) as preparation, self._creation_lock:
             if isinstance(arguments, SealedLaunch):
                 if login is not None or stdin_data is not None or provider is not None:
                     raise ContainerLaunchRefused('invalid_spec', 'A sealed launch carries its own login, input and '
@@ -1507,7 +1548,6 @@ class ContainerLauncher:
                 entry = self.journal.entry(token)
             # S19b-2c: the machine is resolved again for this launch. None usable now, or another machine than the
             # intent recorded: refused before any podman command (never the default machine, never a moved run).
-            runtime = self.current_runtime()
             if self._resolve is not None and runtime.unavailable is None and runtime.machine != entry.get('machine'):
                 raise ContainerLaunchRefused('machine_changed', "the machine set for CoCoLo changed after this run was "
                                              'prepared, so its container was not started')
@@ -1530,8 +1570,7 @@ class ContainerLauncher:
                 raise ContainerLaunchRefused('deadline_passed', 'too little time remains to start within the deadline')
             spec = ContainerSpec(run_id=token, image=self.config.image, command=tuple(arguments),
                                  kind=entry['labels']['cocolo.kind'],
-                                 workspace=(os.fspath(preparation['prepared'].export) if preparation is not None
-                                            else os.path.realpath(str(workspace))), seccomp_profile=self.config.seccomp_profile,
+                                 workspace=source, seccomp_profile=self.config.seccomp_profile,
                                  workspace_writable=profile.workspace_writable,
                                  seccomp_sha256=self.config.seccomp_sha256, login=login, stdin_data=stdin_data, interactive=interactive,
                                  environment=environment, limits=self.config.limits,
@@ -1562,11 +1601,20 @@ class ContainerLauncher:
                     stopped = self._stops.get(token)
                     if stopped is not None:
                         stopped.gone, stopped.generation = False, generation
+                        stopped.started = generation
                 create_possible = True
                 if preparation is not None:
                     preparation['tokens'][token] = generation
 
-            record.started = lambda container_id, cgroup: self.journal.started(token, container_id, cgroup)
+            def recorded(container_id, cgroup):
+                # Refresh queued stops before a fallible journal write or launch refusal.
+                with self._stops_lock:
+                    stopped = self._stops.get(token)
+                    if stopped is not None:
+                        stopped.started = StartedContainer(token, entry['container_name'], container_id,
+                                                           cgroup, machine=runtime.machine)
+                self.journal.started(token, container_id, cgroup)
+            record.started = recorded
             if preparation is not None:
                 def before_start(identity):
                     from . import codex_preparation
@@ -1659,6 +1707,9 @@ class ContainerLauncher:
                                        dict(result.checks).get('timeout backstop', ''), runtime.machine)
             with self._stops_lock:
                 self._runtimes[token] = runtime
+                stopped = self._stops.get(token)
+                if stopped is not None:
+                    stopped.started = started
             try:
                 if self.journal.entry(token)['state'] == 'intent':
                     self.journal.started(token, result.container_id, result.cgroup_path)
@@ -1733,6 +1784,7 @@ class ContainerLauncher:
                     raise ContainerLaunchRefused('invalid_spec', 'The runner session could not be recorded; no runner child '
                                                  'was started.') from None
                 raise
+            entry = None
             try:
                 # Publish before create so uncertain custody retains its selection;
                 # a concurrent stop can remove it without a late start resurrecting it.
@@ -1743,8 +1795,11 @@ class ContainerLauncher:
                         self._bound[entry['token']] = (LoginStore(selected.state_root), selected, None,
                                                       entry['container_name'])
                 return self.start(bridge_run_id, sealed, workspace=workspace, run_tag=run_tag, deadline_ns=deadline_ns)
-            except ContainerLaunchRefused as error:
-                if not error.may_exist:
+            except BaseException as error:
+                from .codex_preparation import PreparationError
+                precreate = (isinstance(error, PreparationError)
+                             and (entry is None or entry['token'] not in self._generations))
+                if precreate or isinstance(error, ContainerLaunchRefused) and not error.may_exist:
                     retire_runner_session(session_id, recorded)
                 raise
             finally:
@@ -2021,6 +2076,8 @@ class ContainerLauncher:
                 labels=(entry['labels'] if entry is not None else
                         {PROJECT_LABEL: self.runtime.project_id, RUN_LABEL: record.started.token}))
             gone, detail = result.gone, result.detail
+            if gone and record.generation is not None:
+                self._child_deaths[token] = record.generation
         except Exception as error:  # A primitive fault is never "gone".
             gone, detail = False, f'the stop failed: {type(error).__name__}; hold its slot and tell the owner'
         if gone:
@@ -2100,13 +2157,12 @@ class ContainerLauncher:
             owner.transport._retirement.set()
             owner.transport._active = False
         if gone:
-            # Keep the primitive's positive answer even when the journal write fails.
             generation = self._generations.get(token)
             if generation is not None:
+                self._child_deaths[token] = generation
                 record = self._stop_record(generation, reason, None)
                 with record.lock:
-                    record.gone, record.retry_at = True, None
-                    record.generation = generation
+                    record.retry_at = self._clock()
         try:
             self.journal.stopping(token, reason)
             self.journal.stopped(token, gone, detail)
