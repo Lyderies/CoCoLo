@@ -49,6 +49,7 @@ if __name__ == '__main__':
 
 import argparse
 import contextlib
+import errno
 from dataclasses import dataclass
 import hashlib
 import fcntl
@@ -284,12 +285,90 @@ class RecordLog:
         self.path = os.path.join(directory, RECORD_FILE)
         self.max_bytes = max_bytes
         self.lock = threading.Lock()
+        # Main and fallback share uncertain-write custody, even when the main
+        # admission lock times out. Never append around an unproven write.
+        self._writer = threading.RLock()
+        self._uncertain = {}
         try:
             self.size = os.path.getsize(self.path)
         except OSError:
             self.size = 0
 
     def write(self, record: dict, *, deadline=None, completed=False) -> None:
+        deadline = time.monotonic() + 1 if deadline is None else deadline
+        if not self._writer.acquire(timeout=max(0, deadline - time.monotonic())):
+            raise TimeoutError('record reconciliation deadline expired')
+        try:
+            self._reconcile()
+            if self._completion_present(record.get('completion_id')):
+                return
+            self._write(record, deadline=deadline, completed=completed)
+        finally:
+            self._writer.release()
+
+    def _completion_present(self, identity):
+        """An existing ID counts only after successful fsync under its flock."""
+        if identity is None:
+            return False
+        for path in (self.path, self.path + '.refused'):
+            lock = os.open(path + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                for candidate in (path, path + '.1'):
+                    try:
+                        fd = os.open(candidate, os.O_RDWR | os.O_NOFOLLOW)
+                    except OSError as exc:
+                        if exc.errno in (errno.ENOENT, errno.ELOOP):
+                            continue  # Unsafe main destinations still permit refusal evidence.
+                        raise
+                    try:
+                        info = os.fstat(fd)
+                        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                            raise OSError('unsafe record file')
+                        with os.fdopen(os.dup(fd), 'rb') as rows:
+                            for line in rows:
+                                try:
+                                    row = json.loads(line) if line.endswith(b'\n') else {}
+                                except (ValueError, UnicodeError):
+                                    continue
+                                if isinstance(row, dict) and row.get('completion_id') == identity:
+                                    os.fsync(fd)
+                                    return True
+                    finally:
+                        with contextlib.suppress(OSError):
+                            os.close(fd)
+            finally:
+                with contextlib.suppress(OSError):
+                    os.close(lock)
+        return False
+
+    def _reconcile(self):
+        """Prove persistence of surviving writes before a retry or fallback."""
+        for path, (offset, line, identity) in list(self._uncertain.items()):
+            if self._completion_present(identity):
+                del self._uncertain[path]
+                continue
+            lock = os.open(path + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+                try:
+                    remaining = os.fstat(fd).st_size - offset
+                    present = remaining >= len(line) and os.pread(fd, len(line), offset) == line
+                    if remaining and not present:
+                        raise OSError('record file has an uncertain row')
+                    # Neither a complete row nor a successful rollback is proof
+                    # until fsync succeeds. Failure leaves this obligation held.
+                    os.fsync(fd)
+                    del self._uncertain[path]
+                finally:
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
+            finally:
+                with contextlib.suppress(OSError):
+                    os.close(lock)
+
+    def _write(self, record: dict, *, deadline=None, completed=False) -> None:
         deadline = time.monotonic() + 1 if deadline is None else deadline
         line = (json.dumps(record, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
         acquired = self.lock.acquire(timeout=max(0, deadline - time.monotonic()))
@@ -332,6 +411,13 @@ class RecordLog:
                 self.lock.release()
 
     def write_refusal(self, record, *, completed=False):
+        with self._writer:
+            self._reconcile()
+            if self._completion_present(record.get('completion_id')):
+                return
+            self._write_refusal(record, completed=completed)
+
+    def _write_refusal(self, record, *, completed=False):
         """Retry audit evidence independently of the main lock; never relabel a completion as a denial."""
         refusal = {**record, 'audit_required': True, 'record_error': 'record lock deadline expired'}
         if not completed:
@@ -396,6 +482,7 @@ class RecordLog:
             os.fsync(descriptor)
             appended = True
         except OSError:
+            self._uncertain[path] = (size, line, json.loads(line).get('completion_id'))
             # The caller still holds the writer/flock. Remove a failed prefix
             # so the next successful append cannot be glued to an invalid row.
             with contextlib.suppress(OSError):

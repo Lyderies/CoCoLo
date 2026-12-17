@@ -26,6 +26,7 @@ import stat
 import subprocess
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 
 from .login_store import Login, validate_login, paths_overlap
@@ -370,8 +371,13 @@ class VerifiedUpstream:
                             self._closed.set()
                         else:
                             self._closing = False  # retain references for retry
-                self._closer = threading.Thread(target=finish, name='trusted-login-close', daemon=True)
-                self._closer.start()
+                try:
+                    self._closer = threading.Thread(target=finish, name='trusted-login-close', daemon=True)
+                    self._closer.start()
+                except Exception:
+                    self._closing = False
+                    self._closer = None
+                    return False
             closer = self._closer
         closer.join(max(0, deadline - time.monotonic()))
         return self._closed.is_set() and not closer.is_alive()
@@ -408,6 +414,7 @@ class _Forward:
         self.retry_completion = None
         self.completion_requested = threading.Event()
         self.completion_recorded = False
+        self.completion_id = uuid.uuid4().hex
         self.successful = None
         self.record_failed = False
         self.finish = None
@@ -710,7 +717,8 @@ class ProxyTransport:
                     recorder = self.record
                     if not callable(recorder):
                         raise RuntimeError('completion recorder unavailable')
-                    recorder(peer, host, "allow" if successful else "error", "provider request completed")
+                    recorder(peer, host, "allow" if successful else "error", "provider request completed",
+                             completion_id=current.completion_id)
                 except Exception as exc:
                     current.record_failed = True
                     # TrustedRunOwner marks an exception only after the fallback
@@ -924,16 +932,24 @@ class ProxyTransport:
             if self._lock_file is None:
                 return True
             try:
+                if time.monotonic() >= deadline:
+                    return False
                 if self._network_started and self.network.stop(self.binding) is not True:
                     return False
                 self._network_started = False
+                if time.monotonic() >= deadline:
+                    return False
                 if self._tls_owned and self.tls_path.exists():
                     shutil.rmtree(self.tls_path)
                 self._tls_owned = False
                 self._contexts.clear()
+                if time.monotonic() >= deadline:
+                    return False
                 before_unlock = getattr(type(self.network), 'before_unlock', None)
                 if before_unlock is not None:
                     before_unlock(self.network)
+                if time.monotonic() >= deadline:
+                    return False
                 self._unlock()
                 return True
             except Exception:

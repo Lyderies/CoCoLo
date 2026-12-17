@@ -583,11 +583,13 @@ class TrustedRunOwner:
         _write_private(self.path, json.dumps(data, sort_keys=True))
         self.data = data
 
-    def record_attempt(self, peer, host, decision, reason):
+    def record_attempt(self, peer, host, decision, reason, *, completion_id=None):
         from . import egress_proxy
         record = {
             'time': egress_proxy._now(), 'run': self.token, 'client': egress_proxy._printable(peer, 64),
             'host': egress_proxy._printable(host), 'port': 443, 'decision': decision, 'reason': reason}
+        if completion_id is not None:
+            record['completion_id'] = completion_id
         try:
             self.record_log.write(record, completed=reason == 'provider request completed')
         except OSError as exc:
