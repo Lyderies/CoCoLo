@@ -85,13 +85,99 @@ def _base64_forms(secret):
         for encode in (base64.b64encode, base64.urlsafe_b64encode):
             # Only interior characters are independent of unknown adjacent bytes.
             encoded = encode(b'\0' * offset + raw).decode('ascii')
-            forms.add(encoded[(offset * 8 + 5) // 6:((offset + len(raw)) * 8) // 6])
+            start = (offset * 8 + 5) // 6
+            forms.add(encoded[start:((offset + len(raw)) * 8) // 6])
+            # When the credential ends the encoded value, the final sextet and
+            # padding are known too. Prefer these complete forms to interiors.
+            forms.add(encoded[start:])
+            forms.add(encoded[start:].rstrip('='))
     return forms
 
 
 # Both actual line wraps and their representation inside a JSON answer string.
-_BASE64_WRAP = r'(?:\r?\n|\\r\\n|\\n)'
+_BASE64_WRAP = r'(?:\r?\n|\\r\\n|\\n|\\\\r\\\\n|\\\\n)'
 _BASE64_WRAPS = re.compile(_BASE64_WRAP)
+_WRAP_TEXTS = ('\n', '\r\n', r'\n', r'\r\n', r'\\n', r'\\r\\n')
+_WRAP_PREFIXES = tuple(sorted({wrap[:cut] for wrap in _WRAP_TEXTS
+                               for cut in range(1, len(wrap))}, key=len, reverse=True))
+
+
+def _wrap_suffix(text, complete=False):
+    choices = (*_WRAP_TEXTS, *_WRAP_PREFIXES) if complete else _WRAP_PREFIXES
+    return max((len(wrap) for wrap in choices if text.endswith(wrap)), default=0)
+
+
+_BASE64_TOKEN = re.compile(r'[A-Za-z0-9+/_-](?:' + _BASE64_WRAP + r'?[A-Za-z0-9+/_=-])*')
+
+_BASE64_PIECES = re.compile(_BASE64_WRAP + '|' + _BASE64_TOKEN.pattern)
+
+
+def _base64_tokens(text, start, end):
+    # Consume standalone escaped wraps as tokens too: their r/n characters
+    # must never be mistaken for the beginning of an encoded value.
+    for match in _BASE64_PIECES.finditer(text, start, end):
+        if not _BASE64_WRAPS.fullmatch(match[0]):
+            yield match
+
+
+def _left_wrap_start(text, index):
+    # A retained character's preceding wrap may span two original frames.
+    return index - max((len(wrap) for wrap in _WRAP_TEXTS
+                        if text.endswith(wrap, 0, index)), default=0)
+
+
+def _unwrapped(text):
+    normalized, positions = [], []
+    cursor = 0
+    for wrap in _BASE64_WRAPS.finditer(text):
+        for index in range(cursor, wrap.start()):
+            normalized.append(text[index])
+            positions.append(index)
+        cursor = wrap.end()
+    for index in range(cursor, len(text)):
+        normalized.append(text[index])
+        positions.append(index)
+    return ''.join(normalized), positions
+
+
+def _short_boundary_forms(raw):
+    # Include both boundary sextets: they contain secret bits even though some
+    # adjacent bits are unknown. Only boundary bits vary; secret bytes are fixed.
+    forms = set()
+    for offset in range(3):
+        for before in range(16):
+            prefix = b'\0' * (offset - 1) + bytes([before]) if offset else b''
+            for after in range(16):
+                value = prefix + raw + bytes([after << 4])
+                for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                    encoded = encode(value).decode()
+                    forms.add(encoded[offset * 8 // 6:((offset + len(raw)) * 8 + 5) // 6])
+    return forms
+
+
+def _prefix_table(form):
+    # KMP failure links: each source character advances or follows a link once.
+    table = [0] * len(form)
+    length = 0
+    for index in range(1, len(form)):
+        while length and form[index] != form[length]:
+            length = table[length - 1]
+        if form[index] == form[length]:
+            length += 1
+        table[index] = length
+    return table
+
+
+def _suffix_prefix(form, table, text, full):
+    length = 0
+    for char in text:
+        while length and (length == len(form) or char != form[length]):
+            length = table[length - 1]
+        if char == form[length]:
+            length += 1
+    if length == len(form) and not full:
+        length = table[length - 1]
+    return length
 
 
 def _canonical_escapes(text):
@@ -113,6 +199,11 @@ class ResultScrubber:
         self._values, self._identities, self._forms = set(), {}, ()
         self._matchers, self._prefix_forms = (), ()
         self._base64_forms = set()
+        self._short_values = ()
+        self._short_boundary = ()
+        self._short_boundary_pattern = None
+        self._base64_context = {}
+        self._prefix_tables = ()
         self._short_matchers, self._short_forms = set(), set()
         self._protected_matchers = ()
         # One original character before retained slots, scoped to identity/path.
@@ -191,22 +282,120 @@ class ResultScrubber:
                     raise ValueError(REFUSAL)
                 self._identities[path] = identity
         if self._values != old or not self._forms:
-            self._forms = tuple(sorted({form for value in self._values for form in ({value} if len(value) < MIN_SECRET_LENGTH else _forms(value))}, key=len, reverse=True))
+            self._forms = tuple(sorted({form for value in self._values for form in ({value} if len(value) < MIN_TRUNCATED_PREFIX else _forms(value))}, key=len, reverse=True))
             short = {value for value in self._values if len(value) < MIN_SECRET_LENGTH}
-            self._base64_forms = {form for value in self._values - short
+            self._base64_forms = {form for value in self._values if len(value) >= MIN_TRUNCATED_PREFIX
                                   for form in _base64_forms(value)}
             self._matchers = tuple(re.compile((r'(?<![\w])' + _form_pattern(form) + r'(?![\w])')
                                    if form in short else _form_pattern(form, form in self._base64_forms)) for form in self._forms)
+            self._short_values = tuple(value.encode('utf-8') for value in short if len(value) < MIN_TRUNCATED_PREFIX)
+            self._short_boundary = tuple((form, _prefix_table(form))
+                for form in {form for raw in self._short_values for form in _short_boundary_forms(raw)})
+            self._short_boundary_pattern = (re.compile('|'.join(re.escape(form) for form, _ in self._short_boundary))
+                                            if self._short_boundary else None)
             self._prefix_forms = tuple(_canonical_escapes(form) for form in self._forms)
+            self._prefix_tables = tuple(_prefix_table(form) for form in self._prefix_forms)
             self._short_matchers = {matcher for form, matcher in zip(self._forms, self._matchers) if form in short}
             self._short_forms = {_canonical_escapes(form) for form in short}
             protected_forms = {form for value in self._values if len(value) >= MIN_TRUNCATED_PREFIX
-                               for form in ({value} if value in short else _forms(value))}
+                               for form in _forms(value)}
             self._protected_matchers = tuple(matcher for form, matcher in zip(self._forms, self._matchers)
                                              if form in protected_forms)
 
+    def _short_base64_spans(self, text, closing=True, context=''):
+        # A one-byte secret has only one context-independent base64 character.
+        # Never search prose for those fragments. Validate a complete canonical
+        # encoded token, then compare its decoded bytes with the exact values.
+        # Remove the sextets carrying secret bits and terminal padding. Safe
+        # prefix/suffix sextets survive identically at every frame split.
+        if not self._short_values:
+            return
+        end = len(text) - _wrap_suffix(text, complete=True)
+        for match in _base64_tokens(text, 0, end):
+            if not closing and match.end() == end:
+                continue
+            encoded = _BASE64_WRAPS.sub('', match[0])
+            if context and not _BASE64_WRAPS.sub('', text[:match.start()]):
+                encoded = context + encoded
+            unpadded = encoded.rstrip('=')
+            if len(unpadded) % 4 == 1 or len(encoded) - len(unpadded) > 2:
+                continue
+            try:
+                decoded = base64.b64decode(unpadded.replace('-', '+').replace('_', '/')
+                                          + '=' * (-len(unpadded) % 4), validate=True)
+            except ValueError:
+                continue
+            # Round-tripping rejects nonzero pad bits and mixed alphabets.
+            if unpadded not in (base64.b64encode(decoded).decode().rstrip('='),
+                                base64.urlsafe_b64encode(decoded).decode().rstrip('=')):
+                continue
+            ranges = []
+            for secret in sorted(self._short_values, key=len, reverse=True):
+                start = decoded.find(secret)
+                while start != -1:
+                    stop = start + len(secret)
+                    if not any(start < right and stop > left for left, right in ranges):
+                        ranges.append((start, stop))
+                    start = decoded.find(secret, start + 1)
+            _, positions = _unwrapped(match[0])
+            prefix = len(context) if context and not _BASE64_WRAPS.sub('', text[:match.start()]) else 0
+            spans = []
+            for start, stop in sorted(ranges):
+                left = start * 8 // 6 - prefix
+                right = (stop * 8 + 5) // 6 - prefix
+                if stop == len(decoded):
+                    right = len(positions)
+                if left < 0:
+                    raise ValueError(REFUSAL)
+                span = (match.start() + positions[left],
+                        match.start() + positions[right - 1] + 1)
+                if spans and span[0] < spans[-1][1]:
+                    spans[-1] = (spans[-1][0], span[0])
+                spans.append(span)
+            yield from spans
+
+    def _encoded_prefix(self, context, released):
+        if not self._short_values:
+            return ''
+        text = context + released
+        end = len(text) - _wrap_suffix(text, complete=True)
+        prefix = ''
+        for match in _base64_tokens(text, 0, end):
+            if match.end() == end:
+                encoded = _BASE64_WRAPS.sub('', match[0])
+                # Complete groups need no context. Only the remaining sextets
+                # (at most three) can affect decoding of the next held fragment.
+                remainder = len(encoded) % 4
+                if remainder and '=' not in encoded:
+                    prefix = encoded[-remainder:]
+        return prefix
+
+    def _short_base64_tail(self, text):
+        if not self._short_values:
+            return 0
+        end = len(text) - _wrap_suffix(text, complete=True)
+        # Even a safe encoded prefix must not release half of a JSON wrap.
+        tail = _wrap_suffix(text)
+        for match in _base64_tokens(text, 0, end):
+            if match.end() != end:
+                continue
+            normalized, offsets = _unwrapped(match[0])
+            positions = [match.start() + index for index in offsets]
+            complete = self._short_boundary_pattern.search(normalized)
+            if complete:
+                # Once secret bits appear, wait for a canonical token boundary.
+                tail = len(text) - _left_wrap_start(text, positions[complete.start()])
+            for form, table in self._short_boundary:
+                length = _suffix_prefix(form, table, normalized[-len(form):], True)
+                if length:
+                    tail = max(tail, len(text) - _left_wrap_start(text, positions[-length]))
+        return tail
+
     def _text(self, value, protected=False):
         from .bridge import _SECRET_ASSIGNMENT
+        if not protected:
+            for start, end in reversed(list(self._short_base64_spans(value))):
+                value = value[:start] + '[removed]' + value[end:]
         for matcher in (self._protected_matchers if protected else self._matchers):
             value = matcher.sub('[removed]', value)
         if not protected:
@@ -241,6 +430,7 @@ class ResultScrubber:
             self._failed = True
             self._carry.clear()
             self._left_context.clear()
+            self._base64_context.clear()
             self._left_context_sizes.clear()
             self._left_context_bytes = 0
             self._left_context_key_bytes = 0
@@ -248,29 +438,41 @@ class ResultScrubber:
             raise ValueError(REFUSAL) from None
 
     def _tail(self, text, left_context=''):
-        # Only suffixes that can still become a known secret need to be held.
-        # Long forms hold proper prefixes; short forms also hold a full match
-        # until its right boundary is known. Proven-safe prefixes release early.
+        # Normalize each source character once, retaining source coordinates.
+        # Consecutive wraps are invalid, just as in _form_pattern; insert a
+        # mismatch rather than treating arbitrarily many wraps as a prefix.
         text = _canonical_escapes(text)
+        window = max((len(form) * 7 + 6 for form in self._base64_forms), default=0)
+        source = text[max(0, len(text) - window):] if window else ''
+        normalized, positions = [], []
+        cursor, previous_wrap = 0, False
+        end = len(source) - _wrap_suffix(source)
+        for match in _BASE64_WRAPS.finditer(source, 0, end):
+            for index in range(cursor, match.start()):
+                normalized.append(source[index])
+                positions.append(index)
+            if previous_wrap and cursor == match.start():
+                normalized.append('\0')
+                positions.append(match.start())
+            previous_wrap = True
+            cursor = match.end()
+        for index in range(cursor, end):
+            normalized.append(source[index])
+            positions.append(index)
+        normalized = ''.join(normalized)
         size = 0
-        for form in self._prefix_forms:
+        for form, table in zip(self._prefix_forms, self._prefix_tables):
             short = form in self._short_forms
             wrapped = form in self._base64_forms
-            # A wrapped character can occupy five source characters (\\r\\nX).
-            window = len(form) * 5 if wrapped else len(form) - (0 if short else 1)
-            start = text.find(form[0], max(0, len(text) - window))
-            while start != -1:
-                suffix = text[start:]
-                left = text[start - 1:start] if start else left_context
-                candidate = suffix
-                if wrapped:
-                    candidate = _BASE64_WRAPS.sub('', candidate)
-                    # Keep a split CRLF or JSON escape until its next frame.
-                    candidate = re.sub(r'(?:\r|\\(?:r\\?)?)$', '', candidate)
-                if form.startswith(candidate) and not (short and re.match(r'\w', left)):
-                    size = max(size, len(suffix))
-                    break
-                start = text.find(form[0], start + 1)
+            if wrapped:
+                length = _suffix_prefix(form, table, normalized[-len(form):], True)
+                start = len(text) - len(source) + positions[-length] if length else len(text)
+            else:
+                length = _suffix_prefix(form, table, text[-len(form):], short)
+                start = len(text) - length
+            left = text[start - 1:start] if start else left_context
+            if length and not (short and re.match(r'\w', left)):
+                size = max(size, len(text) - start)
         return size
 
     @staticmethod
@@ -318,17 +520,20 @@ class ResultScrubber:
                 parts.extend(part)
         return size
 
-    def _set_left_context(self, key, char=''):
+    def _set_left_context(self, key, char='', encoded=''):
         previous = self._left_context.pop(key, '')
-        self._left_context_bytes -= len(previous.encode('utf-8'))
-        if previous:
-            # Equal numeric identities can have different object sizes. Release
-            # the original charge, not a size recomputed from the lookup key.
+        previous_encoded = self._base64_context.pop(key, '')
+        self._left_context_bytes -= len(previous.encode('utf-8')) + len(previous_encoded)
+        if previous or previous_encoded:
             self._left_context_key_bytes -= self._left_context_sizes.pop(key)
-        # Only a word character can change a short credential's left boundary.
-        if char and re.match(r'\w', char):
+        if not (char and re.match(r'\w', char)):
+            char = ''
+        if char:
             self._left_context[key] = char
-            self._left_context_bytes += len(char.encode('utf-8'))
+        if encoded:
+            self._base64_context[key] = encoded
+        if char or encoded:
+            self._left_context_bytes += len(char.encode('utf-8')) + len(encoded)
             size = self._key_size(key)
             self._left_context_sizes[key] = size
             self._left_context_key_bytes += size
@@ -370,6 +575,7 @@ class ResultScrubber:
         slots = self._carry[key]
         originals = [node[field] for _, node, field in slots]
         left_context = self._left_context.get(key, '')
+        encoded_context = self._base64_context.get(key, '')
         text = ''.join(node[field] for _, node, field in slots)
         auth_tail = 0
         if key in self._shape_continuations:
@@ -386,12 +592,20 @@ class ResultScrubber:
             if len(continuation) != len(text) - prefix or closing:
                 self._end_continuation(key)
             text = text[:prefix] + text[prefix + consumed:]
+        for start, end in reversed(list(self._short_base64_spans(text, closing, encoded_context))):
+            self._replace(slots, start, end, '[removed]')
+        text = ''.join(node[field] for _, node, field in slots)
         # Apply each pattern to the current text, distributing edits into original
         # fields. No held bytes ever migrate to a different frame or item.
+        known_tail = self._tail(text, left_context) if not closing else 0
         for matcher in (*self._matchers, *_shape_patterns()):
             matches = list(matcher.finditer(text))
+            # A complete interior may still acquire a final sextet/padding in
+            # the next frame. Hold it until the longer complete form resolves.
             for match in reversed(matches):
                 start = match.start(0)
+                if matcher in self._matchers and known_tail and match.start() >= len(text) - known_tail:
+                    continue
                 if matcher in self._short_matchers:
                     if start == 0 and re.match(r'\w', left_context):
                         continue
@@ -406,12 +620,15 @@ class ResultScrubber:
                 elif matcher not in self._matchers and match.end() == len(text) and not closing:
                     self._start_continuation(key)
                 self._replace(slots, start, match.end(), '[removed]')
-            text = ''.join(node[field] for _, node, field in slots)
+            updated = ''.join(node[field] for _, node, field in slots)
+            if updated != text:
+                text = updated
+                known_tail = self._tail(text, left_context) if not closing else 0
         # Ambiguous punctuation must never disappear merely because it was
         # delivered in smaller frames. Refuse at the existing hold limit.
         if auth_tail >= MAX_AUTH_DOTS:
             raise ValueError(REFUSAL)
-        tail = self._tail(text, left_context)
+        tail = known_tail if not closing else self._tail(text, left_context)
         shape = _SHAPE_TAIL.search(text)
         if shape:
             tail = max(tail, len(shape[0]))
@@ -422,7 +639,7 @@ class ResultScrubber:
                     tail = max(tail, size)
         # Short auth words are held but are not themselves evidence of a secret.
         redaction_tail = tail
-        tail = max(tail, auth_tail)
+        tail = max(tail, auth_tail, self._short_base64_tail(text) if not closing else 0)
         auth = _AUTH_TAIL.search(text)
         if auth:
             if len(auth[0]) - len(auth[0].rstrip('.')) >= MAX_AUTH_DOTS:
@@ -435,16 +652,32 @@ class ResultScrubber:
             self._set_left_context(key)
             self._end_continuation(key)
         elif tail:
+            retain_from = len(text) - tail
+            boundary = 0
+            for _, node, field in slots:
+                limit = boundary + len(node[field])
+                if limit > retain_from:
+                    break
+                boundary = limit
+            # A wrap can start in a released frame and finish in the first
+            # retained frame, before additional safe prefix characters. Keep
+            # its original starting frame so canonical decoding sees the wrap.
+            for wrap in _BASE64_WRAPS.finditer(text, max(0, boundary - 6),
+                                              min(len(text), boundary + 6)):
+                if wrap.start() < boundary < wrap.end():
+                    retain_from = min(retain_from, wrap.start())
             offset = 0
             retained = []
+            released = []
             for slot, original in zip(slots, originals):
                 offset += len(slot[1][slot[2]])
-                if offset > len(text) - tail:
+                if offset > retain_from:
                     retained.append(slot)
                 elif original:
                     left_context = original[-1:]
+                    released.append(original)
             if self._short_matchers:
-                self._set_left_context(key, left_context)
+                self._set_left_context(key, left_context, self._encoded_prefix(encoded_context, ''.join(released)))
             self._carry[key] = retained
             if key in self._auth_continuations:
                 self._auth_continuations[key] = sum(len(node[field]) for _, node, field in retained) - auth_tail
@@ -455,7 +688,8 @@ class ResultScrubber:
             if key in self._auth_continuations:
                 self._auth_continuations[key] = 0
             if self._short_matchers:
-                self._set_left_context(key, ''.join(originals)[-1:] or left_context)
+                self._set_left_context(key, ''.join(originals)[-1:] or left_context,
+                                       self._encoded_prefix(encoded_context, ''.join(originals)))
 
     def _drain(self):
         blocked = {id(frame) for slots in self._carry.values() for frame, _, _ in slots}
@@ -481,7 +715,7 @@ class ResultScrubber:
             # items and Claude content blocks may interleave and close explicitly.
             closing_keys = set()
             if final or kind == 'message_stop' or identity[0] == 'message' or kind.startswith('item.'):
-                closing_keys.update(self._carry.keys() | self._left_context.keys())
+                closing_keys.update(self._carry.keys() | self._left_context.keys() | self._base64_context.keys())
                 families = set(self._continuation_groups) if final else set()
                 if kind == 'message_stop':
                     families.update(('message', 'claude'))
@@ -536,7 +770,7 @@ class ResultScrubber:
             walk(clean)
             # A path absent from this stream's next frame is released. Keep
             # left context for still-held paths and for the current frame only.
-            for key in list(self._left_context):
+            for key in self._left_context.keys() | self._base64_context.keys():
                 if key[:2] == (identity, kind) and key not in active_paths and key not in self._carry:
                     self._set_left_context(key)
             if completed:
@@ -545,7 +779,7 @@ class ResultScrubber:
                         self._resolve(key, closing=True)
                 for key in tuple(self._continuation_groups.get(identity[0], {}).get(identity, ())):
                     self._end_continuation(key)
-                for key in list(self._left_context):
+                for key in self._left_context.keys() | self._base64_context.keys():
                     if key[0] == identity:
                         self._set_left_context(key)
             if (self._pending_bytes + self._left_context_bytes + self._left_context_key_bytes
@@ -556,6 +790,7 @@ class ResultScrubber:
             self._failed = True
             self._carry.clear()
             self._left_context.clear()
+            self._base64_context.clear()
             self._left_context_sizes.clear()
             self._left_context_bytes = 0
             self._left_context_key_bytes = 0
@@ -571,6 +806,7 @@ class ResultScrubber:
             self._resolve(key, closing=True)
         self._clear_continuations()
         self._left_context.clear()
+        self._base64_context.clear()
         self._left_context_sizes.clear()
         self._left_context_bytes = 0
         self._left_context_key_bytes = 0
