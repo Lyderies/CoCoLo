@@ -599,14 +599,17 @@ class TrustedRunOwner:
             'host': egress_proxy._printable(host), 'port': 443, 'decision': decision, 'reason': reason}
         try:
             self.record_log.write(record, completed=reason == 'provider request completed')
-        except TimeoutError:
+        except OSError as exc:
             self.audit_required = True
-            # A denial cannot undo a completed provider exchange. Preserve its
-            # actual completion and run identity in the independent refusal log.
-            try:
-                self.record_log.write_refusal(record, completed=reason == 'provider request completed')
-            except OSError:
-                pass  # the retry emitted the exact audit record to stderr
+            # RecordLog may already have retained a timeout fallback. Do not
+            # duplicate it; only durable evidence closes the completion attempt.
+            if not getattr(exc, 'completion_recorded', False):
+                try:
+                    self.record_log.write_refusal(record, completed=reason == 'provider request completed')
+                except OSError:
+                    pass  # exact audit evidence went to stderr; caller may retry
+                else:
+                    exc.completion_recorded = reason == 'provider request completed'
             raise
 
     def prepare(self, spec, provider):

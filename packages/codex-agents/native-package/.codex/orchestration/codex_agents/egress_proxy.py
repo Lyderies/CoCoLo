@@ -311,11 +311,13 @@ class RecordLog:
                 self._append(self.path, line)
             finally:
                 os.close(lock)
-        except TimeoutError:
+        except TimeoutError as exc:
             try:
                 self.write_refusal(record, completed=completed)
             except OSError:
                 pass  # refusal evidence was emitted to stderr; preserve the original timeout
+            else:
+                exc.completion_recorded = completed
             raise
         finally:
             if acquired:
@@ -353,6 +355,16 @@ class RecordLog:
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
                 raise OSError('unsafe record file')
             size = info.st_size
+            # A rollback failure (or interrupted writer) leaves an unterminated
+            # prefix. Refuse under the same flock before rotation or append,
+            # including for a new RecordLog instance in another process.
+            if size:
+                tail = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+                try:
+                    if os.pread(tail, 1, size - 1) != b'\n':
+                        raise OSError('record file has an incomplete row')
+                finally:
+                    os.close(tail)
         except FileNotFoundError:
             size = 0
         if size and size + len(line) > self.max_bytes:
@@ -360,7 +372,18 @@ class RecordLog:
             size = 0
         descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            os.write(descriptor, line)
+            remaining = memoryview(line)
+            while remaining:
+                written = os.write(descriptor, remaining)
+                if written <= 0:
+                    raise OSError('record write made no progress')
+                remaining = remaining[written:]
+        except OSError:
+            # The caller still holds the writer/flock. Remove a failed prefix
+            # so the next successful append cannot be glued to an invalid row.
+            with contextlib.suppress(OSError):
+                os.ftruncate(descriptor, size)
+            raise
         finally:
             os.close(descriptor)
         if path == self.path:
