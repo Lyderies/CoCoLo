@@ -74,24 +74,33 @@ def _forms(secret):
     forms.update((raw.hex(), raw.hex().upper(), secret.replace('/', r'\/')))
     forms.update(quote(form, safe='') for form in tuple(forms) if '%' in form)
     forms |= {re.sub(r'%[0-9A-F]{2}', lambda m: m[0].lower(), form) for form in forms}
+    forms.update(_base64_forms(secret))
+    return forms
+
+
+def _base64_forms(secret):
+    raw = secret.encode('utf-8')
+    forms = set()
     for offset in range(3):
         for encode in (base64.b64encode, base64.urlsafe_b64encode):
-            # Ignore bits shared with unknown prefix/suffix bytes. These interior
-            # characters occur at all three alignments, padded or unpadded.
+            # Only interior characters are independent of unknown adjacent bytes.
             encoded = encode(b'\0' * offset + raw).decode('ascii')
             forms.add(encoded[(offset * 8 + 5) // 6:((offset + len(raw)) * 8) // 6])
-            if offset == 0:
-                for width in (64, 76):
-                    for newline in ('\n', '\r\n'):
-                        forms.add(newline.join(encoded[i:i + width] for i in range(0, len(encoded), width)))
     return forms
+
+
+# Both actual line wraps and their representation inside a JSON answer string.
+_BASE64_WRAP = r'(?:\r?\n|\\r\\n|\\n)'
+_BASE64_WRAPS = re.compile(_BASE64_WRAP)
 
 
 def _canonical_escapes(text):
     return re.sub(r'%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}', lambda match: match[0].lower(), text)
 
 
-def _form_pattern(form):
+def _form_pattern(form, wrapped=False):
+    if wrapped:
+        return (_BASE64_WRAP + '?').join(re.escape(char) for char in form)
     parts = re.split(r'(%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4})', form)
     return ''.join(re.sub(r'[a-fA-F]', lambda m: '[' + m[0].lower() + m[0].upper() + ']', re.escape(part))
                    if index % 2 else re.escape(part) for index, part in enumerate(parts))
@@ -103,6 +112,7 @@ class ResultScrubber:
         self._environ = dict(os.environ if environ is None else environ)
         self._values, self._identities, self._forms = set(), {}, ()
         self._matchers, self._prefix_forms = (), ()
+        self._base64_forms = set()
         self._short_matchers, self._short_forms = set(), set()
         self._protected_matchers = ()
         # One original character before retained slots, scoped to identity/path.
@@ -183,8 +193,10 @@ class ResultScrubber:
         if self._values != old or not self._forms:
             self._forms = tuple(sorted({form for value in self._values for form in ({value} if len(value) < MIN_SECRET_LENGTH else _forms(value))}, key=len, reverse=True))
             short = {value for value in self._values if len(value) < MIN_SECRET_LENGTH}
+            self._base64_forms = {form for value in self._values - short
+                                  for form in _base64_forms(value)}
             self._matchers = tuple(re.compile((r'(?<![\w])' + _form_pattern(form) + r'(?![\w])')
-                                   if form in short else _form_pattern(form)) for form in self._forms)
+                                   if form in short else _form_pattern(form, form in self._base64_forms)) for form in self._forms)
             self._prefix_forms = tuple(_canonical_escapes(form) for form in self._forms)
             self._short_matchers = {matcher for form, matcher in zip(self._forms, self._matchers) if form in short}
             self._short_forms = {_canonical_escapes(form) for form in short}
@@ -243,11 +255,19 @@ class ResultScrubber:
         size = 0
         for form in self._prefix_forms:
             short = form in self._short_forms
-            start = text.find(form[0], max(0, len(text) - len(form) + (0 if short else 1)))
+            wrapped = form in self._base64_forms
+            # A wrapped character can occupy five source characters (\\r\\nX).
+            window = len(form) * 5 if wrapped else len(form) - (0 if short else 1)
+            start = text.find(form[0], max(0, len(text) - window))
             while start != -1:
                 suffix = text[start:]
                 left = text[start - 1:start] if start else left_context
-                if form.startswith(suffix) and not (short and re.match(r'\w', left)):
+                candidate = suffix
+                if wrapped:
+                    candidate = _BASE64_WRAPS.sub('', candidate)
+                    # Keep a split CRLF or JSON escape until its next frame.
+                    candidate = re.sub(r'(?:\r|\\(?:r\\?)?)$', '', candidate)
+                if form.startswith(candidate) and not (short and re.match(r'\w', left)):
                     size = max(size, len(suffix))
                     break
                 start = text.find(form[0], start + 1)
