@@ -847,7 +847,7 @@ def launcher_for(project_id, journal, settings=None, *, machine=None, runtime_op
     from .host_paths import host_scratch_base
     workspace_base = config.workspace_base or host_scratch_base()
     options = {'name_prefix': config.name_prefix, 'state_root': journal_state_root(journal),
-               **(runtime_options or {})}
+               **(runtime_options or {}), 'launch_config': config}
     if workspace_base is not None:
         options.setdefault('workspace_base', workspace_base)
     return ContainerLauncher(runtime_for(project_id, resolve(), **options), journal, config, resolve=resolve,
@@ -951,8 +951,12 @@ class ContainerLauncher:
         if not isinstance(runtime, ContainerRuntime) or not isinstance(config, ContainerLaunchConfig):
             raise ValueError('a container launcher needs a ContainerRuntime and a ContainerLaunchConfig')
         self.runtime, self.journal, self.config = runtime, journal, config
+        runtime.launch_config = config
         runtime._custody_launcher = self
         self._resolve, self._runtime_options = resolve, dict(runtime_options or {'name_prefix': runtime.name_prefix})
+        self._runtime_options['launch_config'] = config
+        self._preparation_runtime = None
+        self._preparations = {}
         self._runtimes, self._machine_runtimes = {}, {}  # token -> the run's runtime; machine -> a stop runtime
         # Tests only: the local command that stands in for the attached container output.
         self._attach = attach
@@ -1350,8 +1354,76 @@ class ContainerLauncher:
                                              'no child was started.') from None
             raise
 
+    def bind_preparation_runtime(self, runtime):
+        """Trusted startup only; the reviewed activation switch controls this path."""
+        from .runner import runner_refused
+        from .codex_preparation import PreparationError
+        if runner_refused() or runtime is not self.runtime or runtime.launch_config is not self.config:
+            raise PreparationError('preparation_not_authorized')
+        with self._stops_lock:
+            if self._preparation_runtime is not None:
+                raise PreparationError('preparation_not_authorized')
+            self._preparation_runtime = runtime
+
+    def register_preparation(self, prepared, runtime):
+        from .codex_preparation import PreparationError
+        if runtime is not self._preparation_runtime or prepared.export is None:
+            raise PreparationError('preparation_not_authorized')
+        key = os.path.abspath(prepared.export)
+        with self._stops_lock:
+            previous = self._preparations.get(key)
+            if previous is not None:
+                if previous['prepared'] is not prepared or previous['closed']:
+                    raise PreparationError('preparation_not_authorized')
+                return
+            self._preparations[key] = {'prepared': prepared, 'runtime': runtime,
+                'lock': threading.RLock(), 'tokens': set(), 'closed': False}
+
+    def stop_preparation(self, workspace):
+        """Called by the lane's cleanup worker, before it invokes tree removal."""
+        with self._stops_lock:
+            rows = [(key, row) for key, row in self._preparations.items()
+                    if row['prepared'].workspace == workspace]
+        for key, row in rows:
+            with row['lock']:
+                row['closed'] = True  # no late launch after a failed cleanup attempt
+                for token in row['tokens']:
+                    with self._stops_lock:
+                        stopped = self._stops.get(token)
+                    if stopped is not None:
+                        with stopped.lock:
+                            if stopped.gone:
+                                continue  # the driver may already have pruned its settled journal entry
+                    entry = self.journal.entry(token)
+                    if entry is None:
+                        return False
+                    started = StartedContainer(token, entry['container_name'], entry.get('container_id') or '',
+                        entry.get('cgroup_path') or '', machine=entry.get('machine'))
+                    if not self.stop(started, now=True):
+                        return False
+                with self._stops_lock:
+                    self._preparations.pop(key, None)
+        return True
+
     def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None, stdin_data=None,
               provider=None):
+        from .runner import runner_refused
+        from .codex_preparation import PreparationError
+        with self._stops_lock:
+            row = self._preparations.get(os.path.abspath(workspace)) if self._preparation_runtime is not None else None
+        if self._preparation_runtime is None:
+            return self._start(bridge_run_id, arguments, workspace=workspace, run_tag=run_tag,
+                deadline_ns=deadline_ns, login=login, stdin_data=stdin_data, provider=provider)
+        if runner_refused() or row is None:
+            raise PreparationError('preparation_not_authorized')
+        with row['lock']:
+            if row['closed']:
+                raise PreparationError('preparation_not_authorized')
+            return self._start(bridge_run_id, arguments, workspace=workspace, run_tag=run_tag,
+                deadline_ns=deadline_ns, login=login, stdin_data=stdin_data, provider=provider, preparation=row)
+
+    def _start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None, stdin_data=None,
+               provider=None, preparation=None):
         """Launch the admitted run's container; `started` is on disk when this returns.
 
         The child's command runs inside, in the workspace (mounted at /workspace), with only the run's
@@ -1410,6 +1482,14 @@ class ContainerLauncher:
         if self._resolve is not None and runtime.unavailable is None and runtime.machine != entry.get('machine'):
             raise ContainerLaunchRefused('machine_changed', "the machine set for CoCoLo changed after this run was "
                                          'prepared, so its container was not started')
+        if preparation is not None:
+            approved = preparation['runtime']
+            if (runtime.unavailable is not None or runtime.machine != approved.machine
+                    or runtime.machine_spec != approved.machine_spec
+                    or approved.launch_config is not self.config):
+                from .codex_preparation import PreparationError
+                raise PreparationError('preparation_not_authorized')
+            runtime = approved
         wall_ms = time.time_ns() / 1_000_000
         remaining = min((deadline_ns - time.monotonic_ns()) / 1e9,
                         (entry['deadline_at_ms'] - wall_ms) / 1000)
@@ -1447,8 +1527,23 @@ class ContainerLauncher:
                 writer.claim(identity.name)
                 runtime._login_leases[identity.name] = writer
             create_possible = True
+            if preparation is not None:
+                preparation['tokens'].add(token)
 
         record.started = lambda container_id, cgroup: self.journal.started(token, container_id, cgroup)
+        if preparation is not None:
+            def before_start(identity):
+                from . import codex_preparation
+                def remove_created():
+                    result = runtime.stop(identity.name, grace_seconds=0, labels=identity.labels)
+                    self._record_stop(token, 'launch_refused', result.gone, result.detail)
+                    if not result.gone:
+                        raise codex_preparation.PreparationError('preparation_not_authorized')
+                try:
+                    codex_preparation.verify_contained_mount(preparation['prepared'], remove_created=remove_created)
+                except Exception:
+                    raise codex_preparation.PreparationError('preparation_not_authorized') from None
+            record.before_start = before_start
         runtime._custody_launcher = self
         runtime.custody_guard = self._custody_release_allowed
         if provider is not None:

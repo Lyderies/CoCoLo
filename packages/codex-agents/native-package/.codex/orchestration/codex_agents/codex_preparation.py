@@ -387,7 +387,7 @@ def _build(payload, scope, marker=None, *, contained=False, runtime=None):
 
 
 class CodexPreparationLane:
-    def __init__(self, scope, pool, limits, *, authorizer=None, contained=False, runtime=None):
+    def __init__(self, scope, pool, limits, *, authorizer=None, contained=False, runtime=None, launch_owner=None):
         if (type(scope) is not OrchestrationScope or type(pool) is not CodexWorkerPool
                 or type(limits) is not PreparationLimits or (authorizer is not None and not callable(authorizer))
                 or type(contained) is not bool or (contained and runtime is None)):
@@ -396,6 +396,7 @@ class CodexPreparationLane:
         limits.__post_init__()
         self._limits = PreparationLimits(limits.workers, limits.retained_bytes, limits.export_bytes)
         self._contained, self._runtime = contained, runtime
+        self._launch_owner = launch_owner
         self._reserved_bytes = self._reserved_export_bytes = 0
         self._scope, self._pool, self._authorizer = OrchestrationScope(**scope.as_data()), pool, authorizer
         self._pid, self._owner_thread = os.getpid(), threading.current_thread()
@@ -523,6 +524,8 @@ class CodexPreparationLane:
                             raise ValueError('prepared export changed identity')
                     except (ValueError, OSError):
                         raise PreparationError('preparation_not_authorized') from None
+                if self._launch_owner is not None:
+                    self._launch_owner.register_preparation(value, self._runtime)
                 return value
         finally:
             self._busy = False
@@ -669,7 +672,10 @@ class CodexPreparationLane:
                         continue
                 elif state != 'cleanup':
                     raise PreparationError()
-                clean = _remove(job.workspace)
+                # The production launch owner serializes with create/start and proves
+                # every associated child gone before any contained tree is touched.
+                clean = ((self._launch_owner is None or self._launch_owner.stop_preparation(job.workspace))
+                         and _remove(job.workspace))
                 with self._lock:
                     job.artifact = None
                     if clean:

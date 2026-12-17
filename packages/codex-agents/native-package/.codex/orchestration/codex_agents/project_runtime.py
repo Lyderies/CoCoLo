@@ -113,12 +113,24 @@ class ProjectRuntime:
         self.dispatch = service
         return service
 
-    def bind_preparation(self, limits, *, authorizer=None):
+    def bind_preparation(self, limits, *, authorizer=None, contained=False, runtime=None, launcher=None):
         self._owner()
         if self.preparation is not None:
             raise HistoryError('history_conflict')
+        if contained:
+            from .runner import runner_refused
+            from .codex_preparation import PreparationError
+            from .container_launch import ContainerLauncher
+            if (runner_refused() or type(contained) is not bool
+                    or not isinstance(launcher, ContainerLauncher) or runtime is not launcher.runtime):
+                raise PreparationError('preparation_not_authorized')
+            launcher.bind_preparation_runtime(runtime)
+        elif runtime is not None or launcher is not None or type(contained) is not bool:
+            from .codex_preparation import PreparationError
+            raise PreparationError('preparation_invalid_input')
         self.preparation = CodexPreparationLane(OrchestrationScope(**vars(self.monitor.scope())), self.pool,
-                                               limits, authorizer=authorizer)
+            limits, authorizer=authorizer,
+            **({'contained': True, 'runtime': runtime, 'launch_owner': launcher} if contained else {}))
         return self.preparation
 
     def run_once(self):

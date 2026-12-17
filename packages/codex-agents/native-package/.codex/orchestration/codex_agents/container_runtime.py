@@ -2152,6 +2152,9 @@ class ContainerRuntime:
                                "failed the check: " + refusal.message.rstrip(".") + (
                                    "; it was removed." if cleanup.gone else
                                    "; it could not be proven removed, so its slot is held until it is."), cleanup)
+            before_start = getattr(record, 'before_start', None)
+            if before_start is not None:
+                before_start(identity)
             started = self._podman(["start", identity.name])
             if started.returncode != 0:
                 return Refusal("start_failed", "podman could not start the container: " + _first_line(started.stderr),
