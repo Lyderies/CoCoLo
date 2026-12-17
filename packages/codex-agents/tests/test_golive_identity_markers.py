@@ -80,6 +80,79 @@ class MarkerCase(unittest.TestCase):
 
 
 class SkippedMarkerTests(MarkerCase):
+    def settle_unreadable_without_note(self, content=f'container:{CONTAINER}\n'):
+        self.plant(content=content)
+        runtime = cr.ContainerRuntime(PROJECT_ID, runner=mock.Mock(), host_files=mock.Mock(),
+                                      state_root=str(self.state))
+        recovery = container_recovery.ContainerRecovery(
+            SimpleNamespace(runtime=runtime, release_runner_binding=mock.Mock()), mock.Mock(),
+            fence=mock.Mock(return_value={'receipt': {'state': 'denied'}}),
+            settle=mock.Mock(), remove_workspace=mock.Mock(return_value=True))
+        entry = {'token': 'gone-run', 'bridge_run_id': None, 'container_name': CONTAINER,
+                 'workspace': None}
+        with mock.patch.object(ls.os, 'pread', side_effect=OSError(5, 'input/output error')) as read, \
+                mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'no space left on device')) as write:
+            self.assertEqual('fenced', recovery._settle_gone(entry))
+        read.assert_called_once()
+        write.assert_called_once()
+        self.assertFalse(any((self.state / ls.RECONCILE_FOLDER).iterdir()))
+        return runtime
+
+    @requirements('GL-ID-4')
+    def test_settle_gone_unreadable_without_note_shows_owner_step(self):
+        self.settle_unreadable_without_note()
+        before = self.snapshot()
+        [item] = self.steps(self.status())
+        self.assertEqual(('claude', 'other', str(self.lock)),
+                         (item['provider'], item['login'], item['lock']))
+        self.assertEqual('unreadable', item['reason'])
+        self.assertIn('the lock file could not be read or cleared', item['step'])
+        self.assertIn("CoCoLo login claude 'other' stays refused", item['step'])
+        self.assertIn('its note could not be written', item['step'])
+        self.assertIn('make sure no CoCoLo run on this machine is still using this login', item['step'])
+        self.assertIn(f'delete {self.lock}', item['step'])
+        report = self.status()
+        self.assertIn(item['step'], report['account_health']['attention'])
+        self.assertNotEqual('ok', report['account_health']['state'])
+        self.assertEqual([item], self.steps(report))
+        self.assertEqual(before, self.snapshot())
+
+    @requirements('GL-ID-4')
+    def test_settle_gone_unreadable_without_note_survives_later_recovery_until_owner_removal(self):
+        runtime = self.settle_unreadable_without_note()
+        marker = self.lock.read_bytes()
+        # The read error has cleared; even another real runtime/store cannot forget the skip.
+        runtime.recover_login(CONTAINER)
+        self.assertEqual(marker, self.lock.read_bytes())
+        runtime = cr.ContainerRuntime(PROJECT_ID, runner=mock.Mock(), host_files=mock.Mock(),
+                                      state_root=str(self.state))
+        runtime.recover_login(CONTAINER)
+        self.assertEqual(marker, self.lock.read_bytes())
+        store = ls.LoginStore(self.state, owner_home=self.owner)
+        with self.assertRaises((ValueError, ls.LoginBusy)):
+            store.reserve('claude', 'other')
+        self.assertEqual(1, len(self.steps(self.status())))
+        self.lock.unlink()  # explicit owner reconciliation, as the status step directs
+        self.assertEqual([], self.steps(self.status()))
+        lease = store.reserve('claude', 'other').writer
+        self.addCleanup(lease.finish, gone=True)
+
+    @requirements('GL-ID-4')
+    def test_settle_gone_unreadable_empty_lock_without_note_stays_refused(self):
+        runtime = self.settle_unreadable_without_note(content='')
+        with self.assertRaises((ValueError, ls.LoginBusy)):
+            self.store.reserve('claude', 'other')
+        with mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'no space left on device')):
+            with self.assertRaises(ls.ReconcileNoteError):
+                runtime.recover_login(CONTAINER)
+        self.assertEqual(b'', self.lock.read_bytes())
+        self.assertEqual(1, len(self.steps(self.status())))
+        with self.assertRaises((ValueError, ls.LoginBusy)):
+            self.store.reserve('claude', 'other')
+        self.lock.unlink()
+        lease = self.store.reserve('claude', 'other').writer
+        self.addCleanup(lease.finish, gone=True)
+
     @requirements('GL-ID-4')
     def test_settle_gone_note_write_failure_keeps_owner_step_in_status(self):
         self.plant(mode=0o644)
@@ -460,14 +533,15 @@ class FixRound1Tests(MarkerCase):
                          (item['provider'], item['login'], item['reason'], item['container'], item['lock']))
         self.assertIn(f'delete {self.lock}', item['step'])
         self.assertIn('no reconciliation note', item['step'])
-        # A safe but unreadable lock cannot be seen without opening it: the failure says so in plain words.
+        # F2: an initially safe unreadable lock persists its refusal in metadata, even without a note.
         self.lock.unlink()
         self.plant()
         with mock.patch.object(ls.os, 'pread', side_effect=OSError(5, 'input/output error')), \
                 mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'no space left on device')):
             with self.assertRaises(ls.ReconcileNoteError) as raised:
                 self.store.recover_container(CONTAINER)
-        self.assertIn('status cannot show', str(raised.exception))
+        self.assertIn('status still shows', str(raised.exception))
+        self.assertEqual(1, len(self.steps(self.status())))
 
 
 class DeathProofTests(MarkerCase):

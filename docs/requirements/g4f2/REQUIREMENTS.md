@@ -27,3 +27,13 @@ Merge bar: if existing behavior meets the requirement, prove the existing test
 fails under a temporary loss-of-note mutation, restore the exact source, rerun
 green, regenerate the catalogue twice identically, and leave product code alone.
 Record baseline environment failures separately; they are not requirement reds.
+
+Fix round 2 (last): the authoritative confirmation found two product gaps for an
+initially safe lock whose read and note write both fail through `_settle_gone`.
+Status and health attention must still show the owner step. When the read error
+clears, later recovery must preserve the original marker bytes and reservation
+must remain refused until explicit owner removal. Cover bound and empty skipped
+locks, including repeated note-write failure, using a real ContainerRuntime.
+The unsafe/unnoted case retains its behavior. The no-gap condition above did not
+hold: this brief authorizes the unit's first product change after showing each
+new regression red on `13e3d7108`. No runner activation is authorized.

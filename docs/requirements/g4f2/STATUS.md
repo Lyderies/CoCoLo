@@ -1,145 +1,135 @@
-# F2 round 1 — suppressed note-write failure remains visible
+# F2 — Fix round 2 (last)
 
-Base: `731b59aabe8e4608e44fc329d55dedd4838b6f2b`, branch `fix/113-f2`.
-Runner remains OFF. All changes remain uncommitted (Codex builder instruction).
-No production code changed; one GL-ID-4 regression test and its catalogue entry
-were added. Existing assertions are unchanged.
+Base: `13e3d7108f0c2f1d9817be0e543e85b0b58037e1`, branch `fix/113-f2`.
+First product change in this unit. Runner remains OFF. No commits were made;
+the Codex builder leaves all changes uncommitted for the primary's red/green commits.
 
-Review authority: control repository
-`reviews/040-g4-f2-confirm-run-20261217-222719/vresult.json` (`not-ready`)
-supersedes `result.json` (`ready-with-corrections`). This round supplies its
-missing note-write-failure test, implementation/helper citations and exact red.
+Authority: the round-2 brief and control repository
+`reviews/040-g4-f2-confirm2-run-20261217-234642/vresult.json` (`not-ready`, authoritative
+over `result.json`). Both HIGH GL-ID-4 findings are addressed: missing guidance
+after a safe marker read and note write both fail, and later recovery forgetting
+that unnoted skip.
 
-## Requirement and complete source chain
+## Product change
 
-GL-ID-4 / BLK-13 requires learning-status to explain the skipped marker and the
-owner step while preserving refusal, including when its reconciliation note
-cannot be written. A missing note cannot justify inventing the stopped container.
+When recovery holds the OS writer lock and reading its previously safe marker
+fails, it sets and fsyncs the existing inode's sticky mode bit before attempting
+the reconciliation note. This durable refusal flag grants no access, creates no
+fallback file and preserves the marker bytes. Reservation refuses the flagged
+file; subsequent recovery skips it without reading or truncating it. Status can
+see the flag through lstat and show the existing `unreadable` reason, failed-note
+explanation, no-run check and exact owner removal step. No container attribution
+is invented when there is no note. Owner removal permits a fresh reservation.
 
-Runtime paths below are relative to
-`packages/codex-agents/native-package/.codex/orchestration/codex_agents/`:
+The unsafe/unnoted path retains its existing guidance and refusal. Note JSON
+shape/version and reason-code vocabulary are unchanged; the stored lock-mode
+flag is new, so the record/backup/migration/source/refusal checks below were run.
 
-- `container_recovery.py:316` defines `_settle_gone`; line 346 calls the selected
-  runtime's `recover_login`; lines 347–348 suppress its exception so settlement
-  can continue. `container_runtime.py:2651` defines `recover_login`; lines
-  2654–2657 delegate to `LoginStore.recover_container` when recovery is enabled,
-  a state root exists and `login-locks` is a directory.
-- `login_store.py:1003` defines `recover_container`; lines 1016–1017 document
-  `ReconcileNoteError`. Line 1053 calls `_note_skipped`, defined at line 1056.
-  `_note_skipped` preserves skipped locks, attempts the private note write at
-  line 1089 and raises the accumulated note failure at line 1100.
-- `login_store.py:1505` defines `reconciliation_steps`; lines 1523–1537 scan
-  unnoted lock metadata and supply `_unnoted_step` for unsafe files. That helper
-  at line 1557 names the refused login, unsafe lock and possible note-write
-  failure; `_RECONCILE_HOW` at line 1541 gives the no-run check and exact deletion
-  step. The missing note therefore loses container attribution, not owner guidance.
-- `client_runtime.py:611` loads `reconciliation_steps` into the report;
-  `client_runtime.py:694` calls `_login_attention`, whose definition at line 732
-  adds steps to attention and degrades otherwise healthy status. `../cli.py:3424`
-  selects learning-status and line 3426 calls `status_client`.
-- Runtime enablement: `project_driver.py:653` obtains `launcher_for`;
-  `container_launch.py:827` defines it, lines 832–838 return None with the switch
-  off and refuse activation blockers, lines 851–855 pass the journal state root
-  through `runtime_for` (line 749) into `TrustedContainerRuntime` (line 391).
-  `ContainerRuntime.__init__`, `container_runtime.py:1759`, defaults
-  `login_recovery=True`; line 1773 stores it. `project_driver.py:3604–3614`
-  creates recovery only when that launcher exists. This is source evidence of
-  the gated path; this unit never enables the runner or invokes an engine.
+## Red tests on 13e3d7108 -> green
 
-Test paths are relative to `packages/codex-agents/tests/`:
-`test_golive_identity_markers.py:32` defines MarkerCase; lines 49–55 create the
-synthetic state root, lines 57–59 plant the actual lock, lines 61–65 show
-`status()` calls production `client_runtime.status_client` (only account/collector
-availability is replaced). Lines 67–73 snapshot bytes/modes; lines 75–78 merely
-extract the report's reconciliation list.
+Red-test file: `packages/codex-agents/tests/test_golive_identity_markers.py`.
+Three new GL-ID-4 tests in `SkippedMarkerTests`, all through `_settle_gone` with
+a real default-enabled ContainerRuntime and actual on-disk locks:
 
-## Note-write failure through production settlement
+- `test_settle_gone_unreadable_without_note_shows_owner_step`: base returns no
+  step (`ValueError: not enough values to unpack (expected 1, got 0)`). Green
+  requires the unreadable reason, plain owner step, health attention and repeated
+  status with unchanged bytes/modes.
+- `test_settle_gone_unreadable_without_note_survives_later_recovery_until_owner_removal`:
+  base truncates `b'container:cocolo-run-aaaaaaaaaaaa\n'` to `b''`. Green repeats
+  recovery with fresh runtime/store objects, preserves bytes and refusal, then
+  removes the exact lock as the owner step directs and successfully reserves it.
+- `test_settle_gone_unreadable_empty_lock_without_note_stays_refused`: base
+  accepts the empty skipped lock (`AssertionError: ... not raised`). Green also
+  repeats recovery while note writing still fails, verifies refusal without any
+  note, and verifies explicit owner removal restores reservation.
 
-New test at `test_golive_identity_markers.py:84`:
-`SkippedMarkerTests.test_settle_gone_note_write_failure_keeps_owner_step_in_status`.
-It enters production `_settle_gone` with the caller's death-proof precondition,
-a real default-enabled ContainerRuntime and actual unsafe lock. Only settlement
-collaborators are synthetic; `recover_login`, `recover_container`, `_note_skipped`
-and status rendering are real. `_write_note` raises ENOSPC and is asserted called
-once. Settlement completes as fenced despite the suppressed ReconcileNoteError.
-No note exists; status still names the login, unsafe lock, possible write failure,
-no-run check and exact owner deletion step, and puts the step in health attention.
-The marker bytes remain unchanged, reservation refuses, repeated status agrees,
-and status changes no bytes or permissions. Initial run: 1 pass, 0.246 s.
-No production gap was found, so no red product change was required.
-
-## Mutation red and byte-exact restoration
-
-Existing test: `SkippedMarkerTests.test_skipped_marker_shows_owner_reconciliation_step`
-at `test_golive_identity_markers.py:123`. Temporarily omitted only the call to
-`_note_skipped` at `login_store.py:1053`, ran it through `tools/run-tests.sh`, then
-restored the original bytes in a finally block. Mutation: 1 failure in 0.231 s.
-The assertion at test line 133 compares
-`('claude', 'other', CONTAINER, 'unsafe', str(self.lock))` against report fields.
-Exact failing assertion text (synthetic temporary paths):
-
-```text
-AssertionError: Tuples differ: ('claude', 'other', 'cocolo-run-aaaaaaaaaaaa', 'unsafe', '/pr[82 chars]ock') != ('claude', 'other', None, 'unsafe', '/private/tmp/claude-501/[61 chars]ock')
-
-First differing element 2:
-'cocolo-run-aaaaaaaaaaaa'
-None
-```
-
-Thus the fallback still supplies a step; the mutation loses recorded container
-attribution. It does not produce an empty reconciliation list. Original and
-restored source SHA-256 (also compared byte-for-byte):
+All three were first red before implementation (2 tests / 0.244 s and 1 / 0.211 s).
+Their final versions were also run with the exact base login_store.py restored:
+all three red again. That run also reproduces the unrelated backup-cleanup
+assertion on the base (4 tests / 2.684 s). Base source SHA-256:
 `9180b113876984d4884cda07e65f2149da56db812ce16cb34fb3f59a9cd1cca9`.
-Restored existing test plus new note-failure test: 2 passed, max lane 0.273 s.
-Raw mutation output retained privately at `/private/tmp/g4f2-fix1-mutation.log`.
+Final product source restored byte-exactly, SHA-256:
+`d752b0df41cdf463fdde29d85f45c32fe095d8c0122cd0e51384b425bb359f87`.
+Final focused run: 38 passed / 0.917 s, including the unchanged unsafe settlement
+regression, existing reconciliation tests and inode-reuse cases.
+One existing assertion changes with GL-ID-4: `status cannot show` -> `status still
+shows`, with an added visible-step assertion; exact accounting is in assertions.md.
+
+## Production source chain
+
+Paths below are relative to `packages/codex-agents/native-package/.codex/orchestration/`:
+
+- `codex_agents/container_recovery.py:346` calls runtime `recover_login` inside
+  `_settle_gone`; lines 347–348 suppress its exception. The new tests enter this
+  production seam with the caller's established death-proof precondition.
+- `codex_agents/container_runtime.py:2651–2657` delegates to LoginStore recovery;
+  `login_store.py:1000` defines it, `1043–1051` persists the read-failure flag,
+  `1062` writes skipped notes, `819` refuses flagged reservations, `1305` defines
+  the shared safety predicate, `1513` supplies read-only status steps and `1566`
+  renders unnoted guidance.
+- `codex_agents/client_runtime.py:610–611` loads reconciliation steps;
+  `732–746` adds their text to health attention and degrades otherwise healthy
+  status. `cli.py:3424–3426` routes learning-status to status_client.
+- `codex_agents/project_driver.py:653` calls launcher_for; its definition in
+  `container_launch.py:827–855` returns None with SETTINGS off, refuses activation
+  blockers and otherwise passes the journal state root through runtime_for
+  (`749–756`) to TrustedContainerRuntime. ContainerRuntime defaults recovery on
+  (`container_runtime.py:1759`) and stores it (`1773`). ProjectDriver creates
+  ContainerRecovery only with a launcher (`project_driver.py:3604–3614`). No gate
+  was enabled or engine invoked in this unit.
 
 ## Validation
 
-All named runs use the control repository's `tools/run-tests.sh`, with its test
-environment, short temporary sockets and `COCOLO_SKIP_REAL_PODMAN=1`.
+Earlier native proof is complete, not pending: the primary's
+`reviews/040-g4-f2-confirm2/native-tests.txt` records 274 codex + 9 root tests
+passing at this round's base `13e3d7108`. That validates round 1, not this product delta.
 
-Current round full F2 list plus review-verdict module: 274 tests, max lane
-123.316 s, 30 failure reports, 4 skips. Failures match the previously recorded
-base symptoms: 22 collector-endpoint creation failures, six mount-inspection
-failure reports in DeathProofTests, activation boot identity None, and go-live
-recovery process identity uncertain rather than live. The new note-write-failure
-test and the existing skipped-marker test pass; no failure names the new test.
-The review-verdict module reported `"metadata_errors": []`.
-Raw output: `/private/tmp/g4f2-fix1-modules.log` (wrapper folder
-`/private/tmp/claude-501/rt-g4f2-24102`). A requested rerun outside the sandbox
-was rejected by the approval system with `approval request failed`; no native
-rerun occurred. Primary native validation of this delta remains pending.
-Root metadata + S1 launch metadata: 9 tests passed, max lane 21.323 s;
-S1 reported `"metadata_errors": []`. Ruff check of the entire tree passed.
-Catalogue regenerated twice byte-identically with the prescribed test Python;
-SHA-256 `1ef6e8283bab985005c90c7f64bf832e0e097ca6a26431c1dd4c959d53c2c88d`.
-Only the new test's GL-ID-4 check was added to `scripts/test-requirements.json`.
-The existing module already has layer/stage/timing registrations; no new module,
-requirement ID or stored shape was added.
+Final F2 list: 277 tests / 135.182 s, 30 failure reports, zero errors. Failure
+identities are exactly the same multiset as the stored round-1 sandbox run:
+22 collector-endpoint failures, six DeathProof mount-inspection reports, boot
+identity None and process identity uncertain. No new regression test fails.
+Final record list: 411 tests / 107.137 s, 6 failures + 13 errors: blocked ps/socket
+operations and consequent CLI assertions, plus the backup fixture's cleanup
+assertion independently reproduced on the base. Failure identities match the
+earlier record run. This list includes every backup/migration/learning_source/
+refusal_steps-named module found by the prescribed grep, learning-store and
+upgrade paths, and the login/identity/protected-file modules.
+Additional callers: 185 tests / 365.141 s, 39 failure reports, all in
+container-stop process tracking / child startup. Custody, routing and acceptance
+passed all 125 tests (maximum lane 56.070 s). The stop lane exceeded the
+approximate five-minute target but completed inside the wrapper hard limit.
+Final root metadata + S1 launch metadata: 9 passed / 17.044 s, with
+"metadata_errors": [].
+Ruff check . and git diff --check pass.
 
-Required `parallel_tests.py --module codex:tests.test_golive_identity_markers`
-reported `"metadata_errors": []`, 37 tests in 2.232 s, six errors in existing
-DeathProofTests: the component-layer audit prohibits their subprocess.Popen.
-No metadata/layer policy was weakened to hide those failures. Raw output:
-`/private/tmp/g4f2-fix1-metadata.log` (worker `/private/tmp/ptw46stmas/1.log`).
+Final required parallel_tests marker-module run: 40 tests / 2.992 s,
+`"metadata_errors": []`; six errors are the pre-existing DeathProof subprocess
+audit violations. No layer/stage policy was weakened. The F2 review-verdict
+module also reports `"metadata_errors": []`.
+Catalogue regenerated twice byte-identically; SHA-256:
+`60ddaa432fc5aa88248c1494cee1db3343e023e2da4f1faddac6f13e1a178d29`.
+scripts/test-requirements.json adds exactly the three new GL-ID-4 checks; no new
+test module or requirement ID needed a layer/stage/timing registration.
 
-Earlier primary native proof is recorded in the control repository's
-`reviews/040-g4-f2-confirm/native-tests.txt`: 262 codex tests and 8 root metadata
-tests passed on the original docs-only base. This supersedes the old statement
-that baseline native validation was pending, but does not validate the new test.
+Native F2, record and caller rerun requests were rejected by the approval system with
+`approval request failed`; they did not execute. Current-delta native proof is
+pending, clearly distinguished from the completed round-1 native proof above.
 
 ## Outgoing hand-offs
 
-H-G4F2-1 — source: this file, Validation; primary / G4 sub-gate 4.6 must confirm
-the changed test and complete module list natively (proof class: native), and
-resolve or record the pre-existing component audit failures before acceptance.
-Original base proof is recorded above; current delta proof remains pending.
+H-G4F2-1 — source: docs/requirements/g4f2/STATUS.md:82. Receiver: primary / G4 sub-gate 4.6.
+Proof class: native. Run the frozen product delta's F2, record and caller lists
+below, verify metadata_errors is empty, and resolve or record the pre-existing
+component audit violations before acceptance. No owner requirement decision is
+needed. Commit the red-test and green-product changes from this uncommitted tree.
 
 ```text
 tools/run-tests.sh ~/Code/temp/g4f2 fix/113-f2 codex tests.test_golive_identity_markers tests.test_lifetime_cap_guard tests.test_golive_activation tests.test_account_settlement_recovery tests.test_account_settlement_driver tests.test_s26_container_dispatch tests.test_container_recovery tests.test_golive_recovery tests.test_review_verdict_required
+tools/run-tests.sh ~/Code/temp/g4f2 fix/113-f2 codex tests.test_account_observation_backup tests.test_backup_installed_project tests.test_backup_reply_private tests.test_large_project_backups tests.test_owner_backup_streamed tests.test_owner_backup_streamed_b tests.test_learning_migration tests.test_learning_migration_p2 tests.test_learning_migration_p3 tests.test_learning_migration_p4 tests.test_golive_migration tests.test_learning_source_image tests.test_learning_source_image_legacy tests.test_learning_source_transfer tests.test_refusal_steps tests.test_learning_store tests.test_learning_cli_upgrade_paths tests.test_learning_qa_upgrade tests.test_s20_logins tests.test_golive_logins tests.test_golive_identity tests.test_golive_git_admission tests.test_golive_helpers
+tools/run-tests.sh ~/Code/temp/g4f2 fix/113-f2 codex tests.test_container_stop tests.test_golive_custody tests.test_golive_routing tests.test_s47e_acceptance
 tools/run-tests.sh ~/Code/temp/g4f2 fix/113-f2 root test_generate_test_metadata tests.test_s1_launch_metadata
 ```
 
-Private run evidence retained for owner cleanup:
-`/private/tmp/g4f2-fix1-{modules,root,metadata,mutation}.log`,
-`/private/tmp/g4f2-fix1-timings.json`, and the wrapper's named temporary folders.
+Raw evidence remains private for owner cleanup: `/private/tmp/g4f2-fix2-*.log`,
+the base/restoration helper, wrapper temporary folders and parallel_tests logs.
