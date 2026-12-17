@@ -139,11 +139,16 @@ def contained_export(workspace: Path, runtime) -> Path:
     from .container_runtime import contained_share_root, overlaps_protected, protected_roots, share_layout
     if runtime is None or runtime.unavailable is not None:
         raise ValueError('a contained runtime is required')
-    # Exactly the accessor used by the child guard, including name-only machines
-    # and the host's XDG fallback. Still refuse an aliased explicit base.
+    # Use the child guard's accessor, including the host's XDG fallback.
+    # Production name-only machine roots are already canonical; defensively
+    # check their accessor result and still refuse an aliased explicit base.
     root = Path(contained_share_root(runtime))
-    raw = (runtime.machine_spec.workspace_root if runtime.machine_spec is not None
-           else getattr(runtime.launch_config, 'workspace_base', None) or runtime.workspace_base)
+    if runtime.machine_spec is not None:
+        raw = runtime.machine_spec.workspace_root
+    elif runtime.machine is not None:
+        raw = str(root)
+    else:
+        raw = getattr(runtime.launch_config, 'workspace_base', None) or runtime.workspace_base
     if raw is not None and (not os.path.isabs(raw) or '..' in Path(raw).parts or os.path.realpath(raw) != str(raw)):
         raise ValueError('the contained workspace root is unknown or aliased')
     layout = share_layout(str(root))

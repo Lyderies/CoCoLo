@@ -50,6 +50,32 @@ class StateCase(unittest.TestCase):
         self.root.mkdir(parents=True)
         self.enterContext(mock.patch.object(cr, 'reviewed_recipe', return_value={
             'output_image': 'python@sha256:' + 'a' * 64, 'environment': {'PATH': '/usr/bin:/bin'}}))
+        # The resolver now inspects a stored machine on Darwin. Supply its fake
+        # read-back while preserving the runtime engines and watchdog type checks.
+        inspect_machine = cr.inspect_machine
+        machine_for = container_launch.machine_for
+        def resolve_stored(*args, **kwargs):
+            settings = kwargs.get('settings')
+            if settings is None and args and args[0] is not None:
+                settings = user_settings.load(args[0])
+            expected = settings.machine.spec() if settings is not None and settings.machine is not None else None
+
+            def inspect_stored(runner, machine, *inspect_args, **inspect_kwargs):
+                if isinstance(runner, cr.SubprocessPodman) and runner.podman_path is None:
+                    self.assertEqual(1, inspection.call_count, 'duplicate resolver inspection')
+                    self.assertEqual(expected, machine)
+                    self.assertEqual((), inspect_args)
+                    self.assertEqual({}, inspect_kwargs)
+                    fake = MachineFake(FakeHostFiles())
+                    fake.add_machine(machine.name, shares=(machine.workspace_root,),
+                                     memory=machine.memory_mib, cpus=machine.cpus, disk=machine.disk_gib)
+                    return inspect_machine(fake, machine, *inspect_args, **inspect_kwargs)
+                return inspect_machine(runner, machine, *inspect_args, **inspect_kwargs)
+
+            with mock.patch.object(cr, 'inspect_machine', side_effect=inspect_stored) as inspection:
+                self.resolver_inspection = inspection
+                return machine_for(*args, **kwargs)
+        self.enterContext(mock.patch.object(container_launch, 'machine_for', resolve_stored))
 
     def machine(self, **changes):
         value = {'name': 'cocolo', 'memory_mib': 4096, 'cpus': 2, 'disk_gib': 30,
@@ -176,6 +202,22 @@ class ResolverTests(StateCase):
             found = container_launch.machine_for(self.state, system=system)
             self.assertIsInstance(found, cr.MachineSpec, system)
             self.assertEqual('cocolo-two', found.name)
+
+    @requirements('G4A0-AB1', why_not_scenario='The running-machine stand-in is scoped to resolver inspection; all other engine commands are forbidden.')
+    def test_running_machine_fixture_never_masks_extra_inspect_or_direct_run(self):
+        self.write({'machine': self.machine()})
+        expected = cr.MachineSpec(**self.machine())
+        runner = cr.SubprocessPodman()
+        with mock.patch.object(cr.SubprocessPodman, '__call__', side_effect=no_podman):
+            with mock.patch.object(container_launch, 'SubprocessPodman', return_value=runner):
+                self.assertEqual(expected, container_launch.machine_for(self.state, system='darwin'))
+            self.assertEqual('cocolo', expected.name)
+            self.assertEqual(1, self.resolver_inspection.call_count)
+            self.resolver_inspection.assert_called_once_with(runner, expected)
+            with self.assertRaisesRegex(AssertionError, 'a podman command was issued'):
+                cr.inspect_machine(runner, user_settings.load(self.state).machine.spec())
+            with self.assertRaisesRegex(AssertionError, 'a podman command was issued'):
+                runner(['run', 'image'], 1)
 
     @requirements('S19b-2')
     def test_no_machine_on_a_mac_refuses_and_elsewhere_runs_podman_directly(self):
