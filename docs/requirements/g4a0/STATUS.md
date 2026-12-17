@@ -86,7 +86,7 @@ Raw run transcripts remain in wrapper temporary directories for owner cleanup.
 ## Fix round 2 (last) — T2 only, 2026-12-17
 
 COCOLO-EXCEPTION builder g4-a0-fix2, base c0da401d0, branch fix/113-a0.
-Runner remains OFF. Changes are uncommitted; no commit was attempted.
+Runner remains OFF. Builder left changes uncommitted; the primary committed them as dec76aa09. Native 298 OK; confirmation 220851 ready-with-corrections x2: ACCEPTED (D1874).
 No product code change, new module, requirement ID or test retagging.
 
 - Requirement: synthesize only the first expected resolver inspection, matching
