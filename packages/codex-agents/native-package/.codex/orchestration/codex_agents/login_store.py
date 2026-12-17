@@ -808,6 +808,8 @@ class LoginStore:
         except FileNotFoundError:
             fresh = True
         if fresh:
+            if _refused(lock_root / lock):
+                raise LoginBusy("this CoCoLo login waits for the owner's reconciliation (see status)")
             try:
                 fd = os.open(lock_root / lock, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
             except FileExistsError as error:
@@ -824,6 +826,13 @@ class LoginStore:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise LoginBusy("this CoCoLo login already has a writer") from error
+            # Metadata sampled before flock cannot authorize use: another recovery may
+            # have refused the inode while we waited to acquire it.
+            info = os.fstat(fd)
+            if _refused(lock_root / lock) or info.st_mode & stat.S_ISVTX:
+                raise LoginBusy("this CoCoLo login waits for the owner's reconciliation (see status)")
+            if not _safe_lock(info):
+                raise ValueError("unsafe CoCoLo login writer lock")
             if os.pread(fd, 16, 0):
                 raise LoginBusy("the login has an unsettled writer; prove its container gone before recovery")
             folder = self.root / RECONCILE_FOLDER
@@ -1009,8 +1018,11 @@ class LoginStore:
         (`reconciliation_steps`); a note whose lock is reconciled is removed here. U3 fix round 1: a lock file that
         already has a note about this very file (same device and inode), or whose note cannot be read, is skipped
         before it is read or locked, so it is never cleared or reused without the owner's reconciliation, even once
-        its permissions or a transient I/O error recover. A malformed note never stops the recovery. A note that
-        cannot be written raises ReconcileNoteError (an OSError whose plain message names the lock files) after
+        its permissions or a transient I/O error recover. Every skip also persists an independent
+        create-exclusive .refused record in login-locks before releasing custody, including when the note
+        cannot be written. Neither chmod nor replacing/removing the lock reconciles that record: status
+        names both files the owner must remove after checking for active runs. A malformed note never stops
+        the recovery. A note that cannot be written raises ReconcileNoteError (an OSError whose plain message names the lock files) after
         every lock file was handled; the login stays refused either way.
         """
         lock_root = self.root / 'login-locks'
@@ -1018,13 +1030,17 @@ class LoginStore:
         expected = ('container:' + name + '\n').encode()
         notes = _noted(self.root / RECONCILE_FOLDER)
         skipped = {}  # lock file name -> why it was skipped (insertion order kept for the returned tuple)
+        unattributed = set()
         for path in lock_root.iterdir():
             if not _LOCK_FILE.fullmatch(path.name):
                 continue
+            if _refused(path):
+                unattributed.add(path.name)
             try:
                 fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
             except OSError:
                 skipped[path.name] = 'replaced'  # removed or replaced since the listing
+                _persist_refusal(path)
                 continue
             try:
                 info = os.fstat(fd)
@@ -1040,26 +1056,38 @@ class LoginStore:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     continue
-                try:
-                    marker = os.pread(fd, len(expected) + 1, 0)
-                except OSError:
-                    # F2: persist refusal on the existing inode before trying the separate note. This needs
-                    # no new file, grants no access, and preserves the marker bytes (e.g. note-write ENOSPC).
-                    # Status can lstat it; both reservation and later recovery reject it without reading it.
-                    os.fchmod(fd, stat.S_IMODE(info.st_mode) | stat.S_ISVTX)
-                    os.fsync(fd)
-                    raise
+                # Refresh ALL refusal inputs under the same writer flock that protects
+                # the following read/truncate. A previous recovery may have just left
+                # a note, mode flag or separate refusal record.
+                info = os.fstat(fd)
+                current_notes = _noted(self.root / RECONCILE_FOLDER)
+                known = _UNTRUSTED if current_notes is None else current_notes.get(path.name)
+                refused = _refused(path)
+                if refused:
+                    unattributed.add(path.name)
+                if refused or not _safe_lock(info) or _waits_for_owner(known, info, fd):
+                    skipped[path.name] = ('unsafe' if not _safe_lock(info)
+                                          and not info.st_mode & stat.S_ISVTX else 'unreadable')
+                    continue
+                marker = os.pread(fd, len(expected) + 1, 0)
                 if marker == expected:
                     os.ftruncate(fd, 0)
                     os.fsync(fd)
             except OSError:
                 skipped[path.name] = 'unreadable'
             finally:
-                os.close(fd)
-        self._note_skipped(lock_root, name, skipped, notes)
+                try:
+                    if path.name in skipped:
+                        # Independent of lock pread/fstat/chmod/truncate/fsync and of
+                        # the explanatory note. Persist BEFORE releasing writer custody.
+                        _persist_refusal(path)
+                finally:
+                    os.close(fd)
+        self._note_skipped(lock_root, name, skipped, _noted(self.root / RECONCILE_FOLDER),
+                           unattributed=unattributed)
         return tuple(skipped)
 
-    def _note_skipped(self, lock_root, container, skipped, notes):
+    def _note_skipped(self, lock_root, container, skipped, notes, *, unattributed=()):
         """GL-ID-4: one owner note per skipped lock file that still exists; stale notes of reconciled locks go."""
         folder = self.root / RECONCILE_FOLDER
         if not skipped and not os.path.lexists(folder):
@@ -1086,7 +1114,8 @@ class LoginStore:
             if type(known) is dict and known['device'] is None and identity == (None, None):
                 continue  # the same file is already noted: its first container and reason stay
             note = {'version': 1, 'lock': lock, 'reason': reason,
-                    'container': container if isinstance(container, str) and _CONTAINER.fullmatch(container)
+                    'container': container if (lock not in unattributed and isinstance(container, str)
+                                               and _CONTAINER.fullmatch(container))
                     else 'unknown', 'at_ms': time.time_ns() // 1_000_000, 'device': identity[0],
                     'inode': identity[1], 'birth': birth}
             try:
@@ -1094,7 +1123,7 @@ class LoginStore:
                     raise OSError('the login reconciliation folder is not a private folder')
                 _write_note(folder, lock[:-len('.lock')] + '.json', note)
             except OSError:
-                failed.append((lock, info is not None and not _safe_lock(info)))
+                failed.append((lock, _refused(lock_root / lock) or info is not None and not _safe_lock(info)))
         for lock, note in (notes or {}).items():
             if lock in skipped or type(note) is not dict or not _reconciled(lock_root / lock, note):
                 continue
@@ -1302,10 +1331,43 @@ _SKIP_WORDS = {
 _UNTRUSTED = object()  # a note (or the notes folder) that exists but cannot be trusted
 
 
+def _refused(lock):
+    """Existence alone refuses; unreadable, linked or malformed signals never grant use.
+
+    A record is deliberately independent of inode/birth/mode: backups may assign new
+    inodes and permission normalization may remove sticky. Only the owner removes it.
+    """
+    try:
+        os.lstat(lock.with_suffix('.refused'))
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _persist_refusal(lock):
+    """An empty create-exclusive record; neither marker I/O nor note replacement is used."""
+    path = lock.with_suffix('.refused')
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except FileExistsError:
+        return  # any existing object remains a refusal; never replace it
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def _safe_lock(info):
     return (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
-            # Sticky on a regular lock is the durable F2 owner-reconciliation flag. CoCoLo never clears it;
-            # the owner removes the file as directed by status. No lock contents or note schema changed.
+            # Retain fail-closed compatibility with the older F2 sticky flag. New
+            # refusal durability uses a separate record and does not require sticky.
             and not info.st_mode & (0o077 | stat.S_ISVTX))
 
 
@@ -1515,7 +1577,8 @@ def reconciliation_steps(state_root):
 
     Read only: lstat and read the notes, list `login-locks` and lstat its lock files; never open, lock, clear or
     create anything. A note that cannot be read is shown as such (never hidden), and so is an unsafe or durably
-    flagged unreadable lock file with no note. Every outstanding step is returned (fix round 1, M2); [] when there
+    flagged unreadable lock file with no note. Independent .refused records remain visible even when
+    the corresponding lock is absent or replaced. Every outstanding step is returned (fix round 1, M2); [] when there
     is nothing to reconcile."""
     root = Path(state_root)
     folder, lock_root = root / RECONCILE_FOLDER, root / 'login-locks'
@@ -1544,6 +1607,23 @@ def reconciliation_steps(state_root):
         if not _safe_lock(info):
             reason = 'unreadable' if info.st_mode & stat.S_ISVTX else 'unsafe'
             steps.append(_unnoted_step(name, lock_root, reason))
+    # A refusal survives removal/replacement of the lock and travels with state
+    # backups, without relying on filesystem mode bits or inode identity.
+    shown = {item['lock']: item for item in steps}
+    for name in names:
+        if not name.endswith('.refused'):
+            continue
+        lock_name = name[:-len('.refused')] + '.lock'
+        if not _LOCK_FILE.fullmatch(lock_name):
+            continue
+        lock_path = str(lock_root / lock_name)
+        item = shown.get(lock_path)
+        if item is None:
+            item = _unnoted_step(lock_name, lock_root, 'unreadable')
+            steps.append(item)
+        item['step'] += (f" After checking that no run uses this login and deleting {lock_path}, "
+                         f"delete the separate refusal record {lock_root / name}. "
+                         "Changing permissions or replacing the lock does not reconcile this record.")
     return steps
 
 
