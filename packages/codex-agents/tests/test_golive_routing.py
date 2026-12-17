@@ -29,6 +29,8 @@ class RunnerScrubberIntegrationTests(unittest.TestCase):
     """Stage D: no dispatch admission and no result_scrubber replacement."""
 
     def setUp(self):
+        # Low-level transport fixture; test_g4f6_owner restores the real constructor check.
+        self.enterContext(mock.patch('codex_agents.runner._require_contained_construction'))
         golive_native_paths.sessions_root(self)
         self.launcher = fake_launcher(self, attach=lambda started: ['fixture-attach', started.container_id])
         self.addCleanup(self.launcher.close)
@@ -455,6 +457,7 @@ class RunnerScrubberIntegrationTests(unittest.TestCase):
 @requirements('GL-ID-3', why_not_scenario='Real writer locks and launcher over fake podman; no live providers or sockets.')
 class RoutingTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(mock.patch('codex_agents.runner._require_contained_construction'))
         golive_native_paths.sessions_root(self)
         self.launcher = fake_launcher(self)
         self.launcher.config = replace(self.launcher.config, login_names=(('codex', 'reader'), ('claude', 'reader')))

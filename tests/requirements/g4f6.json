@@ -1,0 +1,6 @@
+{
+ "requirements": [
+  {"id": "G4F6-OWNER", "statement": "H-N19 / D1252: Runner session factories and ContainedTransport construction require Runner.run on the registered owner store while its thread holds runner.lock; refuse before construction outside that scope or from legacy .orch. Authority: docs/requirements/g4f6/REQUIREMENTS.md."},
+  {"id": "G4F6-RELEASE", "statement": "H-N19 / D1252: production runner.main billing record release waits or refuses during a registered runner, proven with concurrent real threads and OS locks, and succeeds after shutdown. Authority: docs/requirements/g4f6/REQUIREMENTS.md."}
+ ]
+}
