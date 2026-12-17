@@ -23,3 +23,16 @@ scope or OS lock ownership. release_billing_record (:2999, :3025-3027) already
 serializes registration and takes nonblocking project runner locks. Existing
 test_golive_routing.py:255 invokes release directly in the runner thread, so it
 does not supply the requested production-entry concurrency proof.
+
+Fix round 2 protocol (accepted fix brief, 2026-12-18): runner.lock is advisory;
+no Python mutex can make an external unlock or pathname replacement atomic with
+factory invocation. Factories must therefore allocate only inert memory state:
+no writer/custody reservation, persistent writes, process/thread starts or sends.
+The runner checks authority before invocation and after the factory returns,
+before publishing or using its result. A failed post-check discards the inert
+adapter without invoking cleanup or any other adapter method. A later effect is
+admitted by its own current check; this does not claim immunity to an arbitrary
+external unlock after that check. Cooperative shutdown is stronger: its cleanup
+and authority release serialize with session publication, reservation and startup,
+and its announced stop intent is checked under that same mutex before starting.
+The dispatch gate also refuses retired/shutting-down authority.

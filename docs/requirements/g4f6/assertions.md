@@ -19,3 +19,16 @@ an accepted requirement, with the exact old -> new recorded here and in the repo
 
 No other existing assertion was changed, removed, or weakened. Added assertions
 and each baseline failure are enumerated in STATUS.md under Red -> green proof.
+
+## Fix round 2
+
+No existing assertion expression changes. The round-1 shutdown component test's
+fixture event moves from entry to `_release_check_authority` to entry to
+`shutdown`: cleanup now waits on the construction mutex, so waiting for release
+inside a factory would deadlock. Its owner-store, lock-blocking and thread-finish
+assertions remain intact. The new startup race test supplies the separate real
+cleanup/publication proof required by the accepted round-2 brief.
+
+The round-1 routing assertion remains exactly two owner checks. The restored
+post-factory check now lives inside `_open_runner_session`; existing pending
+adapters still receive a fresh check in `_prepare_runner_writer` before reuse.

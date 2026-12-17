@@ -305,15 +305,8 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
         construct = factory.open_runner_session
         releasing, released = threading.Event(), threading.Event()
         threads, errors = [], []
-        release = r._release_check_authority
-
-        def release_requested():
-            releasing.set()
-            return release()
-
-        self.enterContext(mock.patch.object(r, '_release_check_authority', side_effect=release_requested))
-
         def shutdown():
+            releasing.set()
             try:
                 r.shutdown()
             except BaseException as error:
@@ -347,6 +340,207 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
             r.request_stop('fixture_finished')
 
         self.assertEqual(0, self.run_once(r, loaded))
+
+    def change_lock(self, r, change):
+        if change == 'unlock':
+            fcntl.flock(r._lock_fd, fcntl.LOCK_UN)
+        else:
+            path = r.state_dir / 'runner.lock'
+            path.rename(path.with_suffix('.displaced'))
+            fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+            os.close(fd)
+
+    def change_between_verification_and_factory(self, change):
+        r = self.registered_runner()
+
+        def loaded():
+            # A memory-only factory may return a previously allocated adapter.
+            adapter = r._open_runner_session('codex')
+            def changed(provider):
+                self.change_lock(r, change)
+                return SimpleNamespace(open_runner_session=mock.Mock(return_value=adapter))
+            with mock.patch.object(r.registry, 'resolve_provider', side_effect=changed):
+                with self.assertRaisesRegex(OSError, 'lock'):
+                    r._open_runner_session('codex')
+            self.assertIsNone(adapter._started)
+            self.assertIsNone(adapter._scrub_result)
+            r.request_stop('fixture_finished')
+
+        self.assertEqual(0, self.run_once(r, loaded))
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4F6-OWNER')
+    def test_external_replacement_between_verification_and_factory_discards_result(self):
+        self.change_between_verification_and_factory('replace')
+
+    @requirements('G4F6-OWNER')
+    def test_external_unlock_between_verification_and_factory_discards_result(self):
+        self.change_between_verification_and_factory('unlock')
+
+    def factory_change(self, change):
+        r = self.registered_runner()
+        provider = r.registry.resolve_provider('codex')
+        construct = provider.open_runner_session
+        made = []
+        def changed(policy):
+            adapter = construct(policy)
+            made.append(adapter)
+            self.change_lock(r, change)
+            return adapter
+        def loaded():
+            with mock.patch.object(provider, 'open_runner_session', side_effect=changed):
+                with self.assertRaisesRegex(OSError, 'lock'):
+                    r._open_runner_session('codex')
+            r.request_stop('fixture_finished')
+        self.assertEqual(0, self.run_once(r, loaded))
+        self.assertEqual(1, len(made))
+        self.assertIsNone(made[0]._scrub_result)
+        self.assertIsNone(made[0]._started)
+        self.assertEqual({}, self.launcher._runner_admissions)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4F6-OWNER')
+    def test_external_unlock_during_factory_discards_result(self):
+        self.factory_change('unlock')
+
+    @requirements('G4F6-OWNER')
+    def test_external_replacement_during_factory_discards_result(self):
+        self.factory_change('replace')
+
+    @requirements('G4F6-OWNER')
+    def test_factory_construction_has_no_external_effects(self):
+        from codex_agents.adapters.codex import CodexAdapter
+        from codex_agents.adapters.claude import ClaudeAdapter
+        r = self.registered_runner()
+        def loaded():
+            root = self.launcher.runtime.state_root.parent
+            def files():
+                return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob('*') if p.is_file()}
+            before = files()
+            with mock.patch.object(self.launcher, 'reserve_runner_writer', side_effect=AssertionError('reservation')), \
+                    mock.patch.object(self.launcher, 'result_scrubber', side_effect=AssertionError('custody')), \
+                    mock.patch.object(self.launcher, 'start_runner', side_effect=AssertionError('launch')), \
+                    mock.patch.object(threading.Thread, 'start', side_effect=AssertionError('thread')), \
+                    mock.patch.object(runner.subprocess, 'Popen', side_effect=AssertionError('process')):
+                for provider in ('codex', 'claude'):
+                    adapter = r._open_runner_session(provider)
+                    self.assertIsNone(adapter._started)
+                    self.assertIsNone(adapter._scrub_result)
+                # Shipped provider factories also only initialize in-memory transports.
+                for cls in (CodexAdapter, ClaudeAdapter):
+                    cls().open_runner_session(r.policy)
+            self.assertEqual(before, files())
+            self.assertEqual({}, self.launcher._runner_admissions)
+            r.request_stop('fixture_finished')
+        self.assertEqual(0, self.run_once(r, loaded))
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4F6-OWNER')
+    def test_shutdown_during_factory_with_real_cleanup_prevents_start(self):
+        r = self.registered_runner()
+        r.catalogue = SimpleNamespace(provider_for_model=lambda model: 'claude')
+        factory = r.registry.resolve_provider('claude')
+        construct = factory.open_runner_session
+        entered, released = threading.Event(), threading.Event()
+        threads, errors, adapters = [], [], []
+        allow_release = threading.Event()
+        mutex = r._check_mutex
+        class ObservedMutex:
+            def __enter__(self):
+                if threading.get_ident() != r._owner_run_thread:
+                    entered.set()
+                return mutex.__enter__()
+            def __exit__(self, *args):
+                return mutex.__exit__(*args)
+        r._check_mutex = ObservedMutex()
+        release = r._release_check_authority
+        begin = r.begin_session
+        def releasing():
+            entered.set()
+            if not allow_release.wait(5):
+                raise AssertionError('startup never left admission')
+            return release()
+        def begun(*args, **kwargs):
+            try:
+                return begin(*args, **kwargs)
+            finally:
+                allow_release.set()
+        def shutdown():
+            try:
+                r.shutdown()
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                released.set()
+        def constructing(policy):
+            adapter = construct(policy)
+            adapters.append(adapter)
+            thread = threading.Thread(target=shutdown)
+            threads.append(thread)
+            thread.start()
+            self.assertTrue(entered.wait(5))
+            # Old cleanup has missed Session.adapter; fixed cleanup is waiting
+            # for admission. The release barrier makes both schedules deterministic.
+            return adapter
+        def launch_record():
+            allow_release.set()
+            self.assertTrue(released.wait(5), 'shutdown could not finish before start')
+        with mock.patch.object(factory, 'open_runner_session', side_effect=constructing), \
+                mock.patch.object(r, '_release_check_authority', side_effect=releasing), \
+                mock.patch.object(r, 'begin_session', side_effect=begun), \
+                mock.patch.object(r, '_start_launch_record', side_effect=launch_record), \
+                mock.patch('codex_agents.adapters.contained_transport.ContainedTransport.start') as start:
+            self.assertEqual(0, self.run_once(r))
+            for thread in threads:
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+            start.assert_not_called()
+        self.assertEqual([], errors)
+        self.assertEqual(1, len(adapters))
+        self.assertIsNone(r._lock_fd)
+        self.assertEqual({}, self.launcher._runner_admissions)
+        self.assertEqual('stopping', runner.Runner._gate(r))
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4F6-OWNER')
+    def test_live_predecessor_successor_reservation_and_lost_authority(self):
+        r = self.registered_runner()
+        begin = r.begin_session
+        factory = r.registry.resolve_provider('codex')
+        construct = factory.open_runner_session
+        def begun(*args, **kwargs):
+            result = begin(*args, **kwargs)
+            self.assertTrue(result)
+            predecessor = r.session.adapter
+            self.assertTrue(predecessor.holds_writer_custody())
+            self.assertTrue(predecessor.is_alive())
+            with mock.patch.object(self.launcher, 'reserve_runner_successor',
+                                   wraps=self.launcher.reserve_runner_successor) as reserve:
+                pending = r._prepare_runner_writer('codex')
+                reserve.assert_called_once_with(pending.session_id, 'codex', predecessor._started)
+            r._release_pending_writer()
+            def invalidated(policy):
+                adapter = construct(policy)
+                self.change_lock(r, 'unlock')
+                return adapter
+            with mock.patch.object(factory, 'open_runner_session', side_effect=invalidated), \
+                    mock.patch.object(self.launcher, 'reserve_runner_successor',
+                                      wraps=self.launcher.reserve_runner_successor) as reserve:
+                with self.assertRaisesRegex(OSError, 'lock'):
+                    r._prepare_runner_writer('codex')
+                reserve.assert_not_called()
+            r.request_stop('fixture_finished')
+            return result
+        # Give the successor its own writer key, as production factories do.
+        number = iter(range(10))
+        def distinct(policy):
+            adapter = self.transport(protect=False)
+            adapter.session_id = 'f6-session-' + str(next(number))
+            return adapter
+        construct = distinct
+        with mock.patch.object(factory, 'open_runner_session', side_effect=distinct), \
+                mock.patch.object(r, 'begin_session', side_effect=begun):
+            self.assertEqual(0, r.run(first_message='fixture', model='fixture-model', effort='high'))
 
     @requirements('G4F6-RELEASE')
     def test_production_release_refuses_concurrent_registered_runner_then_succeeds(self):
