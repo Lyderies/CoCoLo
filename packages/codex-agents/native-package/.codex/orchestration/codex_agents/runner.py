@@ -43,11 +43,26 @@ from . import runner_records as orch_records
 _CONTAINED_CONSTRUCTION_OWNER = contextvars.ContextVar('contained_construction_owner', default=None)
 
 
+class _RunnerAuthorityLost(OSError):
+    """A failed owner observation must stop the run, not retry a provider."""
+
+
+def _runner_write(method):
+    """Serialize owner writes with release; retired or lost authority cannot write."""
+    @functools.wraps(method)
+    def write(self, *args, **kwargs):
+        with getattr(self, '_check_mutex', contextlib.nullcontext()):
+            if getattr(self, '_checks_stopped', False) or getattr(self, '_authority_lost', False):
+                return None
+            return method(self, *args, **kwargs)
+    return write
+
+
 def _require_contained_construction():
     owner = _CONTAINED_CONSTRUCTION_OWNER.get()
     if owner is None:
         raise OSError('ContainedTransport construction requires Runner.run on the owner-store runner holding its lock.')
-    owner._verify_contained_owner()
+    owner._require_contained_owner()
 
 
 class _RunnerLockEvidence:
@@ -286,6 +301,7 @@ class Runner:
         self._check_receipt = None
         self._checks_stopped = False
         self._shutdown_requested = False
+        self._authority_lost = False
         self._check_mutex = threading.RLock()
         self.registry, self.catalogue, self.lifetime = registry, catalogue, lifetime
         self._handoff_dispatch = False
@@ -473,6 +489,7 @@ class Runner:
             return False
         return core.deliver_at_safe_point_to(send, in_flight={q[4:] for q in self._in_flight if q.startswith('api:')})
 
+    @_runner_write
     def publish_reports(self, orchestration, usage):
         path = self.core.dir / 'state.json'
         with orch_records.locked(self.core.dir, self.record_anchor):     # A4R-6: the lock itself never follows a link
@@ -493,6 +510,7 @@ class Runner:
         return self.ledger.offset
 
     # ---- logging and state -------------------------------------------------------------------
+    @_runner_write
     def log_event(self, kind, **kw):
         s = self.session
         rec = {"ts": datetime.fromtimestamp(self.clock()).isoformat(timespec="seconds"), "kind": kind,
@@ -512,6 +530,7 @@ class Runner:
         self.log_event(kind, message=message, **kw)
         self.display.on_alert(message)
 
+    @_runner_write
     def save_state(self):
         if self._refusal_lookup_failed:
             return
@@ -567,6 +586,7 @@ class Runner:
         key = hashlib.sha256(str(project).encode()).hexdigest()
         return root / ('runner-refused-' + key)
 
+    @_runner_write
     def _persist_state_refusal(self):
         path = self._state_refusal_path(create=True)
         orch_records.atomic_write(path, b'refused\n', durable=True, confirm=True, anchor=path.parent)
@@ -652,6 +672,7 @@ class Runner:
             self.daily_wtokens = float(wt) if valid_wt else 0.0
         self.window = orch_codex_usage.sanitize_reading(d.get("window"))    # tied to its reset time, not to the date
 
+    @_runner_write
     def _record(self, fn, *a):
         """Records are best effort for the live loop: a disk error must not kill the orchestrator."""
         try:
@@ -741,14 +762,26 @@ class Runner:
         return getattr(self, '_owner_record_anchor', self.project)
 
     def _require_contained_owner(self):
-        self._verify_contained_owner()
+        try:
+            self._verify_contained_owner()
+        except OSError as error:
+            raise _RunnerAuthorityLost(str(error)) from error
+
+    def _lose_contained_authority(self, error):
+        # No persistent stop record: another runner may already own this store.
+        if not getattr(self, '_shutdown_requested', False):
+            self._authority_lost = True
+            self._stop = self._stop or 'runner_authority_lost'
+            self.rc = 1
+            self.display.on_alert(str(error))
 
     def _verify_contained_owner(self):
         with self._check_mutex:
             store = getattr(self, '_contained_owner_store', None)
             evidence = getattr(self, '_runner_lock_evidence', None)
             fd = getattr(self, '_lock_fd', None)
-            if (store is None or store.root != self.state_dir
+            if (getattr(self, '_shutdown_requested', False) or getattr(self, '_checks_stopped', False)
+                    or store is None or store.root != self.state_dir
                     or getattr(self, '_owner_run_thread', None) != threading.get_ident()
                     or self.state_dir == self.project / '.orch'
                     or evidence is None or fd != evidence.fd):
@@ -789,8 +822,10 @@ class Runner:
             else:
                 self._require_contained_owner()
             if isinstance(pending, ContainedTransport):
-                if (isinstance(current, ContainedTransport) and current.provider == provider
-                        and current.holds_writer_custody()):
+                successor = (isinstance(current, ContainedTransport) and current.provider == provider
+                             and current.holds_writer_custody())
+                self._require_contained_owner()
+                if successor:
                     pending.reserve_successor_writer(current)
                 else:
                     pending.reserve_writer()
@@ -806,9 +841,12 @@ class Runner:
             self._reserved_runner_adapter = None
             pending.release_writer()
 
+    @_runner_write
     def _lifetime_call(self, method, *args):
         """Hold dispatch on a transient outage, retrying with bounded backoff."""
         from .client_runtime import RuntimeOrchestrationError
+        if getattr(self, '_shutdown_requested', False):
+            return None
         if self.mono() < self._lifetime_retry_at:
             return None
         try:
@@ -828,6 +866,7 @@ class Runner:
                 elif method in ('capacity', 'checkpoint'):
                     from .adapters.contained_transport import ContainedTransport
                     if isinstance(self.session.adapter, ContainedTransport):
+                        self._require_contained_owner()
                         self.session.adapter.reserve_writer()
             except ContainerLaunchRefused as error:
                 self._release_pending_writer()
@@ -836,6 +875,9 @@ class Runner:
             result = getattr(self.lifetime, method)(*args)
             if method == 'handoff' and not result:
                 raise RuntimeOrchestrationError('handoff_not_committed')
+        except _RunnerAuthorityLost as error:
+            self._lose_contained_authority(error)
+            return None
         except (RuntimeOrchestrationError, OSError) as error:
             self._release_pending_writer()
             self._lifetime_retry_call = (method, args)
@@ -1108,11 +1150,13 @@ class Runner:
             return None
         return t
 
+    @_runner_write
     def _marker(self, name, text=""):
         """A4R-6: a control marker under the state folder is replaced atomically: never written through a link, never
         truncating a linked file, no folder below the project followed."""
         orch_records.atomic_write(self.state_dir / name, text, anchor=self.record_anchor)
 
+    @_runner_write
     def _unmark(self, name):
         orch_records.remove(self.state_dir / name, self.record_anchor)
 
@@ -1381,6 +1425,9 @@ class Runner:
         self._stop = self._stop or reason
 
     def stopping(self):
+        if getattr(self, '_shutdown_requested', False) or getattr(self, '_checks_stopped', False):
+            self.close_child_exchange()
+            return True
         if self._stop is None and (self.state_dir / "STOP").exists():
             self._stop = "stop_file"
         if self._stop is not None:
@@ -1654,6 +1701,13 @@ class Runner:
         if (getattr(self, '_shutdown_requested', False)
                 or getattr(self, '_checks_stopped', False) or self.stopping()):
             return "stopping"
+        from .adapters.contained_transport import ContainedTransport
+        if isinstance(self.session.adapter, ContainedTransport):
+            try:
+                self._require_contained_owner()
+            except _RunnerAuthorityLost as error:
+                self._lose_contained_authority(error)
+                return 'stopping'
         if self._lifetime_failures:
             return 'project_service_unavailable'
         if self._pending_handoff is not None:
@@ -1712,12 +1766,17 @@ class Runner:
         with getattr(self, '_check_mutex', contextlib.nullcontext()):
             if getattr(self, '_shutdown_requested', False) or getattr(self, '_checks_stopped', False):
                 return False
-            return self._begin_session(provider, model, effort, first_text,
-                                       contained_predecessor=contained_predecessor)
+            try:
+                return self._begin_session(provider, model, effort, first_text,
+                                           contained_predecessor=contained_predecessor)
+            except _RunnerAuthorityLost as error:
+                self._lose_contained_authority(error)
+                return False
 
     def _begin_session(self, provider, model, effort, first_text, *, contained_predecessor=None):
         """True when started. The first message is sent now, or on resume when paused (owner F5: a session may
         start while paused, but nothing is sent to it until resume)."""
+        from .adapters.contained_transport import ContainedTransport
         pol = self.policy
         if self.stopping():
             self._release_pending_writer()
@@ -1790,10 +1849,16 @@ class Runner:
                     s.adapter.reserve_writer()  # result protection precedes launch bookkeeping too
             s.adapter.gate = self._gate         # queued work is dispatched only through the same gate (r5)
             self._start_launch_record()
+            if isinstance(s.adapter, ContainedTransport):
+                self._require_contained_owner()
             s.adapter.start(model, effort, self.project)
             if not self.paused():
                 self.send_first(raise_errors=True)
         except (NotImplementedError, OSError, KeyError, ValueError, subprocess.SubprocessError) as e:
+            if isinstance(e, _RunnerAuthorityLost):
+                raise
+            if isinstance(s.adapter, ContainedTransport):
+                self._require_contained_owner()
             self._release_pending_writer()
             from .child_launch import CodexPersonalInstructionsRefused
             if isinstance(e, CodexPersonalInstructionsRefused):
@@ -1863,6 +1928,7 @@ class Runner:
         if closed:
             self.log_event('launch_orphans_closed', count=closed)
 
+    @_runner_write
     def _start_launch_record(self):
         """Publish intent before the adapter can start; a failed publication prevents launch."""
         from . import spiral_records
@@ -1887,6 +1953,7 @@ class Runner:
             raise ValueError('launch record cannot be written safely') from None
         self._spiral_launch = launch
 
+    @_runner_write
     def _end_launch_record(self):
         from . import spiral_records
         from .health_spiral_drift import InputInvalid
@@ -2207,6 +2274,7 @@ class Runner:
                 Path(reserved).unlink(missing_ok=True)
         self.log_event("custody_unreadable_kept", copy=name)
 
+    @_runner_write
     def _write_custody(self, snapshot):
         # Write uncertainty first. A crash during replacement keeps an explicit hold,
         # including when the previous snapshot was empty or boot identity is unavailable.
@@ -2769,6 +2837,9 @@ class Runner:
                                 self._prepare_runner_writer(selected_provider)
                                 if self._lifetime_call('start') is not None:
                                     break
+                    except _RunnerAuthorityLost as error:
+                        self._lose_contained_authority(error)
+                        return self.rc
                     except (OSError, ValueError, ContainerLaunchRefused) as error:
                         self.display.on_alert(str(error))
                         return 1
@@ -2806,6 +2877,8 @@ class Runner:
             if not self.begin_session(provider, model, effort, first):
                 self.failed_start(provider, model, effort, first)
             self.loop()
+        except _RunnerAuthorityLost as error:
+            self._lose_contained_authority(error)
         except (OSError, ValueError, StateError):
             if not self._refusal_lookup_failed:
                 raise
@@ -2857,56 +2930,59 @@ class Runner:
     def loop(self):
         pol = self.policy
         while not self.stopping():
-            if self._pending_handoff is not None and not self.evaluate():
-                break
-            if self.lifetime is not None and self._lifetime_failures:
-                method, args = self._lifetime_retry_call
-                recovered = self._lifetime_call(method, *args)
-                if method == 'handoff' and recovered and self._pending_handoff is not None:
-                    self._handoff_committed = True
-            if self._pending_handoff is not None and not self._lifetime_failures:
-                if not self._handoff_committed:
-                    self._handoff_committed = bool(self._lifetime_call(
-                        'handoff', self._pending_handoff[3], self.records.state()))
-                if (self._handoff_committed and not self.paused() and self.safe_point()[0]
-                        and not self._handoff_capped()):
-                    self._finish_handoff(self._pending_handoff)
-                    if not self.start_next():
-                        break
-            self.drain_inbox()
-            self.goal_step()
-            self.deliver_safe_point()
-            if self.session_dead_pending:
-                self.session_dead_pending = False
-                if not self.session_died():
+            with self._check_mutex:
+                if self.stopping():
                     break
-                continue
-            if self._deferred is not None:      # a Codex start waits for the plan window to reset
-                if not self.deferred_tick():
+                if self._pending_handoff is not None and not self.evaluate():
                     break
-                continue
-            s = self.session
-            ev = s.adapter.poll(0.2) if s.adapter else None
-            if ev is not None:
-                if ev.get("type") == "_eof":
+                if self.lifetime is not None and self._lifetime_failures:
+                    method, args = self._lifetime_retry_call
+                    recovered = self._lifetime_call(method, *args)
+                    if method == 'handoff' and recovered and self._pending_handoff is not None:
+                        self._handoff_committed = True
+                if self._pending_handoff is not None and not self._lifetime_failures:
+                    if not self._handoff_committed:
+                        self._handoff_committed = bool(self._lifetime_call(
+                            'handoff', self._pending_handoff[3], self.records.state()))
+                    if (self._handoff_committed and not self.paused() and self.safe_point()[0]
+                            and not self._handoff_capped()):
+                        self._finish_handoff(self._pending_handoff)
+                        if not self.start_next():
+                            break
+                self.drain_inbox()
+                self.goal_step()
+                self.deliver_safe_point()
+                if self.session_dead_pending:
+                    self.session_dead_pending = False
                     if not self.session_died():
                         break
                     continue
-                self.feed(ev)
-                if ev.get("type") == "result" and self._stop_after_first:
-                    self.stop_run("stop_after_handoffs", 0)
+                if self._deferred is not None:      # a Codex start waits for the plan window to reset
+                    if not self.deferred_tick():
+                        break
+                    continue
+                s = self.session
+                ev = s.adapter.poll(0.2) if s.adapter else None
+                if ev is not None:
+                    if ev.get("type") == "_eof":
+                        if not self.session_died():
+                            break
+                        continue
+                    self.feed(ev)
+                    if ev.get("type") == "result" and self._stop_after_first:
+                        self.stop_run("stop_after_handoffs", 0)
+                        break
+                if self.stopping():
                     break
-            if self.stopping():
-                break
-            if self.clock() - self._last_eval >= 0.5 or (ev and ev.get("type") == "result"):
-                self._last_eval = self.clock()
-                self.check_alerts()
-                if not self.evaluate():
-                    break
-            if (s.responses == 0 and s.proc_alive() and s.first_sent is not None
-                    and self.clock() - s.first_sent > pol["start_timeout_s"]):
-                if not self.session_died(wait=(1, 5, 5, 5)):     # closed through A4R-3, never just abandoned
-                    break
+                if self.clock() - self._last_eval >= 0.5 or (ev and ev.get("type") == "result"):
+                    self._last_eval = self.clock()
+                    self.check_alerts()
+                    if not self.evaluate():
+                        break
+                if (s.responses == 0 and s.proc_alive() and s.first_sent is not None
+                        and self.clock() - s.first_sent > pol["start_timeout_s"]):
+                    if not self.session_died(wait=(1, 5, 5, 5)):     # closed through A4R-3, never just abandoned
+                        break
 
     STOP_INFO = {
         "console": ("owner", "owner_stop", "You asked CoCoLo to stop."),
@@ -2971,6 +3047,8 @@ class Runner:
                 return None
 
         with getattr(self, '_check_mutex', contextlib.nullcontext()):
+            if getattr(self, '_checks_stopped', False) and getattr(self, '_lock_fd', None) is None:
+                return
             try:
                 self._shutdown_sessions(attempt)
             finally:

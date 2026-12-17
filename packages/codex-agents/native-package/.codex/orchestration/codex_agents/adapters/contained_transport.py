@@ -212,6 +212,8 @@ class ContainedTransport(Adapter):
         if extra_env or not self.may_dispatch():
             raise OSError('container start refused by dispatch/environment gate')
         self.reserve_writer()
+        if not self.may_dispatch():
+            raise OSError('container start refused by dispatch gate')
         self._attempted = True
         self._effort = effort
         self._started = self.launcher.start_runner(self.bridge_run_id, self.session_id, provider=self.provider,
@@ -393,6 +395,8 @@ class ContainedTransport(Adapter):
 
     def pump(self):
         with self._lock:
+            if not self.may_dispatch():
+                return
             self._check_end()
             if (self.end_reason or self._inflight or self._usage_result is not None
                     or self._recording_result or not self._queued or not self.may_dispatch()):
