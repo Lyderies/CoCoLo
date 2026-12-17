@@ -1370,6 +1370,20 @@
   "source": "tests/requirements/113ci.json#CI113-1",
   "statement": "The VM-flow tests avoid real Podman and machine access on every host and verify that Darwin resolves the stored spec when the named machine is running."
  },
+ "CI113-3": {
+  "checks": [
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_codex_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_codex_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_codex_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_codex_result"
+  ],
+  "source": "tests/requirements/113ci.json#CI113-3",
+  "statement": "The F4 result matrices preserve every case, subtest label and assertion, use a 60-second attachment deadline on both matrices, and fit the existing CI time limits on loaded runners."
+ },
  "CIF-1": {
   "checks": [
    "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_1_local_returns_the_exact_value_and_ci_multiplies_by_the_factor",
@@ -3429,9 +3443,7 @@
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_results_scrub_login_material",
    "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_complete_base64_has_exact_residual_for_each_remainder",
    "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_exact_encoded_result_reaches_production_ledger",
-   "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_exact_wrapped_surfaces_at_every_split",
    "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_repetitive_tail_budget_and_exact_pending_boundary",
-   "codex:tests.test_golive_results.ContainedResultsTests.test_wrapped_base64_every_offset_and_wrap_position_on_both_result_paths",
    "codex:tests.test_golive_results.TransportResultTests.test_transport_events_errors_and_tool_output_are_scrubbed",
    "codex:tests.test_golive_results_acca.CarryAcceptanceTests.test_a1_list_strings_share_identity_and_path_carry",
    "codex:tests.test_golive_results_acca.CarryAcceptanceTests.test_a2_terminal_strings_close_truncated_prefixes",
@@ -3483,6 +3495,10 @@
    "codex:tests.test_golive_results_acch.ContextChargeTests.test_h1_equal_numeric_identity_release_never_goes_negative",
    "codex:tests.test_golive_results_acch.ContextChargeTests.test_h1_equal_numeric_identity_replacement_keeps_exact_charge",
    "codex:tests.test_golive_results_acch.ContextChargeTests.test_h1_recorded_sizes_clear_on_finish_and_both_refusal_paths",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_codex_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_codex_result",
    "codex:tests.test_golive_results_fix1.BridgeFixTests.test_h1_encodings_on_both_contained_bridges",
    "codex:tests.test_golive_results_fix1.BridgeFixTests.test_h2_split_frames_reach_neither_bridge_callback_nor_records",
    "codex:tests.test_golive_results_fix1.BridgeFixTests.test_h4_only_selected_login_is_read",
@@ -3522,6 +3538,10 @@
    "codex:tests.test_golive_results_fix2.StreamTests.test_f4_short_proxy_password",
    "codex:tests.test_golive_results_fix2.StreamTests.test_f5_shape_split_every_cut",
    "codex:tests.test_golive_results_fix2.StreamTests.test_f8_metadata_keys_and_protected_shapes",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_codex_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_codex_result",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_contained_selection_outside_owner_run_refuses_before_reservation",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_different_provider_refuses_without_releasing_live_runner_custody",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_missing_runner_binding_refuses_and_releases_unused_writer",
@@ -5348,12 +5368,18 @@
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_results_scrub_login_material",
    "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_complete_base64_has_exact_residual_for_each_remainder",
    "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_exact_encoded_result_reaches_production_ledger",
-   "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_exact_wrapped_surfaces_at_every_split",
    "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_repetitive_tail_budget_and_exact_pending_boundary",
-   "codex:tests.test_golive_results.ContainedResultsTests.test_wrapped_base64_every_offset_and_wrap_position_on_both_result_paths",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_codex_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_codex_result",
    "codex:tests.test_golive_results_fix1.DispatchRecordingTests.test_h5_production_dispatch_records_claude_result",
    "codex:tests.test_golive_results_fix2.DispatchSecretTests.test_c4_split_hex_through_dispatch_is_scrubbed_before_callback_and_recording",
-   "codex:tests.test_golive_results_fix2.DispatchSecretTests.test_f7_real_ledger_contains_only_scrubbed_result"
+   "codex:tests.test_golive_results_fix2.DispatchSecretTests.test_f7_real_ledger_contains_only_scrubbed_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_codex_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_codex_result"
   ],
   "source": "tests/requirements/s26-golive-u17f.json#GL-TEST-1",
   "statement": "The contained Claude result is propagated through the real bridge, provider adapter and recording code with a fake engine. Removing result propagation fails the integration test. R1 H5: production bridge.dispatch through registered provider adapter persists to a real LearningLedger; no test-side recording substitutes. R2 F7: real dispatch_result keyed content digest matches the scrubbed answer; raw-answer, diagnostics, stderr disposition and engine export cleanup are checked. Acceptance C4: two split credential frames traverse dispatch and the real callback, with the same real-ledger, raw-answer, diagnostics, stderr and export-cleanup assertions."

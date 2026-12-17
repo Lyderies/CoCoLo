@@ -19,8 +19,7 @@ from tests.test_bridge import init_frame
 from tests.learning_support import assignment
 
 
-@requirements('GL-CON-5', 'GL-TEST-1', why_not_scenario='Real bridge stream parsing, adapters and anchored records; injected engine/process custody only, no provider or socket.')
-class ContainedResultsTests(unittest.TestCase):
+class ContainedResultsFixture(unittest.TestCase):
     admit = dispatch_fixture.DispatchTests.admit
     ticket = dispatch_fixture.DispatchTests.ticket
 
@@ -99,179 +98,15 @@ class ContainedResultsTests(unittest.TestCase):
         self.records.write_handoff(result['summary'], {'provider': provider}, reason='contained result')
         return result, report, options['raw_answer'], self.records.handoffs()[-1]
 
+
+@requirements('GL-CON-5', 'GL-TEST-1', why_not_scenario='Real bridge stream parsing, adapters and anchored records; injected engine/process custody only, no provider or socket.')
+class ContainedResultsTests(ContainedResultsFixture):
     def test_contained_claude_result_is_recorded(self):
         # Reuse the existing real-dispatch fixture, including ledger and raw-answer
         # assertions. No test-side write_handoff stands in for production recording.
         from tests.test_golive_results_fix1 import DispatchRecordingTests
         case = DispatchRecordingTests('test_h5_production_dispatch_records_claude_result')
         case.debug()
-
-    def test_wrapped_base64_every_offset_and_wrap_position_on_both_result_paths(self):
-        secret = 'login-material-F4+/opaque!\uffff'
-        for provider in ('claude', 'codex'):
-            for offset in range(4):
-                for encode in (base64.b64encode, base64.urlsafe_b64encode):
-                    encoded = encode(b'x' * offset + secret.encode() + b'end').decode()
-                    for newline in ('\n', '\r\n'):
-                        # Every internal wrapping position, including cuts within
-                        # the secret's interior base64 match and adjacent bits.
-                        forms = [encoded[:cut] + newline + encoded[cut:]
-                                 for cut in range(1, len(encoded))]
-                        forms += [newline.join(encoded[i:i + width] for i in range(0, len(encoded), width))
-                                  for width in (1, 4, 8)]
-                        start = (offset * 8 + 5) // 6
-                        end = ((offset + len(secret.encode())) * 8) // 6
-                        expected_forms = []
-                        for value in forms:
-                            # Map independent encoded sextets to original source
-                            # coordinates; wraps outside that interval survive.
-                            positions = [i for i, char in enumerate(value) if char not in '\r\n']
-                            expected_forms.append(value[:positions[start]] + '[removed]'
-                                                  + value[positions[end - 1] + 1:])
-                        text = 'safe answer ' + ' | '.join(forms) + ' safe ending'
-                        expected_text = 'safe answer ' + ' | '.join(expected_forms) + ' safe ending'
-                        with self.subTest(provider=provider, offset=offset,
-                                          encoding=encode.__name__, newline=repr(newline)):
-                            case = ContainedResultsTests()
-                            try:
-                                case.setUp()
-                                if provider == 'codex':
-                                    case.admit()
-                                login = case.store.login(provider, 'reader')
-                                (login.path / 'auth.json').write_text(json.dumps({'access_token': secret}))
-                                fragments, split_cases = [], []
-                                for value, wanted in zip(forms, expected_forms):
-                                    for cut in range(len(value) + 1):
-                                        identity = 'wrapped-' + str(len(split_cases))
-                                        split_cases.append((identity, wanted))
-                                        for part in (value[:cut], value[cut:]):
-                                            fragments.append(
-                                                {'type': 'assistant', 'message': {'id': identity,
-                                                 'content': [{'type': 'text', 'text': part}]}}
-                                                if provider == 'claude' else
-                                                {'type': 'item.updated', 'item': {'id': identity,
-                                                 'type': 'agent_message', 'text': part}})
-                                        fragments.append({'type': 'message_stop'} if provider == 'claude'
-                                                         else {'type': 'item.completed', 'item': {'id': identity, 'type': 'agent_message'}})
-                                observed = []
-                                result, report, raw, recorded = case.run_result(
-                                    provider, text, observed=observed, extra_frames=fragments)
-                            finally:
-                                case.doCleanups()
-                            self.assertEqual({'summary': expected_text}, result)
-                            self.assertEqual({'summary': expected_text}, json.loads(raw['bytes']))
-                            self.assertEqual(expected_text, recorded['text'])
-                            for value in forms:
-                                self.assertNotIn(json.dumps(value)[1:-1], json.dumps(report))
-                            if provider == 'claude':
-                                self.assertIn({'type': 'assistant', 'message': {'content': [
-                                    {'type': 'text', 'text': expected_text},
-                                    {'type': 'tool_result', 'content': expected_text}]},
-                                    'error': expected_text}, observed)
-                            else:
-                                terminal = next(f['item']['text'] for f in observed
-                                                if f.get('item', {}).get('id') == 'final')
-                                self.assertEqual({'summary': expected_text}, json.loads(terminal))
-                            pieces = {}
-                            for frame in observed:
-                                node = frame.get('message' if provider == 'claude' else 'item', {})
-                                identity = node.get('id')
-                                if identity and identity.startswith('wrapped-') and (
-                                        'content' in node if provider == 'claude' else 'text' in node):
-                                    pieces.setdefault(identity, []).append(
-                                        node['content'][0]['text'] if provider == 'claude' else node['text'])
-                            self.assertEqual(len(split_cases), len(pieces))
-                            for identity, wanted in split_cases:
-                                self.assertEqual(2, len(pieces[identity]))
-                                self.assertEqual(wanted, ''.join(pieces[identity]))
-                            self.assertEqual(len(forms), result['summary'].count('[removed]'))
-
-    def test_fix1_exact_wrapped_surfaces_at_every_split(self):
-        # Entire known values, including the final sextet and padding, have no
-        # permissible residual. Prefix bytes remain for long embedded values;
-        # short values use canonical decoding and remove both boundary sextets.
-        for provider in ('claude', 'codex'):
-            for secret in ('?', 'q?', 'q?z', 'q?zabcde', 'q?zabcdefghijkl', 'F4-login-material!!',
-                           'F4-login-material!!!', 'F4-login-material!!!!'):
-                for offset in range(4):
-                    with self.subTest(provider=provider, secret_length=len(secret), offset=offset):
-                        forms, expected, splits = [], [], []
-                        for encode in (base64.b64encode, base64.urlsafe_b64encode):
-                            encoded = encode(b'x' * offset + secret.encode()
-                                             + (b'end' if len(secret) < 8 else b'')).decode()
-                            prefix = encoded[:(offset * 8 + 5) // 6]
-                            for newline in ('\n', '\r\n', r'\n', r'\r\n'):
-                                variants = [(encoded[:cut] + newline + encoded[cut:], cut)
-                                            for cut in range(1, len(encoded))]
-                                variants += [(newline.join(encoded[i:i + width]
-                                              for i in range(0, len(encoded), width)), None)
-                                             for width in (1, 4, 8)]
-                                for value, cut in variants:
-                                    start = (offset * 8 // 6 if len(secret) < 8 else len(prefix))
-                                    end = ((offset + len(secret.encode())) * 8 + 5) // 6
-                                    if len(secret) >= 8:
-                                        end = len(encoded)
-                                    if cut is None:
-                                        width = next(w for w in (1, 4, 8)
-                                                     if newline.join(encoded[i:i + w]
-                                                        for i in range(0, len(encoded), w)) == value)
-                                        left = start + (start // width) * len(newline)
-                                        right = end + ((end - 1) // width) * len(newline)
-                                    else:
-                                        left = start + (len(newline) if cut <= start else 0)
-                                        right = end + (len(newline) if cut < end else 0)
-                                    clean = value[:left] + '[removed]' + value[right:]
-                                    forms.append(value)
-                                    expected.append(clean)
-                                    for split in range(len(value) + 1):
-                                        splits.append((value, split, clean))
-                        # Batch callbacks in one real attachment. The writer drains
-                        # concurrently, so a pipe's capacity cannot limit the matrix.
-                        case = ContainedResultsTests()
-                        try:
-                            case.setUp()
-                            if provider == 'codex':
-                                case.admit()
-                            login = case.store.login(provider, 'reader')
-                            (login.path / 'auth.json').write_text(json.dumps({'access_token': secret}))
-                            fragments = []
-                            for index, (value, split, _) in enumerate(splits):
-                                for part in (value[:split], value[split:]):
-                                    fragments.append(
-                                        {'type': 'assistant', 'message': {'id': str(index),
-                                         'content': [{'type': 'text', 'text': part}]}}
-                                        if provider == 'claude' else
-                                        {'type': 'item.updated', 'item': {'id': str(index),
-                                         'type': 'agent_message', 'text': part}})
-                                fragments.append({'type': 'message_stop'} if provider == 'claude'
-                                                 else {'type': 'item.completed', 'item': {'id': str(index), 'type': 'agent_message'}})
-                            prose = 'The reader can explain the basic approach; safe prose survives.'
-                            text = prose + ' | ' + ' | '.join(forms) + ' | done.'
-                            clean = prose + ' | ' + ' | '.join(expected) + ' | done.'
-                            observed = []
-                            # The matrix streams thousands of fragments through one real
-                            # attachment; 5 s is the production-like default, which a loaded
-                            # 12-lane run exceeds (0.8.113 batch). The outcome stays asserted.
-                            result, _, raw, recorded = case.run_result(
-                                provider, text, observed=observed, extra_frames=fragments,
-                                deadline_seconds=60)
-                            self.assertEqual({'summary': clean}, result)
-                            self.assertEqual({'summary': clean}, json.loads(raw['bytes']))
-                            self.assertEqual(clean, recorded['text'])
-                            pieces = {}
-                            for frame in observed:
-                                node = frame.get('message' if provider == 'claude' else 'item', {})
-                                identity = node.get('id')
-                                if identity is not None and identity.isdecimal() and (
-                                        'content' in node if provider == 'claude' else 'text' in node):
-                                    pieces.setdefault(int(identity), []).append(
-                                        node['content'][0]['text'] if provider == 'claude' else node['text'])
-                            self.assertEqual(len(splits), len(pieces))
-                            for index, (_, split, wanted) in enumerate(splits):
-                                self.assertEqual(2, len(pieces[index]))
-                                self.assertEqual(wanted, ''.join(pieces[index]), (index, split))
-                        finally:
-                            case.doCleanups()
 
     def test_fix1_exact_encoded_result_reaches_production_ledger(self):
         from tests.test_golive_results_fix1 import DispatchRecordingTests
@@ -474,3 +309,174 @@ class TransportResultTests(unittest.TestCase):
                 self.assertNotIn('z' * 32, records.handoffs()[-1]['text'])
             finally:
                 case.doCleanups()
+
+
+@requirements('GL-CON-5', 'GL-TEST-1', 'CI113-3', why_not_scenario='Real bridge stream parsing, adapters and anchored records; injected engine/process custody only, no provider or socket.')
+class ResultMatrixTests(ContainedResultsFixture):
+    def _check_wrapped_base64(self, provider, encode):
+        secret = 'login-material-F4+/opaque!\uffff'
+        for offset in range(4):
+            encoded = encode(b'x' * offset + secret.encode() + b'end').decode()
+            for newline in ('\n', '\r\n'):
+                # Every internal wrapping position, including cuts within
+                # the secret's interior base64 match and adjacent bits.
+                forms = [encoded[:cut] + newline + encoded[cut:]
+                         for cut in range(1, len(encoded))]
+                forms += [newline.join(encoded[i:i + width] for i in range(0, len(encoded), width))
+                          for width in (1, 4, 8)]
+                start = (offset * 8 + 5) // 6
+                end = ((offset + len(secret.encode())) * 8) // 6
+                expected_forms = []
+                for value in forms:
+                    # Map independent encoded sextets to original source
+                    # coordinates; wraps outside that interval survive.
+                    positions = [i for i, char in enumerate(value) if char not in '\r\n']
+                    expected_forms.append(value[:positions[start]] + '[removed]'
+                                          + value[positions[end - 1] + 1:])
+                text = 'safe answer ' + ' | '.join(forms) + ' safe ending'
+                expected_text = 'safe answer ' + ' | '.join(expected_forms) + ' safe ending'
+                with self.subTest(provider=provider, offset=offset,
+                                  encoding=encode.__name__, newline=repr(newline)):
+                    case = ContainedResultsTests()
+                    try:
+                        case.setUp()
+                        if provider == 'codex':
+                            case.admit()
+                        login = case.store.login(provider, 'reader')
+                        (login.path / 'auth.json').write_text(json.dumps({'access_token': secret}))
+                        fragments, split_cases = [], []
+                        for value, wanted in zip(forms, expected_forms):
+                            for cut in range(len(value) + 1):
+                                identity = 'wrapped-' + str(len(split_cases))
+                                split_cases.append((identity, wanted))
+                                for part in (value[:cut], value[cut:]):
+                                    fragments.append(
+                                        {'type': 'assistant', 'message': {'id': identity,
+                                         'content': [{'type': 'text', 'text': part}]}}
+                                        if provider == 'claude' else
+                                        {'type': 'item.updated', 'item': {'id': identity,
+                                         'type': 'agent_message', 'text': part}})
+                                fragments.append({'type': 'message_stop'} if provider == 'claude'
+                                                 else {'type': 'item.completed', 'item': {'id': identity, 'type': 'agent_message'}})
+                        observed = []
+                        # The matrix streams thousands of fragments through one real
+                        # attachment; 5 s is the production-like default, which a loaded
+                        # 12-lane run exceeds (0.8.113 batch). The outcome stays asserted.
+                        result, report, raw, recorded = case.run_result(
+                            provider, text, observed=observed, extra_frames=fragments,
+                            deadline_seconds=60)
+                    finally:
+                        case.doCleanups()
+                    self.assertEqual({'summary': expected_text}, result)
+                    self.assertEqual({'summary': expected_text}, json.loads(raw['bytes']))
+                    self.assertEqual(expected_text, recorded['text'])
+                    for value in forms:
+                        self.assertNotIn(json.dumps(value)[1:-1], json.dumps(report))
+                    if provider == 'claude':
+                        self.assertIn({'type': 'assistant', 'message': {'content': [
+                            {'type': 'text', 'text': expected_text},
+                            {'type': 'tool_result', 'content': expected_text}]},
+                            'error': expected_text}, observed)
+                    else:
+                        terminal = next(f['item']['text'] for f in observed
+                                        if f.get('item', {}).get('id') == 'final')
+                        self.assertEqual({'summary': expected_text}, json.loads(terminal))
+                    pieces = {}
+                    for frame in observed:
+                        node = frame.get('message' if provider == 'claude' else 'item', {})
+                        identity = node.get('id')
+                        if identity and identity.startswith('wrapped-') and (
+                                'content' in node if provider == 'claude' else 'text' in node):
+                            pieces.setdefault(identity, []).append(
+                                node['content'][0]['text'] if provider == 'claude' else node['text'])
+                    self.assertEqual(len(split_cases), len(pieces))
+                    for identity, wanted in split_cases:
+                        self.assertEqual(2, len(pieces[identity]))
+                        self.assertEqual(wanted, ''.join(pieces[identity]))
+                    self.assertEqual(len(forms), result['summary'].count('[removed]'))
+
+    def _check_exact_wrapped_surfaces(self, provider, offsets):
+        # Entire known values, including the final sextet and padding, have no
+        # permissible residual. Prefix bytes remain for long embedded values;
+        # short values use canonical decoding and remove both boundary sextets.
+        for secret in ('?', 'q?', 'q?z', 'q?zabcde', 'q?zabcdefghijkl', 'F4-login-material!!',
+                       'F4-login-material!!!', 'F4-login-material!!!!'):
+            for offset in offsets:
+                with self.subTest(provider=provider, secret_length=len(secret), offset=offset):
+                    forms, expected, splits = [], [], []
+                    for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                        encoded = encode(b'x' * offset + secret.encode()
+                                         + (b'end' if len(secret) < 8 else b'')).decode()
+                        prefix = encoded[:(offset * 8 + 5) // 6]
+                        for newline in ('\n', '\r\n', r'\n', r'\r\n'):
+                            variants = [(encoded[:cut] + newline + encoded[cut:], cut)
+                                        for cut in range(1, len(encoded))]
+                            variants += [(newline.join(encoded[i:i + width]
+                                          for i in range(0, len(encoded), width)), None)
+                                         for width in (1, 4, 8)]
+                            for value, cut in variants:
+                                start = (offset * 8 // 6 if len(secret) < 8 else len(prefix))
+                                end = ((offset + len(secret.encode())) * 8 + 5) // 6
+                                if len(secret) >= 8:
+                                    end = len(encoded)
+                                if cut is None:
+                                    width = next(w for w in (1, 4, 8)
+                                                 if newline.join(encoded[i:i + w]
+                                                    for i in range(0, len(encoded), w)) == value)
+                                    left = start + (start // width) * len(newline)
+                                    right = end + ((end - 1) // width) * len(newline)
+                                else:
+                                    left = start + (len(newline) if cut <= start else 0)
+                                    right = end + (len(newline) if cut < end else 0)
+                                clean = value[:left] + '[removed]' + value[right:]
+                                forms.append(value)
+                                expected.append(clean)
+                                for split in range(len(value) + 1):
+                                    splits.append((value, split, clean))
+                    # Batch callbacks in one real attachment. The writer drains
+                    # concurrently, so a pipe's capacity cannot limit the matrix.
+                    case = ContainedResultsTests()
+                    try:
+                        case.setUp()
+                        if provider == 'codex':
+                            case.admit()
+                        login = case.store.login(provider, 'reader')
+                        (login.path / 'auth.json').write_text(json.dumps({'access_token': secret}))
+                        fragments = []
+                        for index, (value, split, _) in enumerate(splits):
+                            for part in (value[:split], value[split:]):
+                                fragments.append(
+                                    {'type': 'assistant', 'message': {'id': str(index),
+                                     'content': [{'type': 'text', 'text': part}]}}
+                                    if provider == 'claude' else
+                                    {'type': 'item.updated', 'item': {'id': str(index),
+                                     'type': 'agent_message', 'text': part}})
+                            fragments.append({'type': 'message_stop'} if provider == 'claude'
+                                             else {'type': 'item.completed', 'item': {'id': str(index), 'type': 'agent_message'}})
+                        prose = 'The reader can explain the basic approach; safe prose survives.'
+                        text = prose + ' | ' + ' | '.join(forms) + ' | done.'
+                        clean = prose + ' | ' + ' | '.join(expected) + ' | done.'
+                        observed = []
+                        # The matrix streams thousands of fragments through one real
+                        # attachment; 5 s is the production-like default, which a loaded
+                        # 12-lane run exceeds (0.8.113 batch). The outcome stays asserted.
+                        result, _, raw, recorded = case.run_result(
+                            provider, text, observed=observed, extra_frames=fragments,
+                            deadline_seconds=60)
+                        self.assertEqual({'summary': clean}, result)
+                        self.assertEqual({'summary': clean}, json.loads(raw['bytes']))
+                        self.assertEqual(clean, recorded['text'])
+                        pieces = {}
+                        for frame in observed:
+                            node = frame.get('message' if provider == 'claude' else 'item', {})
+                            identity = node.get('id')
+                            if identity is not None and identity.isdecimal() and (
+                                    'content' in node if provider == 'claude' else 'text' in node):
+                                pieces.setdefault(int(identity), []).append(
+                                    node['content'][0]['text'] if provider == 'claude' else node['text'])
+                        self.assertEqual(len(splits), len(pieces))
+                        for index, (_, split, wanted) in enumerate(splits):
+                            self.assertEqual(2, len(pieces[index]))
+                            self.assertEqual(wanted, ''.join(pieces[index]), (index, split))
+                    finally:
+                        case.doCleanups()
