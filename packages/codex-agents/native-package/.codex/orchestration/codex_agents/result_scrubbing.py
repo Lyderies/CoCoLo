@@ -23,7 +23,16 @@ _CREDENTIAL = re.compile(r'(?:^|_)(?:access_token|refresh_token|id_token|api_key
 _METADATA_KEY = re.compile(r'(?:token_uri|.*_key_(?:id|path))$', re.I)
 _SHAPE_PREFIXES = ('sk-', 'ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'github_pat_',
                    'AKIA', 'AIza', 'xoxa-', 'xoxb-', 'xoxp-', 'xoxr-', 'xoxs-', 'eyJ', 'Bearer ', 'Basic ')
-_SHAPE_TAIL = re.compile(r'\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[abprs]-|eyJ)[A-Za-z0-9._~+/=-]*$', re.I)
+_SHAPE_TAIL = re.compile(r'\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[abprs]-|eyJ)', re.I)
+
+_SHAPE_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/=-')
+
+
+def _shape_tail(text):
+    start = len(text)
+    while start and text[start - 1] in _SHAPE_CHARS:
+        start -= 1
+    return _SHAPE_TAIL.search(text, start)
 
 
 def _credential_key(key):
@@ -91,6 +100,7 @@ def _base64_forms(secret):
             # padding are known too. Prefer these complete forms to interiors.
             forms.add(encoded[start:])
             forms.add(encoded[start:].rstrip('='))
+    forms.update(_short_boundary_forms(raw))
     return forms
 
 
@@ -142,17 +152,21 @@ def _unwrapped(text):
 
 
 def _short_boundary_forms(raw):
-    # Include both boundary sextets: they contain secret bits even though some
-    # adjacent bits are unknown. Only boundary bits vary; secret bytes are fixed.
+    # Only the first/last sextets depend on surrounding bytes. Enumerate their
+    # unknown bits directly; never encode a full secret for every combination.
     forms = set()
     for offset in range(3):
-        for before in range(16):
-            prefix = b'\0' * (offset - 1) + bytes([before]) if offset else b''
-            for after in range(16):
-                value = prefix + raw + bytes([after << 4])
-                for encode in (base64.b64encode, base64.urlsafe_b64encode):
-                    encoded = encode(value).decode()
-                    forms.add(encoded[offset * 8 // 6:((offset + len(raw)) * 8 + 5) // 6])
+        for encode in (base64.b64encode, base64.urlsafe_b64encode):
+            alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789' + ('-_' if encode is base64.urlsafe_b64encode else '+/')
+            encoded = encode(b'\0' * offset + raw + b'\0').decode()
+            left, right = offset * 8 // 6, ((offset + len(raw)) * 8 + 5) // 6
+            body = encoded[left:right]
+            before, after = offset * 8 % 6, (-(offset + len(raw)) * 8) % 6
+            heads = {alphabet[alphabet.index(body[0]) | bits << (6 - before)]
+                     for bits in range(1 << before)}
+            tails = {alphabet[alphabet.index(body[-1]) | bits]
+                     for bits in range(1 << after)}
+            forms.update(head + body[1:-1] + tail for head in heads for tail in tails)
     return forms
 
 
@@ -181,8 +195,93 @@ def _suffix_prefix(form, table, text, full):
     return length
 
 
+class _PrefixMatcher:
+    """Shared failure links for literal discovery and unresolved suffixes."""
+    def __init__(self, forms, full=False):
+        self.moves, self.fail = [{}], [0]
+        self.depth, self.flags, self.terminal = [0], [0], [0]
+        for form, short in forms:
+            state = 0
+            for index, char in enumerate(form):
+                if char not in self.moves[state]:
+                    self.moves[state][char] = len(self.moves)
+                    self.moves.append({})
+                    self.fail.append(0)
+                    self.depth.append(index + 1)
+                    self.flags.append(0)
+                    self.terminal.append(0)
+                state = self.moves[state][char]
+                if short or full or index + 1 < len(form):
+                    self.flags[state] |= 2 if short else 1
+            self.terminal[state] = len(form)
+        pending = deque(self.moves[0].values())
+        while pending:
+            parent = pending.popleft()
+            for char, child in self.moves[parent].items():
+                state = self.fail[parent]
+                while state and char not in self.moves[state]:
+                    state = self.fail[state]
+                self.fail[child] = self.moves[state].get(char, 0)
+                self.terminal[child] = max(self.terminal[child], self.terminal[self.fail[child]])
+                pending.append(child)
+
+    def suffix(self, text, left_context=''):
+        state = 0
+        moves, fail = self.moves, self.fail
+        for char in text:
+            while state and char not in moves[state]:
+                state = fail[state]
+            state = moves[state].get(char, 0)
+        while state:
+            size, flags = self.depth[state], self.flags[state]
+            left = text[-size - 1] if len(text) > size else left_context
+            if flags & 1 or flags & 2 and not (left and (left.isalnum() or left == '_')):
+                return size
+            state = fail[state]
+        return 0
+
+    def spans(self, text):
+        state = 0
+        moves, fail, terminal = self.moves, self.fail, self.terminal
+        for end, char in enumerate(text, 1):
+            while state and char not in moves[state]:
+                state = fail[state]
+            state = moves[state].get(char, 0)
+            if terminal[state]:
+                yield end - terminal[state], end
+
+
+def _encoded_source(text):
+    if not _BASE64_WRAPS.search(text):
+        return text, None
+    chars, positions = [], []
+    cursor, previous_wrap = 0, False
+    for match in _BASE64_WRAPS.finditer(text):
+        for index in range(cursor, match.start()):
+            chars.append(text[index])
+            positions.append(index)
+        if previous_wrap and cursor == match.start():
+            chars.append('\0')
+            positions.append(match.start())
+        previous_wrap = True
+        cursor = match.end()
+    for index in range(cursor, len(text)):
+        chars.append(text[index])
+        positions.append(index)
+    return ''.join(chars), positions
+
+
 def _canonical_escapes(text):
-    return re.sub(r'%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}', lambda match: match[0].lower(), text)
+    return re.sub(r'%[0-9a-fA-F]{1,2}|\\u[0-9a-fA-F]{1,4}', lambda match: match[0].lower(), text)
+
+
+def _overlapping_matches(matcher, text):
+    # Keep the regex engine's literal-prefix search optimization, while moving
+    # only one source character past each hit so overlapping starts survive.
+    start = 0
+    while (match := matcher.search(text, start)) is not None:
+        yield match
+        start = match.start() + 1
 
 
 def _merge_spans(spans):
@@ -208,14 +307,13 @@ class ResultScrubber:
         self._folders = tuple(folders)
         self._environ = dict(os.environ if environ is None else environ)
         self._values, self._identities, self._forms = set(), {}, ()
-        self._matchers, self._prefix_forms = (), ()
+        self._matchers = ()
         self._base64_forms = set()
         self._short_values = ()
         self._short_boundary = ()
         self._short_boundary_pattern = None
         self._base64_context = {}
-        self._prefix_tables = ()
-        self._short_matchers, self._short_forms = set(), set()
+        self._short_matchers = set()
         self._protected_matchers = ()
         # One original character before retained slots, scoped to identity/path.
         self._left_context = {}
@@ -223,9 +321,19 @@ class ResultScrubber:
         self._left_context_bytes = 0
         self._left_context_key_bytes = 0
         self._carry = {}
+        self._context_keys = {}
+        self._state_keys = {}
+        self._state_families = {}
+        self._blocked_frames = {}
+        self._auth_whitespace = {}
+        self._continuation_emitted = {}
+        self._carry_offsets = {}
+        self._coverage = {}
+        self._shape_offsets = {}
         self._short_token_suffix = {}
         self._short_token_bytes = 0
         self._pending = deque()
+        self._virtual_frames = set()
         self._pending_sizes = {}
         self._pending_bytes = 0
         self._shape_continuations = set()
@@ -301,21 +409,19 @@ class ResultScrubber:
             short = {value for value in self._values if len(value) < MIN_SECRET_LENGTH}
             self._base64_forms = {form for value in self._values if len(value) >= MIN_TRUNCATED_PREFIX
                                   for form in _base64_forms(value)}
+            raw_forms = tuple(form for form in self._forms if form not in self._base64_forms)
             self._matchers = tuple(re.compile((r'(?<![\w])' + _form_pattern(form) + r'(?![\w])')
-                                   if form in short else _form_pattern(form, form in self._base64_forms)) for form in self._forms)
+                                   if form in short else _form_pattern(form)) for form in raw_forms)
+            self._raw_prefix = _PrefixMatcher((_canonical_escapes(form), form in short) for form in raw_forms)
+            self._encoded_prefix_matcher = _PrefixMatcher(((form, False) for form in self._base64_forms), full=True)
+            self._tail_window = max((len(form) * 7 + 6 for form in self._forms), default=0)
             self._short_values = tuple(value.encode('utf-8') for value in short if len(value) < MIN_TRUNCATED_PREFIX)
             self._short_boundary = tuple((form, _prefix_table(form))
                 for form in {form for raw in self._short_values for form in _short_boundary_forms(raw)})
             self._short_boundary_pattern = (re.compile('|'.join(re.escape(form) for form, _ in self._short_boundary))
                                             if self._short_boundary else None)
-            self._prefix_forms = tuple(_canonical_escapes(form) for form in self._forms)
-            self._prefix_tables = tuple(_prefix_table(form) for form in self._prefix_forms)
-            self._short_matchers = {matcher for form, matcher in zip(self._forms, self._matchers) if form in short}
-            self._short_forms = {_canonical_escapes(form) for form in short}
-            protected_forms = {form for value in self._values if len(value) >= MIN_TRUNCATED_PREFIX
-                               for form in _forms(value)}
-            self._protected_matchers = tuple(matcher for form, matcher in zip(self._forms, self._matchers)
-                                             if form in protected_forms)
+            self._short_matchers = {matcher for form, matcher in zip(raw_forms, self._matchers) if form in short}
+            self._protected_matchers = self._matchers
 
     def _short_base64_spans(self, text, closing=True, context=''):
         # A one-byte secret has only one context-independent base64 character.
@@ -326,11 +432,18 @@ class ResultScrubber:
         if not self._short_values:
             return
         end = len(text) - _wrap_suffix(text, complete=True)
+        # Released sextets apply only across leading wraps. Decide this once;
+        # normalizing text[:match.start()] for every token is quadratic.
+        context_end = 0
+        if context:
+            while (wrap := _BASE64_WRAPS.match(text, context_end, end)) is not None:
+                context_end = wrap.end()
         for match in _base64_tokens(text, 0, end):
             if not closing and match.end() == end:
                 continue
             encoded = _BASE64_WRAPS.sub('', match[0])
-            if context and not _BASE64_WRAPS.sub('', text[:match.start()]):
+            prefix = len(context) if context and match.start() == context_end else 0
+            if prefix:
                 encoded = context + encoded
             unpadded = encoded.rstrip('=')
             if len(unpadded) % 4 == 1 or len(encoded) - len(unpadded) > 2:
@@ -361,7 +474,6 @@ class ResultScrubber:
                 else:
                     merged.append((start, stop))
             _, positions = _unwrapped(match[0])
-            prefix = len(context) if context and not _BASE64_WRAPS.sub('', text[:match.start()]) else 0
             spans = []
             for start, stop in merged:
                 left = start * 8 // 6 - prefix
@@ -414,13 +526,20 @@ class ResultScrubber:
                     tail = max(tail, len(text) - _left_wrap_start(text, positions[-length]))
         return tail
 
+    def _long_base64_spans(self, text):
+        if not self._base64_forms:
+            return
+        normalized, positions = _encoded_source(text)
+        for start, end in self._encoded_prefix_matcher.spans(normalized):
+            yield (positions[start], positions[end - 1] + 1) if positions is not None else (start, end)
+
     def _text(self, value, protected=False):
         from .bridge import _SECRET_ASSIGNMENT
-        spans = list(self._short_base64_spans(value))
+        spans = [*self._short_base64_spans(value), *self._long_base64_spans(value)]
         if protected and spans:
             raise ValueError(REFUSAL)
         for matcher in (self._protected_matchers if protected else self._matchers):
-            spans.extend(match.span() for match in matcher.finditer(value))
+            spans.extend(match.span() for match in _overlapping_matches(matcher, value))
         if not protected:
             for matcher in _shape_patterns():
                 spans.extend((match.end(1) if matcher is _SECRET_ASSIGNMENT else match.start(), match.end())
@@ -456,6 +575,8 @@ class ResultScrubber:
         except (OSError, ValueError, UnicodeError, RecursionError, UnsafeRecord):
             self._failed = True
             self._carry.clear()
+            self._carry_offsets.clear()
+            self._coverage.clear()
             self._short_token_suffix.clear()
             self._short_token_bytes = 0
             self._left_context.clear()
@@ -470,6 +591,10 @@ class ResultScrubber:
         # Normalize each source character once, retaining source coordinates.
         # Consecutive wraps are invalid, just as in _form_pattern; insert a
         # mismatch rather than treating arbitrarily many wraps as a prefix.
+        window = self._tail_window
+        if window and len(text) > window:
+            left_context = text[-window - 1]
+            text = text[-window:]
         text = _canonical_escapes(text)
         window = max((len(form) * 7 + 6 for form in self._base64_forms), default=0)
         source = text[max(0, len(text) - window):] if window else ''
@@ -489,19 +614,10 @@ class ResultScrubber:
             normalized.append(source[index])
             positions.append(index)
         normalized = ''.join(normalized)
-        size = 0
-        for form, table in zip(self._prefix_forms, self._prefix_tables):
-            short = form in self._short_forms
-            wrapped = form in self._base64_forms
-            if wrapped:
-                length = _suffix_prefix(form, table, normalized[-len(form):], True)
-                start = len(text) - len(source) + positions[-length] if length else len(text)
-            else:
-                length = _suffix_prefix(form, table, text[-len(form):], short)
-                start = len(text) - length
-            left = text[start - 1:start] if start else left_context
-            if length and not (short and re.match(r'\w', left)):
-                size = max(size, len(text) - start)
+        size = self._raw_prefix.suffix(text, left_context)
+        length = self._encoded_prefix_matcher.suffix(normalized)
+        if length:
+            size = max(size, len(source) - positions[-length])
         return size
 
     @staticmethod
@@ -545,10 +661,11 @@ class ResultScrubber:
             limit = offset + len(text)
             pieces, cursor = [], 0
             while index < len(spans) and spans[index][0] < limit:
-                start, end = spans[index]
+                entry = spans[index]
+                start, end = entry[:2]
                 pieces.append(text[cursor:max(0, start - offset)])
                 if start >= offset:
-                    pieces.append('[removed]')
+                    pieces.append(entry[2] if len(entry) > 2 else '[removed]')
                 cursor = min(end - offset, len(text))
                 if end > limit:
                     break
@@ -576,6 +693,35 @@ class ResultScrubber:
                 parts.extend(part)
         return size
 
+    def _sync_key(self, key):
+        identity = key[0]
+        active = (key in self._carry or key in self._left_context
+                  or key in self._base64_context or key in self._shape_continuations)
+        if active:
+            self._state_keys.setdefault(identity, set()).add(key)
+            self._state_families.setdefault(identity[0], set()).add(identity)
+        elif identity in self._state_keys:
+            self._state_keys[identity].discard(key)
+            if not self._state_keys[identity]:
+                del self._state_keys[identity]
+                self._state_families[identity[0]].discard(identity)
+                if not self._state_families[identity[0]]:
+                    del self._state_families[identity[0]]
+
+    def _unblock(self, slots):
+        if slots:
+            frame = id(slots[0][0])
+            count = self._blocked_frames[frame] - 1
+            if count:
+                self._blocked_frames[frame] = count
+            else:
+                del self._blocked_frames[frame]
+
+    def _block(self, slots):
+        if slots:
+            frame = id(slots[0][0])
+            self._blocked_frames[frame] = self._blocked_frames.get(frame, 0) + 1
+
     def _set_left_context(self, key, char='', encoded=''):
         previous = self._left_context.pop(key, '')
         previous_encoded = self._base64_context.pop(key, '')
@@ -594,6 +740,15 @@ class ResultScrubber:
             self._left_context_sizes[key] = size
             self._left_context_key_bytes += size
 
+        group = key[:2]
+        if char or encoded:
+            self._context_keys.setdefault(group, set()).add(key)
+        elif group in self._context_keys:
+            self._context_keys[group].discard(key)
+            if not self._context_keys[group]:
+                del self._context_keys[group]
+        self._sync_key(key)
+
     def _start_continuation(self, key):
         if key in self._shape_continuations:
             return
@@ -605,9 +760,12 @@ class ResultScrubber:
         self._continuation_groups.setdefault(identity[0], {}).setdefault(identity, set()).add(key)
 
     def _end_continuation(self, key):
+        self._continuation_emitted.pop(key, None)
         self._auth_continuations.pop(key, None)
+        self._shape_offsets.pop(key, None)
         size = self._continuation_sizes.pop(key, None)
         if size is None:
+            self._sync_key(key)
             return
         self._continuation_bytes -= size
         self._shape_continuations.discard(key)
@@ -619,9 +777,19 @@ class ResultScrubber:
         if not group:
             del self._continuation_groups[identity[0]]
 
+        self._sync_key(key)
+
     def _clear_continuations(self):
+        self._continuation_emitted.clear()
+        self._auth_whitespace.clear()
+        self._context_keys.clear()
+        self._state_keys.clear()
+        self._state_families.clear()
+        self._blocked_frames.clear()
+        self._virtual_frames.clear()
         self._shape_continuations.clear()
         self._auth_continuations.clear()
+        self._shape_offsets.clear()
         self._continuation_groups.clear()
         self._continuation_sizes.clear()
         self._continuation_bytes = 0
@@ -647,135 +815,202 @@ class ResultScrubber:
             self._short_token_suffix[key] = (suffix, size)
             self._short_token_bytes += size
 
+    def _hold_auth_whitespace(self, key, size):
+        # Bound unresolved separators independently of frame count. Ordinary
+        # short auth prose retains its exact original frames until closure.
+        if size > MAX_SECRET_BYTES:
+            raise ValueError(REFUSAL)
+        self._auth_whitespace[key] = size
+
     def _resolve(self, key, closing=False):
         from .bridge import _SECRET_ASSIGNMENT
         self._hold_short_token(key)
+        self._auth_whitespace.pop(key, None)
         slots = self._carry[key]
-        originals = [node[field] for _, node, field in slots]
+        # Already emitted text in the first field is excluded from discovery.
+        # The remaining source bytes are never rewritten before discovery.
+        skip = self._carry_offsets.pop(key, 0)
+        prefix = slots[0][1][slots[0][2]][:skip]
+        work = [(frame, {'text': node[field][skip:] if i == 0 else node[field]}, 'text')
+                for i, (frame, node, field) in enumerate(slots)]
+        originals = [node[field] for _, node, field in work]
+        text = ''.join(originals)
         left_context = self._left_context.get(key, '')
         encoded_context = self._base64_context.get(key, '')
-        text = ''.join(node[field] for _, node, field in slots)
+        covered = self._coverage.pop(key, [])
+        spans = [(start, end) for start, end, _ in covered]
+        suppressed = [(start, end) for start, end, emitted in covered if emitted]
         auth_tail = 0
         if key in self._shape_continuations:
-            prefix = self._auth_continuations.get(key, 0)
-            continuation = re.match(r'[A-Za-z0-9._~+/=-]*', text[prefix:])[0]
-            consumed = len(continuation)
+            offset = self._shape_offsets.get(key, 0)
+            continuation = re.compile(r'[A-Za-z0-9._~+/=-]*').match(text, offset)
+            end = continuation.end()
+            consumed = end
             if key in self._auth_continuations:
-                # A final dot may be punctuation. Keep only those undecided
-                # dots; an ensuing token character makes them internal.
-                consumed = len(continuation.rstrip('.'))
-                if len(continuation) == len(text) - prefix and not closing:
-                    auth_tail = len(continuation) - consumed
-            self._replace(slots, prefix, prefix + consumed, '')
-            if len(continuation) != len(text) - prefix or closing:
+                while consumed > offset and text[consumed - 1] == '.':
+                    consumed -= 1
+                if end == len(text) and not closing:
+                    auth_tail = end - consumed
+            if consumed > offset:
+                spans.append((offset, consumed))
+                if self._continuation_emitted.get(key, False):
+                    suppressed.append((offset, consumed))
+            if end != len(text) or closing:
                 self._end_continuation(key)
-            text = text[:prefix] + text[prefix + consumed:]
-        # Discover every kind of match before rewriting any source bytes.
-        # Otherwise a short decoded match can hide an overlapping raw value.
-        spans = list(self._short_base64_spans(text, closing, encoded_context))
-        known_tail = self._tail(text, left_context) if not closing else 0
+            else:
+                self._shape_offsets[key] = consumed
+        # Every discovery, including short encoded tails, uses original text.
+        spans.extend(self._short_base64_spans(text, closing, encoded_context))
+        spans.extend(self._long_base64_spans(text))
+        known_tail = self._tail(text, left_context)
+        short_tail = self._short_base64_tail(text) if not closing else 0
+        dot_start = len(text)
+        while dot_start and text[dot_start - 1] == '.':
+            dot_start -= 1
+        shape_spans = []
         for matcher in (*self._matchers, *_shape_patterns()):
-            matches = list(matcher.finditer(text))
-            # A complete interior may still acquire a final sextet/padding in
-            # the next frame. Hold it until the longer complete form resolves.
+            credential = matcher in self._matchers
+            matches = _overlapping_matches(matcher, text) if credential else matcher.finditer(text)
             for match in matches:
-                start = match.start(0)
-                if matcher in self._matchers and known_tail and match.start() >= len(text) - known_tail:
-                    continue
+                start, end = match.span()
                 if matcher in self._short_matchers:
                     if start == 0 and re.match(r'\w', left_context):
                         continue
-                    if match.end() == len(text) and not closing:
+                    if end == len(text) and not closing:
                         continue
                 if matcher is _SECRET_ASSIGNMENT:
                     start = match.end(1)
-                if matcher is _AUTH and not closing and not text[match.end():].strip('.'):
-                    self._start_continuation(key)
-                    self._auth_continuations[key] = 0
-                    auth_tail = len(text) - match.end()
-                elif matcher not in self._matchers and match.end() == len(text) and not closing:
-                    self._start_continuation(key)
-                spans.append((start, match.end()))
-        self._replace_short_spans(slots, _merge_spans(spans))
-        text = ''.join(node[field] for _, node, field in slots)
-        known_tail = self._tail(text, left_context) if not closing else 0
-        # Ambiguous punctuation must never disappear merely because it was
-        # delivered in smaller frames. Refuse at the existing hold limit.
-        if auth_tail >= MAX_AUTH_DOTS:
-            raise ValueError(REFUSAL)
-        tail = known_tail if not closing else self._tail(text, left_context)
-        shape = _SHAPE_TAIL.search(text)
-        if shape:
-            tail = max(tail, len(shape[0]))
-        for prefix in _SHAPE_PREFIXES:
-            for size in range(1, len(prefix)):
-                if (text.lower().endswith(prefix[:size].lower())
+                if not credential:
+                    shape_spans.append((start, end))
+                    if not closing and (end == len(text) or matcher is _AUTH and end >= dot_start):
+                        self._start_continuation(key)
+                        self._shape_offsets[key] = end
+                        if matcher is _AUTH:
+                            self._auth_continuations[key] = end
+                            auth_tail = len(text) - end
+                spans.append((start, end))
+        tail = known_tail
+        shape = _shape_tail(text)
+        if shape and not any(start <= shape.start() and end == len(text) for start, end in shape_spans):
+            tail = max(tail, len(text) - shape.start())
+        for token in _SHAPE_PREFIXES:
+            for size in range(1, len(token)):
+                if (text[-size:].lower() == token[:size].lower()
                         and (len(text) == size or not re.match(r'\w', text[-size - 1]))):
                     tail = max(tail, size)
-        # Short auth words are held but are not themselves evidence of a secret.
         redaction_tail = tail
-        short_tail = self._short_base64_tail(text) if not closing else 0
         tail = max(tail, auth_tail, short_tail)
         auth = _AUTH_TAIL.search(text)
-        if auth:
-            if len(auth[0]) - len(auth[0].rstrip('.')) >= MAX_AUTH_DOTS:
-                raise ValueError(REFUSAL)
+        if auth and not any(start <= auth.start() and end >= dot_start for start, end in shape_spans):
             tail = max(tail, len(auth[0]))
+        if auth_tail >= MAX_AUTH_DOTS or auth and len(text) - dot_start >= MAX_AUTH_DOTS:
+            raise ValueError(REFUSAL)
+        if auth and not closing and text[auth.end() - 1:].isspace():
+            self._hold_auth_whitespace(key, len(text) - auth.start())
         if closing:
-            if redaction_tail >= MIN_TRUNCATED_PREFIX or shape:
-                self._replace(slots, len(text) - redaction_tail, len(text), '[removed]')
-            self._carry.pop(key)
-            self._set_left_context(key)
-            self._end_continuation(key)
-        elif tail:
+            if redaction_tail >= MIN_TRUNCATED_PREFIX or shape and not any(
+                    start <= shape.start() and end == len(text) for start, end in shape_spans):
+                spans.append((len(text) - redaction_tail, len(text)))
+            retain_from = len(text)
+        else:
             retain_from = len(text) - tail
-            boundary = 0
-            for _, node, field in slots:
-                limit = boundary + len(node[field])
-                if limit > retain_from:
-                    break
-                boundary = limit
-            # A wrap can start in a released frame and finish in the first
-            # retained frame, before additional safe prefix characters. Keep
-            # its original starting frame so canonical decoding sees the wrap.
-            for wrap in _BASE64_WRAPS.finditer(text, max(0, boundary - 6),
-                                              min(len(text), boundary + 6)):
-                if wrap.start() < boundary < wrap.end():
-                    retain_from = min(retain_from, wrap.start())
-            offset = 0
-            retained = []
-            released = []
-            for slot, original in zip(slots, originals):
-                offset += len(slot[1][slot[2]])
-                if offset > retain_from:
-                    retained.append(slot)
-                elif original:
-                    left_context = original[-1:]
-                    released.append(original)
-            if self._short_matchers:
-                self._set_left_context(key, left_context, self._encoded_prefix(encoded_context, ''.join(released)))
-            self._carry[key] = retained
+        # Merge once. Coverage carries only intersections with the bounded
+        # unresolved suffix, never the beginning of a connected match chain.
+        merged = _merge_spans(spans)
+        suppressed.sort()
+        edits, retained_coverage = [], []
+        index = 0
+        for start, end in merged:
+            while index < len(suppressed) and suppressed[index][1] <= start:
+                index += 1
+            emitted = index < len(suppressed) and suppressed[index][0] < end
+            if start < retain_from:
+                edits.append((start, min(end, retain_from), '' if emitted else '[removed]'))
+                emitted = True
+            if end > retain_from:
+                retained_coverage.append((max(start, retain_from) - retain_from,
+                                          end - retain_from, emitted))
+        # Already covered original evidence need not block an emitted frame.
+        # Keep it in a charged private slot, with its original coordinates.
+        cursor = 0
+        detach = retain_from < len(text)
+        for start, end, emitted in retained_coverage:
+            if start != cursor or not emitted:
+                detach = False
+                break
+            cursor = end
+        detach &= cursor == len(text) - retain_from
+        if detach:
+            edits.append((retain_from, len(text), ''))
+        if key in self._shape_continuations:
+            shape_end = self._shape_offsets[key]
+            emitted = self._continuation_emitted.get(key, False)
+            emitted |= any(start < shape_end and end >= shape_end and bool(replacement)
+                           for start, end, replacement in edits)
+            emitted |= any(start < shape_end and end >= shape_end for start, end in suppressed)
+            emitted |= any(flag and start < shape_end - retain_from <= end
+                           for start, end, flag in retained_coverage)
+            self._continuation_emitted[key] = emitted
+        self._replace_short_spans(work, edits)
+        # Locate the held suffix in original coordinates, then translate just
+        # its first offset through the one batch of edits.
+        offset, first = 0, len(slots)
+        for i, original in enumerate(originals):
+            if offset + len(original) > retain_from:
+                first = i
+                break
+            offset += len(original)
+        clean_cut = retain_from + sum(len(replacement) - (end - start)
+                                     for start, end, replacement in edits)
+        preceding = sum(len(node[field]) for _, node, field in work[:first])
+        for i, ((_, node, field), (_, changed, name)) in enumerate(zip(slots, work)):
+            node[field] = (prefix if i == 0 else '') + changed[name]
+        self._unblock(slots)
+        if first < len(slots):
+            if detach:
+                source = {'text': text[retain_from:]}
+                size = self._key_size(key) + len(json.dumps(source, ensure_ascii=False).encode('utf-8')) + 2
+                self._virtual_frames.add(id(source))
+                self._pending_sizes[id(source)] = size
+                self._pending_bytes += size
+                self._carry[key] = [(source, source, 'text')]
+                self._carry_offsets[key] = 0
+            else:
+                self._carry[key] = slots[first:]
+                self._carry_offsets[key] = clean_cut - preceding + (len(prefix) if first == 0 else 0)
+            self._coverage[key] = retained_coverage
+            if key in self._shape_continuations:
+                self._shape_offsets[key] = max(0, self._shape_offsets[key] - retain_from)
             if short_tail and self._short_boundary_pattern.search(
                     _BASE64_WRAPS.sub('', text[-short_tail:])):
                 suffix = self._extend_short_token('', text[-short_tail:])
                 if suffix is not None:
                     self._hold_short_token(key, suffix)
-            if key in self._auth_continuations:
-                self._auth_continuations[key] = sum(len(node[field]) for _, node, field in retained) - auth_tail
         else:
             self._carry.pop(key)
-            # Offsets address retained slots only. An open continuation's next
-            # fresh frame must start at zero after all prior slots drain.
-            if key in self._auth_continuations:
-                self._auth_continuations[key] = 0
-            if self._short_matchers:
-                self._set_left_context(key, ''.join(originals)[-1:] or left_context,
-                                       self._encoded_prefix(encoded_context, ''.join(originals)))
+            if key in self._shape_continuations:
+                self._shape_offsets[key] = 0
+                if key in self._auth_continuations:
+                    self._auth_continuations[key] = 0
+        retained_frames = {id(frame) for frame, _, _ in self._carry.get(key, ())}
+        for frame, _, _ in slots:
+            if id(frame) in self._virtual_frames and id(frame) not in retained_frames:
+                self._virtual_frames.remove(id(frame))
+                self._pending_bytes -= self._pending_sizes.pop(id(frame))
+        self._block(self._carry.get(key))
+        self._sync_key(key)
+        if closing:
+            self._set_left_context(key)
+            self._end_continuation(key)
+        elif self._short_matchers:
+            released = text[:retain_from]
+            self._set_left_context(key, released[-1:] or left_context,
+                                   self._encoded_prefix(encoded_context, released))
 
     def _drain(self):
         # Pending frames drain in order. Each stream's first held frame blocks
         # all its later frames, so extending one token never scans its history.
-        blocked = {id(slots[0][0]) for slots in self._carry.values() if slots}
+        blocked = self._blocked_frames
         output = []
         while self._pending and id(self._pending[0]) not in blocked:
             frame = self._pending.popleft()
@@ -793,13 +1028,13 @@ class ResultScrubber:
             identity = self._identity(clean)
             kind = clean.get('method', clean.get('type', ''))
             final = kind in ('result', 'turn.completed', 'turn/completed')
+            whole_fields = final or kind == 'system' and clean.get('subtype') == 'init'
             completed = kind in ('item.completed', 'item/completed', 'content_block_stop', 'message_stop')
             # Claude messages and exec items are sequential. App-server delta
             # items and Claude content blocks may interleave and close explicitly.
             closing_keys = set()
             if final or kind == 'message_stop' or identity[0] == 'message' or kind.startswith('item.'):
-                closing_keys.update(self._carry.keys() | self._left_context.keys() | self._base64_context.keys())
-                families = set(self._continuation_groups) if final else set()
+                families = set(self._state_families) if final else set()
                 if kind == 'message_stop':
                     families.update(('message', 'claude'))
                 if identity[0] == 'message':
@@ -807,9 +1042,9 @@ class ResultScrubber:
                 if kind.startswith('item.'):
                     families.add('item')
                 for family in families:
-                    for previous, keys in self._continuation_groups.get(family, {}).items():
+                    for previous in self._state_families.get(family, ()):
                         if final or kind == 'message_stop' or previous != identity:
-                            closing_keys.update(keys)
+                            closing_keys.update(self._state_keys[previous])
             for key in closing_keys:
                 previous = key[0]
                 close = (final
@@ -834,11 +1069,25 @@ class ResultScrubber:
                 if isinstance(item, str) and not protected:
                     stream = (identity, kind, path)
                     active_paths.add(stream)
-                    self._carry.setdefault(stream, []).append((clean, node, key))
+                    # Empty fragments cannot change prefix or token state.
+                    # Keep their ordered pending frames, but no duplicate carry
+                    # slots and no rescan of an undecided retained prefix.
+                    if not item:
+                        return
+                    slots = self._carry.setdefault(stream, [])
+                    if not slots:
+                        self._block([(clean, node, key)])
+                    slots.append((clean, node, key))
+                    self._sync_key(stream)
+                    whitespace = self._auth_whitespace.get(stream)
+                    if whitespace is not None and item.isspace() and not final:
+                        whitespace += len(item)
+                        self._hold_auth_whitespace(stream, whitespace)
+                        return
                     held = self._short_token_suffix.get(stream)
                     suffix = self._extend_short_token(held[0], item) if held is not None and not final else None
                     if suffix is None:
-                        self._resolve(stream, closing=final)
+                        self._resolve(stream, closing=whole_fields)
                     else:
                         self._hold_short_token(stream, suffix)
                 else:
@@ -858,18 +1107,15 @@ class ResultScrubber:
             walk(clean)
             # A path absent from this stream's next frame is released. Keep
             # left context for still-held paths and for the current frame only.
-            for key in self._left_context.keys() | self._base64_context.keys():
+            for key in tuple(self._context_keys.get((identity, kind), ())):
                 if key[:2] == (identity, kind) and key not in active_paths and key not in self._carry:
                     self._set_left_context(key)
             if completed:
-                for key in list(self._carry):
-                    if key[0] == identity:
+                for key in tuple(self._state_keys.get(identity, ())):
+                    if key in self._carry:
                         self._resolve(key, closing=True)
-                for key in tuple(self._continuation_groups.get(identity[0], {}).get(identity, ())):
                     self._end_continuation(key)
-                for key in self._left_context.keys() | self._base64_context.keys():
-                    if key[0] == identity:
-                        self._set_left_context(key)
+                    self._set_left_context(key)
             if (self._pending_bytes + self._left_context_bytes + self._left_context_key_bytes
                     + self._continuation_bytes + self._short_token_bytes > MAX_INSPECTION_BYTES):
                 raise ValueError(REFUSAL)
@@ -877,6 +1123,8 @@ class ResultScrubber:
         except (OSError, ValueError, UnicodeError, RecursionError, UnsafeRecord, TypeError, AttributeError):
             self._failed = True
             self._carry.clear()
+            self._carry_offsets.clear()
+            self._coverage.clear()
             self._short_token_suffix.clear()
             self._short_token_bytes = 0
             self._left_context.clear()

@@ -4291,7 +4291,7 @@
    "ends": "Pre-registration account identity reads are removed on reply, failure or WAIT_SECONDS expiry; close cancels them and closes their connections. No run or writer reservation is held while waiting.",
    "kind": "count",
    "test": "test_identity_read_queue_admits_again_after_passing_its_limit"
-   },
+  },
   "runner_store.py::_path": {
    "checks": 1,
    "kind": "validation",
@@ -4330,7 +4330,7 @@
    "kind": "bytes",
    "ends": "A reconciliation note body over MAX_RECONCILE_NOTE_BYTES (1024) is refused per write; one owner-only note per skipped login, removed when the owner reconciles it.",
    "test": "test_notes_are_owner_only_and_bounded"
-   },
+  },
   "login_store.py::_mask": {
    "checks": 1,
    "kind": "count",
@@ -4359,7 +4359,7 @@
    "kind": "bytes",
    "ends": "A proxy ownership record over PROXY_RECORD_MAX_BYTES is treated as unreadable per call (the proxy is refused and preserved, never reused); nothing is counted or kept.",
    "test": "test_every_record_tamper_refuses_and_preserves_container"
-   },
+  },
   "runner_policy.py::_read": {
    "checks": 2,
    "kind": "bytes",
@@ -4370,7 +4370,7 @@
    "checks": 1,
    "kind": "validation",
    "ends": "Validates one policy object against the fixed 64 KiB format bound; rejects without changing stored bytes."
-   },
+  },
   "runner_store.py::_run_layout": {
    "checks": 1,
    "kind": "bytes",
@@ -4521,13 +4521,13 @@
    "test": "test_h4_union_bound_refuses_output"
   },
   "result_scrubbing.py::_refresh": {
-   "checks": 5,
+   "checks": 4,
    "kind": "validation",
-   "ends": "All known credentials include base64 coverage: values below eight characters use canonical token decoding and bounded sextet context; values of eight or more characters use exact bit-aligned encoded forms. Raw short credentials keep whole-token boundaries; no minimum-length exclusion applies to base64. Protected fields and keys refuse canonical encoded known credentials of every length; raw protected-field matching retains its existing eight-character threshold.",
+   "ends": "All known credentials include base64 coverage: values below eight characters use canonical token decoding and bounded sextet context; values of eight or more characters use exact bit-aligned encoded forms. Raw short credentials keep whole-token boundaries; no minimum-length exclusion applies to base64. Protected fields and keys refuse raw and canonical encoded known credentials of every length, including one character.",
    "test": "test_f4_short_proxy_password"
   },
   "result_scrubbing.py::_resolve": {
-   "checks": 3,
+   "checks": 2,
    "kind": "count",
    "ends": "Unfinished prefixes of 8 or more characters are redacted at item/stream termination. Auth tails before and after a complete match retain fewer than 16 ambiguous trailing dots; at 16 they refuse plainly without deleting punctuation. Continuation and carry end at item/stream close or refusal.",
    "test": "test_e4_dot_carry_is_bounded_and_never_leaks_continuation"
@@ -4744,6 +4744,12 @@
    "checks": 1,
    "kind": "precondition",
    "ends": "G4A1-AB12: bound one complete parent scan before any empty staging reclamation; exceeding it retains custody. This is per-attempt work, never an accumulating quota."
+  },
+  "result_scrubbing.py::_hold_auth_whitespace": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Unresolved auth separator state belongs to one stream; resolving, closing, finishing or refusing clears it. It is bounded by MAX_SECRET_BYTES, independently of frame count.",
+   "test": "test_f4d_round2_whitespace_auth_work_and_release"
   }
  }
 }

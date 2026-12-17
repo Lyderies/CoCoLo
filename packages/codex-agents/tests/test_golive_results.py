@@ -138,8 +138,8 @@ class ContainedResultsTests(ContainedResultsFixture):
                                                  'type': 'agent_message', 'text': part}})
                                         fragments.append({'type': 'message_stop'} if provider == 'claude'
                                                          else {'type': 'item.completed', 'item': {'id': index, 'type': 'agent_message'}})
-                    # Exact result expectation includes safe prefix sextets for
-                    # long embedded secrets; short credentials remove both boundary sextets.
+                    # Exact result expectation preserves only context-only prefix
+                    # sextets; all credentials remove their boundary sextets.
                     expected_values = []
                     for value in values:
                         positions = [i for i, char in enumerate(value) if char not in '\r\n']
@@ -148,7 +148,7 @@ class ContainedResultsTests(ContainedResultsFixture):
                         # synthetic bytes, without using production form helpers.
                         decoded = base64.b64decode(unwrapped.replace('-', '+').replace('_', '/'))
                         offset = decoded.index(secret.encode())
-                        start = (offset * 8 + 5) // 6 if len(secret) >= 8 else offset * 8 // 6
+                        start = offset * 8 // 6
                         expected_values.append(value[:positions[start]] + '[removed]')
                     text = 'safe prose | ' + ' | '.join(values) + ' | done.'
                     expected = 'safe prose | ' + ' | '.join(expected_values) + ' | done.'
@@ -287,6 +287,10 @@ class ContainedResultsTests(ContainedResultsFixture):
 
 @requirements('GL-CON-5', why_not_scenario='Real contained transport and record writer with synthetic attachment output.')
 class TransportResultTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop('COCOLO_TEST_UNIT_TOKEN', None)
+
     def test_transport_events_errors_and_tool_output_are_scrubbed(self):
         from tests import test_golive_transport as fixture
         for provider in ('claude', 'codex'):
@@ -324,11 +328,11 @@ class ResultMatrixTests(ContainedResultsFixture):
                          for cut in range(1, len(encoded))]
                 forms += [newline.join(encoded[i:i + width] for i in range(0, len(encoded), width))
                           for width in (1, 4, 8)]
-                start = (offset * 8 + 5) // 6
-                end = ((offset + len(secret.encode())) * 8) // 6
+                start = offset * 8 // 6
+                end = ((offset + len(secret.encode())) * 8 + 5) // 6
                 expected_forms = []
                 for value in forms:
-                    # Map independent encoded sextets to original source
+                    # Map all secret-bearing sextets to original source
                     # coordinates; wraps outside that interval survive.
                     positions = [i for i, char in enumerate(value) if char not in '\r\n']
                     expected_forms.append(value[:positions[start]] + '[removed]'
@@ -397,8 +401,8 @@ class ResultMatrixTests(ContainedResultsFixture):
 
     def _check_exact_wrapped_surfaces(self, provider, offsets):
         # Entire known values, including the final sextet and padding, have no
-        # permissible residual. Prefix bytes remain for long embedded values;
-        # short values use canonical decoding and remove both boundary sextets.
+        # permissible residual. Only context-only sextets may remain for
+        # embedded values; secret-bearing boundary sextets must be removed.
         for secret in ('?', 'q?', 'q?z', 'q?zabcde', 'q?zabcdefghijkl', 'F4-login-material!!',
                        'F4-login-material!!!', 'F4-login-material!!!!'):
             for offset in offsets:
@@ -407,7 +411,6 @@ class ResultMatrixTests(ContainedResultsFixture):
                     for encode in (base64.b64encode, base64.urlsafe_b64encode):
                         encoded = encode(b'x' * offset + secret.encode()
                                          + (b'end' if len(secret) < 8 else b'')).decode()
-                        prefix = encoded[:(offset * 8 + 5) // 6]
                         for newline in ('\n', '\r\n', r'\n', r'\r\n'):
                             variants = [(encoded[:cut] + newline + encoded[cut:], cut)
                                         for cut in range(1, len(encoded))]
@@ -415,7 +418,7 @@ class ResultMatrixTests(ContainedResultsFixture):
                                           for i in range(0, len(encoded), width)), None)
                                          for width in (1, 4, 8)]
                             for value, cut in variants:
-                                start = (offset * 8 // 6 if len(secret) < 8 else len(prefix))
+                                start = offset * 8 // 6
                                 end = ((offset + len(secret.encode())) * 8 + 5) // 6
                                 if len(secret) >= 8:
                                     end = len(encoded)
