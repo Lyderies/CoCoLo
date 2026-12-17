@@ -66,3 +66,19 @@ all retained after the successful retry. The aligned 55-test dispatch module
 passes in the 109-test wrapper run (38.482 s); only the existing activation
 boot-identity assertion fails in that run. These are stronger custody checks,
 not an exception-type relaxation or removal of the final successful journey.
+
+## Fix round 2 — final confirmation corrections (D1849)
+
+No existing test assertion or fixture is changed in this round, so there are no
+new old -> new assertion pins. All earlier D1849 pins above remain in force.
+In particular, malformed-note recovery still requires reason `unsafe` for an
+unsafe marker, the reused-inode status snapshots remain read-only, and safe
+reservation refusals still require `LoginBusy`. A first candidate changed that
+unsafe diagnostic to `unreadable`; production classification was corrected to
+retain the original assertion.
+
+Five additive `F2dFix2Tests` cover the four final-review findings plus intent
+synchronization before reading. The combined-failure test retains the final
+successful settlement and also checks the original marker bytes, same inode
+after chmod, read-only status, busy refusal, and held custody on another failed
+retry. No success assertion is removed to accommodate refusal persistence.

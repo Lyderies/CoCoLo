@@ -1197,6 +1197,146 @@ class F2dTests(MarkerCase):
         self.assertIn(str(self.lock.with_suffix('.refused')), step['step'])
 
 
+class F2dFix2Tests(MarkerCase):
+    @requirements('GL-ID-4')
+    def test_combined_persistence_failures_survive_normalization_and_new_recovery(self):
+        self.plant()
+        inode = self.lock.stat().st_ino
+        runtime = cr.ContainerRuntime(PROJECT_ID, runner=mock.Mock(), host_files=mock.Mock(),
+                                      state_root=str(self.state))
+        journal = mock.Mock()
+        recovery = container_recovery.ContainerRecovery(
+            SimpleNamespace(runtime=runtime, release_runner_binding=mock.Mock()), journal,
+            fence=mock.Mock(return_value={'receipt': {'state': 'denied'}}),
+            settle=mock.Mock(), remove_workspace=mock.Mock(return_value=True))
+        entry = {'token': 'gone-run', 'bridge_run_id': None, 'container_name': CONTAINER, 'workspace': None}
+        with mock.patch.object(ls.os, 'pread', side_effect=OSError(5, 'synthetic read failure')) as read, \
+                mock.patch.object(ls, '_persist_refusal', side_effect=OSError(28, 'synthetic record failure')), \
+                mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'synthetic note failure')), \
+                mock.patch.object(ls.os, 'fchmod', side_effect=OSError(5, 'synthetic mode failure')):
+            self.assertIsNone(recovery._settle_gone(entry))
+        read.assert_called_once()
+        journal.settled.assert_not_called()
+        self.lock.chmod(0o600)
+        self.assertEqual(inode, self.lock.stat().st_ino)
+        self.assertFalse(self.lock.with_suffix('.refused').exists())
+        self.assertTrue(self.lock.with_suffix('.recovering').exists())
+        before = self.snapshot()
+        [step] = ls.reconciliation_steps(self.state)
+        self.assertIn(str(self.lock.with_suffix('.recovering')), step['step'])
+        self.assertEqual(before, self.snapshot())
+        with self.assertRaises(ls.LoginBusy):
+            selected = self.store.reserve('claude', 'other')
+            self.addCleanup(selected.writer.finish, gone=True)
+        with mock.patch.object(ls, '_persist_refusal', side_effect=OSError(28, 'still full')), \
+                mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'still unavailable')), \
+                mock.patch.object(ls.os, 'pread') as reread, \
+                mock.patch.object(ls.os, 'fchmod', side_effect=OSError(5, 'still unavailable')):
+            self.assertIsNone(recovery._settle_gone(entry))
+        reread.assert_not_called()
+        journal.settled.assert_not_called()
+        self.assertFalse((self.state / ls.RECONCILE_FOLDER / 'claude-other.json').exists())
+        # New recovery and new LoginStore: no in-memory or sticky signal survives.
+        retry = container_recovery.ContainerRecovery(
+            SimpleNamespace(runtime=runtime, release_runner_binding=mock.Mock()), journal,
+            fence=mock.Mock(return_value={'receipt': {'state': 'denied'}}),
+            settle=mock.Mock(), remove_workspace=mock.Mock(return_value=True))
+        self.assertEqual('fenced', retry._settle_gone(entry))
+        self.assertEqual(f'container:{CONTAINER}\n'.encode(), self.lock.read_bytes())
+        self.assertTrue(self.lock.with_suffix('.refused').exists())
+        self.assertFalse(self.lock.with_suffix('.recovering').exists())
+        self.assertEqual(1, len(ls.reconciliation_steps(self.state)))
+        with self.assertRaises(ls.LoginBusy):
+            selected = self.store.reserve('claude', 'other')
+            self.addCleanup(selected.writer.finish, gone=True)
+
+    @requirements('GL-ID-4')
+    def test_record_without_marker_retries_failed_sync_before_settlement(self):
+        self.lock.with_suffix('.refused').touch(mode=0o600)
+        original = os.fsync
+        for directory in (False, True):
+            with self.subTest(directory=directory):
+                def fsync(fd):
+                    if stat.S_ISDIR(os.fstat(fd).st_mode) == directory:
+                        raise OSError(5, 'synthetic refusal sync failure')
+                    return original(fd)
+                with mock.patch.object(ls.os, 'fsync', side_effect=fsync):
+                    with self.assertRaises(ls.ReconcilePersistenceError):
+                        self.store.recover_container(CONTAINER)
+        with mock.patch.object(ls.os, 'fsync', wraps=original) as sync:
+            self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        self.assertGreaterEqual(sync.call_count, 2)
+        self.assertFalse(self.lock.exists())
+
+    @requirements('GL-ID-4')
+    def test_unsynchronized_intent_never_reads_marker(self):
+        self.plant()
+        original_sync = os.fsync
+        intent = self.lock.with_suffix('.recovering')
+        def fsync(fd):
+            if intent.exists() and os.fstat(fd).st_ino == intent.stat().st_ino:
+                raise OSError(5, 'synthetic intent sync failure')
+            return original_sync(fd)
+        with mock.patch.object(ls.os, 'fsync', side_effect=fsync), \
+                mock.patch.object(ls, '_persist_refusal', side_effect=OSError(28, 'synthetic record failure')), \
+                mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'synthetic note failure')), \
+                mock.patch.object(ls.os, 'fchmod', side_effect=OSError(5, 'synthetic mode failure')), \
+                mock.patch.object(ls.os, 'pread') as read:
+            with self.assertRaises(ls.ReconcilePersistenceError):
+                self.store.recover_container(CONTAINER)
+        read.assert_not_called()
+        self.store.recover_container(CONTAINER)
+        self.assertEqual(f'container:{CONTAINER}\n'.encode(), self.lock.read_bytes())
+
+    @requirements('GL-ID-4')
+    def test_operational_flock_error_refuses_one_lock_and_recovers_the_next(self):
+        self.plant()
+        other = self.lock.with_name('claude-spare.lock')
+        other.write_text(f'container:{CONTAINER}\n')
+        other.chmod(0o600)
+        inode, original = self.lock.stat().st_ino, ls.fcntl.flock
+        def flock(fd, flags):
+            if os.fstat(fd).st_ino == inode:
+                raise OSError(5, 'synthetic flock failure')
+            return original(fd, flags)
+        with mock.patch.object(ls.fcntl, 'flock', side_effect=flock):
+            self.assertEqual(('claude-other.lock',), self.store.recover_container(CONTAINER))
+        self.assertEqual(b'', other.read_bytes())
+        self.assertEqual(f'container:{CONTAINER}\n'.encode(), self.lock.read_bytes())
+        self.assertTrue(self.lock.with_suffix('.refused').exists())
+
+    @requirements('GL-ID-4')
+    def test_descriptor_budget_processes_all_markers_without_stalling(self):
+        self.plant()
+        locks = [self.lock]
+        for i in range(12):
+            path = self.lock.with_name(f'claude-spare{i}.lock')
+            path.write_text(f'container:{CONTAINER}\n')
+            path.chmod(0o600)
+            locks.append(path)
+        opened, peak = set(), 0
+        original_open, original_close = os.open, os.close
+        def open_limited(*args, **kwargs):
+            nonlocal peak
+            if len(opened) >= 4:
+                raise OSError(24, 'synthetic descriptor limit')
+            fd = original_open(*args, **kwargs)
+            opened.add(fd)
+            peak = max(peak, len(opened))
+            return fd
+        def close(fd):
+            opened.discard(fd)
+            return original_close(fd)
+        with mock.patch.object(ls.os, 'open', side_effect=open_limited), \
+                mock.patch.object(ls.os, 'close', side_effect=close):
+            self.assertEqual((), self.store.recover_container(CONTAINER))
+        self.assertFalse(opened)
+        self.assertLessEqual(peak, 4)
+        self.assertEqual([b''] * len(locks), [path.read_bytes() for path in locks])
+        self.assertFalse(list(self.lock.parent.glob('*.recovering')))
+        self.assertFalse(list(self.lock.parent.glob('*.refused')))
+
+
 class F2dFix1Tests(MarkerCase):
     def record_failure(self, operation):
         self.plant()

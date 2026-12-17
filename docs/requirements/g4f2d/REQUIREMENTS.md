@@ -34,3 +34,14 @@ Status pins a private no-follow lock directory and uses descriptor-relative
 lookups; unavailable traversal is reported, never interpreted as empty state.
 Restore the post-removal read-only assertion and require LoginBusy for safe
 reservation refusal cases.
+
+Fix round 2 (2026-12-18, final): before a risky marker read, synchronize an
+independent recovery intent. An interrupted or failed recovery intent refuses
+reuse across new store/recovery instances, even if record creation, note writing
+and fchmod all fail and the original inode's permissions are later normalized.
+Only a confirmed clean operation may remove its own fresh intent; an earlier
+intent must become a synchronized owner refusal before custody settles.
+Enumerate refusal records even without markers and retry file AND directory
+synchronization. Operational flock errors refuse that login and continue the
+scan. Process markers with bounded descriptor use while retaining marker flock
+and directory guard through refusal and note publication.
