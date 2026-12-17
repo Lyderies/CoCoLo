@@ -60,6 +60,79 @@ class ScrubberFixTests(unittest.TestCase):
                         output.extend(scrub.finish())
                         self.assertEqual(expected, ''.join(frame['text'] for frame in output))
 
+    def test_f4d_deferred_overlap_every_split_and_order(self):
+        secrets = ('abcdefghijklmnop', 'ijklmnopqrstuvwx')
+        for order in (secrets, secrets[::-1]):
+            for value, expected in (('abcdefghijklmnopqrstuvwx', '[removed]'),
+                                    ('safe abcdefghijklmnopqrstuvwx end.', 'safe [removed] end.')):
+                for cut in range(len(value) + 1):
+                    with self.subTest(order=order, cut=cut, value=value):
+                        scrub = rs.ResultScrubber([], dict(zip(('ACCESS_TOKEN', 'OTHER_TOKEN'), order)))
+                        out = scrub.feed({'text': value[:cut]})
+                        out += scrub.feed({'text': value[cut:]}) + scrub.finish()
+                        self.assertEqual(expected, ''.join(f['text'] for f in out))
+                        self.assertEqual(0, scrub._pending_bytes)
+
+    def test_f4d_reverse_overlap_discriminates_original_head(self):
+        secret = 'isolated-overlap-credential'
+        encoded = base64.b64encode(secret.encode()).decode()
+        raw = encoded[-16:] + 'Z' * 40
+        value = encoded + 'Z' * 40
+        for order in ((secret, raw), (raw, secret)):
+            environment = dict(zip(('ACCESS_TOKEN', 'OTHER_TOKEN'), order))
+            with self.subTest(order=order, path='direct'):
+                self.assertEqual('[removed]', rs.ResultScrubber([], environment)(value))
+            for cut in range(len(value) + 1):
+                with self.subTest(order=order, cut=cut):
+                    scrub = rs.ResultScrubber([], environment)
+                    out = scrub.feed({'text': value[:cut]})
+                    out += scrub.feed({'text': value[cut:]}) + scrub.finish()
+                    self.assertEqual('[removed]', ''.join(f['text'] for f in out))
+
+    def test_f4d_undecided_prefix_empty_frames_do_no_rescans(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+        self.assertEqual([], scrub.feed({'text': 'P'}))
+        with mock.patch.object(scrub, '_resolve', wraps=scrub._resolve) as resolve:
+            for _ in range(1000):
+                self.assertEqual([], scrub.feed({'text': ''}))
+            self.assertEqual(0, resolve.call_count, 'empty frames rescanned undecided prefix')
+            self.assertEqual(1, sum(map(len, scrub._carry.values())))
+        out = scrub.feed({'text': 'w==!'}) + scrub.finish()
+        self.assertEqual('[removed]!', ''.join(f['text'] for f in out))
+        self.assertEqual({}, scrub._short_token_suffix)
+        self.assertEqual(0, scrub._pending_bytes)
+
+    def test_f4d_encoded_context_normalization_is_linear(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+        self.assertEqual([{'text': 'C'}], scrub.feed({'text': 'C'}))
+        value = 'QUFB!' * 2000
+        scanned = 0
+        original = rs._BASE64_WRAPS
+        def counted_sub(replacement, text, *args):
+            nonlocal scanned
+            scanned += len(text)
+            return original.sub(replacement, text, *args)
+        with mock.patch.object(rs, '_BASE64_WRAPS', wraps=original) as wraps:
+            wraps.sub.side_effect = counted_sub
+            out = scrub.feed({'text': value}) + scrub.finish()
+        self.assertEqual(value, ''.join(f['text'] for f in out))
+        self.assertLess(scanned, len(value) * 20, 'prefix normalization must be linear')
+
+    def test_f4d_raw_replacements_size_each_field_once(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+        value = '? ' * 2000
+        scanned = 0
+        original = json.dumps
+        def counted_dumps(value, *args, **kwargs):
+            nonlocal scanned
+            result = original(value, *args, **kwargs)
+            scanned += len(result)
+            return result
+        with mock.patch.object(rs.json, 'dumps', side_effect=counted_dumps):
+            out = scrub.feed({'text': value}) + scrub.finish()
+        self.assertEqual('[removed] ' * 2000, ''.join(f['text'] for f in out))
+        self.assertLess(scanned, len(value) * 30, 'per-occurrence field sizing')
+
     def test_fix2_protected_encoded_values_and_keys_refuse(self):
         for secret in ('?', 'ab', 'abc', 'four', '1234567', TOKEN):
             for encode in (base64.b64encode, base64.urlsafe_b64encode):
