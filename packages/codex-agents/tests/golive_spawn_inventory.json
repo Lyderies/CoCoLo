@@ -259,21 +259,21 @@
   "module_ast_sha256": "27114789d0c7ca5f96484e740f3021fcc24503700ce984713a3a30279b1ffc67"
  },
  "codex_agents/container_launch.py": {
-  "module_ast_sha256": "bf312917340dd06b8679c0e115bce2e0ddd81caf1c120e9f82f3fb03c8ada3a4"
+  "module_ast_sha256": "5fcb9d8366caa2cb044b08df8d65a2ed170bafb515c447df078ed8420779049b"
  },
  "codex_agents/container_recovery.py": {
-  "module_ast_sha256": "beda4124552928a9c773392ea08766a08b801002839912e866be319c10d79edf"
+  "module_ast_sha256": "cdf3f8fd6492ba90d72067bf48737787fc42f93e5e856ba714b8367c6ec46060"
  },
  "codex_agents/container_runtime.py": {
-  "module_ast_sha256": "70bf399b390189563642e6452255630d15cb712d82d18c3bfa7d38045dca41c6"
+  "module_ast_sha256": "efba1eaa7741f304c1e461a706ccde74c7f42f60324bed654e7a47d07042c53e"
  },
  "codex_agents/container_runtime.py:<python-string-659>.<module>:subprocess.Popen:0": {
   "call": "subprocess.Popen(sys.argv[3:], close_fds=True, pass_fds=())",
-  "module_ast_sha256": "70bf399b390189563642e6452255630d15cb712d82d18c3bfa7d38045dca41c6"
+  "module_ast_sha256": "efba1eaa7741f304c1e461a706ccde74c7f42f60324bed654e7a47d07042c53e"
  },
  "codex_agents/container_runtime.py:run_guarded:subprocess.Popen:0": {
   "call": "subprocess.Popen([sys.executable, *GUARD_FLAGS, '-c', _GUARD, str(read_end), str(status_write), *argv], stdin=stdin, stdout=out, stderr=err, env=process_environment, pass_fds=(read_end, status_write), start_new_session=True, cwd='/')",
-  "module_ast_sha256": "70bf399b390189563642e6452255630d15cb712d82d18c3bfa7d38045dca41c6"
+  "module_ast_sha256": "efba1eaa7741f304c1e461a706ccde74c7f42f60324bed654e7a47d07042c53e"
  },
  "codex_agents/contracts.py": {
   "module_ast_sha256": "ea41c240c944bc6a7995275d2b728c74b31f3b9c2455a8515e4bd0c29dd93113"
@@ -500,7 +500,7 @@
   "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
  },
  "codex_agents/login_store.py": {
-  "module_ast_sha256": "a1c3ebe3adb4882287681c4658c08e37aa83b8cf32ad6919dd14e2dd983e5089"
+  "module_ast_sha256": "00929d27d69034b487dd74a87ed24a7803f80ca2a1417ef8eb43eb29ba30347c"
  },
  "codex_agents/lost_run_closure.py": {
   "module_ast_sha256": "fae1d346cf08307a35f45953da3edca6c99d9abc25d3fd5ff455c49a4c33911a"
