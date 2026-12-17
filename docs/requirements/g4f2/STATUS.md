@@ -133,3 +133,16 @@ tools/run-tests.sh ~/Code/temp/g4f2 fix/113-f2 root test_generate_test_metadata 
 
 Raw evidence remains private for owner cleanup: `/private/tmp/g4f2-fix2-*.log`,
 the base/restoration helper, wrapper temporary folders and parallel_tests logs.
+
+## Accepted dark (D1878, 18 Dec): independent decision split (Claude A, Codex B only on legacy sticky-lock compatibility)
+Primary acceptance correction (D993.3, as D1733): base 731b59aab creates login locks only with mode 0600 (login_store.py:812 O_CREAT|O_EXCL
+0o600) and never sets S_ISVTX on a lock (git grep), so no CoCoLo-produced 01600 lock exists; a hand-made one is refused fail-closed with
+the owner step (no data loss). Ordinary 0600 locks keep base behaviour.
+ACTIVATION BLOCKERS (GL-ID-4, before activation; follow-up unit F2d, failing tests first):
+- H-G4F2-1 (HIGH) pread AND fchmod fail AND note write fails: no flag, no note; later recovery can truncate.
+- H-G4F2-2 (HIGH) pread ok, ftruncate fails: unreadable skip without the flag; with note failure no guidance, later recovery can clear.
+- H-G4F2-3 (HIGH) reservation and recovery inspect mode before flock: a second recovery or a reservation can act after the first flags
+  the lock; require post-acquisition validation with deterministic interleaving tests.
+- H-G4F2-4 (MED) open/fstat failure followed by note failure bypasses flag creation; distinguish truncate-ok + fsync-fail from failed truncate.
+- H-G4F2-5 (MED) same-inode permission normalization can drop an unnoted flag; backup/restore handling of the flag; supported-platform
+  sticky-bit behaviour on regular files (macOS, Linux).
