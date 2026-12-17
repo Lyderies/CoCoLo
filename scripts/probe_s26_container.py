@@ -207,7 +207,7 @@ def hm1_removes_orphan(launcher, journal, state, started, machine, config):
     check = health_containers.ContainerCheck(state, runner=runtime.runner, host_files=runtime.host_files,
                                              machine=machine)
     findings = check._sweep(config)
-    if not any(row.reason_code == 'orphan_removed' for row in findings):
+    if not any(row.reason_code == 'orphan_removed' and row.subject == started.name for row in findings):
         raise RuntimeError('HM-1 did not remove the real orphan')
     if not runtime.gone(started.name, cgroup_path=started.cgroup_path).gone:
         raise RuntimeError('orphan death was not proven by the OS')

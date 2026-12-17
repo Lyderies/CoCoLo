@@ -1,0 +1,115 @@
+{
+  "base": "731b59aabe8e4608e44fc329d55dedd4838b6f2b",
+  "branch": "fix/113-f4",
+  "committed": false,
+  "runner": "OFF",
+  "red_tests": "packages/codex-agents/tests/test_golive_results.py",
+  "baseline": {
+    "tests": 28,
+    "failures": 1,
+    "seconds": 8.658,
+    "failure": "tests.test_golive_activation.OrchSubcommandTests.test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing: custody boot is None"
+  },
+  "red": {
+    "wrapped_matrix_failed_subtests": 32,
+    "split_crlf_failed_subtests": 16,
+    "propagation_mutation_named_test_failed": true
+  },
+  "mutation": {
+    "path": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/adapters/claude.py",
+    "change": "Claude bridge_run_claude terminal return result -> None",
+    "restored_byte_for_byte": true,
+    "sha256": "4558e86fa10faf466078284bb0ebb79cc513e2df15462d890f6db2f136770c47"
+  },
+  "final_affected": {
+    "modules": [
+      "tests.test_golive_results",
+      "tests.test_lifetime_cap_guard",
+      "tests.test_golive_activation",
+      "tests.test_golive_results_fix1",
+      "tests.test_golive_results_fix2",
+      "tests.test_golive_results_acca",
+      "tests.test_golive_results_accb",
+      "tests.test_golive_results_accc",
+      "tests.test_golive_results_accd",
+      "tests.test_golive_results_acce",
+      "tests.test_golive_results_accf",
+      "tests.test_golive_results_accg",
+      "tests.test_golive_results_acch",
+      "tests.test_golive_transport",
+      "tests.test_golive_routing",
+      "tests.test_review_verdict_required"
+    ],
+    "tests": 237,
+    "failures": 1,
+    "seconds": 34.337,
+    "failure": "same baseline activation boot=None failure; no F4 failures"
+  },
+  "root": {
+    "modules": [
+      "test_generate_test_metadata",
+      "tests.test_s1_launch_metadata"
+    ],
+    "tests": 9,
+    "failures": 0,
+    "seconds": 19.283
+  },
+  "metadata": {
+    "module": "codex:tests.test_golive_results",
+    "tests": 4,
+    "elapsed_seconds": 18.2,
+    "metadata_errors": [],
+    "requirement_failures": [],
+    "failed_units": []
+  },
+  "catalogue": {
+    "regenerations": 2,
+    "byte_identical": true,
+    "sha256": "b69d4e350e78af316691edb1741d21c439f0e85ac81dc857851da1c20f01f27d"
+  },
+  "lint": "ruff check . passes",
+  "fix_round_2": {
+    "base": "b99d5b63f",
+    "confirmation": "040-g4-f4-confirm-run-20261217-235942/vresult.json",
+    "committed": false,
+    "runner": "OFF",
+    "red_test_file": "packages/codex-agents/tests/test_golive_results_fix1.py",
+    "requirement": "GL-CON-5 / H-U17F",
+    "tests": [
+      "ScrubberFixTests.test_fix2_protected_encoded_values_and_keys_refuse",
+      "ScrubberFixTests.test_fix2_many_decoded_occurrences_have_linear_overlap_work",
+      "ScrubberFixTests.test_fix2_streamed_short_token_budget",
+      "ScrubberFixTests.test_fix2_incremental_state_shares_exact_pending_budget",
+      "ScrubberFixTests.test_fix2_assignment_tokens_keep_alignment_at_every_offset"
+    ],
+    "red_cpu_seconds": {
+      "all_range_scan": 9.001192,
+      "one_character_stream_frame_history": 12.414554,
+      "individual_span_delivery": 16.922738
+    },
+    "cpu_budget_seconds_per_path": 3.0,
+    "focused": {"tests": 15, "failures": 0, "seconds": 1.631},
+    "final_affected": {
+      "tests": 246,
+      "failures": 1,
+      "seconds": 215.396,
+      "failure": "established sandbox activation custody boot=None; no F4 failures"
+    },
+    "root": {"tests": 73, "failures": 0, "seconds": 24.783},
+    "query_audit": {"tests": 11, "failures": 0, "seconds": 5.754},
+    "metadata": {
+      "module": "codex:tests.test_golive_results_fix1",
+      "tests": 23,
+      "elapsed_seconds": 18.8,
+      "metadata_errors": [],
+      "requirement_failures": [],
+      "failed_units": []
+    },
+    "catalogue_sha256": "bf480fa9bc56c4414898e7946b39755e477a316c2b41fccd3a48df8ff3602ca8",
+    "catalogue_regenerations_byte_identical": true,
+    "product_sha256": "2b61456cf9314897a82428471a806c032dadf72f73c7eaaaf014e4f0e5f78145",
+    "pre_existing_assertions_changed": false,
+    "native_rerun": "rejected: approval request failed; primary native verification required",
+    "runs_in_flight": false
+  }
+}

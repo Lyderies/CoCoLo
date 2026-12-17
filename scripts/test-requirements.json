@@ -1363,6 +1363,27 @@
   "source": "tests/requirements/ci-owner-state.json#CI-OWNER-STATE-2",
   "statement": "A module-level probe that starts a process while a test module is imported (the real-podman probe) runs under a private prepared owner state, so importing the module succeeds on a fresh runner account; the spawn guard is unchanged."
  },
+ "CI113-1": {
+  "checks": [
+   "root:test_setup_vm_flow.VmFlowTests.test_a_size_and_an_explicit_yes_run_exactly_the_plan_and_store_the_setting"
+  ],
+  "source": "tests/requirements/113ci.json#CI113-1",
+  "statement": "The VM-flow tests avoid real Podman and machine access on every host and verify that Darwin resolves the stored spec when the named machine is running."
+ },
+ "CI113-3": {
+  "checks": [
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_codex_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_codex_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_codex_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_codex_result"
+  ],
+  "source": "tests/requirements/113ci.json#CI113-3",
+  "statement": "The F4 result matrices preserve every case, subtest label and assertion, use a 60-second attachment deadline on both matrices, and fit the existing CI time limits on loaded runners."
+ },
  "CIF-1": {
   "checks": [
    "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_1_local_returns_the_exact_value_and_ci_multiplies_by_the_factor",
@@ -2487,6 +2508,114 @@
   "source": "PLAN-0.4.0.md T7",
   "statement": "Operational QA: accepted: true."
  },
+ "G4A0-AB1": {
+  "checks": [
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_darwin_missing_machine_refuses_without_default_or_direct_run",
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_darwin_running_stored_machine_returns_its_spec",
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_darwin_stopped_machine_refuses_without_default_or_direct_run",
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_linux_keeps_stored_spec_without_machine_inspection",
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_missing_podman_with_empty_path_returns_plain_refusal",
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_unreadable_settings_refuse_before_any_machine_command",
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_running_machine_fixture_never_masks_extra_inspect_or_direct_run"
+  ],
+  "source": "tests/requirements/g4a0.json#G4A0-AB1",
+  "statement": "Darwin machine resolution refuses missing or stopped stored CoCoLo machines and unreadable settings without default-machine or direct-run fallback; Linux is unchanged."
+ },
+ "G4A0-AB11": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_name_only_machine_checks_resolved_root_instead_of_workspace_base",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_name_only_machine_nonprotected_accessor_alias_never_enters_allocation",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_name_only_machine_resolved_protected_alias_refuses_before_allocation"
+  ],
+  "source": "tests/requirements/g4a0.json#G4A0-AB11",
+  "statement": "Contained export validates the resolved root of name-only machines, refuses protected aliases before allocation and accepts a safe root independently of unrelated workspace bases."
+ },
+ "G4C-1": {
+  "checks": [
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_contained_lane_requires_bound_owner_and_runner_on",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_effective_mount_inspection_still_refuses_before_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_noncanonical_symlink_dotdot_cannot_select_another_mount",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_preparation_runtime_cannot_override_a_newly_selected_launch_machine",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_binding_and_launch_use_same_runtime_config_and_only_export",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_binding_refuses_while_blocked_or_switch_off",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removal_error_keeps_custody_and_prevents_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removes_created_child_and_never_starts",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_registration_and_bound_and_unbound_start_refuse_runner_off",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_registration_is_exclusive_even_after_owner_removes_its_row",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_removed_preparation_cannot_be_registered_again_by_its_owner",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_runner_off_after_verification_refuses_at_engine_start_boundary",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_runner_off_while_waiting_for_preparation_lock_refuses_before_create",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_runner_switched_off_after_create_never_reaches_engine_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unbound_classification_uses_actual_runtime_and_resolves_it_once",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unbound_launcher_refuses_export_even_when_runner_is_on",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unregistered_private_workspace_cannot_be_used_as_child_export",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unresolved_namespace_refuses_before_create",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_workspace_fspath_is_the_authorized_and_mounted_source",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_new_machine_still_refuses_an_unregistered_workspace",
+   "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_postcreate_preparation_error_keeps_runner_session_and_writer",
+   "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_precreate_preparation_refusal_retires_runner_session"
+  ],
+  "source": "tests/requirements/g4c.json#G4C-1",
+  "statement": "AB3: explicit activation-gated production preparation uses the same approved launch runtime and trusted config; effective mount inspection and contained identity verification follow create and precede start, mismatches remove the created container, removal errors retain custody, and only the export reaches the child."
+ },
+ "G4C-2": {
+  "checks": [
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_cleanup_owner_exception_keeps_slot_alive_for_retry",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_discard_waits_for_inflight_create_then_stops_child_before_cleanup",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_identity_failure_during_worker_handoff_withdraws_and_cleans",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_independent_stop_waits_between_intent_check_and_create",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_missing_journal_without_child_death_proof_retains_custody",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_ownerless_contained_cleanup_retains_trees",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_primitive_death_does_not_skip_composite_stop_and_cleanup",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_child_stop_precedes_cleanup_and_failed_stop_is_retryable",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removal_error_keeps_custody_and_prevents_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_queued_stop_receives_full_started_metadata",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_recorded_child_death_allows_cleanup_after_production_journal_pruning",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_refused_child_death_survives_journal_pruning",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_refused_child_death_survives_stop_journal_failure_and_pruning",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_requested_stop_waits_between_intent_check_and_create",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_retry_stop_waits_between_intent_check_and_create",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_shutdown_stops_every_associated_child_before_cleanup",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_stale_death_generation_cannot_authorize_tree_removal",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not"
+  ],
+  "source": "tests/requirements/g4c.json#G4C-2",
+  "statement": "AB4: production preparation cleanup stops every associated child and proves it gone before removing contained trees; uncertain stop retains custody through discard, shutdown and retry. Positive launcher child-death proof survives settled-journal pruning; missing journal state alone never authorizes cleanup."
+ },
+ "G4F6-OWNER": {
+  "checks": [
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_direct_constructor_in_run_initializes_no_adapter_state",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_direct_transport_construction_outside_run_is_refused",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_external_replacement_between_verification_and_factory_discards_result",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_external_replacement_during_factory_discards_result",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_external_unlock_between_verification_and_factory_discards_result",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_external_unlock_during_factory_discards_result",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_external_unlock_refuses_without_reacquiring_or_probing",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_factory_construction_has_no_external_effects",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_factory_is_not_called_outside_owner_run_even_with_a_lock",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_legacy_rejection_with_all_other_authority_intact",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_live_predecessor_successor_reservation_and_lost_authority",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_new_writer_rechecks_after_factory_before_successor_reservation",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_real_run_constructs_claude_begin_branch_without_lock_probe",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_real_run_constructs_codex_begin_branch_without_lock_probe",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_released_descriptor_with_competing_holder_refuses_in_run",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_replaced_inode_refuses_through_real_run",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cannot_clear_owner_during_factory",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_during_factory_with_real_cleanup_prevents_start",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_unlocked_descriptor_during_run_refuses_before_factory",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_wrong_thread_refuses_both_begin_session_factories"
+  ],
+  "source": "tests/requirements/g4f6.json#G4F6-OWNER",
+  "statement": "H-N19 / D1252: Runner session factories and ContainedTransport construction require Runner.run on the registered owner store while its thread holds runner.lock; refuse before construction outside that scope or from legacy .orch. Authority: docs/requirements/g4f6/REQUIREMENTS.md."
+ },
+ "G4F6-RELEASE": {
+  "checks": [
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_production_release_refuses_concurrent_registered_runner_then_succeeds"
+  ],
+  "source": "tests/requirements/g4f6.json#G4F6-RELEASE",
+  "statement": "H-N19 / D1252: production runner.main billing record release waits or refuses during a registered runner, proven with concurrent real threads and OS locks, and succeeds after shutdown. Authority: docs/requirements/g4f6/REQUIREMENTS.md."
+ },
  "G5": {
   "checks": [
    "root:test_e2e_scripted_first_install.FirstCapacityTests.test_shared_capacity_refusals_reuse_and_close"
@@ -3312,6 +3441,9 @@
   "checks": [
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_claude_result_is_recorded",
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_results_scrub_login_material",
+   "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_complete_base64_has_exact_residual_for_each_remainder",
+   "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_exact_encoded_result_reaches_production_ledger",
+   "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_repetitive_tail_budget_and_exact_pending_boundary",
    "codex:tests.test_golive_results.TransportResultTests.test_transport_events_errors_and_tool_output_are_scrubbed",
    "codex:tests.test_golive_results_acca.CarryAcceptanceTests.test_a1_list_strings_share_identity_and_path_carry",
    "codex:tests.test_golive_results_acca.CarryAcceptanceTests.test_a2_terminal_strings_close_truncated_prefixes",
@@ -3363,12 +3495,22 @@
    "codex:tests.test_golive_results_acch.ContextChargeTests.test_h1_equal_numeric_identity_release_never_goes_negative",
    "codex:tests.test_golive_results_acch.ContextChargeTests.test_h1_equal_numeric_identity_replacement_keeps_exact_charge",
    "codex:tests.test_golive_results_acch.ContextChargeTests.test_h1_recorded_sizes_clear_on_finish_and_both_refusal_paths",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_codex_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_codex_result",
    "codex:tests.test_golive_results_fix1.BridgeFixTests.test_h1_encodings_on_both_contained_bridges",
    "codex:tests.test_golive_results_fix1.BridgeFixTests.test_h2_split_frames_reach_neither_bridge_callback_nor_records",
    "codex:tests.test_golive_results_fix1.BridgeFixTests.test_h4_only_selected_login_is_read",
    "codex:tests.test_golive_results_fix1.BridgeFixTests.test_l1_bridge_setup_failures_are_clean_and_release_custody",
    "codex:tests.test_golive_results_fix1.DispatchRecordingTests.test_h5_production_dispatch_records_claude_result",
+   "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_acceptance_overlapping_credentials_use_original_text",
    "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_bounds_refuse_depth_secret_size_and_pending_output",
+   "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_fix2_assignment_tokens_keep_alignment_at_every_offset",
+   "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_fix2_incremental_state_shares_exact_pending_budget",
+   "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_fix2_many_decoded_occurrences_have_linear_overlap_work",
+   "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_fix2_protected_encoded_values_and_keys_refuse",
+   "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_fix2_streamed_short_token_budget",
    "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_h1_encoded_values_and_uninspectable_values",
    "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_h1_non_object_frames_refuse_plainly",
    "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_h2_every_split_and_three_frames",
@@ -3396,6 +3538,10 @@
    "codex:tests.test_golive_results_fix2.StreamTests.test_f4_short_proxy_password",
    "codex:tests.test_golive_results_fix2.StreamTests.test_f5_shape_split_every_cut",
    "codex:tests.test_golive_results_fix2.StreamTests.test_f8_metadata_keys_and_protected_shapes",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_codex_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_codex_result",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_contained_selection_outside_owner_run_refuses_before_reservation",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_different_provider_refuses_without_releasing_live_runner_custody",
    "codex:tests.test_golive_routing.RunnerScrubberIntegrationTests.test_missing_runner_binding_refuses_and_releases_unused_writer",
@@ -3720,6 +3866,7 @@
   "checks": [
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_a_lease_whose_finish_fails_stays_owned_and_a_retry_with_fresh_proof_finishes_it",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_probe_finishes_lease_after_hm1_orphan_removal",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_probe_keeps_lease_when_hm1_finding_names_another_container",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_probe_refuses_when_hm1_leaves_the_lease_unfinished"
   ],
   "source": "tests/requirements/s26-golive-u4.json#GL-CUS-8",
@@ -4045,6 +4192,10 @@
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_notes_are_owner_only_and_bounded",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_recovered_marker_and_live_writer_need_no_step",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_replaced_unsafe_lock_still_needs_reconciliation",
+   "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_settle_gone_note_write_failure_keeps_owner_step_in_status",
+   "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_settle_gone_unreadable_empty_lock_without_note_stays_refused",
+   "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_settle_gone_unreadable_without_note_shows_owner_step",
+   "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_settle_gone_unreadable_without_note_survives_later_recovery_until_owner_removal",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_skipped_marker_shows_owner_reconciliation_step",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_switched_off_and_fresh_state_write_nothing",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_unreadable_bound_marker_keeps_login_refused_and_shows_step",
@@ -4073,7 +4224,10 @@
  },
  "GL-ID-5": {
   "checks": [
-   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_denied_claim_without_dispatch_releases_the_login_reservation"
+   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_denied_claim_without_dispatch_releases_the_login_reservation",
+   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_failed_denial_settlement_releases_a_remaining_login_reservation",
+   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_fencing_denied_claim_releases_the_login_reservation",
+   "codex:tests.test_golive_identity.DeniedClaimReleaseTests.test_undecided_claim_keeps_the_login_reservation_after_claim_failure"
   ],
   "source": "tests/requirements/s26-golive.json#GL-ID-5",
   "statement": "A claim that was sent and then denied, with no dispatch, releases its login admission reservation."
@@ -4148,6 +4302,8 @@
    "codex:tests.test_golive_profiles.ProtectedRootsLauncherTests.test_every_launcher_caller_refuses_plainly_when_the_private_scratch_is_unknown",
    "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_a_networked_write_launch_validates_the_plan_before_its_network_or_container",
    "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_every_write_launch_validates_the_separate_runner_write_mount_plan_first",
+   "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_postcreate_preparation_error_keeps_runner_session_and_writer",
+   "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_precreate_preparation_refusal_retires_runner_session",
    "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_read_only_dispatch_still_refuses_writable_config",
    "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_runner_write_profile_is_the_only_writable_route",
    "codex:tests.test_golive_u21_checklist.FixtureGrammarTests.test_u9_fixture_uses_the_accepted_provider_grammar"
@@ -5210,9 +5366,20 @@
   "checks": [
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_claude_result_is_recorded",
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_results_scrub_login_material",
+   "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_complete_base64_has_exact_residual_for_each_remainder",
+   "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_exact_encoded_result_reaches_production_ledger",
+   "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_repetitive_tail_budget_and_exact_pending_boundary",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_03.ExactWrappedOffsets03Tests.test_codex_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_claude_result",
+   "codex:tests.test_golive_results_exact_offsets_12.ExactWrappedOffsets12Tests.test_codex_result",
    "codex:tests.test_golive_results_fix1.DispatchRecordingTests.test_h5_production_dispatch_records_claude_result",
    "codex:tests.test_golive_results_fix2.DispatchSecretTests.test_c4_split_hex_through_dispatch_is_scrubbed_before_callback_and_recording",
-   "codex:tests.test_golive_results_fix2.DispatchSecretTests.test_f7_real_ledger_contains_only_scrubbed_result"
+   "codex:tests.test_golive_results_fix2.DispatchSecretTests.test_f7_real_ledger_contains_only_scrubbed_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_standard.WrappedStandardTests.test_codex_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_claude_result",
+   "codex:tests.test_golive_results_wrapped_urlsafe.WrappedUrlsafeTests.test_codex_result"
   ],
   "source": "tests/requirements/s26-golive-u17f.json#GL-TEST-1",
   "statement": "The contained Claude result is propagated through the real bridge, provider adapter and recording code with a fake engine. Removing result propagation fails the integration test. R1 H5: production bridge.dispatch through registered provider adapter persists to a real LearningLedger; no test-side recording substitutes. R2 F7: real dispatch_result keyed content digest matches the scrubbed answer; raw-answer, diagnostics, stderr disposition and engine export cleanup are checked. Acceptance C4: two split credential frames traverse dispatch and the real callback, with the same real-ledger, raw-answer, diagnostics, stderr and export-cleanup assertions."
@@ -10263,6 +10430,29 @@
   "source": "tests/requirements/s46r.json#RT2-REVIEW-6",
   "statement": "The review_invalid_spec next step names the task object and its allowed job types."
  },
+ "RU-1": {
+  "checks": [
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_every_known_review_refusal_has_fixed_guidance",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_exit_zero_refusal_has_runner_owned_guidance",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_guidance_import_failure_makes_the_review_step_unreadable",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_guidance_lookup_exceptions_make_the_review_step_unreadable",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_invalid_exit_zero_refusals_are_unreadable",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_unconfirmed_process_exit_makes_the_review_step_unreadable",
+   "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_failed_process_surfaces_only_the_known_code_fixed_guidance_and_step",
+   "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_invalid_failed_process_replies_are_unreadable",
+   "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_review_command_and_saved_step_show_the_process_refusal"
+  ],
+  "source": "tests/requirements/g4ru.json#RU-1",
+  "statement": "A non-zero review step with one well-formed refusal object and a known reason code surfaces that code, fixed guidance and the step name. Unavailable or invalid replies remain review_step_unreadable, and the existing login-busy retry stays unchanged."
+ },
+ "RU-2": {
+  "checks": [
+   "codex:tests.test_review_runner.ReviewCommandTests.test_learning_review_prints_and_saves_fixed_step_refusal",
+   "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_review_command_and_saved_step_show_the_process_refusal"
+  ],
+  "source": "tests/requirements/g4ru.json#RU-2",
+  "statement": "The review command and saved step reply carry the refusal code; the review wrapper saves the stage reply and prints its reason code."
+ },
  "RUN-PKG": {
   "checks": [
    "codex:tests.test_golive_acceptance.AcceptanceTests.test_A1_existing_runner_import_assertion_unchanged",
@@ -11986,6 +12176,8 @@
    "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_changed_between_intent_and_start_refuses_before_podman",
    "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call",
    "codex:tests.test_container_machine_wiring.TransitionTests.test_after_a_restart_the_recorded_machine_is_stopped_even_with_the_setting_removed",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_new_machine_still_refuses_an_unregistered_workspace",
    "codex:tests.test_container_machine_wiring.TransitionTests.test_the_launch_record_keeps_a_valid_machine_only",
    "codex:tests.test_container_machine_wiring.TransitionTests.test_the_watchdog_of_a_started_container_keeps_its_machine"
   ],
@@ -18012,7 +18204,28 @@
    "codex:tests.test_container_launch.TrustedLaunchTests.test_record_lock_deadline_records_refusal_elsewhere",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_across_processes",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_for_ordinary_thread_contention",
-   "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target"
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_blocked_recorder_does_not_block_retirement_deadline",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_caller_final_completion_before_sent_prevents_late_admission",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_evaluation_raises_still_retains_error_row",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_mutex_all_caller_contexts_are_bounded",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_oserror_retains_refusal_row_and_marks_owner",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_recorder_raises_once_other_participant_retains_one_row",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_deadline_cancel_after_send_still_records_completion",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_durable_completion_fallback_is_not_duplicated",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_failed_main_and_fallback_leave_completion_retryable",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_failed_rollback_refuses_later_append_including_new_writer",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_failed_short_write_does_not_corrupt_the_next_record",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_non_2xx_still_records_completion_under_lifecycle_mutex",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_recordlog_timeout_completion_fallback_retained_exactly_once",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_retirement_racing_inflight_send_keeps_completion",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_send_timeout_still_records_completion_under_lifecycle_mutex",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_short_audit_write_keeps_the_complete_json_row",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_stalled_caller_recorder_retains_custody_after_worker_exits",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_stalled_worker_recorder_forced_timeout_respects_caller_deadline",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_stop_keeps_completion_before_forward_caller_resumes",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_timely_success_survives_logging_across_deadline",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_zero_audit_write_refuses_instead_of_claiming_success"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R3",
   "statement": "routing: login runs use a dedicated client spec (HTTPS_PROXY and https_proxy only, to the listener; caller proxy variables refused); the listener applies the C3 allowlist and records every attempt in the egress records folder in the egress proxy's record format."
@@ -18020,7 +18233,11 @@
  "U21C2-R4": {
   "checks": [
    "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_refusing_hook_opens_no_upstream",
-   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence"
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_blocked_recorder_does_not_block_retirement_deadline",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_caller_final_completion_before_sent_prevents_late_admission",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_direct_owner_retirement_uses_the_send_admission_mutex",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_retirement_before_send_admission_prevents_send"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R4",
   "statement": "credential hook before upstream: a credential hook that refuses (any hook, not only the default) opens no upstream connection."

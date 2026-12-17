@@ -739,6 +739,10 @@
  "codex:tests.test_golive_logins": "integration",
  "codex:tests.test_golive_migration": "integration",
  "codex:tests.test_golive_results": "integration",
+ "codex:tests.test_golive_results_wrapped_standard": "integration",
+ "codex:tests.test_golive_results_wrapped_urlsafe": "integration",
+ "codex:tests.test_golive_results_exact_offsets_03": "integration",
+ "codex:tests.test_golive_results_exact_offsets_12": "integration",
  "codex:tests.test_golive_results_fix1": "integration",
  "codex:tests.test_golive_results_fix2": "integration",
  "codex:tests.test_golive_results_acca": "integration",
@@ -785,5 +789,6 @@
  "codex:tests.test_review_step_limits": "unit",
  "codex:tests.test_review_step_stop_process": "integration",
  "root:test_e2e_review_limits": "e2e",
- "codex:tests.test_contained_preparation": "integration"
+ "codex:tests.test_contained_preparation": "integration",
+ "codex:tests.test_g4f6_owner": "integration"
 }

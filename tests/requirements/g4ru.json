@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/g4ru/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "RU-1",
+   "source": "tests/requirements/g4ru.json#RU-1",
+   "statement": "A non-zero review step with one well-formed refusal object and a known reason code surfaces that code, fixed guidance and the step name. Unavailable or invalid replies remain review_step_unreadable, and the existing login-busy retry stays unchanged."
+  },
+  {
+   "id": "RU-2",
+   "source": "tests/requirements/g4ru.json#RU-2",
+   "statement": "The review command and saved step reply carry the refusal code; the review wrapper saves the stage reply and prints its reason code."
+  }
+ ]
+}

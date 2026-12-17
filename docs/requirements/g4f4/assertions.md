@@ -1,0 +1,20 @@
+# Existing assertion replacements
+
+GL-TEST-1: named Claude test formerly asserted a test-written handoff text/provider, raw JSON equality and fake-engine creation. It now delegates to the existing real-dispatch fixture, which asserts the complete expected result, engine creation, exactly one real LearningLedger dispatch_result, matching bridge_run_id, kept raw answer and exact artifact/result JSON equality. The test-side provider handoff assertion is replaced by the real production ledger record and dispatch route. No requirement is weakened.
+
+GL-CON-5 / H-U17F: no existing scrubbing assertion removed or weakened. New matrix asserts every offset 0–3, standard/URL-safe encoding, LF/CRLF, every internal wrap position and repeated wraps (widths 1/4/8), callbacks, raw answer and recorded handoff, plus safe prose and exactly one redaction per encoded copy. Split frames cover immediately before, inside and after each newline, and preserve the original two callback frames.
+
+## Fix round 1
+
+- GL-CON-5 / H-U17F: whole-string absence, marker counts and safe start/end checks -> exact full expected result, parsed raw JSON, recorded text, assistant text/tool-result/error, parsed Codex terminal frame and each joined callback copy. Report absence and one-marker-per-copy checks remain. Midpoint-only splits -> every split of every single/repeated wrapped value, including empty first/last fragments. No existing assertion weakened.
+- GL-TEST-1: bridge_fixture.result() equality -> parameterized expected_result whose default is the same bridge_fixture.result(). Existing engine-creation, single real ledger record, bridge identity, kept raw answer and artifact assertions remain. Added exact recording-call and persisted keyed-digest comparisons. Named Claude test still follows production dispatch.
+- Added red -> green checks cover every short known value without a floor, final sextet/padding for all mod-3 remainders, exact prose, identical output at every split, adjacent copies, pending equality and one-byte overflow with cleared state/latched refusal. Legacy immediate release, boundary, continuation and accounting assertions are unchanged.
+- Performance refinement within this round: initial 3-second wall budget including regex construction/scheduling -> 3-second CPU budget for eight bounded 40,000-character scans. Original scrubber red at 33.96329 CPU seconds, final green. Pending equality/overflow and exact finish content remain separate assertions.
+- Representation policy: short canonical encodings remove secret-bearing sextets and terminal padding, preserving surrounding sextets exactly. Below eight characters canonical decoded-byte comparison avoids tiny prose matches; eight or more use sufficiently long exact forms. This is a strategy threshold, not a credential coverage exemption; REQUIREMENTS.md has no length floor.
+
+## Fix round 2
+
+- No pre-existing test assertion changed or removed. Five new GL-CON-5 checks cover protected canonical encodings/keys, occurrence merging, incremental streamed tokens, exact shared-budget equality/overflow, and assignment boundaries.
+- The new streamed-token check was strengthened within this round: 1,000 chunks of 64 characters -> those chunks plus split actual/escaped wraps and 16,000 one-character frames, each under the same 3-second CPU budget with exact sanitized output and cleared incremental state. This exposed a second repeated-history scan in draining, now removed.
+- The new occurrence check also exercises exact `feed`/`finish` delivery in a single frame and 64-character fragments, each under the same 3-second CPU budget. Applying individual replacements was red at 16.922738 CPU seconds; one ordered pass now edits/sizes each original field once, preserving callback placement.
+- Lifetime-cap prose changes from an encoded protected-field exemption below eight characters to canonical inspection at every length, while preserving the existing raw protected-field policy. The existing aggregate byte limit also explicitly charges incremental short-token state; no limit is raised.

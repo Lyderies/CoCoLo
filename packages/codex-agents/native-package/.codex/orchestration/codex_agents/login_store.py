@@ -816,12 +816,9 @@ class LoginStore:
             fd = os.open(lock_root / lock, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
             info = os.fstat(fd)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.getuid()
-                or info.st_nlink != 1
-                or info.st_mode & 0o077
-            ):
+            if info.st_mode & stat.S_ISVTX:
+                raise LoginBusy("this CoCoLo login waits for the owner's reconciliation of its lock file (see status)")
+            if not _safe_lock(info):
                 raise ValueError("unsafe CoCoLo login writer lock")
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1032,7 +1029,7 @@ class LoginStore:
             try:
                 info = os.fstat(fd)
                 if not _safe_lock(info):
-                    skipped[path.name] = 'unsafe'  # unsafe CoCoLo login writer lock: left for the owner
+                    skipped[path.name] = 'unreadable' if info.st_mode & stat.S_ISVTX else 'unsafe'
                     continue
                 known = _UNTRUSTED if notes is None else notes.get(path.name)
                 if _waits_for_owner(known, info, fd):
@@ -1043,7 +1040,16 @@ class LoginStore:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     continue
-                if os.pread(fd, len(expected) + 1, 0) == expected:
+                try:
+                    marker = os.pread(fd, len(expected) + 1, 0)
+                except OSError:
+                    # F2: persist refusal on the existing inode before trying the separate note. This needs
+                    # no new file, grants no access, and preserves the marker bytes (e.g. note-write ENOSPC).
+                    # Status can lstat it; both reservation and later recovery reject it without reading it.
+                    os.fchmod(fd, stat.S_IMODE(info.st_mode) | stat.S_ISVTX)
+                    os.fsync(fd)
+                    raise
+                if marker == expected:
                     os.ftruncate(fd, 0)
                     os.fsync(fd)
             except OSError:
@@ -1298,7 +1304,9 @@ _UNTRUSTED = object()  # a note (or the notes folder) that exists but cannot be 
 
 def _safe_lock(info):
     return (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
-            and not info.st_mode & 0o077)
+            # Sticky on a regular lock is the durable F2 owner-reconciliation flag. CoCoLo never clears it;
+            # the owner removes the file as directed by status. No lock contents or note schema changed.
+            and not info.st_mode & (0o077 | stat.S_ISVTX))
 
 
 def _birth(info, target):
@@ -1408,7 +1416,7 @@ def _note_failure(lock_root, failed):
         text += (f'; status cannot show {named(unseen)} without a note: make sure no CoCoLo run uses those logins, '
                  f'then delete those lock files in {lock_root}')
     else:
-        text += '; status still shows them from their unsafe lock files'
+        text += '; status still shows them from their lock-file metadata'
     return ReconcileNoteError(text)
 
 
@@ -1506,8 +1514,8 @@ def reconciliation_steps(state_root):
     """GL-ID-4, for status: each CoCoLo login a skipped lock file keeps refused, with the owner's plain step.
 
     Read only: lstat and read the notes, list `login-locks` and lstat its lock files; never open, lock, clear or
-    create anything. A note that cannot be read is shown as such (never hidden), and so is an unsafe lock file that
-    has no note (its note could not be written). Every outstanding step is returned (fix round 1, M2); [] when there
+    create anything. A note that cannot be read is shown as such (never hidden), and so is an unsafe or durably
+    flagged unreadable lock file with no note. Every outstanding step is returned (fix round 1, M2); [] when there
     is nothing to reconcile."""
     root = Path(state_root)
     folder, lock_root = root / RECONCILE_FOLDER, root / 'login-locks'
@@ -1534,7 +1542,8 @@ def reconciliation_steps(state_root):
         except OSError:
             continue
         if not _safe_lock(info):
-            steps.append(_unnoted_step(name, lock_root))
+            reason = 'unreadable' if info.st_mode & stat.S_ISVTX else 'unsafe'
+            steps.append(_unnoted_step(name, lock_root, reason))
     return steps
 
 
@@ -1554,13 +1563,13 @@ def _step(note, lock_root):
             'container': note['container'], 'at_ms': note['at_ms'], 'step': step}
 
 
-def _unnoted_step(name, lock_root):
+def _unnoted_step(name, lock_root, reason='unsafe'):
     provider, login = _LOCK_FILE.fullmatch(name).groups()
     lock = lock_root / name
-    step = (f"CoCoLo login {provider} '{login}' stays refused: {_SKIP_WORDS['unsafe']}, and no reconciliation note "
+    step = (f"CoCoLo login {provider} '{login}' stays refused: {_SKIP_WORDS[reason]}, and no reconciliation note "
             "was recorded for it (it changed outside a CoCoLo recovery, or its note could not be written). CoCoLo "
             "never clears it by guessing. " + _RECONCILE_HOW.format(lock=lock))
-    return {'provider': provider, 'login': login, 'lock': str(lock), 'reason': 'unsafe', 'container': None,
+    return {'provider': provider, 'login': login, 'lock': str(lock), 'reason': reason, 'container': None,
             'at_ms': None, 'step': step}
 
 

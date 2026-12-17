@@ -106,6 +106,10 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.113
+  - Reviews now show the reason for a recognized refusal, the step where it happened, and what to do next (R-UNREAD).
+  - The G4 container runner stays off. This release adds checks for the Mac container machine and its shared folders (A0), verifies when login state can be released (F1), and makes proxy audit records more reliable when a request is refused or times out (E1).
+  - Login cleanup keeps the refusal reason and shows what the owner can do if the note cannot be saved (F2), and releases a login lease only when cleanup is confirmed for that container (F3). Credential masking handles encoded and split values (F4). Runner startup checks that it still owns the lock (F6). Container launch checks the shared workspace mount before starting the child and confirms the child has stopped before cleanup (lane C).
 - Local package 0.8.112
   - Fixed a leak in the S40 `cocolo_mutant` test.
   - Integrated trusted login with the egress proxy and moved run workspaces under the shared folder. These changes are switched off.

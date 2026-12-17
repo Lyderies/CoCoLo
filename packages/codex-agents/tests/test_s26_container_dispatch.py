@@ -1147,6 +1147,30 @@ class DispatchTests(unittest.TestCase):
                 probe.hm1_removes_orphan(self.launcher, self.journal, runtime.state_root, started, None,
                                          self.launcher.config)
 
+    @requirements('GL-CUS-8')
+    def test_probe_keeps_lease_when_hm1_finding_names_another_container(self):
+        probe = self.probe()
+        started = self.start(ClaudeAdapter())
+        runtime = self.launcher.runtime_of(started)
+        lease = runtime._login_leases[started.name]
+        check_type = health_containers.ContainerCheck
+        sweep = check_type._sweep
+
+        def sweep_with_unrelated_finding(check, config):
+            # Leave the engine effects and the target's OS death proof intact.
+            return [replace(row, subject='another-container') if row.reason_code == 'orphan_removed' else row
+                    for row in sweep(check, config)]
+
+        with mock.patch.object(container_launch, 'networks_for_runtime', return_value=self.networks), \
+                mock.patch.object(check_type, '_sweep', sweep_with_unrelated_finding), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, 'HM-1 did not remove the real orphan'):
+                probe.hm1_removes_orphan(self.launcher, self.journal, runtime.state_root, started, None,
+                                         self.launcher.config)
+        self.assertTrue(runtime.gone(started.name, cgroup_path=started.cgroup_path).gone)
+        self.assertTrue(lease.active)
+        self.assertIs(lease, runtime._login_leases.get(started.name))
+
     # -- S26 fix round 1 (review 040-s26-review-run-20261205-093608: worker and verifier MEDIUMs, native-adjacent LOWs)
     @contextlib.contextmanager
     def held_policy(self):

@@ -4420,8 +4420,13 @@
  "codex:tests.test_golive_owner_cli.OwnerCliTests.test_g2_malformed_billing_record_released_only_after_custody_proof": 0.1,
  "codex:tests.test_golive_channel_fix1.GrammarTests.test_g1_every_child_has_verified_read_only_identity_mount": 0.1,
  "codex:tests.test_golive_migration": 2.0,
- "codex:tests.test_golive_results": 1.0,
- "codex:tests.test_golive_results_fix1": 3.0,
+ "codex:tests.test_golive_results": 60.0,
+ "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_exact_encoded_result_reaches_production_ledger": 45.0,
+ "codex:tests.test_golive_results_wrapped_standard": 35.0,
+ "codex:tests.test_golive_results_wrapped_urlsafe": 35.0,
+ "codex:tests.test_golive_results_exact_offsets_03": 80.0,
+ "codex:tests.test_golive_results_exact_offsets_12": 82.0,
+ "codex:tests.test_golive_results_fix1": 15.1,
  "codex:tests.test_golive_results_fix2": 3.0,
  "codex:tests.test_golive_results_acca": 1.0,
  "codex:tests.test_golive_results_accb": 1.0,
@@ -4553,5 +4558,6 @@
  "codex:tests.test_review_step_limits": 1.0,
  "codex:tests.test_review_step_stop_process": 12.0,
  "root:test_e2e_review_limits": 480.0,
- "codex:tests.test_contained_preparation": 8.0
+ "codex:tests.test_contained_preparation": 8.0,
+ "codex:tests.test_g4f6_owner": 3.5
 }

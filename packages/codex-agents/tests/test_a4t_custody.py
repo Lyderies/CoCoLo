@@ -63,7 +63,9 @@ RUNNER_CODE = (
     "from pathlib import Path; from codex_agents.runner import Runner, load_policy; pol = load_policy(); "
     "pol.update(command=[sys.executable, '-I', '-B', sys.argv[5]], children_check=None, owner_quiet_s=0, "
     "close_wait_s=0.2, min_session_responses=1, min_session_seconds=0); "
-    "sys.exit(Runner(Path(sys.argv[4]), pol, out=io.StringIO()).run(first_message='Continue the toy task.'))")
+    # Native fake-client crash fixture; real owner-store authorization is in test_g4f6_owner.
+    "runner = Runner(Path(sys.argv[4]), pol, out=io.StringIO()); runner._require_contained_owner = lambda: None; "
+    "sys.exit(runner.run(first_message='Continue the toy task.'))")
 
 
 def birth(pid):

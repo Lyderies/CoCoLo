@@ -54,6 +54,8 @@ class RunnerTests(unittest.TestCase):
                    children_check=None, max_handoffs_per_hour=8, stop_after_handoffs=2,
                    close_wait_s=0.2, first_context_max=300000)
         r = self.mod.Runner(self.project, pol, out=io.StringIO(), registry=registry, catalogue=catalogue)
+        # Native/fake adapter unit fixture; real owner-run authorization is covered by test_g4f6_owner.
+        r._require_contained_owner = Mock()
         self.addCleanup(r.shutdown)
         return r
 
@@ -216,6 +218,7 @@ with patch.object(builtins,'open',side_effect=AssertionError('file I/O')), \\
         with using_context(registry, catalogue):
             policy = load_owner_policy_fixture(self, {'default_model': 'stub-model-1', 'default_effort': 'high'})
         r = self.mod.Runner(self.project, policy, out=io.StringIO(), registry=registry, catalogue=catalogue)
+        r._require_contained_owner = Mock()  # fake third-provider unit fixture, not an admitted owner run
         self.addCleanup(r.shutdown)
         self.assertTrue(r.begin_session('stubprov', 'stub-model-1', 'high', 'begin'))
         transport.start.assert_called_once_with('stub-model-1', 'high', self.project)

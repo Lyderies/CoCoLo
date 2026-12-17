@@ -7,6 +7,7 @@ from tests.test_s32_runner_lifetime import RunnerLifetimeTests
 from tests.test_project_history import PROJECT_A
 from codex_agents.orchestration_api import OrchestrationLimits, OrchestrationScope
 from codex_agents.runner import Runner, load_policy
+from codex_agents.runner_store import open_owner_store
 
 
 def main(project, fake):
@@ -24,7 +25,8 @@ def main(project, fake):
     policy = load_policy()
     policy.update(command=[sys.executable, '-I', '-B', str(fake)], close_wait_s=0.2, children_check=None, owner_quiet_s=0)
     try:
-        runner = Runner(project, policy, lifetime=life, out=io.StringIO())
+        store = open_owner_store(project)
+        runner = Runner(project, policy, state_dir=store.root, lifetime=life, out=io.StringIO())
         return runner.run(first_message='Continue the toy task.')
     finally:
         case.doCleanups()

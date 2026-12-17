@@ -102,6 +102,10 @@ class ContainedPreparationTests(unittest.TestCase):
                                      return_value=str(self.fixture.dispatch_parent.resolve())))
         self.runtime = cr.ContainerRuntime(self.fixture.project_id, workspace_base=str(self.share),
             state_root=str(self.fixture.state.root), login_recovery=False, platform='linux')
+        self.launch_owner = container_launch.ContainerLauncher(self.runtime, mock.Mock(),
+            container_launch.ContainerLaunchConfig('image', 'profile'))
+        self.launch_owner.bind_preparation_runtime(self.runtime)
+        self.addCleanup(self.launch_owner.close)
         self.scope = OrchestrationScope(self.fixture.project_id, 'primary', COLLECTOR_RUNTIME_DIGEST, 'supervisor', 1)
         route = self.fixture.bridged_route('codex')
         prospective = OpenScopeContext(self.scope, 'orc_'+'a'*48, self.fixture.assignment_for(route),
@@ -290,6 +294,53 @@ class ContainedPreparationTests(unittest.TestCase):
                 self.runtime._child_mount_guard()
             self.refuse_at_export('not known')
 
+    @requirements('G4A0-AB11', why_not_scenario='Name-only Darwin runtime resolves its stored root before real preparation allocation.')
+    def test_name_only_machine_checks_resolved_root_instead_of_workspace_base(self):
+        alias = self.base/'unrelated-base-alias'
+        alias.symlink_to(self.fixture.state.root, target_is_directory=True)
+        self.runtime.platform = 'darwin'
+        self.runtime.machine = 'cocolo'
+        self.runtime.workspace_base = str(alias)
+        machine = cr.MachineSpec('cocolo', str(self.share), 4096, 2, 30, str(self.base))
+        with mock.patch.object(container_launch, 'machine_for', return_value=machine):
+            artifact, data = self.build(contained=True, runtime=self.runtime)
+        self.assertEqual(self.share/'workspaces', Path(data['export']).parent.parent)
+        self.assertTrue(artifact.workspace.exists())
+
+    @requirements('G4A0-AB11', why_not_scenario='Resolved name-only root aliases state; production export refuses before shared allocation.')
+    def test_name_only_machine_resolved_protected_alias_refuses_before_allocation(self):
+        alias = self.base/'state-alias'
+        alias.symlink_to(self.fixture.state.root, target_is_directory=True)
+        self.runtime.platform = 'darwin'
+        self.runtime.machine = 'cocolo'
+        self.runtime.workspace_base = None
+        machine = cr.MachineSpec('cocolo', str(alias), 4096, 2, 30, str(self.base))
+        before = set(self.fixture.state.root.rglob('*'))
+        with mock.patch.object(container_launch, 'machine_for', return_value=machine):
+            self.refuse_at_export('protected')
+        self.assertEqual(before, set(self.fixture.state.root.rglob('*')))
+        self.assertEqual([], list(self.share.iterdir()))
+
+    @requirements('G4A0-AB11', why_not_scenario='An accessor-boundary alias to an unprotected root must refuse before entering allocation.')
+    def test_name_only_machine_nonprotected_accessor_alias_never_enters_allocation(self):
+        alias = self.base/'share-alias'
+        alias.symlink_to(self.share, target_is_directory=True)
+        self.runtime.platform = 'darwin'
+        self.runtime.machine = 'cocolo'
+        self.runtime.workspace_base = None
+        # The production accessor canonicalizes machine roots. Exercise the
+        # defensive alias check at its boundary so protected-root checks cannot
+        # mask its removal (the target is the otherwise accepted shared folder).
+        self.assertFalse(cr.overlaps_protected(str(self.share), cr.protected_roots(self.runtime.state_root)))
+        with mock.patch.object(cr, 'contained_share_root', return_value=str(alias)), \
+                mock.patch.object(custody, 'folder_identity', wraps=custody.folder_identity) as identity, \
+                mock.patch.object(custody, '_mark_contained_workspace') as mark, \
+                mock.patch.object(custody, '_private_child_at') as allocate:
+            self.refuse_at_export('unknown or aliased')
+            identity.assert_not_called()
+            mark.assert_not_called()
+            allocate.assert_not_called()
+
     @requirements('N094-1', 'N094-2', 'N094-4', why_not_scenario='Real bridge preparation and production mount guard, without starting an engine.')
     def test_contained_export_is_private_separate_and_accepted_by_launch_guard(self):
         artifact, data = self.build(contained=True, runtime=self.runtime)
@@ -425,7 +476,8 @@ class ContainedPreparationTests(unittest.TestCase):
         context = preparation.PreparationContext(self.payload)
         lane = preparation.CodexPreparationLane(self.scope, pool,
             preparation.PreparationLimits(1, preparation.MAX_PREPARATION_BYTES, preparation.MAX_PREPARATION_EXPORT_BYTES),
-            authorizer=lambda value: value is context, contained=True, runtime=self.runtime)
+            authorizer=lambda value: value is context, contained=True, runtime=self.runtime,
+            launch_owner=self.launch_owner)
         def close():
             lane.request_close()
             for slot in lane._slots:
@@ -469,7 +521,8 @@ class ContainedPreparationTests(unittest.TestCase):
         context = preparation.PreparationContext(self.payload)
         lane = preparation.CodexPreparationLane(self.scope, pool,
             preparation.PreparationLimits(1, preparation.MAX_PREPARATION_BYTES, preparation.MAX_PREPARATION_EXPORT_BYTES),
-            authorizer=lambda value: value is context, contained=True, runtime=self.runtime)
+            authorizer=lambda value: value is context, contained=True, runtime=self.runtime,
+            launch_owner=self.launch_owner)
         def close():
             lane.request_close()
             for slot in lane._slots:
@@ -777,7 +830,6 @@ class ContainedPreparationTests(unittest.TestCase):
 
     @requirements('N094B-R1', why_not_scenario='Closed real GL-ACT-3 gate refuses helper and actual preparation lane without any allocation.')
     def test_runner_off_creates_no_contained_custody(self):
-        import time
         from codex_agents.codex_worker import CodexWorkerPool, CodexWorkerLimits, MAX_PACKET_BYTES
         from codex_agents.owned_execution import OwnedExecutionRegistry
         workspace = bridge.private_workspace('prepare-', claude=False, project_root=self.fixture.project)
@@ -795,30 +847,16 @@ class ContainedPreparationTests(unittest.TestCase):
                 self.assertEqual(initial, set(workspace.rglob('*')))
                 self.assertEqual([], list(self.share.iterdir()))
                 before = set(self.fixture.dispatch_parent.rglob('*'))
-                lane = preparation.CodexPreparationLane(self.scope, pool,
-                    preparation.PreparationLimits(1, preparation.MAX_PREPARATION_BYTES, preparation.MAX_PREPARATION_EXPORT_BYTES),
-                    authorizer=lambda value: value is context, contained=True, runtime=self.runtime)
-                lane.set_owner(self.fixture.state.root, self.scope.project_id, 'f'*32)
-                try:
-                    allocation = mock.patch.object(bridge, 'private_workspace', wraps=bridge.private_workspace)
-                    allocated = allocation.start()
-                    self.addCleanup(allocation.stop)
-                    handle = lane.submit(context)
-                    deadline = time.monotonic()+10
-                    while lane.snapshot(handle)['state'] not in {'ready', 'failed', 'unknown'}:
-                        lane.drive()
-                        self.assertLess(time.monotonic(), deadline)
-                        time.sleep(.002)
-                    self.assertEqual('failed', lane.snapshot(handle)['state'])
+                with mock.patch.object(bridge, 'private_workspace', wraps=bridge.private_workspace) as allocated:
+                    with self.assertRaisesRegex(preparation.PreparationError, 'preparation_not_authorized'):
+                        preparation.CodexPreparationLane(self.scope, pool,
+                            preparation.PreparationLimits(1, preparation.MAX_PREPARATION_BYTES,
+                                                          preparation.MAX_PREPARATION_EXPORT_BYTES),
+                            authorizer=lambda value: value is context, contained=True, runtime=self.runtime,
+                            launch_owner=self.launch_owner)
                     allocated.assert_not_called()
-                    allocation.stop()
-                    self.assertEqual(before, set(self.fixture.dispatch_parent.rglob('*')))
-                    self.assertEqual([], list(self.share.iterdir()))
-                finally:
-                    lane.request_close()
-                    for slot in lane._slots:
-                        slot.thread.join(5)
-                        self.assertFalse(slot.thread.is_alive())
+                self.assertEqual(before, set(self.fixture.dispatch_parent.rglob('*')))
+                self.assertEqual([], list(self.share.iterdir()))
 
     @requirements('N094B-R2', why_not_scenario='Closed gate retains existing custody and never opens the share; host no-record cleanup remains unchanged.')
     def test_runner_off_cleanup_retains_custody_without_shared_access(self):

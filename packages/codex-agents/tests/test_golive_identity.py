@@ -846,38 +846,76 @@ class DeniedClaimReleaseTests(ContainedCase):
         self.assertFalse(self.writer_free())
         return driver, run
 
-    @requirements('GL-ID-5')
-    def test_denied_claim_without_dispatch_releases_the_login_reservation(self):
-        """A claim the account denied for good can never dispatch: its login reservation is given back at the
-        denial (and on a fence that ends denied, and when closing the denial fails), not when the launcher closes."""
+    def deny_claim(self, driver, run):
         reason = sorted(project_driver.CLAIM_DENIAL_CODES)[0]
-        # The claim's own denial.
-        driver, run = self.claim_sent()
         with mock.patch.object(driver, '_result', return_value={'state': 'denied', 'reason_code': reason,
                                                                   'receipt_digest': 'f' * 64}), \
                 mock.patch.object(project_driver, 'CloseDeniedInput'):
             driver._advance(run)
         self.assertEqual('closing', run.state)
         self.assertTrue(run.denied)
+
+    @requirements('GL-ID-5')
+    def test_denied_claim_without_dispatch_releases_the_login_reservation(self):
+        driver, run = self.claim_sent()
+        self.deny_claim(driver, run)
         self.assertNotIn(HANDLE, self.launcher._admissions)
         self.assertTrue(self.writer_free())
-        # A fence that ends denied (its claim's reply was lost).
+
+    @requirements('GL-ID-5')
+    def test_fencing_denied_claim_releases_the_login_reservation(self):
         driver, run = self.claim_sent()
-        run.state = 'fencing'
+        # A lost/invalid claim reply takes the production failure -> fence transition.
+        with mock.patch.object(driver, '_result', return_value={'state': 'unknown'}), \
+                mock.patch.object(project_driver, 'FenceClaimInput'):
+            driver._advance(run)
+        self.assertEqual('fencing', run.state)
+        self.assertFalse(run.denied)
+        self.assertIn(HANDLE, self.launcher._admissions)
         with mock.patch.object(driver, '_result', return_value={'receipt': {'state': 'denied'}, 'closure': {}}):
             driver._advance(run)
         self.assertEqual('settling', run.state)
+        self.assertTrue(run.denied)
         self.assertNotIn(HANDLE, self.launcher._admissions)
         self.assertTrue(self.writer_free())
-        # Closing the denial fails: the run fails, and its reservation is not kept until the launcher closes.
+
+    @requirements('GL-ID-5')
+    def test_failed_denial_settlement_releases_a_remaining_login_reservation(self):
         driver, run = self.claim_sent()
-        run.state, run.denied = 'closing', True
-        driver._fail(run, 'run_failed')
+        # Model an incomplete earlier release so that _fail's independent cleanup
+        # cannot be masked by the direct-denial release. The real claim transition
+        # still establishes run.denied and enters closing; no flag is assigned here.
+        with mock.patch.object(self.launcher, 'release_admission') as earlier_release:
+            self.deny_claim(driver, run)
+        earlier_release.assert_called_once_with(HANDLE)
+        self.assertIn(HANDLE, self.launcher._admissions)
+        self.assertFalse(self.writer_free())
+        with mock.patch.object(driver, '_result', return_value={'closure': 'denied'}):
+            driver._advance(run)
+        self.assertEqual('settling', run.state)
+        driver._runtime.persistence.snapshot.return_value = {'state': 'failed'}
+        driver._advance(run)  # settling -> _fail, using the real failure caller
+        self.assertEqual('failed', run.state)
+        self.assertTrue(run.denied)
         self.assertNotIn(HANDLE, self.launcher._admissions)
         self.assertTrue(self.writer_free())
-        # A claim still undecided keeps its reservation (it may yet be admitted and dispatch).
+
+    @requirements('GL-ID-5')
+    def test_undecided_claim_keeps_the_login_reservation_after_claim_failure(self):
         driver, run = self.claim_sent()
-        driver._fail(run, 'run_failed')
+        with mock.patch.object(driver, '_result', return_value={'state': 'unknown'}), \
+                mock.patch.object(project_driver, 'FenceClaimInput'):
+            driver._advance(run)
+        self.assertEqual('fencing', run.state)
+        self.assertFalse(run.denied)
+        # The failed claim has not established denial; an unanswered fence
+        # leaves the account free to admit it, so both steps retain the writer.
+        self.assertIn(HANDLE, self.launcher._admissions)
+        self.assertFalse(self.writer_free())
+        with mock.patch.object(driver, '_result', return_value=None):
+            driver._advance(run)
+        self.assertEqual('fencing', run.state)
+        self.assertFalse(run.denied)
         self.assertIn(HANDLE, self.launcher._admissions)
         self.assertFalse(self.writer_free())
 

@@ -108,7 +108,7 @@ class VmFlowTests(unittest.TestCase):
         step = source[source.index("    def step_collector("):source.index("    def login_start_step(")]
         self.assertIn("self.login_start_step()\n            self.vm_step()", step)
 
-    @requirements("S19b-4")
+    @requirements("S19b-4", "CI113-1")
     def test_a_size_and_an_explicit_yes_run_exactly_the_plan_and_store_the_setting(self):
         wizard, term = self.wizard([steps._VM_DEFAULT, 0])
         wizard.vm_step()
@@ -124,7 +124,12 @@ class VmFlowTests(unittest.TestCase):
         self.assertEqual(user_settings.MachineSetting("cocolo", size.memory_mib, size.cpus, size.disk_gib,
                                                       str(self.root), str(self.base)), stored)
         self.assertTrue(self.root.is_dir())
-        self.assertEqual(stored.spec(), container_launch.machine_for(self.state, system="darwin"))
+        spec = stored.spec()
+        running = cr.MachineState(name=spec.name, running=True, memory_mib=spec.memory_mib,
+                                  cpus=spec.cpus, disk_gib=spec.disk_gib, shares=(spec.workspace_root,))
+        with mock.patch.object(cr, "inspect_machine", return_value=running) as inspect:
+            self.assertEqual(stored.spec(), container_launch.machine_for(self.state, system="darwin"))
+        inspect.assert_called_once_with(mock.ANY, spec)
 
     @requirements("S19b-4")
     def test_no_after_a_size_runs_and_stores_nothing(self):

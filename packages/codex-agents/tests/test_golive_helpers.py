@@ -348,14 +348,14 @@ class RemainingCallerTests(unittest.TestCase):
     @requirements('GL-STORE-11', 'GL-ID-3')
     def test_busy_label_does_not_accept_other_failed_process_replies(self):
         import contextlib
-        from codex_agents import installed_helpers, review_runner
+        from codex_agents import installed_helpers, refusal_steps, review_runner
         busy = b'{"ready":false,"reason_code":"cocolo_login_busy","error":"busy","next_step":"retry"}'
         name = 'learning-open-host-run'
         cases = [(name, 1, busy, False, False), ('dispatch', 2, busy, False, False),
                  (name, 2, busy, True, False), (name, 2, busy, False, True)]
         for raw in (busy.replace(b'false', b'true'), busy.replace(b'false', b'0'),
                     busy + b'{}', busy.replace(b'"ready":', b'"ready":true,"ready":'),
-                    busy.replace(b'login_busy', b'login_unavailable'), busy[:-1] + b',"run_handle":"unexpected"}'):
+                    busy.replace(b'login_busy', b'login_unknown'), busy[:-1] + b',"run_handle":"unexpected"}'):
             cases.append((name, 2, raw, False, False))
         for command, code, raw, timeout, cut in cases:
             with self.subTest(command=command, code=code, raw=raw, timeout=timeout, cut=cut), \
@@ -364,6 +364,13 @@ class RemainingCallerTests(unittest.TestCase):
                     mock.patch.object(runner_proc, 'run', return_value=runner_proc.Result(code, raw, b'', timeout, cut)):
                 self.assertEqual({'ready': False, 'reason_code': 'review_step_unreadable'},
                                  review_runner.project_cli(self.project)(command))
+        unavailable = busy.replace(b'login_busy', b'login_unavailable')
+        with mock.patch.object(installed_helpers, 'protected_helper',
+                               return_value=contextlib.nullcontext(self.runtime / 'cli.py')), \
+                mock.patch.object(runner_proc, 'run', return_value=runner_proc.Result(2, unavailable, b'', False, False)):
+            self.assertEqual({'ready': False, 'reason_code': 'cocolo_login_unavailable', 'step': name,
+                              'next_step': refusal_steps.next_step('cocolo_login_unavailable')},
+                             review_runner.project_cli(self.project)(name))
 
     @requirements('GL-STORE-11')
     def test_review_reply_bounds_refuse_and_recover(self):

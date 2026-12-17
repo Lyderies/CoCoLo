@@ -12,6 +12,7 @@ from pathlib import Path
 import queue
 import stat
 import threading
+import weakref
 
 from .preparation_reasons import PREPARATION_STAGE_REASONS
 from . import bridge, contained_custody
@@ -46,6 +47,16 @@ class PreparationError(RuntimeError):
         super().__init__(self.reason_code)
 
 
+def require_contained_owner(runtime, owner):
+    """One off-state and ownership guard for every contained admission entry."""
+    from .runner import runner_refused
+    if (runner_refused() or owner is None or runtime is None
+            or getattr(runtime, '_custody_launcher', None) is not owner
+            or runtime not in getattr(owner, '_preparation_runtimes', ())
+            or runtime.launch_config is not owner.config):
+        raise PreparationError('preparation_not_authorized')
+
+
 @dataclass(frozen=True)
 class PreparationLimits:
     workers: int
@@ -74,6 +85,38 @@ class PreparedCodexInputs:
     inputs_digest: str
     client_identity: tuple
     export: Path | None = None
+    _owner: object = field(default=None, compare=False, repr=False, kw_only=True)
+    _retired: bool = field(default=False, init=False, compare=False, repr=False)
+
+
+_PREPARATION_OWNERS_LOCK = threading.RLock()
+_PREPARATION_OWNERS = weakref.WeakValueDictionary()
+
+
+def preparation_at(source):
+    """Live preparation identity, independent of a launcher's local rows."""
+    with _PREPARATION_OWNERS_LOCK:
+        exact = _PREPARATION_OWNERS.get(source)
+        if exact is not None:
+            return exact
+        for root, prepared in tuple(_PREPARATION_OWNERS.items()):
+            if os.path.commonpath((root, source)) == root:
+                return prepared
+        return None
+
+
+def claim_preparation(prepared, owner):
+    """Exclusive authority persists while the lane retains the preparation, including removal."""
+    sources = (os.path.realpath(prepared.workspace), os.path.realpath(prepared.export))
+    with _PREPARATION_OWNERS_LOCK:
+        if prepared._retired or prepared._owner is not None and prepared._owner is not owner:
+            raise PreparationError('preparation_not_authorized')
+        if any((previous := _PREPARATION_OWNERS.get(source)) is not None and previous is not prepared
+               for source in sources):
+            raise PreparationError('preparation_not_authorized')
+        object.__setattr__(prepared, '_owner', owner)
+        for source in sources:
+            _PREPARATION_OWNERS[source] = prepared
 
 
 def verify_contained_mount(prepared, *, remove_created):
@@ -118,6 +161,7 @@ class _Job:
     prepared_snapshot: tuple | None = None
     prepared_identity: tuple | None = None
     reason: str | None = None
+    runtime: object = None
 
 
 class _Slot:
@@ -387,15 +431,18 @@ def _build(payload, scope, marker=None, *, contained=False, runtime=None):
 
 
 class CodexPreparationLane:
-    def __init__(self, scope, pool, limits, *, authorizer=None, contained=False, runtime=None):
+    def __init__(self, scope, pool, limits, *, authorizer=None, contained=False, runtime=None, launch_owner=None):
         if (type(scope) is not OrchestrationScope or type(pool) is not CodexWorkerPool
                 or type(limits) is not PreparationLimits or (authorizer is not None and not callable(authorizer))
                 or type(contained) is not bool or (contained and runtime is None)):
             raise PreparationError('preparation_invalid_input')
+        if contained:
+            require_contained_owner(runtime, launch_owner)
         pool._owner()
         limits.__post_init__()
         self._limits = PreparationLimits(limits.workers, limits.retained_bytes, limits.export_bytes)
         self._contained, self._runtime = contained, runtime
+        self._launch_owner = launch_owner
         self._reserved_bytes = self._reserved_export_bytes = 0
         self._scope, self._pool, self._authorizer = OrchestrationScope(**scope.as_data()), pool, authorizer
         self._pid, self._owner_thread = os.getpid(), threading.current_thread()
@@ -454,6 +501,8 @@ class CodexPreparationLane:
         try:
             job = _Job(context, context.payload, None)
             self._authorize(job)
+            if self._contained:
+                job.runtime = self._launch_owner.preparation_runtime()
             with self._lock:
                 slot = next((s for s in self._slots if s.current is None and s.thread.is_alive()), None)
                 if (slot is None or self._reserved_bytes+MAX_PREPARATION_BYTES > self._limits.retained_bytes
@@ -483,12 +532,15 @@ class CodexPreparationLane:
                     self._authorize(job)
                     worker = self._pool.prepare(job.artifact.payload, client_sha256=job.artifact.client_identity[1])
                     job.prepared = PreparedCodexInputs(worker, job.workspace, job.artifact.export_info,
-                        job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
-                    if self._contained:
-                        contained_custody.check_contained_export(job.workspace, job.artifact.export)
-                        job.prepared_identity = tuple(contained_custody.folder_identity(job.artifact.export))
+                        job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export,
+                        _owner=self._launch_owner)
+                    # Save worker custody before any fallible contained identity check.
                     job.prepared_snapshot = (worker, job.workspace, job.artifact.export_info,
                         job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
+                    if self._contained:
+                        claim_preparation(job.prepared, self._launch_owner)
+                        contained_custody.check_contained_export(job.workspace, job.artifact.export)
+                        job.prepared_identity = tuple(contained_custody.folder_identity(job.artifact.export))
                     self._authorize(job)
                     with self._lock:
                         job.artifact, job.state = None, 'ready'
@@ -523,6 +575,8 @@ class CodexPreparationLane:
                             raise ValueError('prepared export changed identity')
                     except (ValueError, OSError):
                         raise PreparationError('preparation_not_authorized') from None
+                if self._launch_owner is not None:
+                    self._launch_owner.register_preparation(value, job.runtime)
                 return value
         finally:
             self._busy = False
@@ -656,7 +710,7 @@ class CodexPreparationLane:
                     marker = self._marker
                 if state == 'queued':
                     artifact, reason, workspace, unknown = _build(job.payload, self._scope, marker,
-                        contained=self._contained, runtime=self._runtime)
+                        contained=self._contained, runtime=job.runtime)
                     with self._lock:
                         job.artifact, job.reason, job.workspace = artifact, reason, workspace
                         cleanup = artifact is not None and (job.cancelled or self._closing)
@@ -669,7 +723,14 @@ class CodexPreparationLane:
                         continue
                 elif state != 'cleanup':
                     raise PreparationError()
-                clean = _remove(job.workspace)
+                # The production launch owner serializes with create/start and proves
+                # every associated child gone before any contained tree is touched.
+                try:
+                    authorized = (self._launch_owner.stop_preparation(job.workspace)
+                                  if self._launch_owner is not None else not self._contained)
+                    clean = authorized and _remove(job.workspace)
+                except Exception:
+                    clean = False  # Keep this slot alive so retry_cleanup can try again.
                 with self._lock:
                     job.artifact = None
                     if clean:

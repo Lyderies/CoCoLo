@@ -1,5 +1,7 @@
 """D1325 Stage C: synthetic transport proof, never a provider or podman call."""
 import io
+import json
+import os
 from pathlib import Path
 import socket
 import ssl
@@ -11,7 +13,7 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from test_framework import requirements
-from codex_agents import login_proxy as api, login_store
+from codex_agents import login_proxy as api, login_store, egress_proxy, container_launch
 
 
 class TransportTests(unittest.TestCase):
@@ -19,6 +21,10 @@ class TransportTests(unittest.TestCase):
 
     def setUp(self):
         self.assertTrue(hasattr(api, 'ProxyTransport'), 'C1-C5 require a trusted proxy transport')
+        self.thread_errors = []
+        self.addCleanup(lambda: self.assertEqual([], self.thread_errors, 'background thread failed'))
+        self.enterContext(mock.patch.object(threading, 'excepthook',
+            side_effect=lambda args: self.thread_errors.append(args.exc_value)))
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
@@ -71,6 +77,638 @@ class TransportTests(unittest.TestCase):
         args = dict(peer='127.0.0.2', host='api.openai.com', method='POST', path='/v1/responses',
                     headers={'content-type': 'application/json'}, body=b'{}')
         return self.transport.forward(**(args | changes))
+
+    def completion_rows(self, rows):
+        return [row for row in rows if row[3] == 'provider request completed']
+
+    def capture_records(self):
+        rows = []
+        def record(*row):
+            if row[3] == 'provider request completed':
+                self.assertFalse(self.transport._mutex._is_owned(), 'completion I/O must release lifecycle mutex')
+            rows.append(row)
+        self.transport.record = record
+        return rows
+
+    @requirements('U21C2-R3')
+    def test_short_audit_write_keeps_the_complete_json_row(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        write = os.write
+        def short_write(fd, data):
+            return write(fd, data[:7])
+        with mock.patch.object(egress_proxy.os, 'write', side_effect=short_write):
+            log.write({'run': 'short', 'reason': 'complete this record'})
+        rows = egress_proxy.read_records(str(self.root))
+        self.assertEqual([{'run': 'short', 'reason': 'complete this record'}], rows)
+        self.assertEqual(Path(log.path).stat().st_size, log.size)
+
+    @requirements('U21C2-R3')
+    def test_zero_audit_write_refuses_instead_of_claiming_success(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        with mock.patch.object(egress_proxy.os, 'write', return_value=0):
+            with self.assertRaises(OSError):
+                log.write({'run': 'zero'})
+
+    @requirements('U21C2-R3')
+    def test_failed_short_write_does_not_corrupt_the_next_record(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        log.write({'run': 'before'})
+        write = os.write
+        def prefix_then_fail(fd, data):
+            if write_prefix:
+                write_prefix.pop()
+                return write(fd, data[:7])
+            raise OSError('synthetic disk failure after a prefix')
+        write_prefix = [True]
+        with mock.patch.object(egress_proxy.os, 'write', side_effect=prefix_then_fail):
+            with self.assertRaises(OSError):
+                log.write({'run': 'failed'})
+        log.write({'run': 'after'})
+        self.assertEqual([{'run': 'before'}, {'run': 'after'}], egress_proxy.read_records(str(self.root)))
+
+    @requirements('U21C2-R3')
+    def test_completion_oserror_retains_refusal_row_and_marks_owner(self):
+        self.start_fake()
+        owner = container_launch.TrustedRunOwner.__new__(container_launch.TrustedRunOwner)
+        owner.token, owner.audit_required = 'run', False
+        owner.record_log = egress_proxy.RecordLog(str(self.root))
+        self.transport.record = owner.record_attempt
+        write = owner.record_log.write
+        def unsafe_completion(row, **kwargs):
+            if kwargs.get('completed'):
+                Path(owner.record_log.path).unlink()
+                Path(owner.record_log.path).symlink_to(self.root / 'untouched')
+            return write(row, **kwargs)
+        with mock.patch.object(owner.record_log, 'write', side_effect=unsafe_completion):
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+        self.assertTrue(owner.audit_required)
+        refused = json.loads(Path(owner.record_log.path + '.refused').read_text())
+        self.assertEqual('run', refused['run'])
+        self.assertEqual('allow', refused['decision'])
+        self.assertEqual('provider request completed', refused['reason'])
+        self.assertTrue(refused['audit_required'])
+        self.assertFalse((self.root / 'untouched').exists())
+
+    @requirements('U21C2-R3')
+    def test_send_timeout_still_records_completion_under_lifecycle_mutex(self):
+        self.start_fake()
+        rows = self.capture_records()
+        self.upstream.send.side_effect = TimeoutError('synthetic upstream timeout')
+        with self.assertRaises(api.ProxyRefused):
+            self.request()
+        self.assertEqual(1, len(self.completion_rows(rows)))
+        self.assertEqual('error', self.completion_rows(rows)[0][2])
+
+    @requirements('U21C2-R3')
+    def test_non_2xx_still_records_completion_under_lifecycle_mutex(self):
+        self.start_fake()
+        rows = self.capture_records()
+        self.upstream.send.return_value = api.ProxyResponse(503, b'{}')
+        with self.assertRaises(api.ProxyRefused):
+            self.request()
+        self.assertEqual(1, len(self.completion_rows(rows)))
+        self.assertEqual('error', self.completion_rows(rows)[0][2])
+
+    def blocked_send_outcome(self, retire):
+        self.start_fake()
+        rows = self.capture_records()
+        entered, release = threading.Event(), threading.Event()
+        results = []
+        def send(**kwargs):
+            entered.set()
+            self.assertTrue(release.wait(3), "send/recorder release timed out")
+            return api.ProxyResponse(200, b'{}')
+        self.upstream.send.side_effect = send
+        self.upstream.close.side_effect = release.set if retire else None
+        def request():
+            try:
+                self.request()
+                results.append('allowed')
+            except api.ProxyRefused:
+                results.append('refused')
+        with mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', .15 if not retire else 2):
+            worker = threading.Thread(target=request)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                if retire:
+                    self.assertTrue(self.transport.stop())
+                worker.join(1)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(['refused'], results)
+                helper = getattr(self.transport._operation, 'completion_thread', None)
+                if helper is not None:
+                    helper.join(1)
+                    self.assertFalse(helper.is_alive())
+                self.assertEqual(1, len(self.completion_rows(rows)))
+                self.assertEqual('error', self.completion_rows(rows)[0][2])
+                operation = self.transport._operation
+                if not retire:
+                    self.assertTrue(operation.thread.is_alive(), 'caller recorded while worker pending')
+                release.set()
+                operation.thread.join(1)
+                self.assertFalse(operation.thread.is_alive())
+                self.assertEqual(1, len(self.completion_rows(rows)))
+            finally:
+                release.set()
+                worker.join(3)
+
+    @requirements('U21C2-R3')
+    def test_deadline_cancel_after_send_still_records_completion(self):
+        self.blocked_send_outcome(retire=False)
+
+    @requirements('U21C2-R3')
+    def test_retirement_racing_inflight_send_keeps_completion(self):
+        self.blocked_send_outcome(retire=True)
+
+    @requirements('U21C2-R4')
+    def test_retirement_before_send_admission_prevents_send(self):
+        self.start_fake()
+        verifying, release_verify, retiring, release_stop = (threading.Event() for _ in range(4))
+        results = []
+        def verify(host):
+            verifying.set()
+            self.assertTrue(release_verify.wait(2))
+            return True
+        def pause_stop(timeout):
+            retiring.set()  # stop has published retirement, before operation.cancel
+            self.assertTrue(release_stop.wait(2))
+            return True
+        def request():
+            try:
+                self.request()
+                results.append('allowed')
+            except api.ProxyRefused:
+                results.append('refused')
+        self.upstream.verify.side_effect = verify
+        worker = threading.Thread(target=request)
+        stopper = threading.Thread(target=self.transport.stop)
+        with mock.patch.object(self.transport._start_done, 'wait', side_effect=pause_stop):
+            worker.start()
+            try:
+                self.assertTrue(verifying.wait(1))
+                stopper.start()
+                self.assertTrue(retiring.wait(1))
+                release_verify.set()
+                worker.join(1)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(['refused'], results)
+                self.upstream.send.assert_not_called()
+            finally:
+                release_verify.set()
+                release_stop.set()
+                worker.join(3)
+                if stopper.ident is not None:
+                    stopper.join(3)
+
+    @requirements('U21C2-R4')
+    def test_direct_owner_retirement_uses_the_send_admission_mutex(self):
+        entered, finished = threading.Event(), threading.Event()
+        def retire():
+            entered.set()
+            self.transport._retirement.set()  # production owners use this entry too
+            finished.set()
+        worker = threading.Thread(target=retire)
+        try:
+            with self.transport._mutex:
+                worker.start()
+                self.assertTrue(entered.wait(1))
+                self.assertFalse(finished.wait(.05), 'retirement bypassed lifecycle admission')
+        finally:
+            worker.join(1)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(finished.is_set())
+
+    @requirements('U21C2-R3')
+    def test_stop_keeps_completion_before_forward_caller_resumes(self):
+        self.start_fake()
+        rows = self.capture_records()
+        entered, release, caller_paused, resume_caller = (threading.Event() for _ in range(4))
+        original = api._Forward
+        def operation(exchange):
+            result = original(exchange)
+            wait = result.done.wait
+            def paused_wait(timeout):
+                complete = wait(timeout)
+                caller_paused.set()
+                self.assertTrue(resume_caller.wait(3), "caller resume timed out")
+                return complete
+            result.done.wait = paused_wait
+            return result
+        def send(**kwargs):
+            entered.set()
+            self.assertTrue(release.wait(3), "send/recorder release timed out")
+            return api.ProxyResponse(200, b'{}')
+        self.upstream.send.side_effect = send
+        self.upstream.close.side_effect = release.set
+        results = []
+        def request():
+            try:
+                self.request()
+                results.append('allowed')
+            except api.ProxyRefused:
+                results.append('refused')
+        worker = threading.Thread(target=request)
+        with mock.patch.object(api, '_Forward', side_effect=operation):
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                self.assertTrue(self.transport.stop())
+                self.assertTrue(caller_paused.wait(1))
+                self.assertEqual(1, len(self.completion_rows(rows)),
+                                 'stop must retain evidence before the caller gets CPU again')
+            finally:
+                release.set()
+                resume_caller.set()
+                worker.join(3)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(['refused'], results)
+
+    @requirements('U21C2-R3')
+    def test_failed_rollback_refuses_later_append_including_new_writer(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        log.write({'run': 'before'})
+        write = os.write
+        calls = []
+        def broken(fd, data):
+            if not calls:
+                calls.append(True)
+                return write(fd, data[:7])
+            raise OSError('write failed')
+        with mock.patch.object(egress_proxy.os, 'write', side_effect=broken), \
+                mock.patch.object(egress_proxy.os, 'ftruncate', side_effect=OSError('rollback failed')):
+            with self.assertRaises(OSError):
+                log.write({'run': 'broken'})
+        prefix = Path(log.path).read_bytes()
+        for writer in (log, egress_proxy.RecordLog(str(self.root))):
+            with self.assertRaises(OSError):
+                writer.write({'run': 'after'})
+        self.assertEqual(prefix, Path(log.path).read_bytes())
+
+    @requirements('U21C2-R3', 'U21C2-R4')
+    def test_caller_final_completion_before_sent_prevents_late_admission(self):
+        self.start_fake()
+        original = api._Forward
+        for context in ('timeout', 'exception'):
+            with self.subTest(context=context):
+                verifying, release = threading.Event(), threading.Event()
+                attempts = []
+                self.upstream.send.reset_mock()
+                def verify(host):
+                    verifying.set()
+                    self.assertTrue(release.wait(3))
+                    return True
+                def record(*row):
+                    if row[3] == 'provider request completed':
+                        attempts.append(row)
+                        raise OSError('late worker recorder fails without fallback')
+                self.upstream.verify.side_effect = verify
+                self.transport.record = record
+                def operation(exchange):
+                    current = original(exchange)
+                    def wait(_):
+                        self.assertTrue(verifying.wait(1))
+                        self.assertFalse(current.sent)
+                        if context == 'exception':
+                            raise OSError('caller wait failed before send admission')
+                        return False  # force production timeout/cancel branch
+                    current.done.wait = wait
+                    return current
+                with mock.patch.object(api, '_Forward', side_effect=operation):
+                    try:
+                        with self.assertRaises(api.ProxyRefused):
+                            self.request()
+                        current = self.transport._operation
+                        self.assertFalse(current.sent)
+                        cancelled_before_release = current.cancelled.is_set()
+                    finally:
+                        release.set()
+                        current = self.transport._operation
+                        current.thread.join(2)
+                        helper = getattr(current, 'completion_thread', None)
+                        if helper is not None:
+                            helper.join(2)
+                            self.assertFalse(helper.is_alive())
+                self.assertFalse(current.thread.is_alive())
+                self.assertTrue(not current.sent or current.completion_recorded,
+                                'late worker recorder failure lost the completion after final caller exit')
+                self.assertTrue(cancelled_before_release)
+                self.upstream.send.assert_not_called()
+                self.assertEqual([], attempts, 'cancellation must close late admission')
+
+    @requirements('U21C2-R3')
+    def test_stalled_worker_recorder_forced_timeout_respects_caller_deadline(self):
+        self.start_fake()
+        entered, release = threading.Event(), threading.Event()
+        rows, results = [], []
+        def record(*row):
+            if row[3] == 'provider request completed':
+                entered.set()
+                self.assertTrue(release.wait(3))
+            rows.append(row)
+        self.transport.record = record
+        original = api._Forward
+        def operation(exchange):
+            current = original(exchange)
+            def timeout(_):
+                self.assertTrue(entered.wait(1))
+                self.assertTrue(current.successful)
+                return False  # directly exercise done.wait() == False, timely branch
+            current.done.wait = timeout
+            return current
+        def request():
+            try:
+                results.append(self.request())
+            except api.ProxyRefused:
+                results.append('refused')
+        with mock.patch.object(api, '_Forward', side_effect=operation), \
+                mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', .1):
+            caller = threading.Thread(target=request)
+            caller.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                caller.join(.5)
+                self.assertFalse(caller.is_alive(), 'completion lock exceeded caller deadline')
+                self.assertEqual(['refused'], results)
+                self.assertFalse(self.transport.stop(deadline=time.monotonic() + .05))
+            finally:
+                release.set()
+                caller.join(2)
+                self.transport._operation.thread.join(2)
+                helper = getattr(self.transport._operation, 'completion_thread', None)
+                if helper is not None:
+                    helper.join(2)
+                    self.assertFalse(helper.is_alive())
+        self.assertEqual(1, len(self.completion_rows(rows)))
+        self.assertTrue(self.transport._operation.completion_recorded)
+
+    @requirements('U21C2-R3')
+    def test_stalled_caller_recorder_retains_custody_after_worker_exits(self):
+        self.start_fake()
+        entered, release = threading.Event(), threading.Event()
+        rows, attempts, results = [], [], []
+        def record(*row):
+            if row[3] == 'provider request completed':
+                attempts.append(row)
+                if len(attempts) == 1:
+                    raise OSError('worker recorder failed without fallback')
+                entered.set()
+                self.assertTrue(release.wait(3))
+            rows.append(row)
+        self.transport.record = record
+        def request():
+            try:
+                results.append(self.request())
+            except api.ProxyRefused:
+                results.append('refused')
+        with mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', .1):
+            caller = threading.Thread(target=request)
+            caller.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                caller.join(.5)
+                self.assertFalse(caller.is_alive(), 'caller ran the stalled recorder itself')
+                self.assertEqual(['refused'], results)
+                current = self.transport._operation
+                self.assertFalse(current.thread.is_alive())
+                self.assertFalse(current.cleanup_complete(), 'helper must retain custody')
+                self.assertFalse(self.transport.stop(deadline=time.monotonic() + .05))
+                self.assertIsNotNone(self.transport._lock_file)
+                sends = self.upstream.send.call_count
+                with self.assertRaises(api.ProxyRefused):
+                    self.request()
+                self.assertEqual(sends, self.upstream.send.call_count)
+            finally:
+                release.set()
+                caller.join(2)
+                current = self.transport._operation
+                current.thread.join(2)
+                helper = getattr(current, 'completion_thread', None)
+                if helper is not None:
+                    helper.join(2)
+                    self.assertFalse(helper.is_alive())
+        self.assertEqual(1, len(self.completion_rows(rows)))
+        self.assertTrue(current.completion_recorded)
+        self.assertTrue(current.cleanup_complete())
+
+    @requirements('U21C2-R3')
+    def test_completion_mutex_all_caller_contexts_are_bounded(self):
+        self.start_fake()
+        original = api._Forward
+        for context in ('normal', 'timeout', 'exception'):
+            with self.subTest(context=context):
+                sent, release = threading.Event(), threading.Event()
+                rows, results = [], []
+                self.transport.record = lambda *row: rows.append(row)
+                def send(**kwargs):
+                    sent.set()
+                    self.assertTrue(release.wait(3))
+                    return api.ProxyResponse(200, b'{}')
+                self.upstream.send.side_effect = send
+                def operation(exchange):
+                    current = original(exchange)
+                    # The original revision predates this lock; supply the
+                    # fixture so that revision still executes the same schedule.
+                    if not hasattr(current, 'completion_mutex'):
+                        current.completion_mutex = threading.Lock()
+                    self.assertTrue(current.completion_mutex.acquire(timeout=1))
+                    def wait(_):
+                        self.assertTrue(sent.wait(1))
+                        if context == 'exception':
+                            raise OSError('caller wait failed')
+                        return context == 'normal'
+                    current.done.wait = wait
+                    return current
+                def request():
+                    try:
+                        results.append(self.request())
+                    except api.ProxyRefused:
+                        results.append('refused')
+                with mock.patch.object(api, '_Forward', side_effect=operation), \
+                        mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', .1):
+                    caller = threading.Thread(target=request)
+                    caller.start()
+                    try:
+                        self.assertTrue(sent.wait(1))
+                        caller.join(.5)
+                        self.assertFalse(caller.is_alive(), context + ' waited for completion_mutex')
+                        self.assertEqual(['refused'], results)
+                    finally:
+                        current = self.transport._operation
+                        current.completion_mutex.release()
+                        release.set()
+                        caller.join(2)
+                        current.thread.join(2)
+                        helper = getattr(current, 'completion_thread', None)
+                        if helper is not None:
+                            helper.join(2)
+                            self.assertFalse(helper.is_alive())
+                self.assertFalse(current.thread.is_alive())
+                self.assertEqual(1, len(self.completion_rows(rows)))
+                self.assertTrue(current.completion_recorded)
+
+    @requirements('U21C2-R3')
+    def test_completion_recorder_raises_once_other_participant_retains_one_row(self):
+        self.start_fake()
+        rows = []
+        attempts = []
+        def record(*row):
+            if row[3] == 'provider request completed':
+                attempts.append(row)
+                if len(attempts) == 1:
+                    raise OSError('first attempt has no durable fallback')
+            rows.append(row)
+        self.transport.record = record
+        with self.assertRaises(api.ProxyRefused):
+            self.request()
+        self.assertEqual(2, len(attempts))
+        self.assertEqual(1, len(self.completion_rows(rows)))
+        self.assertTrue(self.transport._operation.completion_recorded)
+
+    @requirements('U21C2-R3')
+    def test_completion_evaluation_raises_still_retains_error_row(self):
+        self.start_fake()
+        rows = self.capture_records()
+        remaining = api._Forward.remaining
+        def evaluate(current):
+            if current.response is not None:
+                raise RuntimeError('evaluation failed')
+            return remaining(current)
+        with mock.patch.object(api._Forward, 'remaining', evaluate):
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+        self.assertEqual(1, len(self.completion_rows(rows)))
+        self.assertEqual('error', self.completion_rows(rows)[0][2])
+
+    @requirements('U21C2-R3')
+    def test_durable_completion_fallback_is_not_duplicated(self):
+        self.start_fake()
+        owner = container_launch.TrustedRunOwner.__new__(container_launch.TrustedRunOwner)
+        owner.token, owner.audit_required = 'run', False
+        owner.record_log = egress_proxy.RecordLog(str(self.root))
+        self.transport.record = owner.record_attempt
+        write = owner.record_log.write
+        def fail_completion(row, **kwargs):
+            if kwargs.get('completed'):
+                raise OSError('main completion failed')
+            return write(row, **kwargs)
+        with mock.patch.object(owner.record_log, 'write', side_effect=fail_completion):
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+        rows = egress_proxy.read_records(str(self.root))
+        completed = [row for row in rows if row['reason'] == 'provider request completed']
+        self.assertEqual(1, len(completed))
+        self.assertTrue(completed[0]['audit_required'])
+        self.assertTrue(owner.audit_required)
+        self.assertTrue(self.transport._operation.completion_recorded)
+
+    @requirements('U21C2-R3')
+    def test_recordlog_timeout_completion_fallback_retained_exactly_once(self):
+        self.start_fake()
+        owner = container_launch.TrustedRunOwner.__new__(container_launch.TrustedRunOwner)
+        owner.token, owner.audit_required = 'run', False
+        owner.record_log = egress_proxy.RecordLog(str(self.root))
+        self.transport.record = owner.record_attempt
+        append = owner.record_log._append
+        def fail_main(path, line):
+            if path == owner.record_log.path and b'provider request completed' in line:
+                raise TimeoutError('completion lock timeout')
+            return append(path, line)
+        with mock.patch.object(owner.record_log, '_append', side_effect=fail_main):
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+        completed = [row for row in egress_proxy.read_records(str(self.root))
+                     if row['reason'] == 'provider request completed']
+        self.assertEqual(1, len(completed))
+        self.assertTrue(completed[0]['audit_required'])
+        self.assertTrue(owner.audit_required)
+
+    @requirements('U21C2-R3')
+    def test_failed_main_and_fallback_leave_completion_retryable(self):
+        self.start_fake()
+        owner = container_launch.TrustedRunOwner.__new__(container_launch.TrustedRunOwner)
+        owner.token, owner.audit_required = 'run', False
+        owner.record_log = egress_proxy.RecordLog(str(self.root))
+        self.transport.record = owner.record_attempt
+        write = owner.record_log.write
+        failed = []
+        def fail_once(row, **kwargs):
+            if kwargs.get('completed') and not failed:
+                failed.append(True)
+                raise OSError('main failed once')
+            return write(row, **kwargs)
+        with mock.patch.object(owner.record_log, 'write', side_effect=fail_once), \
+                mock.patch.object(owner.record_log, 'write_refusal', side_effect=OSError('fallback unavailable')):
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+        completed = [row for row in egress_proxy.read_records(str(self.root))
+                     if row['reason'] == 'provider request completed']
+        self.assertEqual(1, len(completed))
+        self.assertTrue(owner.audit_required)
+        self.assertTrue(self.transport._operation.completion_recorded)
+
+    def blocked_completion(self, stop):
+        self.start_fake()
+        entered, release = threading.Event(), threading.Event()
+        rows, results, errors = [], [], []
+        def record(*row):
+            if row[3] == 'provider request completed':
+                entered.set()
+                self.assertTrue(release.wait(3), "send/recorder release timed out")
+            rows.append(row)
+        self.transport.record = record
+        def request():
+            try:
+                results.append(self.request())
+            except api.ProxyRefused:
+                results.append('refused')
+            except BaseException as exc:
+                errors.append(exc)
+        # Move the clock only after the operation has reached completion logging.
+        clock = time.monotonic
+        offset = [0]
+        with mock.patch.object(api.time, 'monotonic', side_effect=lambda: clock() + offset[0]):
+            worker = threading.Thread(target=request)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                if stop:
+                    stopped = []
+                    stopper = threading.Thread(target=lambda: stopped.append(self.transport.stop(deadline=clock() + .1)))
+                    stopper.start()
+                    stopper.join(.5)
+                    self.assertFalse(stopper.is_alive(), 'logging must not block stop deadline')
+                    self.assertEqual([False], stopped)
+                    self.assertTrue(self.transport._retirement.is_set())
+                    sends = self.upstream.send.call_count
+                    with self.assertRaises(api.ProxyRefused):
+                        self.request()
+                    self.assertEqual(sends, self.upstream.send.call_count)
+                else:
+                    offset[0] = api.FORWARD_TIMEOUT_SECONDS + 1
+                release.set()
+                worker.join(1)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual([], errors)
+                self.assertEqual(1, len(self.completion_rows(rows)))
+                self.assertEqual(['refused'], results)
+                if not stop:
+                    self.assertTrue(self.transport._operation.successful)
+                    self.assertEqual('allow', self.completion_rows(rows)[0][2])
+            finally:
+                release.set()
+                worker.join(2)
+                if stop and 'stopper' in locals():
+                    stopper.join(2)
+
+    @requirements('U21C2-R3', 'U21C2-R4')
+    def test_blocked_recorder_does_not_block_retirement_deadline(self):
+        self.blocked_completion(stop=True)
+
+    @requirements('U21C2-R3')
+    def test_timely_success_survives_logging_across_deadline(self):
+        self.blocked_completion(stop=False)
 
     @requirements('U21-C1', 'GL-CON-2')
     def test_lifecycle_readiness_one_owner_recovery_and_no_leftovers(self):
@@ -288,7 +926,7 @@ class TransportTests(unittest.TestCase):
 
         def read(_):
             entered.set()
-            released.wait(2)
+            self.assertTrue(released.wait(2))
             return b'partial'
 
         response.read.side_effect = read
@@ -339,7 +977,7 @@ class TransportTests(unittest.TestCase):
         connection.request.side_effect = lambda *a, **kw: time.sleep(0.04)
         response = connection.getresponse.return_value
         response.status = 200
-        response.read.side_effect = lambda _: (released.wait(0.5), b'partial')[1]
+        response.read.side_effect = lambda _: (self.assertTrue(released.wait(0.5)), b'partial')[1]
         self.transport.upstream_factory = api.VerifiedUpstream
         with mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', 0.12, create=True), \
                 mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection):
@@ -388,7 +1026,7 @@ class TransportTests(unittest.TestCase):
 
         def connect():
             entered.set()
-            release.wait(2)
+            self.assertTrue(release.wait(2))
 
         connection.connect.side_effect = connect
         self.transport.upstream_factory = api.VerifiedUpstream
@@ -496,7 +1134,7 @@ class TransportTests(unittest.TestCase):
             sock.shutdown.side_effect = lambda *_: release.set()
         def block(*args, **kwargs):
             entered.set()
-            release.wait(2)
+            self.assertTrue(release.wait(2))
             raise OSError('cancelled synthetic connection')
         raw.connect.side_effect = block if phase == 'connect' else None
         tls.do_handshake.side_effect = block if phase == 'handshake' else None
@@ -569,11 +1207,11 @@ class TransportTests(unittest.TestCase):
         connection.sock.shutdown.side_effect = lambda *_: finish_read.set()
         def read(_):
             reading.set()
-            finish_read.wait(2)
+            self.assertTrue(finish_read.wait(2))
             return b'{}'
         def close():
             closing.set()
-            finish_close.wait(2)
+            self.assertTrue(finish_close.wait(2))
         connection.getresponse.return_value.read.side_effect = read
         connection.getresponse.return_value.status = 200
         connection.close.side_effect = close
@@ -617,7 +1255,7 @@ class TransportTests(unittest.TestCase):
         original = self.transport._certificates if phase == 'certificates' else self.network.start
         def blocked(*args):
             entered.set()
-            release.wait(2)
+            self.assertTrue(release.wait(2))
             return original(*args)
         def start():
             try:
@@ -667,7 +1305,7 @@ class TransportTests(unittest.TestCase):
         connection.getresponse.return_value.read.return_value = b'{}'
         def close():
             closing.set()
-            release.wait(2)
+            self.assertTrue(release.wait(2))
         connection.close.side_effect = close
         self.transport.upstream_factory = api.VerifiedUpstream
         with mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection), \

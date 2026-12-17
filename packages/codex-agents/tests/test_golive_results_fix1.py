@@ -5,6 +5,8 @@ import os
 import shutil
 from pathlib import Path
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 from urllib.parse import quote
@@ -35,6 +37,135 @@ def forms(secret):
 
 @requirements('GL-CON-5', why_not_scenario='Real credential files and scrubber; hostile structures and rotation are injected locally.')
 class ScrubberFixTests(unittest.TestCase):
+    def test_acceptance_overlapping_credentials_use_original_text(self):
+        raw = 'P0FBQUFBQUFBQUFB'
+        self.assertEqual(b'?' + b'A' * 11, base64.b64decode(raw))
+        long_secret = 'isolated-overlap-credential'
+        encoded = base64.b64encode(long_secret.encode()).decode()
+        # Reverse direction: a raw short credential occurs inside the encoded
+        # long credential, so replacing the raw match first would also leak.
+        short = encoded[:16]
+        for secrets, value in ((('?', raw), raw), ((short, long_secret), encoded)):
+            environment = dict(zip(('ACCESS_TOKEN', 'OTHER_TOKEN'), secrets))
+            for text, expected in ((value, '[removed]'),
+                                   ('safe ' + value + ' end.', 'safe [removed] end.')):
+                with self.subTest(secrets=secrets, path='_text', text=text):
+                    self.assertEqual(expected, rs.ResultScrubber([], environment)._text(text))
+                for cut in range(len(text) + 1):
+                    with self.subTest(secrets=secrets, path='_resolve', text=text, cut=cut):
+                        scrub = rs.ResultScrubber([], environment)
+                        output = []
+                        for piece in (text[:cut], text[cut:]):
+                            output.extend(scrub.feed({'text': piece}))
+                        output.extend(scrub.finish())
+                        self.assertEqual(expected, ''.join(frame['text'] for frame in output))
+
+    def test_fix2_protected_encoded_values_and_keys_refuse(self):
+        for secret in ('?', 'ab', 'abc', 'four', '1234567', TOKEN):
+            for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                encoded = encode(secret.encode()).decode()
+                for value in (encoded, encoded.rstrip('='), '\n'.join(encoded)):
+                    for frame in ({'id': value}, {value: 'safe'},
+                                  {'usage': {'label': value}}, {'id': [value]}):
+                        for stream in (False, True):
+                            with self.subTest(secret=secret, frame=frame, stream=stream):
+                                scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
+                                with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                                    (scrub.feed if stream else scrub)(frame)
+                                with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                                    scrub('safe')
+
+    def test_fix2_many_decoded_occurrences_have_linear_overlap_work(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+        count = 12000
+        value = 'Pz8/' * count
+        started = time.process_time()
+        spans = list(scrub._short_base64_spans(value))
+        elapsed = time.process_time() - started
+        self.assertEqual(3 * count, len(spans))
+        self.assertEqual((0, 1), spans[0])
+        self.assertEqual(len(value), spans[-1][1])
+        self.assertLess(elapsed, 3.0)
+        self.assertEqual('[removed]' * (3 * count), scrub(value))
+        for width in (len(value), 64):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+            started = time.process_time()
+            output = []
+            for start in range(0, len(value), width):
+                output.extend(scrub.feed({'text': value[start:start + width]}))
+            output.extend(scrub.finish())
+            elapsed = time.process_time() - started
+            self.assertEqual('[removed]' * (3 * count), ''.join(f['text'] for f in output))
+            self.assertLess(elapsed, 3.0)
+
+    def test_fix2_streamed_short_token_budget(self):
+        for wrap, width, count in (('', 64, 1000), ('\n', 64, 1000),
+                                   (r'\r\n', 64, 1000), ('', 1, 16000)):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+            # One secret, then a long safe encoded suffix. No pending limit is
+            # raised; the entire stream fits below the existing aggregate cap.
+            chunks = ['Pz8/'] + [piece for _ in range(count) for piece in ('A' * width, *wrap)]
+            started = time.process_time()
+            output = []
+            for piece in chunks:
+                output.extend(scrub.feed({'text': piece}))
+            output.extend(scrub.finish())
+            elapsed = time.process_time() - started
+            self.assertEqual('[removed]' * 3 + ''.join(chunks[1:]),
+                             ''.join(frame['text'] for frame in output))
+            self.assertLess(elapsed, 3.0)
+            self.assertEqual(0, scrub._pending_bytes)
+            self.assertEqual({}, scrub._short_token_suffix)
+            self.assertEqual(0, scrub._short_token_bytes)
+
+    def test_fix2_incremental_state_shares_exact_pending_budget(self):
+        for excess in (0, 1):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+            self.assertEqual([], scrub.feed({'text': 'Pz8/'}))
+            self.assertTrue(scrub._short_token_suffix)
+            self.assertGreater(scrub._short_token_bytes, 0)
+            charge = (scrub._pending_bytes + scrub._short_token_bytes
+                      + scrub._left_context_bytes + scrub._left_context_key_bytes
+                      + scrub._continuation_bytes)
+            frame = {'text': 'QUFB'}
+            size = len(json.dumps(frame).encode()) + 2
+            with mock.patch.object(rs, 'MAX_INSPECTION_BYTES', charge + size - excess):
+                if excess:
+                    with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                        scrub.feed(frame)
+                    self.assertEqual([], list(scrub._pending))
+                    self.assertEqual({}, scrub._carry)
+                    with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                        scrub.finish()
+                else:
+                    self.assertEqual([], scrub.feed(frame))
+                    self.assertEqual('[removed]' * 3 + 'QUFB',
+                                     ''.join(f['text'] for f in scrub.finish()))
+            self.assertEqual({}, scrub._short_token_suffix)
+            self.assertEqual(0, scrub._short_token_bytes)
+
+    def test_fix2_assignment_tokens_keep_alignment_at_every_offset(self):
+        for offset in range(4):
+            raw = b'x' * offset + b'?end'
+            for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                token = encode(raw).decode()
+                left, right = offset * 8 // 6, ((offset + 1) * 8 + 5) // 6
+                expected = 'key=' + token[:left] + '[removed]' + token[right:]
+                value = 'key=' + token
+                for split in range(len(value) + 1):
+                    with self.subTest(offset=offset, split=split):
+                        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+                        self.assertEqual(expected, scrub(value))
+                        output = scrub.feed({'text': value[:split]})
+                        output += scrub.feed({'text': value[split:]}) + scrub.finish()
+                        self.assertEqual(expected, ''.join(frame['text'] for frame in output))
+                scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+                self.assertEqual(' '.join([expected] * 200), scrub(' '.join([value] * 200)))
+        # Alphabet characters cannot start an arbitrary fresh decoding alignment.
+        for alphabet in ('+', '/', '-', '_'):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+            self.assertEqual(alphabet + 'Pw==', scrub(alphabet + 'Pw=='))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -241,7 +372,12 @@ class BridgeFixTests(unittest.TestCase):
 
 @requirements('GL-CON-5', why_not_scenario='Real transport queue with fake engine attachment, including login-derived secrets.')
 class TransportFixTests(unittest.TestCase):
-    setUp = transport.TransportTests.setUp
+    def setUp(self):
+        # The metadata worker's numeric custody marker is fixture bookkeeping,
+        # as in ContainedResultsTests, rather than a provider login credential.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop('COCOLO_TEST_UNIT_TOKEN', None)
+        transport.TransportTests.setUp(self)
     start = transport.TransportTests.start
 
     def claude_terminal_answers(self, case, adapter, answers):
@@ -361,13 +497,27 @@ class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
         self.temporary.cleanup()
 
     def test_h5_production_dispatch_records_claude_result(self):
+        self.check_recorded_result()
+
+    def check_recorded_result(self, provider='claude', *, secret=None, text=None,
+                              expected=None, extra_frames=(), observed=None):
         from types import SimpleNamespace
         from codex_agents import bridge
+        from codex_agents.learning_contracts import canonical_json, keyed_digest
         from tests.test_container_launch_journal import write_intent, deadline_ms
-        route, assigned, handle = self.claude_run()
+        route, assigned, handle = (self.claude_run() if provider == 'claude'
+                                   else bridge_fixture.CodexBridgeTests.codex_run(self))
+        answer = bridge_fixture.result()
+        expected_result = bridge_fixture.result()
+        if text is not None:
+            answer['summary'] = text
+            expected_result['summary'] = expected
         case = results.ContainedResultsTests()
         self.addCleanup(case.doCleanups)
         results.ContainedResultsTests.setUp(case)
+        if secret is not None:
+            login = case.store.login(provider, 'reader')
+            (login.path / 'auth.json').write_text(json.dumps({'access_token': secret}))
         self.dispatch_parent = Path(case.workspace).parent / 'dispatch'
         self.dispatch_parent.mkdir(mode=0o700)
         self.enterContext(mock.patch.object(bridge, 'WORKSPACE_PARENT', str(self.dispatch_parent)))
@@ -379,15 +529,23 @@ class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
             token = write_intent(case.launcher)
             case.journal.admitted(token, args[2], deadline_ms())
             entry = case.journal.container_entry(args[2])
-            case.launcher.admit_dispatch(entry['run_handle'], 'claude')
+            case.launcher.admit_dispatch(entry['run_handle'], provider)
             ticket = original(*args)
             tickets.append(ticket)
             return ticket
         def create(entry, argv, options):
             read, write = os.pipe()
-            frames = [bridge_fixture.init_frame(model=route['model']), bridge_fixture.result_frame()]
-            os.write(write, ''.join(json.dumps(f) + '\n' for f in frames).encode())
-            os.close(write)
+            frames = ([bridge_fixture.init_frame(model=route['model']), *extra_frames,
+                       bridge_fixture.result_frame(json.dumps(answer))] if provider == 'claude' else
+                      [*extra_frames, {'type': 'item.completed', 'item': {'id': 'final',
+                       'type': 'agent_message', 'text': json.dumps(answer)}}])
+            payload = ''.join(json.dumps(f) + '\n' for f in frames).encode()
+            def write_frames():
+                with os.fdopen(write, 'wb') as stream:
+                    stream.write(payload)
+            writer = threading.Thread(target=write_frames, daemon=True)
+            writer.start()
+            self.addCleanup(writer.join, 5)
             return SimpleNamespace(pid=99999999, stdout=os.fdopen(read, 'rb'), stdin=None, returncode=0)
         tree = mock.Mock(identified=True, root_birth=1)
         tree.identify.return_value = True
@@ -395,7 +553,19 @@ class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
         def get_tree(ticket, process):
             tree.run_tag = registry._entry(ticket).tree.run_tag
             return tree
-        with mock.patch.object(self.ledger, '_new_owned_execution', side_effect=issue), \
+        original_child = bridge.run_child
+        def child(*args, **kwargs):
+            callback = kwargs['on_frame']
+            def observe(frame):
+                if observed is not None:
+                    observed.append(frame)
+                callback(frame)
+            kwargs['on_frame'] = observe
+            return original_child(*args, **kwargs)
+        with mock.patch.object(bridge, 'run_child', side_effect=child), \
+                mock.patch.object(self.ledger, 'record_dispatch_result',
+                                  wraps=self.ledger.record_dispatch_result) as recorded, \
+                mock.patch.object(self.ledger, '_new_owned_execution', side_effect=issue), \
                 mock.patch.object(registry, '_create', side_effect=create), \
                 mock.patch.object(registry, 'tree', side_effect=get_tree), \
                 mock.patch.object(registry, 'watchdog_container', return_value=None), \
@@ -411,15 +581,19 @@ class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
                 output = self.dispatch(route, assigned, handle)
             except Exception as error:
                 self.fail('production dispatch/recording failed: ' + str(error))
-        self.assertEqual(bridge_fixture.result(), output['result'], output)
+        self.assertEqual(expected_result, output['result'], output)
+        recorded.assert_called_once()
+        self.assertEqual(expected_result, recorded.call_args.kwargs['result'])
         self.assertTrue(case.podman.commands('create'))
         with self.ledger.repository(self.project_id) as repository:
             records = repository.records('dispatch_result')
         self.assertEqual(1, len(records), 'production dispatch did not persist its result')
         self.assertEqual(output['bridge_report']['bridge_run_id'], records[0]['bridge_run_id'])
+        self.assertEqual(keyed_digest(self.state.digest_key(), canonical_json(expected_result)),
+                         records[0]['result_digest'])
         kept = output['bridge_report']['raw_answer']
         self.assertTrue(kept['kept'])
         files = list((self.state.artifacts / self.project_id).glob('child_answer_*.json'))
         self.assertEqual(1, len(files))
         path = files[0]
-        self.assertEqual(output['result'], json.loads(path.read_text()))
+        self.assertEqual(expected_result, json.loads(path.read_text()))
