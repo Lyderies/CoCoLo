@@ -3720,6 +3720,7 @@
   "checks": [
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_a_lease_whose_finish_fails_stays_owned_and_a_retry_with_fresh_proof_finishes_it",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_probe_finishes_lease_after_hm1_orphan_removal",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_probe_keeps_lease_when_hm1_finding_names_another_container",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_probe_refuses_when_hm1_leaves_the_lease_unfinished"
   ],
   "source": "tests/requirements/s26-golive-u4.json#GL-CUS-8",
