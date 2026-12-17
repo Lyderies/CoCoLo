@@ -110,6 +110,8 @@ class ContainedTransport(Adapter):
     gate is consulted immediately before writing, including every queued dispatch.
     """
     def __init__(self, policy, *, launcher, bridge_run_id, session_id, provider, deadline_ns, networked=True, child_dispatch=None):
+        from ..runner import _require_contained_construction
+        _require_contained_construction()
         super().__init__(policy)
         if provider not in ('codex', 'claude'):
             raise ValueError('unknown provider')

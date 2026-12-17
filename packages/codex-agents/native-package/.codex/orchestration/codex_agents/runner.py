@@ -13,6 +13,7 @@ from .child_launch import child_launch, native_refusal
 from contextlib import nullcontext
 import argparse
 import contextlib
+import contextvars
 import fcntl
 import functools
 import json
@@ -37,6 +38,16 @@ from . import runner_handoff as orch_handoff
 from . import runner_intake as orch_intake
 from . import runner_proc as orch_proc
 from . import runner_records as orch_records
+
+_CONTAINED_CONSTRUCTION_OWNER = contextvars.ContextVar('contained_construction_owner', default=None)
+
+
+def _require_contained_construction():
+    owner = _CONTAINED_CONSTRUCTION_OWNER.get()
+    if owner is None:
+        raise OSError('ContainedTransport construction requires Runner.run on the owner-store runner holding its lock.')
+    owner._verify_contained_owner()
+
 
 HERE = Path(__file__).resolve().parent
 
@@ -682,14 +693,40 @@ class Runner:
         return getattr(self, '_owner_record_anchor', self.project)
 
     def _require_contained_owner(self):
+        self._verify_contained_owner()
+
+    def _verify_contained_owner(self):
         store = getattr(self, '_contained_owner_store', None)
         if (store is None or store.root != self.state_dir
+                or getattr(self, '_owner_run_thread', None) != threading.get_ident()
+                or self.state_dir == self.project / '.orch'
                 or getattr(self, '_lock_fd', None) is None):
             raise OSError('A contained session requires an active owner-store runner holding its lock.')
         info = os.fstat(self._lock_fd)
         held = os.stat(self.state_dir / 'runner.lock', follow_symlinks=False)
         if (info.st_dev, info.st_ino) != (held.st_dev, held.st_ino):
             raise OSError('The owner-store runner no longer holds the selected lock.')
+        # An open descriptor with the right inode is not proof of a held flock.
+        probe = orch_records.open_lock(self.state_dir / 'runner.lock', self.record_anchor)
+        try:
+            try:
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            raise OSError('A contained session requires an active owner-store runner holding its lock.')
+        finally:
+            os.close(probe)
+
+    def _open_runner_session(self, provider):
+        # Authorization precedes the provider factory: a contained constructor
+        # may already acquire host custody, so checking its result is too late.
+        with getattr(self, '_check_mutex', contextlib.nullcontext()):
+            self._require_contained_owner()
+            token = _CONTAINED_CONSTRUCTION_OWNER.set(self)
+            try:
+                return self.registry.resolve_provider(provider).open_runner_session(self.policy)
+            finally:
+                _CONTAINED_CONSTRUCTION_OWNER.reset(token)
 
     def _prepare_runner_writer(self, provider):
         """Reserve a successor before lifetime capacity; provider selection is already explicit."""
@@ -700,9 +737,10 @@ class Runner:
             pending.release_writer()
             self._reserved_runner_adapter = pending = None
         if pending is None:
-            pending = self.registry.resolve_provider(provider).open_runner_session(self.policy)
+            pending = self._open_runner_session(provider)
         if isinstance(pending, ContainedTransport):
-            self._require_contained_owner()
+            if pending is getattr(self, '_reserved_runner_adapter', None):
+                self._require_contained_owner()
             if (isinstance(current, ContainedTransport) and current.provider == provider
                     and current.holds_writer_custody()):
                 pending.reserve_successor_writer(current)
@@ -1635,7 +1673,7 @@ class Runner:
             try:
                 pending = getattr(self, '_reserved_runner_adapter', None)
                 checked_adapter = (pending if pending is not None and pending.provider == provider
-                                   else self.registry.resolve_provider(provider).open_runner_session(pol))
+                                   else self._open_runner_session(provider))
                 check_codex_personal_instructions(checked_adapter.env())
             except CodexPersonalInstructionsRefused as error:
                 self._release_pending_writer()
@@ -1670,7 +1708,6 @@ class Runner:
         self._first_pending = first_text
         self.handoff_state, self.phase_done = "none", False
         try:
-            adapter = self.registry.resolve_provider(provider)
             self.validate_selection(provider, model, effort)
             pending = getattr(self, '_reserved_runner_adapter', None)
             if pending is not None and pending.provider == provider:
@@ -1678,7 +1715,7 @@ class Runner:
                 self._reserved_runner_adapter = None
             else:
                 self._release_pending_writer()
-                s.adapter = checked_adapter if checked_adapter is not None else adapter.open_runner_session(pol)
+                s.adapter = checked_adapter if checked_adapter is not None else self._open_runner_session(provider)
             if contained_predecessor is not None:
                 from .adapters.contained_transport import ContainedTransport
                 if (not isinstance(s.adapter, ContainedTransport)
@@ -1688,6 +1725,7 @@ class Runner:
                 s.adapter.deadline_ns = min(s.adapter.deadline_ns, contained_predecessor.deadline_ns)
             from .adapters.contained_transport import ContainedTransport
             if isinstance(s.adapter, ContainedTransport):
+                self._require_contained_owner()
                 s.adapter.reserve_writer()  # result protection precedes launch bookkeeping too
             s.adapter.gate = self._gate         # queued work is dispatched only through the same gate (r5)
             self._start_launch_record()
@@ -2615,6 +2653,7 @@ class Runner:
             return 2
         try:
             self._contained_owner_store = registered
+            self._owner_run_thread = threading.get_ident()
             # Decision 682: change lists and diffs an earlier version persisted are replaced (now by an empty format-2
             # record, decision 697) as soon as this runner holds its lock, before it can pause or wait for a session.
             self._record(self.core.sync_changes, self.project)
@@ -2858,6 +2897,7 @@ class Runner:
             self._shutdown_sessions(attempt)
         finally:
             self._contained_owner_store = None
+            self._owner_run_thread = None
             attempt(self._release_check_authority)
         if len(errors) == 1:
             raise errors[0]
