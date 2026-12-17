@@ -12,3 +12,9 @@ Fix round 1 clarifications (GL-CON-5 / H-U17F; no minimum-length exemption):
 - Complete encodings remove the final data-bearing sextet and padding. Long credentials embedded between unknown bytes retain only the existing alignment boundary residual; encodings ending with the credential additionally match the complete known suffix.
 - Prefix retention must scan a bounded window incrementally without overlapping suffix normalization. Aggregate pending bytes retain the existing limit: equality is allowed, one byte above refuses, discards pending output and latches refusal.
 - Exact sanitized raw-answer JSON, recorded text and joined original callback frames must agree at every split, including repeated wraps, short values and pending boundaries.
+
+Fix round 2 (latest confirmation 040-g4-f4-confirm-run-20261217-235942/vresult.json):
+- Protected strings and dictionary keys inspect canonical encoded known credentials of every length and refuse rather than rewrite structural/accounting data. The existing raw protected-field policy remains.
+- Decoded occurrence intervals are sorted and merged without scanning all previously accepted intervals. A large repeated canonical token must fit a CPU budget.
+- A held short-credential token carries bounded incremental wrap state; extending it must not rescan the retained token or its frame history. State shares the existing pending-byte budget and clears on resolution, refresh, close or refusal.
+- `=` terminates a padded token and permits an assignment value to start a new canonical token. `+`, `/`, `-` and `_` retain their alphabet meaning and decoding alignment. Assignment tests cover every byte offset and frame split, plus repeated occurrences.

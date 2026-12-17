@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 from urllib.parse import quote
@@ -36,6 +37,112 @@ def forms(secret):
 
 @requirements('GL-CON-5', why_not_scenario='Real credential files and scrubber; hostile structures and rotation are injected locally.')
 class ScrubberFixTests(unittest.TestCase):
+    def test_fix2_protected_encoded_values_and_keys_refuse(self):
+        for secret in ('?', 'ab', 'abc', 'four', '1234567', TOKEN):
+            for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                encoded = encode(secret.encode()).decode()
+                for value in (encoded, encoded.rstrip('='), '\n'.join(encoded)):
+                    for frame in ({'id': value}, {value: 'safe'},
+                                  {'usage': {'label': value}}, {'id': [value]}):
+                        for stream in (False, True):
+                            with self.subTest(secret=secret, frame=frame, stream=stream):
+                                scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
+                                with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                                    (scrub.feed if stream else scrub)(frame)
+                                with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                                    scrub('safe')
+
+    def test_fix2_many_decoded_occurrences_have_linear_overlap_work(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+        count = 12000
+        value = 'Pz8/' * count
+        started = time.process_time()
+        spans = list(scrub._short_base64_spans(value))
+        elapsed = time.process_time() - started
+        self.assertEqual(3 * count, len(spans))
+        self.assertEqual((0, 1), spans[0])
+        self.assertEqual(len(value), spans[-1][1])
+        self.assertLess(elapsed, 3.0)
+        self.assertEqual('[removed]' * (3 * count), scrub(value))
+        for width in (len(value), 64):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+            started = time.process_time()
+            output = []
+            for start in range(0, len(value), width):
+                output.extend(scrub.feed({'text': value[start:start + width]}))
+            output.extend(scrub.finish())
+            elapsed = time.process_time() - started
+            self.assertEqual('[removed]' * (3 * count), ''.join(f['text'] for f in output))
+            self.assertLess(elapsed, 3.0)
+
+    def test_fix2_streamed_short_token_budget(self):
+        for wrap, width, count in (('', 64, 1000), ('\n', 64, 1000),
+                                   (r'\r\n', 64, 1000), ('', 1, 16000)):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+            # One secret, then a long safe encoded suffix. No pending limit is
+            # raised; the entire stream fits below the existing aggregate cap.
+            chunks = ['Pz8/'] + [piece for _ in range(count) for piece in ('A' * width, *wrap)]
+            started = time.process_time()
+            output = []
+            for piece in chunks:
+                output.extend(scrub.feed({'text': piece}))
+            output.extend(scrub.finish())
+            elapsed = time.process_time() - started
+            self.assertEqual('[removed]' * 3 + ''.join(chunks[1:]),
+                             ''.join(frame['text'] for frame in output))
+            self.assertLess(elapsed, 3.0)
+            self.assertEqual(0, scrub._pending_bytes)
+            self.assertEqual({}, scrub._short_token_suffix)
+            self.assertEqual(0, scrub._short_token_bytes)
+
+    def test_fix2_incremental_state_shares_exact_pending_budget(self):
+        for excess in (0, 1):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+            self.assertEqual([], scrub.feed({'text': 'Pz8/'}))
+            self.assertTrue(scrub._short_token_suffix)
+            self.assertGreater(scrub._short_token_bytes, 0)
+            charge = (scrub._pending_bytes + scrub._short_token_bytes
+                      + scrub._left_context_bytes + scrub._left_context_key_bytes
+                      + scrub._continuation_bytes)
+            frame = {'text': 'QUFB'}
+            size = len(json.dumps(frame).encode()) + 2
+            with mock.patch.object(rs, 'MAX_INSPECTION_BYTES', charge + size - excess):
+                if excess:
+                    with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                        scrub.feed(frame)
+                    self.assertEqual([], list(scrub._pending))
+                    self.assertEqual({}, scrub._carry)
+                    with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                        scrub.finish()
+                else:
+                    self.assertEqual([], scrub.feed(frame))
+                    self.assertEqual('[removed]' * 3 + 'QUFB',
+                                     ''.join(f['text'] for f in scrub.finish()))
+            self.assertEqual({}, scrub._short_token_suffix)
+            self.assertEqual(0, scrub._short_token_bytes)
+
+    def test_fix2_assignment_tokens_keep_alignment_at_every_offset(self):
+        for offset in range(4):
+            raw = b'x' * offset + b'?end'
+            for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                token = encode(raw).decode()
+                left, right = offset * 8 // 6, ((offset + 1) * 8 + 5) // 6
+                expected = 'key=' + token[:left] + '[removed]' + token[right:]
+                value = 'key=' + token
+                for split in range(len(value) + 1):
+                    with self.subTest(offset=offset, split=split):
+                        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+                        self.assertEqual(expected, scrub(value))
+                        output = scrub.feed({'text': value[:split]})
+                        output += scrub.feed({'text': value[split:]}) + scrub.finish()
+                        self.assertEqual(expected, ''.join(frame['text'] for frame in output))
+                scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+                self.assertEqual(' '.join([expected] * 200), scrub(' '.join([value] * 200)))
+        # Alphabet characters cannot start an arbitrary fresh decoding alignment.
+        for alphabet in ('+', '/', '-', '_'):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+            self.assertEqual(alphabet + 'Pw==', scrub(alphabet + 'Pw=='))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
