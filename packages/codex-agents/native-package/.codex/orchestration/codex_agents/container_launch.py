@@ -596,7 +596,7 @@ class TrustedRunOwner:
             self.audit_required = True
             # RecordLog may already have retained a timeout fallback. Do not
             # duplicate it; only durable evidence closes the completion attempt.
-            if not getattr(exc, 'completion_recorded', False):
+            if not getattr(exc, 'refusal_attempted', False) and not getattr(exc, 'completion_recorded', False):
                 try:
                     self.record_log.write_refusal(record, completed=reason == 'provider request completed')
                 except OSError:
