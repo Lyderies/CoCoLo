@@ -46,6 +46,16 @@ class PreparationError(RuntimeError):
         super().__init__(self.reason_code)
 
 
+def require_contained_owner(runtime, owner):
+    """One off-state and ownership guard for every contained admission entry."""
+    from .runner import runner_refused
+    if (runner_refused() or owner is None or runtime is None
+            or getattr(runtime, '_custody_launcher', None) is not owner
+            or getattr(owner, '_preparation_runtime', None) is not runtime
+            or runtime is not owner.runtime or runtime.launch_config is not owner.config):
+        raise PreparationError('preparation_not_authorized')
+
+
 @dataclass(frozen=True)
 class PreparationLimits:
     workers: int
@@ -392,6 +402,8 @@ class CodexPreparationLane:
                 or type(limits) is not PreparationLimits or (authorizer is not None and not callable(authorizer))
                 or type(contained) is not bool or (contained and runtime is None)):
             raise PreparationError('preparation_invalid_input')
+        if contained:
+            require_contained_owner(runtime, launch_owner)
         pool._owner()
         limits.__post_init__()
         self._limits = PreparationLimits(limits.workers, limits.retained_bytes, limits.export_bytes)
@@ -485,11 +497,12 @@ class CodexPreparationLane:
                     worker = self._pool.prepare(job.artifact.payload, client_sha256=job.artifact.client_identity[1])
                     job.prepared = PreparedCodexInputs(worker, job.workspace, job.artifact.export_info,
                         job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
+                    # Save worker custody before any fallible contained identity check.
+                    job.prepared_snapshot = (worker, job.workspace, job.artifact.export_info,
+                        job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
                     if self._contained:
                         contained_custody.check_contained_export(job.workspace, job.artifact.export)
                         job.prepared_identity = tuple(contained_custody.folder_identity(job.artifact.export))
-                    job.prepared_snapshot = (worker, job.workspace, job.artifact.export_info,
-                        job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
                     self._authorize(job)
                     with self._lock:
                         job.artifact, job.state = None, 'ready'
@@ -674,8 +687,12 @@ class CodexPreparationLane:
                     raise PreparationError()
                 # The production launch owner serializes with create/start and proves
                 # every associated child gone before any contained tree is touched.
-                clean = ((self._launch_owner is None or self._launch_owner.stop_preparation(job.workspace))
-                         and _remove(job.workspace))
+                try:
+                    authorized = (self._launch_owner.stop_preparation(job.workspace)
+                                  if self._launch_owner is not None else not self._contained)
+                    clean = authorized and _remove(job.workspace)
+                except Exception:
+                    clean = False  # Keep this slot alive so retry_cleanup can try again.
                 with self._lock:
                     job.artifact = None
                     if clean:

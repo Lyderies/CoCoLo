@@ -938,6 +938,7 @@ class _Stop:
     gone: bool = False
     retry_at: float | None = None
     listeners: list = field(default_factory=list)
+    generation: object = None
 
 
 def bind_preparation_launcher(launcher, runtime):
@@ -966,6 +967,8 @@ class ContainerLauncher:
         self._runtime_options['launch_config'] = config
         self._preparation_runtime = None
         self._preparations = {}
+        self._creation_lock = threading.RLock()  # row -> creation -> stop record; every stop route uses it
+        self._generations = {}
         self._runtimes, self._machine_runtimes = {}, {}  # token -> the run's runtime; machine -> a stop runtime
         # Tests only: the local command that stands in for the attached container output.
         self._attach = attach
@@ -1375,10 +1378,13 @@ class ContainerLauncher:
             self._preparation_runtime = runtime
 
     def register_preparation(self, prepared, runtime):
-        from .codex_preparation import PreparationError
+        from .codex_preparation import PreparationError, require_contained_owner
+        require_contained_owner(runtime, self)
         if runtime is not self._preparation_runtime or prepared.export is None:
             raise PreparationError('preparation_not_authorized')
-        key = os.path.abspath(prepared.export)
+        key = os.fspath(prepared.export)
+        if key != os.path.realpath(key):
+            raise PreparationError('preparation_not_authorized')
         with self._stops_lock:
             previous = self._preparations.get(key)
             if previous is not None:
@@ -1386,7 +1392,7 @@ class ContainerLauncher:
                     raise PreparationError('preparation_not_authorized')
                 return
             self._preparations[key] = {'prepared': prepared, 'runtime': runtime,
-                'lock': threading.RLock(), 'tokens': set(), 'closed': False}
+                'lock': threading.RLock(), 'tokens': {}, 'closed': False}
 
     def stop_preparation(self, workspace):
         """Called by the lane's cleanup worker, before it invokes tree removal."""
@@ -1396,12 +1402,12 @@ class ContainerLauncher:
         for key, row in rows:
             with row['lock']:
                 row['closed'] = True  # no late launch after a failed cleanup attempt
-                for token in row['tokens']:
+                for token, generation in row['tokens'].items():
                     with self._stops_lock:
                         stopped = self._stops.get(token)
                     if stopped is not None:
                         with stopped.lock:
-                            if stopped.gone:
+                            if stopped.gone and stopped.generation is generation:
                                 continue  # the driver may already have pruned its settled journal entry
                     entry = self.journal.entry(token)
                     if entry is None:
@@ -1417,16 +1423,29 @@ class ContainerLauncher:
     @contextmanager
     def _preparation_start(self, workspace):
         """Hold preparation custody across the whole reviewed start path."""
-        from .runner import runner_refused
-        from .codex_preparation import PreparationError
+        from .codex_preparation import PreparationError, require_contained_owner
+        supplied = os.fspath(workspace)
         with self._stops_lock:
-            row = self._preparations.get(os.path.abspath(workspace)) if self._preparation_runtime is not None else None
-        if self._preparation_runtime is None:
+            row = self._preparations.get(os.path.abspath(supplied))
+        # Admission depends on the export namespace, even for an unbound launcher.
+        # Both spellings matter: symlinks must not disguise a contained path.
+        contained = row is not None or self._preparation_runtime is not None
+        if not contained:
+            from .container_runtime import contained_share_root, share_layout
+            try:
+                root = str(share_layout(contained_share_root(self.runtime)).workspace)
+                contained = any(os.path.commonpath((root, path)) == root
+                                for path in (os.path.abspath(supplied), os.path.realpath(supplied)))
+            except (ValueError, OSError):
+                pass  # The ordinary runtime guard still refuses an unknown mount root.
+        if not contained:
             yield None
             return
-        if runner_refused() or row is None:
+        require_contained_owner(self._preparation_runtime, self)
+        if row is None or supplied != os.path.realpath(supplied) or supplied != os.fspath(row['prepared'].export):
             raise PreparationError('preparation_not_authorized')
         with row['lock']:
+            require_contained_owner(row['runtime'], self)
             if row['closed']:
                 raise PreparationError('preparation_not_authorized')
             yield row
@@ -1445,7 +1464,7 @@ class ContainerLauncher:
         read-only profile. The profile alone decides the workspace mode (GL-LAUNCH-1); a writable launcher
         configuration is refused. A runner-write start also carries the child marker (GL-STORE-6).
         """
-        with self._preparation_start(workspace) as preparation:
+        with self._preparation_start(workspace) as preparation, self._creation_lock:
             if isinstance(arguments, SealedLaunch):
                 if login is not None or stdin_data is not None or provider is not None:
                     raise ContainerLaunchRefused('invalid_spec', 'A sealed launch carries its own login, input and '
@@ -1511,7 +1530,8 @@ class ContainerLauncher:
                 raise ContainerLaunchRefused('deadline_passed', 'too little time remains to start within the deadline')
             spec = ContainerSpec(run_id=token, image=self.config.image, command=tuple(arguments),
                                  kind=entry['labels']['cocolo.kind'],
-                                 workspace=os.path.realpath(str(workspace)), seccomp_profile=self.config.seccomp_profile,
+                                 workspace=(os.fspath(preparation['prepared'].export) if preparation is not None
+                                            else os.path.realpath(str(workspace))), seccomp_profile=self.config.seccomp_profile,
                                  workspace_writable=profile.workspace_writable,
                                  seccomp_sha256=self.config.seccomp_sha256, login=login, stdin_data=stdin_data, interactive=interactive,
                                  environment=environment, limits=self.config.limits,
@@ -1536,9 +1556,15 @@ class ContainerLauncher:
                 if launch_profile == PROFILE_RUNNER_WRITE:
                     writer.claim(identity.name)
                     runtime._login_leases[identity.name] = writer
+                generation = self._generations[token] = StartedContainer(
+                    token, identity.name, '', '', machine=runtime.machine)
+                with self._stops_lock:
+                    stopped = self._stops.get(token)
+                    if stopped is not None:
+                        stopped.gone, stopped.generation = False, generation
                 create_possible = True
                 if preparation is not None:
-                    preparation['tokens'].add(token)
+                    preparation['tokens'][token] = generation
 
             record.started = lambda container_id, cgroup: self.journal.started(token, container_id, cgroup)
             if preparation is not None:
@@ -1550,7 +1576,18 @@ class ContainerLauncher:
                         if not result.gone:
                             raise codex_preparation.PreparationError('preparation_not_authorized')
                     try:
+                        try:
+                            codex_preparation.require_contained_owner(preparation['runtime'], self)
+                        except codex_preparation.PreparationError:
+                            remove_created()
+                            raise
                         codex_preparation.verify_contained_mount(preparation['prepared'], remove_created=remove_created)
+                        # Recheck after verification, immediately before the engine start.
+                        try:
+                            codex_preparation.require_contained_owner(preparation['runtime'], self)
+                        except codex_preparation.PreparationError:
+                            remove_created()
+                            raise
                     except Exception:
                         raise codex_preparation.PreparationError('preparation_not_authorized') from None
                 record.before_start = before_start
@@ -1885,7 +1922,8 @@ class ContainerLauncher:
         with self._stops_lock:
             record = self._stops.get(started.token)
             if record is None:
-                record = self._stops[started.token] = _Stop(started, reason)
+                record = self._stops[started.token] = _Stop(started, reason,
+                    generation=self._generations.get(started.token))
             if on_gone is not None and on_gone not in record.listeners:
                 record.listeners.append(on_gone)
             return record
@@ -1899,18 +1937,23 @@ class ContainerLauncher:
         (with the first reason) before it, and `gone` or `stop_failed` after it. `on_gone` is
         called once the container is proven gone, now or by a later retry.
         """
-        record = self._stop_record(started, reason, on_gone)
-        with record.lock:
-            if record.gone:
-                if record.retry_at is not None and (now or self._clock() >= record.retry_at):
-                    self._cleanup_stopped(record)
-                return True
-            if record.attempts and not now and (record.retry_at is None or self._clock() < record.retry_at):
-                return False
-            gone = self._attempt(record)
-        if gone:
-            self._proven_gone(record)
-        return gone
+        with self._creation_lock:
+            record = self._stop_record(started, reason, on_gone)
+            with record.lock:
+                generation = self._generations.get(started.token)
+                if record.generation is not generation:
+                    record.gone, record.retry_at, record.attempts = False, None, 0
+                    record.generation = generation
+                if record.gone:
+                    if record.retry_at is not None and (now or self._clock() >= record.retry_at):
+                        self._cleanup_stopped(record)
+                    return True
+                if record.attempts and not now and (record.retry_at is None or self._clock() < record.retry_at):
+                    return False
+                gone = self._attempt(record)
+            if gone:
+                self._proven_gone(record)
+            return gone
 
     def request_stop(self, started, reason, *, on_gone=None):
         """The same stop on a helper thread, for a caller that must not wait (the liveness clock's
@@ -1927,23 +1970,24 @@ class ContainerLauncher:
 
     def retry_stops(self):
         """Try again every stop whose back-off is over; the number of attempts made."""
-        with self._stops_lock:
-            due = [record for record in self._stops.values() if record.retry_at is not None
-                   and self._clock() >= record.retry_at]
-        made = 0
-        for record in due:
-            with record.lock:
-                if record.retry_at is None or self._clock() < record.retry_at:
-                    continue
-                made += 1
-                if record.gone:
-                    self._cleanup_stopped(record)
-                    gone = True
-                else:
-                    gone = self._attempt(record)
-            if gone:
-                self._proven_gone(record)
-        return made
+        with self._creation_lock:
+            with self._stops_lock:
+                due = [record for record in self._stops.values() if record.retry_at is not None
+                       and self._clock() >= record.retry_at]
+            made = 0
+            for record in due:
+                with record.lock:
+                    if record.retry_at is None or self._clock() < record.retry_at:
+                        continue
+                    made += 1
+                    if record.gone:
+                        self._cleanup_stopped(record)
+                        gone = True
+                    else:
+                        gone = self._attempt(record)
+                if gone:
+                    self._proven_gone(record)
+            return made
 
     def _attempt(self, record):
         """One stop (under the record's lock): `stopping`, the primitive's stop, then its answer."""
@@ -2055,6 +2099,14 @@ class ContainerLauncher:
         if owner is not None:
             owner.transport._retirement.set()
             owner.transport._active = False
+        if gone:
+            # Keep the primitive's positive answer even when the journal write fails.
+            generation = self._generations.get(token)
+            if generation is not None:
+                record = self._stop_record(generation, reason, None)
+                with record.lock:
+                    record.gone, record.retry_at = True, None
+                    record.generation = generation
         try:
             self.journal.stopping(token, reason)
             self.journal.stopped(token, gone, detail)
