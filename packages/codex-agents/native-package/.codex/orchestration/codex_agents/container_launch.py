@@ -1004,6 +1004,15 @@ class _Tree:
     inode: tuple | None
     ancestors: tuple
     spelling: str
+    entry_inode: tuple | None
+
+    @staticmethod
+    def entry_at(source):
+        try:
+            entry = os.lstat(source)
+        except OSError:
+            return None
+        return entry.st_dev, entry.st_ino
 
     @staticmethod
     def at(source):
@@ -1020,11 +1029,12 @@ class _Tree:
             if path_parent == parent:
                 break
             parent = path_parent
-        return _Tree(path, _identity(path), tuple(ancestors), spelling)
+        return _Tree(path, _identity(path), tuple(ancestors), spelling, _Tree.entry_at(spelling))
 
     def same(self, other):
         return (self.spelling == other.spelling or self.path == other.path
-                or self.inode is not None and self.inode == other.inode)
+                or self.inode is not None and self.inode == other.inode
+                or self.entry_inode is not None and self.entry_inode == other.entry_inode)
 
     def overlaps(self, other):
         return (self.same(other) or os.path.commonpath((self.path, other.path)) in (self.path, other.path)
@@ -1371,17 +1381,20 @@ class ContainerLauncher:
             return self.runtime
         with self._stops_lock:
             found = self._machine_runtimes.get(machine)
-            if found is None:
-                if machine is not None:
-                    found = TrustedContainerRuntime(self.runtime.project_id, machine=machine, **self._runtime_options)
-                elif sys.platform == 'darwin':
-                    found = TrustedContainerRuntime(self.runtime.project_id, unavailable=MACHINE_NOT_SET,
-                                             **self._runtime_options)
-                else:
-                    found = TrustedContainerRuntime(self.runtime.project_id, **self._runtime_options)
-                found._custody_launcher = self
-                self._machine_runtimes[machine] = found
+        if found is not None:
             return found
+        # Construction resolves filesystem paths; unrelated stops must not wait
+        # for it. Concurrent constructors publish only one cached runtime.
+        if machine is not None:
+            candidate = TrustedContainerRuntime(self.runtime.project_id, machine=machine, **self._runtime_options)
+        elif sys.platform == 'darwin':
+            candidate = TrustedContainerRuntime(self.runtime.project_id, unavailable=MACHINE_NOT_SET,
+                                                **self._runtime_options)
+        else:
+            candidate = TrustedContainerRuntime(self.runtime.project_id, **self._runtime_options)
+        candidate._custody_launcher = self
+        with self._stops_lock:
+            return self._machine_runtimes.setdefault(machine, candidate)
 
     def runtime_of(self, started):
         """The runtime of a started container: the one it was launched with, else one on its recorded machine."""
@@ -1608,8 +1621,13 @@ class ContainerLauncher:
         if prepared is not None and prepared._owner is not self:
             return False
         with self._stops_lock:
-            rows = [(key, row) for key, row in self._preparations.items()
-                    if row['workspace'].same(tree)]
+            registered = list(self._preparations.items())
+        # A replacement symlink changes the target inode and canonical path.
+        # Compare the directory entry too, so supported case aliases still select
+        # the original custody row, whose registered target identity is retained.
+        rows = [(key, row) for key, row in registered
+                if row['workspace'].same(tree) or tree.entry_inode is not None
+                and _Tree.entry_at(row['workspace'].spelling) == tree.entry_inode]
         if prepared is not None and not rows:
             # A retired row has already proved all children gone. A lane claim
             # without a registered row has never admitted a child.

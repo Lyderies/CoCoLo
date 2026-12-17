@@ -2323,7 +2323,9 @@ class ContainerRuntime:
                 cgroup_path = state.get('CgroupPath', '') if isinstance(state, dict) else ''
                 container_id = info.get('Id')
                 valid_id = isinstance(container_id, str) and bool(container_id)
-                valid_cgroup = isinstance(cgroup_path, str)
+                valid_cgroup = isinstance(cgroup_path, str) and (not cgroup_path or bool(_HOST_PATH.fullmatch(cgroup_path)))
+                if not valid_cgroup:
+                    cgroup_path = ""
                 if observed is not None:
                     observed(container_id if valid_id else '', cgroup_path if valid_cgroup else '')
                 if not valid_id or not valid_cgroup:
@@ -2693,7 +2695,10 @@ class ContainerRuntime:
                               "was left alone. Hold its slot and tell the owner")
         if info is not None:
             state = info.get("State") or {}
-            cgroup_path = cgroup_path or state.get("CgroupPath") or None
+            inspected_cgroup = state.get("CgroupPath")
+            if not isinstance(inspected_cgroup, str) or not _HOST_PATH.fullmatch(inspected_cgroup):
+                inspected_cgroup = None
+            cgroup_path = cgroup_path or inspected_cgroup
             if state.get("Status") in _RUNNING_STATES:
                 # SIGTERM to the first process, the grace, then SIGKILL to every process in the container. The
                 # grace is what the time left allows once the margin for the kill, the removal and asking the
