@@ -990,6 +990,107 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
     def test_startup_unreadable_custody_after_shutdown_cannot_write(self):
         self.assert_startup_writer_after_shutdown('_keep_unreadable_custody')
 
+    @requirements('H-G4F6-2')
+    def test_startup_retry_drain_after_shutdown_keeps_dirty_and_never_acks(self):
+        r = self.lifecycle_runner()
+        r.lifetime = mock.Mock()
+        r._lifetime_retry_at = float('inf')
+        drain = r.drain_inbox
+        snapshots = []
+        def retired_drain():
+            # run has already observed stopping() == False at the retry boundary.
+            worker = threading.Thread(target=r.shutdown)
+            worker.start()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+            self.assertIsNone(r._lock_fd)
+            r.ledger.performed('pending-command', {'command_id': 'pending-command', 'state': 'done'})
+            snapshots.append(self.owner_files(r))
+            drain()
+        with mock.patch.object(r, 'drain_inbox', side_effect=retired_drain), \
+                mock.patch.object(r.core, 'ack', wraps=r.core.ack) as ack:
+            self.run_lifecycle(r)
+            ack.assert_not_called()
+        self.assertEqual(1, len(snapshots))
+        self.assertTrue(r.ledger.dirty)
+        self.assertEqual('pending-command', r.ledger.pending[0]['command_id'])
+        self.assertEqual(snapshots[0], self.owner_files(r))
+
+    @requirements('H-G4F6-2')
+    def test_external_unlock_before_ack_preserves_pending_and_staging(self):
+        r = self.lifecycle_runner()
+        def during_run():
+            r.ledger.performed('pending-command', {'command_id': 'pending-command', 'state': 'done'})
+            r.save_state()
+            r.ledger.dirty = False
+            snapshot = self.owner_files(r)
+            fcntl.flock(r._lock_fd, fcntl.LOCK_UN)
+            with mock.patch.object(r.core, 'ack', wraps=r.core.ack) as ack:
+                with self.assertRaises(OSError):
+                    r.flush_acks()
+                ack.assert_not_called()
+            self.assertEqual(1, len(r.ledger.pending))
+            self.assertEqual(snapshot, self.owner_files(r))
+        r.loop = during_run
+        self.assertEqual(1, self.run_lifecycle(r))
+
+    @requirements('H-G4F6-2')
+    def test_skipped_staging_save_does_not_clear_dirty_or_ack(self):
+        r = self.lifecycle_runner()
+        def during_run():
+            r.ledger.performed('pending-command', {'command_id': 'pending-command', 'state': 'done'})
+            with mock.patch.object(r, 'save_state', return_value=None), \
+                    mock.patch.object(r.core, 'ack', wraps=r.core.ack) as ack:
+                r.drain_inbox()
+                ack.assert_not_called()
+            self.assertTrue(r.ledger.dirty)
+        r.loop = during_run
+        self.assertEqual(0, self.run_lifecycle(r))
+
+    @requirements('H-G4F6-2')
+    def test_forced_decisions_timeout_retries_without_new_trigger_or_tick(self):
+        r = self.lifecycle_runner()
+        def during_run():
+            folder = r.core.dir
+            folder.mkdir(parents=True, exist_ok=True)
+            r.clock = lambda: 100.0
+            data = {'goal': {'id': 'g'}, 'questions': [], 'steps': [], 'decisions': []}
+            engine = mock.Mock()
+            engine.store.load.return_value = data
+            r.goal = engine
+            r._decisions_sig = None  # unchanged, absent decisions file
+            r.goal_event('owner_message')
+            with mock.patch.object(runner, '_acquire_record_lock', side_effect=[BlockingIOError('deadline'), None]) as lock:
+                r.goal_step()
+                self.assertEqual([], r._goal_triggers)
+                self.assertGreater(r._goal_tick_at, r.clock())
+                r.goal_step()
+                self.assertEqual(2, lock.call_count)
+                r.goal_step()
+                self.assertEqual(2, lock.call_count, 'successful reconciliation clears pending force')
+            engine.iterate.assert_called_once_with('owner_message')
+            engine.tick.assert_not_called()
+        r.loop = during_run
+        self.assertEqual(0, self.run_lifecycle(r))
+
+    @requirements('H-G4F6-2')
+    def test_record_lock_deadline_requires_failed_acquisition_and_retry(self):
+        now = [100.0]
+        failures = []
+        def busy(fd, flags):
+            self.assertEqual(fcntl.LOCK_EX | fcntl.LOCK_NB, flags)
+            failures.append(now[0])
+            raise BlockingIOError('held')
+        def advance(delay):
+            self.assertEqual(.01, delay)
+            now[0] += .5
+        with mock.patch.object(runner.time, 'monotonic', side_effect=lambda: now[0]), \
+                mock.patch.object(runner.time, 'sleep', side_effect=advance), \
+                mock.patch.object(fcntl, 'flock', side_effect=busy):
+            with self.assertRaises(BlockingIOError):
+                runner._acquire_record_lock(123, lambda: False)
+        self.assertEqual([100.0, 100.5, 101.0], failures)
+
     def assert_shutdown_cancels_flock(self, operation):
         r = self.lifecycle_runner()
         errors, completed = [], threading.Event()
@@ -1011,13 +1112,23 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
                 'import fcntl,os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); '
                 'fcntl.flock(fd,fcntl.LOCK_EX); print("held",flush=True); sys.stdin.readline()',
                 str(target)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-            entered = threading.Event()
+            retried = threading.Event()
+            release_retry = threading.Event()
+            failures = []
+            finished = threading.Event()
             flock = fcntl.flock
             identity = target.stat()
             def observed(fd, flags):
                 info = os.fstat(fd)
                 if (info.st_dev, info.st_ino) == (identity.st_dev, identity.st_ino):
-                    entered.set()
+                    try:
+                        return flock(fd, flags)
+                    except BlockingIOError:
+                        failures.append(flags)
+                        if len(failures) >= 2:
+                            retried.set()
+                            release_retry.wait(2)
+                        raise
                 return flock(fd, flags)
             def work():
                 try:
@@ -1032,6 +1143,8 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
                     pass  # cancellation leaves records for a later pass
                 except BaseException as error:
                     errors.append(error)
+                finally:
+                    finished.set()
             def stop():
                 try:
                     r.shutdown()
@@ -1041,17 +1154,24 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
             workers = []
             try:
                 self.assertEqual('held', holder.stdout.readline().strip())
-                with mock.patch.object(fcntl, 'flock', side_effect=observed):
+                with mock.patch.object(fcntl, 'flock', side_effect=observed), \
+                        mock.patch.object(runner.time, 'monotonic', return_value=100.0):
                     workers.append(threading.Thread(target=work, daemon=True))
                     workers[-1].start()
-                    self.assertTrue(entered.wait(2))
+                    self.assertTrue(retried.wait(2), 'must observe two failed acquisitions')
+                    self.assertFalse(finished.is_set(), 'must keep retrying before cancellation')
+                    self.assertEqual([fcntl.LOCK_EX | fcntl.LOCK_NB] * 2, failures)
                     workers.append(threading.Thread(target=stop, daemon=True))
-                    started = time.monotonic()
                     workers[-1].start()
-                    self.assertTrue(completed.wait(.75), 'retained flock blocks shutdown')
-                    self.assertLess(time.monotonic() - started, .75)
+                    limit = time.perf_counter() + 2
+                    while not r._shutdown_requested and time.perf_counter() < limit:
+                        time.sleep(.001)
+                    self.assertTrue(r._shutdown_requested)
+                    release_retry.set()
+                    self.assertTrue(completed.wait(.75), 'frozen deadline requires shutdown cancellation')
                     self.assertIsNone(holder.poll(), 'holder must retain the flock until shutdown completes')
             finally:
+                release_retry.set()
                 holder.communicate('release\n', timeout=3)
                 for worker in workers:
                     worker.join(3)

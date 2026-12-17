@@ -51,3 +51,30 @@ Additional fix-round pin in test_golive_routing.py:
 check before the three retained construction/reservation checks. All busy,
 no-capacity, no-loop, return-1 and lock-release assertions remain intact.
 The required 17-module run exposed the old three-call pin.
+
+## Fix round 2 (2026-12-18)
+
+Pre-approved by the fix-round brief; H-G4F6-2 requires causal proof of retry,
+shutdown cancellation and separate deadline expiry. The four existing tests
+below share assert_shutdown_cancels_flock in test_g4f6_owner.py.
+
+| Test | Old -> new | Requirement |
+| --- | --- | --- |
+| test_shutdown_cancels_inbox_folder_flock | event before flock + shutdown elapsed <750 ms -> two observed failed LOCK_NB attempts, worker still pending, frozen deadline, observed shutdown intent, completion within 750 ms while holder retains lock | H-G4F6-2: cancellation cannot be confused with expiry or immediate abandonment |
+| test_shutdown_cancels_goal_proposals_flock | event before flock + shutdown elapsed <750 ms -> same failed-acquisition/retry/frozen-deadline and retained-holder checks | H-G4F6-2 |
+| test_shutdown_cancels_goal_decisions_folder_flock | event before flock + shutdown elapsed <750 ms -> same failed-acquisition/retry/frozen-deadline and retained-holder checks | H-G4F6-2 |
+| test_shutdown_cancels_goal_decisions_append_flock | event before flock + shutdown elapsed <750 ms -> same failed-acquisition/retry/frozen-deadline and retained-holder checks | H-G4F6-2 |
+
+The 750 ms completion wait remains. Its redundant elapsed-time measurement is
+replaced by a frozen monotonic clock (100, below deadline 101); the second
+failed acquisition cannot resume until shutdown intent is observed. Separate
+new deadline coverage advances a fake clock with cancellation always false.
+Immediate-abandonment and deadline-only product mutations each fail all four
+strengthened tests; the candidate passes all four. STATUS.md records durations.
+No existing run-return or routing-count pin changes in this round.
+
+Product receipt contract (covered by new assertions, not a re-pin of an old
+test): save_state successful return None -> True after durable atomic_write;
+skipped/refused saves still return None. drain_inbox may clear ledger.dirty
+and publish acknowledgements only after the True receipt. The new skipped-save
+test observes dirty retained and core.ack uncalled.
