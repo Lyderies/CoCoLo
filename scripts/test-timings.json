@@ -4528,7 +4528,7 @@
  "codex:tests.test_lane_restart_threads.LaneRestartThreadTests.test_billing_observation_bootstrap_cleanup_leaves_no_worker_threads": 1.0,
  "codex:tests.test_lane_restart_threads.LaneRestartThreadTests.test_shared_cleanup_releases_all_worker_names_after_body": 1.0,
  "codex:tests.test_golive_u21_checklist": 0.1,
- "codex:tests.test_golive_u21_binding": 0.9,
+ "codex:tests.test_golive_u21_binding": 6.0,
  "codex:tests.test_golive_proxy_transport": 11.0,
  "codex:tests.test_golive_imports": 0.75,
  "codex:tests.test_golive_helpers": 20.0,

@@ -2238,6 +2238,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    vm_sign_in = subparsers.add_parser('vm-sign-in', help='owner-only Linux VM provider sign-in and identity binding')
+    vm_sign_in.add_argument('--state-root', type=Path)
+    vm_sign_in.add_argument('provider', choices=('codex', 'claude'))
+    vm_sign_in.add_argument('name')
+
     client_parser = subparsers.add_parser("check-client", help="owner live client diagnostics; never widens reviewed ranges")
     client_parser.add_argument("--records", type=Path, default=BUNDLE_ROOT / ".orch" / "records")
     client_parser.add_argument("--deadline-ms", type=int, default=60000)
@@ -3002,7 +3007,7 @@ def _refuse_uncommitted_read_paths(project_root: Path, assignment: dict[str, Any
 
 
 # Owner commands outside PRIMARY_HOST_COMMANDS that still take a --state-root: an installed CLI serves only its default state.
-OWNER_STATE_ROOT_COMMANDS = frozenset({"learning-update-check", "git-retrust"})
+OWNER_STATE_ROOT_COMMANDS = frozenset({"learning-update-check", "git-retrust", "vm-sign-in"})
 
 
 def _foreign_owner_state_root(args: argparse.Namespace) -> bool:
@@ -3059,6 +3064,10 @@ def main(args) -> int:
             args.policy = ORCHESTRATION_ROOT / "config" / (
                 "discovery-policy.json" if args.command == "inventory" else "routing-policy.json"
             )
+        if args.command == 'vm-sign-in':
+            from codex_agents.owner_vm_login import main as vm_sign_in_main
+            arguments = [] if args.state_root is None else ['--state-root', str(args.state_root)]
+            return vm_sign_in_main([*arguments, '--', args.provider, args.name])
         if args.command == 'git-retrust':
             from codex_agents.git_admission import retrust_workspace
             report = retrust_workspace(args.state_root or default_state_root(), args.workspace,

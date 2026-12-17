@@ -764,7 +764,7 @@
  "codex:tests.test_golive_git_owners": "integration",
  "codex:tests.test_lane_restart_threads": "integration",
  "codex:tests.test_golive_u21_checklist": "unit",
- "codex:tests.test_golive_u21_binding": "unit",
+ "codex:tests.test_golive_u21_binding": "integration",
  "codex:tests.test_golive_proxy_transport": "integration",
  "codex:tests.test_golive_imports": "integration",
  "codex:tests.test_golive_helpers": "integration",

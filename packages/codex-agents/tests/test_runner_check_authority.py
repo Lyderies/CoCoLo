@@ -1094,6 +1094,14 @@ class ProtectedOwnerRootEntryTests(unittest.TestCase):
                 self.enter('learning-status', '--project-root', str(self.project), '--state-root', str(self.default))
         self.assertEqual([self.default], self.entered)
 
+    def test_vm_sign_in_protected_copy_refuses_before_provider_work(self):
+        with mock.patch('codex_agents.owner_vm_login.main', side_effect=_Reached) as sign_in:
+            rc, text = self.enter('vm-sign-in', 'codex', 'primary')
+        self.assertNotEqual(0, rc, text)
+        sign_in.assert_not_called()
+        self.resolve.assert_not_called()
+        self.session.assert_not_called()
+
     def test_ac_b_an_owner_only_command_through_main_on_the_protected_copy_refuses_before_any_work(self):
         with mock.patch.object(self.cli, '_start_collector_quietly', side_effect=_Reached), \
                 mock.patch.object(self.cli, 'LearningState', side_effect=_Reached):
@@ -1197,7 +1205,7 @@ class ProtectedOwnerRootEntryTests(unittest.TestCase):
         # learning-serve is the collector entry: it opens its state only after `require_authorized_collector_runtime`,
         # which refuses a state root that did not authorize this exact runtime. It is not an admission authority.
         collector = {'learning-serve'}
-        self.assertEqual({'git-retrust', 'learning-update-check'}, owner)
+        self.assertEqual({'git-retrust', 'learning-update-check', 'vm-sign-in'}, owner)
         self.assertLessEqual(collector, taking)
         owner_only = taking - primary - owner - collector
         # Owner-only commands: a protected copy refuses them all (not in PROTECTED_RUNTIME_COMMANDS). A new command

@@ -764,7 +764,7 @@
  "codex:tests.test_golive_git_owners": "scenario",
  "codex:tests.test_lane_restart_threads": "scenario",
  "codex:tests.test_golive_u21_checklist": "unit",
- "codex:tests.test_golive_u21_binding": "unit",
+ "codex:tests.test_golive_u21_binding": "scenario",
  "codex:tests.test_golive_proxy_transport": "scenario",
  "codex:tests.test_golive_imports": "component",
  "codex:tests.test_golive_helpers": "component",
