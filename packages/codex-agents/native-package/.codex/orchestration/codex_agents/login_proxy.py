@@ -405,6 +405,7 @@ class _Forward:
         self.sent = False
         self.completion_mutex = threading.Lock()
         self.completion_thread = None
+        self.retry_completion = None
         self.completion_requested = threading.Event()
         self.completion_recorded = False
         self.successful = None
@@ -441,7 +442,9 @@ class _Forward:
 
     def cleanup_complete(self):
         upstream = self.upstream
-        return ((self.completion_thread is None or not self.completion_thread.is_alive())
+        return ((not self.sent or self.completion_recorded)
+                and not self.thread.is_alive()
+                and (self.completion_thread is None or not self.completion_thread.is_alive())
                 and (not isinstance(upstream, VerifiedUpstream)
                      or (upstream._closed.is_set() and not upstream._closer.is_alive())))
 
@@ -721,9 +724,24 @@ class ProxyTransport:
             if current.completion_recorded:
                 return time.monotonic() < current.deadline
             pending = current.completion_thread
+            if pending is None or pending.ident is None:
+                return False
             pending.join(max(0, current.deadline - time.monotonic()))
             return (time.monotonic() < current.deadline
                     and not pending.is_alive() and current.completion_recorded)
+
+        def retry_completion(current):
+            # Called under lifecycle only. The retained operation is the retry
+            # obligation; stop can start another bounded persistence participant
+            # after both original participants fail. Never do recorder I/O here.
+            pending = current.completion_thread
+            if current.thread.is_alive() or (pending is not None and pending.is_alive()):
+                return
+            if not current.sent or current.completion_recorded:
+                return
+            current.completion_thread = threading.Thread(
+                target=completion_retry, args=(current,), name='trusted-login-complete', daemon=True)
+            current.completion_thread.start()
 
         try:
             if self.record is not None:
@@ -772,6 +790,7 @@ class ProxyTransport:
 
                 operation = self._operation = _Forward(exchange)
                 operation.finish = complete
+                operation.retry_completion = retry_completion
                 operation.completion_thread = threading.Thread(
                     target=completion_retry, args=(operation,), name='trusted-login-complete', daemon=True)
                 operation.completion_thread.start()
@@ -869,15 +888,23 @@ class ProxyTransport:
                     sock.close()
             thread = self._thread
             operation = self._operation
+            if operation is not None and operation.retry_completion is not None:
+                try:
+                    operation.retry_completion(operation)
+                except Exception:
+                    return False  # Retry startup failed; keep the tracked obligation.
         if operation is not None and not operation.cancel(deadline=deadline):
             return False
         for pending in (operation.thread if operation is not None else None,
                         operation.completion_thread if operation is not None else None, thread):
             if pending is not None:
-                pending.join(max(0, deadline - time.monotonic()))
+                if pending.ident is not None:
+                    pending.join(max(0, deadline - time.monotonic()))
                 if pending.is_alive():
                     return False
         with self._mutex:
+            if operation is not None and not operation.cleanup_complete():
+                return False  # A dead helper is not proof of persisted completion.
             if self._lock_file is None:
                 return True
             try:
