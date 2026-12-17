@@ -53,14 +53,18 @@ class StateCase(unittest.TestCase):
         # The resolver now inspects a stored machine on Darwin. Supply its fake
         # read-back while preserving the runtime engines and watchdog type checks.
         inspect_machine = cr.inspect_machine
+        machine_for = container_launch.machine_for
         def inspect_stored(runner, machine, *args, **kwargs):
             if isinstance(runner, cr.SubprocessPodman) and runner.podman_path is None:
                 fake = MachineFake(FakeHostFiles())
                 fake.add_machine(machine.name, shares=(machine.workspace_root,),
                                  memory=machine.memory_mib, cpus=machine.cpus, disk=machine.disk_gib)
-                return inspect_machine(fake, machine)
+                return inspect_machine(fake, machine, *args, **kwargs)
             return inspect_machine(runner, machine, *args, **kwargs)
-        self.enterContext(mock.patch.object(cr, 'inspect_machine', inspect_stored))
+        def resolve_stored(*args, **kwargs):
+            with mock.patch.object(cr, 'inspect_machine', inspect_stored):
+                return machine_for(*args, **kwargs)
+        self.enterContext(mock.patch.object(container_launch, 'machine_for', resolve_stored))
 
     def machine(self, **changes):
         value = {'name': 'cocolo', 'memory_mib': 4096, 'cpus': 2, 'disk_gib': 30,

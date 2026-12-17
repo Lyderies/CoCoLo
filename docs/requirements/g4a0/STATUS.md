@@ -2,11 +2,10 @@
 
 COCOLO-EXCEPTION builder g4-a0-fix1, branch fix/113-a0, base 1b01ee19d.
 Runner stays OFF. No install, push, merge or real engine run. Only the requested
-T1/T2/R1/R2/R3 corrections are in scope. Tests are prepared but UNCOMMITTED.
-The required tests-first commit is blocked: tools/commit.sh cannot create the
-Git index lock in the control checkout metadata; the require_escalated retry
-was rejected with "approval request failed". No fixture or product correction
-has been applied, preserving the required tests-first commit order.
+T1/T2/R1/R2/R3 corrections are in scope. Primary committed the tests-first state
+as 96a761bed ("G4 A0 fix1 red"). Continuation g4-a0-fix1b completed only the
+pending T2 fixture and R2 comment corrections; these changes and this status
+remain UNCOMMITTED as instructed. No commit was attempted in this continuation.
 
 ## Requirement and red evidence
 
@@ -53,7 +52,7 @@ exercises the name-only branch. No additional behavior change is required.
 
 ## Validation
 
-- A0 named wrapper (all ten modules listed below): 298 tests / 39.731 s;
+- Previous red A0 named wrapper (all ten modules listed below): 298 tests / 39.731 s;
   15 failures + 22 errors, metadata_errors: []. Contained preparation 41 PASS;
   launch 49 PASS (one platform skip). The new T2 regression remains red;
   remaining failures include guest mount expectations, native scratch/socket
@@ -65,12 +64,22 @@ exercises the name-only branch. No additional behavior change is required.
 - Ruff 0.16.3 and diff --check pass.
 Catalogue regenerated twice byte-identically: SHA256
 `b30a69a1cc23493f8695e9ef3ea20fa41bdd321070d0a667f84c73f266c46ed5`.
-T2 remains intentionally red until the tests-first commit is permitted.
-Pending T2 and R2 comment correction after committing tests: scope the inspect_machine patch inside a wrapper around
-machine_for only, and forward *args/**kwargs to the real inspect_machine with
-the synthetic runner. Keep the runtime engines and SubprocessPodman type
-checks. Update the contained_export comment to explain canonical machine roots
-and explicit-base alias refusal; preserve every first-statement custody guard.
+Completed pending T2 and R2 after the primary's tests-first commit:
+- T2: inspect_machine is patched only inside the machine_for wrapper. Both
+  synthetic and original runners forward *args/**kwargs to the real inspection;
+  runtime engines and SubprocessPodman type checks are unchanged. The regression
+  test_running_machine_fixture_never_masks_extra_inspect_or_direct_run is GREEN
+  (previously RED); no existing assertions changed.
+- R2: contained_export comment now explains canonical production name-only
+  machine roots, defensive accessor checks and explicit-base alias refusal.
+  Every first-statement custody guard and all product behavior are unchanged.
+- Continuation A0 named wrapper, all ten modules below: 298 tests / 41.634 s,
+  14 failures + 22 errors, metadata_errors: []. Contained preparation: 41 PASS;
+  launch: 49 PASS (one platform skip). The remaining guest-mount, scratch/socket
+  and activation failures still require the primary's native disposition;
+  this is not native green evidence. Ruff 0.16.3 and diff --check pass.
+  No run remains in flight. Runner remains OFF; no real engine run.
+  Continuation raw evidence: /private/tmp/claude-501/rt-g4a0-73055/lane*.log.
 Raw run transcripts remain in wrapper temporary directories for owner cleanup.
 
 ## Outgoing hand-offs
