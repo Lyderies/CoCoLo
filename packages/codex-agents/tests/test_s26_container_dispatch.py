@@ -1246,7 +1246,20 @@ class DispatchTests(unittest.TestCase):
         replacement = unsafe.with_suffix('.replacement')
         replacement.write_text(unsafe.read_text())
         os.chmod(replacement, 0o600)
-        os.replace(replacement, unsafe)  # model reconciliation with a new private inode
+        os.replace(replacement, unsafe)  # a new private inode alone is not reconciliation (F2d, GL-ID-4)
+        self.assertFalse(self.launcher.complete_custody(started))
+        note = unsafe.parent.parent / 'login-reconcile' / 'claude-other.json'
+        recorded = json.loads(note.read_text())
+        self.assertEqual((unsafe.stat().st_dev, unsafe.stat().st_ino),
+                         (recorded['device'], recorded['inode']))
+        self.assertEqual('unknown', recorded['container'])  # refusal cannot attribute the replacement marker
+        os.remove(unsafe.with_suffix('.refused'))
+        self.assertFalse(self.launcher.complete_custody(started))  # the matching note still refuses this inode
+        self.assertTrue(unsafe.with_suffix('.refused').exists())  # that skip persists refusal again
+        # Model complete owner reconciliation after checking no run uses this login:
+        # remove the matching note as well as the independent record, keeping the safe replacement.
+        os.remove(note)
+        os.remove(unsafe.with_suffix('.refused'))
         self.assertTrue(self.launcher.complete_custody(started))
         self.assertEqual('container:someone-else\n', unsafe.read_text())
         lease = self.store.start(CodexAdapter(), 'reader', request={'prompt': 'x'}, run=lambda plan: None)

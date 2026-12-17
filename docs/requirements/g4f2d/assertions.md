@@ -32,3 +32,18 @@ are additions, not replacements. The existing reservation/note interleaving
 already passes the accepted base and is retained as coverage; the other 14 new
 checks reproduce red on the accepted base. No other existing test assertions
 were changed.
+
+## Primary alignment (native run at b8351ba65, D1849)
+
+| Existing test | Old -> new |
+| --- | --- |
+| `tests.test_s26_container_dispatch.DispatchTests.test_r1_unsafe_login_lock_never_turns_proven_gone_into_stop_failed` | Replacing the lock with a new private inode -> `complete_custody` True. New: replacement still gives False; the retry writes a note matching the replacement inode with `unknown` attribution. Removing only `.refused` still gives False and recreates that record. After checking no run uses the login, explicitly remove BOTH the matching note and `.refused` -> original True, unchanged marker bytes and successful lease assertions. |
+
+The primary's intermediate expectation (`.refused` removal alone -> True) was
+red because recovery while the record exists notes the replacement itself.
+GL-ID-4 never guesses away that matching note; the F2d requirement makes the
+separate record an additional refusal, not a replacement for note-based refusal.
+This pre-approved alignment models complete explicit owner reconciliation.
+All earlier refusal assertions remain; new checks prove note identity, unknown
+attribution and refusal after removing only one of the two records. No product
+change or assertion weakening is needed.

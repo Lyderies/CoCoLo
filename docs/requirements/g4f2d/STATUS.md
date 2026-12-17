@@ -147,6 +147,55 @@ Both required native rerun requests were rejected by automatic approval review
 with `approval request failed`; neither executed. No owner requirement decision
 is needed; acceptance and activation still require the primary's native proof.
 
+## F2d completion — dispatch reconciliation (18 December 2026)
+
+Candidate base is `b8351ba652478298f17577b013e2fbccf4e6ab06`; the primary's
+uncommitted dispatch/assertion edits were retained and completed. Product code
+is unchanged. GL-ID-4 and this unit's REQUIREMENTS require explicit owner
+reconciliation of every remaining refusal, including a matching note.
+
+Cause: after the test replaces the unsafe lock, `complete_custody` calls
+`recover_container` while `.refused` still exists. The post-flock refusal skips
+that safe replacement; `_note_skipped` replaces the old inode's note with a note
+for the replacement inode. `unattributed` makes its container `unknown` rather
+than inventing attribution from the current recovery. Removing `.refused` alone
+then encounters `_waits_for_owner` for that matching note, so custody stays
+incomplete and the skip persists `.refused` again. This is the required refusal,
+not a product defect. Birth matching cannot make the replacement differ from a
+note just written for that replacement.
+
+Assertion change (pre-approved D1849): replacement -> immediate True becomes
+replacement -> False; record removal alone -> False; after checking no run uses
+the login, explicit matching-note AND record removal -> original True. The test
+also checks the replacement note's device/inode, `unknown` attribution and
+recreated refusal record. All earlier refusals, untouched marker bytes and final
+successful lease remain. Exact accounting is in `assertions.md`. No new test,
+requirement, tag, module or catalogue registration is introduced.
+
+Red evidence: the primary's intermediate test failed at its final custody
+assertion in the required four-module wrapper run: 134 tests / 20.638 s,
+8 failure reports, zero errors. After complete owner reconciliation, the same
+wrapper list ran 134 tests / 20.632 s, 7 failure reports, zero errors:
+
+- `tests.test_s26_container_dispatch`: 55 tests pass, including the previously
+  red `DispatchTests.test_r1_unsafe_login_lock_never_turns_proven_gone_into_stop_failed`.
+- `tests.test_golive_identity_markers`: 54 tests, six existing DeathProof mount
+  inspection failure reports (four subtests and two test-level failures).
+  All other marker tests, including all F2d additions, pass.
+- `tests.test_lifetime_cap_guard`: 7 pass.
+- `tests.test_golive_activation`: 18 tests, the existing boot-identity None failure.
+
+Both runs used the control `tools/run-tests.sh` with the four modules above,
+`~/Code/temp/g4f2d fix/113-f2d codex`. These are sandbox results;
+the remaining seven failures are identical before/after the test alignment.
+Automatic approval review rejected the requested outside-sandbox rerun with
+`approval request failed`; it did not execute. Primary native proof remains
+required under H-G4F2D-1, now also including `tests.test_s26_container_dispatch`.
+Ruff check . and git diff --check pass. Changes stay uncommitted; runner OFF.
+No test remains running. Raw evidence retained for owner cleanup:
+`/private/tmp/claude-501/rt-g4f2d-67706` (red) and
+`/private/tmp/claude-501/rt-g4f2d-69371` (completed alignment).
+
 ## Outgoing hand-offs
 
 H-G4F2D-1 — source: `docs/requirements/g4f2d/STATUS.md:120` (validation).
