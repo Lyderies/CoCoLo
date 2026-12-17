@@ -250,15 +250,20 @@ def project_cli(project_root: Path):
             done = runner_proc.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
                                     str(target), name, *args],
                                    cwd=cwd, timeout=timeout, limit=cap)
+        unreadable = {'ready': False, 'reason_code': 'review_step_unreadable'}
         try:
             if done.timed_out or done.cut or done.returncode is None or done.returncode < 0:
-                raise ValueError('review reply unavailable')
+                return unreadable
             if done.returncode == 0:
                 return parse_json(done.stdout)
             reply = parse_json(done.stdout, object_pairs_hook=_unique_reply)
-            return _refused_step(name, reply, done.returncode)
         except (ValueError, RecursionError):
-            return {'ready': False, 'reason_code': 'review_step_unreadable'}
+            return unreadable
+        try:
+            return _refused_step(name, reply, done.returncode)
+        except Exception:
+            # The refusal vocabulary imports and fixed guidance lookup can fail independently of JSON parsing.
+            return unreadable
     return call
 
 
