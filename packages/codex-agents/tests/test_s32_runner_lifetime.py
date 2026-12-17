@@ -15,8 +15,14 @@ from codex_agents.orchestration_api import OrchestrationLimits
 
 class RunnerLifetimeTests(unittest.TestCase):
     __why_not_scenario__ = 'Each scenario exercises an independent authenticated handoff, delivery or crash boundary without sockets.'
-    for _name in ('setUp', 'open_history', 'authorize', 'make_service', 'request', 'call'):
+    for _name in ('open_history', 'authorize', 'make_service', 'request', 'call'):
         locals()[_name] = getattr(fixtures.ProjectOrchestrationTests, _name)
+
+    def setUp(self):
+        fixtures.ProjectOrchestrationTests.setUp(self)
+        # These native fake-client scenarios isolate lifetime behavior. The real
+        # owner-store/lock construction boundary has its own G4F6 scenario tests.
+        self.enterContext(mock.patch('codex_agents.runner.Runner._require_contained_owner'))
 
     def lifetime(self):
         from codex_agents.runner_lifetime import Lifetime

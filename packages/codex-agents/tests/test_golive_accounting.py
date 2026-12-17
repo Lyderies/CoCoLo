@@ -15,6 +15,8 @@ from codex_agents.adapters.contained_transport import ContainedTransport
 @requirements('GL-STORE-7', why_not_scenario='Fake contained engines and disposable runner records; synchronized poll/pump threads need the component layer, with no live provider or sockets.')
 class AccountingTests(unittest.TestCase):
     def setUp(self):
+        # Isolate accounting from construction authority, exercised by test_g4f6_owner.
+        self.enterContext(mock.patch('codex_agents.runner._require_contained_construction'))
         self.case = case = fixture.RunnerTests()
         case.setUp()
         self.addCleanup(case.doCleanups)

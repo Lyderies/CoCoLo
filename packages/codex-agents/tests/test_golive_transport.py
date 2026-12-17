@@ -69,6 +69,8 @@ class Attachment:
 @requirements('GL-LAUNCH-3', 'GL-LAUNCH-4', why_not_scenario='Synthetic engine plus real sealed launcher; pipe tests never launch a provider or touch podman.')
 class TransportTests(unittest.TestCase):
     def setUp(self):
+        # Low-level transport fixture; the unmocked construction boundary is in test_g4f6_owner.
+        self.enterContext(mock.patch('codex_agents.runner._require_contained_construction'))
         self.assertIsNotNone(importlib.util.find_spec('codex_agents.adapters.contained_transport'),
                              'U10 bounded container transport is missing')
         from codex_agents.adapters import contained_transport
