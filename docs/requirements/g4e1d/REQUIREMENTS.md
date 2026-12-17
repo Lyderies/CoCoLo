@@ -32,3 +32,13 @@ errors must not cause a second row, for either main or fallback logging. An
 expired stop budget starts no retry and releases no custody. Retry-start failure
 retains the operation and permits recovery on a later stop. Retry schedules must
 prove entry, exit, termination and attempt count before restoring the recorder.
+
+Fix round 2 (2026-12-18, confirmation vresult): each completion has a stable ID.
+A full row surviving failed fsync and rollback must be reconciled under the writer
+lock and successfully fsynced before it counts as recorded or any new append.
+Main and fallback failures retain custody and recover with exactly one completion.
+Stop rechecks its budget before network cleanup, TLS deletion, before_unlock and
+unlock; expiry during any preceding stage retains custody. Closer construction
+or start failure resets startup state under its mutex and permits later recovery.
+Missing-recorder retries must terminate before recorder restoration; close-error
+checks prove the fault fired; complete newline rows are covered by double faults.

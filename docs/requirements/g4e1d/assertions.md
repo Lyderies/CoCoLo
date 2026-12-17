@@ -20,3 +20,20 @@ termination assertions. Stop retry: stop=False only -> explicit retry-entry and
 retry-exit events, joined termination, and exactly three attempts before recorder
 restoration (review finding 4). Existing row, custody and cleanup assertions stay.
 Five new checks reuse U21C2-R3; the catalogue adds their five links.
+
+## Fix round 2
+
+No inventory pin or existing expected result changed. No assertion was weakened
+or removed. Completion fixture callbacks accepting only *row -> callbacks also
+accepting the completion_id keyword, matching the stable-ID recorder protocol
+required by confirmation finding 1. Production recorder gets that same keyword.
+
+Missing-recorder stop=False only -> actual retry target entry/exit events plus
+joined termination before restoration. Existing no-persistence/custody/one-row
+recovery assertions remain. Close-error count-only -> count plus proof the
+specific main/fallback row/lock close fault fired. Partial-prefix rollback-only
+coverage -> retained partial-prefix test plus complete newline row fsync AND
+ftruncate failure on main/fallback, lease/TLS/network custody, successful fsync
+on recovery, unchanged ID and exactly one row even with a replacement writer.
+New deadline and closer tests add the other confirmation requirements; three
+new checks reuse U21C2-R3 and are registered in the regenerated catalogue.

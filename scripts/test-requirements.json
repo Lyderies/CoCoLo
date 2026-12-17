@@ -18015,6 +18015,7 @@
    "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_blocked_recorder_does_not_block_retirement_deadline",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_caller_final_completion_before_sent_prevents_late_admission",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_complete_row_double_fault_retains_custody_and_reconciles_once",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_evaluation_raises_still_retains_error_row",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_mutex_all_caller_contexts_are_bounded",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_oserror_retains_refusal_row_and_marks_owner",
@@ -18040,8 +18041,10 @@
    "codex:tests.test_golive_proxy_transport.TransportTests.test_short_audit_write_keeps_the_complete_json_row",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_stalled_caller_recorder_retains_custody_after_worker_exits",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_stalled_worker_recorder_forced_timeout_respects_caller_deadline",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_stop_expiry_during_cleanup_keeps_custody",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_stop_keeps_completion_before_forward_caller_resumes",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_timely_success_survives_logging_across_deadline",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_upstream_closer_startup_failure_can_recover",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_zero_audit_write_refuses_instead_of_claiming_success"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R3",

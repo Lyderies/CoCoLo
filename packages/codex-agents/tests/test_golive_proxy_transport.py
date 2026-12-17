@@ -98,7 +98,7 @@ class TransportTests(unittest.TestCase):
     def capture_records(self):
         rows = []
         @self.capture_callback
-        def record(*row):
+        def record(*row, **kwargs):
             if row[3] == 'provider request completed':
                 self.assertFalse(self.transport._mutex._is_owned(), 'completion I/O must release lifecycle mutex')
             rows.append(row)
@@ -110,7 +110,7 @@ class TransportTests(unittest.TestCase):
         attempts, rows = [], []
         retry_entered, retry_exited = threading.Event(), threading.Event()
         @self.capture_callback
-        def record(*row):
+        def record(*row, **kwargs):
             if row[3] == 'provider request completed':
                 attempts.append(row)
                 try:
@@ -140,11 +140,27 @@ class TransportTests(unittest.TestCase):
                 self.assertEqual(sends, self.upstream.send.call_count)
             elif entry == 'missing recorder':
                 self.transport.record = None
-                self.assertFalse(self.transport.stop(), 'missing recorder released custody')
+                entered, exited = threading.Event(), threading.Event()
+                thread_type = threading.Thread
+                def observed(*args, **kwargs):
+                    target = kwargs['target']
+                    def run():
+                        entered.set()
+                        try:
+                            target()
+                        finally:
+                            exited.set()
+                    kwargs['target'] = run
+                    return thread_type(*args, **kwargs)
+                with mock.patch.object(api.threading, 'Thread', side_effect=observed):
+                    self.assertFalse(self.transport.stop(), 'missing recorder released custody')
+                self.assertTrue(entered.is_set())
+                self.assertTrue(exited.is_set())
+                self.assertFalse(current.completion_thread.is_alive())
                 self.assertFalse(current.completion_recorded)
                 self.assertEqual(2, len(attempts))
             elif entry == 'expired deadline':
-                self.transport.record = lambda *row: rows.append(row)
+                self.transport.record = lambda *row, **kwargs: rows.append(row)
                 with mock.patch.object(api.threading, 'Thread', wraps=threading.Thread) as construct:
                     self.assertFalse(self.transport.stop(deadline=time.monotonic() - 1))
                     construct.assert_not_called()
@@ -168,7 +184,7 @@ class TransportTests(unittest.TestCase):
             self.assertTrue(self.transport.tls_path.exists())
             self.network.stop.assert_not_called()
         finally:
-            self.transport.record = lambda *row: rows.append(row)
+            self.transport.record = lambda *row, **kwargs: rows.append(row)
             self.assertTrue(self.transport.stop(), 'tracked persistence retry must permit recovery')
         self.assertTrue(current.completion_recorded)
         self.assertEqual(1, len(self.completion_rows(rows)))
@@ -218,7 +234,7 @@ class TransportTests(unittest.TestCase):
                     owner.record_log = egress_proxy.RecordLog(str(directory))
                     path = owner.record_log.path + ('.refused' if destination == 'fallback' else '')
                     target = path + ('.lock' if close_target == 'lock' else '')
-                    opened = {}
+                    opened, faults = {}, []
                     real_open, real_close = os.open, os.close
                     def track_open(path, *args, **kwargs):
                         fd = real_open(path, *args, **kwargs)
@@ -228,6 +244,7 @@ class TransportTests(unittest.TestCase):
                         name = opened.pop(fd, None)
                         real_close(fd)
                         if name == target:
+                            faults.append(name)
                             raise OSError('close failed after append')
                     # Each attempt calls the same production owner recorder. A
                     # marked durable error must stop retrying, as complete does.
@@ -245,10 +262,139 @@ class TransportTests(unittest.TestCase):
                                         break
                                 else:
                                     break
+                    self.assertTrue(faults, 'targeted close fault did not fire')
                     self.assertEqual(1, attempts, 'durable close error triggered a retry write')
                     rows = egress_proxy.read_records(str(directory))
                     self.assertEqual(1, len(rows), 'completion appended more than once')
                     self.assertEqual('allow', rows[0]['decision'])
+
+    @requirements('U21C2-R3')
+    def test_complete_row_double_fault_retains_custody_and_reconciles_once(self):
+        self.start_fake()
+        owner = object.__new__(container_launch.TrustedRunOwner)
+        owner.token, owner.audit_required = 'synthetic', False
+        for destination in ('main', 'fallback'):
+            with self.subTest(destination=destination):
+                directory = self.root / destination
+                directory.mkdir()
+                owner.record_log = egress_proxy.RecordLog(str(directory))
+                def record(peer, host, decision, reason, **kwargs):
+                    if reason == 'provider request completed':
+                        return owner.record_attempt(peer, host, decision, reason, **kwargs)
+                self.transport.record = record
+                fsyncs, rollbacks = [], []
+                def fail_sync(fd):
+                    fsyncs.append(fd)
+                    raise OSError('sync failed')
+                def fail_rollback(fd, size):
+                    rollbacks.append(fd)
+                    raise OSError('rollback failed')
+                with mock.patch.object(owner.record_log, 'lock') as lock:
+                    lock.acquire.return_value = destination == 'main'
+                    with mock.patch.object(egress_proxy.os, 'fsync', side_effect=fail_sync), \
+                            mock.patch.object(egress_proxy.os, 'ftruncate', side_effect=fail_rollback):
+                        with self.assertRaises(api.ProxyRefused):
+                            self.request()
+                        current = self.transport._operation
+                        current.thread.join(1)
+                        current.completion_thread.join(1)
+                        self.assertFalse(current.thread.is_alive())
+                        self.assertFalse(current.completion_thread.is_alive())
+                        self.assertFalse(self.transport.stop())
+                        self.assertFalse(current.completion_recorded)
+                        self.assertIsNotNone(self.transport._lock_file)
+                        self.assertTrue(self.transport.tls_path.exists())
+                        self.network.stop.assert_not_called()
+                        rows = [r for r in egress_proxy.read_records(str(directory))
+                                if r['reason'] == 'provider request completed']
+                        self.assertEqual(1, len(rows))
+                        self.assertTrue(rows[0]['completion_id'])
+                        self.assertTrue(fsyncs)
+                        self.assertTrue(rollbacks)
+                    with mock.patch.object(egress_proxy.os, 'fsync', wraps=os.fsync) as sync:
+                        self.assertTrue(self.transport.stop())
+                        self.assertTrue(sync.called, 'reconciliation must prove persistence')
+                    identity = rows[0]['completion_id']
+                    # The persisted identity also survives replacement of the writer.
+                    replacement = egress_proxy.RecordLog(str(directory))
+                    replacement.write(rows[0], completed=True)
+                rows = [r for r in egress_proxy.read_records(str(directory))
+                        if r['reason'] == 'provider request completed']
+                self.assertEqual(1, len(rows))
+                self.assertEqual(identity, rows[0]['completion_id'])
+                self.assertTrue(current.completion_recorded)
+                self.assertIsNone(self.transport._lock_file)
+                if destination == 'main':
+                    self.network.stop.reset_mock()
+                    self.transport = api.ProxyTransport(self.store, self.binding, self.network,
+                        self.root / 'private', policy=self.policy, credential=self.credential,
+                        upstream_factory=lambda: self.upstream, record=mock.Mock())
+                    self.addCleanup(self.transport.stop)
+                    self.start_fake()
+
+    @requirements('U21C2-R3')
+    def test_stop_expiry_during_cleanup_keeps_custody(self):
+        for stage in ('retry publication', 'network', 'tls', 'before_unlock'):
+            with self.subTest(stage=stage):
+                self.transport = api.ProxyTransport(self.store, self.binding, self.network,
+                    self.root / stage, policy=self.policy, credential=self.credential,
+                    upstream_factory=lambda: self.upstream, record=mock.Mock())
+                self.addCleanup(self.transport.stop)
+                self.network.stop.reset_mock()
+                self.network.stop.side_effect = None
+                self.start_fake()
+                clock = [time.monotonic()]
+                deadline = clock[0] + 10
+                def expire(*args):
+                    clock[0] = deadline + 1
+                    return True
+                before = mock.Mock(side_effect=expire if stage == 'before_unlock' else None)
+                with mock.patch.object(api.time, 'monotonic', side_effect=lambda: clock[0]), \
+                        mock.patch.object(type(self.network), 'before_unlock', before, create=True), \
+                        mock.patch.object(api.shutil, 'rmtree', wraps=api.shutil.rmtree) as delete:
+                    if stage == 'retry publication':
+                        self.transport._operation = mock.Mock()
+                        self.transport._operation.retry_completion.side_effect = expire
+                        self.transport._operation.thread.ident = None
+                        self.transport._operation.thread.is_alive.return_value = False
+                        self.transport._operation.completion_thread = None
+                        self.transport._operation.cleanup_complete.return_value = True
+                    if stage == 'network':
+                        self.network.stop.side_effect = expire
+                    if stage == 'tls':
+                        def remove(path):
+                            delete._mock_wraps(path)
+                            expire()
+                        delete.side_effect = remove
+                    self.assertFalse(self.transport.stop(deadline=deadline))
+                    self.assertIsNotNone(self.transport._lock_file)
+                    if stage in ('retry publication', 'network'):
+                        delete.assert_not_called()
+                    if stage != 'before_unlock':
+                        before.assert_not_called()
+                self.transport._operation = None
+                self.network.stop.side_effect = None
+                self.assertTrue(self.transport.stop())
+                self.network.stop.reset_mock()
+
+    @requirements('U21C2-R3')
+    def test_upstream_closer_startup_failure_can_recover(self):
+        for stage in ('construction', 'start'):
+            with self.subTest(stage=stage):
+                upstream = api.VerifiedUpstream()
+                connection, sock = mock.Mock(), mock.Mock()
+                upstream.connection, upstream._socket = connection, sock
+                target = mock.patch.object(api.threading, 'Thread', side_effect=RuntimeError('construction')) \
+                    if stage == 'construction' else mock.patch.object(
+                        api.threading.Thread, 'start', side_effect=RuntimeError('start'))
+                with target:
+                    self.assertFalse(upstream.close())
+                    self.assertFalse(upstream._closing)
+                    self.assertFalse(upstream._closed.is_set())
+                    connection.close.assert_not_called()
+                self.assertTrue(upstream.close())
+                connection.close.assert_called_once()
+                sock.close.assert_called_once()
 
     @requirements('U21C2-R3')
     def test_partial_forward_startup_refuses_and_cleans_safely(self):
@@ -583,7 +729,7 @@ class TransportTests(unittest.TestCase):
                     verifying.set()
                     self.assertTrue(release.wait(3))
                     return True
-                def record(*row):
+                def record(*row, **kwargs):
                     if row[3] == 'provider request completed':
                         attempts.append(row)
                         raise OSError('late worker recorder fails without fallback')
@@ -629,7 +775,7 @@ class TransportTests(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         rows, results = [], []
         @self.capture_callback
-        def record(*row):
+        def record(*row, **kwargs):
             if row[3] == 'provider request completed':
                 entered.set()
                 self.assertTrue(release.wait(3))
@@ -678,7 +824,7 @@ class TransportTests(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         rows, attempts, results = [], [], []
         @self.capture_callback
-        def record(*row):
+        def record(*row, **kwargs):
             if row[3] == 'provider request completed':
                 attempts.append(row)
                 if len(attempts) == 1:
@@ -730,7 +876,7 @@ class TransportTests(unittest.TestCase):
             with self.subTest(context=context):
                 sent, release = threading.Event(), threading.Event()
                 rows, results = [], []
-                self.transport.record = lambda *row: rows.append(row)
+                self.transport.record = lambda *row, **kwargs: rows.append(row)
                 @self.capture_callback
                 def send(**kwargs):
                     sent.set()
@@ -786,7 +932,7 @@ class TransportTests(unittest.TestCase):
         self.start_fake()
         rows = []
         attempts = []
-        def record(*row):
+        def record(*row, **kwargs):
             if row[3] == 'provider request completed':
                 attempts.append(row)
                 if len(attempts) == 1:
@@ -886,7 +1032,7 @@ class TransportTests(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         rows, results, errors = [], [], []
         @self.capture_callback
-        def record(*row):
+        def record(*row, **kwargs):
             if row[3] == 'provider request completed':
                 entered.set()
                 self.assertTrue(release.wait(3), "send/recorder release timed out")
