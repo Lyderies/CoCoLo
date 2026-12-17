@@ -129,6 +129,19 @@ class RunnerWriteProfileTests(LauncherFixture, unittest.TestCase):
         self.assertEqual([], self.podman.commands('create'))
         self.assertFalse(child_launch.runner_session_active())
 
+    @requirements('G4C-2', 'GL-LAUNCH-1')
+    def test_precreate_fspath_typeerror_retires_runner_receipt_and_writer(self):
+        launcher = self.launcher()
+        class BadPath:
+            def __fspath__(self):
+                raise TypeError('invalid workspace')
+        with self.assertRaisesRegex(TypeError, 'invalid workspace'):
+            launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
+                workspace=BadPath(), run_tag='0'*32, deadline_ns=self.deadline(), networked=False)
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertFalse(child_launch.runner_session_active())
+        self.assertNotIn(self.token, launcher._bound)
+
     @requirements('G4C-1', 'GL-LAUNCH-1')
     def test_postcreate_preparation_error_keeps_runner_session_and_writer(self):
         from codex_agents.codex_preparation import PreparationError

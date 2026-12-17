@@ -573,18 +573,38 @@ class TransitionTests(MachineLaunchCase):
         started = self.start(launcher)
         self.assertEqual('cocolo', started.machine)
         self.assertEqual('started', self.launch_journal.entry(token)['state'])
-        self.assertIn('cocolo', self.machines_used(self.fake.raw_calls))
+        self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
+        self.assertEqual({'cocolo'}, self.machines_used(self.fake.raw_calls))
 
     @requirements('S19b-2c', 'G4C-1')
     def test_new_machine_still_refuses_an_unregistered_workspace(self):
         launcher = self.launcher()
         self.write({'machine': self.machine()})
-        self.prepared(launcher)
+        token = self.prepared(launcher)
         before = len(self.fake.raw_calls)
-        with self.assertRaises(codex_preparation.PreparationError):
+        with self.assertRaisesRegex(codex_preparation.PreparationError, 'preparation_not_authorized'):
             self.start(launcher)
         self.assertEqual(before, len(self.fake.raw_calls))
         self.assertEqual({}, self.fake.containers)
+        self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
+        self.assertEqual('intent', self.launch_journal.entry(token)['state'])
+
+    @requirements('S19b-2c', 'G4C-1')
+    def test_ordinary_launch_accepts_unregistered_shared_workspace(self):
+        self.write({'machine': self.machine()})
+        launcher = container_launch.launcher_for('cocolo-test-project', self.launch_journal,
+            self.config, runtime_options=self.options)
+        self.addCleanup(launcher.close)
+        self.workspace = self.root / 'bridge-inputs' / 'ordinary'
+        self.workspace.mkdir(parents=True, mode=0o700)
+        token = self.prepared(launcher)
+        started = self.start(launcher)
+        self.assertEqual({}, launcher._preparations)
+        self.assertIsNone(codex_preparation.preparation_at(os.path.realpath(self.workspace)))
+        self.assertEqual('cocolo', started.machine)
+        self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
+        self.assertEqual('started', self.launch_journal.entry(token)['state'])
+        self.assertEqual({'cocolo'}, self.machines_used(self.fake.raw_calls))
 
     @requirements('S19b-2c', 'G4C-1', 'G4C-2')
     def test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not(self):
