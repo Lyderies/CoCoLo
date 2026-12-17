@@ -36,3 +36,30 @@ compared unchanged before updating. No historical release or engine pin changes.
   identifier scanner reads the dotted form as a hostname). Inventory container_launch.py bacffccc -> 287f976c.
 - golive_spawn_inventory.json also takes the batch 0.8.113 merged-head re-pin (05dcbea46: 11 entries of other units' modules), since this
   branch starts at 3ddb2e6bd, before that re-pin.
+
+## Fix round 1 (2026-12-18, D1849)
+
+- H-G4C-3: switch witness signals after the first successful ownership guard ->
+  after the second successful guard, before the contested creation lock. Removing
+  only the under-lock guard deterministically produces one forbidden create.
+- H-G4C-3: unrelated stop's thread completed -> thread completed AND its named
+  primitive ran while the first primitive remained blocked.
+- H-G4C-3: 0.5-second scheduling/elapsed assertions -> 5 seconds; listener witness
+  1-second completion / 2-second joins -> 5-second completion / 10-second joins;
+  stop barriers and joins 3/4 seconds -> 10 seconds. The injected acquisition
+  timeout remains 0.05 seconds, and all death, retry and zero-create assertions
+  remain. These generous outer bounds test boundedness without depending on load.
+- New witnesses strengthen G4C-1/G4C-2: shared-runtime budget isolation, missing or
+  conflicting inspect identity, changed workspace spelling, first-stop retry after
+  an in-flight launch, record-lock retry/bounded primitive recording, runner
+  journal-read and post-claim retirement, short map-lock sections and operation-map
+  pruning. Existing machine-set/refusal assertions are unchanged.
+
+Only the following four inventory rows change; every process-site key and call
+expression was compared against HEAD and remains identical. No other module pin
+or release record changes.
+
+| Module | Old -> new AST SHA256 | Rows |
+| --- | --- | --- |
+| `codex_agents/container_launch.py` | `287f976ce94c612c4f5e9b3a15399ea1c8cf42e562e52bdd783b67c07828407d` -> `44e4c560c62ccafe337250d8e126a139014bc868a7ed22db7e75f62bbf63c0a7` | 1 |
+| `codex_agents/container_runtime.py` | `f87d144c704b8286fad09d1651e69a2fc2c8f667639d34a909c5ded248742a61` -> `ce372ad5a5b48f2a82817dd09d3667fd33fed34b8d03cd0dbc2ffe53da3627c6` | 3 |

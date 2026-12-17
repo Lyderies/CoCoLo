@@ -1,102 +1,126 @@
-# Cd status: candidate, native acceptance pending
+# Cd status: Fix round 1 — candidate, native acceptance pending
 
 COCOLO-EXCEPTION via tools/cocolo-builder.sh. Worktree g4cd, branch fix/114-cd,
-base 3ddb2e6bd (0.8.113). Codex sandbox: all changes uncommitted; no commit attempted.
-Runner and containers remain OFF. No changes to SETTINGS, ACTIVATION_BLOCKERS,
-contained_custody.py, codex_preparation.py, runtime release/version records or
-installed services. All workloads/engines in this unit are fake.
+starting HEAD cd3c9bdbb; branch base 3ddb2e6bd (0.8.113). Codex sandbox: changes
+remain uncommitted; no commit attempted. Runner and containers remain OFF.
+Fakes only; no real credentials, installed services, SETTINGS, activation blockers,
+release records, codex_preparation.py or contained_custody.py were changed.
+Read the complete worker reply and vresult.json from review run
+040-g4-cd-review-run-20261218-081920 plus the external builder/control/lifecycle rules.
 
-Read the external builder/control/lifecycle rules, Accepted dark (D1884) and both
-worker/verifier confirm2 results plus the independent decision verifier. Requirements
-were written before tests and implementation. H-G4C-1..4 below refer to D1884's Cd
-activation blockers, not the older same-number mounted-object/native/orphan hand-offs.
+## Repairs and deterministic witnesses
 
-| Incoming blocker | Implementation / production-entry evidence |
+The accepted requirements are H-G4C-1..4 / G4C-1/G4C-2 in REQUIREMENTS.md and the
+2026-12-18 fix brief. The following tests were observed RED before their repair,
+then GREEN in focused wrapper runs (final validation below). Test names are in
+`packages/codex-agents/tests/test_container_launch.py` unless qualified.
+
+| Finding | Repair and red witness |
 | --- | --- |
-| H-G4C-1 / G4C-1 | Launcher registration checks pending lane claims and registered preparations atomically under the lane registry lock. Weak identity snapshots use the runtime's Darwin-aware canonicalizer, device/inode and ancestor identities for overlap/alias recognition. Admission, cleanup lookup and row selection use the same representation. Tests: `test_overlapping_tree_claims_are_rejected_in_both_directions`, `test_alias_identity_cannot_bypass_foreign_custody`, `test_darwin_case_alias_keeps_foreign_owner`, `test_cleanup_equivalent_workspace_string_still_stops_live_child`. All RED -> GREEN through launcher calls on the production ProjectRuntime-bound lane; Darwin case-alias witness ran on this filesystem, engine fake. Internal lane claims remain reservation inputs; successful launcher registration is the admission gate. |
-| H-G4C-2 / G4C-2 | Runtime record callback checks intent only. `record.creating` books uncertain engine effects; `record.created` establishes the generation only after successful create. `record.observed` preserves inspected ID/cgroup before checks/journal/delivery can fail. Every stop merges independently retained metadata; failed composite cleanup remains retryable. Generic proven pre-create exceptions retire runner receipts/writers; uncertain creates keep custody. `test_precreate_argument_failure_does_not_establish_generation`, `test_late_stop_after_recorded_keeps_full_metadata_on_failed_delivery`, `test_precreate_fspath_typeerror_retires_runner_receipt_and_writer`: RED -> GREEN; paired post-create receipt retention and existing primitive/composite proof witnesses PASS. |
-| H-G4C-3 / G4C-1/2 | Per-token creation locks replace launcher-wide serialization. Guard runs after acquisition. Row/run/record acquisition waits are bounded (5 seconds, uncertainty retains custody; timed-out stop queues retry). Documented order: row -> run -> record; registry/map locks never wait for those locks. Thread-local deferral releases listener callbacks only after the calling thread has released its row/run locks; stop/retry also notify outside record locks. `test_switch_off_while_waiting_for_creation_lock_refuses_before_create`, `test_slow_stop_does_not_block_unrelated_run`, `test_contested_run_stop_has_bounded_wait_and_retains_retry`, `test_stop_listener_runs_outside_creation_and_record_locks`: RED -> GREEN. Existing direct/request/retry intent-create interleavings PASS and collect both threads' exceptions. |
-| H-G4C-4 / G4C-1 | Restored exact machine-set equality, post-start journal machine, precise negative reason and journal machine/intent. Classification witness now uses an unregistered source in the actual namespace (ownership cannot supply the refusal). Separate ordinary-launch witness successfully launches an unregistered bridge-input leaf inside the shared root, without binding/registration, on exactly cocolo with started journal. All restored/new witnesses PASS. |
+| Shared-runtime deadline / G4C-2 | Thread-local, nested custody budgets replace the runtime-global deadline; complete_custody, owner retirement and gone consume the calling operation's budget. `test_overlapping_shared_runtime_cleanup_keeps_each_budget` forced one cleanup to finish while another remained inside reconciliation. |
+| Inspect metadata / G4C-2 | Missing fields preserve valid known metadata; malformed identity refuses delivery and a conflicting inspected ID refuses before changing descriptors. `test_partial_inspection_preserves_created_identity` and `test_conflicting_inspection_preserves_created_identity` inspect metadata at the read-back boundary and test a later partial stop. |
+| H-G4C-3 / G4C-1/2 | Stop-record acquisitions are bounded, including primitive recording; timed-out stops queue retries. Every retry timestamp uses one dedicated short lock and coherent due checks. Filesystem snapshots and login/journal I/O run outside registry/map locks. Admission/identity operations use bounded per-dispatch/session locks. Red: `test_record_lock_timeout_queues_retry_and_launch_cleanup_is_bounded`, `test_primitive_recording_never_waits_without_deadline`, `test_preparation_identity_inspection_runs_outside_registry_lock`; profiles tests `test_runner_login_io_runs_outside_map_lock`, the before/after/restore identity I/O tests, and `test_slow_login_reservation_does_not_block_unrelated_session`. |
+| Changed workspace / G4C-1 | Retain the registered absolute spelling alongside canonical path/inode. The original pathname becoming a symlink still selects its custody row and refuses changed custody before claiming success or closing the row. `test_changed_workspace_spelling_refuses_cleanup_with_live_child`. |
+| Runner retirement / G4C-2 | Invocation-local create state drives retirement independently of another journal read. Writer finish runs on proven pre-create failures; only that writer's matching runtime leases are removed after finish. Profiles: `test_persistent_journal_read_failure_finishes_runner_writer`, `test_postclaim_argument_failure_removes_only_matching_runner_lease`. Existing uncertain-create retention witness passes. |
+| Determinism / G4C-1/2 | Switch witness now synchronizes after the second guard; removing only the under-lock guard was observed RED with one forbidden create, then restored. Unrelated-stop witness requires the second primitive, not merely thread completion. Outer waits are generous; lock acquisition uses an injected 0.05-second timeout. `test_launch_lock_timeout_queues_first_stop_and_retry_runs_primitive` holds a launch with no prior stop and proves the later retry invokes the primitive and removes the child. |
+| Retirement LOW / G4C-2 | Reference-counted run locks include waiters and disappear only after the last user leaves. Completed custody prunes create attempts and full generation metadata; stop/death proofs remain available for repeat stops and preparation retirement. `test_retirement_prunes_operation_maps_without_repeating_stop` was RED before pruning. |
 
-## Evidence
+The initial expanded red wrapper had 143 tests, eight failures and one error in
+29.844 seconds (including the unchanged activation failure); the incomplete
+inspection fixture was corrected to reach read-back, and its two separate tests
+then failed on lost/conflicting IDs. The Busy-lock fixture was corrected to have
+both context-manager methods; its red result then explicitly identified the
+unbounded wait. Additional map-lock and retirement red witnesses ran separately.
+No raw logs or evidence files were added to the repository.
 
-- Initial RED wrapper: 170 tests / 32.588 s, 9 failures / 1 error; corrected/expanded
-  RED: 131 tests / 57.089 s, 11 failures / 0 errors. Expanded baseline RED against
-  unchanged HEAD product bytes: 173 tests / 39.009 s, 13 failures / 2 errors.
-  Candidate product bytes were restored afterward. Red results include the two
-  unchanged sandbox baseline failures below. New fixture corrections are recorded
-  here, not hidden as product regressions: journal state uses `gone` rather than a
-  helpers-only `container_gone` field; late-stop removal must be uncertain; unrelated
-  stop needs a real journal intent; ordinary layout compatibility uses a permitted
-  bridge-input leaf. Darwin alias baseline fails with the wrong late runtime
-  refusal; candidate refuses at preparation admission before create.
-- Latest required seven-module wrapper: 218 tests / 45.003 s, 2 baseline failures,
-  zero errors. Launch, contained preparation, project runtime, runner profiles and
-  lifetime PASS, including all new witnesses. Only failures: activation control
-  route lacks sandbox boot identity (`custody['boot'] is None`) and machine wiring
-  expects `machine_memory` but receives `guest_mounts_incomplete`; both reproduced
-  against unchanged HEAD. Real-engine skip retained.
-- Inventory pins and all assertion restorations are listed old -> new in
-  assertions.md. Process-site keys and call expressions are unchanged.
-- Final expanded wrapper: **394 tests / 94.653 s, 55 failures / 1 error**.
-  All Cd witnesses and unchanged seam scans PASS. Expanded HEAD replay (runtime,
-  launch journal, inventory, lifetime, activation): **134 tests / 13.278 s,
-  54 failures / 1 error**, reproduces every final failure identity except the
-  separately HEAD-reproduced machine-memory assertion above. The runtime failures
-  are early mount-inspection refusals; journal failures include explicit
-  process_tracking_unavailable; the runtime error follows a refused/removed fake
-  container. Inventory has eight unchanged HEAD modules with stale hashes
-  (contained_transport, contained_custody, egress_proxy, login_proxy, login_store,
-  result_scrubbing, review_runner, runner). These pins were not altered. The two
-  initial expanded seam-scan failures were Cd regressions: explicit _Tree
-  construction fixed both without changing either assertion.
-- Catalogue regenerated twice byte-identically: SHA256
-  dfa031eb9874eeec2adabde269e9250225ad6e9ca6b54d2e75bc15674281a4ea.
-  Final root metadata wrapper passed **9 tests / 17.966 s**. Final catalogue
-  execution of all three touched test modules plus lifetime/activation:
-  **173 tests / 30.6 s**, **metadata_errors: []**, budget_failures: []. Only failed
-  units are activation and machine wiring on the same two HEAD baseline assertions;
-  every new/changed witness passes through the catalogue. Review-verdict catalogue
-  validation also reports metadata_errors: [] in the expanded run.
-- Whole-repository pinned Ruff and git diff --check PASS on the final candidate.
-  All runs have ended; no test/review/full run remains in flight.
+## Validation and matched base
 
-## Remaining acceptance
+- Clean, separate base checkout: `/private/tmp/g4cd-fix1-base`, detached at
+  **3ddb2e6bd**, no source/test overlays. Wrapper ran launch, machine wiring,
+  profiles, host slots, recovery, runtime, stop, contained preparation, project
+  runtime, launch journal, identity, activation, lifetime and inventory:
+  **450 tests / 364.304 seconds; 99 failures, one error**.
+- Intermediate candidate broad wrapper: the same modules except inventory:
+  **470 tests / 363.644 seconds; 97 failures, one error**. Every one of its 98
+  failing identities (including parameterized subcases and the error) also failed
+  on the clean branch base. No candidate-only failure. This supersedes comparisons
+  against 0.8.112. Final candidate validation is recorded below.
+- The four host-slot failures (M1_M3_M4 and all three PREPCLEAN preparation-cleanup
+  cases) and recovery C4 lost-service stop failure reproduce on base with
+  `collector endpoint could not be created`. Machine wiring's `machine_memory`
+  versus `guest_mounts_incomplete`, activation's missing boot identity, runtime's
+  early effective-mount refusals/error, and stop/journal process-tracking/watchdog
+  failures likewise reproduce on base. No assertion was changed to conceal them.
+- Transient candidate setup failures were corrected: catalogue generation initially
+  used Python without Hypothesis; rerunning with the required read-only test venv
+  succeeded. The pending catalogue/inventory mismatches were fixed, including
+  preserving the embedded process-site key when adding the thread-local import.
+- Catalogue regenerated twice byte-identically, SHA256
+  `09dd3b6e52ed69bc0305d81d87fd61ae6a9b4ce135abbe7f2a2cc17317ba2501`.
+  Root metadata + S1 catalogue wrapper: **nine tests / 21.494 seconds, PASS**.
+  Catalogue execution: **149 tests**, `metadata_errors: []`, `budget_failures: []`;
+  only failed unit was activation on the same base-reproduced boot assertion.
+- Runtime inventory changes and existing assertion old -> new mappings are in
+  assertions.md. Only the two touched modules' hashes change, across four rows;
+  process-site keys and expressions were compared unchanged. Whole-tree pinned
+  Ruff and git diff --check pass.
 
-This is unit proof, not permission to activate. Primary native affected/review
-acceptance remains required. Inherited G4C mounted-object-through-start, G2
-production caller, inventory review and recorded/orphan/restart cleanup obligations
-remain open in their original receiving units; this unit does not reassign them.
-No new owner decision is requested. No full/heavy run has been started.
+### Final frozen-source validation
 
-The outside-sandbox named replay was rejected by automatic approval review:
-`approval request failed`; no further reason was supplied and no native run started.
-Primary native command, from the external control repository (includes the full
-container-stop module for native stop/process acceptance before review):
+- Required final **16-module codex wrapper: 545 tests / 364.077 seconds;
+  97 failures, one error**. Compared every failing identity, including every named
+  subcase and the runtime error, against the clean 3ddb2e6bd run: **all 98 match;
+  zero candidate-only failures**. Launch, profiles, identity, inventory,
+  review-verdict/catalogue, dispatch, contained preparation, project runtime and
+  lifetime modules pass, including every new or strengthened witness.
+- Final root metadata/S1 wrapper: **nine tests / 21.411 seconds, PASS**.
+- Final catalogue execution: **149 tests**, slowest module 47.0 seconds;
+  `metadata_errors: []`, `budget_failures: []`. Only failed unit is activation's
+  base-reproduced missing boot identity. Run records were directed to /dev/null.
+- Every final failure below also fails on clean base 3ddb2e6bd; counts include
+  parameterized subcases. None is classified only by resemblance to an older base.
 
-```text
-tools/run-tests.sh ~/Code/temp/g4cd fix/114-cd codex tests.test_container_launch tests.test_container_machine_wiring tests.test_contained_preparation tests.test_project_runtime tests.test_container_runtime tests.test_container_launch_journal tests.test_s26_container_dispatch tests.test_golive_profiles tests.test_golive_git_inventory tests.test_review_verdict_required tests.test_lifetime_cap_guard tests.test_golive_activation tests.test_container_stop
-```
+| Final failing module | Final outcome | Also fails on 3ddb2e6bd |
+| --- | --- | --- |
+| test_container_stop | 39 failures; process tracking / watchdog process witnesses unavailable in sandbox | Yes, every identity |
+| test_host_slots | Four failures: M1_M3_M4 and three PREPCLEAN cases; collector endpoint unavailable | Yes, all four |
+| test_container_recovery | One C4 lost-service stop failure; collector endpoint unavailable | Yes |
+| test_container_machine_wiring | One machine-memory / incomplete guest-mount refusal mismatch | Yes |
+| test_container_runtime | 46 failures and one error following early effective-mount refusal | Yes, every identity/subcase |
+| test_container_launch_journal | Five process-tracking / refused-start consequence failures | Yes, all five |
+| test_golive_activation | One missing sandbox boot identity | Yes |
+
+Whole-tree pinned Ruff, git diff --check, unchanged process-site key/call checks
+and final inventory assertions pass. The clean base checkout still has no changes.
+All wrapper/catalogue runs have ended; no test, review or heavy/full run remains
+in flight. Native socket/process/mount acceptance remains open to the primary;
+this sandbox comparison is not a native acceptance claim.
 
 ## Outgoing hand-offs
 
-- **H-G4CD-NATIVE-1** — Source this STATUS.md native-command block and
-  packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_launch.py:2156
-  (`stop` bounded/serialized paths). Obligation: native
-  replay of the complete list above after the primary commits the candidate;
-  investigate any non-baseline failure before accepting. Proof: native + review.
-  Receiver: primary, Cd acceptance/batch integration. Open; automatic approval
-  rejection prevented this builder's native replay.
-- **H-G4CD-BASE-1** — Source
-  packages/codex-agents/tests/golive_spawn_inventory.json:259 and the eight unchanged
-  module rows listed in Evidence. Obligation: review/reconcile the batch's stale
-  inventory pins, and classify the HEAD runtime/journal failures natively. Proof:
-  review + native. Receiver: primary, batch inventory/affected acceptance. Open;
-  not a request to weaken or bypass inventory assertions.
+- **H-G4CD-NATIVE-1** — Source
+  `packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_launch.py:2266`
+  (`stop`) and `:2117` (`complete_custody`). Obligation: primary native replay of
+  the final module list below and review of final candidate bytes; sandbox process
+  and socket restrictions prevent native acceptance here. Proof: native + review.
+  Receiver: primary, Cd acceptance/batch integration. Open. No activation authority.
+- **H-G4CD-BASE-1** — Prior inventory/base-classification obligation is now supported
+  by an actual clean 3ddb2e6bd replay. All intermediate candidate failures match
+  that base; final inventory pins cover only this unit's two touched modules.
+  Primary still confirms native classification of socket/process/mount failures.
+  Proof: native + review. Receiver: primary, batch affected acceptance. Open.
 
-Red-test files for the primary's separate red commit:
-`packages/codex-agents/tests/test_container_launch.py`,
-`packages/codex-agents/tests/test_container_machine_wiring.py`,
+Primary final native command (from the external control repository):
+
+```text
+tools/run-tests.sh ~/Code/temp/g4cd fix/114-cd codex tests.test_container_launch tests.test_container_machine_wiring tests.test_golive_profiles tests.test_host_slots tests.test_container_recovery tests.test_container_runtime tests.test_container_stop tests.test_contained_preparation tests.test_project_runtime tests.test_container_launch_journal tests.test_golive_identity tests.test_golive_git_inventory tests.test_review_verdict_required tests.test_s26_container_dispatch tests.test_lifetime_cap_guard tests.test_golive_activation
+tools/run-tests.sh ~/Code/temp/g4cd fix/114-cd root test_generate_test_metadata tests.test_s1_launch_metadata
+```
+
+Inherited mounted-object identity through start, production G2 and orphan/restart
+acceptance remain with the primary in their original receiving units. No new owner
+decision or activation is requested. No heavy/full run was started.
+
+Red-test files for the primary's red/green commit handling:
+`packages/codex-agents/tests/test_container_launch.py` and
 `packages/codex-agents/tests/test_golive_profiles.py`.
-Temporary evidence is retained under /private/tmp/g4cd-* and wrapper folders
-/private/tmp/claude-501/rt-g4cd-* for owner cleanup; durable results are summarized here.

@@ -1767,6 +1767,8 @@ class ContainerRuntime:
         self.workspace_base = workspace_base if workspace_base is not None else (
             None if machine_spec is None else machine_spec.workspace_base)
         self.state_root = Path(state_root) if state_root is not None else Path(pwd.getpwuid(os.getuid()).pw_dir).resolve() / '.local/state/codex-agents'
+        from threading import local as _thread_state
+        self._custody_context = _thread_state()
         self._login_leases = {}
         self._login_kinds = {}  # Same lifetime as each owned lease; retain its launch-domain provenance.
         # S26 review r1: False (HM-1 while the container switch is off) never opens anything under login-locks.
@@ -1861,6 +1863,8 @@ class ContainerRuntime:
                                    + _first_line(result.stderr)))
         try:
             rows = json.loads(result.stdout)
+            if not isinstance(rows, list) or rows and not isinstance(rows[0], dict):
+                raise ValueError('invalid inspection shape')
             return rows[0] if rows else None
         except (ValueError, IndexError, TypeError, RecursionError):
             raise _Refused(Refusal("podman_failed", "podman's inspect answer was not readable")) from None
@@ -2315,11 +2319,17 @@ class ContainerRuntime:
             if info is None:
                 problems = ["the container vanished right after it started"]
             else:
-                cgroup_path = (info.get("State") or {}).get("CgroupPath") or ""
-                container_id = str(info.get("Id") or "")
+                state = info.get('State')
+                cgroup_path = state.get('CgroupPath', '') if isinstance(state, dict) else ''
+                container_id = info.get('Id')
+                valid_id = isinstance(container_id, str) and bool(container_id)
+                valid_cgroup = isinstance(cgroup_path, str)
                 if observed is not None:
-                    observed(container_id, cgroup_path)
-                checks, problems = self._start_checks(spec, identity, info, backstop)
+                    observed(container_id if valid_id else '', cgroup_path if valid_cgroup else '')
+                if not valid_id or not valid_cgroup:
+                    problems = ['the container inspection identity or cgroup was unreadable']
+                else:
+                    checks, problems = self._start_checks(spec, identity, info, backstop)
             if not problems and spec.deadline_at_ms is not None:
                 # Profile probes may have blocked since the first read-back. No task bytes before fresh proof.
                 problem = self._delivery_deadline_problem(spec, identity, container_id)
