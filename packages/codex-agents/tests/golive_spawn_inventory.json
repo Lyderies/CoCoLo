@@ -560,15 +560,15 @@
   "module_ast_sha256": "61149cb68835a86c37b166a0a88b27e39562f035915625720a3ede728f979cd9"
  },
  "codex_agents/owner_vm_login.py": {
-  "module_ast_sha256": "eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153"
+  "module_ast_sha256": "b4fa9df5595e0bd9aed9bc75d79175eee906264618346816295878fd70551240"
  },
  "codex_agents/owner_vm_login.py:ProviderSignIn._login:subprocess.Popen:0": {
   "call": "subprocess.Popen(launch.argv, env=launch.environment, cwd=self.home, start_new_session=True, umask=63)",
-  "module_ast_sha256": "eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153"
+  "module_ast_sha256": "b4fa9df5595e0bd9aed9bc75d79175eee906264618346816295878fd70551240"
  },
  "codex_agents/owner_vm_login.py:ProviderSignIn._observation_popen:subprocess.Popen:0": {
   "call": "subprocess.Popen(launch.argv, cwd=self.home, env=launch.environment, start_new_session=True, umask=63, **pipes)",
-  "module_ast_sha256": "eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153"
+  "module_ast_sha256": "b4fa9df5595e0bd9aed9bc75d79175eee906264618346816295878fd70551240"
  },
  "codex_agents/patch_out.py": {
   "module_ast_sha256": "190f1dd98a498b72b96132c458fc4d6c64a2f9c2cb340f8f2f3cdb8495079cdb"

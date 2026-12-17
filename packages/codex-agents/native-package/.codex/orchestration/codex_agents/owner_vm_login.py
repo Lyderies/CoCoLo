@@ -151,23 +151,45 @@ class _AnchoredProcess:
         return self._cleanup()
 
 
-def _remove_staging(home, *, deadline):
-    """Incremental, non-following removal with checks around every filesystem step."""
-    def remove(folder):
+def _remove_staging(home, *, deadline, root_identity=None):
+    """Remove only opened directory identities, relative to pinned descriptors."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+    def same(left, right):
+        return (left.st_dev, left.st_ino) == (right.st_dev, right.st_ino)
+
+    def remove(parent, name, expected=None):
         _check_deadline(deadline)
-        with os.scandir(folder) as entries:
-            for entry in entries:
-                _check_deadline(deadline)
-                if entry.is_dir(follow_symlinks=False):
-                    remove(Path(entry.path))
-                else:
+        before = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        directory = os.open(name, flags, dir_fd=parent)
+        try:
+            opened = os.fstat(directory)
+            if not same(before, opened) or expected is not None and not same(expected, opened):
+                raise ValueError('sign-in staging directory changed')
+            with os.scandir(directory) as entries:
+                for entry in entries:
                     _check_deadline(deadline)
-                    os.unlink(entry.path)
-                _check_deadline(deadline)
-        _check_deadline(deadline)
-        os.rmdir(folder)
-        _check_deadline(deadline)
-    remove(home)
+                    info = os.stat(entry.name, dir_fd=directory, follow_symlinks=False)
+                    if stat.S_ISDIR(info.st_mode):
+                        remove(directory, entry.name, info)
+                    else:
+                        _check_deadline(deadline)
+                        os.unlink(entry.name, dir_fd=directory)
+                    _check_deadline(deadline)
+            _check_deadline(deadline)
+            if not same(os.stat(name, dir_fd=parent, follow_symlinks=False), opened):
+                raise ValueError('sign-in staging directory changed')
+            os.rmdir(name, dir_fd=parent)
+            # The final successful rmdir is completion, even if it used the last tick.
+        finally:
+            os.close(directory)
+
+    _check_deadline(deadline)
+    parent = os.open(home.parent, flags)
+    try:
+        remove(parent, home.name, root_identity)
+    finally:
+        os.close(parent)
 
 
 def _staging_idle(home):
@@ -190,7 +212,6 @@ def _stop_writers(process, *, deadline=None):
             except ChildProcessError:
                 pass  # no longer our anchor; never signal a reused group
             else:
-                _check_deadline(deadline)
                 if os.getpgid(process.pid) != process.pid or os.getsid(process.pid) != process.pid:
                     return False
                 os.killpg(process.pid, signal.SIGKILL)
@@ -223,8 +244,22 @@ class ProviderSignIn:
         self.staging_lock = None
         self.cleanup_deadline = None
         self.cleanup_expired = False
+        self.observation_started = None
+        self.expired_attempts = set()
+        self.staging_fd = None
+        self.staging_identity = None
+        self.staging_removed = False
+
+    def _resume_cleanup(self):
+        # Observation is active provider work, not part of the cleanup allowance.
+        # Preserve the remaining allowance rather than starting another budget.
+        if self.observation_started is not None:
+            if self.cleanup_deadline is not None:
+                self.cleanup_deadline += time.monotonic() - self.observation_started
+            self.observation_started = None
 
     def _cleanup_budget(self):
+        self._resume_cleanup()
         if self.cleanup_expired:
             raise TimeoutError('sign-in cleanup already expired; retain staging')
         if self.cleanup_deadline is None:
@@ -233,25 +268,28 @@ class ProviderSignIn:
             _check_deadline(self.cleanup_deadline)
         except TimeoutError:
             self.cleanup_expired = True
-            self.writers_gone = False
             raise
         return self.cleanup_deadline
 
     def _stop_writer(self, process):
-        try:
-            deadline = self._cleanup_budget()
-            gone = _stop_writers(process, deadline=deadline)
-            self._cleanup_budget()
-            return gone
-        except TimeoutError:
+        self._resume_cleanup()
+        if self.cleanup_deadline is None:
+            self.cleanup_deadline = time.monotonic() + 4
+        if id(process) in self.expired_attempts:
             return False
+        # Always enter the anchored termination helper, including at expiry. Its
+        # deadline bounds waiting/inspection, never the ownership-checked signal.
+        gone = _stop_writers(process, deadline=self.cleanup_deadline)
+        try:
+            self._cleanup_budget()
+        except TimeoutError:
+            self.expired_attempts.add(id(process))
+            return False
+        return gone
 
     def _cleanup_writers(self):
-        if self.cleanup_expired:
-            self.writers_gone = False
-            return
         self.processes = [process for process in self.processes if not self._stop_writer(process)]
-        self.writers_gone = not self.processes and not self.launch_uncertain and not self.cleanup_expired
+        self.writers_gone = not self.processes and not self.launch_uncertain
 
     def environment(self):
         return {
@@ -372,6 +410,11 @@ class ProviderSignIn:
                 _remove_staging(home, deadline=deadline)
         _check_deadline(deadline)
         self.home = Path(tempfile.mkdtemp(prefix='.vm-signin-', dir=self.state.root))
+        self.staging_fd = os.open(self.home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        current, opened = self.home.lstat(), os.fstat(self.staging_fd)
+        self.staging_identity = opened
+        if (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino):
+            raise ValueError('sign-in staging directory changed')
 
     def prepare(self):
         # Called by the owner entry before reserving/invalidation of any identity.
@@ -434,6 +477,7 @@ class ProviderSignIn:
         try:
             if selected is not self.selected or self.home is None or not self.writers_gone:
                 return None
+            self.observation_started = time.monotonic()
             refuse_native(selected.provider, 'observation')
             environment = self.environment()
             if selected.provider == 'codex':
@@ -471,29 +515,34 @@ class ProviderSignIn:
             self._cleanup_budget()
             return identity['account_fingerprint'] if self._publish() else None
         finally:
+            self._resume_cleanup()
             self._cleanup_writers()
 
     def close(self):
         try:
-            deadline = self._cleanup_budget()
             self._cleanup_writers()
-            gone = not self.processes and not self.cleanup_expired
-            if gone and self.launch_uncertain:
-                gone = _session_gone(None, deadline=deadline)
-                if gone:
+            if self.staging_removed:
+                return True
+            deadline = self._cleanup_budget()
+            if self.launch_uncertain:
+                if _session_gone(None, deadline=deadline):
                     self.launch_uncertain = False
-            self.writers_gone = gone
-            if gone and self.home is not None:
-                self._cleanup_budget()
-                _remove_staging(self.home, deadline=deadline)
-            return gone
+            self.writers_gone = not self.processes and not self.launch_uncertain
+            if not self.writers_gone:
+                return False
+            if self.home is not None:
+                _remove_staging(self.home, deadline=deadline, root_identity=self.staging_identity)
+            self.staging_removed = True
+            return True
         except TimeoutError:
             self.cleanup_expired = True
-            self.writers_gone = False
             return False
         except Exception:
             return False
         finally:
+            if self.staging_fd is not None:
+                os.close(self.staging_fd)
+                self.staging_fd = None
             if self.staging_lock is not None:
                 os.close(self.staging_lock)
                 self.staging_lock = None
@@ -512,6 +561,7 @@ def main(argv=None):
         print('CoCoLo provider sign-in requires the Linux VM; nothing was changed.')
         return 1
     transaction = None
+    cleanup_complete = True
     try:
         state = CollectorPaths(args.state_root)
         state.digest_key()  # existing account key, never create a second fingerprint namespace
@@ -523,7 +573,12 @@ def main(argv=None):
     except Exception:
         result = 'CoCoLo VM sign-in could not be prepared; check its state and sign in again.'
     finally:
-        if transaction is not None and not transaction.close():
-            print('CoCoLo sign-in writers could not be confirmed stopped; private sign-in state was retained.')
+        if transaction is not None:
+            cleanup_complete = transaction.close()
+            if not cleanup_complete:
+                if transaction.writers_gone:
+                    print('CoCoLo sign-in writers stopped; staging removal incomplete; private sign-in state was retained.')
+                else:
+                    print('CoCoLo sign-in writers could not be confirmed stopped; private sign-in state was retained.')
     print(result)
-    return 0 if result == 'CoCoLo sign-in identity is bound.' else 1
+    return 0 if cleanup_complete and result == 'CoCoLo sign-in identity is bound.' else 1
