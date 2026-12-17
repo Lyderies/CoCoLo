@@ -1363,6 +1363,13 @@
   "source": "tests/requirements/ci-owner-state.json#CI-OWNER-STATE-2",
   "statement": "A module-level probe that starts a process while a test module is imported (the real-podman probe) runs under a private prepared owner state, so importing the module succeeds on a fresh runner account; the spawn guard is unchanged."
  },
+ "CI113-1": {
+  "checks": [
+   "root:test_setup_vm_flow.VmFlowTests.test_a_size_and_an_explicit_yes_run_exactly_the_plan_and_store_the_setting"
+  ],
+  "source": "tests/requirements/113ci.json#CI113-1",
+  "statement": "The VM-flow tests avoid real Podman and machine access on every host and verify that Darwin resolves the stored spec when the named machine is running."
+ },
  "CIF-1": {
   "checks": [
    "codex:tests.test_s13_budgets.TestBoundTests.test_CIF_1_local_returns_the_exact_value_and_ci_multiplies_by_the_factor",
