@@ -40,7 +40,7 @@ stopped (existing AB4, lane C/Cd / U21 obligation); A1 does not claim that gate.
 | Terminal removed retention | Retained until private cleanup succeeds. `removed` is persisted only after shared removal and resolution of all detachment bindings. It short-circuits shared reopening on later authorized retries. Runner-off still refuses and keeps custody even for terminal records. `test_terminal_removed_custody_survives_private_cleanup_failure` and existing `test_removed_phase_does_not_reopen_or_scan_shared_root` prove this policy. |
 | Marker lookup errors other than ENOENT | Implemented fail-closed observation: only ENOENT means absent. When both internal custody files are missing, external marker presence OR a lookup error prevents host fallback and private deletion. Existing absent-private logic also retains on non-ENOENT. `test_marker_lookup_error_and_marker_only_crash_retain_private_custody` reaches both cleanup entries and forbids private removal. |
 | Marker-only crash leaks | Explicitly retained with custody. The marker has no root/run identity and cannot authorize scanning/adoption/deletion. No automatic marker-only GC is introduced; manual adjudication or a later explicitly authorized recovery design must establish shared absence. Serialization and invalid-component assertions now require retained private custody and exact external marker bytes; zero shared writes remain required. |
-| Rejection-list qualification | A bounded quarantine of actually sampled rejected dev/ino pairs within THIS custody record, not a general ownership list, path blacklist, cross-record ban or proof of absence. Never adopt an entry merely because it is absent from the list. Durable staging bindings and expected identities remain necessary; read-only preflight protects incomplete rejection persistence. Inode reuse can conservatively retain custody; it never grants deletion. Saturation cannot silently reset the list. |
+| Rejection-list qualification | A bounded quarantine of actually sampled rejected dev/ino pairs within THIS custody record, not a general ownership list, path blacklist, cross-record ban or proof of absence. Never adopt an entry merely because it is absent from the list. Durable staging bindings and expected identities remain necessary. Pending leaf/preflight intent blocks retries if evidence persistence fails; removal_begun is persisted before freeing the run inode and forbids later inode-only adoption. See Fix round 1; this protection must not be inferred from rejection-list membership alone. Saturation cannot silently reset the list. |
 
 ## Red evidence (before corresponding product changes)
 
@@ -121,3 +121,94 @@ in assertions.md. No spawn sites changed.
 
 Raw logs remain under /private/tmp/g4a1-*.log and wrapper rt-g4a1-* folders for
 owner cleanup. No commit, push, install, full/heavy run or live-engine check.
+
+## Fix round 1
+
+Authority: 2026-12-18 fix brief and both full review replies from
+040-g4-a1-review-run-20261218-080927. Base 2f7c8a385; uncommitted Codex
+sandbox changes, Runner OFF, fake filesystem evidence only.
+
+1. G4A1-AB12 freed run identity: `removal_begun` is persisted immediately
+   before final run rmdir, including isolated recovery. Every retry in this
+   state refuses before opening shared custody; no dev/ino-only adoption.
+   Red -> green: `test_retry_after_run_deletion_refuses_reused_identity`.
+2. G4A1-AB9/AB13 leaf rejection: `leaf_pending` is durable before final leaf
+   checking/unlink; clear it only after successful unlink and directory fsync.
+   Rejection-write failure leaves retry refusing, even with 63 prior rejections.
+   Red -> green: `test_failed_leaf_rejection_persistence_refuses_retry` (0/63).
+3. G4A1-AB13 preflight reopen: persist `preflight_pending` before reopening
+   each sampled child, record any mismatch as a rejection, and refuse ambiguous
+   retries. Preserve the exit identity check with the same durable intent.
+   Red -> green: `test_preflight_reopen_substitution_preserves_replacement`.
+4. G4A1-AB12 staging recovery: require the exact durable stage dev/ino -> run
+   dev/ino binding before accepting its tree or deleting its parent. The test
+   moves the owned tree into an unbound replacement; it never restores custody.
+   Red -> green: `test_unbound_staging_parent_containing_owned_run_is_preserved`.
+5. G4A1-LATER capacity cost: marker-only retention deliberately holds a lane
+   slot AND its reserved bytes until explicit adjudication proves safe release.
+   It can exhaust preparation capacity. The same conservative capacity cost
+   applies to ambiguous removal/leaf/preflight intent. Keep the refusal; no GC
+   or dev/ino-only recovery is authorized. Existing red -> green coverage:
+   `test_marker_lookup_error_and_marker_only_crash_retain_private_custody` and
+   `test_custody_serialization_failure_cleans_both_locations`. Corrected the
+   stale initial-write comment; the earlier broad inode-safety claim applies
+   only with the durable intent/binding checks now described here.
+6. G4A1-AB12 first error: capture the protected operation's error explicitly,
+   replacing both sys.exception() uses; unrelated outer handled exceptions
+   cannot suppress housekeeping failures. Red -> green:
+   `test_outer_handled_error_does_not_suppress_temporary_cleanup_error`.
+   Both source substitution tests assert the exact sampled-child-to-stage
+   mapping; the failed-persistence test now preserves nonempty content too.
+   Restored pre-A1 lifetime inventory formatting, with additions only at END
+   of sites. Pre-approved pins old -> new are in assertions.md (D1849).
+
+Red-test file: packages/codex-agents/tests/test_contained_preparation.py.
+Before product edits, the wrapper ran 83 tests / 47.245 s: five new cases
+exposed six regression outcomes (leaf 0/63 failures; absent preflight rejection;
+missing removal phase; suppressed housekeeping error; deleted unbound stage).
+The separate activation boot-identity sandbox assertion also failed.
+First green core: 83 tests / 46.570 s; all 58 contained and 7 lifetime tests
+passed; only the same activation sandbox assertion failed.
+Final verification follows below. No raw logs/evidence files are added to Git.
+
+### Fix round 1 final verification
+
+- Final core wrapper: **83 tests / 46.887 s**; **58 contained + 7 lifetime
+  pass**. Only activation's known sandbox `boot is None` assertion fails.
+- Affected wrapper: **358 tests / 84.742 s**, 4 failures + 45 errors.
+  The four failures are two stale inventory assertions, the boot assertion,
+  and mounts' scratch-dependent machine_share_protected/guest_mounts_incomplete
+  mismatch. Errors: 32 preparation + 2 verifier preparation `ps` permission
+  failures, and 11 mounts native-scratch failures. All contained tests pass.
+  Exact modules: codex `tests.test_contained_preparation
+  tests.test_codex_preparation tests.test_codex_verifier_preparation
+  tests.test_golive_mounts tests.test_workspace tests.test_health_workspaces
+  tests.test_lifetime_cap_guard tests.test_golive_activation
+  tests.test_golive_git_inventory tests.test_review_verdict_required
+  tests.test_golive_custody`. The final production diff is confined to custody;
+  codex_preparation.py is unchanged from base.
+- Independently recomputed inventory: eight mismatched module AST rows are
+  byte-equivalent ASTs to HEAD (contained_transport, container_launch,
+  egress_proxy, login_proxy, login_store, result_scrubbing, review_runner,
+  runner). The changed custody AST matches its new pin. These baseline rows
+  were preserved; no other pin was refreshed.
+- Root wrapper `test_generate_test_metadata tests.test_s1_launch_metadata`:
+  **9 PASS / 20.217 s**, `metadata_errors: []`.
+- Required parallel metadata execution: contained **58 PASS / 52.981 s**, exit
+  zero and `metadata_errors: []`. Existing layer/stage/timing module entries
+  remain valid; the five new checks use existing G4A1 requirement IDs.
+- Catalogue regenerated twice byte-identically: SHA256
+  `36ea3fb0dc5a5c549931f447bbded4109ade62c0db947213fde668381fabfd35`.
+  Pinned Ruff 0.16.3 and whitespace check PASS.
+- Native replay of the exact 11-module affected command was requested because
+  of sandbox failures. The tool rejected it: **approval request failed**.
+  No native run started. H-G4A1-NATIVE remains with primary / G4 / U21:
+  run the above 11 codex modules plus the two root modules using the control
+  worktree's tools/run-tests.sh against this worktree, branch fix/114-a1,
+  before activation. This is unit evidence, not native acceptance.
+
+All seven changed files remain uncommitted. No raw logs or evidence files
+were added to the repository; only wrapper-owned temporary outputs remain.
+No credentials were accessed, no live engine was called, and no commits,
+installs or running tests remain from this fix round. Marker-only and ambiguous-intent capacity remains charged
+until adjudication; no owner policy decision is requested by this change.

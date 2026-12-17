@@ -256,7 +256,7 @@
   "module_ast_sha256": "5fdfc636a2caede25345f8b4606b7ed9b367a2b8d2077b6774fb98d0a2a19e90"
  },
  "codex_agents/contained_custody.py": {
-  "module_ast_sha256": "8b055687fd4904242b783aa630bd52072213f02f575fc6b15341e0884eb66df1"
+  "module_ast_sha256": "c6252726407f6e8851eac6fca3cf30eb43cc9d75a0738c02ab3fe37fa64228fa"
  },
  "codex_agents/container_launch.py": {
   "module_ast_sha256": "363e7a083c3e7dba023f78dd8b5977750d5b7d52bc9b8c3cf1870b4e7f638862"

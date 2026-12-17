@@ -136,6 +136,7 @@ def _write_custody(private, record):
     descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
                          0o600, dir_fd=private)
     temporary_identity = [os.fstat(descriptor).st_dev, os.fstat(descriptor).st_ino]
+    first = None
     try:
         with os.fdopen(descriptor, 'wb') as stream:
             stream.write(encoded)
@@ -143,8 +144,10 @@ def _write_custody(private, record):
             os.fsync(stream.fileno())
         os.rename(name, CONTAINED_EXPORT_RECORD, src_dir_fd=private, dst_dir_fd=private)
         os.fsync(private)
+    except BaseException as error:
+        first = error
+        raise
     finally:
-        first = sys.exception()
         try:
             _remove_entry_at(private, name, temporary_identity)
         except FileNotFoundError:
@@ -203,7 +206,8 @@ def contained_export(workspace: Path, runtime) -> Path:
             'run_identity': None, 'private_identity': private_id,
             'state_root': str(runtime.state_root), 'export_identity': None}
         # Serialize/write intent before even the contained-mode sentinel. A
-        # failure here has created no shared run; ordinary cleanup is provable.
+        # failure here leaves marker-only custody: retain the lane reservation
+        # until adjudication because shared absence is not durably established.
         _write_custody(private, record)
         descriptor = os.open(CONTAINED_MODE_RECORD, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                              0o600, dir_fd=private)
@@ -275,7 +279,8 @@ def _contained_record(workspace):
                     or any(type(n) is not int or n < 0 for n in identity)):
                 raise ValueError('invalid contained rejected identity')
         record.update(version=3, detachments=detachments, rejections=rejections)
-        if (record['phase'] not in {'reserved', 'allocated', 'ready', 'removed'}
+        if (record['phase'] not in {'reserved', 'allocated', 'ready', 'removed',
+                                       'removal_begun', 'leaf_pending', 'preflight_pending'}
                 or type(record['root']) is not str or type(record['state_root']) is not str
                 or type(record['run']) is not str or re.fullmatch(r'run-(?:[0-9a-f]{8}|[0-9a-f]{32})', record['run']) is None
                 or _descriptor_identity(os.fstat(private), os.geteuid()) != record['private_identity']):
@@ -382,7 +387,7 @@ CONTAINED_REMOVE_MAX_ENTRIES = 4096
 
 
 @contextlib.contextmanager
-def _detached_contained_child(parent, name, identity, *, isolated=False, record, persist):
+def _detached_contained_child(parent, name, identity, *, isolated=False, record, persist, before_remove=None):
     """Remove only from a private namespace, never the checked source name.
 
     Check the open source, atomically detach its current name, then re-open the
@@ -395,6 +400,8 @@ def _detached_contained_child(parent, name, identity, *, isolated=False, record,
     if isolated:
         with _private_child_at(parent, name, identity=identity, verify_exit=False) as descriptor:
             yield descriptor
+            if before_remove is not None:
+                before_remove()
             _remove_entry_at(parent, name, identity, directory=True)
             os.fsync(parent)
         return
@@ -407,6 +414,7 @@ def _detached_contained_child(parent, name, identity, *, isolated=False, record,
         # must never let a later traversal adopt the staged replacement.
         record['detachments'][stage_identity] = identity
         rejected = False
+        first = None
         try:
             persist()
             try:
@@ -431,10 +439,14 @@ def _detached_contained_child(parent, name, identity, *, isolated=False, record,
                     _remember_rejection(record, actual, persist)
                     raise ValueError('contained custody folder changed identity')
                 yield descriptor
+                if before_remove is not None:
+                    before_remove()
                 _remove_entry_at(staging, 'tree', identity, directory=True)
                 os.fsync(staging)
+        except BaseException as error:
+            first = error
+            raise
         finally:
-            first = sys.exception()
             try:
                 if not rejected and not os.listdir(staging):
                     _remove_entry_at(parent, holding, list(map(int, stage_identity.split(':'))), directory=True)
@@ -459,7 +471,7 @@ def _remember_rejection(record, identity, persist):
         raise ValueError('contained rejection evidence saturated; retain custody')
 
 
-def _verify_removal_evidence(parent, name, identity, record, depth, budget):
+def _verify_removal_evidence(parent, name, identity, record, depth, budget, persist):
     """Read-only preflight: incomplete rejection writes cannot permit adoption.
 
     Empty bound staging cannot prove where its source went. Validate all known
@@ -471,7 +483,16 @@ def _verify_removal_evidence(parent, name, identity, record, depth, budget):
         raise ValueError('contained evidence scan exceeds limit; retain custody')
     if identity in record['rejections']:
         raise ValueError('contained cleanup skips a rejected identity; retain custody')
-    with _private_child_at(parent, name, identity=identity) as descriptor:
+    previous_phase = record['phase']
+    record['phase'] = 'preflight_pending'
+    persist()
+    with _private_child_at(parent, name, verify_exit=False) as descriptor:
+        actual = _descriptor_identity(os.fstat(descriptor), os.geteuid())
+        if actual != identity:
+            _remember_rejection(record, actual, persist)
+            raise ValueError('contained preflight folder changed identity')
+        record['phase'] = previous_phase
+        persist()
         key = ':'.join(map(str, identity))
         expected = record['detachments'].get(key)
         if expected is not None:
@@ -490,14 +511,23 @@ def _verify_removal_evidence(parent, name, identity, record, depth, budget):
                 if child_identity in record['rejections']:
                     raise ValueError('contained cleanup skips a rejected identity; retain custody')
                 if stat.S_ISDIR(info.st_mode):
-                    _verify_removal_evidence(descriptor, entry.name, child_identity, record, depth+1, budget)
+                    _verify_removal_evidence(descriptor, entry.name, child_identity, record, depth+1, budget, persist)
                 else:
                     budget[0] += 1
                     if budget[0] > CONTAINED_REMOVE_MAX_ENTRIES:
                         raise ValueError('contained evidence scan exceeds limit; retain custody')
+        # Preserve the exit name check, with the same durable refusal window.
+        record['phase'] = 'preflight_pending'
+        persist()
+        named = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if [named.st_dev, named.st_ino] != identity:
+            _remember_rejection(record, [named.st_dev, named.st_ino], persist)
+            raise ValueError('contained preflight folder changed identity')
+        record['phase'] = previous_phase
+        persist()
 
 
-def _remove_contained_tree(parent, name, identity, *, isolated=False, record, persist):
+def _remove_contained_tree(parent, name, identity, *, isolated=False, record, persist, before_remove=None):
     """Bounded descriptor-relative deletion; each directory is isolated first."""
     _guard_custody()
     def remove(source, child, expected, depth, budget, isolated=False):
@@ -507,7 +537,8 @@ def _remove_contained_tree(parent, name, identity, *, isolated=False, record, pe
         budget[0] += 1
         if budget[0] > CONTAINED_REMOVE_MAX_ENTRIES:
             raise ValueError('contained cleanup entries exceed limit')
-        with _detached_contained_child(source, child, expected, isolated=isolated, record=record, persist=persist) as descriptor:
+        with _detached_contained_child(source, child, expected, isolated=isolated, record=record, persist=persist,
+                                       before_remove=before_remove if depth == 0 else None) as descriptor:
             staged_expected = record['detachments'].get(':'.join(map(str, _descriptor_identity(os.fstat(descriptor), os.geteuid()))))
             with os.scandir(descriptor) as entries:
                 for entry in entries:
@@ -525,7 +556,15 @@ def _remove_contained_tree(parent, name, identity, *, isolated=False, record, pe
                         budget[0] += 1
                         if budget[0] > CONTAINED_REMOVE_MAX_ENTRIES:
                             raise ValueError('contained cleanup entries exceed limit')
+                        # A failed rejection write must leave durable intent that
+                        # forbids adopting any leaf on a subsequent attempt.
+                        previous_phase = record['phase']
+                        record['phase'] = 'leaf_pending'
+                        persist()
                         _remove_entry_at(descriptor, entry.name, [info.st_dev, info.st_ino], record=record, persist=persist)
+                        os.fsync(descriptor)
+                        record['phase'] = previous_phase
+                        persist()
         # A resumed staging directory has now been removed with its owned tree.
         key = ':'.join(map(str, expected))
         if key in record['detachments']:
@@ -583,6 +622,9 @@ def _removal_target(parent, record, *, persist=None):
                 continue
             info = entry.stat(follow_symlinks=False)
             expected = [info.st_dev, info.st_ino]
+            key = ':'.join(map(str, expected))
+            if record['detachments'].get(key) != record['run_identity']:
+                continue  # An owned tree does not authorize its unbound parent.
             with _private_child_at(parent, entry.name, identity=expected, verify_exit=False) as staging:
                 try:
                     with _private_child_at(staging, 'tree', identity=record['run_identity'], verify_exit=False):
@@ -613,6 +655,8 @@ def remove_contained_run(workspace):
         return False
     if record['phase'] == 'removed':
         return
+    if record['phase'] in {'removal_begun', 'leaf_pending', 'preflight_pending'}:
+        raise ValueError('contained removal intent unresolved; retain custody')
     if len(record['rejections']) >= 64:
         print('Contained rejection evidence saturated; retain custody.', file=sys.stderr)
         raise ValueError('contained rejection evidence saturated; retain custody')
@@ -623,6 +667,11 @@ def remove_contained_run(workspace):
             _write_custody(private, record)
         finally:
             os.close(private)
+    def before_run_removal():
+        _guard_custody()
+        # Persist BEFORE freeing the run inode. No retry may adopt it by inode.
+        record['phase'] = 'removal_begun'
+        persist()
     with _contained_parent(workspace, record) as (parent, _run):
         with _removal_target(parent, record, persist=persist) as (target, name, isolated):
             if name is None and record['run_identity'] is not None:
@@ -640,8 +689,9 @@ def remove_contained_run(workspace):
                         os.close(private)
                 with _private_child_at(target, name, identity=record['run_identity']):
                     if record['detachments']:
-                        _verify_removal_evidence(target, name, record['run_identity'], record, 0, [0])
-                _remove_contained_tree(target, name, record['run_identity'], isolated=isolated, record=record, persist=persist)
+                        _verify_removal_evidence(target, name, record['run_identity'], record, 0, [0], persist)
+                _remove_contained_tree(target, name, record['run_identity'], isolated=isolated, record=record, persist=persist,
+                                       before_remove=before_run_removal)
         if _recorded_run_name(parent, record) is not None:
             raise ValueError('contained run removal unproved')
         if record['detachments']:
