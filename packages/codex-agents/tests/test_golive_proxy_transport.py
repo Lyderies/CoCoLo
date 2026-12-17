@@ -1,5 +1,6 @@
 """D1325 Stage C: synthetic transport proof, never a provider or podman call."""
 import io
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -452,6 +453,256 @@ class TransportTests(unittest.TestCase):
                     self.assertIn('mocked callback assertion failed', result.failures[0][1])
                 else:
                     self.assertTrue(result.wasSuccessful(), result.failures)
+
+    @requirements('U21C2-R3')
+    def test_rollback_then_peer_append_or_rotation_recovers(self):
+        for rotate in (False, True):
+            with self.subTest(rotate=rotate):
+                directory = self.root / str(rotate)
+                directory.mkdir()
+                log = egress_proxy.RecordLog(str(directory), 1024)
+                row = {'completion_id': 'recover', 'run': 'failed'}
+                fsync = os.fsync
+                failed = []
+                def fail_once(fd):
+                    if not failed:
+                        failed.append(True)
+                        raise OSError('synthetic first fsync failure')
+                    return fsync(fd)
+                with mock.patch.object(egress_proxy.os, 'fsync', side_effect=fail_once):
+                    with self.assertRaises(OSError):
+                        log.write(row)
+                peer = egress_proxy.RecordLog(str(directory), 1024)
+                peer.write({'run': 'peer', 'padding': 'x' * (900 if rotate else 10)})
+                if rotate:
+                    peer.write({'run': 'rotator', 'padding': 'x' * 900})
+                log.write(row)
+                self.assertEqual(1, sum(r.get('completion_id') == 'recover'
+                                       for r in egress_proxy.read_records(str(directory))))
+
+    @requirements('U21C2-R3')
+    def test_direct_refusal_is_bounded_during_stalled_fsync_and_recovers(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        entered, release, returned = threading.Event(), threading.Event(), threading.Event()
+        errors = []
+        fsync = os.fsync
+        def stall(fd):
+            entered.set()
+            release.wait(3)
+            return fsync(fd)
+        def attempt():
+            try:
+                log.write_refusal({'completion_id': 'stalled-fallback'}, completed=True)
+            except OSError as exc:
+                errors.append(exc)
+            finally:
+                returned.set()
+        with mock.patch.object(egress_proxy.os, 'fsync', side_effect=stall), \
+                mock.patch.object(egress_proxy.sys, 'stderr', new_callable=io.StringIO) as stderr:
+            caller = threading.Thread(target=attempt)
+            caller.start()
+            self.assertTrue(entered.wait(1))
+            try:
+                self.assertTrue(returned.wait(.6), 'direct fallback waited for fsync')
+                self.assertEqual(1, len(errors))
+                self.assertIsInstance(errors[0], TimeoutError)
+                self.assertIn('stalled-fallback', stderr.getvalue())
+            finally:
+                release.set()
+                caller.join(2)
+        log.write_refusal({'completion_id': 'stalled-fallback'}, completed=True)
+        self.assertEqual(1, len(egress_proxy.read_records(str(self.root))))
+
+    @requirements('U21C2-R3')
+    def test_busy_completion_flock_has_one_bounded_fallback(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        fd = os.open(log.path + '.lock', os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            start = time.monotonic()
+            with self.assertRaises(TimeoutError) as caught:
+                log.write({'completion_id': 'busy'}, deadline=start + .04, completed=True)
+            self.assertTrue(caught.exception.completion_recorded)
+            self.assertLess(time.monotonic() - start, .5)
+        finally:
+            os.close(fd)
+        self.assertEqual(['busy'], [r.get('completion_id') for r in egress_proxy.read_records(str(self.root))])
+
+    @requirements('U21C2-R3')
+    def test_fallback_is_independent_of_main_writer_and_all_locks_expire(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        held, release = threading.Event(), threading.Event()
+        def hold():
+            with log._writer:
+                held.set()
+                release.wait(3)
+        holder = threading.Thread(target=hold)
+        holder.start()
+        self.assertTrue(held.wait(1))
+        try:
+            start = time.monotonic()
+            with self.assertRaises(TimeoutError):
+                log.write({'run': 'main-mutex'}, deadline=start + .04)
+            self.assertLess(time.monotonic() - start, .5)
+            self.assertEqual(['main-mutex'], [r['run'] for r in egress_proxy.read_records(str(self.root))])
+        finally:
+            release.set()
+            holder.join(1)
+        for suffix in ('.refused', '.completion'):
+            with self.subTest(lock=suffix):
+                fd = os.open(log.path + suffix + '.lock', os.O_CREAT | os.O_RDWR, 0o600)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    start = time.monotonic()
+                    with mock.patch.object(egress_proxy.sys, 'stderr', new_callable=io.StringIO) as stderr:
+                        with self.assertRaises(TimeoutError):
+                            log.write_refusal({'completion_id': suffix}, completed=True)
+                        self.assertIn(suffix, stderr.getvalue())
+                    self.assertLess(time.monotonic() - start, .6)
+                finally:
+                    os.close(fd)
+        # Saturation is temporary: all helpers/locks permit new work afterward.
+        log.write({'completion_id': 'after-saturation'})
+        self.assertEqual(1, sum(r.get('completion_id') == 'after-saturation'
+                               for r in egress_proxy.read_records(str(self.root))))
+
+    @requirements('U21C2-R3')
+    def test_idless_proxy_timeout_does_not_repeat_internal_fallback(self):
+        proxy = egress_proxy.EgressProxy.__new__(egress_proxy.EgressProxy)
+        proxy.log = egress_proxy.RecordLog(str(self.root))
+        with mock.patch.object(proxy.log, 'lock') as lock:
+            lock.acquire.return_value = False
+            self.assertFalse(proxy._record('run', 'peer', 'host', 443, 'deny', 'fixture'))
+        self.assertEqual(1, len(egress_proxy.read_records(str(self.root))))
+
+    @requirements('U21C2-R3')
+    def test_concurrent_instances_deduplicate_across_destinations(self):
+        for mixed in (False, True):
+            with self.subTest(mixed=mixed):
+                directory = self.root / str(mixed)
+                directory.mkdir()
+                gate = threading.Barrier(2)
+                errors = []
+                def run(index):
+                    try:
+                        log = egress_proxy.RecordLog(str(directory))
+                        append = log._append
+                        def slow_append(*args):
+                            time.sleep(.1)  # expose lookup/insert gap in independent writers
+                            return append(*args)
+                        log._append = slow_append
+                        gate.wait(1)
+                        method = log.write_refusal if mixed and index else log.write
+                        method({'completion_id': 'shared'}, completed=True)
+                    except Exception as exc:
+                        errors.append(exc)
+                threads = [threading.Thread(target=run, args=(i,)) for i in range(2)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(2)
+                    self.assertFalse(thread.is_alive())
+                self.assertEqual([], errors)
+                self.assertEqual(1, len(egress_proxy.read_records(str(directory))))
+
+    @requirements('U21C2-R3')
+    def test_two_processes_deduplicate_completion_id(self):
+        for mixed in (False, True):
+            with self.subTest(mixed=mixed):
+                directory = self.root / ('process-' + str(mixed))
+                directory.mkdir()
+                read, write = os.pipe()
+                children = []
+                try:
+                    for index in range(2):
+                        pid = os.fork()
+                        if pid == 0:
+                            os.close(write)
+                            os.read(read, 1)
+                            try:
+                                log = egress_proxy.RecordLog(str(directory))
+                                append = log._append
+                                def slow_append(*args):
+                                    time.sleep(.1)
+                                    return append(*args)
+                                log._append = slow_append
+                                method = log.write_refusal if mixed and index else log.write
+                                method({'completion_id': 'process-shared'}, completed=True)
+                            except Exception:
+                                os._exit(1)
+                            os._exit(0)
+                        children.append(pid)
+                    os.write(write, b'xx')
+                finally:
+                    os.close(read)
+                    os.close(write)
+                    statuses = [os.waitpid(pid, 0)[1] for pid in children]
+                self.assertEqual([0, 0], statuses)
+                self.assertEqual(1, len(egress_proxy.read_records(str(directory))))
+
+    @requirements('U21C2-R3')
+    def test_stalled_fsync_never_stalls_competing_proxy_handlers(self):
+        proxy = egress_proxy.EgressProxy.__new__(egress_proxy.EgressProxy)
+        proxy.log = egress_proxy.RecordLog(str(self.root))
+        proxy.slots = threading.BoundedSemaphore(20)
+        proxy.policy_path = 'synthetic-policy'
+        proxy.ports = frozenset({443})
+        proxy.resolve = lambda *_: ['203.0.113.1']
+        proxy.address_allowed = lambda _: True
+        entered, release = threading.Event(), threading.Event()
+        fsync = os.fsync
+        def stall(fd):
+            if threading.current_thread().name == 'stalled-record':
+                entered.set()
+                release.wait(5)
+            return fsync(fd)
+        def hold_writer():
+            proxy.log.write({'run': 'stalled'})
+        connections = []
+        def connection(allowed):
+            conn = mock.Mock()
+            host = 'api.openai.com' if allowed else 'denied.invalid'
+            conn.recv.side_effect = [f'CONNECT {host}:443 HTTP/1.1\r\n\r\n'.encode(), b'']
+            connections.append(conn)
+            return conn
+        policy = {'runs': [{'run': 'fixture', 'subnets': ['127.0.0.0/8'], 'allow': ['api.openai.com']}]}
+        with mock.patch.object(egress_proxy.os, 'fsync', side_effect=stall), \
+                mock.patch.object(egress_proxy, 'load_policy', return_value=policy), \
+                mock.patch.object(egress_proxy.sys, 'stderr', new_callable=io.StringIO) as stderr, \
+                mock.patch.object(egress_proxy.socket, 'create_connection') as connect:
+            holder = threading.Thread(target=hold_writer, name='stalled-record')
+            holder.start()
+            self.assertTrue(entered.wait(1))
+            handlers = [threading.Thread(target=proxy._handle, args=(connection(i % 2 == 0), f'127.0.0.{i + 2}'))
+                        for i in range(12)]
+            # A separate saturated proxy shares the stalled log and uses the real refusal entry.
+            saturated = egress_proxy.EgressProxy.__new__(egress_proxy.EgressProxy)
+            saturated.log, saturated.slots = proxy.log, threading.BoundedSemaphore(1)
+            saturated.slots.acquire()
+            handlers += [threading.Thread(target=saturated._handle, args=(connection(False), f'127.0.0.{i + 20}'))
+                         for i in range(8)]
+            start = time.monotonic()
+            try:
+                for handler in handlers:
+                    handler.start()
+                for handler in handlers:
+                    handler.join(max(0, start + 2 - time.monotonic()))
+                self.assertTrue(all(not h.is_alive() for h in handlers), 'handler stalled behind fsync')
+                self.assertLess(time.monotonic() - start, 2)
+                connect.assert_not_called()
+                evidence = egress_proxy.read_records(str(self.root))
+                evidence += [json.loads(line) for line in stderr.getvalue().splitlines()]
+                self.assertGreaterEqual(len(evidence), len(handlers))
+                self.assertTrue({f'127.0.0.{i}' for i in [*range(2, 14), *range(20, 28)]}
+                                <= {r.get('client') for r in evidence})
+                self.assertEqual(8, sum(r.get('reason') == 'too many connections' or
+                    r.get('original_reason') == 'too many connections' for r in evidence))
+                self.assertTrue(all(c.sendall.called for c in connections))
+            finally:
+                release.set()
+                holder.join(2)
+                for handler in handlers:
+                    handler.join(2)
 
     @requirements('U21C2-R3')
     def test_short_audit_write_keeps_the_complete_json_row(self):
