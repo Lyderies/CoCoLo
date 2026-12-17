@@ -77,3 +77,8 @@ GL-CUS-8. `test_generate_test_metadata`, `tests.test_s1_launch_metadata`,
 | ID | Source | Proof class | Receiver and stage | Obligation |
 | --- | --- | --- | --- | --- |
 | H-G4F3-1 | [`GO-LIVE-REQUIREMENTS.md:125`](../s26/GO-LIVE-REQUIREMENTS.md#L125), [`probe_s26_container.py:198`](../../../scripts/probe_s26_container.py#L198) | Live | Primary, S26 G2 machine, evidence for sub-gate 4.10 | With the runner off, exercise the production probe against a real Claude container on the G2 machine. Capture HM-1 removing the real orphan, OS death proof, and successful finish of the launcher's login lease in that order. Pending. |
+
+## Accepted (D1880, 18 Dec): confirmation round 2 Claude and Codex ready-with-corrections at 38237932f (native 122 + 9 OK)
+Unit gate met; sub-gate 4.10 live proof stays hand-off H-G4F3-1 (real HM-1 removal after G2). Corrections: the line above about
+native runs is superseded by the native pass at 38237932f. LOWs for F3 follow-up or 0.5.0: project-scoped finding match (optional
+hardening); a test for a matching finding followed by refused OS death proof; helper tests with a non-None machine.
