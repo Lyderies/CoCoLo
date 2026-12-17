@@ -20,6 +20,7 @@ import json
 import math
 import os
 import secrets
+import select
 import tempfile
 import queue
 import signal
@@ -47,6 +48,52 @@ def _require_contained_construction():
     if owner is None:
         raise OSError('ContainedTransport construction requires Runner.run on the owner-store runner holding its lock.')
     owner._verify_contained_owner()
+
+
+class _RunnerLockEvidence:
+    """Evidence for the descriptor we locked; verification never takes a lock.
+
+    Darwin reports unlocks on the vnode, including an external LOCK_UN on our
+    still-open descriptor. Linux exposes the locks held by this exact open file
+    description in fdinfo. Neither mechanism can mistake a competing holder for us.
+    """
+    def __init__(self, fd):
+        self.fd = fd
+        info = os.fstat(fd)
+        self.identity = (info.st_dev, info.st_ino)
+        self.queue = None
+        self.lost = False
+        if sys.platform == 'darwin':
+            self.queue = select.kqueue()
+            try:
+                # NOTE_FUNLOCK (sys/event.h) is not exported by all Python versions.
+                event = select.kevent(fd, filter=select.KQ_FILTER_VNODE,
+                    flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR,
+                    fflags=getattr(select, 'KQ_NOTE_FUNLOCK', 0x100) | select.KQ_NOTE_REVOKE)
+                self.queue.control([event], 0, 0)
+            except BaseException:
+                self.close()
+                raise
+        elif not sys.platform.startswith('linux'):
+            raise OSError('Runner lock ownership observation is unavailable.')
+
+    def verify(self):
+        if self.queue is not None:
+            if self.queue.control(None, 1, 0):
+                self.lost = True
+        else:
+            # This entry belongs to our fd, not another opener of runner.lock.
+            lines = Path('/proc/self/fdinfo') / str(self.fd)
+            if not any(line.startswith('lock:') and ' FLOCK ' in line and ' WRITE ' in line
+                       for line in lines.read_text().splitlines()):
+                self.lost = True
+        if self.lost:
+            raise OSError('The owner-store runner lock was released.')
+
+    def close(self):
+        if self.queue is not None:
+            self.queue.close()
+            self.queue = None
 
 
 HERE = Path(__file__).resolve().parent
@@ -696,26 +743,20 @@ class Runner:
         self._verify_contained_owner()
 
     def _verify_contained_owner(self):
-        store = getattr(self, '_contained_owner_store', None)
-        if (store is None or store.root != self.state_dir
-                or getattr(self, '_owner_run_thread', None) != threading.get_ident()
-                or self.state_dir == self.project / '.orch'
-                or getattr(self, '_lock_fd', None) is None):
-            raise OSError('A contained session requires an active owner-store runner holding its lock.')
-        info = os.fstat(self._lock_fd)
-        held = os.stat(self.state_dir / 'runner.lock', follow_symlinks=False)
-        if (info.st_dev, info.st_ino) != (held.st_dev, held.st_ino):
-            raise OSError('The owner-store runner no longer holds the selected lock.')
-        # An open descriptor with the right inode is not proof of a held flock.
-        probe = orch_records.open_lock(self.state_dir / 'runner.lock', self.record_anchor)
-        try:
-            try:
-                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return
-            raise OSError('A contained session requires an active owner-store runner holding its lock.')
-        finally:
-            os.close(probe)
+        with self._check_mutex:
+            store = getattr(self, '_contained_owner_store', None)
+            evidence = getattr(self, '_runner_lock_evidence', None)
+            fd = getattr(self, '_lock_fd', None)
+            if (store is None or store.root != self.state_dir
+                    or getattr(self, '_owner_run_thread', None) != threading.get_ident()
+                    or self.state_dir == self.project / '.orch'
+                    or evidence is None or fd != evidence.fd):
+                raise OSError('A contained session requires an active owner-store runner holding its lock.')
+            info = os.fstat(fd)
+            held = os.stat(self.state_dir / 'runner.lock', follow_symlinks=False)
+            if evidence.identity != (info.st_dev, info.st_ino) or evidence.identity != (held.st_dev, held.st_ino):
+                raise OSError('The owner-store runner no longer holds the selected lock.')
+            evidence.verify()
 
     def _open_runner_session(self, provider):
         # Authorization precedes the provider factory: a contained constructor
@@ -730,27 +771,27 @@ class Runner:
 
     def _prepare_runner_writer(self, provider):
         """Reserve a successor before lifetime capacity; provider selection is already explicit."""
-        from .adapters.contained_transport import ContainedTransport
-        current = self.session.adapter
-        pending = getattr(self, '_reserved_runner_adapter', None)
-        if pending is not None and pending.provider != provider:
-            pending.release_writer()
-            self._reserved_runner_adapter = pending = None
-        if pending is None:
-            pending = self._open_runner_session(provider)
-        if isinstance(pending, ContainedTransport):
-            if pending is getattr(self, '_reserved_runner_adapter', None):
+        with getattr(self, '_check_mutex', contextlib.nullcontext()):
+            from .adapters.contained_transport import ContainedTransport
+            current = self.session.adapter
+            pending = getattr(self, '_reserved_runner_adapter', None)
+            if pending is not None and pending.provider != provider:
+                pending.release_writer()
+                self._reserved_runner_adapter = pending = None
+            if pending is None:
+                pending = self._open_runner_session(provider)
+            if isinstance(pending, ContainedTransport):
                 self._require_contained_owner()
-            if (isinstance(current, ContainedTransport) and current.provider == provider
-                    and current.holds_writer_custody()):
-                pending.reserve_successor_writer(current)
-            else:
-                pending.reserve_writer()
-            self._reserved_runner_adapter = pending
-            return pending
-        if isinstance(current, ContainedTransport):
-            raise OSError('The successor has no contained provider route; retry later.')
-        return None
+                if (isinstance(current, ContainedTransport) and current.provider == provider
+                        and current.holds_writer_custody()):
+                    pending.reserve_successor_writer(current)
+                else:
+                    pending.reserve_writer()
+                self._reserved_runner_adapter = pending
+                return pending
+            if isinstance(current, ContainedTransport):
+                raise OSError('The successor has no contained provider route; retry later.')
+            return None
 
     def _release_pending_writer(self):
         pending = getattr(self, '_reserved_runner_adapter', None)
@@ -1725,8 +1766,9 @@ class Runner:
                 s.adapter.deadline_ns = min(s.adapter.deadline_ns, contained_predecessor.deadline_ns)
             from .adapters.contained_transport import ContainedTransport
             if isinstance(s.adapter, ContainedTransport):
-                self._require_contained_owner()
-                s.adapter.reserve_writer()  # result protection precedes launch bookkeeping too
+                with self._check_mutex:
+                    self._require_contained_owner()
+                    s.adapter.reserve_writer()  # result protection precedes launch bookkeeping too
             s.adapter.gate = self._gate         # queued work is dispatched only through the same gate (r5)
             self._start_launch_record()
             s.adapter.start(model, effort, self.project)
@@ -2765,7 +2807,13 @@ class Runner:
         except OSError:
             os.close(fd)
             return False
+        try:
+            evidence = _RunnerLockEvidence(fd)
+        except OSError:
+            os.close(fd)
+            return False
         self._lock_fd = fd
+        self._runner_lock_evidence = evidence
         try:
             if getattr(self, "_check_admission", None) is not None:
                 from .runner_check_authority import register_protected_runner
@@ -2775,6 +2823,8 @@ class Runner:
                 self._check_receipt = register_protected_runner(self._check_admission, fd,
                                                                self.state_dir / "runner.lock")
         except (OSError, ValueError):
+            evidence.close()
+            self._runner_lock_evidence = None
             os.close(fd)
             self._lock_fd = None
             return False
@@ -2871,6 +2921,9 @@ class Runner:
             self._retire_check_authority()
 
     def _retire_check_authority(self):
+        # The release caller holds the same mutex as verification and construction.
+        self._contained_owner_store = None
+        self._owner_run_thread = None
         self._checks_stopped = True
         if getattr(self, "_check_receipt", None) is not None:
             orch_proc.retry_unfinished()
@@ -2880,6 +2933,10 @@ class Runner:
         retire_protected_runner(getattr(self, "_check_receipt", None))
         self._check_receipt = None
         if getattr(self, "_lock_fd", None) is not None:
+            evidence = getattr(self, '_runner_lock_evidence', None)
+            if evidence is not None:
+                evidence.close()
+                self._runner_lock_evidence = None
             os.close(self._lock_fd)
             self._lock_fd = None
 
@@ -2896,8 +2953,6 @@ class Runner:
         try:
             self._shutdown_sessions(attempt)
         finally:
-            self._contained_owner_store = None
-            self._owner_run_thread = None
             attempt(self._release_check_authority)
         if len(errors) == 1:
             raise errors[0]
