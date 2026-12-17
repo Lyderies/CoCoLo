@@ -16,6 +16,7 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 import unittest
@@ -794,7 +795,8 @@ class ReusedInodeTests(MarkerCase):
 
         def stat_(path, *args, **kwargs):
             info = real_stat(path, *args, **kwargs)
-            return Forced(info) if str(path) == str(lock_path) else info
+            same = str(path) == str(lock_path) or kwargs.get('dir_fd') is not None and info.st_ino == real_inode
+            return Forced(info) if same else info
 
         def fstat(fd):
             info = real_fstat(fd)
@@ -833,8 +835,10 @@ class ReusedInodeTests(MarkerCase):
             self.assertEqual(1, len(self.steps(self.status())))
         self.assertEqual(before, self.snapshot())  # status wrote nothing
         self.lock.with_suffix('.refused').unlink()  # explicit owner reconciliation
+        before = self.snapshot()
         with self.reuse_identity_of(noted, self.lock):
             self.assertEqual([], self.steps(self.status()))
+        self.assertEqual(before, self.snapshot())  # post-removal status is read only too
 
     @requirements('GL-ID-4R')
     def test_reservation_recognises_a_replacement_that_reuses_the_noted_inode(self):
@@ -1113,7 +1117,7 @@ class F2dTests(MarkerCase):
 
         with mock.patch.object(ls.fcntl, 'flock', side_effect=flock):
             if reserve:
-                with self.assertRaises((ls.LoginBusy, ValueError)):
+                with self.assertRaises(ValueError if unsafe else ls.LoginBusy):
                     selected = self.store.reserve('claude', 'other')
                     self.addCleanup(selected.writer.finish, gone=True)
             else:
@@ -1191,3 +1195,398 @@ class F2dTests(MarkerCase):
         [step] = self.steps(self.status())
         self.assertNotEqual('another-gone-container', step['container'])
         self.assertIn(str(self.lock.with_suffix('.refused')), step['step'])
+
+
+class F2dFix1Tests(MarkerCase):
+    def record_failure(self, operation):
+        self.plant()
+        original = getattr(ls.os, operation)
+        original_open = os.open
+        real_fstat = os.fstat
+        inode = self.lock.stat().st_ino
+        other = self.lock.with_name('claude-spare.lock')
+        other.write_text(f'container:{CONTAINER}\n')
+        other.chmod(0o600)
+
+        def fail(fd, *args):
+            if real_fstat(fd).st_ino == inode:
+                raise OSError(5, 'synthetic marker failure')
+            return original(fd, *args)
+
+        def record_open(path, flags, *args, **kwargs):
+            if str(path) == str(self.lock.with_suffix('.refused')):
+                raise OSError(28, 'synthetic full disk')
+            return original_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(ls.os, operation, side_effect=fail), \
+                mock.patch.object(ls.os, 'open', side_effect=record_open):
+            with self.assertRaisesRegex(ls.ReconcileNoteError, 'refus'):
+                self.store.recover_container(CONTAINER)
+        self.assertEqual(b'', other.read_bytes())  # independent locks still recover
+        self.assertEqual(f'container:{CONTAINER}\n'.encode(), self.lock.read_bytes())
+        [step] = ls.reconciliation_steps(self.state)
+        self.assertEqual(str(self.lock), step['lock'])
+        self.store.recover_container(CONTAINER)
+        self.assertEqual(f'container:{CONTAINER}\n'.encode(), self.lock.read_bytes())
+        with self.assertRaises(ls.LoginBusy):
+            self.store.reserve('claude', 'other')
+
+    @requirements('GL-ID-4')
+    def test_record_enospc_after_pread_still_notes_and_recovers_other_locks(self):
+        self.record_failure('pread')
+
+    @requirements('GL-ID-4')
+    def test_record_enospc_after_truncate_fsync_restores_marker(self):
+        self.record_failure('fsync')
+
+    @requirements('GL-ID-4')
+    def test_existing_record_retries_file_and_directory_sync(self):
+        self.plant(mode=0o644)
+        original = os.fsync
+        failed = False
+
+        def fsync(fd):
+            nonlocal failed
+            if not failed and stat.S_ISREG(os.fstat(fd).st_mode):
+                failed = True
+                raise OSError(5, 'synthetic refusal sync failure')
+            return original(fd)
+
+        with mock.patch.object(ls.os, 'fsync', side_effect=fsync):
+            with self.assertRaises(ls.ReconcileNoteError):
+                self.store.recover_container(CONTAINER)
+        with mock.patch.object(ls.os, 'fsync', wraps=original) as sync:
+            ls._persist_refusal(self.lock)
+        self.assertEqual(2, sync.call_count)
+
+    @requirements('GL-ID-4')
+    def test_unsynchronized_refusal_does_not_settle_login_custody(self):
+        self.plant()
+        runtime = cr.ContainerRuntime(PROJECT_ID, runner=mock.Mock(), host_files=mock.Mock(),
+                                      state_root=str(self.state))
+        journal = mock.Mock()
+        recovery = container_recovery.ContainerRecovery(
+            SimpleNamespace(runtime=runtime, release_runner_binding=mock.Mock()), journal,
+            fence=mock.Mock(return_value={'receipt': {'state': 'denied'}}),
+            settle=mock.Mock(), remove_workspace=mock.Mock(return_value=True))
+        with mock.patch.object(ls.os, 'pread', side_effect=OSError(5, 'synthetic read failure')), \
+                mock.patch.object(ls, '_persist_refusal', side_effect=OSError(28, 'synthetic full disk')), \
+                mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'synthetic note failure')) as note:
+            self.assertIsNone(recovery._settle_gone(
+                {'token': 'gone-run', 'bridge_run_id': None, 'container_name': CONTAINER, 'workspace': None}))
+        note.assert_called_once()
+        journal.settled.assert_not_called()
+        self.assertEqual(f'container:{CONTAINER}\n'.encode(), self.lock.read_bytes())
+
+    @requirements('GL-ID-4')
+    def test_skips_publish_only_under_marker_flock(self):
+        self.plant(mode=0o644)
+        original = ls._persist_refusal
+        checked = []
+
+        def persist(path):
+            fd = os.open(path, os.O_RDWR)
+            try:
+                with self.assertRaises(BlockingIOError):
+                    ls.fcntl.flock(fd, ls.fcntl.LOCK_EX | ls.fcntl.LOCK_NB)
+                checked.append(path)
+            finally:
+                os.close(fd)
+            original(path)
+
+        with mock.patch.object(ls, '_persist_refusal', side_effect=persist):
+            self.store.recover_container(CONTAINER)
+        self.assertEqual([self.lock], checked)
+
+    def final_check(self, reserve):
+        self.plant('' if reserve else f'container:{CONTAINER}\n')
+        original = os.pread
+
+        def pread(fd, *args):
+            result = original(fd, *args)
+            self.lock.with_suffix('.refused').touch(mode=0o600)
+            return result
+
+        with mock.patch.object(ls.os, 'pread', side_effect=pread):
+            if reserve:
+                with self.assertRaises(ls.LoginBusy):
+                    selected = self.store.reserve('claude', 'other')
+                    self.addCleanup(selected.writer.finish, gone=True)
+            else:
+                self.store.recover_container(CONTAINER)
+                self.assertEqual(f'container:{CONTAINER}\n'.encode(), self.lock.read_bytes())
+
+    @requirements('GL-ID-4')
+    def test_truncate_rechecks_record_after_read(self):
+        self.final_check(False)
+
+    @requirements('GL-ID-4')
+    def test_lease_rechecks_record_after_read(self):
+        self.final_check(True)
+
+    @requirements('GL-ID-4')
+    def test_fresh_reservation_keeps_a_new_matching_note(self):
+        self.plant(mode=0o644)
+        self.store.recover_container(CONTAINER)
+        self.lock.unlink()
+        self.lock.with_suffix('.refused').unlink()
+        original = ls._unlink_stale_note
+
+        def unlink(folder, name, *args, **kwargs):
+            info = os.lstat(self.lock)
+            note = json.loads((folder / name).read_text())
+            note.update(device=info.st_dev, inode=info.st_ino, birth=ls._birth(info, self.lock), at_ms=note['at_ms'] + 1)
+            ls._write_note(folder, name, note)
+            return original(folder, name, *args, **kwargs)
+
+        with mock.patch.object(ls, '_unlink_stale_note', side_effect=unlink):
+            with self.assertRaises(ls.LoginBusy):
+                selected = self.store.reserve('claude', 'other')
+                self.addCleanup(selected.writer.finish, gone=True)
+        self.assertTrue((self.state / ls.RECONCILE_FOLDER / 'claude-other.json').exists())
+
+    @requirements('GL-ID-4')
+    def test_status_refuses_symlinked_lock_root(self):
+        self.plant(mode=0o644)
+        foreign = self.state / 'foreign-locks'
+        self.lock.parent.rename(foreign)
+        self.lock.parent.symlink_to(foreign, target_is_directory=True)
+        [step] = ls.reconciliation_steps(self.state)
+        self.assertIn('reconciliation state unavailable', step['step'])
+        self.assertIsNone(step['login'])
+
+    @requirements('GL-ID-4')
+    def test_status_refuses_foreign_lock_directory(self):
+        self.plant(mode=0o644)
+        original = os.fstat
+        inode = self.lock.parent.stat().st_ino
+
+        def fstat(fd):
+            info = original(fd)
+            if info.st_ino == inode:
+                fields = list(info)
+                fields[4] = os.getuid() + 1
+                return os.stat_result(fields)
+            return info
+
+        with mock.patch.object(ls.os, 'fstat', side_effect=fstat):
+            [step] = ls.reconciliation_steps(self.state)
+        self.assertIn('reconciliation state unavailable', step['step'])
+
+    @requirements('GL-ID-4')
+    def test_status_listing_failure_is_unavailable(self):
+        self.plant()
+        self.lock.with_suffix('.refused').touch(mode=0o600)
+        with mock.patch.object(ls.os, 'listdir', side_effect=OSError(5, 'synthetic listing failure')):
+            steps = ls.reconciliation_steps(self.state)
+        self.assertTrue(any('reconciliation state unavailable' in step['step'] for step in steps))
+
+
+    @requirements('GL-ID-4')
+    def test_same_content_replacement_note_is_not_deleted_by_fresh_reservation(self):
+        self.plant(mode=0o644)
+        self.store.recover_container(CONTAINER)
+        self.lock.unlink()
+        self.lock.with_suffix('.refused').unlink()
+        original = ls._unlink_stale_note
+
+        def unlink(folder, name, *args, **kwargs):
+            note = json.loads((folder / name).read_text())
+            ls._write_note(folder, name, note)  # new note object, identical bytes
+            return original(folder, name, *args, **kwargs)
+
+        with mock.patch.object(ls, '_unlink_stale_note', side_effect=unlink):
+            with self.assertRaises(ls.LoginBusy):
+                selected = self.store.reserve('claude', 'other')
+                self.addCleanup(selected.writer.finish, gone=True)
+
+    @requirements('GL-ID-4')
+    def test_directory_sync_failure_is_retried_on_existing_record(self):
+        self.plant(mode=0o644)
+        original = os.fsync
+        failed = False
+
+        def fsync(fd):
+            nonlocal failed
+            if not failed and stat.S_ISDIR(os.fstat(fd).st_mode):
+                failed = True
+                raise OSError(5, 'synthetic directory sync failure')
+            return original(fd)
+
+        with mock.patch.object(ls.os, 'fsync', side_effect=fsync):
+            with self.assertRaises(ls.ReconcileNoteError):
+                self.store.recover_container(CONTAINER)
+        with mock.patch.object(ls.os, 'fsync', wraps=original) as sync:
+            ls._persist_refusal(self.lock)
+        self.assertEqual(2, sync.call_count)
+
+    def open_failure_interleave(self, reserve, publisher_first):
+        self.plant('' if reserve else f'container:{CONTAINER}\n')
+        original_open, original_read = os.open, os.pread
+        original_persist, original_flock = ls._persist_refusal, ls.fcntl.flock
+        original_truncate, original_lease = os.ftruncate, ls.LoginLease
+        waiting, release, attempted = threading.Event(), threading.Event(), threading.Event()
+        errors = []
+        authorization = []
+        publisher = None
+        contender = None
+
+        def opened(path, flags, *args, **kwargs):
+            if threading.current_thread() is publisher and str(path) == str(self.lock):
+                raise OSError(5, 'synthetic marker open failure')
+            return original_open(path, flags, *args, **kwargs)
+
+        def flock(fd, flags):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                if threading.current_thread() is (contender if publisher_first else publisher):
+                    attempted.set()
+            return original_flock(fd, flags)
+
+        def persist(path):
+            if publisher_first and threading.current_thread() is publisher:
+                waiting.set()
+                if not release.wait(5):
+                    raise AssertionError('contender did not reach guard')
+            elif not publisher_first and threading.current_thread() is publisher:
+                self.assertTrue(authorization)
+            return original_persist(path)
+
+        def read(fd, *args):
+            if not publisher_first and threading.current_thread() is contender:
+                waiting.set()
+                if not release.wait(5):
+                    raise AssertionError('publisher did not reach guard')
+            return original_read(fd, *args)
+
+        def truncate(fd, size):
+            authorization.append(True)
+            return original_truncate(fd, size)
+
+        def lease(*args, **kwargs):
+            authorization.append(True)
+            return original_lease(*args, **kwargs)
+
+        def publish():
+            try:
+                self.store.recover_container(CONTAINER)
+            except BaseException as error:
+                errors.append(error)
+
+        def authorize():
+            try:
+                if reserve:
+                    try:
+                        selected = self.store.reserve('claude', 'other')
+                    except ls.LoginBusy:
+                        self.assertTrue(publisher_first)
+                    else:
+                        authorization.append(True)
+                        selected.writer.finish(gone=True)
+                else:
+                    self.store.recover_container(CONTAINER)
+                    authorization.append(True)
+            except BaseException as error:
+                errors.append(error)
+
+        publisher = threading.Thread(target=publish)
+        contender = threading.Thread(target=authorize)
+        with mock.patch.object(ls.os, 'open', side_effect=opened), \
+                mock.patch.object(ls.os, 'pread', side_effect=read), \
+                mock.patch.object(ls.fcntl, 'flock', side_effect=flock), \
+                mock.patch.object(ls, '_persist_refusal', side_effect=persist), \
+                mock.patch.object(ls.os, 'ftruncate', side_effect=truncate), \
+                mock.patch.object(ls, 'LoginLease', side_effect=lease):
+            first, second = (publisher, contender) if publisher_first else (contender, publisher)
+            first.start()
+            try:
+                self.assertTrue(waiting.wait(5))
+                second.start()
+                self.assertTrue(attempted.wait(5))
+                self.assertFalse(self.lock.with_suffix('.refused').exists())
+            finally:
+                release.set()
+                first.join(5)
+                if second.ident is not None:
+                    second.join(5)
+            self.assertFalse(first.is_alive())
+            self.assertFalse(second.is_alive())
+        self.assertEqual([], errors)
+        self.assertTrue(self.lock.with_suffix('.refused').exists())
+        if not reserve:
+            self.assertEqual(f'container:{CONTAINER}\n'.encode() if publisher_first else b'', self.lock.read_bytes())
+
+    @requirements('GL-ID-4')
+    def test_open_failure_publication_serializes_with_truncate_in_both_directions(self):
+        for first in (True, False):
+            with self.subTest(publisher_first=first):
+                self.open_failure_interleave(False, first)
+            self.lock.with_suffix('.refused').unlink()
+            for note in (self.state / ls.RECONCILE_FOLDER).glob('*.json'):
+                note.unlink()
+
+    @requirements('GL-ID-4')
+    def test_open_failure_publication_serializes_with_lease_in_both_directions(self):
+        for first in (True, False):
+            with self.subTest(publisher_first=first):
+                self.open_failure_interleave(True, first)
+            self.lock.with_suffix('.refused').unlink()
+            for note in (self.state / ls.RECONCILE_FOLDER).glob('*.json'):
+                note.unlink()
+
+    @requirements('GL-ID-4')
+    def test_status_keeps_lock_directory_pinned_during_traversal(self):
+        self.plant(mode=0o644)
+        original = os.listdir
+        swapped = False
+
+        def listdir(fd):
+            nonlocal swapped
+            result = original(fd)
+            if not swapped and isinstance(fd, int):
+                swapped = True
+                self.lock.parent.rename(self.state / 'old-locks')
+                self.lock.parent.mkdir(mode=0o700)
+                self.lock.write_text('')
+                self.lock.chmod(0o600)
+            return result
+
+        with mock.patch.object(ls.os, 'listdir', side_effect=listdir):
+            [step] = ls.reconciliation_steps(self.state)
+        self.assertEqual('unsafe', step['reason'])
+        self.assertTrue(swapped)
+
+    @requirements('GL-ID-4')
+    def test_foreign_refusal_objects_remain_visible_without_following(self):
+        self.plant('')
+        refusal = self.lock.with_suffix('.refused')
+        target = self.root / 'foreign-target'
+        target.write_text('untouched')
+        for kind in ('symlink', 'directory'):
+            with self.subTest(kind=kind):
+                if kind == 'symlink':
+                    refusal.symlink_to(target)
+                else:
+                    refusal.mkdir()
+                [step] = ls.reconciliation_steps(self.state)
+                self.assertIn(str(refusal), step['step'])
+                with self.assertRaises(ls.LoginBusy):
+                    self.store.reserve('claude', 'other')
+                with self.assertRaises(ls.ReconcileNoteError):
+                    self.store.recover_container(CONTAINER)
+                self.assertEqual('untouched', target.read_text())
+                if kind == 'symlink':
+                    refusal.unlink()
+                else:
+                    refusal.rmdir()
+
+    @requirements('GL-ID-4')
+    def test_unconfirmed_login_recovery_error_retains_journal_custody(self):
+        journal = mock.Mock()
+        runtime = SimpleNamespace(recover_login=mock.Mock(side_effect=OSError('synthetic unavailable storage')))
+        recovery = container_recovery.ContainerRecovery(
+            SimpleNamespace(runtime=runtime, release_runner_binding=mock.Mock()), journal,
+            fence=mock.Mock(return_value={'receipt': {'state': 'denied'}}),
+            settle=mock.Mock(), remove_workspace=mock.Mock(return_value=True))
+        self.assertIsNone(recovery._settle_gone(
+            {'token': 'gone-run', 'bridge_run_id': None, 'container_name': CONTAINER, 'workspace': None}))
+        journal.settled.assert_not_called()

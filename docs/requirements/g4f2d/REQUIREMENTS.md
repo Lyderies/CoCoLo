@@ -24,3 +24,13 @@ reconciliation step and is never guessed away.
 Merge bar: red tests before product edits, named required suites via the control
 repository tools/run-tests.sh, catalogue and metadata checks, lint, and exact
 assertion accounting. Sandbox-specific failures remain explicit native hand-offs.
+
+Fix round 1 (2026-12-18): record creation/sync failures must attempt independent
+notes and marker preservation, process every other lock, and report refusal;
+unsynchronized login custody must not settle. Existing records retry file and
+directory sync. Serialize every refusal publication and final truncate/lease
+check, including open failures; fresh reservation must preserve a changed note.
+Status pins a private no-follow lock directory and uses descriptor-relative
+lookups; unavailable traversal is reported, never interpreted as empty state.
+Restore the post-removal read-only assertion and require LoginBusy for safe
+reservation refusal cases.

@@ -1,5 +1,9 @@
 # F2d — GL-ID-4 activation blocker correction
 
+Current: **Fix round 1**, 18 December 2026, base `f61f89e98`, branch
+`fix/113-f2d`. The section below supersedes earlier implementation summaries.
+Changes remain uncommitted; runner OFF. Native validation remains H-G4F2D-1.
+
 Base: `81a5fa61c8f8d9d05f6e201441f287ab051f94a5` (accepted F2), branch
 `fix/113-f2d`. COCOLO-EXCEPTION builder under the control repository's
 `tools/cocolo-builder.sh` and `BUILDER-RULES-0.4.0.md`. Runner remains OFF.
@@ -195,6 +199,111 @@ Ruff check . and git diff --check pass. Changes stay uncommitted; runner OFF.
 No test remains running. Raw evidence retained for owner cleanup:
 `/private/tmp/claude-501/rt-g4f2d-67706` (red) and
 `/private/tmp/claude-501/rt-g4f2d-69371` (completed alignment).
+
+## Fix round 1 — persistence, serialization and read-only status
+
+Scope: the four findings in authoritative `vresult.json` from
+`040-g4-f2d-review-run-20261218-040654`; no unrelated production files.
+Production changes are `login_store.py` and `container_recovery.py` only.
+
+- H-G4F2-1/2/4: every record failure is collected, remaining locks are processed,
+  and the independent explanatory note is attempted before custody is released.
+  A truncate-success/marker-fsync failure followed by record ENOSPC restores the
+  original marker bytes. Recovery also attempts the legacy mode signal and its
+  sync as an independent fallback; correctness does not require sticky retention.
+  A plain `ReconcilePersistenceError` names the refused locks at the end. It is
+  distinct from note-only failure after a successfully synchronized record.
+  `_settle_gone` retains the journal entry and backs off on persistence or other
+  unconfirmed recovery errors. Ordinary durable skips and note-only failures
+  retain their settlement behavior. Existing regular refusal records retry BOTH
+  file and directory fsync; unsafe existing objects refuse without being followed.
+- H-G4F2-3: recovery acquires marker flocks before metadata checks and holds every
+  acquired descriptor through record and note publication. A no-follow private
+  directory flock serializes even open-failure refusals with the final truncate
+  and lease checks. Marker flocks precede that guard; no caller waits for a marker
+  under it. Final record checks follow pread immediately before truncate/lease
+  creation. Fresh reservation checks the captured note content AND file identity
+  before unlinking; a newly published note, even with identical bytes, is retained.
+- Status opens `login-locks` with O_DIRECTORY|O_NOFOLLOW, validates owner and exact
+  0700 mode, lists its descriptor and stats relative names without following links.
+  Note directories and note reads are also descriptor-relative. Linux statx for
+  note matching accepts the pinned directory descriptor. Untrusted roots and
+  traversal failures show “reconciliation state unavailable”, without foreign
+  login deletion instructions. An absent empty store still reports no steps.
+- The reused-inode post-removal snapshot is restored, the inode fixture also
+  covers descriptor-relative stats, and safe reservation races require LoginBusy.
+  The older unconditional-error-settlement expectation now checks held custody
+  followed by the original successful retry journey. Exact old -> new accounting
+  is in `assertions.md`; no assertion is dropped.
+
+### Fix round 1 proof
+
+Red-test files, left uncommitted for primary red/green commits:
+`packages/codex-agents/tests/test_golive_identity_markers.py` and
+`packages/codex-agents/tests/test_s26_container_dispatch.py`.
+
+All 18 added tests are `test_golive_identity_markers.F2dFix1Tests`, GL-ID-4.
+The first 11 were run before any product edit: 36 tests / 8.269 s, eight new
+failures and three new errors, plus the existing activation failure. They cover
+record ENOSPC after pread and after truncate/fsync, independent note/other-lock
+attempts, retry sync, journal custody, flock publication, final checks, fresh
+notes, linked/foreign roots and listing failure. The later identical-content
+note test was red before its identity fix (42 tests / 8.042 s); arbitrary-error
+custody was red before its settlement fix (43 tests / 8.079 s). Remaining
+additions strengthen both-direction threaded open-failure races, directory-sync
+retry, pinned traversal and foreign refusal objects.
+
+Final parallel_tests result for the marker module: 72 tests / 3.261 s test time,
+all 18 additions passed; `metadata_errors: []`. Six existing DeathProof component
+subprocess-audit errors remain; no layer, stage or audit rule was relaxed.
+Catalogue regenerated twice byte-identically, SHA-256
+`d622ecca5c53680807e14a5c35b285ba061d8ab0c035440dcbb683e52b4311e8`;
+exactly 18 GL-ID-4 checks added, no new module or requirement ID.
+Root wrapper `test_generate_test_metadata` + `tests.test_s1_launch_metadata`:
+9 passed / 19.339 s. The codex review-catalogue module also prints
+`metadata_errors: []` in the required F2 wrapper run.
+
+Required F2 run before the final assertion alignment: 220 tests / 151.382 s,
+18 failure reports, zero errors. One report was the now-corrected unconditional
+settlement expectation; the other 17 match sandbox socket/process, mount audit
+and boot-identity restrictions. Earlier same-product-scope run: 202 tests /
+150.609 s, those 17 reports. Alignment run: 109 tests / 38.482 s, only the known
+activation boot-identity failure; all 55 dispatch tests, 18 additions, seven
+lifetime guards and 11 review-catalogue tests pass. Final F2 rerun after assertion alignment: **220 tests / 151.799 s, 17 failure
+reports, zero errors**, `metadata_errors: []`. All 18 additions and all 55
+dispatch tests pass; every remaining report is in the same sandbox-restricted
+client/container/activation journeys named above. This is not a green native
+run and no paired exact-base comparison is claimed.
+
+Final parallel_tests run includes BOTH touched test modules: 127 tests,
+`metadata_errors: []`; 55 dispatch tests and all 18 additions pass. Marker
+module test time is 4.092 s, with its six existing DeathProof component-audit
+errors. Evidence: `/private/tmp/g4f2d-fix1-completed-metadata.log` and
+`/private/tmp/pt8d8a1_hp`. No metadata rule was changed.
+
+Final production SHA-256:
+- `login_store.py`: `35763082facdeebcc498ad68d764f25b0620d69ae823896be7a996f536666625`
+- `container_recovery.py`: `01c2186dd1655b6cd1cc6a32aebfe5c9b2fd1aedd12fe8817fbc0d00fe3271d3`
+
+Final `ruff check .` and `git diff --check` pass. No test remains running.
+Changes remain uncommitted for primary red/green commits; runner OFF.
+
+Native F2 rerun was requested with the same control wrapper and rejected by
+automatic approval review: `approval request failed`; it did not execute.
+H-G4F2D-1 remains with primary/G4 sub-gate 4.6 before acceptance or activation,
+including native socket/process tests, Linux behavior and metadata clearance.
+No credentials, service operation, real engine, install, commit, push or merge.
+
+Final required commands (control repository wrappers):
+
+```text
+tools/run-tests.sh ~/Code/temp/g4f2d fix/113-f2d codex tests.test_golive_identity_markers tests.test_golive_logins tests.test_container_recovery tests.test_s26_container_dispatch tests.test_learning_migration tests.test_dispatch_client_runtime tests.test_cli_open_client_runtime tests.test_lifetime_cap_guard tests.test_golive_activation tests.test_review_verdict_required
+tools/run-tests.sh ~/Code/temp/g4f2d fix/113-f2d root test_generate_test_metadata tests.test_s1_launch_metadata
+COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --module codex:tests.test_golive_identity_markers --module codex:tests.test_s26_container_dispatch
+```
+
+Raw synthetic evidence remains in `/private/tmp/g4f2d-fix1-*.log`, wrapper
+`rt-g4f2d-*` directories, and `/private/tmp/pt72kh1jts` / `/private/tmp/pt8d8a1_hp` for owner cleanup.
 
 ## Outgoing hand-offs
 

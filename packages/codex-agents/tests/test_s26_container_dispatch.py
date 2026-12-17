@@ -1295,6 +1295,12 @@ class DispatchTests(unittest.TestCase):
             remove_workspace=lambda path: True, observe_after=observer._observe_recovered_after,
             clock=self.clock.monotonic)
         with mock.patch.object(cr.ContainerRuntime, 'recover_login', side_effect=OSError('racing lock file')):
+            # F2d fix 1: arbitrary recovery errors do not establish durable login custody.
+            self.assertEqual({}, recovery.recover(journal.entries(), orphans=False))
+        self.assertEqual([], settled)
+        self.assertEqual('gone', journal.entry(self.token)['state'])
+        self.clock.now += container_launch.stop_retry_delay(1)
+        with mock.patch.object(cr.ContainerRuntime, 'recover_login', return_value=()):
             self.assertEqual({self.token: 'settled'}, recovery.recover(journal.entries(), orphans=False))
         self.assertEqual([self.token], settled)
         self.assertNotIn(self.networks.network_name(self.token), self.netpod.networks)

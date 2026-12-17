@@ -47,3 +47,22 @@ This pre-approved alignment models complete explicit owner reconciliation.
 All earlier refusal assertions remain; new checks prove note identity, unknown
 attribution and refusal after removing only one of the two records. No product
 change or assertion weakening is needed.
+
+## Fix round 1 — review 040-g4-f2d-review-run-20261218-040654
+
+Authority: the 18 December fix brief pre-approves these re-pins; GL-ID-4 now
+explicitly retains login custody when refusal persistence is unconfirmed.
+
+| Existing test / fixture | Old -> new |
+| --- | --- |
+| `F2dTests.interleave` (reservation refusal/note cases) | Accept `(LoginBusy, ValueError)` -> require `LoginBusy`; only the unsafe-mode case requires `ValueError`. No case is removed. |
+| `ReusedInodeTests.test_status_recognises_a_replacement_that_reuses_the_noted_inode` | Snapshot only before record removal -> also take a fresh snapshot after removal and assert it is unchanged around the original empty-step status call. Both status expectations remain. |
+| `ReusedInodeTests.reuse_identity_of` | Force identity for absolute `os.stat` paths -> also force that same identity for descriptor-relative stat of the actual lock inode. This preserves the reused-inode premise after status pins its directory; no expected result changes. |
+| `tests.test_s26_container_dispatch.DispatchTests.test_r1_login_marker_recovery_failure_never_blocks_c4_settlement` | Arbitrary login-recovery `OSError` -> immediately settled. New: error -> `{}`, no account settlement, journal remains `gone`; after back-off and confirmed successful login recovery -> original settled result, exactly one account settlement, network removal and one identity observation. The old test name is retained to avoid registration churn; the brief supersedes its unconditional-settlement premise. |
+
+The last old assertion was red on the completed fix candidate (220-test F2
+run, 151.382 s). Its final settled/account/network/observation assertions are
+all retained after the successful retry. The aligned 55-test dispatch module
+passes in the 109-test wrapper run (38.482 s); only the existing activation
+boot-identity assertion fails in that run. These are stronger custody checks,
+not an exception-type relaxation or removal of the final successful journey.
