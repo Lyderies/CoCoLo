@@ -377,6 +377,17 @@ class VerifiedUpstream:
         return self._closed.is_set() and not closer.is_alive()
 
 
+class _Retirement(threading.Event):
+    """Owner callbacks and stop share the transport's send-admission mutex."""
+    def __init__(self, mutex):
+        super().__init__()
+        self.mutex = mutex
+
+    def set(self):
+        with self.mutex:
+            super().set()
+
+
 class _Forward:
     """One bounded request; an unfinished cancelled worker retains cleanup custody.
 
@@ -391,6 +402,10 @@ class _Forward:
         self.mutex = threading.Lock()
         self.upstream = None
         self.response = None
+        self.sent = False
+        self.completion_recorded = False
+        self.record_failed = False
+        self.finish = None
         self.thread = threading.Thread(target=self._run, args=(exchange,),
                                        name='trusted-login-forward', daemon=True)
 
@@ -442,7 +457,11 @@ class _Forward:
                 elif self.upstream is not None:
                     self.upstream.close()
             finally:
-                self.done.set()
+                try:
+                    if self.finish is not None:
+                        self.finish(self)
+                finally:
+                    self.done.set()
 
 
 class ProxyTransport:
@@ -470,7 +489,7 @@ class ProxyTransport:
         self._thread = self._listener = self._client = None
         self._active = False
         self._retired = False
-        self._retirement = threading.Event()
+        self._retirement = _Retirement(self._mutex)
         self._starting = False
         self._start_done = threading.Event()
         self._start_done.set()
@@ -655,6 +674,26 @@ class ProxyTransport:
 
     def forward(self, *, peer, host, method, path, headers, body):
         operation = None
+        response = None
+
+        def complete(current):
+            # Both the worker and a timed-out caller can finish the exchange.
+            # Record exactly once, before done/stop can claim worker completion,
+            # even if retirement makes the response unusable by the caller.
+            with self._mutex:
+                if not current.sent or current.completion_recorded:
+                    return
+                current.completion_recorded = True
+                successful = (self.ready and not current.cancelled.is_set() and current.remaining()
+                              and isinstance(current.response, ProxyResponse)
+                              and 200 <= current.response.status < 300)
+                if self.record is not None:
+                    try:
+                        self.record(peer, host, "allow" if successful else "error", "provider request completed")
+                    except Exception:
+                        current.record_failed = True
+                        current.response = None
+
         try:
             if self.record is not None:
                 self.record(peer, host, "error", "request pending policy check")
@@ -681,7 +720,13 @@ class ProxyTransport:
                             return upstream.verify(host)
 
                         def send(self, **kwargs):
-                            current.check()
+                            # Linearize send admission with retirement. Blocking
+                            # upstream I/O stays outside the lifecycle mutex so
+                            # stop can cancel an already admitted exchange.
+                            with transport._mutex:
+                                current.check()
+                                transport._check_peer(peer)
+                                current.sent = True
                             return current.upstream.send(**kwargs)
 
                     def credential(selected):
@@ -695,6 +740,7 @@ class ProxyTransport:
                                          path=path, headers=headers, body=body)
 
                 operation = self._operation = _Forward(exchange)
+                operation.finish = complete
                 operation.thread.start()
             # No request I/O holds the lifecycle mutex. A single monotonic deadline
             # includes factory, TLS connect, credential hook, send and complete read.
@@ -704,14 +750,22 @@ class ProxyTransport:
             with self._mutex:
                 self._check_peer(peer)
                 operation.check()
-                response = operation.response
-                if not isinstance(response, ProxyResponse) or not 200 <= response.status < 300:
+                candidate = operation.response
+                if (operation.record_failed or not isinstance(candidate, ProxyResponse)
+                        or not 200 <= candidate.status < 300):
                     _refuse()
-                if self.record is not None:
-                    self.record(peer, host, "allow", "provider request completed")
-                return response
+                response = candidate
         except Exception:
             pass
+        finally:
+            # A cancelled worker may not have returned yet. Preserve evidence
+            # before refusing its caller without waiting for unbounded hooks.
+            if operation is not None:
+                complete(operation)
+                if operation.record_failed:
+                    response = None
+        if response is not None:
+            return response
         _refuse()
 
     def _accept(self):
@@ -757,8 +811,9 @@ class ProxyTransport:
     def stop(self, *, deadline=None):
         deadline = time.monotonic() + STOP_TIMEOUT_SECONDS if deadline is None else deadline
         # Retirement is visible even while startup is in OpenSSL/network/bind I/O.
-        self._retirement.set()
-        self._active = False
+        with self._mutex:
+            self._retirement.set()
+            self._active = False
         if not self._start_done.wait(max(0, deadline - time.monotonic())):
             return False
         with self._mutex:

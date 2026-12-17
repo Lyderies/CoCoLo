@@ -360,7 +360,18 @@ class RecordLog:
             size = 0
         descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            os.write(descriptor, line)
+            remaining = memoryview(line)
+            while remaining:
+                written = os.write(descriptor, remaining)
+                if written <= 0:
+                    raise OSError('record write made no progress')
+                remaining = remaining[written:]
+        except OSError:
+            # The caller still holds the writer/flock. Remove a failed prefix
+            # so the next successful append cannot be glued to an invalid row.
+            with contextlib.suppress(OSError):
+                os.ftruncate(descriptor, size)
+            raise
         finally:
             os.close(descriptor)
         if path == self.path:

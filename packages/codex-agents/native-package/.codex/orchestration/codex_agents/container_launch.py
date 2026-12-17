@@ -590,7 +590,7 @@ class TrustedRunOwner:
             'host': egress_proxy._printable(host), 'port': 443, 'decision': decision, 'reason': reason}
         try:
             self.record_log.write(record, completed=reason == 'provider request completed')
-        except TimeoutError:
+        except OSError:
             self.audit_required = True
             # A denial cannot undo a completed provider exchange. Preserve its
             # actual completion and run identity in the independent refusal log.
