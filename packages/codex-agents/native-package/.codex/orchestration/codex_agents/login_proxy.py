@@ -403,7 +403,9 @@ class _Forward:
         self.upstream = None
         self.response = None
         self.sent = False
+        self.completion_mutex = threading.Lock()
         self.completion_recorded = False
+        self.successful = None
         self.record_failed = False
         self.finish = None
         self.thread = threading.Thread(target=self._run, args=(exchange,),
@@ -677,22 +679,32 @@ class ProxyTransport:
         response = None
 
         def complete(current):
-            # Both the worker and a timed-out caller can finish the exchange.
-            # Record exactly once, before done/stop can claim worker completion,
-            # even if retirement makes the response unusable by the caller.
-            with self._mutex:
-                if not current.sent or current.completion_recorded:
-                    return
-                current.completion_recorded = True
-                successful = (self.ready and not current.cancelled.is_set() and current.remaining()
-                              and isinstance(current.response, ProxyResponse)
-                              and 200 <= current.response.status < 300)
-                if self.record is not None:
-                    try:
+            # Serialize persistence independently: stop never waits for this lock.
+            # A failed attempt leaves completion_recorded false for the other side.
+            with current.completion_mutex:
+                with self._mutex:
+                    if not current.sent or current.completion_recorded:
+                        return
+                    if current.successful is None:
+                        try:
+                            current.successful = bool(
+                                self.ready and not current.cancelled.is_set() and current.remaining()
+                                and isinstance(current.response, ProxyResponse)
+                                and 200 <= current.response.status < 300)
+                        except Exception:
+                            current.successful = False
+                            current.record_failed = True
+                    successful = current.successful
+                try:
+                    if self.record is not None:
                         self.record(peer, host, "allow" if successful else "error", "provider request completed")
-                    except Exception:
-                        current.record_failed = True
-                        current.response = None
+                except Exception as exc:
+                    current.record_failed = True
+                    # TrustedRunOwner marks an exception only after the fallback
+                    # append succeeds. A bare exception proves no persistence.
+                    current.completion_recorded = getattr(exc, 'completion_recorded', False) is True
+                else:
+                    current.completion_recorded = True
 
         try:
             if self.record is not None:
@@ -745,13 +757,19 @@ class ProxyTransport:
             # No request I/O holds the lifecycle mutex. A single monotonic deadline
             # includes factory, TLS connect, credential hook, send and complete read.
             if not operation.done.wait(operation.remaining()):
-                operation.cancel(deadline=operation.deadline)
-                _refuse()
+                with self._mutex:
+                    timely = operation.successful is True
+                if not timely:
+                    operation.cancel(deadline=operation.deadline)
+                    _refuse()
+            # Logging may cross the request deadline. The operation was judged
+            # before logging, but retirement still invalidates its response.
+            complete(operation)
             with self._mutex:
                 self._check_peer(peer)
-                operation.check()
                 candidate = operation.response
-                if (operation.record_failed or not isinstance(candidate, ProxyResponse)
+                if (operation.record_failed or not operation.successful
+                        or operation.cancelled.is_set() or not isinstance(candidate, ProxyResponse)
                         or not 200 <= candidate.status < 300):
                     _refuse()
                 response = candidate
