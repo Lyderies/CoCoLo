@@ -25,5 +25,25 @@ D1882 authorizes provenance/inventory updates old -> new. F8 confirmed-good test
 | `codex_agents/owner_vm_login.py:ProviderSignIn._observation_popen:subprocess.Popen:0` | `absent` | `c57495f3e65b18cefb0b7f4d740523f0899babb5b2f44704f0fbb6bfdec9ff9c` |
 | `codex_agents/runtime_files.py` | `9a788153017aa32bac8ed042e7b08a22b57abf2ceed38f0fa962859c109d80a1` | `c17d3f6b2fc15fb4adeb56bdfe1a51a1a296bd42f31674c97d82020db855670f` |
 
-Helper digest `cli.py`: ca326098489d1b06ef3fb80e657cbbef3e75ed85d519e5b256ffa3a9eef4e771 -> fc246b6e88b1c1bd71d71b8c0c64c646394825ef5302f9ab704d765813bbc799. Previous base and intermediate F8 digest retained in HELPER_DIGEST_HISTORY.
+Helper digest `cli.py`: ca326098489d1b06ef3fb80e657cbbef3e75ed85d519e5b256ffa3a9eef4e771 -> fc246b6e88b1c1bd71d71b8c0c64c646394825ef5302f9ab704d765813bbc799. Previous base digest retained in HELPER_DIGEST_HISTORY; rejected unshipped intermediate F8 digest removed in Fix round 1.
 S1 builders: absent -> ProviderSignIn._login, _observation_popen, observe; sinks: absent -> _login:Popen, _observation_popen:Popen, observe:_bounded_output. Both existing inventories retain all previous entries. RUNTIME_FILES adds codex_agents/owner_vm_login.py in sorted order. No release/version digest assertion changes.
+
+## Fix round 1 (G4F8-1, D1849 pre-approved)
+
+- Cleanup budget: fresh four seconds per `_stop_writers` retry -> one transaction deadline across login, observer cleanup, `observe` finally and `close`; expiry permanently retains staging. Inexhaustible fake clocks replace the StopIteration-prone clock. A would-succeed retry must never run after expiry.
+- Observer interface: forward all Popen methods -> expose only streams/PID and anchored wait/poll/signals; communicate/context reaping unavailable. Both shared observer cleanup paths delegate to the transaction. Claude observation now requires the resolved executable/digest to equal the sign-in pair.
+- Staging cleanup: glob/unbounded rmtree -> incremental scandir/removal with deadline checks. Unsafe owner sweep: owner regular files -> owner single-link regular files; retain the full symlink/directory/FIFO/foreign/hardlink/nonmatching matrix.
+- Linux fixture: signal file-derived or already-reaped PID -> WNOWAIT child-ownership check before signalling; no post-reap kill. Replacement setup: subreaper enabled before try -> setup inside restoration try. Cleanup test asserts ownership helper calls instead of raw Popen.kill.
+- Detached-group test: ineffective killpg side effect -> valid mocked child/group/session anchor and assert actual `killpg(pid, SIGKILL)` once. Dispatch start login=True only -> both True and False with a model prompt. Protected-copy vm-sign-in refusal now reaches cli.main directly.
+- HELPER_DIGEST_HISTORY cli.py: includes `7e7e985cf7fe70113025f89d11b7a1c7cbc575801552af5193ecfa5238c04ae9` -> excludes rejected unshipped digest (deterministic regression test).
+
+Runtime AST inventory pins (2947443a4 -> Fix round 1; source changes above, no new process sinks):
+
+| Entry | Old | New |
+|---|---|---|
+| `codex_agents/adapters/app_server.py` | `2bc788d53a074a3c261e94eae8b05092b37948f9cb67fe40f725c84d21e968ae` | `db3a968693c3aa338bcba374e169c62b338bb9af737900d3d30b65ffa872f0e3` |
+| `codex_agents/installed_helpers.py` | `49a67c0c6059b79c3249a26fcbb451110d082f917ec1d23351ea270101933cbb` | `585bd08be99dbc74b1a1de5a298336fe5becab2615964ea24f73d898dcf1f92d` |
+| `codex_agents/owner_vm_login.py` | `c57495f3e65b18cefb0b7f4d740523f0899babb5b2f44704f0fbb6bfdec9ff9c` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` |
+| `codex_agents/owner_vm_login.py:ProviderSignIn._login:subprocess.Popen:0` | `c57495f3e65b18cefb0b7f4d740523f0899babb5b2f44704f0fbb6bfdec9ff9c` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` |
+| `codex_agents/owner_vm_login.py:ProviderSignIn._observation_popen:subprocess.Popen:0` | `c57495f3e65b18cefb0b7f4d740523f0899babb5b2f44704f0fbb6bfdec9ff9c` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` |
+| `codex_agents/providers.py` | `add01669b82fea92294c69246a42ed3c1f10d3047b17b6c913584076237fbcb9` | `2e3af70fe5c83dc4dc6a2b4061da7211d25fa5fb0211557d32a1ec60c2aace87` |

@@ -10,7 +10,6 @@ import fcntl
 import os
 import re
 from pathlib import Path
-import shutil
 import signal
 import stat
 import subprocess
@@ -113,16 +112,62 @@ def _wait_for_exit(process, *, timeout):
 
 class _AnchoredProcess:
     """Observer interface: waits observe exit; only transaction cleanup reaps."""
-    def __init__(self, process):
+    def __init__(self, process, cleanup=None):
         self._process = process
+        self._cleanup = cleanup
 
     def __getattr__(self, name):
-        return getattr(self._process, name)
+        if name in {'pid', 'stdin', 'stdout', 'stderr'}:
+            return getattr(self._process, name)
+        raise AttributeError(name)
 
     def wait(self, timeout=None):
         if timeout is None:
             raise ValueError('sign-in observer requires a bounded wait')
         return _wait_for_exit(self._process, timeout=timeout)
+
+    def poll(self):
+        result = os.waitid(os.P_PID, self._process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if result is None:
+            return None
+        return result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
+
+    def send_signal(self, sig):
+        # WNOWAIT proves this is still our unreaped child before any numeric signal.
+        os.waitid(os.P_PID, self._process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if os.getpgid(self.pid) != self.pid or os.getsid(self.pid) != self.pid:
+            raise ValueError('sign-in observer lost its private session')
+        os.killpg(self.pid, sig)
+
+    def kill(self):
+        self.send_signal(signal.SIGKILL)
+
+    def terminate(self):
+        self.send_signal(signal.SIGTERM)
+
+    def anchored_cleanup(self):
+        if self._cleanup is None:
+            raise ValueError('sign-in observer has no transaction cleanup')
+        return self._cleanup()
+
+
+def _remove_staging(home, *, deadline):
+    """Incremental, non-following removal with checks around every filesystem step."""
+    def remove(folder):
+        _check_deadline(deadline)
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                _check_deadline(deadline)
+                if entry.is_dir(follow_symlinks=False):
+                    remove(Path(entry.path))
+                else:
+                    _check_deadline(deadline)
+                    os.unlink(entry.path)
+                _check_deadline(deadline)
+        _check_deadline(deadline)
+        os.rmdir(folder)
+        _check_deadline(deadline)
+    remove(home)
 
 
 def _staging_idle(home):
@@ -134,9 +179,10 @@ def _staging_idle(home):
     return False
 
 
-def _stop_writers(process):
+def _stop_writers(process, *, deadline=None):
     """Signal only while an unreaped child anchors the private group/session."""
-    deadline = time.monotonic() + 4
+    if deadline is None:
+        deadline = time.monotonic() + 4
     try:
         if process.returncode is None:
             try:
@@ -175,6 +221,37 @@ class ProviderSignIn:
         self.writers_gone = True
         self.launch_uncertain = False
         self.staging_lock = None
+        self.cleanup_deadline = None
+        self.cleanup_expired = False
+
+    def _cleanup_budget(self):
+        if self.cleanup_expired:
+            raise TimeoutError('sign-in cleanup already expired; retain staging')
+        if self.cleanup_deadline is None:
+            self.cleanup_deadline = time.monotonic() + 4
+        try:
+            _check_deadline(self.cleanup_deadline)
+        except TimeoutError:
+            self.cleanup_expired = True
+            self.writers_gone = False
+            raise
+        return self.cleanup_deadline
+
+    def _stop_writer(self, process):
+        try:
+            deadline = self._cleanup_budget()
+            gone = _stop_writers(process, deadline=deadline)
+            self._cleanup_budget()
+            return gone
+        except TimeoutError:
+            return False
+
+    def _cleanup_writers(self):
+        if self.cleanup_expired:
+            self.writers_gone = False
+            return
+        self.processes = [process for process in self.processes if not self._stop_writer(process)]
+        self.writers_gone = not self.processes and not self.launch_uncertain and not self.cleanup_expired
 
     def environment(self):
         return {
@@ -203,7 +280,7 @@ class ProviderSignIn:
             # The owner follows the browser link in their terminal; no captured login output.
             return _wait_for_exit(process, timeout=600) == 0
         finally:
-            self.writers_gone = _stop_writers(process)
+            self.writers_gone = self._stop_writer(process)
             if self.writers_gone:
                 self.processes.remove(process)
 
@@ -228,7 +305,7 @@ class ProviderSignIn:
         self.processes.append(process)
         (self.home / f'.session-{process.pid}').touch(mode=0o600, exist_ok=True)
         self.launch_uncertain = False
-        return _AnchoredProcess(process)
+        return _AnchoredProcess(process, lambda: self._stop_writer(process))
 
     def _credential_descriptor(self):
         source = self.home / ('.' + self.selected.provider) / CREDENTIAL_FILES[self.selected.provider]
@@ -245,6 +322,7 @@ class ProviderSignIn:
             raise
 
     def _publish(self):
+        self._cleanup_budget()
         selected = self.selected
         login_store.validate_login(selected, require_writer=True)
         source, fd = self._credential_descriptor()
@@ -255,6 +333,7 @@ class ProviderSignIn:
             if (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino):
                 return False
             os.fsync(fd)
+            self._cleanup_budget()
             os.replace(source, selected.path / CREDENTIAL_FILES[selected.provider])
             for folder in (source.parent, selected.path):
                 directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -279,11 +358,19 @@ class ProviderSignIn:
         except BaseException:
             os.close(fd)
             raise
-        for home in self.state.root.glob('.vm-signin-*'):
-            login_store._private_directory(home)
-            if not _staging_idle(home):
-                raise ValueError('previous sign-in writers could not be confirmed stopped')
-            shutil.rmtree(home)
+        deadline = time.monotonic() + 4
+        with os.scandir(self.state.root) as entries:
+            for entry in entries:
+                _check_deadline(deadline)
+                if not entry.name.startswith('.vm-signin-'):
+                    continue
+                home = Path(entry.path)
+                login_store._private_directory(home)
+                _check_deadline(deadline)
+                if not _staging_idle(home):
+                    raise ValueError('previous sign-in writers could not be confirmed stopped')
+                _remove_staging(home, deadline=deadline)
+        _check_deadline(deadline)
         self.home = Path(tempfile.mkdtemp(prefix='.vm-signin-', dir=self.state.root))
 
     def prepare(self):
@@ -305,7 +392,7 @@ class ProviderSignIn:
                         continue
                     try:
                         info = os.stat(entry.name, dir_fd=directory, follow_symlinks=False)
-                        if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid():
+                        if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1:
                             os.unlink(entry.name, dir_fd=directory)
                             changed = True
                     except OSError:
@@ -369,34 +456,41 @@ class ProviderSignIn:
                 finally:
                     session.close()
             else:
+                if providers.resolve_client('claude', untrusted=(self.state.root,)) != (self.executable, self.client_digest):
+                    return None
                 launch = child_launch('claude', [self.executable, 'auth', 'status', '--json'],
                                       environment, purpose='diagnostic')
                 raw = providers._bounded_output(launch.argv, environment=launch.environment,
                     timeout=providers.OBSERVATION_TIMEOUT_SECONDS, popen=self._observation_popen)
                 identity = providers.parse_claude_auth_status(raw, digest_key=self.state.digest_key(),
                     observed_at_ms=int(time.time() * 1000), client=(self.executable, self.client_digest))
-            self.processes = [process for process in self.processes if not _stop_writers(process)]
-            self.writers_gone = not self.processes and not self.launch_uncertain
+            self._cleanup_writers()
             if not self.writers_gone or identity.get('logged_in') is not True:
                 return None
             # Observation may refresh a token. Persist its final credential before binding.
+            self._cleanup_budget()
             return identity['account_fingerprint'] if self._publish() else None
         finally:
-            self.processes = [process for process in self.processes if not _stop_writers(process)]
-            self.writers_gone = not self.processes and not self.launch_uncertain
+            self._cleanup_writers()
 
     def close(self):
         try:
-            self.processes = [process for process in self.processes if not _stop_writers(process)]
-            gone = not self.processes
+            deadline = self._cleanup_budget()
+            self._cleanup_writers()
+            gone = not self.processes and not self.cleanup_expired
             if gone and self.launch_uncertain:
-                gone = _session_gone(None, deadline=time.monotonic() + 1)
+                gone = _session_gone(None, deadline=deadline)
                 if gone:
                     self.launch_uncertain = False
             self.writers_gone = gone
             if gone and self.home is not None:
-                shutil.rmtree(self.home)
+                self._cleanup_budget()
+                _remove_staging(self.home, deadline=deadline)
             return gone
+        except TimeoutError:
+            self.cleanup_expired = True
+            self.writers_gone = False
+            return False
         except Exception:
             return False
         finally:

@@ -82,6 +82,9 @@ class ReadOnlyAppServerSession:
                 stream.close()
             except (OSError, AttributeError):
                 pass
+        if callable(getattr(type(process), 'anchored_cleanup', None)):
+            process.anchored_cleanup()
+            return
         try:
             self._runtime.os.killpg(process.pid, self._runtime.signal.SIGTERM)
         except (ProcessLookupError, PermissionError, OSError):

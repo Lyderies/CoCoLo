@@ -20,8 +20,7 @@ HELPER_DIGESTS = {
 HELPER_DIGEST_HISTORY = {
     'cli.py': ('1343ef5a4f5c4e7dc0d97130a3e59fc56289be1c2bfe4c82c2802f336ee9d5d4',
                'b95843c2e1b69824b5e5af8e8dcc86e16e38146c6199bde26a83000d5408700b',
-               'ca326098489d1b06ef3fb80e657cbbef3e75ed85d519e5b256ffa3a9eef4e771',
-               '7e7e985cf7fe70113025f89d11b7a1c7cbc575801552af5193ecfa5238c04ae9'),
+               'ca326098489d1b06ef3fb80e657cbbef3e75ed85d519e5b256ffa3a9eef4e771'),
 }
 ENGINE_DIGESTS = {}
 

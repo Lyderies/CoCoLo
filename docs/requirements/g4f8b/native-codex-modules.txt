@@ -1,3 +1,4 @@
+tests.test_app_server
 tests.test_b4t_takeover_owner
 tests.test_bytecode_update
 tests.test_collector_stale
@@ -33,6 +34,7 @@ tests.test_lifetime_cap_guard
 tests.test_prepared_dispatch
 tests.test_project_host_start_cost
 tests.test_provider_restrictions
+tests.test_providers
 tests.test_review_binding
 tests.test_review_runner
 tests.test_review_verdict_required
