@@ -3373,6 +3373,7 @@
    "codex:tests.test_golive_results_fix1.BridgeFixTests.test_h4_only_selected_login_is_read",
    "codex:tests.test_golive_results_fix1.BridgeFixTests.test_l1_bridge_setup_failures_are_clean_and_release_custody",
    "codex:tests.test_golive_results_fix1.DispatchRecordingTests.test_h5_production_dispatch_records_claude_result",
+   "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_acceptance_overlapping_credentials_use_original_text",
    "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_bounds_refuse_depth_secret_size_and_pending_output",
    "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_fix2_assignment_tokens_keep_alignment_at_every_offset",
    "codex:tests.test_golive_results_fix1.ScrubberFixTests.test_fix2_incremental_state_shares_exact_pending_budget",

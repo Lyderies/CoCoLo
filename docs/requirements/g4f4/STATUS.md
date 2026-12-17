@@ -3,6 +3,17 @@
 Original build handoff: branch `fix/113-f4`, base `731b59aab`. Runner remains OFF. All work is uncommitted, as requested; no commit/install/push or live service action was performed. No other-lane source was changed. Red tests: `packages/codex-agents/tests/test_golive_results.py`; the primary can commit that test plus its metadata before the green `result_scrubbing.py` change.
 
 
+## Acceptance correction (2026-12-18)
+
+Base `493b724cd`, branch `fix/113-f4`; authority: Codex B decision `040-g4-f4-decision-run-20261218-025335/vresult.json`. Only its overlapping-match regression is corrected. Runner remains OFF; all changes are uncommitted. CPU items remain with F4d; no existing assertion or budget changed.
+
+- GL-CON-5 / H-U17F: `_text` and `_resolve` now discover raw, long-form, short decoded and shape matches against the original text, merge overlapping source intervals into their union, then replace in one pass. Adjacent occurrences retain separate markers, and streaming edits stay in their original fields.
+- Red-test file: `packages/codex-agents/tests/test_golive_results_fix1.py`, `ScrubberFixTests.test_acceptance_overlapping_credentials_use_original_text`. Initial wrapper run reproduced the exact `[removed]FBQUFBQUFBQUFB` disclosure in `_text` and all 27 surrounded-text frame splits (26 tests / 8.776 s including guards; 27 regression subtest failures plus the established sandbox activation failure). Final coverage adds bare-token splits and reverse overlap: an encoded long credential containing a raw shorter credential. Both paths require exact single-marker output and preserved prose. Fake credentials only; no pre-existing assertions changed.
+- Complete F4/consumer command under "Exact primary native commands" below: **247 tests / 260.853 s**, 246 pass; sole failure remains `test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing`, `custody['boot'] is None`. All result modules, transport/routing, lifetime guard and review-verdict catalogue checks pass; `metadata_errors: []`.
+- Touched-module metadata run: **24/24 / 14.5 s**, `metadata_errors: []`, `requirement_failures: []`, `failed_units: []`. Root metadata/launch wrapper: **9/9 / 17.991 s**, `metadata_errors: []`. Catalogue generated twice byte-identically, SHA-256 `d89be61982fc49633d188f480ade5e3e3b8ad2eb2cb4f45fcec50a5922bf5388`; one test added to existing GL-CON-5 registration, no new module/ID.
+- Ruff and whitespace checks pass; native-package `.codex` has no `__pycache__`. Product SHA-256 `50b0fa3a8ce1e82fc2dfba5c7ccb3d13afed1a6d3b26f09a0f6dabf7a173b98c`. Native activation/lifetime-guard rerun was rejected with `approval request failed`; primary native activation verification remains required. No run remains in flight.
+- Private logs for owner cleanup: `/private/tmp/g4f4-acceptance-{red,focused,full,metadata,root}.log`, wrapper directories cited there and `/private/tmp/ptkda4kftd`. Primary can commit the red-test file plus `scripts/test-requirements.json` separately from product and STATUS changes.
+
 ## Fix round 2 (2026-12-18; last authorized fix round)
 
 Base `b99d5b63f`, branch `fix/113-f4`; authoritative confirmation `040-g4-f4-confirm-run-20261217-235942/vresult.json`. All changes remain uncommitted for the primary. Runner remains OFF; no commit, install, push, live-service or real-engine action. Only the four confirmation findings are addressed; this is unit evidence, not independent acceptance or native activation proof.

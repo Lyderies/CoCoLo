@@ -37,6 +37,29 @@ def forms(secret):
 
 @requirements('GL-CON-5', why_not_scenario='Real credential files and scrubber; hostile structures and rotation are injected locally.')
 class ScrubberFixTests(unittest.TestCase):
+    def test_acceptance_overlapping_credentials_use_original_text(self):
+        raw = 'P0FBQUFBQUFBQUFB'
+        self.assertEqual(b'?' + b'A' * 11, base64.b64decode(raw))
+        long_secret = 'isolated-overlap-credential'
+        encoded = base64.b64encode(long_secret.encode()).decode()
+        # Reverse direction: a raw short credential occurs inside the encoded
+        # long credential, so replacing the raw match first would also leak.
+        short = encoded[:16]
+        for secrets, value in ((('?', raw), raw), ((short, long_secret), encoded)):
+            environment = dict(zip(('ACCESS_TOKEN', 'OTHER_TOKEN'), secrets))
+            for text, expected in ((value, '[removed]'),
+                                   ('safe ' + value + ' end.', 'safe [removed] end.')):
+                with self.subTest(secrets=secrets, path='_text', text=text):
+                    self.assertEqual(expected, rs.ResultScrubber([], environment)._text(text))
+                for cut in range(len(text) + 1):
+                    with self.subTest(secrets=secrets, path='_resolve', text=text, cut=cut):
+                        scrub = rs.ResultScrubber([], environment)
+                        output = []
+                        for piece in (text[:cut], text[cut:]):
+                            output.extend(scrub.feed({'text': piece}))
+                        output.extend(scrub.finish())
+                        self.assertEqual(expected, ''.join(frame['text'] for frame in output))
+
     def test_fix2_protected_encoded_values_and_keys_refuse(self):
         for secret in ('?', 'ab', 'abc', 'four', '1234567', TOKEN):
             for encode in (base64.b64encode, base64.urlsafe_b64encode):
