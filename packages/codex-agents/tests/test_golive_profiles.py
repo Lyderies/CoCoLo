@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import pickle
 import time
+import threading
 import unittest
 from unittest import mock
 
@@ -140,6 +141,121 @@ class RunnerWriteProfileTests(LauncherFixture, unittest.TestCase):
                 workspace=BadPath(), run_tag='0'*32, deadline_ns=self.deadline(), networked=False)
         self.assertEqual([], self.podman.commands('create'))
         self.assertFalse(child_launch.runner_session_active())
+        self.assertNotIn(self.token, launcher._bound)
+
+    @requirements('G4C-2', 'GL-LAUNCH-1')
+    def test_runner_login_io_runs_outside_map_lock(self):
+        launcher = self.launcher()
+        reserve = launcher._reserve_writer
+        def checked(*args):
+            self.assertFalse(launcher._stops_lock._is_owned())
+            return reserve(*args)
+        with mock.patch.object(launcher, '_reserve_writer', side_effect=checked):
+            launcher.reserve_runner_writer(SESSION, 'codex')
+
+    @requirements('G4C-2')
+    def test_slow_login_reservation_does_not_block_unrelated_session(self):
+        launcher = self.launcher()
+        entered, release, finished = (threading.Event() for _ in range(3))
+        errors, providers = [], []
+        reserve = launcher._reserve_writer
+        def blocked(store, provider, name):
+            providers.append(provider)
+            if provider == 'codex':
+                entered.set()
+                if not release.wait(15):
+                    raise TimeoutError('reservation barrier')
+            return reserve(store, provider, name)
+        def reserving(session, provider):
+            try:
+                launcher.reserve_runner_writer(session, provider)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                if provider == 'claude':
+                    finished.set()
+        with mock.patch.object(launcher, '_reserve_writer', side_effect=blocked):
+            first = threading.Thread(target=reserving, args=(SESSION, 'codex'))
+            second = threading.Thread(target=reserving, args=(SESSION + '-other', 'claude'))
+            first.start()
+            self.assertTrue(entered.wait(5))
+            second.start()
+            try:
+                self.assertTrue(finished.wait(5), 'unrelated session waited on login I/O')
+                self.assertIn('claude', providers)
+            finally:
+                release.set()
+                first.join(10)
+                second.join(10)
+        self.assertFalse(first.is_alive() or second.is_alive())
+        self.assertEqual([], errors)
+
+    @requirements('G4C-2', 'GL-ID-1')
+    def test_before_identity_read_runs_outside_map_lock(self):
+        from types import SimpleNamespace
+        launcher = self.launcher()
+        selected = launcher.reserve_runner_writer(SESSION, 'codex')
+        fingerprint = 'a'*64
+        def checked(*args):
+            self.assertFalse(launcher._stops_lock._is_owned())
+            return fingerprint
+        store = SimpleNamespace(bound_identity=checked)
+        launcher._admissions['fixture'] = container_launch._Admission(store, selected, fingerprint)
+        launcher.bind_observation('fixture', fingerprint)
+        self.assertEqual(fingerprint, launcher._admissions['fixture'].observed)
+
+    @requirements('G4C-2', 'GL-ID-1')
+    def test_restore_identity_journal_read_runs_outside_map_lock(self):
+        launcher = self.launcher()
+        def checked(*args):
+            self.assertFalse(launcher._stops_lock._is_owned())
+            return None
+        with mock.patch.object(launcher.journal, 'entry', side_effect=checked):
+            self.assertIsNone(launcher.restore_observation(self.token))
+
+    @requirements('G4C-2', 'GL-ID-1')
+    def test_after_identity_journal_consumption_runs_outside_map_lock(self):
+        from types import SimpleNamespace
+        launcher = self.launcher()
+        fingerprint = 'a'*64
+        selected = SimpleNamespace(provider='codex', name='fixture')
+        store = SimpleNamespace(bound_identity=lambda *args: fingerprint)
+        started = container_launch.StartedContainer(self.token, 'fixture-container', '', '')
+        launcher._bound[self.token] = (store, selected, fingerprint, started.name)
+        def checked(*args):
+            self.assertFalse(launcher._stops_lock._is_owned())
+        with mock.patch.object(launcher.journal, 'consume_identity_observation', side_effect=checked), \
+                mock.patch.object(launcher.journal, 'identity_admitted'):
+            self.assertEqual('admitted', launcher.observe_after(started, fingerprint).outcome)
+
+    @requirements('G4C-2', 'GL-LAUNCH-1')
+    def test_persistent_journal_read_failure_finishes_runner_writer(self):
+        launcher = self.launcher()
+        selected = launcher.reserve_runner_writer(SESSION, 'codex')
+        with mock.patch.object(selected.writer, 'finish', wraps=selected.writer.finish) as finish, \
+                mock.patch.object(launcher.journal, 'container_entry', side_effect=OSError('journal unreadable')):
+            with self.assertRaisesRegex(OSError, 'journal unreadable'):
+                launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
+                    workspace=self.workspace, run_tag='0'*32, deadline_ns=self.deadline(), networked=False)
+            finish.assert_called_once_with(gone=True)
+        self.assertFalse(child_launch.runner_session_active())
+        self.assertNotIn(SESSION, launcher._runner_starting)
+
+    @requirements('G4C-2', 'GL-LAUNCH-1')
+    def test_postclaim_argument_failure_removes_only_matching_runner_lease(self):
+        launcher = self.launcher()
+        selected = launcher.reserve_runner_writer(SESSION, 'codex')
+        other = object()
+        launcher.runtime._login_leases['unrelated'] = other
+        with mock.patch.object(launcher.runtime, 'create_arguments', side_effect=ValueError('arguments changed')), \
+                mock.patch.object(selected.writer, 'finish', wraps=selected.writer.finish) as finish:
+            with self.assertRaises(container_launch.ContainerLaunchRefused):
+                launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
+                    workspace=self.workspace, run_tag='0'*32, deadline_ns=self.deadline(), networked=False)
+            finish.assert_called_once_with(gone=True)
+        self.assertEqual({'unrelated': other}, launcher.runtime._login_leases)
+        self.assertFalse(child_launch.runner_session_active())
+        self.assertNotIn(self.token, launcher._create_attempts)
         self.assertNotIn(self.token, launcher._bound)
 
     @requirements('G4C-1', 'GL-LAUNCH-1')
