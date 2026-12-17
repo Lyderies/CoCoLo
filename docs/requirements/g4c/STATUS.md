@@ -1,4 +1,64 @@
-# G4C status — implementation complete, native acceptance OPEN
+# G4C status — Build round b (before review)
+
+COCOLO-EXCEPTION via tools/cocolo-builder.sh. Branch `fix/113-c`, starting
+revision `4826f0bde` (primary committed round-a red `cd3b60bc5`, green `4826f0bde`).
+Round-b changes are **uncommitted**; no git commit attempted. Runner and containers
+remain OFF. SETTINGS and ACTIVATION_BLOCKERS are unchanged. No test run remains in flight.
+
+## Build round b
+
+Read the primary's entire 82-module native log: **2634 tests / 783.659 s,
+11 failures**, `metadata_errors: []`. Dispositions below refer to that native run,
+not the additional sandbox failures. No existing test assertion was changed;
+the only expectation edits are the six runtime AST hash rows listed in assertions.md.
+
+| Native failing test(s) | Class | Evidence / disposition |
+| --- | --- | --- |
+| `test_host_slots`: `test_M1_M3_M4_four_runs_end_on_their_failure_exits_then_a_fifth_dispatches_without_a_restart` | c | Teardown fails at `service_harness.py:284` on six **signature-fixed-worker** threads, after the test body. The driver at `project_driver.py:625` binds host preparation with no launch owner; `codex_preparation.py:677` short-circuits to the identical original `_remove` call. No signature worker code changed in lane C. Native isolated replay remains needed. |
+| `test_host_slots`: `test_PREPCLEAN_4_a_refused_removal_never_keeps_a_withdrawn_host_alive`, `test_PREPCLEAN_4_replacement_proceeds_and_the_successor_resumes_the_removal`, `test_PREPCLEAN_pending_cleanup_defers_idle_replacement_then_removes_and_replaces` | c | All three have the exact same teardown-only six signature-worker failure, not a preparation cleanup assertion. Same unchanged host path as above. Harness account workers come from `account_host.py:146-155`, not CodexPreparationLane. Do not infer their origin solely from their names; signature-pool fault fixtures deliberately retain workers (`test_signature_worker_pool.py:134,168`), but the native log does not give stacks. |
+| `test_s26_container_dispatch.DefaultTests.test_r1_production_launcher_call_never_passes_explicit_settings` | a | Removed the binder's direct launcher-class import/reference. `container_launch.bind_preparation_launcher` validates a genuine ContainerRuntime and its existing custody-owner association, recorded by the launcher constructor, then invokes the original activation/runtime/config checks. Production `launcher_for` remains exactly its original two-argument call in project_driver. No explicit settings or launcher construction was added. R1 and both U1r2 seam tests now PASS. |
+| `test_container_recovery.ContainerRecoveryHoldTests.test_C4_a_lost_services_running_container_is_stopped_and_its_slot_freed_by_the_next_service` | c | Native traceback is in collector startup before the recovery body: `test_s15_failure_matrix.py:51-52` permanently installs a process-wide socket audit hook, which raises at `learning_store.py:14485`; `start()` times out at 14477. Both files are unchanged from 731b59aab. This is test-process ordering, not launch/stop behavior. Primary should isolate S15 and recovery. |
+| `test_golive_profiles.RunnerWriteProfileTests.test_runner_write_profile_is_the_only_writable_route`; `SealedLaunchTests.test_a_sealed_launch_is_made_only_by_the_launch_module_and_consumed_once_by_start` | a | Restored all sealing, single sealed-open and writable spec construction to `ContainerLauncher.start`. `_preparation_start` supplies the lock and registration check as a context manager held through the entire launch. Both original assertions PASS; all contained production-entry witnesses still PASS. |
+| `test_golive_git_inventory`: `test_C1_every_runtime_module_has_a_hash_even_without_spawns`, `test_Y7_Z8_runtime_spawn_inventory_rejects_planted_second_sites` | b | Re-pinned four changed module hashes and the two existing container_runtime spawn rows' enclosing-module hashes. Spawn sites/call expressions unchanged. Both original tests PASS, including their planted-spawn rejection checks. Exact old -> new values in assertions.md. Primary review of these pins is still required. |
+| `test_s47d_claude.VersionRecordTests.test_s47d_ships_as_0_8_89_and_the_installed_0_8_88_record_is_unchanged` | b, deferred | Runtime identity changed with lane C, while VERSION/release history remain 0.8.112. Computed 731b59aab's digest from Git bytes using runtime_digest's exact length-prefix algorithm: `741b71a994034dc59e82696f356619ef09d54567c606da7e2d047def99b15066`, equal to its 0.8.112 record. This equality does not fail at base; no native base test was run here. Primary's native confirmation remains pending. Do not overwrite historical 0.8.112; primary integrates the 0.8.113 bump and previous Claude release record. |
+
+Validation through the required external `tools/run-tests.sh` wrapper:
+
+- Before fixes: all nine requested modules, **236 tests / 144.951 s,
+  22 failures / 11 errors** in this sandbox; private log `/private/tmp/g4cb-before.log`.
+- After first correction and pins: all nine modules, **236 tests / 149.363 s,
+  19 failures / 11 errors**; `/private/tmp/g4cb-final.log`. Besides the known socket,
+  process and release failures, this caught two U1r2 seam assertions on a new
+  launcher-class reference. Those caused the final custody-association correction.
+- Final unchanged-assertion replay: `tests.test_s26_container_dispatch`,
+  `tests.test_golive_profiles`, `tests.test_golive_git_inventory`,
+  `tests.test_container_launch`, `tests.test_lifetime_cap_guard`,
+  `tests.test_golive_activation`: **156 tests / 32.286 s, one failure / zero errors**.
+  Only `test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing`
+  fails on unavailable sandbox boot identity (`custody['boot'] is None`). Launch:
+  61 tests, 60 PASS / one real-engine SKIP; profiles 11 PASS; inventory 4 PASS;
+  dispatch 55 PASS; lifetime 7 PASS; activation 17 PASS / one known sandbox FAIL.
+  Private log `/private/tmp/g4cb-stable.log`.
+- Whole-repository pinned Ruff **PASS**; `git diff --check` **PASS**.
+  No new test, requirement, schema, record code or count limit in round b, so no
+  metadata registration or catalogue content changed in this round.
+
+The native wrapper retry was rejected by the approval system (`approval request
+failed`); it did not start. Native acceptance is OPEN. The primary must replay the
+82-module list below on the final candidate, including isolated host-slot/recovery
+checks, before review. H-G4C-3's hash-update implementation is done; its native/review
+proof and the primary-owned 0.8.113 release work remain open.
+
+Existing red-test files for primary review: `packages/codex-agents/tests/test_s26_container_dispatch.py`,
+`test_golive_profiles.py`, `test_golive_git_inventory.py`; none edited in round b.
+Round-a new red witnesses remain in `packages/codex-agents/tests/test_container_launch.py`.
+Only `golive_spawn_inventory.json` expectations changed. Product changes in round b
+are `container_launch.py` and `project_runtime.py`; `codex_preparation.py` is unchanged
+from 4826f0bde. Temporary evidence retained under `/private/tmp/g4cb-*` and wrapper
+`/private/tmp/claude-501/rt-g4c-{65244,71136,76787}` for owner cleanup.
+
+## Round-a historical hand-off (recorded before the primary committed it)
+
 
 COCOLO-EXCEPTION via tools/cocolo-builder.sh; branch fix/113-c, base 731b59aab.
 Codex sandbox: **all changes uncommitted; no git commit attempted**. All wrapper

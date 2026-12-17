@@ -225,7 +225,7 @@
   "module_ast_sha256": "087bf7b3a235c920c502241c9b0db1568df7d15915e4a89bf676e391b1a5de23"
  },
  "codex_agents/codex_preparation.py": {
-  "module_ast_sha256": "c22e4fc76be1c9ffca7787496f151c9e01a42c0d4f27029ba1316a842aaf9f69"
+  "module_ast_sha256": "2685bc3436837a94d85a47c4a1c5397850c12b4e93fd004643d92026fc535f4b"
  },
  "codex_agents/codex_worker.py": {
   "module_ast_sha256": "2776c7c5342d5589b2b5a722915e69e6f59dbb84b461c55fb5501dd98b967f04"
@@ -259,21 +259,21 @@
   "module_ast_sha256": "cb8e4d9271acf51ee520ee62f713c54126da28a121c9056eebb0516730db733f"
  },
  "codex_agents/container_launch.py": {
-  "module_ast_sha256": "046b850702d2c94fe7ffbc0028c0baa33020a91d849db6ae643442878576f389"
+  "module_ast_sha256": "dc39e734b732dd8f84938d1240ecc6bd08ef42af85ce7ca602f1c199cdc94a14"
  },
  "codex_agents/container_recovery.py": {
   "module_ast_sha256": "beda4124552928a9c773392ea08766a08b801002839912e866be319c10d79edf"
  },
  "codex_agents/container_runtime.py": {
-  "module_ast_sha256": "2fd9954a5473107da82caf0eebcee7b81a8352bef56f86c7db15738571c5d6b7"
+  "module_ast_sha256": "70bf399b390189563642e6452255630d15cb712d82d18c3bfa7d38045dca41c6"
  },
  "codex_agents/container_runtime.py:<python-string-659>.<module>:subprocess.Popen:0": {
   "call": "subprocess.Popen(sys.argv[3:], close_fds=True, pass_fds=())",
-  "module_ast_sha256": "2fd9954a5473107da82caf0eebcee7b81a8352bef56f86c7db15738571c5d6b7"
+  "module_ast_sha256": "70bf399b390189563642e6452255630d15cb712d82d18c3bfa7d38045dca41c6"
  },
  "codex_agents/container_runtime.py:run_guarded:subprocess.Popen:0": {
   "call": "subprocess.Popen([sys.executable, *GUARD_FLAGS, '-c', _GUARD, str(read_end), str(status_write), *argv], stdin=stdin, stdout=out, stderr=err, env=process_environment, pass_fds=(read_end, status_write), start_new_session=True, cwd='/')",
-  "module_ast_sha256": "2fd9954a5473107da82caf0eebcee7b81a8352bef56f86c7db15738571c5d6b7"
+  "module_ast_sha256": "70bf399b390189563642e6452255630d15cb712d82d18c3bfa7d38045dca41c6"
  },
  "codex_agents/contracts.py": {
   "module_ast_sha256": "ea41c240c944bc6a7995275d2b728c74b31f3b9c2455a8515e4bd0c29dd93113"
@@ -670,7 +670,7 @@
   "module_ast_sha256": "d766db142aa9649899d7a0961b8b6ca88484d39917b336ba328e18770ddef4ca"
  },
  "codex_agents/project_runtime.py": {
-  "module_ast_sha256": "acb5d99c9b204d1f04f344577b7f3de150ab28b769b0a8a78bc483074f660383"
+  "module_ast_sha256": "44269c0a6229ce6e098a85df0d182a1c0e6ad0bfb5aaabf81726e4bb1c5de4dc"
  },
  "codex_agents/project_service.py": {
   "module_ast_sha256": "bd526fb19e9aa29e430b83925d0c5130582cf802c652a7fbd29b94990880aa36"

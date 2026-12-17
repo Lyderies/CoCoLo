@@ -940,6 +940,15 @@ class _Stop:
     listeners: list = field(default_factory=list)
 
 
+def bind_preparation_launcher(launcher, runtime):
+    """Validate an existing launch owner without exposing its construction seam."""
+    from .codex_preparation import PreparationError
+    if (not isinstance(runtime, ContainerRuntime) or launcher is None
+            or getattr(runtime, '_custody_launcher', None) is not launcher or runtime is not launcher.runtime):
+        raise PreparationError('preparation_not_authorized')
+    launcher.bind_preparation_runtime(runtime)
+
+
 class ContainerLauncher:
     """`runtime` is the launcher's runtime as made (its project and names). S19b-2c: with `resolve` (the project
     service's, `launcher_for`), each new run's runtime is made from the machine set at its intent and checked again
@@ -1405,25 +1414,25 @@ class ContainerLauncher:
                     self._preparations.pop(key, None)
         return True
 
-    def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None, stdin_data=None,
-              provider=None):
+    @contextmanager
+    def _preparation_start(self, workspace):
+        """Hold preparation custody across the whole reviewed start path."""
         from .runner import runner_refused
         from .codex_preparation import PreparationError
         with self._stops_lock:
             row = self._preparations.get(os.path.abspath(workspace)) if self._preparation_runtime is not None else None
         if self._preparation_runtime is None:
-            return self._start(bridge_run_id, arguments, workspace=workspace, run_tag=run_tag,
-                deadline_ns=deadline_ns, login=login, stdin_data=stdin_data, provider=provider)
+            yield None
+            return
         if runner_refused() or row is None:
             raise PreparationError('preparation_not_authorized')
         with row['lock']:
             if row['closed']:
                 raise PreparationError('preparation_not_authorized')
-            return self._start(bridge_run_id, arguments, workspace=workspace, run_tag=run_tag,
-                deadline_ns=deadline_ns, login=login, stdin_data=stdin_data, provider=provider, preparation=row)
+            yield row
 
-    def _start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None, stdin_data=None,
-               provider=None, preparation=None):
+    def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None, stdin_data=None,
+              provider=None):
         """Launch the admitted run's container; `started` is on disk when this returns.
 
         The child's command runs inside, in the workspace (mounted at /workspace), with only the run's
@@ -1436,190 +1445,191 @@ class ContainerLauncher:
         read-only profile. The profile alone decides the workspace mode (GL-LAUNCH-1); a writable launcher
         configuration is refused. A runner-write start also carries the child marker (GL-STORE-6).
         """
-        if isinstance(arguments, SealedLaunch):
-            if login is not None or stdin_data is not None or provider is not None:
-                raise ContainerLaunchRefused('invalid_spec', 'A sealed launch carries its own login, input and '
-                                             'provider; no child was started.')
-            sealed = arguments
-        else:
-            sealed = _seal_launch(PROFILE_READ_ONLY, arguments, provider=provider, login=login, stdin_data=stdin_data)
-        try:
-            read_only_config(self.config)
-        except ValueError:
-            raise ContainerLaunchRefused('invalid_spec', 'The container launch configuration is not the reviewed '
-                                         'read-only profile; no child was started.') from None
-        launch_profile, arguments, provider, login, stdin_data = _open_sealed(sealed)
-        interactive = False
-        if launch_profile == PROFILE_RUNNER_WRITE:
-            with _SEAL_LOCK:
-                authorization = _RUNNER_AUTHORIZATIONS.pop(sealed, None)
-            if ACTIVATION_BLOCKERS or authorization is None:
-                raise ContainerLaunchRefused('invalid_spec', 'The runner launch is not authorized; no child was started.')
-            owner, run, session_id, identity, client_provider, interactive, writer = authorization
+        with self._preparation_start(workspace) as preparation:
+            if isinstance(arguments, SealedLaunch):
+                if login is not None or stdin_data is not None or provider is not None:
+                    raise ContainerLaunchRefused('invalid_spec', 'A sealed launch carries its own login, input and '
+                                                 'provider; no child was started.')
+                sealed = arguments
+            else:
+                sealed = _seal_launch(PROFILE_READ_ONLY, arguments, provider=provider, login=login, stdin_data=stdin_data)
             try:
-                with runner_session_lock():
-                    valid = (owner is self and run == bridge_run_id
-                             and identity == runner_session_identity(session_id)
-                             and arguments[0] == IN_IMAGE_CLIENTS[client_provider])
-            except (OSError, ValueError, KeyError):
-                valid = False
-            if not valid:
-                raise ContainerLaunchRefused('invalid_spec', 'The runner session authorization changed; no child was started.')
-        profile = runner_write_config(self.config) if launch_profile == PROFILE_RUNNER_WRITE else self.config
-        environment = {RUN_TAG_VARIABLE: run_tag}
-        if launch_profile == PROFILE_RUNNER_WRITE:
-            environment[CHILD_SESSION_MARKER] = '1'  # GL-STORE-6: the contained orchestrator is an untrusted child
-        entry = self.journal.container_entry(bridge_run_id)
-        if entry is None or entry['state'] != 'intent':
-            raise ContainerLaunchRefused('no_intent', 'the run has no admitted container intent; nothing was started')
-        token = entry['token']
-        if launch_profile == PROFILE_RUNNER_WRITE:
-            self.journal.runner_custody(token)
-            entry = self.journal.entry(token)
-        # S19b-2c: the machine is resolved again for this launch. None usable now, or another machine than the
-        # intent recorded: refused before any podman command (never the default machine, never a moved run).
-        runtime = self.current_runtime()
-        if self._resolve is not None and runtime.unavailable is None and runtime.machine != entry.get('machine'):
-            raise ContainerLaunchRefused('machine_changed', "the machine set for CoCoLo changed after this run was "
-                                         'prepared, so its container was not started')
-        if preparation is not None:
-            approved = preparation['runtime']
-            if (runtime.unavailable is not None or runtime.machine != approved.machine
-                    or runtime.machine_spec != approved.machine_spec
-                    or approved.launch_config is not self.config):
-                from .codex_preparation import PreparationError
-                raise PreparationError('preparation_not_authorized')
-            runtime = approved
-        wall_ms = time.time_ns() / 1_000_000
-        remaining = min((deadline_ns - time.monotonic_ns()) / 1e9,
-                        (entry['deadline_at_ms'] - wall_ms) / 1000)
-        if remaining < 1:
-            raise ContainerLaunchRefused('deadline_passed', 'the run\'s deadline passed before its container started')
-        startup_allowance = min(DEADLINE_STARTUP_ALLOWANCE_SECONDS, remaining / 2)
-        engine_timeout = math.floor(remaining - startup_allowance)
-        if engine_timeout < 1:
-            raise ContainerLaunchRefused('deadline_passed', 'too little time remains to start within the deadline')
-        spec = ContainerSpec(run_id=token, image=self.config.image, command=tuple(arguments),
-                             kind=entry['labels']['cocolo.kind'],
-                             workspace=os.path.realpath(str(workspace)), seccomp_profile=self.config.seccomp_profile,
-                             workspace_writable=profile.workspace_writable,
-                             seccomp_sha256=self.config.seccomp_sha256, login=login, stdin_data=stdin_data, interactive=interactive,
-                             environment=environment, limits=self.config.limits,
-                             timeout_seconds=min(MAX_TIMEOUT_SECONDS, engine_timeout),
-                             deadline_at_ms=min(entry['deadline_at_ms'], math.floor(wall_ms + remaining * 1000)))
-
-        if launch_profile == PROFILE_RUNNER_WRITE:
-            # H-N09: the separate runner-write mount plan is validated before any write launch (the read-only plan
-            # and its dispatch guards are unchanged; the runtime later reads the effective mounts back against it).
-            try:
-                validate_runner_write_plan(runner_write_mount_plan(runtime, replace(spec, workspace_writable=False)),
-                                           runtime, spec)
-            except (ValueError, OSError, TypeError):
-                raise ContainerLaunchRefused('invalid_spec', 'The runner-write mount plan was refused; no runner '
-                                             'child was started.') from None
-        create_possible = False
-        def record(identity):
-            nonlocal create_possible
-            if identity.name != entry['container_name'] or identity.labels != entry['labels']:
-                raise JournalError('the container is not the one the intent names')
-            self.journal.check_intent(token, identity.name)
+                read_only_config(self.config)
+            except ValueError:
+                raise ContainerLaunchRefused('invalid_spec', 'The container launch configuration is not the reviewed '
+                                             'read-only profile; no child was started.') from None
+            launch_profile, arguments, provider, login, stdin_data = _open_sealed(sealed)
+            interactive = False
             if launch_profile == PROFILE_RUNNER_WRITE:
-                writer.claim(identity.name)
-                runtime._login_leases[identity.name] = writer
-            create_possible = True
+                with _SEAL_LOCK:
+                    authorization = _RUNNER_AUTHORIZATIONS.pop(sealed, None)
+                if ACTIVATION_BLOCKERS or authorization is None:
+                    raise ContainerLaunchRefused('invalid_spec', 'The runner launch is not authorized; no child was started.')
+                owner, run, session_id, identity, client_provider, interactive, writer = authorization
+                try:
+                    with runner_session_lock():
+                        valid = (owner is self and run == bridge_run_id
+                                 and identity == runner_session_identity(session_id)
+                                 and arguments[0] == IN_IMAGE_CLIENTS[client_provider])
+                except (OSError, ValueError, KeyError):
+                    valid = False
+                if not valid:
+                    raise ContainerLaunchRefused('invalid_spec', 'The runner session authorization changed; no child was started.')
+            profile = runner_write_config(self.config) if launch_profile == PROFILE_RUNNER_WRITE else self.config
+            environment = {RUN_TAG_VARIABLE: run_tag}
+            if launch_profile == PROFILE_RUNNER_WRITE:
+                environment[CHILD_SESSION_MARKER] = '1'  # GL-STORE-6: the contained orchestrator is an untrusted child
+            entry = self.journal.container_entry(bridge_run_id)
+            if entry is None or entry['state'] != 'intent':
+                raise ContainerLaunchRefused('no_intent', 'the run has no admitted container intent; nothing was started')
+            token = entry['token']
+            if launch_profile == PROFILE_RUNNER_WRITE:
+                self.journal.runner_custody(token)
+                entry = self.journal.entry(token)
+            # S19b-2c: the machine is resolved again for this launch. None usable now, or another machine than the
+            # intent recorded: refused before any podman command (never the default machine, never a moved run).
+            runtime = self.current_runtime()
+            if self._resolve is not None and runtime.unavailable is None and runtime.machine != entry.get('machine'):
+                raise ContainerLaunchRefused('machine_changed', "the machine set for CoCoLo changed after this run was "
+                                             'prepared, so its container was not started')
             if preparation is not None:
-                preparation['tokens'].add(token)
+                approved = preparation['runtime']
+                if (runtime.unavailable is not None or runtime.machine != approved.machine
+                        or runtime.machine_spec != approved.machine_spec
+                        or approved.launch_config is not self.config):
+                    from .codex_preparation import PreparationError
+                    raise PreparationError('preparation_not_authorized')
+                runtime = approved
+            wall_ms = time.time_ns() / 1_000_000
+            remaining = min((deadline_ns - time.monotonic_ns()) / 1e9,
+                            (entry['deadline_at_ms'] - wall_ms) / 1000)
+            if remaining < 1:
+                raise ContainerLaunchRefused('deadline_passed', 'the run\'s deadline passed before its container started')
+            startup_allowance = min(DEADLINE_STARTUP_ALLOWANCE_SECONDS, remaining / 2)
+            engine_timeout = math.floor(remaining - startup_allowance)
+            if engine_timeout < 1:
+                raise ContainerLaunchRefused('deadline_passed', 'too little time remains to start within the deadline')
+            spec = ContainerSpec(run_id=token, image=self.config.image, command=tuple(arguments),
+                                 kind=entry['labels']['cocolo.kind'],
+                                 workspace=os.path.realpath(str(workspace)), seccomp_profile=self.config.seccomp_profile,
+                                 workspace_writable=profile.workspace_writable,
+                                 seccomp_sha256=self.config.seccomp_sha256, login=login, stdin_data=stdin_data, interactive=interactive,
+                                 environment=environment, limits=self.config.limits,
+                                 timeout_seconds=min(MAX_TIMEOUT_SECONDS, engine_timeout),
+                                 deadline_at_ms=min(entry['deadline_at_ms'], math.floor(wall_ms + remaining * 1000)))
 
-        record.started = lambda container_id, cgroup: self.journal.started(token, container_id, cgroup)
-        if preparation is not None:
-            def before_start(identity):
-                from . import codex_preparation
-                def remove_created():
-                    result = runtime.stop(identity.name, grace_seconds=0, labels=identity.labels)
-                    self._record_stop(token, 'launch_refused', result.gone, result.detail)
-                    if not result.gone:
-                        raise codex_preparation.PreparationError('preparation_not_authorized')
+            if launch_profile == PROFILE_RUNNER_WRITE:
+                # H-N09: the separate runner-write mount plan is validated before any write launch (the read-only plan
+                # and its dispatch guards are unchanged; the runtime later reads the effective mounts back against it).
                 try:
-                    codex_preparation.verify_contained_mount(preparation['prepared'], remove_created=remove_created)
-                except Exception:
-                    raise codex_preparation.PreparationError('preparation_not_authorized') from None
-            record.before_start = before_start
-        runtime._custody_launcher = self
-        runtime.custody_guard = self._custody_release_allowed
-        if provider is not None:
-            if runtime.unavailable is not None:
-                refusal = runtime.unavailable
-                raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal)
-            from .run_network import client_spec
-            with self._network_lock:
-                try:
-                    manager = self.networks_for(runtime)
-                except (ValueError, OSError):
-                    # H-N09 fix round 2 (B1): an unknown protected folder (protected_roots), an unsafe or unknown
-                    # egress folder: a plain refusal before any network or container exists, never a crash.
-                    raise ContainerLaunchRefused('invalid_spec', 'The run network could not be prepared (its egress '
-                                                 'folders could not be checked); no child was started.') from None
-                # A read-only availability check precedes registering any effects.
-                # Missing engines keep their precise refusal and proven no-create.
-                from .run_network import _Refused
-                try:
-                    manager._inspect_network(manager.network_name(token))
-                except _Refused as error:
-                    refusal = error.refusal
-                    raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal) from None
-                try:
-                    with network_policy(manager):
-                        owner = TrustedRunOwner(self, runtime, manager, token, spec=spec)
-                        self._network_runs[token] = owner
-                        trust = owner.prepare(spec, provider)
-                    spec = client_spec(spec, owner.network, trust=trust)
-                except Exception:
-                    released = self._release_network(token, runtime)
-                    if not released:
-                        with self._stops_lock:
-                            self._runtimes[token] = runtime
-                    raise ContainerLaunchRefused('invalid_spec', 'The trusted run network could not be prepared; '
-                                                 'no child was started.', may_exist=not released) from None
-        # Unknown launch effects keep their runtime/login lease for journal/recovery custody.
-        try:
-            result = runtime.launch(spec, record)
-        except BaseException:
-            if create_possible:
-                with self._stops_lock:
-                    self._runtimes[token] = runtime
-            else:
-                self._release_network(token)
-            raise
-        if isinstance(result, Refusal):
-            if provider is not None and create_possible and result.cleanup is None:
-                # A transport refusal after record/create is not proof that no child exists.
-                # Use the same labelled stop action; a failed stop retains login/network custody.
-                try:
-                    cleanup = runtime.stop(entry['container_name'], grace_seconds=0, labels=entry['labels'])
-                except Exception:
-                    cleanup = StopResult('stop_failed', 'the launch effect is unknown; hold its slot')
-                result = replace(result, cleanup=cleanup)
-            may_exist = create_possible and (result.cleanup is None or not result.cleanup.gone)
-            if not may_exist:
-                self._release_network(token)
-            else:
-                with self._stops_lock:
-                    self._runtimes[token] = runtime
-            if result.cleanup is not None:
-                self._record_stop(token, 'launch_refused', result.cleanup.gone, result.cleanup.detail)
-            raise ContainerLaunchRefused(result.reason, result.message, result, may_exist=may_exist)
-        started = StartedContainer(token, result.identity.name, result.container_id, result.cgroup_path,
-                                   dict(result.checks).get('timeout backstop', ''), runtime.machine)
-        with self._stops_lock:
-            self._runtimes[token] = runtime
-        try:
-            if self.journal.entry(token)['state'] == 'intent':
-                self.journal.started(token, result.container_id, result.cgroup_path)
-        except JournalError as error:
-            gone = self.stop(started, 'record_failed')
-            raise ContainerLaunchRefused('record_failed', 'the started container could not be recorded; a stop '
-                                         'was requested', may_exist=not gone) from error
-        return started
+                    validate_runner_write_plan(runner_write_mount_plan(runtime, replace(spec, workspace_writable=False)),
+                                               runtime, spec)
+                except (ValueError, OSError, TypeError):
+                    raise ContainerLaunchRefused('invalid_spec', 'The runner-write mount plan was refused; no runner '
+                                                 'child was started.') from None
+            create_possible = False
+            def record(identity):
+                nonlocal create_possible
+                if identity.name != entry['container_name'] or identity.labels != entry['labels']:
+                    raise JournalError('the container is not the one the intent names')
+                self.journal.check_intent(token, identity.name)
+                if launch_profile == PROFILE_RUNNER_WRITE:
+                    writer.claim(identity.name)
+                    runtime._login_leases[identity.name] = writer
+                create_possible = True
+                if preparation is not None:
+                    preparation['tokens'].add(token)
+
+            record.started = lambda container_id, cgroup: self.journal.started(token, container_id, cgroup)
+            if preparation is not None:
+                def before_start(identity):
+                    from . import codex_preparation
+                    def remove_created():
+                        result = runtime.stop(identity.name, grace_seconds=0, labels=identity.labels)
+                        self._record_stop(token, 'launch_refused', result.gone, result.detail)
+                        if not result.gone:
+                            raise codex_preparation.PreparationError('preparation_not_authorized')
+                    try:
+                        codex_preparation.verify_contained_mount(preparation['prepared'], remove_created=remove_created)
+                    except Exception:
+                        raise codex_preparation.PreparationError('preparation_not_authorized') from None
+                record.before_start = before_start
+            runtime._custody_launcher = self
+            runtime.custody_guard = self._custody_release_allowed
+            if provider is not None:
+                if runtime.unavailable is not None:
+                    refusal = runtime.unavailable
+                    raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal)
+                from .run_network import client_spec
+                with self._network_lock:
+                    try:
+                        manager = self.networks_for(runtime)
+                    except (ValueError, OSError):
+                        # H-N09 fix round 2 (B1): an unknown protected folder (protected_roots), an unsafe or unknown
+                        # egress folder: a plain refusal before any network or container exists, never a crash.
+                        raise ContainerLaunchRefused('invalid_spec', 'The run network could not be prepared (its egress '
+                                                     'folders could not be checked); no child was started.') from None
+                    # A read-only availability check precedes registering any effects.
+                    # Missing engines keep their precise refusal and proven no-create.
+                    from .run_network import _Refused
+                    try:
+                        manager._inspect_network(manager.network_name(token))
+                    except _Refused as error:
+                        refusal = error.refusal
+                        raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal) from None
+                    try:
+                        with network_policy(manager):
+                            owner = TrustedRunOwner(self, runtime, manager, token, spec=spec)
+                            self._network_runs[token] = owner
+                            trust = owner.prepare(spec, provider)
+                        spec = client_spec(spec, owner.network, trust=trust)
+                    except Exception:
+                        released = self._release_network(token, runtime)
+                        if not released:
+                            with self._stops_lock:
+                                self._runtimes[token] = runtime
+                        raise ContainerLaunchRefused('invalid_spec', 'The trusted run network could not be prepared; '
+                                                     'no child was started.', may_exist=not released) from None
+            # Unknown launch effects keep their runtime/login lease for journal/recovery custody.
+            try:
+                result = runtime.launch(spec, record)
+            except BaseException:
+                if create_possible:
+                    with self._stops_lock:
+                        self._runtimes[token] = runtime
+                else:
+                    self._release_network(token)
+                raise
+            if isinstance(result, Refusal):
+                if provider is not None and create_possible and result.cleanup is None:
+                    # A transport refusal after record/create is not proof that no child exists.
+                    # Use the same labelled stop action; a failed stop retains login/network custody.
+                    try:
+                        cleanup = runtime.stop(entry['container_name'], grace_seconds=0, labels=entry['labels'])
+                    except Exception:
+                        cleanup = StopResult('stop_failed', 'the launch effect is unknown; hold its slot')
+                    result = replace(result, cleanup=cleanup)
+                may_exist = create_possible and (result.cleanup is None or not result.cleanup.gone)
+                if not may_exist:
+                    self._release_network(token)
+                else:
+                    with self._stops_lock:
+                        self._runtimes[token] = runtime
+                if result.cleanup is not None:
+                    self._record_stop(token, 'launch_refused', result.cleanup.gone, result.cleanup.detail)
+                raise ContainerLaunchRefused(result.reason, result.message, result, may_exist=may_exist)
+            started = StartedContainer(token, result.identity.name, result.container_id, result.cgroup_path,
+                                       dict(result.checks).get('timeout backstop', ''), runtime.machine)
+            with self._stops_lock:
+                self._runtimes[token] = runtime
+            try:
+                if self.journal.entry(token)['state'] == 'intent':
+                    self.journal.started(token, result.container_id, result.cgroup_path)
+            except JournalError as error:
+                gone = self.stop(started, 'record_failed')
+                raise ContainerLaunchRefused('record_failed', 'the started container could not be recorded; a stop '
+                                             'was requested', may_exist=not gone) from error
+            return started
 
     def start_runner(self, bridge_run_id, session_id, *, provider, command, workspace, run_tag, deadline_ns,
                      login=None, stdin_data=None, networked=True, interactive=False):

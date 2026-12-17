@@ -120,11 +120,11 @@ class ProjectRuntime:
         if contained:
             from .runner import runner_refused
             from .codex_preparation import PreparationError
-            from .container_launch import ContainerLauncher
+            from .container_launch import bind_preparation_launcher
             if (runner_refused() or type(contained) is not bool
-                    or not isinstance(launcher, ContainerLauncher) or runtime is not launcher.runtime):
+                    or runtime is None):
                 raise PreparationError('preparation_not_authorized')
-            launcher.bind_preparation_runtime(runtime)
+            bind_preparation_launcher(launcher, runtime)
         elif runtime is not None or launcher is not None or type(contained) is not bool:
             from .codex_preparation import PreparationError
             raise PreparationError('preparation_invalid_input')
