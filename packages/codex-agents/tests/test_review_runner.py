@@ -6,13 +6,15 @@ without running a child.
 import inspect
 import json
 import os
+import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
 import tests.support  # noqa: F401
-from codex_agents import review_runner
+from codex_agents import installed_helpers, refusal_steps, review_runner, runner_proc
 from test_framework import requirements
 
 ROUTE = {'agent_type': 'codex_agents_security_reviewer', 'effort': 'high', 'verification_required': True,
@@ -52,6 +54,68 @@ class FakeCli:
 # runner from before that has no such argument. The tests pass it only when it exists, so they can run
 # against both and fail on the requirement rather than on the call.
 TAKES_STATE = 'state_root' in inspect.signature(review_runner.run).parameters
+
+
+class ReviewStepRefusalTests(unittest.TestCase):
+    command = 'learning-open-host-run'
+    unreadable = {'ready': False, 'reason_code': 'review_step_unreadable'}
+
+    def setUp(self):
+        project = Path('/fixture/project')
+        helper = project / '.codex/orchestration/cli.py'
+        self.enterContext(mock.patch.object(installed_helpers, 'protected_helper', return_value=nullcontext(helper)))
+        self.enterContext(mock.patch.object(review_runner, '_claude_primary_caller', return_value=False))
+        self.process = self.enterContext(mock.patch.object(runner_proc, 'run'))
+        self.call = review_runner.project_cli(project)
+
+    def refusal(self, code='result_capacity_busy', *, returncode=2):
+        raw = json.dumps({'ready': False, 'reason_code': code,
+                          'error': 'child error', 'next_step': 'child guidance'}).encode()
+        self.process.return_value = runner_proc.Result(returncode, raw, b'', False, False)
+        return self.call(self.command)
+
+    @requirements('RU-1', why_not_scenario='Exhaustive vocabulary coverage uses synthetic completed process replies.')
+    def test_every_known_review_refusal_has_fixed_guidance(self):
+        from codex_agents.client_runtime import RECHECK_REASONS, START_REASONS
+        from codex_agents.contracts import RESULT_VALIDATION_REASON_CODES
+        from codex_agents.dispatch_api import DISPATCH_REASONS
+        from codex_agents.history_contracts import HISTORY_REASON_CODES
+
+        cli_codes = {'collector_code_stale', 'host_client_mismatch', 'observation_unavailable', 'open_failed',
+                     'orchestration_client_unavailable', 'probe_unavailable', 'project_service_other_version',
+                     'result_client_unavailable'}
+        codes = set().union(START_REASONS, DISPATCH_REASONS, HISTORY_REASON_CODES, RECHECK_REASONS,
+                            RESULT_VALIDATION_REASON_CODES, refusal_steps.EXACT, cli_codes)
+        fixed_steps = {refusal_steps.DEFAULT, refusal_steps.RESULT_STEP,
+                       *refusal_steps.EXACT.values(), *refusal_steps.FAMILY.values()}
+        for code in sorted(codes):
+            with self.subTest(code=code):
+                step = refusal_steps.next_step(code)
+                self.assertIs(type(step), str)
+                self.assertTrue(step.strip())
+                self.assertIn(step, fixed_steps)
+                expected = {'ready': False, 'reason_code': code}
+                if code != 'cocolo_login_busy':
+                    expected.update(next_step=step, step=self.command)
+                self.assertEqual(expected, self.refusal(code))
+
+    @requirements('RU-1', why_not_scenario='Fault injection at the guidance lookup uses a completed process fixture.')
+    def test_guidance_lookup_exceptions_make_the_review_step_unreadable(self):
+        for error in (KeyError, RuntimeError, TypeError, ValueError):
+            with self.subTest(error=error), mock.patch.object(refusal_steps, 'next_step', side_effect=error) as lookup:
+                self.assertEqual(self.unreadable, self.refusal())
+                lookup.assert_called_once_with('result_capacity_busy')
+
+    @requirements('RU-1', why_not_scenario='Fault injection blocks the local guidance import after process completion.')
+    def test_guidance_import_failure_makes_the_review_step_unreadable(self):
+        with mock.patch.dict(sys.modules, {refusal_steps.__name__: None}):
+            self.assertEqual(self.unreadable, self.refusal())
+
+    @requirements('RU-1', why_not_scenario='Missing exit status and signal termination use synthetic process results.')
+    def test_unconfirmed_process_exit_makes_the_review_step_unreadable(self):
+        for returncode in (None, -15):
+            with self.subTest(returncode=returncode):
+                self.assertEqual(self.unreadable, self.refusal(returncode=returncode))
 
 
 class ReviewRunnerTests(unittest.TestCase):

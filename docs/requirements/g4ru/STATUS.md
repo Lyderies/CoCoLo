@@ -23,3 +23,14 @@ Run these named modules through `tools/run-tests.sh <worktree> <branch> <suite> 
 `tests.test_install tests.test_e2e_review_limits test_generate_test_metadata tests.test_s1_launch_metadata`
 
 The sandbox denied macOS process inspection and creation of the end-to-end test cache under the account's cache directory. The approval system rejected the two native wrapper retry requests, so the primary must establish native green for the subprocess and stage tests.
+
+## Fix round 1
+
+- D1872, branch `fix/113-ru` at `ad6382032`. The red-test file is `packages/codex-agents/tests/test_review_runner.py`. Changes are uncommitted for the primary's red-then-green commits.
+- `test_guidance_lookup_exceptions_make_the_review_step_unreadable` reproduced uncaught `KeyError`, `RuntimeError` and `TypeError`. `test_guidance_import_failure_makes_the_review_step_unreadable` reproduced an uncaught `ModuleNotFoundError`. Both passed after `project_cli` caught exceptions from refusal processing and returned `review_step_unreadable`.
+- `test_every_known_review_refusal_has_fixed_guidance` and `test_unconfirmed_process_exit_makes_the_review_step_unreadable` passed before and after the fix. The first checks every code in the accepted vocabularies for non-empty fixed guidance and checks the emitted reply. The second covers `None` and `-15` with an otherwise valid refusal.
+- The runner retains the accepted vocabulary, including the explicit CLI codes. The guidance table includes family and default text for recognized reasons without exact entries. The `cocolo_login_busy` retry keeps its existing behavior. RU-1, RU-2 and existing assertions are unchanged.
+- The focused wrapper run passed all four tests in 0.075 s. Ruff passed. The two generated catalogues were byte-identical with SHA-256 `ad64799cc145dfcba6a9370eecb9a2e0ed7c5651452cdb6bd34041043a9cf92a`.
+- The seven requested Codex modules ran 117 tests in 171.611 s. The sandbox run reported seven subprocess failures in `test_review_step_stop_process` involving unconfirmed exits or group custody, and one `test_golive_activation` failure because macOS boot identity was unavailable. The other five modules passed, including the lifetime-cap guard and review verdict metadata check.
+- The two root metadata modules passed all nine tests in 22.037 s. The targeted `parallel_tests.py` run for `codex:tests.test_review_runner` reported `"metadata_errors": []`.
+- The approval system rejected the request to retry the failing modules outside the sandbox with `approval request failed`. Native confirmation remains pending for the subprocess and activation cases.
