@@ -47,7 +47,7 @@ class TransportTests(unittest.TestCase):
         self.upstream.send.return_value = api.ProxyResponse(200, b'{}')
         self.credential = mock.Mock(return_value='SYNTHETIC')
         self.transport = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private',
-            policy=self.policy, credential=self.credential, upstream_factory=lambda: self.upstream)
+            policy=self.policy, credential=self.credential, upstream_factory=lambda: self.upstream, record=mock.Mock())
         self.addCleanup(self.transport.stop)
 
     def assert_callback_errors(self):
@@ -108,11 +108,18 @@ class TransportTests(unittest.TestCase):
     def double_persistence_failure(self, entry):
         self.start_fake()
         attempts, rows = [], []
+        retry_entered, retry_exited = threading.Event(), threading.Event()
         @self.capture_callback
         def record(*row):
             if row[3] == 'provider request completed':
                 attempts.append(row)
-                raise OSError('both persistence participants fail')
+                try:
+                    if len(attempts) == 3:
+                        retry_entered.set()
+                    raise OSError('both persistence participants fail')
+                finally:
+                    if len(attempts) == 3:
+                        retry_exited.set()
             rows.append(row)
         self.transport.record = record
         try:
@@ -121,6 +128,8 @@ class TransportTests(unittest.TestCase):
             current = self.transport._operation
             current.thread.join(1)
             current.completion_thread.join(1)
+            self.assertFalse(current.thread.is_alive())
+            self.assertFalse(current.completion_thread.is_alive())
             self.assertEqual(2, len(attempts), 'worker and helper must both attempt persistence')
             self.assertFalse(current.completion_recorded)
             if entry == 'forward':
@@ -129,9 +138,31 @@ class TransportTests(unittest.TestCase):
                     self.request()
                 self.assertIs(current, self.transport._operation, 'unrecorded completion was replaced')
                 self.assertEqual(sends, self.upstream.send.call_count)
+            elif entry == 'missing recorder':
+                self.transport.record = None
+                self.assertFalse(self.transport.stop(), 'missing recorder released custody')
+                self.assertFalse(current.completion_recorded)
+                self.assertEqual(2, len(attempts))
+            elif entry == 'expired deadline':
+                self.transport.record = lambda *row: rows.append(row)
+                with mock.patch.object(api.threading, 'Thread', wraps=threading.Thread) as construct:
+                    self.assertFalse(self.transport.stop(deadline=time.monotonic() - 1))
+                    construct.assert_not_called()
+                self.assertEqual([], self.completion_rows(rows))
+                self.assertFalse(current.completion_recorded)
+            elif entry == 'retry start failure':
+                with mock.patch.object(api.threading.Thread, 'start', side_effect=RuntimeError('retry start failed')):
+                    self.assertFalse(self.transport.stop())
+                self.assertEqual(2, len(attempts))
+                self.assertIsNone(current.completion_thread.ident)
             else:
-                self.assertFalse(self.transport.stop(deadline=time.monotonic() + .2),
+                self.assertFalse(self.transport.stop(deadline=time.monotonic() + 1),
                                  'unrecorded completion released custody')
+                self.assertTrue(retry_entered.wait(1))
+                self.assertTrue(retry_exited.wait(1))
+                current.completion_thread.join(1)
+                self.assertFalse(current.completion_thread.is_alive())
+                self.assertEqual(3, len(attempts), 'retry must finish before recorder restoration')
             self.assertFalse(current.cleanup_complete(), 'persistence is part of cleanup')
             self.assertIsNotNone(self.transport._lock_file)
             self.assertTrue(self.transport.tls_path.exists())
@@ -152,6 +183,72 @@ class TransportTests(unittest.TestCase):
     @requirements('U21C2-R3')
     def test_double_persistence_failure_stop_retains_retry_custody(self):
         self.double_persistence_failure('stop')
+
+    @requirements('U21C2-R3')
+    def test_contained_transport_requires_completion_recorder(self):
+        for recorder in (None, False):
+            with self.subTest(recorder=recorder), self.assertRaises(api.ProxyRefused):
+                api.ProxyTransport(self.store, self.binding, self.network, self.root / 'unrecorded',
+                                   record=recorder)
+        self.network.start.assert_not_called()
+        self.assertFalse((self.root / 'unrecorded').exists())
+
+    @requirements('U21C2-R3')
+    def test_missing_retry_recorder_retains_custody(self):
+        self.double_persistence_failure('missing recorder')
+
+    @requirements('U21C2-R3')
+    def test_expired_stop_budget_does_not_start_retry_or_release(self):
+        self.double_persistence_failure('expired deadline')
+
+    @requirements('U21C2-R3')
+    def test_retry_start_failure_retains_custody_and_can_retry(self):
+        self.double_persistence_failure('retry start failure')
+
+    @requirements('U21C2-R3')
+    def test_durable_append_close_errors_do_not_duplicate_completion(self):
+        # Exercise the production owner recorder, including its fallback.
+        for destination in ('main', 'fallback'):
+            for close_target in ('row', 'lock'):
+                with self.subTest(destination=destination, close_target=close_target):
+                    directory = self.root / (destination + '-' + close_target)
+                    directory.mkdir()
+                    owner = object.__new__(container_launch.TrustedRunOwner)
+                    owner.token, owner.audit_required = 'synthetic', False
+                    owner.record_log = egress_proxy.RecordLog(str(directory))
+                    path = owner.record_log.path + ('.refused' if destination == 'fallback' else '')
+                    target = path + ('.lock' if close_target == 'lock' else '')
+                    opened = {}
+                    real_open, real_close = os.open, os.close
+                    def track_open(path, *args, **kwargs):
+                        fd = real_open(path, *args, **kwargs)
+                        opened[fd] = os.fspath(path)
+                        return fd
+                    def close(fd):
+                        name = opened.pop(fd, None)
+                        real_close(fd)
+                        if name == target:
+                            raise OSError('close failed after append')
+                    # Each attempt calls the same production owner recorder. A
+                    # marked durable error must stop retrying, as complete does.
+                    attempts = 0
+                    with mock.patch.object(egress_proxy.os, 'open', side_effect=track_open), \
+                            mock.patch.object(egress_proxy.os, 'close', side_effect=close):
+                        with mock.patch.object(owner.record_log, 'lock') as lock:
+                            lock.acquire.return_value = destination == 'main'
+                            for _ in range(2):
+                                attempts += 1
+                                try:
+                                    owner.record_attempt('peer', 'host', 'allow', 'provider request completed')
+                                except OSError as exc:
+                                    if getattr(exc, 'completion_recorded', False) is True:
+                                        break
+                                else:
+                                    break
+                    self.assertEqual(1, attempts, 'durable close error triggered a retry write')
+                    rows = egress_proxy.read_records(str(directory))
+                    self.assertEqual(1, len(rows), 'completion appended more than once')
+                    self.assertEqual('allow', rows[0]['decision'])
 
     @requirements('U21C2-R3')
     def test_partial_forward_startup_refuses_and_cleans_safely(self):
@@ -180,7 +277,7 @@ class TransportTests(unittest.TestCase):
                 if phase != 'worker start':
                     self.transport = api.ProxyTransport(self.store, self.binding, self.network,
                         self.root / 'private', policy=self.policy, credential=self.credential,
-                        upstream_factory=lambda: self.upstream)
+                        upstream_factory=lambda: self.upstream, record=mock.Mock())
                     self.addCleanup(self.transport.stop)
                     self.start_fake()
 
@@ -852,7 +949,7 @@ class TransportTests(unittest.TestCase):
         self.start_fake()
         self.assertTrue(self.transport.ready)
         self.listener.bind.assert_called_once_with(('127.0.0.1', 0))
-        other = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private')
+        other = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private', record=mock.Mock())
         with self.assertRaises(api.ProxyRefused):
             other.start(workload_roots=(self.root / "workload",))
         self.assertTrue(self.transport.stop())
@@ -872,7 +969,7 @@ class TransportTests(unittest.TestCase):
         self.assertFalse(self.transport.tls_path.exists())
         self.network.start.side_effect = None
         self.transport = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private',
-            policy=self.policy, credential=self.credential, upstream_factory=lambda: self.upstream)
+            policy=self.policy, credential=self.credential, upstream_factory=lambda: self.upstream, record=mock.Mock())
         self.addCleanup(self.transport.stop)
         self.start_fake()
         self.network.stop.return_value = False
@@ -1035,7 +1132,7 @@ class TransportTests(unittest.TestCase):
         self.transport.tls_path.mkdir()
         canary = self.transport.tls_path / 'stale'
         canary.write_text('owned recovery state')
-        other = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private')
+        other = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private', record=mock.Mock())
         with self.assertRaises(api.ProxyRefused):
             other.start(workload_roots=(self.root / "workload",))
         self.assertTrue(canary.exists(), 'start must not silently erase unreconciled recovery state')

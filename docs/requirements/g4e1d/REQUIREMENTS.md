@@ -24,3 +24,11 @@ Merge bar: red tests before production edits; full required E1 codex module
 list through tools/run-tests.sh; metadata validation and catalogue regeneration;
 lock-order graph retained; primary native socket/process proof before acceptance.
 No existing evidence assertion is weakened or removed.
+
+Fix round 1 (2026-12-18, review vresult): contained transports require a callable
+recorder at construction. A missing retry recorder retains the outstanding
+obligation and custody. Successful append followed by descriptor or lock close
+errors must not cause a second row, for either main or fallback logging. An
+expired stop budget starts no retry and releases no custody. Retry-start failure
+retains the operation and permits recovery on a later stop. Retry schedules must
+prove entry, exit, termination and attempt count before restoring the recorder.

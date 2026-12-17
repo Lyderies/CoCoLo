@@ -168,15 +168,25 @@ E1 enters batch 0.8.113 dark. Outgoing hand-offs, ACTIVATION BLOCKERS for G4 sub
   acceptable while the runner is off. Proof: review.
 - H-G4E1-1 (native) stays as listed above.
 
-### E1d disposition of the D1876 hand-offs (2026-12-18)
+### E1d disposition of the D1876 hand-offs — Fix round 1 (2026-12-18)
 
-The accepted-dark H-G4E1-2/-3/-4/-5 findings above are implemented / covered in
-[../g4e1d/STATUS.md](../g4e1d/STATUS.md), with requirement-first red evidence,
-startup injection, a demonstrated existing schedule false pass, CLI source
-tracing, and the updated full lock-order graph. H-G4E1-3/-4 are unit-closed;
-H-G4E1-5 has review evidence. H-G4E1-2 has unit proof but retains its native
-acceptance dependency, consolidated with H-G4E1-1 as H-G4E1D-1 for the primary.
-Native rerun approval failed; runner remains OFF. E1d is uncommitted as required;
-primary red/green commit and candidate metadata obligation is H-G4E1D-2.
-The historical E1 graph and validation above describe their original revision;
-use the E1d graph and evidence for fix/113-e1d.
+Original E1d red/green commits are ff2268953 / 6d26f11b0. The confirmation
+packet reports 220 codex + 9 root checks OK with metadata_errors=[] at 6d26f11b0;
+old statements that those baseline bytes were uncommitted/native-pending are
+superseded. The authoritative review vresult.json in
+reviews/040-g4-e1d-review-run-20261218-012121 is not-ready: H-G4E1-2 still needed
+missing-recorder, exactly-once close-error and retry-deadline corrections, plus
+deterministic retry proof and current status. H-G4E1-3/-4 remain unit-closed;
+H-G4E1-5 has confirmed CLI fail-closed source evidence.
+
+[../g4e1d/STATUS.md](../g4e1d/STATUS.md) records Fix round 1 red -> green proof
+for those gaps, retry-start-failure preservation, and explicit retry termination.
+This round is uncommitted as required. Final required wrapper run: 225 tests,
+205 pass, 2 skip, 17 sandbox socket errors and existing activation K2 failure;
+metadata_errors=[]. Root metadata checks: 9 OK. Native rerun automatic approval
+was rejected with “approval request failed”; the previous native pass does not
+validate the changed bytes. Runner stays OFF. H-G4E1D-1 now requires native proof
+on Fix round 1; H-G4E1D-2 requires this round's red/green commits, committed
+catalogue validation and confirmation review. Receiver for both is the primary,
+before G4 sub-gate 4.7 acceptance. See E1d for the exact command and lock graph;
+the historical E1 graph/validation above describe only their original revision.
