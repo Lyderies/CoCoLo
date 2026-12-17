@@ -47,3 +47,20 @@ Runtime AST inventory pins (2947443a4 -> Fix round 1; source changes above, no n
 | `codex_agents/owner_vm_login.py:ProviderSignIn._login:subprocess.Popen:0` | `c57495f3e65b18cefb0b7f4d740523f0899babb5b2f44704f0fbb6bfdec9ff9c` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` |
 | `codex_agents/owner_vm_login.py:ProviderSignIn._observation_popen:subprocess.Popen:0` | `c57495f3e65b18cefb0b7f4d740523f0899babb5b2f44704f0fbb6bfdec9ff9c` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` |
 | `codex_agents/providers.py` | `add01669b82fea92294c69246a42ed3c1f10d3047b17b6c913584076237fbcb9` | `2e3af70fe5c83dc4dc6a2b4061da7211d25fa5fb0211557d32a1ec60c2aace87` |
+
+## Fix round 2 (G4F8-1, D1849 pre-approved)
+
+- One deadline continuously consuming time through observation -> one cleanup allowance, started on first cleanup, suspended only during active observation and resumed with its unused time. Expiry still bars publication/retries, but cannot suppress the first ownership-checked termination attempt for any registered group. New slow-success (>4s fake time), live timeout and already-expired multiple-group tests assert actual killpg arguments.
+- `test_observe_expiry_is_terminal_through_finally_and_close`: clock expires while observation runs -> clock advances inside the cleanup helper after observation. The no-publication, no-retry and retained-staging assertions are unchanged; the new slow-success test requires observation time to be excluded.
+- Close false after binding still returns success / generic uncertain custody -> nonzero exit with completed binding reported separately, distinguishing known-stopped writers plus incomplete removal from uncertain custody. Mid-walk expiry preserves known custody; final successful root rmdir counts as complete rather than false retention. Production owner-entry coverage reaches real publication, binding and mid-removal expiry.
+- Pathname recursion -> no-follow directory opens, pinned root identity and descriptor-relative recursion, unlink and rmdir; substituted root symlink, replaced root directory (including retry) and swapped child preserve fake external sentinels.
+- Unsafe-entry matrix real monotonic clock -> frozen monotonic clock; unsafe retention and valid removal assertions unchanged. Separate 100 ms cutoff and `_remove_staging` own mid-walk expiry tests are added (the latter was already green before runtime changes; no false red claim).
+- Linux normal leader exit: ECHILD only (Fix round 1 omitted this weakening from its record) -> ECHILD AND disappearance of the helper's captured PID/starttime identity. This restores the original process-disappearance requirement without signalling reaped PIDs; Linux execution remains a native hand-off.
+
+Runtime AST inventory pins (f761ba1b1 -> Fix round 2; no process sinks added):
+
+| Entry | Old | New |
+|---|---|---|
+| `codex_agents/owner_vm_login.py` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` | `b4fa9df5595e0bd9aed9bc75d79175eee906264618346816295878fd70551240` |
+| `codex_agents/owner_vm_login.py:ProviderSignIn._login:subprocess.Popen:0` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` | `b4fa9df5595e0bd9aed9bc75d79175eee906264618346816295878fd70551240` |
+| `codex_agents/owner_vm_login.py:ProviderSignIn._observation_popen:subprocess.Popen:0` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` | `b4fa9df5595e0bd9aed9bc75d79175eee906264618346816295878fd70551240` |

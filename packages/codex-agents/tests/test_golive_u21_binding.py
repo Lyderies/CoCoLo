@@ -1651,6 +1651,7 @@ class ProviderVMEntryTests(unittest.TestCase):
         prior = ctypes.c_int()
         self.assertEqual(0, libc.prctl(37, ctypes.byref(prior), 0, 0, 0))
         process = None
+        helper_identity = []
         ready = self.root / 'same-group.pid'
         transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
         transaction.prepare()
@@ -1666,14 +1667,24 @@ class ProviderVMEntryTests(unittest.TestCase):
             nonlocal process
             process = self.native_popen([sys.executable, '-I', '-B', str(script), str(ready)], **kw)
             return process
+        def wait(process, **kw):
+            result = self.real_wait_for_exit(process, **kw)
+            pid = int(ready.read_text())
+            fields = (Path('/proc') / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()
+            helper_identity.append((pid, fields[19]))
+            return result
         try:
             with mock.patch.object(self.vm.subprocess, 'Popen', side_effect=spawn), \
                     mock.patch.object(self.vm, '_enable_subreaper', self.native_enable_subreaper), \
                     mock.patch.object(self.vm, '_session_gone', self.real_session_gone), \
                     mock.patch.object(self.vm, '_stop_writers', self.real_stop_writers), \
-                    mock.patch.object(self.vm, '_wait_for_exit', self.real_wait_for_exit):
+                    mock.patch.object(self.vm, '_wait_for_exit', side_effect=wait):
                 self.assertTrue(transaction._login('codex', '/trusted/codex'))
             self.assertTrue(transaction.writers_gone)
+            self.assertTrue(helper_identity, 'capture helper identity before signalling')
+            helper_stat = Path('/proc') / str(helper_identity[0][0]) / 'stat'
+            if helper_stat.exists():
+                self.assertNotEqual(helper_identity[0][1], helper_stat.read_text().rsplit(')', 1)[1].split()[19])
             with self.assertRaises(ChildProcessError):
                 os.waitid(os.P_PID, int(ready.read_text()), os.WEXITED | os.WNOHANG | os.WNOWAIT)
         finally:
@@ -1775,7 +1786,8 @@ class ProviderVMEntryTests(unittest.TestCase):
             if path == foreign.name and kw.get('dir_fd') is not None:
                 return type('Metadata', (), {'st_mode': info.st_mode, 'st_uid': os.getuid() + 1})()
             return info
-        with mock.patch.object(self.vm.os, 'stat', side_effect=metadata):
+        with mock.patch.object(self.vm.time, 'monotonic', return_value=0), \
+                mock.patch.object(self.vm.os, 'stat', side_effect=metadata):
             self.assertIn('is bound', self.entry('codex'))
         self.assertFalse(valid.exists())
         self.assertEqual(6, len(list(folder.iterdir())) - 1)  # published auth.json
@@ -1815,9 +1827,12 @@ class ProviderVMEntryTests(unittest.TestCase):
                     process = mock.Mock(pid=1234567, returncode=0)
                     transaction.processes.append(process)
                     now = self.vm.time.monotonic()
-                    clock = iter([now, now + 5])
-                    with mock.patch.object(self.vm, '_stop_writers', self.real_stop_writers), \
-                            mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: next(clock, now + 5)), \
+                    clock = [now]
+                    def expire_during_cleanup(process, **kw):
+                        clock[0] = now + 5
+                        return self.real_stop_writers(process, **kw)
+                    with mock.patch.object(self.vm, '_stop_writers', side_effect=expire_during_cleanup), \
+                            mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: clock[0]), \
                             mock.patch.object(transaction, '_publish') as publish:
                         self.assertIsNone(transaction.observe(selected))
                         publish.assert_not_called()
@@ -1891,6 +1906,211 @@ class ProviderVMEntryTests(unittest.TestCase):
         finally:
             transaction.close()
             selected.writer.finish(gone=True)
+
+    def test_slow_successful_observation_signals_observer_group(self):
+        self._observer_cleanup_boundary(timeout=False)
+
+    def test_live_observer_timeout_signals_observer_group(self):
+        self._observer_cleanup_boundary(timeout=True)
+
+    def _observer_cleanup_boundary(self, *, timeout):
+        now = [0.0]
+        observer = mock.Mock(pid=2345678, returncode=None)
+        observer.wait.return_value = 0
+        original_session = self.codex_session
+        def session(runtime, project_root, **kw):
+            transaction = kw['popen'].__self__
+            with mock.patch.object(self.vm.subprocess, 'Popen', return_value=observer):
+                wrapper = transaction._observation_popen(['/trusted/codex', 'app-server', '--listen', 'stdio://'])
+            result = original_session(runtime, project_root, **kw)
+            request = result.request.side_effect
+            def slow(method, params):
+                now[0] = 20.0 if timeout else 5.0
+                if timeout:
+                    raise self.vm.subprocess.TimeoutExpired('fake observer', 15)
+                return request(method, params)
+            result.request.side_effect = slow
+            result.close.side_effect = wrapper.anchored_cleanup
+            return result
+        with mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: now[0]), \
+                mock.patch.object(self.vm, 'ReadOnlyAppServerSession', side_effect=session), \
+                mock.patch.object(self.vm, '_stop_writers', self.real_stop_writers), \
+                mock.patch.object(self.vm.os, 'waitid', return_value=None, create=True), \
+                mock.patch.object(self.vm.os, 'getpgid', side_effect=lambda pid: pid), \
+                mock.patch.object(self.vm.os, 'getsid', side_effect=lambda pid: pid), \
+                mock.patch.object(self.vm.os, 'killpg') as kill:
+            output = self.entry('codex')
+        self.assertIn(mock.call(observer.pid, self.vm.signal.SIGKILL), kill.call_args_list)
+        if timeout:
+            self.assertIsNone(self.bound('codex'))
+        else:
+            self.assertIn('is bound', output)
+
+    def test_expiry_still_signals_every_owned_live_group_once(self):
+        transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+        transaction.prepare()
+        transaction.cleanup_deadline = 1
+        processes = [mock.Mock(pid=pid, returncode=None) for pid in (2345678, 3456789)]
+        transaction.processes.extend(processes)
+        with mock.patch.object(self.vm.time, 'monotonic', return_value=2), \
+                mock.patch.object(self.vm, '_stop_writers', self.real_stop_writers), \
+                mock.patch.object(self.vm.os, 'waitid', return_value=None, create=True), \
+                mock.patch.object(self.vm.os, 'getpgid', side_effect=lambda pid: pid), \
+                mock.patch.object(self.vm.os, 'getsid', side_effect=lambda pid: pid), \
+                mock.patch.object(self.vm.os, 'killpg') as kill:
+            self.assertFalse(transaction.close())
+            self.assertFalse(transaction.close())
+        self.assertEqual([mock.call(p.pid, self.vm.signal.SIGKILL) for p in processes], kill.call_args_list)
+        for process in processes:
+            process.wait.assert_not_called()
+
+    def test_sweep_100ms_cutoff_is_independent_of_entry_count(self):
+        selected = login_store.LoginStore(self.root).login('codex', 'primary')
+        valid = selected.path / '.signin-6666666666666666'
+        valid.write_bytes(b'FAKE')
+        transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+        ticks = iter([0, 0.1])
+        with mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: next(ticks, 0.1)):
+            transaction._sweep_legacy(selected)
+        self.assertTrue(valid.exists())
+
+    def test_remove_staging_own_mid_walk_deadline(self):
+        home = self.root / 'fake-staging'
+        home.mkdir()
+        for index in range(3):
+            (home / str(index)).write_bytes(b'FAKE')
+        now = [0]
+        real_unlink = os.unlink
+        def unlink(*args, **kw):
+            real_unlink(*args, **kw)
+            now[0] = 2
+        with mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: now[0]), \
+                mock.patch.object(self.vm.os, 'unlink', side_effect=unlink):
+            with self.assertRaises(TimeoutError):
+                self.vm._remove_staging(home, deadline=1)
+        self.assertEqual(2, len(list(home.iterdir())))
+
+    def test_staging_root_substitution_never_deletes_external_files(self):
+        transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+        transaction.prepare()
+        original = transaction.home.with_name('fake-original')
+        external = self.root / 'fake-external'
+        external.mkdir()
+        sentinel = external / 'sentinel'
+        sentinel.write_bytes(b'FAKE')
+        transaction.home.rename(original)
+        transaction.home.symlink_to(external, target_is_directory=True)
+        self.assertFalse(transaction.close())
+        self.assertTrue(sentinel.exists())
+
+    def test_staging_root_directory_replacement_fails_identity_check(self):
+        transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+        transaction.prepare()
+        transaction.home.rename(transaction.home.with_name('fake-original'))
+        transaction.home.mkdir()
+        sentinel = transaction.home / 'sentinel'
+        sentinel.write_bytes(b'FAKE')
+        self.assertFalse(transaction.close())
+        self.assertTrue(sentinel.exists())
+        # Even after closing the descriptor, retries retain its captured identity.
+        self.assertFalse(transaction.close())
+        self.assertTrue(sentinel.exists())
+
+    def test_owner_entry_reports_completed_binding_with_incomplete_removal(self):
+        import contextlib
+        import io
+        output = io.StringIO()
+        now = [0]
+        remove = self.vm._remove_staging
+        unlink = os.unlink
+        def expire_after_unlink(*args, **kw):
+            unlink(*args, **kw)
+            now[0] = 5
+        def remove_with_expiry(*args, **kw):
+            with mock.patch.object(self.vm.os, 'unlink', side_effect=expire_after_unlink):
+                return remove(*args, **kw)
+        with mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: now[0]), \
+                mock.patch.object(self.vm, '_remove_staging', side_effect=remove_with_expiry), \
+                contextlib.redirect_stdout(output):
+            code = self.vm.main(['--state-root', str(self.root), 'codex', 'primary'])
+        self.assertEqual(1, code)
+        self.assertEqual(self.expected('codex'), self.bound('codex'))
+        self.assertIn('identity is bound', output.getvalue())
+        self.assertIn('staging removal incomplete', output.getvalue())
+        self.assertNotIn('writers could not be confirmed', output.getvalue())
+
+    def test_staging_child_swap_never_redirects_deletion(self):
+        home = self.root / 'fake-staging'
+        home.mkdir()
+        child = home / 'child'
+        child.mkdir()
+        external = self.root / 'fake-external'
+        external.mkdir()
+        sentinel = external / 'sentinel'
+        sentinel.write_bytes(b'FAKE')
+        real_scan = os.scandir
+        swapped = [False]
+        def scan(path):
+            # Swap after the parent entry's no-follow directory check, at traversal.
+            if not swapped[0] and (path == child or isinstance(path, int) and os.fstat(path).st_ino == child.stat().st_ino):
+                swapped[0] = True
+                child.rename(home / 'saved')
+                child.symlink_to(external, target_is_directory=True)
+            return real_scan(path)
+        with mock.patch.object(self.vm.os, 'scandir', side_effect=scan):
+            with self.assertRaises((OSError, ValueError)):
+                self.vm._remove_staging(home, deadline=self.vm.time.monotonic() + 4)
+        self.assertTrue(swapped[0])
+        self.assertTrue(sentinel.exists())
+
+    def test_close_expiry_mid_removal_preserves_known_writer_custody(self):
+        transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+        transaction.prepare()
+        (transaction.home / 'fake').write_bytes(b'FAKE')
+        now = [0]
+        real_unlink = os.unlink
+        def unlink(*args, **kw):
+            real_unlink(*args, **kw)
+            now[0] = 5
+        with mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: now[0]), \
+                mock.patch.object(self.vm.os, 'unlink', side_effect=unlink):
+            self.assertFalse(transaction.close())
+        self.assertTrue(transaction.writers_gone)
+        self.assertTrue(transaction.home.exists())
+
+    def test_close_expiry_after_final_rmdir_reports_complete_removal(self):
+        transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+        transaction.prepare()
+        now = [0]
+        real_rmdir = os.rmdir
+        def rmdir(*args, **kw):
+            real_rmdir(*args, **kw)
+            now[0] = 5
+        with mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: now[0]), \
+                mock.patch.object(self.vm.os, 'rmdir', side_effect=rmdir):
+            self.assertTrue(transaction.close())
+        self.assertTrue(transaction.writers_gone)
+        self.assertFalse(transaction.home.exists())
+
+    def test_main_reports_binding_and_cleanup_boundaries(self):
+        import contextlib
+        import io
+        for bound, gone, removed in ((True, True, True), (True, True, False),
+                                      (True, False, False), (False, False, False)):
+            with self.subTest(bound=bound, gone=gone, removed=removed):
+                transaction = mock.Mock(writers_gone=gone)
+                transaction.close.return_value = removed
+                output = io.StringIO()
+                result = 'CoCoLo sign-in identity is bound.' if bound else 'CoCoLo sign-in is unbound.'
+                with mock.patch.object(self.vm, 'ProviderSignIn', return_value=transaction), \
+                        mock.patch.object(login_store, 'owner_vm_sign_in', return_value=result), \
+                        contextlib.redirect_stdout(output):
+                    code = self.vm.main(['--state-root', str(self.root), 'codex', 'primary'])
+                self.assertEqual(0 if bound and removed else 1, code)
+                if bound:
+                    self.assertIn('identity is bound', output.getvalue())
+                if not removed:
+                    self.assertIn('staging removal incomplete' if gone else 'writers could not be confirmed', output.getvalue())
 
     def test_rejected_unshipped_helper_digest_is_not_admitted(self):
         from codex_agents import installed_helpers
