@@ -22,3 +22,7 @@
 - `test_b4t_native_p69` raises both floor assertions from `0.8.111` → `0.8.112` and updates the associated docstring, scenario explanation and comment.
 - Claude `test_previous_release_catalogue` raises both expected record counts from `57` → `58`. `previous-releases.json` gains the `0.8.111` record from merge `3faad3e1` (PR #16) with the same pinned Claude bundle `eb34209d…62d3`.
 - `native-package/VERSION` advances from `0.8.111` → `0.8.112`. `runtime-releases.json` gains the `0.8.112` digest computed from this tree after the other edits.
+
+## CI test budget ceilings (D1864)
+
+- D1786 raises `codex:tests.test_cli_open_client_runtime` from 105.6 s → 188.8 s and `codex:tests.test_project_service_startup` from 84.8 s → 122.3 s after both exceeded their Linux CI limits twice in run 49934707181.
