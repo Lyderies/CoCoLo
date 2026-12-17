@@ -128,7 +128,7 @@
   "module_ast_sha256": "2688b431abc65fb39169f9784d986fdd41b62270f231dad9ddd02cf3638c4658"
  },
  "codex_agents/adapters/contained_transport.py": {
-  "module_ast_sha256": "9944365a9015db5e2fbc0bf026cad6cf4a5589702445bc2d0a53008f632424e9"
+  "module_ast_sha256": "c6633721765682ec4e2d2db7fbc8ce0d992303d624335e37e02fc8441bde57f8"
  },
  "codex_agents/adapters/gate_transport.py": {
   "module_ast_sha256": "12798017e8804682c7a7bf8139bfd10259dde8604324c7ea9102aa339d5cdd98"
@@ -259,7 +259,7 @@
   "module_ast_sha256": "7c22e50b936a701c37ed7a31f173bc3285488480f39117e1ad24ad07d28896f2"
  },
  "codex_agents/container_launch.py": {
-  "module_ast_sha256": "07a7724e26adec1dccfb104544cab1a70cb730ab3bc7b080e458225f37be7dea"
+  "module_ast_sha256": "bf312917340dd06b8679c0e115bce2e0ddd81caf1c120e9f82f3fb03c8ada3a4"
  },
  "codex_agents/container_recovery.py": {
   "module_ast_sha256": "beda4124552928a9c773392ea08766a08b801002839912e866be319c10d79edf"
@@ -294,7 +294,7 @@
   "module_ast_sha256": "b24eadf0e0d66cfe440e2f8b6eee699c49b99082b27ad2d0fc3a10fb5b85f483"
  },
  "codex_agents/egress_proxy.py": {
-  "module_ast_sha256": "4f570b966b0c1627d728dd11fe5bf0ef2c8e041586504e94d42d167b8e3679d5"
+  "module_ast_sha256": "4c3f448a9e175e61b794655b0432c96460905863294f6eb47dd0f32c0c321c48"
  },
  "codex_agents/enforce_guard.py": {
   "module_ast_sha256": "bdfa8c0a0b9a701bae2221f08bcc7bc10f087b735b2d7ec57657570a636f1f36"
@@ -485,19 +485,19 @@
   "module_ast_sha256": "4aff4559501834bdc81778be768da00cafc217017f483bdfcf4249cb6375619e"
  },
  "codex_agents/login_proxy.py": {
-  "module_ast_sha256": "7a297878e341dfd839e2e1a4a698fa01ee5d0b6bac8c6a4d75ab96f7305517ec"
- },
- "codex_agents/login_proxy.py:ListenerProcess._members:subprocess.run:0": {
-  "call": "subprocess.run([os.path.realpath('/bin/ps'), '-axo', 'pid=,uid=,command='], capture_output=True, text=True, check=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}, timeout=min(1, max(0.001, deadline - time.monotonic())) if deadline is not None else 1)",
-  "module_ast_sha256": "7a297878e341dfd839e2e1a4a698fa01ee5d0b6bac8c6a4d75ab96f7305517ec"
- },
- "codex_agents/login_proxy.py:ListenerProcess.start:subprocess.Popen:0": {
-  "call": "subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=runner.client_environment() if hasattr(runner, 'client_environment') else {'PATH': '/usr/bin:/bin'}, start_new_session=True, bufsize=0)",
-  "module_ast_sha256": "7a297878e341dfd839e2e1a4a698fa01ee5d0b6bac8c6a4d75ab96f7305517ec"
+  "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
  },
  "codex_agents/login_proxy.py:ProxyTransport._openssl:subprocess.run:0": {
   "call": "subprocess.run(['/usr/bin/openssl', *args], cwd=self.tls_path, env={'PATH': '/usr/bin:/bin'}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=10)",
-  "module_ast_sha256": "7a297878e341dfd839e2e1a4a698fa01ee5d0b6bac8c6a4d75ab96f7305517ec"
+  "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
+ },
+ "codex_agents/login_proxy.py:ListenerProcess.start:subprocess.Popen:0": {
+  "call": "subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=runner.client_environment() if hasattr(runner, 'client_environment') else {'PATH': '/usr/bin:/bin'}, start_new_session=True, bufsize=0)",
+  "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
+ },
+ "codex_agents/login_proxy.py:ListenerProcess._members:subprocess.run:0": {
+  "call": "subprocess.run([os.path.realpath('/bin/ps'), '-axo', 'pid=,uid=,command='], capture_output=True, text=True, check=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}, timeout=min(1, max(0.001, deadline - time.monotonic())) if deadline is not None else 1)",
+  "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
  },
  "codex_agents/login_store.py": {
   "module_ast_sha256": "148e29655242c410e4f0261aa9f0070d292e029eee27828fa0511fae37c5f032"
@@ -768,7 +768,7 @@
   "module_ast_sha256": "d02340dca2672ee741d791c0a3de87ab3cb714367e67289c888de46dbb5d1d29"
  },
  "codex_agents/runner.py": {
-  "module_ast_sha256": "4145c115ae67292116477650ecf4992c552bb0f9e20f7d2a1fa0e5f0d94d8d6b"
+  "module_ast_sha256": "686d312039526ddaede9faf61a8cc3a03108512e463f1a9951ca94c3fd7d4457"
  },
  "codex_agents/runner_archive.py": {
   "module_ast_sha256": "20c2e10dedc45a37afbf280ed72caaf281adf86d6b06cceeb874e19ed4c3888e"

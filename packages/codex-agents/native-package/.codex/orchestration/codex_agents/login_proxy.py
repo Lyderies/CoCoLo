@@ -26,6 +26,7 @@ import stat
 import subprocess
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 
 from .login_store import Login, validate_login, paths_overlap
@@ -370,8 +371,13 @@ class VerifiedUpstream:
                             self._closed.set()
                         else:
                             self._closing = False  # retain references for retry
-                self._closer = threading.Thread(target=finish, name='trusted-login-close', daemon=True)
-                self._closer.start()
+                try:
+                    self._closer = threading.Thread(target=finish, name='trusted-login-close', daemon=True)
+                    self._closer.start()
+                except Exception:
+                    self._closing = False
+                    self._closer = None
+                    return False
             closer = self._closer
         closer.join(max(0, deadline - time.monotonic()))
         return self._closed.is_set() and not closer.is_alive()
@@ -405,8 +411,10 @@ class _Forward:
         self.sent = False
         self.completion_mutex = threading.Lock()
         self.completion_thread = None
+        self.retry_completion = None
         self.completion_requested = threading.Event()
         self.completion_recorded = False
+        self.completion_id = uuid.uuid4().hex
         self.successful = None
         self.record_failed = False
         self.finish = None
@@ -441,7 +449,9 @@ class _Forward:
 
     def cleanup_complete(self):
         upstream = self.upstream
-        return ((self.completion_thread is None or not self.completion_thread.is_alive())
+        return ((not self.sent or self.completion_recorded)
+                and not self.thread.is_alive()
+                and (self.completion_thread is None or not self.completion_thread.is_alive())
                 and (not isinstance(upstream, VerifiedUpstream)
                      or (upstream._closed.is_set() and not upstream._closer.is_alive())))
 
@@ -483,6 +493,8 @@ class ProxyTransport:
     """
     def __init__(self, store, binding, network, private_root, *, policy=None,
                  credential=unavailable_credentials, upstream_factory=VerifiedUpstream, required_roots=(), record=None):
+        if not callable(record):
+            _refuse()
         self.store, self.binding, self.network = store, binding, network
         self.root = Path(private_root)
         self.policy = policy if policy is not None else TransportPolicy()
@@ -682,7 +694,7 @@ class ProxyTransport:
         operation = None
         response = None
 
-        def complete(current):
+        def complete(current, deadline=None):
             # Serialize persistence independently: stop never waits for this lock.
             # A failed attempt leaves completion_recorded false for the other side.
             with current.completion_mutex:
@@ -699,9 +711,14 @@ class ProxyTransport:
                             current.successful = False
                             current.record_failed = True
                     successful = current.successful
+                if deadline is not None and time.monotonic() >= deadline:
+                    return
                 try:
-                    if self.record is not None:
-                        self.record(peer, host, "allow" if successful else "error", "provider request completed")
+                    recorder = self.record
+                    if not callable(recorder):
+                        raise RuntimeError('completion recorder unavailable')
+                    recorder(peer, host, "allow" if successful else "error", "provider request completed",
+                             completion_id=current.completion_id)
                 except Exception as exc:
                     current.record_failed = True
                     # TrustedRunOwner marks an exception only after the fallback
@@ -721,9 +738,30 @@ class ProxyTransport:
             if current.completion_recorded:
                 return time.monotonic() < current.deadline
             pending = current.completion_thread
+            if pending is None or pending.ident is None:
+                return False
             pending.join(max(0, current.deadline - time.monotonic()))
             return (time.monotonic() < current.deadline
                     and not pending.is_alive() and current.completion_recorded)
+
+        def retry_completion(current, deadline):
+            # Called under lifecycle only. The retained operation is the retry
+            # obligation; stop can start another bounded persistence participant
+            # after both original participants fail. Never do recorder I/O here.
+            pending = current.completion_thread
+            if current.thread.is_alive() or (pending is not None and pending.is_alive()):
+                return
+            if not current.sent or current.completion_recorded:
+                return
+            if time.monotonic() >= deadline:
+                return
+            def retry():
+                # Scheduling may consume the budget after Thread.start returns.
+                if time.monotonic() < deadline:
+                    complete(current, deadline)
+            current.completion_thread = threading.Thread(
+                target=retry, name='trusted-login-complete', daemon=True)
+            current.completion_thread.start()
 
         try:
             if self.record is not None:
@@ -772,6 +810,7 @@ class ProxyTransport:
 
                 operation = self._operation = _Forward(exchange)
                 operation.finish = complete
+                operation.retry_completion = retry_completion
                 operation.completion_thread = threading.Thread(
                     target=completion_retry, args=(operation,), name='trusted-login-complete', daemon=True)
                 operation.completion_thread.start()
@@ -860,6 +899,8 @@ class ProxyTransport:
         if not self._start_done.wait(max(0, deadline - time.monotonic())):
             return False
         with self._mutex:
+            if time.monotonic() >= deadline:
+                return False
             self._active = False
             self._retired = True
             for sock in (self._client, self._listener):
@@ -869,28 +910,46 @@ class ProxyTransport:
                     sock.close()
             thread = self._thread
             operation = self._operation
+            if operation is not None and operation.retry_completion is not None:
+                try:
+                    operation.retry_completion(operation, deadline)
+                except Exception:
+                    return False  # Retry startup failed; keep the tracked obligation.
         if operation is not None and not operation.cancel(deadline=deadline):
             return False
         for pending in (operation.thread if operation is not None else None,
                         operation.completion_thread if operation is not None else None, thread):
             if pending is not None:
-                pending.join(max(0, deadline - time.monotonic()))
+                if pending.ident is not None:
+                    pending.join(max(0, deadline - time.monotonic()))
                 if pending.is_alive():
                     return False
         with self._mutex:
+            if time.monotonic() >= deadline:
+                return False
+            if operation is not None and not operation.cleanup_complete():
+                return False  # A dead helper is not proof of persisted completion.
             if self._lock_file is None:
                 return True
             try:
+                if time.monotonic() >= deadline:
+                    return False
                 if self._network_started and self.network.stop(self.binding) is not True:
                     return False
                 self._network_started = False
+                if time.monotonic() >= deadline:
+                    return False
                 if self._tls_owned and self.tls_path.exists():
                     shutil.rmtree(self.tls_path)
                 self._tls_owned = False
                 self._contexts.clear()
+                if time.monotonic() >= deadline:
+                    return False
                 before_unlock = getattr(type(self.network), 'before_unlock', None)
                 if before_unlock is not None:
                     before_unlock(self.network)
+                if time.monotonic() >= deadline:
+                    return False
                 self._unlock()
                 return True
             except Exception:
