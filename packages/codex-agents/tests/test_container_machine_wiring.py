@@ -50,6 +50,17 @@ class StateCase(unittest.TestCase):
         self.root.mkdir(parents=True)
         self.enterContext(mock.patch.object(cr, 'reviewed_recipe', return_value={
             'output_image': 'python@sha256:' + 'a' * 64, 'environment': {'PATH': '/usr/bin:/bin'}}))
+        # The resolver now inspects a stored machine on Darwin. Supply its fake
+        # read-back while preserving the runtime engines and watchdog type checks.
+        inspect_machine = cr.inspect_machine
+        def inspect_stored(runner, machine, *args, **kwargs):
+            if isinstance(runner, cr.SubprocessPodman) and runner.podman_path is None:
+                fake = MachineFake(FakeHostFiles())
+                fake.add_machine(machine.name, shares=(machine.workspace_root,),
+                                 memory=machine.memory_mib, cpus=machine.cpus, disk=machine.disk_gib)
+                return inspect_machine(fake, machine)
+            return inspect_machine(runner, machine, *args, **kwargs)
+        self.enterContext(mock.patch.object(cr, 'inspect_machine', inspect_stored))
 
     def machine(self, **changes):
         value = {'name': 'cocolo', 'memory_mib': 4096, 'cpus': 2, 'disk_gib': 30,

@@ -290,6 +290,33 @@ class ContainedPreparationTests(unittest.TestCase):
                 self.runtime._child_mount_guard()
             self.refuse_at_export('not known')
 
+    @requirements('G4A0-AB11', why_not_scenario='Name-only Darwin runtime resolves its stored root before real preparation allocation.')
+    def test_name_only_machine_checks_resolved_root_instead_of_workspace_base(self):
+        alias = self.base/'unrelated-base-alias'
+        alias.symlink_to(self.fixture.state.root, target_is_directory=True)
+        self.runtime.platform = 'darwin'
+        self.runtime.machine = 'cocolo'
+        self.runtime.workspace_base = str(alias)
+        machine = cr.MachineSpec('cocolo', str(self.share), 4096, 2, 30, str(self.base))
+        with mock.patch.object(container_launch, 'machine_for', return_value=machine):
+            artifact, data = self.build(contained=True, runtime=self.runtime)
+        self.assertEqual(self.share/'workspaces', Path(data['export']).parent.parent)
+        self.assertTrue(artifact.workspace.exists())
+
+    @requirements('G4A0-AB11', why_not_scenario='Resolved name-only root aliases state; production export refuses before shared allocation.')
+    def test_name_only_machine_resolved_protected_alias_refuses_before_allocation(self):
+        alias = self.base/'state-alias'
+        alias.symlink_to(self.fixture.state.root, target_is_directory=True)
+        self.runtime.platform = 'darwin'
+        self.runtime.machine = 'cocolo'
+        self.runtime.workspace_base = None
+        machine = cr.MachineSpec('cocolo', str(alias), 4096, 2, 30, str(self.base))
+        before = set(self.fixture.state.root.rglob('*'))
+        with mock.patch.object(container_launch, 'machine_for', return_value=machine):
+            self.refuse_at_export('protected')
+        self.assertEqual(before, set(self.fixture.state.root.rglob('*')))
+        self.assertEqual([], list(self.share.iterdir()))
+
     @requirements('N094-1', 'N094-2', 'N094-4', why_not_scenario='Real bridge preparation and production mount guard, without starting an engine.')
     def test_contained_export_is_private_separate_and_accepted_by_launch_guard(self):
         artifact, data = self.build(contained=True, runtime=self.runtime)

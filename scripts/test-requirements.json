@@ -2487,6 +2487,25 @@
   "source": "PLAN-0.4.0.md T7",
   "statement": "Operational QA: accepted: true."
  },
+ "G4A0-AB1": {
+  "checks": [
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_darwin_missing_machine_refuses_without_default_or_direct_run",
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_darwin_running_stored_machine_returns_its_spec",
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_darwin_stopped_machine_refuses_without_default_or_direct_run",
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_linux_keeps_stored_spec_without_machine_inspection",
+   "codex:tests.test_container_machine.StoredMachineResolutionTests.test_unreadable_settings_refuse_before_any_machine_command"
+  ],
+  "source": "tests/requirements/g4a0.json#G4A0-AB1",
+  "statement": "Darwin machine resolution refuses missing or stopped stored CoCoLo machines and unreadable settings without default-machine or direct-run fallback; Linux is unchanged."
+ },
+ "G4A0-AB11": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_name_only_machine_checks_resolved_root_instead_of_workspace_base",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_name_only_machine_resolved_protected_alias_refuses_before_allocation"
+  ],
+  "source": "tests/requirements/g4a0.json#G4A0-AB11",
+  "statement": "Contained export validates the resolved root of name-only machines, refuses protected aliases before allocation and accepts a safe root independently of unrelated workspace bases."
+ },
  "G5": {
   "checks": [
    "root:test_e2e_scripted_first_install.FirstCapacityTests.test_shared_capacity_refusals_reuse_and_close"
