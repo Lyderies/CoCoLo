@@ -52,7 +52,7 @@ from .claim_storage import MAX_STORAGE_EVIDENCE_BYTES, lease_data
 from .learning_contracts import canonical_json, parse_bounded_json
 from .history_contracts import _DIGEST, matches
 from .result_contracts import ResultLease, ResultLeaseBinding
-from .login_store import identity_holds
+from .login_store import ReconcileNoteError, ReconcilePersistenceError, identity_holds
 
 RECOVERY_REASON = 'service_lost'
 ORPHAN_SWEEP_SECONDS = 60.0
@@ -341,11 +341,17 @@ class ContainerRecovery:
             self._reconcile_identity(entry)
             return None
         try:
-            # S26 review r1: login marker recovery never blocks settlement; an unrecovered marker keeps its login
-            # refused (fail closed, an unsettled writer) until the owner reconciles it.
+            # Ordinary skipped markers have synchronized refusal custody and may
+            # settle. Unconfirmed persistence must retain this journal entry.
             self._runtime_on(entry.get('machine')).recover_login(entry['container_name'])
+        except ReconcilePersistenceError:
+            self._back_off(token)
+            return None
+        except ReconcileNoteError:
+            pass  # The independent refusal record is synchronized; only its explanation failed.
         except Exception:
-            pass
+            self._back_off(token)
+            return None
         try:
             if entry['bridge_run_id'] is None:
                 outcome = 'fenced'
