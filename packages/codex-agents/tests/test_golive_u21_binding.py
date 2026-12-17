@@ -18,9 +18,19 @@ from tests.test_container_launch_journal import fake_launcher
 A, B = 'a' * 64, 'b' * 64
 
 
+def _kill_owned_child(pid):
+    """Only the kernel's unreaped-child relationship authorizes a fixture signal."""
+    import signal
+    try:
+        exited = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return
+    if exited is None:
+        os.kill(pid, signal.SIGKILL)
+
+
 def _cleanup_linux_fixture(processes, writer, libc, prior):
     """Bounded exact-PID fake cleanup; always restore the harness subreaper."""
-    import signal
     import subprocess
     import time
     try:
@@ -29,7 +39,7 @@ def _cleanup_linux_fixture(processes, writer, libc, prior):
                 continue
             try:
                 if process.returncode is None:
-                    process.kill()
+                    _kill_owned_child(process.pid)
                 process.wait(timeout=3)
             except (OSError, subprocess.TimeoutExpired):
                 pass
@@ -40,7 +50,7 @@ def _cleanup_linux_fixture(processes, writer, libc, prior):
                 writer = None
         if writer is not None:
             try:
-                os.kill(writer, signal.SIGKILL)
+                _kill_owned_child(writer)
             except ProcessLookupError:
                 pass
             deadline = time.monotonic() + 3
@@ -1134,11 +1144,16 @@ class ProviderVMEntryTests(unittest.TestCase):
             self.assertEqual(0o077, kw['umask'])
 
     def test_detached_group_in_launch_session_refuses_binding(self):
-        process = mock.Mock(pid=1234567)
-        with mock.patch.object(self.vm, '_session_gone', create=True, return_value=False), \
-                mock.patch.object(self.vm.time, 'monotonic', side_effect=iter([0, 0, 0, 5])), \
-                mock.patch.object(self.vm.os, 'killpg', side_effect=[None, ProcessLookupError()]):
+        process = mock.Mock(pid=1234567, returncode=None)
+        clock = iter([0, 0, 0, 0, 0, 5])
+        with mock.patch.object(self.vm, '_session_gone', return_value=False), \
+                mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: next(clock, 5)), \
+                mock.patch.object(self.vm.os, 'waitid', return_value=None, create=True), \
+                mock.patch.object(self.vm.os, 'getpgid', return_value=process.pid), \
+                mock.patch.object(self.vm.os, 'getsid', return_value=process.pid), \
+                mock.patch.object(self.vm.os, 'killpg') as kill:
             self.assertFalse(self.real_stop_writers(process), 'detached child is still a writer')
+            kill.assert_called_once_with(process.pid, self.vm.signal.SIGKILL)
         with mock.patch.object(self.vm, '_stop_writers', return_value=False):
             output = self.entry('codex')
         self.assertIn('unbound', output)
@@ -1302,7 +1317,6 @@ class ProviderVMEntryTests(unittest.TestCase):
         if not Path('/proc/self/stat').is_file():
             self.skipTest('Linux /proc and PR_SET_CHILD_SUBREAPER required; native Linux acceptance check')
         import ctypes
-        import signal
         libc = ctypes.CDLL(None, use_errno=True)
         prior = ctypes.c_int()
         self.assertEqual(0, libc.prctl(37, ctypes.byref(prior), 0, 0, 0))
@@ -1341,7 +1355,7 @@ class ProviderVMEntryTests(unittest.TestCase):
             # Once the adopted fake writer exits, production cleanup must reap it
             # and prove absence rather than retaining an adopted zombie forever.
             import time
-            os.kill(detached, signal.SIGKILL)
+            _kill_owned_child(detached)
             deadline = time.monotonic() + 3
             while not self.real_session_gone(process[0].pid):
                 self.assertLess(time.monotonic(), deadline)
@@ -1418,8 +1432,10 @@ class ProviderVMEntryTests(unittest.TestCase):
                 reserved = store.reserve('codex', 'primary')
                 reserved.writer.finish(gone=True)
                 adapter = CodexAdapter()
-                lease = store.start(adapter, 'primary', login=True, run=lambda plan: mock.Mock())
-                lease.finish(gone=True)
+                for login in (True, False):
+                    lease = store.start(adapter, 'primary', login=login, request={'prompt': 'fake prompt'},
+                                        run=lambda plan: mock.Mock())
+                    lease.finish(gone=True)
         self.assertEqual(b'FAKE-KEEP', target.read_bytes())
         self.assertEqual(b'FAKE-FOREIGN', foreign.read_bytes())
         self.assertEqual(b'FAKE-MATCHING', matching.read_bytes())
@@ -1489,43 +1505,44 @@ class ProviderVMEntryTests(unittest.TestCase):
         libc = ctypes.CDLL(None, use_errno=True)
         prior = ctypes.c_int()
         self.assertEqual(0, libc.prctl(37, ctypes.byref(prior), 0, 0, 0))
-        # The harness adopts the fake orphan solely to reap it after the test.
-        self.assertEqual(0, libc.prctl(36, 1, 0, 0, 0))
-        stale = self.root / '.vm-signin-original'
-        stale.mkdir(mode=0o700)
-        fragment = stale / 'fake-fragment'
-        fragment.write_bytes(b'FAKE-OPEN-CREDENTIAL')
-        ready = self.root / 'fake-writer.pid'
-        original_script = self.root / 'fake-original.py'
-        original_script.write_text(
-            'import ctypes, os, sys, time\n'
-            'assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0\n'
-            'child = os.fork()\n'
-            'if child == 0:\n'
-            '    os.setsid()\n'
-            '    os.chdir("/")\n'
-            '    fd = os.open(sys.argv[1], os.O_RDWR)\n'
-            '    with open(sys.argv[2], "w") as out: out.write(str(os.getpid()))\n'
-            '    time.sleep(30)\n'
-            'else:\n'
-            '    for attempt in range(500):\n'
-            '        if os.path.exists(sys.argv[2]): break\n'
-            '        time.sleep(0.01)\n')
-        replacement_script = self.root / 'fake-replacement.py'
-        replacement_script.write_text(
-            'import os, sys\n'
-            'sys.path.insert(0, sys.argv[1])\n'
-            'from codex_agents import login_store, owner_vm_login as vm\n'
-            'os.environ.pop("COCOLO_CHILD_SESSION", None)\n'
-            'login_store.SIGN_IN_CONTAINMENT_MARKERS = ()\n'
-            'transaction = vm.ProviderSignIn(vm.CollectorPaths(sys.argv[2]))\n'
-            'transaction.commit = lambda selected: False\n'
-            'try:\n'
-            '    print(login_store.owner_vm_sign_in(sys.argv[2], "codex", "primary", '
-            'persistence=transaction, identity_source=transaction))\n'
-            'finally: transaction.close()\n')
         original = replacement = None
+        ready = None
         try:
+            # The harness adopts the fake orphan solely to reap it after the test.
+            self.assertEqual(0, libc.prctl(36, 1, 0, 0, 0))
+            stale = self.root / '.vm-signin-original'
+            stale.mkdir(mode=0o700)
+            fragment = stale / 'fake-fragment'
+            fragment.write_bytes(b'FAKE-OPEN-CREDENTIAL')
+            ready = self.root / 'fake-writer.pid'
+            original_script = self.root / 'fake-original.py'
+            original_script.write_text(
+                'import ctypes, os, sys, time\n'
+                'assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0\n'
+                'child = os.fork()\n'
+                'if child == 0:\n'
+                '    os.setsid()\n'
+                '    os.chdir("/")\n'
+                '    fd = os.open(sys.argv[1], os.O_RDWR)\n'
+                '    with open(sys.argv[2], "w") as out: out.write(str(os.getpid()))\n'
+                '    time.sleep(30)\n'
+                'else:\n'
+                '    for attempt in range(500):\n'
+                '        if os.path.exists(sys.argv[2]): break\n'
+                '        time.sleep(0.01)\n')
+            replacement_script = self.root / 'fake-replacement.py'
+            replacement_script.write_text(
+                'import os, sys\n'
+                'sys.path.insert(0, sys.argv[1])\n'
+                'from codex_agents import login_store, owner_vm_login as vm\n'
+                'os.environ.pop("COCOLO_CHILD_SESSION", None)\n'
+                'login_store.SIGN_IN_CONTAINMENT_MARKERS = ()\n'
+                'transaction = vm.ProviderSignIn(vm.CollectorPaths(sys.argv[2]))\n'
+                'transaction.commit = lambda selected: False\n'
+                'try:\n'
+                '    print(login_store.owner_vm_sign_in(sys.argv[2], "codex", "primary", '
+                'persistence=transaction, identity_source=transaction))\n'
+                'finally: transaction.close()\n')
             original = self.native_popen([sys.executable, '-I', '-B', str(original_script), str(fragment), str(ready)],
                                          start_new_session=True)
             (stale / ('.session-' + str(original.pid))).touch()
@@ -1630,8 +1647,6 @@ class ProviderVMEntryTests(unittest.TestCase):
         if not Path('/proc/self/stat').is_file():
             self.skipTest('Linux WNOWAIT and subreaper acceptance check')
         import ctypes
-        import signal
-        import time
         libc = ctypes.CDLL(None, use_errno=True)
         prior = ctypes.c_int()
         self.assertEqual(0, libc.prctl(37, ctypes.byref(prior), 0, 0, 0))
@@ -1659,31 +1674,13 @@ class ProviderVMEntryTests(unittest.TestCase):
                     mock.patch.object(self.vm, '_wait_for_exit', self.real_wait_for_exit):
                 self.assertTrue(transaction._login('codex', '/trusted/codex'))
             self.assertTrue(transaction.writers_gone)
-            with self.assertRaises(ProcessLookupError):
-                os.kill(int(ready.read_text()), 0)
+            with self.assertRaises(ChildProcessError):
+                os.waitid(os.P_PID, int(ready.read_text()), os.WEXITED | os.WNOHANG | os.WNOWAIT)
         finally:
             try:
-                if process is not None and process.returncode is None:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    process.wait(timeout=3)
-                if ready.exists():
-                    helper = int(ready.read_text())
-                    try:
-                        os.kill(helper, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    deadline = time.monotonic() + 3
-                    while time.monotonic() < deadline:
-                        try:
-                            pid, _ = os.waitpid(helper, os.WNOHANG)
-                        except ChildProcessError:
-                            break
-                        if pid:
-                            break
-                        time.sleep(0.01)
+                _cleanup_linux_fixture([process], ready, libc, prior.value)
             finally:
                 transaction.close()
-                self.assertEqual(0, libc.prctl(36, prior.value, 0, 0, 0))
 
     def test_exit_wait_keeps_leader_unreaped_and_is_deadline_bounded(self):
         process = mock.Mock(pid=1234567, returncode=None)
@@ -1708,9 +1705,9 @@ class ProviderVMEntryTests(unittest.TestCase):
         replacement = mock.Mock(returncode=None)
         libc = mock.Mock()
         libc.prctl.return_value = 0
-        cleanup([stuck, replacement], None, libc, 0)
-        stuck.kill.assert_called_once()
-        replacement.kill.assert_called_once()
+        with mock.patch(__name__ + '._kill_owned_child') as kill:
+            cleanup([stuck, replacement], None, libc, 0)
+        self.assertEqual([mock.call(stuck.pid), mock.call(replacement.pid)], kill.call_args_list)
         replacement.wait.assert_called_once()
         libc.prctl.assert_called_once_with(36, 0, 0, 0, 0)
 
@@ -1746,16 +1743,168 @@ class ProviderVMEntryTests(unittest.TestCase):
         with mock.patch.object(self.vm.os, 'scandir', side_effect=PermissionError('fake')):
             transaction._sweep_legacy(selected)
 
+    def test_staging_cleanup_checks_deadline_before_enumerating_or_removing(self):
+        transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+        transaction.prepare()
+        transaction.cleanup_deadline = 1
+        with mock.patch.object(self.vm.time, 'monotonic', return_value=2), \
+                mock.patch.object(self.vm, '_remove_staging') as remove:
+            self.assertFalse(transaction.close())
+            remove.assert_not_called()
+        self.assertTrue(transaction.home.exists())
+
+    def test_owner_sweep_retains_full_unsafe_entry_matrix(self):
+        selected = login_store.LoginStore(self.root).login('codex', 'primary')
+        folder = selected.path
+        target = self.root / 'fake-target'
+        target.write_bytes(b'FAKE')
+        (folder / '.signin-1111111111111111').symlink_to(target)
+        (folder / '.signin-2222222222222222').mkdir()
+        os.mkfifo(folder / '.signin-3333333333333333')
+        foreign = folder / '.signin-4444444444444444'
+        foreign.write_bytes(b'FAKE')
+        hardlink = folder / '.signin-5555555555555555'
+        os.link(target, hardlink)
+        valid = folder / '.signin-6666666666666666'
+        valid.write_bytes(b'FAKE')
+        valid.chmod(0o600)
+        (folder / '.signin-invalid').write_bytes(b'FAKE')
+        real_stat = os.stat
+        def metadata(path, *args, **kw):
+            info = real_stat(path, *args, **kw)
+            if path == foreign.name and kw.get('dir_fd') is not None:
+                return type('Metadata', (), {'st_mode': info.st_mode, 'st_uid': os.getuid() + 1})()
+            return info
+        with mock.patch.object(self.vm.os, 'stat', side_effect=metadata):
+            self.assertIn('is bound', self.entry('codex'))
+        self.assertFalse(valid.exists())
+        self.assertEqual(6, len(list(folder.iterdir())) - 1)  # published auth.json
+        self.assertTrue(hardlink.exists())
+        self.assertEqual(b'FAKE', target.read_bytes())
+
     def test_expired_writer_cleanup_retains_staging(self):
+        # An inexhaustible clock ensures retention cannot be a swallowed StopIteration.
         transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
         transaction.prepare()
         home = transaction.home
-        transaction.processes.append(mock.Mock(pid=1234567, returncode=0))
+        process = mock.Mock(pid=1234567, returncode=0)
+        transaction.processes.append(process)
+        clock = iter([0, 5])
         with mock.patch.object(self.vm, '_stop_writers', self.real_stop_writers), \
-                mock.patch.object(self.vm, '_session_gone', self.real_session_gone), \
-                mock.patch.object(self.vm.time, 'monotonic', side_effect=[0, 5]):
+                mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: next(clock, 5)):
             self.assertFalse(transaction.close())
+        # A second cleanup would succeed if its budget were incorrectly reset.
+        with mock.patch.object(self.vm, '_stop_writers', return_value=True) as retry:
+            self.assertFalse(transaction.close())
+            retry.assert_not_called()
         self.assertTrue(home.exists())
+
+    def test_observe_expiry_is_terminal_through_finally_and_close(self):
+        for provider in ('codex', 'claude'):
+            with self.subTest(provider=provider):
+                self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / 'state'
+                self.root.mkdir(mode=0o700)
+                (self.root / 'digest.key').write_bytes(b'F' * 32)
+                (self.root / 'digest.key').chmod(0o600)
+                transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+                transaction.prepare()
+                selected = login_store.LoginStore(self.root).reserve(provider, 'primary')
+                try:
+                    self.assertTrue(transaction.commit(selected))
+                    home = transaction.home
+                    process = mock.Mock(pid=1234567, returncode=0)
+                    transaction.processes.append(process)
+                    now = self.vm.time.monotonic()
+                    clock = iter([now, now + 5])
+                    with mock.patch.object(self.vm, '_stop_writers', self.real_stop_writers), \
+                            mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: next(clock, now + 5)), \
+                            mock.patch.object(transaction, '_publish') as publish:
+                        self.assertIsNone(transaction.observe(selected))
+                        publish.assert_not_called()
+                    with mock.patch.object(self.vm, '_stop_writers', return_value=True) as retry:
+                        self.assertFalse(transaction.close())
+                        retry.assert_not_called()
+                    self.assertTrue(home.exists())
+                finally:
+                    selected.writer.finish(gone=True)
+
+    def test_login_cleanup_expiry_remains_terminal_on_close(self):
+        transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+        transaction.prepare()
+        home = transaction.home
+        selected = login_store.LoginStore(self.root).reserve('codex', 'primary')
+        self.addCleanup(selected.writer.finish, gone=True)
+        process = mock.Mock(pid=1234567, returncode=0)
+        process.wait.return_value = 0
+        clock = iter([0, 5])
+        with mock.patch.object(self.vm.subprocess, 'Popen', return_value=process), \
+                mock.patch.object(self.vm, '_stop_writers', self.real_stop_writers), \
+                mock.patch.object(self.vm.time, 'monotonic', side_effect=lambda: next(clock, 5)):
+            self.assertTrue(transaction._login('codex', '/trusted/codex'))
+            self.assertFalse(transaction.writers_gone)
+        with mock.patch.object(self.vm, '_stop_writers', return_value=True) as retry:
+            self.assertFalse(transaction.close())
+            retry.assert_not_called()
+        self.assertTrue(home.exists())
+
+    def test_shared_observer_cleanup_uses_transaction_anchor(self):
+        from codex_agents.adapters.app_server import ReadOnlyAppServerSession
+        process = mock.Mock(pid=1234567)
+        cleanup = mock.Mock(return_value=True)
+        wrapper = self.vm._AnchoredProcess(process, cleanup)
+        with mock.patch.object(self.vm.os, 'killpg') as kill:
+            self.vm.providers.stop_process_group(wrapper)
+            session = object.__new__(ReadOnlyAppServerSession)
+            session._process = wrapper
+            session._runtime = self.vm.providers
+            session.close()
+            self.assertEqual(2, cleanup.call_count)
+            kill.assert_not_called()
+        process.wait.assert_not_called()
+
+    def test_observer_methods_never_forward_raw_reaping_or_signalling(self):
+        process = mock.Mock(pid=1234567, returncode=None)
+        wrapper = self.vm._AnchoredProcess(process)
+        with mock.patch.object(self.vm.os, 'waitid', return_value=None, create=True), \
+                mock.patch.object(self.vm.os, 'getpgid', return_value=process.pid), \
+                mock.patch.object(self.vm.os, 'getsid', return_value=process.pid), \
+                mock.patch.object(self.vm.os, 'killpg') as kill:
+            self.assertIsNone(wrapper.poll())
+            wrapper.kill()
+            wrapper.terminate()
+            self.assertEqual(2, kill.call_count)
+        for name in ('poll', 'kill', 'terminate', 'wait'):
+            getattr(process, name).assert_not_called()
+        with self.assertRaises((AttributeError, ValueError)):
+            wrapper.communicate()
+
+    def test_claude_observation_rejects_changed_executable(self):
+        transaction = self.vm.ProviderSignIn(self.vm.CollectorPaths(self.root))
+        transaction.prepare()
+        selected = login_store.LoginStore(self.root).reserve('claude', 'primary')
+        try:
+            self.assertTrue(transaction.commit(selected))
+            with mock.patch.object(self.vm.providers, 'resolve_client', return_value=('/trusted/claude', 'e' * 64)), \
+                    mock.patch.object(self.vm.providers, '_bounded_output') as output:
+                self.assertIsNone(transaction.observe(selected))
+                output.assert_not_called()
+        finally:
+            transaction.close()
+            selected.writer.finish(gone=True)
+
+    def test_rejected_unshipped_helper_digest_is_not_admitted(self):
+        from codex_agents import installed_helpers
+        self.assertNotIn('7e7e985cf7fe70113025f89d11b7a1c7cbc575801552af5193ecfa5238c04ae9',
+                         installed_helpers.HELPER_DIGEST_HISTORY['cli.py'])
+
+    def test_linux_fixture_refuses_unowned_file_pid(self):
+        libc = mock.Mock()
+        libc.prctl.return_value = 0
+        with mock.patch.object(os, 'waitid', side_effect=ChildProcessError(), create=True), \
+                mock.patch.object(os, 'kill') as kill:
+            _cleanup_linux_fixture([], 1234567, libc, 0)
+        kill.assert_not_called()
+        libc.prctl.assert_called_once_with(36, 0, 0, 0, 0)
 
     def test_owner_entry_interrupt_during_each_launch_retains_unbound_staging(self):
         import shutil

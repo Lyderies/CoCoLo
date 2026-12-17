@@ -1094,6 +1094,14 @@ class ProtectedOwnerRootEntryTests(unittest.TestCase):
                 self.enter('learning-status', '--project-root', str(self.project), '--state-root', str(self.default))
         self.assertEqual([self.default], self.entered)
 
+    def test_vm_sign_in_protected_copy_refuses_before_provider_work(self):
+        with mock.patch('codex_agents.owner_vm_login.main', side_effect=_Reached) as sign_in:
+            rc, text = self.enter('vm-sign-in', 'codex', 'primary')
+        self.assertNotEqual(0, rc, text)
+        sign_in.assert_not_called()
+        self.resolve.assert_not_called()
+        self.session.assert_not_called()
+
     def test_ac_b_an_owner_only_command_through_main_on_the_protected_copy_refuses_before_any_work(self):
         with mock.patch.object(self.cli, '_start_collector_quietly', side_effect=_Reached), \
                 mock.patch.object(self.cli, 'LearningState', side_effect=_Reached):
