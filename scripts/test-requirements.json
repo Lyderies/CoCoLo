@@ -2489,9 +2489,19 @@
  },
  "G4F6-OWNER": {
   "checks": [
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_direct_constructor_in_run_initializes_no_adapter_state",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_direct_transport_construction_outside_run_is_refused",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_external_unlock_refuses_without_reacquiring_or_probing",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_factory_is_not_called_outside_owner_run_even_with_a_lock",
-   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_unlocked_descriptor_during_run_refuses_before_factory"
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_legacy_rejection_with_all_other_authority_intact",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_new_writer_rechecks_after_factory_before_successor_reservation",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_real_run_constructs_claude_begin_branch_without_lock_probe",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_real_run_constructs_codex_begin_branch_without_lock_probe",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_released_descriptor_with_competing_holder_refuses_in_run",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_replaced_inode_refuses_through_real_run",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cannot_clear_owner_during_factory",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_unlocked_descriptor_during_run_refuses_before_factory",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_wrong_thread_refuses_both_begin_session_factories"
   ],
   "source": "tests/requirements/g4f6.json#G4F6-OWNER",
   "statement": "H-N19 / D1252: Runner session factories and ContainedTransport construction require Runner.run on the registered owner store while its thread holds runner.lock; refuse before construction outside that scope or from legacy .orch. Authority: docs/requirements/g4f6/REQUIREMENTS.md."
