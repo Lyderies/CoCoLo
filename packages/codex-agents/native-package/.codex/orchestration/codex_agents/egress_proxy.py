@@ -299,6 +299,7 @@ class RecordLog:
             # Project proxy and trusted per-run processes share this one record.
             # Re-read the length under an OS lock so rotations cannot race.
             lock = os.open(self.path + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            appended = False
             try:
                 while True:
                     if time.monotonic() >= deadline:
@@ -309,8 +310,15 @@ class RecordLog:
                     except BlockingIOError:
                         time.sleep(min(.01, max(0, deadline - time.monotonic())))
                 self._append(self.path, line)
+                appended = True
             finally:
-                os.close(lock)
+                if appended:
+                    # A close error cannot undo a durable row. Reporting it as a
+                    # write failure would cause the owner to append a duplicate.
+                    with contextlib.suppress(OSError):
+                        os.close(lock)
+                else:
+                    os.close(lock)
         except TimeoutError as exc:
             try:
                 self.write_refusal(record, completed=completed)
@@ -330,6 +338,7 @@ class RecordLog:
             refusal.update(decision='deny', reason='record lock deadline expired')
         fallback = self.path + '.refused'
         fd = None
+        appended = False
         try:
             fd = os.open(fallback + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             fallback_deadline = time.monotonic() + .1
@@ -342,12 +351,17 @@ class RecordLog:
                         raise TimeoutError('refusal record lock deadline expired') from None
                     time.sleep(.001)
             self._append(fallback, (json.dumps(refusal, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii'))
+            appended = True
         except OSError:
             print(json.dumps(refusal, sort_keys=True), file=sys.stderr, flush=True)
             raise
         finally:
             if fd is not None:
-                os.close(fd)
+                if appended:
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
+                else:
+                    os.close(fd)
 
     def _append(self, path, line):
         try:
@@ -371,6 +385,7 @@ class RecordLog:
             os.replace(path, path + '.1')
             size = 0
         descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        appended = False
         try:
             remaining = memoryview(line)
             while remaining:
@@ -378,6 +393,8 @@ class RecordLog:
                 if written <= 0:
                     raise OSError('record write made no progress')
                 remaining = remaining[written:]
+            os.fsync(descriptor)
+            appended = True
         except OSError:
             # The caller still holds the writer/flock. Remove a failed prefix
             # so the next successful append cannot be glued to an invalid row.
@@ -385,7 +402,11 @@ class RecordLog:
                 os.ftruncate(descriptor, size)
             raise
         finally:
-            os.close(descriptor)
+            if appended:
+                with contextlib.suppress(OSError):
+                    os.close(descriptor)
+            else:
+                os.close(descriptor)
         if path == self.path:
             self.size = size + len(line)
 
