@@ -18013,6 +18013,7 @@
    "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_across_processes",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_for_ordinary_thread_contention",
    "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_append_fstat_failure_closes_descriptor",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_blocked_recorder_does_not_block_retirement_deadline",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_busy_completion_flock_has_one_bounded_fallback",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_caller_final_completion_before_sent_prevents_late_admission",
@@ -18021,6 +18022,7 @@
    "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_mutex_all_caller_contexts_are_bounded",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_oserror_retains_refusal_row_and_marks_owner",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_recorder_raises_once_other_participant_retains_one_row",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_completion_waiter_occupies_shared_fallback_slot",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_concurrent_instances_deduplicate_across_destinations",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_contained_transport_requires_completion_recorder",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_deadline_cancel_after_send_still_records_completion",
@@ -18057,7 +18059,9 @@
    "codex:tests.test_golive_proxy_transport.TransportTests.test_timely_success_survives_logging_across_deadline",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_two_processes_deduplicate_completion_id",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_upstream_closer_startup_failure_can_recover",
-   "codex:tests.test_golive_proxy_transport.TransportTests.test_zero_audit_write_refuses_instead_of_claiming_success"
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_waiting_record_admission_uses_released_main_slot",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_zero_audit_write_refuses_instead_of_claiming_success",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_zero_byte_failure_failed_truncate_peer_append_recovers"
   ],
   "source": "tests/requirements/u21c2.json#U21C2-R3",
   "statement": "routing: login runs use a dedicated client spec (HTTPS_PROXY and https_proxy only, to the listener; caller proxy variables refused); the listener applies the C3 allowlist and records every attempt in the egress records folder in the egress proxy's record format."

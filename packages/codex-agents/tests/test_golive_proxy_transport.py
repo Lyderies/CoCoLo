@@ -479,12 +479,8 @@ class TransportTests(unittest.TestCase):
                 gate.wait(5)
                 target._handle(conn, f'127.0.0.{index + 2}')
             handlers.append(threading.Thread(target=handle))
-        fsync = os.fsync
-        def ordinary_fsync(fd):
-            time.sleep(.01)  # ordinary finite I/O; expose overlapping admission
-            return fsync(fd)
         policy = {'runs': [{'run': 'fixture', 'subnets': ['127.0.0.0/8'], 'allow': ['api.openai.com']}]}
-        with mock.patch.object(egress_proxy.os, 'fsync', side_effect=ordinary_fsync), \
+        with mock.patch.object(egress_proxy.os, 'fsync', return_value=None), \
                 mock.patch.object(egress_proxy, 'load_policy', return_value=policy), \
                 mock.patch.object(egress_proxy, '_pipe'), \
                 mock.patch.object(egress_proxy.socket, 'create_connection'), \
@@ -517,6 +513,124 @@ class TransportTests(unittest.TestCase):
         finally:
             proxy.log._handler_slots.release()
             proxy.log._handler_slots.release()
+
+    @requirements('U21C2-R3')
+    def test_waiting_record_admission_uses_released_main_slot(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        slots = log._handler_slots
+        slots.acquire()
+        slots.acquire()
+        waiting, returned = threading.Event(), threading.Event()
+        errors = []
+        def acquire(*args, **kwargs):
+            waiting.set()
+            return slots.acquire(*args, **kwargs)
+        admission = mock.Mock()
+        admission.acquire.side_effect = acquire
+        admission.release.side_effect = slots.release
+        def record():
+            try:
+                log.write({'run': 'waiting'}, deadline=time.monotonic() + 5)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                returned.set()
+        with mock.patch.object(log, '_handler_slots', admission):
+            caller = threading.Thread(target=record)
+            caller.start()
+            try:
+                self.assertTrue(waiting.wait(2))
+                admission.acquire.assert_called_once_with(timeout=mock.ANY)
+                self.assertGreater(admission.acquire.call_args.kwargs['timeout'], 0)
+                self.assertFalse(returned.is_set(), 'caller must wait while both slots are held')
+                slots.release()  # release before expiry, allowing ordinary main persistence
+                self.assertTrue(returned.wait(3))
+                self.assertEqual([], errors)
+                self.assertEqual(['waiting'], [r['run'] for r in egress_proxy.read_records(str(self.root))])
+                self.assertFalse(Path(log.path + '.refused').exists())
+            finally:
+                slots.release()
+                caller.join(6)
+                self.assertFalse(caller.is_alive())
+
+    @requirements('U21C2-R3')
+    def test_zero_byte_failure_failed_truncate_peer_append_recovers(self):
+        for zero_return in (False, True):
+            with self.subTest(zero_return=zero_return):
+                directory = self.root / f'zero-{zero_return}'
+                directory.mkdir()
+                log = egress_proxy.RecordLog(str(directory))
+                log.write({'run': 'prefix'})
+                with mock.patch.object(egress_proxy.os, 'write',
+                        **({'return_value': 0} if zero_return else {'side_effect': OSError('zero bytes')})), \
+                        mock.patch.object(egress_proxy.os, 'ftruncate', side_effect=OSError('truncate failed')):
+                    with self.assertRaises(OSError):
+                        log.write({'run': 'failed', 'completion_id': 'zero-failed'})
+                egress_proxy.RecordLog(str(directory)).write({'run': 'peer'})
+                log.write({'run': 'recovered', 'completion_id': 'zero-failed'})
+                self.assertFalse(log._uncertain)
+                self.assertEqual(['prefix', 'peer', 'recovered'],
+                    [r['run'] for r in egress_proxy.read_records(str(directory))])
+
+    @requirements('U21C2-R3')
+    def test_append_fstat_failure_closes_descriptor(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        real_open = os.open
+        with mock.patch.object(egress_proxy.os, 'open', wraps=os.open) as opened, \
+                mock.patch.object(egress_proxy.os, 'close', wraps=os.close) as closed, \
+                mock.patch.object(egress_proxy.os, 'fstat', side_effect=OSError('inspection failed')):
+            # Capture the real descriptor so even a red implementation is cleaned up.
+            descriptors = []
+            def track_open(*args, **kwargs):
+                fd = real_open(*args, **kwargs)
+                descriptors.append(fd)
+                return fd
+            opened.side_effect = track_open
+            try:
+                with self.assertRaisesRegex(OSError, 'inspection failed'):
+                    log._append(log.path, b'{"run": "fixture"}\n')
+                self.assertEqual(1, len(descriptors))
+                closed.assert_called_once_with(descriptors[0])
+            finally:
+                for fd in descriptors:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+
+    @requirements('U21C2-R3')
+    def test_completion_waiter_occupies_shared_fallback_slot(self):
+        log = egress_proxy.RecordLog(str(self.root))
+        entered = threading.Event()
+        errors = []
+        acquire = log._acquire_flock
+        def completion_wait(fd, deadline):
+            # The ID-bearing fallback takes the real, held completion flock first.
+            entered.set()
+            return acquire(fd, deadline)
+        def fallback():
+            try:
+                log.write_refusal({'completion_id': 'waiting'}, deadline=time.monotonic() + 5)
+            except Exception as exc:
+                errors.append(exc)
+        with open(log.path + '.completion.lock', 'w') as completion_lock, \
+                mock.patch.object(log, '_acquire_flock', side_effect=completion_wait), \
+                mock.patch.object(egress_proxy.sys, 'stderr', new_callable=io.StringIO) as stderr:
+            fcntl.flock(completion_lock, fcntl.LOCK_EX)
+            caller = threading.Thread(target=fallback)
+            caller.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                with self.assertRaisesRegex(TimeoutError, 'refusal worker deadline expired'):
+                    log.write_refusal({'client': 'idless'}, deadline=time.monotonic() + .05)
+                self.assertIn('idless', stderr.getvalue())
+                self.assertEqual([], egress_proxy.read_records(str(self.root)))
+            finally:
+                fcntl.flock(completion_lock, fcntl.LOCK_UN)
+                caller.join(6)
+                self.assertFalse(caller.is_alive())
+            self.assertEqual([], errors)
+            self.assertEqual(['waiting'], [r['completion_id'] for r in egress_proxy.read_records(str(self.root))])
 
     @requirements('U21C2-R3')
     def test_failed_rollback_proof_or_truncate_recovers_after_peer_change(self):

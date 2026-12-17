@@ -35,3 +35,16 @@ Primary native socket/process run and independent review remain acceptance gates
    direct fsync cannot stall handlers beyond their record budget.
 8. Timing checks allow scheduler slack; process dedup waits have a fixed timeout
    and reap their exact child PIDs on failure.
+
+## Fix round 2 — confirmation 20261218-071303 (last fix round)
+
+9. A proven zero-byte write failure (exception or zero return) creates no
+   uncertain tail, even if truncate fails. After a valid peer append on the same
+   inode, the original writer records normally. Partial-tail refusal remains.
+10. Every descriptor opened for append closes even when its initial fstat fails.
+11. Shared fallback admission is explicitly limited: an ID-bearing helper waiting
+   for the completion flock can occupy its only slot and send ID-less handlers
+   to stderr. Test that behaviour with controlled events; do not claim isolation.
+12. Prove WAITING admission by releasing a held main slot before its deadline;
+   use fake fsync for the ordinary burst. Document synchronous stderr blocking
+   and the possible late allow row after a deny fallback.
