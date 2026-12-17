@@ -36,7 +36,7 @@ class ContainedResultsTests(unittest.TestCase):
             (self.root / name).mkdir(mode=0o700)
         self.records = runner_records.Records(self.root / 'recorded', anchor=self.root)
 
-    def run_result(self, provider, text, *, extra_frames=(), observed=None):
+    def run_result(self, provider, text, *, extra_frames=(), observed=None, deadline_seconds=5):
         golive_native_paths.account_home(self)  # D1718: a runner has no ~/.codex for the personal-instructions check
         frames = ([init_frame(), {'type': 'assistant', 'message': {'content': [
             {'type': 'text', 'text': text}, {'type': 'tool_result', 'content': text}]},
@@ -67,7 +67,7 @@ class ContainedResultsTests(unittest.TestCase):
             return tree
         options = dict(ledger=object(), project_id='probe', route={'model': 'claude-opus-5-5' if provider == 'claude' else 'gpt-6.1-sol', 'effort': 'high'},
             assignment=assignment(), role_prompt='fixture', export=self.root / 'export',
-            control=self.root / 'control', environ={}, deadline_seconds=5, executable='/host/forbidden',
+            control=self.root / 'control', environ={}, deadline_seconds=deadline_seconds, executable='/host/forbidden',
             schema=b'{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}',
             _execution=ticket, raw_answer={})
         if provider == 'claude':
@@ -249,8 +249,12 @@ class ContainedResultsTests(unittest.TestCase):
                             text = prose + ' | ' + ' | '.join(forms) + ' | done.'
                             clean = prose + ' | ' + ' | '.join(expected) + ' | done.'
                             observed = []
+                            # The matrix streams thousands of fragments through one real
+                            # attachment; 5 s is the production-like default, which a loaded
+                            # 12-lane run exceeds (0.8.113 batch). The outcome stays asserted.
                             result, _, raw, recorded = case.run_result(
-                                provider, text, observed=observed, extra_frames=fragments)
+                                provider, text, observed=observed, extra_frames=fragments,
+                                deadline_seconds=60)
                             self.assertEqual({'summary': clean}, result)
                             self.assertEqual({'summary': clean}, json.loads(raw['bytes']))
                             self.assertEqual(clean, recorded['text'])

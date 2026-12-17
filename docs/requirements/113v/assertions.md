@@ -14,3 +14,9 @@ packages/codex-agents/tests/golive_spawn_inventory.json: 12 module_ast_sha256 va
 no site added or removed). Old values were the 731b59aab base or lane C's; new values are the AST hashes of the accepted unit code:
 container_launch, contained_transport, review_runner, login_proxy (+3 call-site entries), result_scrubbing, login_store, runner,
 egress_proxy, contained_custody. Found by the batch affected run (test_golive_git_inventory C1, Y7_Z8).
+
+## test_golive_results matrix deadline (primary, D1849, 18 Dec)
+test_fix1_exact_wrapped_surfaces_at_every_split (F4) streams 64 subtests of thousands of fragments through one real attachment with the
+fixture's fixed deadline_seconds=5; in the loaded 12-lane batch runs (twice, 12 subtests each) the attachment reported 'timed_out'
+(alone: passes). run_result gains deadline_seconds (default 5, unchanged for every other caller); this matrix test passes 60. Every
+assertion is kept, including outcome == 'result'. No product change.
