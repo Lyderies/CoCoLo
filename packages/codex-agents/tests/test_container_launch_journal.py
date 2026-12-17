@@ -104,33 +104,87 @@ def private_folder(test):
 
 def reviewed_fixture(test, root, *, workspace_base=None):
     """S20 round 2 neighbour fixture: the fake reviewed recipe (output image + ENV) and the explicit workspace_base and
-    state_root a ContainerRuntime needs; returns the runtime options. Same values as fake_launcher below."""
+    state_root a ContainerRuntime needs; returns the runtime options. The fake engine models Linux without a Mac
+    machine, as does fake_launcher below, so select that platform explicitly even on Darwin."""
     test.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
                         'environment': {'PATH': '/usr/bin:/bin'}}
     review = mock.patch.object(cr, 'reviewed_recipe', return_value=test.fake_recipe)
     review.start()
     test.addCleanup(review.stop)
-    return {'workspace_base': workspace_base or root, 'state_root': Path(root) / 'state'}
+    return {'workspace_base': workspace_base or root, 'state_root': Path(root) / 'state', 'platform': 'linux'}
 
 
-def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
+def trusted_network_doubles(test, podman, *, trusted_tls=False):
+    """Double listener/TLS effects and inspect a distinct workload peer for fake engines.
+
+    Network ownership, gateway preparation, protected roots and effective mounts
+    still use production checks. Component tests never perform a TLS handshake.
+    """
+    from codex_agents import login_proxy
+
+    class ListenerProcess(login_proxy.ListenerProcess):
+        active = set()
+
+        def start(self):
+            self.owner.transport.address = (self.owner.gateway, 9443)
+            self.active.add(self.marker)
+
+        @property
+        def ready(self):
+            return self.marker in self.active and self.owner.transport.ready
+
+        def stop(self, deadline, *, join=True):
+            self.active.discard(self.marker)
+            return True
+
+    test.enterContext(mock.patch.object(login_proxy, 'ListenerProcess', ListenerProcess))
+    if not trusted_tls:
+        def certificates(transport):
+            # Component fixtures never perform a TLS handshake. The TLS/process
+            # modules exercise real certificate generation and verification.
+            transport.tls_path.mkdir(mode=0o700)
+            transport._tls_owned = True
+            (transport.tls_path / 'ca.pem').write_bytes(b'COMPONENT PUBLIC CA')
+            key = transport.tls_path / 'ca.key'
+            key.write_bytes(b'COMPONENT PRIVATE KEY')
+            key.chmod(0o600)
+        test.enterContext(mock.patch.object(login_proxy.ProxyTransport, '_certificates', certificates))
+    inspect = type(podman).inspect_json
+
+    def inspected(engine, container):
+        info = inspect(engine, container)
+        netpod = getattr(test, 'netpod', None)
+        for name, row in info['NetworkSettings']['Networks'].items():
+            network = netpod.networks.get(name) if netpod is not None else None
+            if network is not None:
+                row['IPAddress'] = network['subnets'][0]['subnet'].rsplit('.', 1)[0] + '.3'
+        return info
+    test.enterContext(mock.patch.object(type(podman), 'inspect_json', inspected))
+
+
+def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1, trusted_tls=False):
     """A launcher over the fake podman, with its journal, podman and clock on the test."""
     from tests.helper_pins import pin_helpers
     pin_helpers(test)
     root = private_folder(test)
+    # The fake host has its own trusted scratch base. Keep protected_roots and
+    # effective-mount validation real, including in a clean sandbox environment.
+    from codex_agents import host_paths
+    test.enterContext(mock.patch.object(host_paths, 'host_scratch_base', return_value=root))
     test.workspace = os.path.join(root, 'workspace')
     os.mkdir(test.workspace)
     test.seccomp = os.path.join(root, 'seccomp.json')
     Path(test.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
     test.host = FakeHostFiles()
     test.podman = TimeoutPodman(test.host)
+    trusted_network_doubles(test, test.podman, trusted_tls=trusted_tls)
     test.clock = FakeClock()
     test.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
                         'environment': {'PATH': '/usr/bin:/bin'}}
     review = mock.patch.object(cr, 'reviewed_recipe', return_value=test.fake_recipe)
     review.start()
     test.addCleanup(review.stop)
-    runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host,
+    runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host, platform='linux',
                                   workspace_base=root, state_root=Path(getattr(test, 'root', root)) / 'state',
                                   monotonic=test.clock.monotonic, sleep=test.clock.sleep)
     if journal is None:

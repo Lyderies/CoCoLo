@@ -123,6 +123,7 @@
  "codex:tests.test_collector_paths": "unit",
  "codex:tests.test_collector_read_scope": "integration",
  "codex:tests.test_collector_stale": "integration",
+ "codex:tests.test_container_launch": "integration",
  "codex:tests.test_container_launch_journal": "integration",
  "codex:tests.test_container_recovery": "integration",
  "codex:tests.test_container_runtime": "integration",
@@ -783,5 +784,6 @@
  "codex:tests.test_review_claude_host": "integration",
  "codex:tests.test_review_step_limits": "unit",
  "codex:tests.test_review_step_stop_process": "integration",
- "root:test_e2e_review_limits": "e2e"
+ "root:test_e2e_review_limits": "e2e",
+ "codex:tests.test_contained_preparation": "integration"
 }

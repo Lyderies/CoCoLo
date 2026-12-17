@@ -110,6 +110,7 @@ RUNTIME_FILES = (
     "codex_agents/collector_runtime.py",
     "codex_agents/compatibility_message.py",
     "codex_agents/contained_arguments.py",
+    "codex_agents/contained_custody.py",
     "codex_agents/container_launch.py",
     "codex_agents/container_recovery.py",
     "codex_agents/container_runtime.py",

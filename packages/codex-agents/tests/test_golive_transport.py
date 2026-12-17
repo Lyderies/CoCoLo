@@ -528,11 +528,20 @@ class TransportTests(unittest.TestCase):
                 b'   "ends": "CLI input size validation retains no lifetime count."\n  },\n',
                 b'  "runner_archive.py::_files"'),
         }
+        allowed_renames = {'egress_proxy.py::_append': 'egress_proxy.py::write'}
         sites = json.loads(current)['sites']
         for name, (historical, following) in allowed_missing.items():
             if name not in sites:
                 self.assertEqual(1, prefix.count(following), 'historical insertion anchor missing')
                 prefix = prefix.replace(following, historical + following, 1)
+        for name, historical_name in allowed_renames.items():
+            if name in sites:
+                self.assertNotIn(historical_name, sites)
+                key = f'  "{name}":'.encode('ascii')
+                historical_key = f'  "{historical_name}":'.encode('ascii')
+                self.assertEqual(1, prefix.count(key), 'renamed key missing or duplicated in historical prefix')
+                # Restore only the key so the pinned hash still checks every body byte.
+                prefix = prefix.replace(key, historical_key, 1)
         original = prefix[:-2] + b'\n }\n}\n'
         # Pinned to the registry U10 was merged onto (feat/s26-golive after U6b, U6c, U7, U9; merge D1204). Was the U9 merge's
         # registry (c214d431...) on the U10 branch. Surviving pre-U10 entries stay byte for byte; the hash is unchanged.
@@ -557,6 +566,17 @@ class TransportTests(unittest.TestCase):
                 self.assertNotEqual(current, mutation)
                 with self.assertRaises(AssertionError):
                     self.assert_lifetime_registry_preserved(mutation)
+
+    @requirements('GL-LAUNCH-3', 'GL-LAUNCH-4', 'GL-U15-B2')
+    def test_lifetime_registry_rejects_changed_body_under_renamed_key(self):
+        from pathlib import Path
+        current = (Path(__file__).parent / 'lifetime_caps.json').read_bytes()
+        self.assert_lifetime_registry_preserved(current)
+        entry_start = b'  "egress_proxy.py::_append": {\n   "checks": '
+        changed = current.replace(entry_start + b'1', entry_start + b'2', 1)
+        self.assertNotEqual(current, changed)
+        with self.assertRaises(AssertionError):
+            self.assert_lifetime_registry_preserved(changed)
 
     @contextmanager
     def at_threshold(self, adapter, offset=0):

@@ -19,6 +19,12 @@ PROFILE = REPOSITORY_ROOT / "native-package/.codex/orchestration/codex_agents/ch
 class ImageTests(RuntimeCase):
     __why_not_scenario__ = "Temporary workspaces, fake runtime and kernel observations; no real containers."
 
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from codex_agents import host_paths
+        self.enterContext(mock.patch.object(host_paths, 'host_scratch_base', return_value=self.root))
+
     def secure_spec(self, **changes):
         self.assertTrue(PROFILE.is_file(), "S20 bundled seccomp file missing")
         Path(self.seccomp).write_bytes(PROFILE.read_bytes())

@@ -1211,6 +1211,7 @@
  "codex:tests.test_collector_paths.SharedPathCompatibilityTests.test_missing_owner_signer_still_reports_not_configured": 0.0,
  "codex:tests.test_collector_read_scope": 10.44,
  "codex:tests.test_collector_stale": 5.04,
+ "codex:tests.test_container_launch": 10.0,
  "codex:tests.test_container_launch_journal": 18.48,
  "codex:tests.test_container_machine": 1.93,
  "codex:tests.test_container_machine_wiring": 1.71,
@@ -4551,5 +4552,6 @@
  "codex:tests.test_review_claude_host": 15.0,
  "codex:tests.test_review_step_limits": 1.0,
  "codex:tests.test_review_step_stop_process": 12.0,
- "root:test_e2e_review_limits": 480.0
+ "root:test_e2e_review_limits": 480.0,
+ "codex:tests.test_contained_preparation": 8.0
 }

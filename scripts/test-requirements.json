@@ -4244,6 +4244,7 @@
    "codex:tests.test_golive_transport.TransportTests.test_invalid_utf8_line_does_not_end_reader",
    "codex:tests.test_golive_transport.TransportTests.test_late_container_rotation_without_useful_room_ends_at_deadline",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_existing_entries_are_byte_preserved",
+   "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_body_under_renamed_key",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_or_unexplained_missing_entry",
    "codex:tests.test_golive_transport.TransportTests.test_malformed_event_stop_request_failure_is_controlled",
    "codex:tests.test_golive_transport.TransportTests.test_multi_turn_delivery_through_the_container",
@@ -4295,6 +4296,7 @@
    "codex:tests.test_golive_transport.TransportTests.test_invalid_utf8_line_does_not_end_reader",
    "codex:tests.test_golive_transport.TransportTests.test_late_container_rotation_without_useful_room_ends_at_deadline",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_existing_entries_are_byte_preserved",
+   "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_body_under_renamed_key",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_or_unexplained_missing_entry",
    "codex:tests.test_golive_transport.TransportTests.test_malformed_event_stop_request_failure_is_controlled",
    "codex:tests.test_golive_transport.TransportTests.test_multi_turn_delivery_through_the_container",
@@ -5437,10 +5439,11 @@
  "GL-U15-B2": {
   "checks": [
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_existing_entries_are_byte_preserved",
+   "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_body_under_renamed_key",
    "codex:tests.test_golive_transport.TransportTests.test_lifetime_registry_rejects_changed_or_unexplained_missing_entry"
   ],
   "source": "tests/requirements/s26-golive-u15.json#GL-U15-B2",
-  "statement": "Stage B integration: all surviving pre-U10 lifetime registry entries remain byte-identical under the original hash; only runner.py::main may be missing because U8 removed main() (fecd50b07; registry integration correction fdd7dee00). Changed entries and unexplained deletions fail assertions."
+  "statement": "Stage B integration: surviving pre-U10 lifetime registry entries retain identical body bytes under the original hash. Only runner.py::main may be missing because U8 removed main() (fecd50b07; registry integration correction fdd7dee00). U21c2 may rename egress_proxy.py::write to egress_proxy.py::_append (D1849). Changed bodies, unexplained renames and unexplained deletions fail assertions."
  },
  "GL-U15-C1": {
   "checks": [
@@ -7247,6 +7250,105 @@
   ],
   "source": "REQUIREMENTS-merge-review.md#ML-R91",
   "statement": "**ML-R91 \u2014 Recorded empty folder trees.** Owner decision 91=A: a folder that holds only other empty folders CoCoLo itself made counts as empty, provided there is nothing else inside and every folder matches the device/inode identity CoCoLo recorded. Foreign files, unrecorded folders, and replaced folder identities do not qualify. The two C-3 checks must enforce this rule without accepting foreign contents."
+ },
+ "N094-1": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_export_is_private_separate_and_accepted_by_launch_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_invalid_mac_root_is_refused_at_preparation",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_lane_retains_export_ownership_and_discards_both_locations",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_linux_xdg_fallback_allocates_under_the_known_runtime_base",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_mac_uses_machine_share_and_runs_have_unique_tokens",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_opened_folder_rechecks_ownership_and_mode",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_platform_and_config_root_resolution",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_preparation_and_guard_share_root_resolution",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_prepared_export_rechecks_filesystem_identity",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_replaced_export_object_is_refused",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_replacement_before_snapshot_and_worker_write_refuses",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_replacement_during_snapshot_write_is_pinned",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_unknown_aliased_unsafe_and_protected_roots_refuse",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_workspace_component_link_or_public_mode_refuses"
+  ],
+  "source": "tests/requirements/n094.json#N094-1",
+  "statement": "Explicit contained admission creates unique owner-only export workspaces in the approved Mac share or Linux workspace base, refusing unknown roots, aliases, unsafe components and protected overlaps."
+ },
+ "N094-2": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_cleanup_depth_and_entry_limits_retain_custody",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_export_is_private_separate_and_accepted_by_launch_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_crash_after_run_mkdir_recovers_reserved_custody",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_crash_between_record_and_run_creation_recovers",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_custody_serialization_failure_cleans_both_locations",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_export_failure_cleans_private_and_shared_workspaces",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_failed_shared_cleanup_retains_record_and_recovery_removes_both",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_lane_retains_export_ownership_and_discards_both_locations",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_missing_or_unreadable_custody_retains_workspace",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_nested_directory_replacement_before_removal_is_not_deleted",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_prepared_export_rechecks_filesystem_identity",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_removed_phase_does_not_reopen_or_scan_shared_root",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_renamed_run_cleanup_follows_identity",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_replacement_at_final_removal_is_not_deleted",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_replacement_before_snapshot_and_worker_write_refuses",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_replacement_during_snapshot_write_is_pinned",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_reserved_recovery_does_not_adopt_nonempty_replacement",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_unlocated_run_identity_keeps_custody",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_worker_result_and_adapter_checks_use_shared_export"
+  ],
+  "source": "tests/requirements/n094.json#N094-2",
+  "statement": "Contained preparation keeps control and owner marker in private scratch, exports and worker results in the shared leaf, and retains custody and cleans both locations on success or failure."
+ },
+ "N094-3": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_host_default_and_explicit_false_keep_original_private_layout"
+  ],
+  "source": "tests/requirements/n094.json#N094-3",
+  "statement": "Non-contained preparation preserves the existing private workspace behavior."
+ },
+ "N094-4": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_export_is_private_separate_and_accepted_by_launch_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_invalid_mac_root_is_refused_at_preparation",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_platform_and_config_root_resolution",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_preparation_and_guard_share_root_resolution",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_production_effective_mount_check_accepts_export_and_refuses_root_ancestors"
+  ],
+  "source": "tests/requirements/n094.json#N094-4",
+  "statement": "Real bridge preparation produces an export accepted by the production child mount guard and refuses protected paths."
+ },
+ "N094B-R1": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_helpers_and_custody_writers_call_shared_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_creates_no_contained_custody",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_refuses_each_custody_primitive_without_filesystem_effects"
+  ],
+  "source": "tests/requirements/n094.json#N094B-R1",
+  "statement": "Contained creation refuses before any allocation when the existing GL-ACT-3 runner gate is closed."
+ },
+ "N094B-R2": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_helpers_and_custody_writers_call_shared_guard",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_cleanup_retains_custody_without_shared_access",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_runner_off_refuses_each_custody_primitive_without_filesystem_effects"
+  ],
+  "source": "tests/requirements/n094.json#N094B-R2",
+  "statement": "Runner-off cleanup retains contained private custody without touching shared paths; no-record cleanup is unchanged."
+ },
+ "N094B-R3": {
+  "checks": [
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_detach_intent_write_failure_leaves_owned_tree_retryable",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_nested_directory_replacement_before_removal_is_not_deleted"
+  ],
+  "source": "tests/requirements/n094.json#N094B-R3",
+  "statement": "Nested replacements rejected during detach survive later cleanup retries with their contents."
+ },
+ "N094B-R4": {
+  "checks": [
+   "codex:tests.test_codex_preparation.CodexPreparationTests.test_PREPCLEAN_4_recorded_folder_removal_checks_ownership_and_proves_by_absence",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_absent_host_workspace_still_proves_cleanup",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_absent_private_workspace_does_not_prove_shared_cleanup",
+   "codex:tests.test_contained_preparation.ContainedPreparationTests.test_contained_evidence_precedes_any_shared_allocation"
+  ],
+  "source": "tests/requirements/n094.json#N094B-R4",
+  "statement": "Absent host workspaces still prove cleanup (PREPCLEAN-4); absent contained workspaces retain custody using evidence persisted outside the private workspace before any shared allocation."
  },
  "N20-1": {
   "checks": [
@@ -14633,6 +14735,13 @@
   "source": "tests/requirements/s39c.json#S39C-6",
   "statement": "P1-P3 run on project stores with rollback protection, closed wire contracts and no import-time I/O."
  },
+ "S40-LEAK-1": {
+  "checks": [
+   "codex:tests.test_s40_standard.Round2DriftLeakTests.test_a_mutated_copy_leaves_no_live_spawn_guard_behind"
+  ],
+  "source": "tests/requirements/s40leak.json#S40-LEAK-1",
+  "statement": "After any source-mutation test of the standard check, the copy's spawn audit hook (which cannot be removed) is inert: calling it after the test returns without raising, its spawn-event set is empty, and no cocolo_mutant module stays in sys.modules, so a later module in the same lane gives the same results with and without test_s40_standard before it."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",
@@ -17834,12 +17943,12 @@
  "U21-C4": {
   "checks": [
    "codex:tests.test_golive_proxy_transport.TransportTests.test_ca_key_private_certificate_only_launch_plan_and_real_tls",
-   "codex:tests.test_golive_proxy_transport.TransportTests.test_invalid_upstream_certificate_refused_before_credentials",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_invalid_upstream_certificate_refused_before_credential_transmission",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_launch_plan_refuses_workload_mount_of_private_keys",
    "codex:tests.test_golive_proxy_transport.TransportTests.test_native_listener_connect_tls_request_and_stop"
   ],
   "source": "tests/requirements/s26-golive-u21.json#U21-C4",
-  "statement": "D1325 Stage C4: provider-only TLS interception, trusted private CA, certificate-only workload trust plan, verified system-store upstream TLS before credentials."
+  "statement": "D1325 Stage C4: provider-only TLS interception, trusted private CA, certificate-only workload trust plan, verified system-store upstream TLS before credential transmission."
  },
  "U21-C4-1": {
   "checks": [
@@ -17864,6 +17973,94 @@
   ],
   "source": "tests/requirements/s26-golive-u21.json#U21-C5",
   "statement": "D1325 Stage C5: selected-login injection interface has no provider implementation and refuses by default; refresh failures never leak credentials."
+ },
+ "U21C2-R1": {
+  "checks": [
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_control_reply_handles_partial_pipe_writes",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_creates_run_network_with_explicit_subnet_and_gateway",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_inspects_distinct_workload_and_listener_peers",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_rejects_cross_run_header_and_retired_peer",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_dies_before_workload_start_is_refused",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence"
+  ],
+  "source": "tests/requirements/u21c2.json#U21C2-R1",
+  "statement": "placement: one trusted listener per contained login run, never a container, bound to the run network's gateway; run networks are created with an explicit --subnet and --gateway. Traffic is attributed by socket peer equal to the INSPECTED workload container address on the run network (not the egress proxy's address, not the gateway); cross-run, header and retired peers are refused."
+ },
+ "U21C2-R2": {
+  "checks": [
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_complete_prospective_roots_checked_before_trust_issuance",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_effective_ca_mount_tamper_refuses_before_start",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_stages_a_read_only_public_ca_row",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_stages_public_ca_only_and_refuses_empty_roots",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_start_client_environment_excludes_secrets_and_registry_auth",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target",
+   "codex:tests.test_golive_proxy_transport.TransportTests.test_empty_and_incomplete_roots_refuse_before_start_or_trust"
+  ],
+  "source": "tests/requirements/u21c2.json#U21C2-R2",
+  "statement": "trust material: only the public CA certificate bytes reach the workload, through one new read-only plan row (/run/cocolo-trust/ca.pem) that the effective mount read-back matches exactly; no CA key, TLS folder, credential or state-root path in any container's mounts, environment or inputs. The launch path refuses empty or incomplete workload roots before any trust material is issued."
+ },
+ "U21C2-R3": {
+  "checks": [
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_completion_after_real_record_timeout_is_retained_even_when_fallback_fails",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_egress_record_timeout_precedes_any_upstream_use",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_every_trusted_record_caller_refuses_timeouts_and_preserves_completion",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_rejects_cross_run_header_and_retired_peer",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_login_launch_sets_only_https_proxy_in_both_cases",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_owner_reuses_one_record_writer",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_record_lock_deadline_records_refusal_elsewhere",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_across_processes",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_record_writers_wait_for_ordinary_thread_contention",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_symlinked_records_refuse_without_writing_private_target"
+  ],
+  "source": "tests/requirements/u21c2.json#U21C2-R3",
+  "statement": "routing: login runs use a dedicated client spec (HTTPS_PROXY and https_proxy only, to the listener; caller proxy variables refused); the listener applies the C3 allowlist and records every attempt in the egress records folder in the egress proxy's record format."
+ },
+ "U21C2-R4": {
+  "checks": [
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_launch_refusing_hook_opens_no_upstream",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence"
+  ],
+  "source": "tests/requirements/u21c2.json#U21C2-R4",
+  "statement": "credential hook before upstream: a credential hook that refuses (any hook, not only the default) opens no upstream connection."
+ },
+ "U21C2-R5": {
+  "checks": [
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_competing_recovery_reloads_owner_after_preparation_lock",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_control_reply_handles_partial_pipe_writes",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_death_journal_failure_disables_forwarding_before_write",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_each_cleanup_failure_keeps_custody_and_retries_after_death",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_failed_listener_absence_proof_keeps_login_network_and_runtime",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_last_run_removes_proxy_without_interrupting_other_runs",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_control_frame_limit_retains_custody",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_listener_dies_before_workload_start_is_refused",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_missing_owner_policy_timeout_is_a_custody_refusal",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_missing_owner_recovery_orders_policy_owner_then_journal",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_missing_owner_waits_for_separate_process_policy_deadline",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_preparation_excludes_missing_owner_recovery_in_another_process",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_native_trusted_listener_process_tls_and_absence",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_partial_prepare_and_spec_failure_leave_no_orphans",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_ps_fallback_uses_only_explicit_minimal_environment",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_public_plan_failure_cleans_owned_resources",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_registration_is_serialized_with_preparation",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_release_cancels_forward_before_joining_listener_control",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_release_engine_calls_share_one_remaining_deadline",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_release_timeout_retains_recoverable_custody",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_replaced_network_nonce_refuses_and_never_removes_foreign_network",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_restart_recovery_is_ordered_and_idempotent",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_retirement_write_failure_disables_transport_and_schedules_retry",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_runtime_recovery_reads_owner_only_under_policy",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_skipped_login_recovery_keeps_selected_writer_and_runtime",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_spec_failure_removes_the_partial_project_proxy",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_stale_no_spawn_flag_never_skips_listener_inspection",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_start_and_plan_exceptions_leave_no_owned_orphans",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_stopping_write_failure_disables_forwarding_and_retries",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_stopping_write_has_retry_booked_before_it_can_block",
+   "codex:tests.test_container_launch.TrustedLaunchTests.test_unknown_partial_network_effect_recovers_by_durable_nonce"
+  ],
+  "source": "tests/requirements/u21c2.json#U21C2-R5",
+  "statement": "lifecycle owner: one per-run owner, its ownership record written durably before preparation and each phase before its effect. Release only after durable child death or proven no-create, in order: retire listener, cancel and join forwards, disconnect proxy and remove the owned run network, last-user teardown of the project egress proxy and its network (never disturbing another admitted run), remove TLS, unlock, THEN finish login custody. Custody is kept on lock timeout, skipped, refused, in_use, unknown effects or failed absence proof; one remaining deadline; restart recovery ordered and idempotent; absence proofs check the listener as well as the network. Exceptions from transport start, plan construction and client_spec leave no orphans and never remove a network the run does not own."
  },
  "U3": {
   "checks": [

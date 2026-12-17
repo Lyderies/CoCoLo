@@ -234,7 +234,9 @@ def review(owner, plain_runner, image):
 
 
 def options(reviewed):
-    return {"workspace_base": reviewed["workspace_base"], "state_root": reviewed["state_root"]}
+    # These primitive probes exercise the Linux container contract through the existing test engine (including
+    # inside Podman's VM on Darwin); CoCoLo machine selection/binding has its own machine-spec tests.
+    return {"workspace_base": reviewed["workspace_base"], "state_root": reviewed["state_root"], "platform": "linux"}
 
 
 def patch_in_child(reviewed):

@@ -53,7 +53,7 @@ import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, REPOSITORY_ROOT, SHORT_TMP
 from tests import real_probe
 from tests.test_container_launch_journal import (BRIDGE, CONTAINER_PROJECT, HANDLE, OTHER_BRIDGE, TimeoutPodman,
-                                                 deadline_ms, private_folder, reviewed_fixture, write_intent)
+                                                 deadline_ms, private_folder, reviewed_fixture, trusted_network_doubles, write_intent)
 from tests.test_bridge import null_filled, result
 from tests.test_container_runtime import FakeClock, FakeHostFiles, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 from tests.test_lost_run_settlement import LostRunAfterStopTests
@@ -107,6 +107,7 @@ class RecoveryCase(unittest.TestCase):
 
     def setUp(self):
         root = private_folder(self)
+        self.enterContext(mock.patch('codex_agents.host_paths.host_scratch_base', return_value=root))
         self.workspace = os.path.join(root, 'workspace')
         os.mkdir(self.workspace)
         self.seccomp = os.path.join(root, 'seccomp.json')
@@ -629,6 +630,7 @@ class StatusTokenTests(RecoveryCase):
 class NetworkLabelTests(unittest.TestCase):
     def setUp(self):
         root = private_folder(self)
+        self.enterContext(mock.patch('codex_agents.host_paths.host_scratch_base', return_value=root))
         self.host = FakeHostFiles()
         self.podman = TimeoutPodman(self.host)
         self.clock = FakeClock()
@@ -686,10 +688,13 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
         reviewed_fixture(self, os.path.realpath(folder.name))
         self.podman_host = FakeHostFiles()
         self.podman = TimeoutPodman(self.podman_host)
+        trusted_network_doubles(self, self.podman)
         clock = FakeClock()  # the primitive's own polling only; back-off and sweeps run on real time
 
         def launcher_for(project_id, journal, settings=None):
+            # The local fake models a Linux engine, not a Darwin CoCoLo machine.
             runtime = cr.ContainerRuntime(project_id, runner=self.podman, host_files=self.podman_host,
+                                          platform='linux',
                                           monotonic=clock.monotonic, sleep=clock.sleep,
                                           workspace_base=self.project.parent,
                                           state_root=container_launch.journal_state_root(journal))

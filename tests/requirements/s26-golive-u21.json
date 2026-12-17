@@ -39,7 +39,7 @@
   {
    "id": "U21-C4",
    "source": "tests/requirements/s26-golive-u21.json#U21-C4",
-   "statement": "D1325 Stage C4: provider-only TLS interception, trusted private CA, certificate-only workload trust plan, verified system-store upstream TLS before credentials."
+   "statement": "D1325 Stage C4: provider-only TLS interception, trusted private CA, certificate-only workload trust plan, verified system-store upstream TLS before credential transmission."
   },
   {
    "id": "U21-C5",

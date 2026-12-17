@@ -23,7 +23,7 @@ import tests.support  # noqa: F401
 from test_framework import requirements
 from tests.test_container_launch_journal import HANDLE, deadline_ms, fake_launcher, write_intent
 from tests.test_run_network import FakeNetPodman
-from codex_agents import container_launch, launch_journal, project_driver, refusal_steps, run_network
+from codex_agents import login_proxy, container_launch, launch_journal, project_driver, refusal_steps, run_network
 from codex_agents.adapters.codex import CodexAdapter
 from codex_agents.history_contracts import HistoryError
 from codex_agents.launch_journal import LaunchJournal
@@ -37,11 +37,28 @@ PROJECT = 'prj_' + 'a' * 32
 CLIENT = ('/fixed/codex', 'c' * 64)
 
 
+class FakeListenerProcess(login_proxy.ListenerProcess):
+    """Only the trusted OS process boundary is doubled; owner/TLS/mount checks run."""
+    active = set()
+
+    def start(self):
+        self.owner.transport.address = (self.owner.gateway, 9443)
+        self.active.add(self.marker)
+
+    @property
+    def ready(self):
+        return self.marker in self.active and self.owner.transport.ready
+
+    def stop(self, deadline, *, join=True):
+        self.active.discard(self.marker)
+        return True
+
+
 class ContainedCase(unittest.TestCase):
     """The S26 dispatch fixture (injected engines; the shipped gates are closed only inside it)."""
 
     def setUp(self):
-        fixture = fake_launcher(self)
+        fixture = fake_launcher(self, trusted_tls=getattr(self, 'trusted_tls', False))
         state = fixture.runtime.state_root
         for directory in (state, state / 'projects', state / 'projects' / PROJECT):
             directory.mkdir(mode=0o700, exist_ok=True)
@@ -54,7 +71,7 @@ class ContainedCase(unittest.TestCase):
         self.enterContext(mock.patch.object(container_launch, 'machine_for', return_value=None))
         self.launcher = container_launch.launcher_for(PROJECT, self.journal, runtime_options={
             'runner': self.podman, 'host_files': self.host, 'monotonic': self.clock.monotonic,
-            'sleep': self.clock.sleep})
+            'sleep': self.clock.sleep, 'platform': 'linux'})
         self.addCleanup(self.launcher.close)
         self.netpod = FakeNetPodman()
         records = Path(self.workspace).parent / 'records'
@@ -74,6 +91,17 @@ class ContainedCase(unittest.TestCase):
                 return self.netpod(args, timeout)
             return original(runner, args, timeout)
         self.enterContext(mock.patch.object(type(self.podman), '__call__', call))
+
+        self.enterContext(mock.patch.object(login_proxy, 'ListenerProcess', FakeListenerProcess))
+        inspect = type(self.podman).inspect_json
+        def inspected(engine, container):
+            info = inspect(engine, container)
+            for name, row in info['NetworkSettings']['Networks'].items():
+                network = self.netpod.networks.get(name)
+                if network is not None:
+                    row['IPAddress'] = network['subnets'][0]['subnet'].rsplit('.', 1)[0] + '.3'
+            return info
+        self.enterContext(mock.patch.object(type(self.podman), 'inspect_json', inspected))
 
     def bind_identity(self, provider, name, fingerprint, *, selected=None):
         from tests.login_identity_support import fixture_bind_identity

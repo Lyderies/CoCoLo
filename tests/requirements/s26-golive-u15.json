@@ -63,7 +63,7 @@
   },
   {
    "id": "GL-U15-B2",
-   "statement": "Stage B integration: all surviving pre-U10 lifetime registry entries remain byte-identical under the original hash; only runner.py::main may be missing because U8 removed main() (fecd50b07; registry integration correction fdd7dee00). Changed entries and unexplained deletions fail assertions."
+   "statement": "Stage B integration: surviving pre-U10 lifetime registry entries retain identical body bytes under the original hash. Only runner.py::main may be missing because U8 removed main() (fecd50b07; registry integration correction fdd7dee00). U21c2 may rename egress_proxy.py::write to egress_proxy.py::_append (D1849). Changed bodies, unexplained renames and unexplained deletions fail assertions."
   },
   {
    "id": "GL-U15-C1",

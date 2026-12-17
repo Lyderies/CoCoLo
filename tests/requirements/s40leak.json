@@ -1,0 +1,9 @@
+{
+ "authority": "docs/requirements/s40leak/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "S40-LEAK-1",
+   "statement": "After any source-mutation test of the standard check, the copy's spawn audit hook (which cannot be removed) is inert: calling it after the test returns without raising, its spawn-event set is empty, and no cocolo_mutant module stays in sys.modules, so a later module in the same lane gives the same results with and without test_s40_standard before it."
+  }
+ ]
+}

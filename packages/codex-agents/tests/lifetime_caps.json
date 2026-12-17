@@ -941,7 +941,7 @@
    "kind": "bytes",
    "test": "test_original_wire_peeks_and_proxy_head_cross_actual_byte_limits"
   },
-  "egress_proxy.py::write": {
+  "egress_proxy.py::_append": {
    "checks": 1,
    "ends": "Actual journal JSON passes at its exact reduced file ceiling and reading/writing refuses one byte beyond without replacing it. A real cleanup marker gains one byte and stops proving cleanup. Three actual log records cross a two-record byte ceiling, rotating exactly two records and retaining one in the current log.",
    "kind": "bytes",
@@ -4705,6 +4705,23 @@
    "kind": "validation",
    "ends": "H-N09: an engine or planned mount table longer than MAX_ENGINE_MOUNTS (64) cannot be checked completely: refused per call as guest_mounts_incomplete; nothing is counted or kept.",
    "test": "test_engine_mount_table_refuses_extra_aliased_writable_and_unreadable_mounts"
+  },
+  "login_proxy.py::_read": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "One private control frame; the reader refuses oversized input and teardown closes the pipe, so no frames persist across runs.",
+   "test": "test_listener_control_frame_limit_retains_custody"
+  },
+  "contained_custody.py::remove": {
+   "checks": 3,
+   "ends": "N094 G3: depth and total entries bound one contained cleanup attempt; excessive work retains custody. A later attempt has a fresh budget and can resume an isolated owned tree.",
+   "test": "test_cleanup_depth_and_entry_limits_retain_custody",
+   "kind": "count"
+  },
+  "contained_custody.py::_removal_target": {
+   "checks": 1,
+   "ends": "N094 G3: read-only staging recovery scans at most the entry budget per attempt, then retains private custody; no persistent lifetime quota.",
+   "kind": "read_only"
   }
  }
 }

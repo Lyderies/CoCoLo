@@ -1741,6 +1741,14 @@ def machine_disk_usage(runner: PodmanRunner, name: str, timeout: float = MACHINE
     return total, used, free
 
 
+def contained_share_root(runtime):
+    """Resolve preparation and child-guard roots with the trusted launch config."""
+    from .container_launch import egress_share_root
+    if runtime.platform == 'darwin' and runtime.machine_spec is None and runtime.machine is None:
+        raise ValueError("the shared root of CoCoLo's machine is not known")
+    return egress_share_root(runtime, runtime.launch_config)
+
+
 class ContainerRuntime:
     def __init__(self, project_id: str, *, name_prefix: str = DEFAULT_NAME_PREFIX,
                  runner: PodmanRunner | None = None, host_files: HostFiles | None = None,
@@ -1748,11 +1756,14 @@ class ContainerRuntime:
                  unavailable: Refusal | None = None, monotonic: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep,
                  command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS, poll_seconds: float = 0.25,
-                 workspace_base: str | None = None, state_root: str | None = None, login_recovery: bool = True):
+                 workspace_base: str | None = None, state_root: str | None = None, login_recovery: bool = True,
+                 launch_config=None, platform: str | None = None):
         if not _ID.fullmatch(project_id or ""):
             raise ValueError("project id must be 1-128 letters, digits or : . _ -")
         if not _PREFIX.fullmatch(name_prefix):
             raise ValueError("name prefix must be lowercase letters, digits and dashes, ending with a dash")
+        self.platform = sys.platform if platform is None else platform
+        self.launch_config = launch_config
         self.workspace_base = workspace_base if workspace_base is not None else (
             None if machine_spec is None else machine_spec.workspace_base)
         self.state_root = Path(state_root) if state_root is not None else Path(pwd.getpwuid(os.getuid()).pw_dir).resolve() / '.local/state/codex-agents'
@@ -2353,18 +2364,13 @@ class ContainerRuntime:
                 + [("/dev/null", target, False) for target in masks])
 
     def _child_mount_guard(self) -> tuple[str, tuple[str, ...]]:
-        """H-N09 fix round 1 (A1/A3): (the shared root, what no child mount may reach). The root is the machine's one
-        shared folder on a Mac, else the workspace base (Linux, where `container_launch.egress_paths` puts the same
-        roles). Guarded: `protected_roots` (state root and private scratch; fails closed) plus the layout's roles no
-        child is ever given (the egress records and login staging). ValueError when any of it is unknown."""
-        if self.machine_spec is not None:
-            root = machine_workspace_root(self.machine_spec)
-            if isinstance(root, Refusal):
-                raise ValueError("the shared root of CoCoLo's machine is not usable")
-        elif self.workspace_base is not None:
-            root = os.path.realpath(self.workspace_base)
-        else:
-            raise ValueError("no shared root or workspace base is known")
+        """Machine share on Darwin; configured/runtime/scratch base on Linux.
+
+        Preparation uses this same resolver and trusted launch_config. Unknown
+        Mac machines refuse; protected scratch/state and other share roles are
+        never child mounts. Resolution errors fail the effective mount check.
+        """
+        root = contained_share_root(self)
         layout = share_layout(root)
         return layout.root, (*protected_roots(self.state_root), layout.egress, layout.login_staging)
 
