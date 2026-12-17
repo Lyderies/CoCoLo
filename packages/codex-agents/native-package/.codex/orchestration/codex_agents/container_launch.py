@@ -366,7 +366,8 @@ MACHINE_SETTING_UNREADABLE = Refusal('machine_setting_unreadable', 'user-setting
 
 def machine_for(state_root, *, settings=None, system=None):
     """S19b-2: the machine every container path uses. The stored MachineSpec; on a Mac with none stored, or when the
-    settings cannot be read (or the state folder is unknown), a Refusal; off a Mac with none stored, None (podman
+    settings cannot be read (or the state folder is unknown), a Refusal. A Mac also refuses a missing or stopped
+    stored machine; off a Mac with none stored, None (podman
     runs children directly). Never podman's default machine. Read at each use, so a setting setup stores while a
     service runs is used from its next use."""
     if settings is None:
@@ -376,7 +377,15 @@ def machine_for(state_root, *, settings=None, system=None):
     if settings.warning is not None:
         return MACHINE_SETTING_UNREADABLE
     if settings.machine is not None:
-        return settings.machine.spec()
+        spec = settings.machine.spec()
+        if (sys.platform if system is None else system) == 'darwin':
+            from .container_runtime import inspect_machine, machine_refusal
+            state = inspect_machine(SubprocessPodman(), spec)
+            if isinstance(state, Refusal):
+                return state
+            if not state.running:
+                return machine_refusal(spec, state)
+        return spec
     return MACHINE_NOT_SET if (sys.platform if system is None else system) == 'darwin' else None
 
 
