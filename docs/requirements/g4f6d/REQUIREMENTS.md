@@ -25,3 +25,9 @@ limits honestly. Runner remains OFF. No install, service change or commit.
 
 The check is a current observation, not atomic enforcement of advisory locks
 against external changes between an individual check and its following effect.
+
+Completion correction (2026-12-18): H-G4F6-2 also requires custody tracker
+publication to finish while the runner holds its construction/loop mutex.
+Publication must not invert that mutex with runner_proc's journal lock. Fence
+custody writes against retirement without holding a lock needed by the tracker
+while waiting for journal publication. Existing A4R/S32 assertions stay intact.

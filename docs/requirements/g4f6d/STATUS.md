@@ -1,10 +1,81 @@
 # G4 F6d status
 
-2026-12-18, fix/113-f6d, accepted F6 base 7a4fe7a3e.
-Built; primary native acceptance/review still required. Runner OFF.
-Requirements were written before failing tests and implementation. All changes
-remain uncommitted under the Codex sandbox rule; no commit, push, install, live
-service change, heavy/full-suite run or real-engine test was performed.
+2026-12-18 completion correction, fix/113-f6d at 2a3d5ab81 plus
+uncommitted changes. Product deadlock correction and bounded regression complete;
+primary native confirmation remains required. Runner OFF. No commit, push,
+install, live service change or real-engine check was performed.
+
+## Completion correction: custody publication deadlock
+
+The reported native test positions (46 audit tests completed; one lifetime test
+completed) identify, in unittest order:
+
+- tests.test_audit_a4r_runner.RealChildren.
+  test_early_eof_with_a_live_descendant_is_emptied_before_the_retry
+- tests.test_s32_runner_lifetime.RunnerLifetimeTests.
+  test_export_retention_never_reuses_a_handoff_filename
+
+Cause: F6d added `_runner_write` to `_write_custody`, introducing the order
+`runner_proc._journal_lock -> Runner._check_mutex` on the background custody
+tracker. The production loop and shutdown already hold `_check_mutex` while
+calling process cleanup/publication that needs `_journal_lock`. Each thread can
+therefore wait forever for the other. The per-test sandbox dumps instead show
+`runner_proc.wait_empty -> end -> retry_unfinished` and a sleeping tracker:
+sandbox kernel process/boot identity is unavailable, so these dumps are not
+claimed as a native reproduction of the journal cycle.
+
+Product correction in runner.py:308, :773, :2281 and :3024: custody publication
+uses a separate `_custody_write_mutex`. Authority loss and retirement fence
+custody callbacks with that mutex, draining in-flight writes before retirement
+and preventing later writes. Retirement releases it before acquiring any journal
+lock. Construction/dispatch/loop serialization and H-G4F6-1..4 remain in place;
+contained_transport.py is unchanged by this completion. Partial Runner cleanup
+keeps the existing null-context fallback used by the routing fixtures.
+
+Red-test file: packages/codex-agents/tests/test_g4f6_owner.py.
+`OwnerConstructionTests.test_custody_publication_finishes_while_runner_mutex_is_held`
+enters through production Runner.run, invokes real journal publication on a
+thread, and requires completion within a two-second join while the runner mutex
+is held. On exact 2a3d5ab81 product code it fails at that timeout (4.278 s overall),
+then releases the mutex in finally so the test itself terminates. With the fix
+it passes (2.147 s standalone). It also verifies no stale custody write after
+production shutdown. No existing test expectation changed in this completion;
+assertions.md remains the prior, pre-approved F6d changes only.
+
+Completion validation:
+
+- Final named wrapper: owner, routing, helper-custody, review-verdict, mandatory
+  lifetime-cap and activation: 173 tests in 44.230 s, 172 pass, one failure,
+  zero errors. Only activation's existing
+  test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing fails:
+  custody boot identity is None in the sandbox. Owner/routing/helper-custody and
+  all retained H-G4F6-1..4 tests pass. Final evidence:
+  /private/tmp/g4f6d-completion/final-fenced-boundaries.log.
+- Final metadata scheduler: owner 37/37 pass in 13.3 s, metadata_errors: [],
+  failed_units: []; /private/tmp/g4f6d-completion/final-metadata-owner.log.
+- Root test_generate_test_metadata + tests.test_s1_launch_metadata: 9 pass,
+  19.465 s, metadata_errors: []; root-metadata.log in the same evidence folder.
+  Catalogue regenerated twice byte-identically; only the new H-G4F6-2 test check
+  is added. No new requirement ID, module, stage or layer.
+- Audit and lifetime were each run alone, verbose, with faulthandler reset for
+  each test (initial 15 s; final 30 s per-test bound and 240 s process cap).
+  Neither is a green full-module result in this sandbox. Lifetime times out in
+  export_retention during custody cleanup; audit has two child-cleanup failures
+  and times out during cleanup of CloseBeforeReplace.test_codex_window_block
+  after prior custody could not be retired. Exact audit native-position test
+  was also run alone and timed out in retry_unfinished. Evidence: audit-red.log,
+  lifetime-red.log, audit-exact-red.log, audit-final.log, lifetime-final.log in
+  /private/tmp/g4f6d-completion/. These final module probes preceded only the
+  additional authority-loss mutex fence; final boundary tests above include it.
+- Initial six-module sandbox wrapper was interrupted after exposing the partial
+  Runner retirement error, before the null-context correction. Its two slow
+  real-child lanes have no summary; it is not green evidence. Evidence:
+  wrapper-green.log and /private/tmp/claude-501/rt-g4f6d-56264/.
+- Native timed lifetime, native six-module wrapper, and process inspection were
+  rejected with `approval request failed`. No bypass was attempted. All tool
+  sessions ended; disposable child cleanup cannot be verified with process
+  inspection denied. Existing native cleanup/acceptance hand-off remains open.
+- Ruff 0.16.3 repository check and git diff --check pass.
 
 ## Incoming hand-offs and implementation
 
@@ -26,7 +97,7 @@ write the lost owner store. A paused transport still accepts bounded memory-only
 queued input; its dispatch remains gated. These are current advisory-lock
 observations, not an atomic claim against external changes after a check.
 
-## Red -> green evidence
+## Earlier F6d red -> green evidence (before completion correction)
 
 Red-test file: packages/codex-agents/tests/test_g4f6_owner.py.
 Fifteen new tests fail on exact base runner.py and contained_transport.py, then
@@ -43,7 +114,7 @@ Primary red commit guidance: retain the 15 new test identities and requirement
 registration against the base; keep the existing assertion re-pins with green.
 Exact accepted old -> new pins are in assertions.md. No requirement was weakened.
 
-## Final validation
+## Earlier F6d validation (before completion correction)
 
 - Final metadata scheduler: all 150 affected tests pass (owner 36, routing 68,
   transport 46), elapsed 57.904 seconds; metadata_errors: [], no failed workers.
@@ -82,7 +153,7 @@ Exact accepted old -> new pins are in assertions.md. No requirement was weakened
 
 ## Outgoing hand-offs
 
-- H-G4F6D-NATIVE-1 — source: this Validation section and builder native-run rule.
+- H-G4F6D-NATIVE-1 — source: Completion validation above and builder native-run rule.
   Proof: native. Receiver: primary, G4/F6d acceptance before activation/review.
   Inspect/clean sandbox test descendants using the retained run evidence, then
   require all 17 modules below green on the final candidate. Retain the original

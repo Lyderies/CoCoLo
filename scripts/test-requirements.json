@@ -5610,7 +5610,8 @@
  },
  "H-G4F6-2": {
   "checks": [
-   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_concurrent_shutdown_real_failed_start_no_retry_or_write_after_release"
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_concurrent_shutdown_real_failed_start_no_retry_or_write_after_release",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_custody_publication_finishes_while_runner_mutex_is_held"
   ],
   "source": "tests/requirements/g4f6d.json#H-G4F6-2",
   "statement": "D1879: shutdown intent stops retries and cleanup cannot persist after authority release. docs/requirements/g4f6d/REQUIREMENTS.md."

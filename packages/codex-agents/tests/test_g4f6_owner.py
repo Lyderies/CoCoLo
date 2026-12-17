@@ -907,6 +907,44 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
                                            '--state-root', str(state)]))
         self.assertFalse(record.exists())
 
+    @requirements('H-G4F6-2')
+    def test_custody_publication_finishes_while_runner_mutex_is_held(self):
+        from codex_agents import runner_proc
+        r = self.lifecycle_runner()
+        entered = threading.Event()
+        errors = []
+
+        def publish():
+            try:
+                # Same lock order and callback as the background custody tracker.
+                with runner_proc._journal_lock:
+                    entered.set()
+                    runner_proc._publish(strict=True)
+            except BaseException as error:
+                errors.append(error)
+
+        def during_run():
+            worker = threading.Thread(target=publish, daemon=True)
+            try:
+                with r._check_mutex:
+                    worker.start()
+                    self.assertTrue(entered.wait(2))
+                    worker.join(2)
+                    self.assertFalse(worker.is_alive(), 'tracker journal -> runner mutex deadlocks runner cleanup')
+            finally:
+                # Red run unwinds the mutex before joining, so it fails without hanging.
+                worker.join(2)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual([], errors)
+
+        r.loop = during_run
+        self.assertEqual(0, self.run_lifecycle(r))
+        path = r.state_dir / 'custody.json'
+        self.assertTrue(path.exists())
+        retired = path.read_bytes()
+        r._write_custody({'stale': True})
+        self.assertEqual(retired, path.read_bytes())
+
 
 # Reuse only the disposable owner-store/fake-engine fixture, not the inherited tests.
 for _name in unittest.TestLoader().getTestCaseNames(base.RunnerScrubberIntegrationTests):
