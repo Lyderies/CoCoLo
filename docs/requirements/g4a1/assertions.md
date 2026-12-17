@@ -20,7 +20,7 @@ G4A1-LATER and AB12. No assertion was removed without replacement.
   `rename(..., 'tree')`, allowing the earlier private intent rename to succeed.
   It still requires the original exception object and durable detachment intent.
 - New bounds are validation of durable quarantine evidence (64 identities), a
-  read-only preflight budget and a complete parent-scan precondition. All are
+  preflight budget (only shared-tree traversal is read-only; private intent/evidence is persisted) and a complete parent-scan precondition. All are
   registered in lifetime_caps.json; no evidence is silently evicted.
 
 Runtime AST pins (pre-approved; no process boundary changes):
@@ -37,3 +37,15 @@ sampled original child dev/ino; persistence-failure replacement inode -> same
 inode AND exact nonempty content through three retries. Existing assertions are
 preserved and strengthened. lifetime_caps.json restores pre-A1 escaping and
 indentation; only A1 site additions remain at the end of `sites`.
+
+## Fix round 2 (D1849)
+
+- Reused-identity fixture: DirEntry.stat-only spoof -> one identity transformer
+  shared by DirEntry.stat, os.stat and os.fstat, with explicit discovery/opened
+  descriptor checks. Real deletion executes if the guard regresses; exact
+  replacement content, refused cleanup and no remover call remain required.
+- Final phase assertion: cached pre-retry record -> freshly loaded persisted
+  custody record must still have `phase == removal_begun` (G4A1-AB12).
+- `codex_agents/contained_custody.py`: `c6252726407f6e8851eac6fca3cf30eb43cc9d75a0738c02ab3fe37fa64228fa` -> `27114789d0c7ca5f96484e740f3021fcc24503700ce984713a3a30279b1ffc67`
+  (D1849; documentation clarifies private persistence vs read-only shared-tree
+  traversal; no product behavior or spawn-site changes).

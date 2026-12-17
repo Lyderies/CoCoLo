@@ -1392,28 +1392,43 @@ class ContainedPreparationTests(unittest.TestCase):
         replacement = run.parent/'other-lane'
         replacement.mkdir(mode=0o700)
         (replacement/'valuable').write_text('other lane content')
-        # Emulate filesystem inode reuse at the production identity discovery seam.
-        original_scan = os.scandir
-        class Entry:
-            name = replacement.name
-            def stat(inner, **kwargs):
-                info = replacement.stat()
+        # Every stat source reports the same reused identity, including the
+        # descriptor opened after discovery. Preserve all other real metadata.
+        replacement_identity = [replacement.stat().st_dev, replacement.stat().st_ino]
+        original_scan, original_stat, original_fstat = os.scandir, os.stat, os.fstat
+        def reuse_identity(info):
+            if [info.st_dev, info.st_ino] == replacement_identity:
                 values = list(info)
                 values[1], values[2] = record['run_identity'][1], record['run_identity'][0]
                 return os.stat_result(values)
+            return info
+        class Entry:
+            def __init__(inner, entry):
+                inner.entry = entry
+                inner.name = entry.name
+            def stat(inner, **kwargs):
+                return reuse_identity(inner.entry.stat(**kwargs))
         @contextlib.contextmanager
         def scan(parent):
-            if type(parent) is int and os.fstat(parent).st_ino == run.parent.stat().st_ino:
-                yield iter([Entry()])
-            else:
-                with original_scan(parent) as entries:
-                    yield entries
+            with original_scan(parent) as entries:
+                yield (Entry(entry) for entry in entries)
         with mock.patch.object(os, 'scandir', side_effect=scan), \
-                mock.patch.object(custody, '_remove_contained_tree', side_effect=AssertionError('adopted reused inode')) as removal:
-            self.assertFalse(preparation._remove(artifact.workspace))
+                mock.patch.object(os, 'stat', side_effect=lambda *a, **kw: reuse_identity(original_stat(*a, **kw))), \
+                mock.patch.object(os, 'fstat', side_effect=lambda fd: reuse_identity(original_fstat(fd))), \
+                mock.patch.object(custody, '_remove_contained_tree', wraps=custody._remove_contained_tree) as removal:
+            # Validate the fault even though fixed cleanup refuses before shared access.
+            with os.scandir(replacement.parent) as entries:
+                info = next(entry.stat(follow_symlinks=False) for entry in entries if entry.name == replacement.name)
+            self.assertEqual(record['run_identity'], [info.st_dev, info.st_ino])
+            with custody._private_child_at(None, str(replacement), identity=record['run_identity']) as descriptor:
+                info = os.fstat(descriptor)
+                self.assertEqual(record['run_identity'], [info.st_dev, info.st_ino])
+            removed = preparation._remove(artifact.workspace)
+        self.assertTrue((replacement/'valuable').is_file(), 'retry deleted content belonging to a reused run identity')
+        self.assertFalse(removed)
         removal.assert_not_called()
         self.assertEqual('other lane content', (replacement/'valuable').read_text())
-        self.assertEqual('removal_begun', record['phase'])
+        self.assertEqual('removal_begun', custody._contained_record(artifact.workspace)['phase'])
 
     @requirements('G4A1-AB13', 'G4A1-AB9', why_not_scenario='Failed leaf rejection persistence leaves a durable refusal, including at saturation.')
     def test_failed_leaf_rejection_persistence_refuses_retry(self):
