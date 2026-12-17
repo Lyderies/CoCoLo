@@ -326,11 +326,18 @@ class ResultScrubber:
         if not self._short_values:
             return
         end = len(text) - _wrap_suffix(text, complete=True)
+        # Released sextets apply only across leading wraps. Decide this once;
+        # normalizing text[:match.start()] for every token is quadratic.
+        context_end = 0
+        if context:
+            while (wrap := _BASE64_WRAPS.match(text, context_end, end)) is not None:
+                context_end = wrap.end()
         for match in _base64_tokens(text, 0, end):
             if not closing and match.end() == end:
                 continue
             encoded = _BASE64_WRAPS.sub('', match[0])
-            if context and not _BASE64_WRAPS.sub('', text[:match.start()]):
+            prefix = len(context) if context and match.start() == context_end else 0
+            if prefix:
                 encoded = context + encoded
             unpadded = encoded.rstrip('=')
             if len(unpadded) % 4 == 1 or len(encoded) - len(unpadded) > 2:
@@ -361,7 +368,6 @@ class ResultScrubber:
                 else:
                     merged.append((start, stop))
             _, positions = _unwrapped(match[0])
-            prefix = len(context) if context and not _BASE64_WRAPS.sub('', text[:match.start()]) else 0
             spans = []
             for start, stop in merged:
                 left = start * 8 // 6 - prefix
@@ -680,8 +686,6 @@ class ResultScrubber:
             # the next frame. Hold it until the longer complete form resolves.
             for match in matches:
                 start = match.start(0)
-                if matcher in self._matchers and known_tail and match.start() >= len(text) - known_tail:
-                    continue
                 if matcher in self._short_matchers:
                     if start == 0 and re.match(r'\w', left_context):
                         continue
@@ -696,9 +700,19 @@ class ResultScrubber:
                 elif matcher not in self._matchers and match.end() == len(text) and not closing:
                     self._start_continuation(key)
                 spans.append((start, match.end()))
-        self._replace_short_spans(slots, _merge_spans(spans))
+        spans = _merge_spans(spans)
+        # Retain source bytes before changing any field. A completed match can
+        # overlap the prefix of another credential; retain the entire connected
+        # match, so the next frame can discover and merge that credential too.
+        retain_from = len(text) - known_tail
+        if known_tail:
+            for start, end in reversed(spans):
+                if end > retain_from:
+                    retain_from = min(retain_from, start)
+            known_tail = len(text) - retain_from
+            spans = [(start, end) for start, end in spans if end <= retain_from]
+        self._replace_short_spans(slots, spans)
         text = ''.join(node[field] for _, node, field in slots)
-        known_tail = self._tail(text, left_context) if not closing else 0
         # Ambiguous punctuation must never disappear merely because it was
         # delivered in smaller frames. Refuse at the existing hold limit.
         if auth_tail >= MAX_AUTH_DOTS:
@@ -834,6 +848,11 @@ class ResultScrubber:
                 if isinstance(item, str) and not protected:
                     stream = (identity, kind, path)
                     active_paths.add(stream)
+                    # Empty fragments cannot change prefix or token state.
+                    # Keep their ordered pending frames, but no duplicate carry
+                    # slots and no rescan of an undecided retained prefix.
+                    if not item:
+                        return
                     self._carry.setdefault(stream, []).append((clean, node, key))
                     held = self._short_token_suffix.get(stream)
                     suffix = self._extend_short_token(held[0], item) if held is not None and not final else None
