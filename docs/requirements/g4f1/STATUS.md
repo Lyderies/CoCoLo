@@ -4,7 +4,7 @@ Base `731b59aabe8e4608e44fc329d55dedd4838b6f2b`, branch `fix/113-f1`,
 2026-12-17. COCOLO-EXCEPTION builder; runner remains OFF. No commits.
 This supersedes the earlier STATUS claim that all branches were already proved.
 The round changes tests and their catalogue only; no product change or release
-gap was found. Native driver/activation validation remains outstanding.
+gap was found. Primary native run at 79a326ecf: 190 + 9 OK. Confirmation 235122: Claude and Codex ready-with-corrections (LOWs only): ACCEPTED (D1875).
 
 ## Transition coverage and assertion mapping
 
