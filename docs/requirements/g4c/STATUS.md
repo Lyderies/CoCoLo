@@ -504,3 +504,16 @@ for owner cleanup under `/private/tmp/g4c-*`, `/private/tmp/g4c_affected.py`,
 the catalogue runner's temporary log directory named in its JSON. The summaries
 and exact receiving obligations above are durable; acceptance does not depend on
 private scratch logs surviving.
+
+## Accepted dark (D1884, 18 Dec): independent decision A (Claude and Codex ready-with-corrections) at 684c91422
+No production regression with the runner and containers off (SETTINGS None; launcher_for refuses explicit configs; contained construction
+and registration need runner admission; host preparation unchanged). Native 2661 tests (expected version record; load-sensitive modules
+pass alone, 160 OK). ACTIVATION BLOCKERS (follow-up unit Cd, failing tests first):
+- H-G4C-1 ownership registry: reject overlapping trees; one filesystem identity/canonicalization (Darwin case aliases) for admission,
+  registry lookup and cleanup; consistent workspace matching in stop_preparation row selection.
+- H-G4C-2 generation tracking: full stop metadata; generation presence only after create; retire every proven pre-create failure.
+- H-G4C-3 guard-before-lock switch-off window; launcher-wide serialization; listener lock inversion (one lock order, bounded waits).
+- H-G4C-4 tests: restore exact machine-set equality and the post-start journal-machine assertion; restore negative-test
+  preparation_not_authorized / journal assertions; keep a separate ordinary-launch compatibility witness (unregistered shared workspace);
+  actual-runtime classification witness with an unregistered source.
+- Inherited hand-offs stay: mounted-object identity, native production proof, inventory review, orphan/restart cleanup.
