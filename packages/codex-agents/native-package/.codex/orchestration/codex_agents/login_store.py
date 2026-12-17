@@ -1030,95 +1030,129 @@ class LoginStore:
         names both files the owner must remove after checking for active runs. A malformed note never stops
         the recovery. A note that cannot be written raises ReconcileNoteError (an OSError whose plain message names the lock files) after
         every lock file was handled; the login stays refused either way.
+
+        Fix round 2: synchronize an empty .recovering intent before inspecting a
+        marker. Failed/interrupted intents refuse reservation and later recovery;
+        only clean completion or synchronized .refused publication removes them.
+        Process one marker at a time, retaining its flock and the directory guard
+        through note publication. Record-only refusals also retry synchronization.
         """
         lock_root = self.root / 'login-locks'
         _private_directory(lock_root)
         expected = ('container:' + name + '\n').encode()
         skipped = {}
         unattributed = set()
-        persistence_failed = []
-        opened = []
-        note_error = None
-        try:
-            # Acquire marker custody before the shared guard. Keep these flocks
-            # until ALL independent refusal signals, including notes, are attempted.
-            for path in lock_root.iterdir():
-                if not _LOCK_FILE.fullmatch(path.name):
-                    continue
+        persistence_failed = set()
+        note_errors = []
+        # Snapshot names, not descriptors. Include records whose marker vanished.
+        paths = {path.with_suffix('.lock') for path in lock_root.iterdir()
+                 if _LOCK_FILE.fullmatch(path.name) or
+                 path.suffix in ('.refused', '.recovering') and
+                 _LOCK_FILE.fullmatch(path.with_suffix('.lock').name)}
+        handled = set()
+        for path in sorted(paths):
+            fd = None
+            try:
                 try:
                     fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        # No marker custody: publish under the directory guard,
+                        # just as for an open failure; never touch this marker.
+                        os.close(fd)
+                        fd = None
+                        skipped[path.name] = 'unreadable'
                 except OSError:
-                    opened.append((path, None))
                     skipped[path.name] = 'replaced'
-                    continue
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    os.close(fd)
-                    continue
-                except BaseException:
-                    os.close(fd)
-                    raise
-                opened.append((path, fd))
-            with _refusal_guard(lock_root):
-                for path, fd in opened:
+                with _refusal_guard(lock_root):
                     marker = None
+                    intent = path.with_suffix('.recovering')
                     try:
                         refused = _refused(path)
                         if refused:
                             unattributed.add(path.name)
                         if fd is None:
-                            continue
-                        info = os.fstat(fd)
-                        known = _note_for(self.root / RECONCILE_FOLDER, path.name)
-                        if refused or not _safe_lock(info) or _waits_for_owner(known, info, fd):
+                            skipped.setdefault(path.name, 'replaced')
+                        elif refused:
+                            info = os.fstat(fd)
                             skipped[path.name] = ('unsafe' if not _safe_lock(info)
                                                   and not info.st_mode & stat.S_ISVTX else 'unreadable')
-                            continue
-                        marker = os.pread(fd, len(expected) + 1, 0)
-                        if _refused(path):
-                            skipped[path.name] = 'unreadable'
-                        elif marker == expected:
-                            os.ftruncate(fd, 0)
-                            os.fsync(fd)
+                        else:
+                            # Write-ahead custody: no marker inspection or mutation
+                            # until this independent intent is synchronized. A crash
+                            # or failed read leaves it for the next recovery, even
+                            # when refusal/note publication and chmod all fail.
+                            try:
+                                _sync_refusal(intent)
+                            except OSError:
+                                persistence_failed.add(path.name)
+                                raise
+                            info = os.fstat(fd)
+                            known = _note_for(self.root / RECONCILE_FOLDER, path.name)
+                            if not _safe_lock(info) or _waits_for_owner(known, info, fd):
+                                skipped[path.name] = ('unsafe' if not _safe_lock(info)
+                                                      and not info.st_mode & stat.S_ISVTX else 'unreadable')
+                            else:
+                                marker = os.pread(fd, len(expected) + 1, 0)
+                                # Ignore only our own fresh write-ahead intent.
+                                if _refused(path, recovering=False):
+                                    skipped[path.name] = 'unreadable'
+                                elif marker == expected:
+                                    os.ftruncate(fd, 0)
+                                    os.fsync(fd)
+                            if path.name not in skipped:
+                                _finish_recovery_intent(intent)
                     except OSError:
                         skipped[path.name] = 'unreadable'
-                    finally:
-                        if path.name in skipped:
-                            try:
-                                _persist_refusal(path)
-                            except OSError:
-                                persistence_failed.append(path.name)
-                                # A successful truncate followed by failed fsync
-                                # must not leave an empty reusable lock if the
-                                # independent refusal record also cannot be written.
-                                if fd is not None:
-                                    if marker == expected:
-                                        try:
-                                            os.pwrite(fd, marker, 0)
-                                            os.fsync(fd)
-                                        except OSError:
-                                            pass
+                    if path.name in skipped:
+                        try:
+                            _persist_refusal(path)
+                            # A synchronized permanent refusal replaces the intent.
+                            _finish_recovery_intent(intent)
+                        except OSError:
+                            persistence_failed.add(path.name)
+                            if fd is not None:
+                                if marker == expected:
                                     try:
-                                        os.fchmod(fd, os.fstat(fd).st_mode | stat.S_ISVTX)
+                                        os.pwrite(fd, marker, 0)
                                         os.fsync(fd)
                                     except OSError:
                                         pass
-                try:
-                    self._note_skipped(lock_root, name, skipped, _noted(self.root / RECONCILE_FOLDER),
-                                       unattributed=unattributed)
-                except ReconcileNoteError as error:
-                    note_error = error
-        finally:
-            for _, fd in opened:
+                                try:
+                                    os.fchmod(fd, os.fstat(fd).st_mode | stat.S_ISVTX)
+                                    os.fsync(fd)
+                                except OSError:
+                                    pass
+                    # Publish the note before releasing this marker's flock. Limit
+                    # stale-note cleanup to this marker, preserving other notes.
+                    notes = _noted(self.root / RECONCILE_FOLDER)
+                    try:
+                        self._note_skipped(lock_root, name,
+                                           {path.name: skipped[path.name]} if path.name in skipped else {},
+                                           None if notes is None else
+                                           {key: value for key, value in notes.items() if key == path.name},
+                                           unattributed=unattributed)
+                    except ReconcileNoteError as error:
+                        note_errors.append(str(error))
+                    handled.add(path.name)
+            finally:
                 if fd is not None:
                     os.close(fd)
+        # Notes for absent/reconciled markers still need their ordinary cleanup.
+        with _refusal_guard(lock_root):
+            notes = _noted(self.root / RECONCILE_FOLDER)
+            self._note_skipped(lock_root, name, {},
+                               None if notes is None else
+                               {key: value for key, value in notes.items() if key not in handled})
         if persistence_failed:
             raise ReconcilePersistenceError(
-                'CoCoLo login refusal could not be synchronized for ' + ', '.join(persistence_failed)
+                'CoCoLo login refusal could not be synchronized for ' + ', '.join(sorted(persistence_failed))
                 + '; logins stay refused; login custody must be retried before settlement')
-        if note_error is not None:
-            raise note_error
+        if note_errors:
+            raise ReconcileNoteError('; '.join(note_errors))
         return tuple(skipped)
 
     def _note_skipped(self, lock_root, container, skipped, notes, *, unattributed=()):
@@ -1369,19 +1403,21 @@ _SKIP_WORDS = {
 _UNTRUSTED = object()  # a note (or the notes folder) that exists but cannot be trusted
 
 
-def _refused(lock):
+def _refused(lock, *, recovering=True):
     """Existence alone refuses; unreadable, linked or malformed signals never grant use.
 
     A record is deliberately independent of inode/birth/mode: backups may assign new
     inodes and permission normalization may remove sticky. Only the owner removes it.
     """
-    try:
-        os.lstat(lock.with_suffix('.refused'))
-    except FileNotFoundError:
-        return False
-    except OSError:
+    for suffix in (('.refused', '.recovering') if recovering else ('.refused',)):
+        try:
+            os.lstat(lock.with_suffix(suffix))
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
         return True
-    return True
+    return False
 
 
 @contextmanager
@@ -1411,7 +1447,11 @@ def _refusal_guard(lock_root):
 
 def _persist_refusal(lock):
     """Retry synchronization on EEXIST; existing unsafe objects still refuse use."""
-    path = lock.with_suffix('.refused')
+    _sync_refusal(lock.with_suffix('.refused'))
+
+
+def _sync_refusal(path):
+    """Synchronize an empty private refusal or write-ahead custody record."""
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     except FileExistsError:
@@ -1427,6 +1467,22 @@ def _persist_refusal(lock):
         os.fsync(fd)
     finally:
         os.close(fd)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def _finish_recovery_intent(path):
+    """Remove only a fresh successful intent or one replaced by durable refusal.
+
+    An earlier intent always takes the refusal path, never authorizes a truncate.
+    """
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return
     directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         os.fsync(directory)
@@ -1732,9 +1788,9 @@ def reconciliation_steps(state_root):
         # Refusals survive lock replacement without relying on mode or inode identity.
         shown = {item['lock']: item for item in steps}
         for name in names:
-            if not name.endswith('.refused'):
+            if Path(name).suffix not in ('.refused', '.recovering'):
                 continue
-            lock_name = name[:-len('.refused')] + '.lock'
+            lock_name = Path(name).with_suffix('.lock').name
             if not _LOCK_FILE.fullmatch(lock_name):
                 continue
             lock_path = str(lock_root / lock_name)
@@ -1742,6 +1798,7 @@ def reconciliation_steps(state_root):
             if item is None:
                 item = _unnoted_step(lock_name, lock_root, 'unreadable')
                 steps.append(item)
+                shown[lock_path] = item
             item['step'] += (f" After checking that no run uses this login and deleting {lock_path}, "
                              f"delete the separate refusal record {lock_root / name}. "
                              "Changing permissions or replacing the lock does not reconcile this record.")
