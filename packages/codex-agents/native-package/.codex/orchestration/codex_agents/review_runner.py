@@ -255,7 +255,10 @@ def project_cli(project_root: Path):
             if done.timed_out or done.cut or done.returncode is None or done.returncode < 0:
                 return unreadable
             if done.returncode == 0:
-                return parse_json(done.stdout)
+                reply = parse_json(done.stdout)
+                if type(reply) is not dict or reply.get('ready') is not False:
+                    return reply
+            # Refusals require unique fields even when the child exits successfully.
             reply = parse_json(done.stdout, object_pairs_hook=_unique_reply)
         except (ValueError, RecursionError):
             return unreadable
