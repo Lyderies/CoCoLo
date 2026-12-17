@@ -6,7 +6,7 @@ is never mounted by this route. Provider compatibility/authentication/resume acr
 replacement require U21 evidence. A rotation uses a fresh sealed session and the Runner continuation packet.
 """
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 import json
 import os
@@ -111,7 +111,8 @@ class ContainedTransport(Adapter):
     """
     def __init__(self, policy, *, launcher, bridge_run_id, session_id, provider, deadline_ns, networked=True, child_dispatch=None):
         from ..runner import _require_contained_construction
-        _require_contained_construction()
+        owner = _require_contained_construction()
+        self._owner_mutex = getattr(owner, '_check_mutex', None)
         super().__init__(policy)
         if provider not in ('codex', 'claude'):
             raise ValueError('unknown provider')
@@ -157,6 +158,14 @@ class ContainedTransport(Adapter):
             + SUCCESSOR_STARTUP_COMMANDS * runtime.command_timeout + 2 * WRITE_SECONDS)
         self.successor_allowance = self.successor_startup_allowance + MIN_USEFUL_WORK_SECONDS + self.stop_allowance
         self.rotation_allowance = self.stop_allowance
+
+    @contextmanager
+    def _serialized(self):
+        # Global order: runner admission/retirement, then transport state. The
+        # gate can re-enter the owner mutex while this thread holds both.
+        with self._owner_mutex if self._owner_mutex is not None else nullcontext():
+            with self._lock:
+                yield
 
     def protect_result(self):
         if self._scrub_result is not None:
@@ -382,7 +391,7 @@ class ContainedTransport(Adapter):
 
     def send(self, text):
         size = len(text.encode('utf-8'))
-        with self._lock:
+        with self._serialized():
             self._check_end()
             if not self.is_alive():
                 raise OSError('container session is not running')
@@ -394,7 +403,7 @@ class ContainedTransport(Adapter):
             self.pump()
 
     def pump(self):
-        with self._lock:
+        with self._serialized():
             if not self.may_dispatch():
                 return
             self._check_end()
@@ -468,7 +477,7 @@ class ContainedTransport(Adapter):
 
     def poll(self, timeout=.2):
         # Serialize dequeue/receipt publication with dispatch and other pollers.
-        with self._lock:
+        with self._serialized():
             return self._poll_locked(timeout)
 
     def _poll_locked(self, timeout):
@@ -489,7 +498,7 @@ class ContainedTransport(Adapter):
             # whole attempt before releasing it, so pump and late output stay fenced.
             current = self._inflight and generation is self._generation
             self._finish('transport_lost')
-            with self._lock:
+            with self._serialized():
                 self._inflight = False
                 self._busy = bool(self._queued)
                 self.turn_id = self._turn_request = self._pending_completion = None
@@ -556,7 +565,7 @@ class ContainedTransport(Adapter):
             else:
                 return None
         if value.get('type') == 'result':
-            with self._lock:
+            with self._serialized():
                 if not self._inflight or self._usage_result is not None:
                     return None  # duplicate, unsolicited or foreign-session terminal frame
                 if self.provider == 'claude':
@@ -593,7 +602,7 @@ class ContainedTransport(Adapter):
         The lock excludes other threads; the flag also excludes reentrant pump
         callbacks. An exception retains the fence until this adapter is closed.
         """
-        with self._lock:
+        with self._serialized():
             self._recording_result = True
             yield
             self._recording_result = False
@@ -605,7 +614,7 @@ class ContainedTransport(Adapter):
         runner checks the currently admitted adapter, so a prior session cannot charge
         its successor. JSON copies and child-supplied request/session IDs grant nothing.
         """
-        with self._lock:
+        with self._serialized():
             if ((self._abandon.is_set() and not self._usage_failure)
                     or self._usage_result is not event):
                 return False
@@ -620,7 +629,7 @@ class ContainedTransport(Adapter):
         return self.is_alive() and not self._inflight and not self._queued
 
     def unsent(self):
-        with self._lock:
+        with self._serialized():
             out = list(self._queued)
             self._queued.clear()
             self._queued_bytes = 0
@@ -628,7 +637,7 @@ class ContainedTransport(Adapter):
 
     def close(self, wait_s=0, sigint_wait_s=1, term_wait_s=1, kill_wait_s=1):
         self._abandon.set()  # before any lock/wait: cancel both a blocked writer and a full reader
-        with self._lock:
+        with self._serialized():
             self._usage_result = None
             self._usage_failure = False
             self.events.set_generation(None)

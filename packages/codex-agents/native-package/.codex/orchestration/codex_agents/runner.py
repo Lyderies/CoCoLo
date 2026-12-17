@@ -58,11 +58,40 @@ def _runner_write(method):
     return write
 
 
+def _startup_write(method):
+    """Admit each startup mutation under the same mutex as retirement."""
+    @functools.wraps(method)
+    def write(self, *args, **kwargs):
+        with self._check_mutex:
+            self._require_contained_owner()
+            return method(self, *args, **kwargs)
+    return write
+
+
+def _acquire_record_lock(fd, cancelled=lambda: False):
+    """Bound external flock contention; shutdown can cancel without this mutex."""
+    deadline = time.monotonic() + 1.0
+    while not cancelled():
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(.01)
+        else:
+            if not cancelled():
+                return
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            break
+    raise BlockingIOError('runner record lock cancelled or deadline exceeded')
+
+
 def _require_contained_construction():
     owner = _CONTAINED_CONSTRUCTION_OWNER.get()
     if owner is None:
         raise OSError('ContainedTransport construction requires Runner.run on the owner-store runner holding its lock.')
     owner._require_contained_owner()
+    return owner
 
 
 class _RunnerLockEvidence:
@@ -1300,7 +1329,7 @@ class Runner:
             return 0
         fd = orch_records.dir_fd(self.core.dir, self.record_anchor)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            _acquire_record_lock(fd, self.stopping)
             try:                                # A4R-5: bounded, regular file only
                 raw = orch_records.read_bounded(path, GOAL_PROPOSALS_READ_MAX).decode("utf-8")
                 parsed = [orch_records.parse_json(line) for line in raw.splitlines()]
@@ -1351,7 +1380,7 @@ class Runner:
             return
         fd = orch_records.dir_fd(self.core.dir, self.record_anchor)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)      # the core's records-folder lock (core_api._records_lock)
+            _acquire_record_lock(fd, self.stopping)  # core records-folder lock
             rows = self._decision_rows(path)
             known = {r["id"] for r in rows}
             new = [q for q in data["questions"] if q.get("state", "open") == "open" and q["id"] not in known]
@@ -1360,7 +1389,7 @@ class Runner:
                        "ts": q.get("ts"), "source": "goal", "goal_id": goal["id"], "kind": q.get("kind")}
                 if q.get("options"):
                     row["options"] = [str(o)[:200] for o in q["options"][:10]]
-                self._append_decision(path, row, self.record_anchor)
+                self._append_decision(path, row, self.record_anchor, cancelled=self.stopping)
             if new:
                 info = path.stat()
                 sig = (info.st_size, info.st_mtime_ns, info.st_ino)
@@ -1401,12 +1430,12 @@ class Runner:
         return list(merged.values())
 
     @staticmethod
-    def _append_decision(path, row, anchor=None):
+    def _append_decision(path, row, anchor=None, *, cancelled=lambda: False):
         """One whole line in one O_APPEND write under the file's own flock (the core's append protocol); A4R-6: never
         through a link, into a special, foreign or hard-linked file."""
         fd = orch_records.open_append(path, anchor)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            _acquire_record_lock(fd, cancelled)
             os.write(fd, (json.dumps(row, separators=(",", ":")) + "\n").encode())
             os.fsync(fd)
         finally:
@@ -1558,7 +1587,10 @@ class Runner:
         # core's folder flock, as core_api._records_lock takes it), the identity check and every write go through it.
         fd = orch_records.dir_fd(self.state_dir, self.record_anchor, create=False)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                _acquire_record_lock(fd, self.stopping)
+            except BlockingIOError:
+                return  # leave the prefix intact for a later pass
             stream = retire_prefix(fd, 'inbox.jsonl', self.inbox_offset, self.inbox_stream)
             if stream is None:
                 return
@@ -1907,6 +1939,7 @@ class Runner:
         return spiral_records.launch_block(self.core.dir, now, provider, self.spiral_limits(), live,
                                            seal_root=self._settings_root)
 
+    @_startup_write
     def _close_orphan_launches(self):
         """MED-2: this runner holds the project's runner lock, so an open interval of another runner process is a
         crash leftover. It is closed at that runner's last recorded state (its crash record), or at its start."""
@@ -2250,6 +2283,7 @@ class Runner:
         orch_proc.restore(data, legacy)
         orch_proc.set_journal(self._write_custody)
 
+    @_startup_write
     def _keep_unreadable_custody(self):
         """A4-T fix round 2: an unreadable custody.json is copied byte for byte (owner-only, never through a link)
         before the runner's own record replaces it, so the evidence of an earlier session's processes is kept."""
