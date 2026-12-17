@@ -13,13 +13,15 @@ from .immutable_import import snapshot
 RUNTIME_ROOT = Path(__file__).parent.parent
 HELPER_DIGESTS = {
     'project_host.py': '6c8217533963ad63622023f2ddcb6d6cd0b4d4190fedb576178c0e8a4f6bbc28',
-    'cli.py': 'ca326098489d1b06ef3fb80e657cbbef3e75ed85d519e5b256ffa3a9eef4e771',
+    'cli.py': 'fc246b6e88b1c1bd71d71b8c0c64c646394825ef5302f9ab704d765813bbc799',
     'codex_agents/process_tree.py': '7d22256a2720532e6c8d0b7fd50c95924821a08d9cbe88dc32b2d2763bc23595',
 }
 # Earlier recorded digests, kept so the old record is preserved (0.8.96 combined CLI; 0.8.104 CLI before 110-S).
 HELPER_DIGEST_HISTORY = {
     'cli.py': ('1343ef5a4f5c4e7dc0d97130a3e59fc56289be1c2bfe4c82c2802f336ee9d5d4',
-               'b95843c2e1b69824b5e5af8e8dcc86e16e38146c6199bde26a83000d5408700b'),
+               'b95843c2e1b69824b5e5af8e8dcc86e16e38146c6199bde26a83000d5408700b',
+               'ca326098489d1b06ef3fb80e657cbbef3e75ed85d519e5b256ffa3a9eef4e771',
+               '7e7e985cf7fe70113025f89d11b7a1c7cbc575801552af5193ecfa5238c04ae9'),
 }
 ENGINE_DIGESTS = {}
 

@@ -18,6 +18,7 @@ BUILDERS = {
     'runner.py': ('Runner.codex_unavailable_reason',),
     'adapters/read_only.py': ('ReadOnlyAdapter.health',),
     'login_store.py': ('LoginStore.start',),
+    'owner_vm_login.py': ('ProviderSignIn._login', 'ProviderSignIn._observation_popen', 'ProviderSignIn.observe'),
     'billing_probe_worker.py': ('_prepare',),
 }
 

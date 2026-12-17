@@ -81,15 +81,19 @@ def _write_private(path, text):
     temporary = path.with_name("." + path.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
-        os.write(fd, text.encode())
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    try:
+        try:
+            remaining = memoryview(text.encode())
+            while remaining:
+                written = os.write(fd, remaining)
+                if written <= 0 or written > len(remaining):
+                    raise OSError('incomplete private identity write')
+                remaining = remaining[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
         os.replace(temporary, path)
-    except BaseException:
-        os.unlink(temporary)
-        raise
+    finally:
+        temporary.unlink(missing_ok=True)
     directory = os.open(path.parent, os.O_RDONLY | os.O_CLOEXEC)
     try:
         os.fsync(directory)
@@ -1104,7 +1108,7 @@ class TrustedIdentitySource:
     """VM control-side interface, never workload output or owner-home cached identity.
 
     A provider implementation must authenticate the account of this selected credential and return its
-    admission fingerprint. Both provider implementations remain live blockers; the default observes nothing.
+    admission fingerprint. The explicit owner VM command supplies the provider implementation; this default observes nothing.
     """
 
     def observe(self, selected):
@@ -1112,9 +1116,9 @@ class TrustedIdentitySource:
 
 
 class VMLoginController:
-    """Trusted VM sign-in transaction; no provider sign-in or identity implementation is shipped yet.
+    """Trusted VM sign-in transaction; provider implementations are supplied by the owner VM command.
 
-    commit_credentials is a trusted synchronous VM-side operation, supplied by the eventual owner sign-in
+    commit_credentials is a trusted synchronous VM-side operation, supplied by the owner sign-in
     integration, never by the workload. It returns exactly True only after credential persistence succeeds
     and all credential writers stop. Its return value is not identity evidence. No container route calls this.
     """
@@ -1198,8 +1202,8 @@ class TrustedCredentialPersistence:
 
     A provider implementation persists the credentials of the owner's sign-in for `selected` (holding its writer) and
     returns exactly True only after persistence succeeded and every credential writer stopped. Its result is never
-    identity evidence. No provider implementation ships until the owner's live sign-in facts exist (H-U21-B-1), so the
-    default is unavailable and the owner VM sign-in entry stays switched off.
+    identity evidence. The owner VM command supplies the provider implementation (H-U21-B-1); this
+    default stays unavailable, so callers without explicit trusted persistence remain switched off.
     """
 
     available = False
@@ -1223,7 +1227,7 @@ def owner_vm_sign_in(state_root, provider, name, *, persistence=None, identity_s
     """H-N20 / H-U21-B-1: the owner's VM sign-in entry, the only production caller of VMLoginController.sign_in.
 
     It runs on the trusted VM side for one selected CoCoLo login. `persistence` and `identity_source` are the provider's
-    trusted implementations; none ships yet, so with the defaults the entry refuses before reserving anything. The
+    trusted implementations from the owner VM command; with the defaults the entry refuses before reserving anything. The
     controller reserves the selected writer, forgets the old account, commits the credentials, observes the account and
     binds through the lease-checked binder; this entry adds no binding of its own. Returns a plain owner message.
     """
@@ -1243,6 +1247,16 @@ def owner_vm_sign_in(state_root, provider, name, *, persistence=None, identity_s
     if not available:
         return (f'CoCoLo sign-in for {provider} is not available yet: its trusted credential persistence waits for the '
                 'live sign-in facts; nothing was changed.')
+    # Provider-specific global custody comes before the selected identity can be
+    # invalidated. A failed preflight leaves every existing binding intact.
+    try:
+        prepare = getattr(persistence, 'prepare', None)
+        if prepare is not None:
+            prepare()
+    except Exception:
+        return ('CoCoLo sign-in could not prepare private staging; no credential or binding was changed. '
+                'Wait for any active sign-in to finish. Stop and reconcile previous writers before removing '
+                'retained .vm-signin-* folders in the state root, then try again.')
     controller = None
     try:
         controller = VMLoginController(LoginStore(state_root), identity_source=identity_source)
