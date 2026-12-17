@@ -5,6 +5,7 @@ import os
 import shutil
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest import mock
 from urllib.parse import quote
@@ -241,7 +242,12 @@ class BridgeFixTests(unittest.TestCase):
 
 @requirements('GL-CON-5', why_not_scenario='Real transport queue with fake engine attachment, including login-derived secrets.')
 class TransportFixTests(unittest.TestCase):
-    setUp = transport.TransportTests.setUp
+    def setUp(self):
+        # The metadata worker's numeric custody marker is fixture bookkeeping,
+        # as in ContainedResultsTests, rather than a provider login credential.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop('COCOLO_TEST_UNIT_TOKEN', None)
+        transport.TransportTests.setUp(self)
     start = transport.TransportTests.start
 
     def claude_terminal_answers(self, case, adapter, answers):
@@ -361,13 +367,27 @@ class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
         self.temporary.cleanup()
 
     def test_h5_production_dispatch_records_claude_result(self):
+        self.check_recorded_result()
+
+    def check_recorded_result(self, provider='claude', *, secret=None, text=None,
+                              expected=None, extra_frames=(), observed=None):
         from types import SimpleNamespace
         from codex_agents import bridge
+        from codex_agents.learning_contracts import canonical_json, keyed_digest
         from tests.test_container_launch_journal import write_intent, deadline_ms
-        route, assigned, handle = self.claude_run()
+        route, assigned, handle = (self.claude_run() if provider == 'claude'
+                                   else bridge_fixture.CodexBridgeTests.codex_run(self))
+        answer = bridge_fixture.result()
+        expected_result = bridge_fixture.result()
+        if text is not None:
+            answer['summary'] = text
+            expected_result['summary'] = expected
         case = results.ContainedResultsTests()
         self.addCleanup(case.doCleanups)
         results.ContainedResultsTests.setUp(case)
+        if secret is not None:
+            login = case.store.login(provider, 'reader')
+            (login.path / 'auth.json').write_text(json.dumps({'access_token': secret}))
         self.dispatch_parent = Path(case.workspace).parent / 'dispatch'
         self.dispatch_parent.mkdir(mode=0o700)
         self.enterContext(mock.patch.object(bridge, 'WORKSPACE_PARENT', str(self.dispatch_parent)))
@@ -379,15 +399,23 @@ class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
             token = write_intent(case.launcher)
             case.journal.admitted(token, args[2], deadline_ms())
             entry = case.journal.container_entry(args[2])
-            case.launcher.admit_dispatch(entry['run_handle'], 'claude')
+            case.launcher.admit_dispatch(entry['run_handle'], provider)
             ticket = original(*args)
             tickets.append(ticket)
             return ticket
         def create(entry, argv, options):
             read, write = os.pipe()
-            frames = [bridge_fixture.init_frame(model=route['model']), bridge_fixture.result_frame()]
-            os.write(write, ''.join(json.dumps(f) + '\n' for f in frames).encode())
-            os.close(write)
+            frames = ([bridge_fixture.init_frame(model=route['model']), *extra_frames,
+                       bridge_fixture.result_frame(json.dumps(answer))] if provider == 'claude' else
+                      [*extra_frames, {'type': 'item.completed', 'item': {'id': 'final',
+                       'type': 'agent_message', 'text': json.dumps(answer)}}])
+            payload = ''.join(json.dumps(f) + '\n' for f in frames).encode()
+            def write_frames():
+                with os.fdopen(write, 'wb') as stream:
+                    stream.write(payload)
+            writer = threading.Thread(target=write_frames, daemon=True)
+            writer.start()
+            self.addCleanup(writer.join, 5)
             return SimpleNamespace(pid=99999999, stdout=os.fdopen(read, 'rb'), stdin=None, returncode=0)
         tree = mock.Mock(identified=True, root_birth=1)
         tree.identify.return_value = True
@@ -395,7 +423,19 @@ class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
         def get_tree(ticket, process):
             tree.run_tag = registry._entry(ticket).tree.run_tag
             return tree
-        with mock.patch.object(self.ledger, '_new_owned_execution', side_effect=issue), \
+        original_child = bridge.run_child
+        def child(*args, **kwargs):
+            callback = kwargs['on_frame']
+            def observe(frame):
+                if observed is not None:
+                    observed.append(frame)
+                callback(frame)
+            kwargs['on_frame'] = observe
+            return original_child(*args, **kwargs)
+        with mock.patch.object(bridge, 'run_child', side_effect=child), \
+                mock.patch.object(self.ledger, 'record_dispatch_result',
+                                  wraps=self.ledger.record_dispatch_result) as recorded, \
+                mock.patch.object(self.ledger, '_new_owned_execution', side_effect=issue), \
                 mock.patch.object(registry, '_create', side_effect=create), \
                 mock.patch.object(registry, 'tree', side_effect=get_tree), \
                 mock.patch.object(registry, 'watchdog_container', return_value=None), \
@@ -411,15 +451,19 @@ class DispatchRecordingTests(bridge_fixture.BridgeTestCase):
                 output = self.dispatch(route, assigned, handle)
             except Exception as error:
                 self.fail('production dispatch/recording failed: ' + str(error))
-        self.assertEqual(bridge_fixture.result(), output['result'], output)
+        self.assertEqual(expected_result, output['result'], output)
+        recorded.assert_called_once()
+        self.assertEqual(expected_result, recorded.call_args.kwargs['result'])
         self.assertTrue(case.podman.commands('create'))
         with self.ledger.repository(self.project_id) as repository:
             records = repository.records('dispatch_result')
         self.assertEqual(1, len(records), 'production dispatch did not persist its result')
         self.assertEqual(output['bridge_report']['bridge_run_id'], records[0]['bridge_run_id'])
+        self.assertEqual(keyed_digest(self.state.digest_key(), canonical_json(expected_result)),
+                         records[0]['result_digest'])
         kept = output['bridge_report']['raw_answer']
         self.assertTrue(kept['kept'])
         files = list((self.state.artifacts / self.project_id).glob('child_answer_*.json'))
         self.assertEqual(1, len(files))
         path = files[0]
-        self.assertEqual(output['result'], json.loads(path.read_text()))
+        self.assertEqual(expected_result, json.loads(path.read_text()))
