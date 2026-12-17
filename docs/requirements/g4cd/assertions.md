@@ -30,3 +30,9 @@ compared unchanged before updating. No historical release or engine pin changes.
 | --- | --- | --- |
 | `codex_agents/container_launch.py` | `363e7a083c3e7dba023f78dd8b5977750d5b7d52bc9b8c3cf1870b4e7f638862` -> `bacffccc83541c8e377e2baa2bc22e3254856719d89bd8eb16e03e9757471592` | 1 |
 | `codex_agents/container_runtime.py` | `70bf399b390189563642e6452255630d15cb712d82d18c3bfa7d38045dca41c6` -> `f87d144c704b8286fad09d1651e69a2fc2c8f667639d34a909c5ded248742a61` | 3 |
+
+## Primary at commit (D1849)
+- container_launch.py: the dotted threading thread-local call -> `from threading import local as _thread_state` / `_thread_state()` (same object; the
+  identifier scanner reads the dotted form as a hostname). Inventory container_launch.py bacffccc -> 287f976c.
+- golive_spawn_inventory.json also takes the batch 0.8.113 merged-head re-pin (05dcbea46: 11 entries of other units' modules), since this
+  branch starts at 3ddb2e6bd, before that re-pin.

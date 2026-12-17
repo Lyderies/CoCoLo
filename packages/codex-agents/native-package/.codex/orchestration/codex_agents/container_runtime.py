@@ -2128,6 +2128,9 @@ class ContainerRuntime:
                     return Refusal("invalid_spec", str(error))
                 self._login_leases[identity.name] = spec.login.writer
                 self._login_kinds[identity.name] = spec.kind
+            creating = getattr(record, 'creating', None)
+            if creating is not None:
+                creating(identity)
             created = self._podman(arguments)
             if created.returncode != 0:
                 text = created.stderr.lower()
@@ -2140,6 +2143,9 @@ class ContainerRuntime:
                                    "automatically)", cleanup)
                 return Refusal("create_failed", "podman could not create the container: "
                                + _first_line(created.stderr), cleanup)
+            created_callback = getattr(record, 'created', None)
+            if created_callback is not None:
+                created_callback(identity, created.stdout.strip())
             # H-N09 fix round 1 (A1): every launch, read-only and runner-write, reads the created container's
             # EFFECTIVE mounts back before it starts and refuses (and removes it) unless they are exactly this launch's
             # approved plan and keep out of the protected folders and the layout's non-child roles.
@@ -2162,7 +2168,8 @@ class ContainerRuntime:
             if self._profile_problems(replace(spec, seccomp_profile=profile)):
                 return Refusal('start_check_failed', 'the private seccomp profile changed',
                                self.stop(identity.name, grace_seconds=0))
-            return self._check_and_open(spec, identity, backstop, note, getattr(record, "started", None))
+            return self._check_and_open(spec, identity, backstop, note, getattr(record, "started", None),
+                                        getattr(record, 'observed', None))
         except _Refused as refused:
             return refused.refusal
 
@@ -2301,7 +2308,7 @@ class ContainerRuntime:
                                      timeout_seconds=spec.timeout_seconds)
 
     def _check_and_open(self, spec: ContainerSpec, identity: ContainerIdentity, backstop: bool = True,
-                        note: str = "", recorded=None) -> Launched | Refusal:
+                        note: str = "", recorded=None, observed=None) -> Launched | Refusal:
         cgroup_path, container_id, checks = "", "", []
         try:
             info = self._inspect(identity.name)
@@ -2310,6 +2317,8 @@ class ContainerRuntime:
             else:
                 cgroup_path = (info.get("State") or {}).get("CgroupPath") or ""
                 container_id = str(info.get("Id") or "")
+                if observed is not None:
+                    observed(container_id, cgroup_path)
                 checks, problems = self._start_checks(spec, identity, info, backstop)
             if not problems and spec.deadline_at_ms is not None:
                 # Profile probes may have blocked since the first read-back. No task bytes before fresh proof.
