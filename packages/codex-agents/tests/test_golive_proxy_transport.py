@@ -21,6 +21,8 @@ class TransportTests(unittest.TestCase):
 
     def setUp(self):
         self.assertTrue(hasattr(api, 'ProxyTransport'), 'C1-C5 require a trusted proxy transport')
+        self.callback_errors = []
+        self.addCleanup(self.assert_callback_errors)
         self.thread_errors = []
         self.addCleanup(lambda: self.assertEqual([], self.thread_errors, 'background thread failed'))
         self.enterContext(mock.patch.object(threading, 'excepthook',
@@ -47,6 +49,18 @@ class TransportTests(unittest.TestCase):
         self.transport = api.ProxyTransport(self.store, self.binding, self.network, self.root / 'private',
             policy=self.policy, credential=self.credential, upstream_factory=lambda: self.upstream)
         self.addCleanup(self.transport.stop)
+
+    def assert_callback_errors(self):
+        self.assertEqual([], self.callback_errors, 'mocked callback assertion failed')
+
+    def capture_callback(self, callback):
+        def captured(*args, **kwargs):
+            try:
+                return callback(*args, **kwargs)
+            except AssertionError as error:
+                self.callback_errors.append(str(error))
+                raise
+        return captured
 
     def start_fake(self):
         self.listener = mock.Mock()
@@ -83,12 +97,118 @@ class TransportTests(unittest.TestCase):
 
     def capture_records(self):
         rows = []
+        @self.capture_callback
         def record(*row):
             if row[3] == 'provider request completed':
                 self.assertFalse(self.transport._mutex._is_owned(), 'completion I/O must release lifecycle mutex')
             rows.append(row)
         self.transport.record = record
         return rows
+
+    def double_persistence_failure(self, entry):
+        self.start_fake()
+        attempts, rows = [], []
+        @self.capture_callback
+        def record(*row):
+            if row[3] == 'provider request completed':
+                attempts.append(row)
+                raise OSError('both persistence participants fail')
+            rows.append(row)
+        self.transport.record = record
+        try:
+            with self.assertRaises(api.ProxyRefused):
+                self.request()
+            current = self.transport._operation
+            current.thread.join(1)
+            current.completion_thread.join(1)
+            self.assertEqual(2, len(attempts), 'worker and helper must both attempt persistence')
+            self.assertFalse(current.completion_recorded)
+            if entry == 'forward':
+                sends = self.upstream.send.call_count
+                with self.assertRaises(api.ProxyRefused):
+                    self.request()
+                self.assertIs(current, self.transport._operation, 'unrecorded completion was replaced')
+                self.assertEqual(sends, self.upstream.send.call_count)
+            else:
+                self.assertFalse(self.transport.stop(deadline=time.monotonic() + .2),
+                                 'unrecorded completion released custody')
+            self.assertFalse(current.cleanup_complete(), 'persistence is part of cleanup')
+            self.assertIsNotNone(self.transport._lock_file)
+            self.assertTrue(self.transport.tls_path.exists())
+            self.network.stop.assert_not_called()
+        finally:
+            self.transport.record = lambda *row: rows.append(row)
+            self.assertTrue(self.transport.stop(), 'tracked persistence retry must permit recovery')
+        self.assertTrue(current.completion_recorded)
+        self.assertEqual(1, len(self.completion_rows(rows)))
+        self.assertTrue(current.cleanup_complete())
+        self.assertIsNone(self.transport._lock_file)
+        self.network.stop.assert_called_once()
+
+    @requirements('U21C2-R3')
+    def test_double_persistence_failure_forward_retains_retry_custody(self):
+        self.double_persistence_failure('forward')
+
+    @requirements('U21C2-R3')
+    def test_double_persistence_failure_stop_retains_retry_custody(self):
+        self.double_persistence_failure('stop')
+
+    @requirements('U21C2-R3')
+    def test_partial_forward_startup_refuses_and_cleans_safely(self):
+        self.start_fake()
+        thread_type = threading.Thread
+        for phase in ('helper construction', 'helper start', 'worker start'):
+            with self.subTest(phase=phase):
+                made = []
+                def construct(*args, **kwargs):
+                    name = kwargs.get('name')
+                    if phase == 'helper construction' and name == 'trusted-login-complete':
+                        raise RuntimeError('helper construction failed')
+                    pending = thread_type(*args, **kwargs)
+                    made.append(pending)
+                    if ((phase == 'helper start' and name == 'trusted-login-complete')
+                            or (phase == 'worker start' and name == 'trusted-login-forward')):
+                        pending.start = mock.Mock(side_effect=RuntimeError('thread start failed'))
+                    return pending
+                with mock.patch.object(api.threading, 'Thread', side_effect=construct):
+                    with self.assertRaises(api.ProxyRefused):
+                        self.request()
+                    self.assertTrue(self.transport.stop())
+                for pending in made:
+                    self.assertFalse(pending.is_alive())
+                self.upstream.send.assert_not_called()
+                if phase != 'worker start':
+                    self.transport = api.ProxyTransport(self.store, self.binding, self.network,
+                        self.root / 'private', policy=self.policy, credential=self.credential,
+                        upstream_factory=lambda: self.upstream)
+                    self.addCleanup(self.transport.stop)
+                    self.start_fake()
+
+    @requirements('U21C2-R3')
+    def test_existing_schedule_detects_swallowed_callback_assertion(self):
+        # This existing schedule expects refusal and no send. A failing verify
+        # assertion also causes refusal, so all its old public assertions pass.
+        original_wait = threading.Event.wait
+        for capture in (False, True):
+            with self.subTest(capture=capture):
+                case = TransportTests('test_caller_final_completion_before_sent_prevents_late_admission')
+                def wait(event, timeout=None):
+                    if threading.current_thread().name == 'trusted-login-forward':
+                        return False  # inject failure of the existing verify release assertion
+                    return original_wait(event, timeout)
+                result = unittest.TestResult()
+                with mock.patch.object(threading.Event, 'wait', wait):
+                    if capture:
+                        case.run(result)
+                    else:
+                        with mock.patch.object(case, 'capture_callback', side_effect=lambda callback: callback):
+                            case.run(result)
+                self.assertEqual([], result.errors)
+                if capture:
+                    self.assertEqual(1, len(result.failures))
+                    self.assertIn('mocked callback assertion failed', result.failures[0][1])
+                else:
+                    self.assertTrue(result.wasSuccessful(), result.failures)
 
     @requirements('U21C2-R3')
     def test_short_audit_write_keeps_the_complete_json_row(self):
@@ -175,6 +295,7 @@ class TransportTests(unittest.TestCase):
         rows = self.capture_records()
         entered, release = threading.Event(), threading.Event()
         results = []
+        @self.capture_callback
         def send(**kwargs):
             entered.set()
             self.assertTrue(release.wait(3), "send/recorder release timed out")
@@ -227,10 +348,12 @@ class TransportTests(unittest.TestCase):
         self.start_fake()
         verifying, release_verify, retiring, release_stop = (threading.Event() for _ in range(4))
         results = []
+        @self.capture_callback
         def verify(host):
             verifying.set()
             self.assertTrue(release_verify.wait(2))
             return True
+        @self.capture_callback
         def pause_stop(timeout):
             retiring.set()  # stop has published retirement, before operation.cancel
             self.assertTrue(release_stop.wait(2))
@@ -286,9 +409,11 @@ class TransportTests(unittest.TestCase):
         rows = self.capture_records()
         entered, release, caller_paused, resume_caller = (threading.Event() for _ in range(4))
         original = api._Forward
+        @self.capture_callback
         def operation(exchange):
             result = original(exchange)
             wait = result.done.wait
+            @self.capture_callback
             def paused_wait(timeout):
                 complete = wait(timeout)
                 caller_paused.set()
@@ -296,6 +421,7 @@ class TransportTests(unittest.TestCase):
                 return complete
             result.done.wait = paused_wait
             return result
+        @self.capture_callback
         def send(**kwargs):
             entered.set()
             self.assertTrue(release.wait(3), "send/recorder release timed out")
@@ -355,6 +481,7 @@ class TransportTests(unittest.TestCase):
                 verifying, release = threading.Event(), threading.Event()
                 attempts = []
                 self.upstream.send.reset_mock()
+                @self.capture_callback
                 def verify(host):
                     verifying.set()
                     self.assertTrue(release.wait(3))
@@ -365,8 +492,10 @@ class TransportTests(unittest.TestCase):
                         raise OSError('late worker recorder fails without fallback')
                 self.upstream.verify.side_effect = verify
                 self.transport.record = record
+                @self.capture_callback
                 def operation(exchange):
                     current = original(exchange)
+                    @self.capture_callback
                     def wait(_):
                         self.assertTrue(verifying.wait(1))
                         self.assertFalse(current.sent)
@@ -402,6 +531,7 @@ class TransportTests(unittest.TestCase):
         self.start_fake()
         entered, release = threading.Event(), threading.Event()
         rows, results = [], []
+        @self.capture_callback
         def record(*row):
             if row[3] == 'provider request completed':
                 entered.set()
@@ -409,8 +539,10 @@ class TransportTests(unittest.TestCase):
             rows.append(row)
         self.transport.record = record
         original = api._Forward
+        @self.capture_callback
         def operation(exchange):
             current = original(exchange)
+            @self.capture_callback
             def timeout(_):
                 self.assertTrue(entered.wait(1))
                 self.assertTrue(current.successful)
@@ -448,6 +580,7 @@ class TransportTests(unittest.TestCase):
         self.start_fake()
         entered, release = threading.Event(), threading.Event()
         rows, attempts, results = [], [], []
+        @self.capture_callback
         def record(*row):
             if row[3] == 'provider request completed':
                 attempts.append(row)
@@ -501,11 +634,13 @@ class TransportTests(unittest.TestCase):
                 sent, release = threading.Event(), threading.Event()
                 rows, results = [], []
                 self.transport.record = lambda *row: rows.append(row)
+                @self.capture_callback
                 def send(**kwargs):
                     sent.set()
                     self.assertTrue(release.wait(3))
                     return api.ProxyResponse(200, b'{}')
                 self.upstream.send.side_effect = send
+                @self.capture_callback
                 def operation(exchange):
                     current = original(exchange)
                     # The original revision predates this lock; supply the
@@ -513,6 +648,7 @@ class TransportTests(unittest.TestCase):
                     if not hasattr(current, 'completion_mutex'):
                         current.completion_mutex = threading.Lock()
                     self.assertTrue(current.completion_mutex.acquire(timeout=1))
+                    @self.capture_callback
                     def wait(_):
                         self.assertTrue(sent.wait(1))
                         if context == 'exception':
@@ -652,6 +788,7 @@ class TransportTests(unittest.TestCase):
         self.start_fake()
         entered, release = threading.Event(), threading.Event()
         rows, results, errors = [], [], []
+        @self.capture_callback
         def record(*row):
             if row[3] == 'provider request completed':
                 entered.set()
@@ -924,6 +1061,7 @@ class TransportTests(unittest.TestCase):
         response = connection.getresponse.return_value
         response.status = 200
 
+        @self.capture_callback
         def read(_):
             entered.set()
             self.assertTrue(released.wait(2))
@@ -977,7 +1115,8 @@ class TransportTests(unittest.TestCase):
         connection.request.side_effect = lambda *a, **kw: time.sleep(0.04)
         response = connection.getresponse.return_value
         response.status = 200
-        response.read.side_effect = lambda _: (self.assertTrue(released.wait(0.5)), b'partial')[1]
+        response.read.side_effect = self.capture_callback(
+            lambda _: (self.assertTrue(released.wait(0.5)), b'partial')[1])
         self.transport.upstream_factory = api.VerifiedUpstream
         with mock.patch.object(api, 'FORWARD_TIMEOUT_SECONDS', 0.12, create=True), \
                 mock.patch.object(api.http.client, 'HTTPSConnection', return_value=connection):
@@ -1024,6 +1163,7 @@ class TransportTests(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         connection = mock.Mock()
 
+        @self.capture_callback
         def connect():
             entered.set()
             self.assertTrue(release.wait(2))
@@ -1079,11 +1219,13 @@ class TransportTests(unittest.TestCase):
                 except Exception as exc:
                     errors.append(exc)
 
+            @self.capture_callback
             def upstream():
                 result = api.VerifiedUpstream(addresses={'api.openai.com': '127.0.0.1'})
                 result.context = ssl.create_default_context(
                     cadata=self.transport.launch_plan(workload_roots=(self.root / "workload",)).certificate.decode())
                 numeric_connect = result._connect_tcp
+                @self.capture_callback
                 def checked_connect(address, *args, **kwargs):
                     self.assertEqual(('api.openai.com', 443), address)
                     return numeric_connect(address, *args, **kwargs)
@@ -1098,6 +1240,7 @@ class TransportTests(unittest.TestCase):
 
             real_connect = socket.socket.connect
 
+            @self.capture_callback
             def local_connect(sock, address):
                 self.assertEqual(('127.0.0.1', 443), address)
                 return real_connect(sock, listener.getsockname())
@@ -1132,6 +1275,7 @@ class TransportTests(unittest.TestCase):
         results = []
         for sock in (raw, tls):
             sock.shutdown.side_effect = lambda *_: release.set()
+        @self.capture_callback
         def block(*args, **kwargs):
             entered.set()
             self.assertTrue(release.wait(2))
@@ -1205,10 +1349,12 @@ class TransportTests(unittest.TestCase):
         reading, finish_read, closing, finish_close = (threading.Event() for _ in range(4))
         connection = mock.Mock()
         connection.sock.shutdown.side_effect = lambda *_: finish_read.set()
+        @self.capture_callback
         def read(_):
             reading.set()
             self.assertTrue(finish_read.wait(2))
             return b'{}'
+        @self.capture_callback
         def close():
             closing.set()
             self.assertTrue(finish_close.wait(2))
@@ -1253,6 +1399,7 @@ class TransportTests(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         results = []
         original = self.transport._certificates if phase == 'certificates' else self.network.start
+        @self.capture_callback
         def blocked(*args):
             entered.set()
             self.assertTrue(release.wait(2))
@@ -1303,6 +1450,7 @@ class TransportTests(unittest.TestCase):
         connection = mock.Mock()
         connection.getresponse.return_value.status = 200
         connection.getresponse.return_value.read.return_value = b'{}'
+        @self.capture_callback
         def close():
             closing.set()
             self.assertTrue(release.wait(2))

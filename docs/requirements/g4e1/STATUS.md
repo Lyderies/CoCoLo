@@ -167,3 +167,16 @@ E1 enters batch 0.8.113 dark. Outgoing hand-offs, ACTIVATION BLOCKERS for G4 sub
 - H-G4E1-5 (verification): show the EgressProxy CLI RecordLog path (poisoned tail -> 503, intended UAB5 fail-closed) is unreachable or
   acceptable while the runner is off. Proof: review.
 - H-G4E1-1 (native) stays as listed above.
+
+### E1d disposition of the D1876 hand-offs (2026-12-18)
+
+The accepted-dark H-G4E1-2/-3/-4/-5 findings above are implemented / covered in
+[../g4e1d/STATUS.md](../g4e1d/STATUS.md), with requirement-first red evidence,
+startup injection, a demonstrated existing schedule false pass, CLI source
+tracing, and the updated full lock-order graph. H-G4E1-3/-4 are unit-closed;
+H-G4E1-5 has review evidence. H-G4E1-2 has unit proof but retains its native
+acceptance dependency, consolidated with H-G4E1-1 as H-G4E1D-1 for the primary.
+Native rerun approval failed; runner remains OFF. E1d is uncommitted as required;
+primary red/green commit and candidate metadata obligation is H-G4E1D-2.
+The historical E1 graph and validation above describe their original revision;
+use the E1d graph and evidence for fix/113-e1d.
