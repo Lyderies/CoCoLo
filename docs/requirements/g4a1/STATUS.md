@@ -13,7 +13,7 @@ H-N094B-LATER; docs/requirements/n094/STATUS.md activation blockers.
 
 | Obligation | Implementation and unit disposition |
 | --- | --- |
-| AB13 / H-N094B-AB13 | Source reopen mismatch persists the rejected dev/ino, retaining its empty staging and original expected-child binding. No empty-staging housekeeping discards rejection evidence. Every retry performs a bounded read-only evidence preflight before deleting any descendant; an empty bound stage, rejected inode or mismatched staged tree refuses. If rejection persistence fails, the earlier durable empty-stage intent still blocks adoption. `test_source_reopen_rejection_survives_repeated_retries` and `test_source_rejection_persist_failure_still_blocks_retry_deletion` reach production `_remove` / recorded cleanup and preserve replacement identity through three retries. |
+| AB13 / H-N094B-AB13 | Source reopen mismatch persists the rejected dev/ino, retaining its empty staging and original expected-child binding. No empty-staging housekeeping discards rejection evidence. Every retry performs a bounded evidence preflight (only its shared-tree traversal is read-only; it persists private intent/evidence) before deleting any descendant; an empty bound stage, rejected inode or mismatched staged tree refuses. If rejection persistence fails, the earlier durable empty-stage intent still blocks adoption. `test_source_reopen_rejection_survives_repeated_retries` and `test_source_rejection_persist_failure_still_blocks_retry_deletion` reach production `_remove` / recorded cleanup and preserve replacement identity through three retries. |
 | AB9 | All custody `unlink` / `rmdir` syscalls now occur only in `_remove_entry_at`, with a pinned owner-only parent and immediate no-follow dev/ino recheck. This covers final isolated root/tree removal, staging cleanup/recovery, scanned leaves, private export handover, failed atomic-write temporary cleanup and external marker removal. Marker removal carries the identity sampled by `_remove`, rather than adopting a fresh replacement. Leaf name mismatch persists its rejected identity too. `test_final_detached_identity_rechecked_before_rmdir`, `test_checked_delete_preserves_replacements_and_pins_parent`, and `test_final_leaf_rejection_is_durable_across_retries` prove directory/file/link replacements and parent-path replacement survive. |
 | AB12 / H-N094B-AB12 | Recorded empty root staging is reclaimed only AFTER the recorded run is found and removed in the same attempt. Staging identity is rechecked, emptiness is checked through its pinned descriptor, and the binding is dropped only after removal/fsync. Resumed nested staging drops its binding only after its owned tree is removed. Any unresolved binding prevents terminal removal. Empty ambiguous nested staging, missing run identities, unowned replacements and unknown staging remain retained with private custody. `test_empty_root_staging_is_reclaimed_only_after_owned_run_removal` proves no leak outlives discarded private custody; `test_empty_interrupted_staging_retains_binding_and_reports_unknown` proves conservative retention. |
 | AB12 first error | Staging/temporary housekeeping preserves the first exception when later housekeeping also fails, with a fixed diagnostic. `test_detach_surfaces_first_error_when_housekeeping_also_fails` requires the original error object and durable intent. `verify_contained_mount` preserves the first public refusal (`preparation_not_authorized`), chains a failing `remove_created` exception as its cause, emits a fixed cleanup-failure diagnostic, and leaves private custody. `test_mount_refusal_surfaces_first_error_and_retains_cleanup_failure` proves both remain visible. |
@@ -212,3 +212,64 @@ were added to the repository; only wrapper-owned temporary outputs remain.
 No credentials were accessed, no live engine was called, and no commits,
 installs or running tests remain from this fix round. Marker-only and ambiguous-intent capacity remains charged
 until adjudication; no owner policy decision is requested by this change.
+
+
+## Fix round 2
+
+Authority: final fix brief, worker-reply.txt and vresult.json read in full from
+040-g4-a1-confirm-run-20261218-100817. Starting HEAD 38ad03353782a07f9ec2349951e8dc114569b435,
+branch fix/114-a1. COCOLO-EXCEPTION; Runner OFF, fake filesystem fixtures only.
+No product behavior changes: custody differs only in its preflight docstring;
+ASTs excluding docstrings compare equal to starting HEAD.
+
+1. G4A1-AB12 reused-identity regression now applies one identity transformer to
+   DirEntry.stat, os.stat and os.fstat, preserving real metadata except dev/ino
+   for the replacement. Explicit discovery and opened-descriptor checks prove
+   BOTH see the recorded run identity. The real remover runs if reached;
+   replacement-file existence/content, refused cleanup and no remover call
+   remain required. The final phase assertion reloads persisted custody instead
+   of inspecting the cached pre-retry record (old -> new in assertions.md).
+   Red-test file: packages/codex-agents/tests/test_contained_preparation.py.
+   Red proof through tools/run-tests.sh: temporarily remove ONLY
+   `removal_begun` from remove_contained_run's early refusal set, leaving
+   leaf_pending/preflight_pending and all persistence unchanged. Run
+   codex tests.test_contained_preparation.ContainedPreparationTests.test_retry_after_run_deletion_refuses_reused_identity:
+   **1 test / 2.925 s, FAIL** at the replacement-file existence assertion:
+   retry deleted the other lane's valuable file. Restore the guard immediately.
+   Green proof is the final full 58-test contained module pass below. The final
+   no-remover-call assertion uses a wraps spy, preserving real deletion in a
+   regressed implementation rather than intercepting it with a raised error.
+2. G4A1-AB13 documentation: only shared-tree traversal is read-only; private
+   intent/evidence persistence occurs during preflight. Clarified the custody
+   docstring, incoming obligation above and assertions.md. Custody's docstring
+   AST pin old -> new is recorded in assertions.md under D1849; no spawn sites
+   changed and no unrelated pins were refreshed.
+3. Lifetime inventory verified with exactly
+   `git diff 3ddb2e6bd -- packages/codex-agents/tests/lifetime_caps.json`:
+   its sole hunk appends four new entries at the END of sites. No unrelated
+   escaping, indentation or prior content changes remain; no restoration edit
+   was needed. Parsed comparison also confirms every existing site and all
+   non-sites content are unchanged, with existing key order preserved.
+
+Final named wrapper checks (no full/heavy or engine run):
+- Codex tests.test_contained_preparation tests.test_golive_git_inventory
+  tests.test_lifetime_cap_guard tests.test_golive_activation:
+  **87 tests / 48.656 s, 3 failures, 0 errors**. All **58 contained** and
+  **7 lifetime** tests pass. Inventory fails its two whole-inventory equality
+  assertions; activation fails its known sandbox `custody['boot'] is None`
+  assertion. The earlier same-module run was 87 tests / 47.503 s with the same
+  three failures, before refreshing the documentation-only custody pin.
+- Root test_generate_test_metadata: **8 PASS / 11.570 s** through the wrapper.
+- Independently recomputed inventory after the custody pin update: exactly
+  eight module AST mismatches remain (contained_transport, container_launch,
+  egress_proxy, login_proxy, login_store, result_scrubbing, review_runner,
+  runner); every corresponding source is byte-identical to starting HEAD.
+  Custody's new pin matches. These pre-existing rows remain for the receiving
+  batch, as required by H-G4A1-NATIVE; this run is not native acceptance.
+- Pinned Ruff 0.16.3 `ruff check .` and `git diff --check`: PASS.
+
+All five round-2 changed files remain uncommitted; no git commit was attempted.
+No raw logs/evidence files were written into the repository. Wrapper-owned
+temporary outputs are retained under /private/tmp/claude-501/rt-g4a1-* for
+owner cleanup. No real credentials were read, copied or logged. No tests remain
+in flight. H-G4A1-NATIVE and the stopped-writer prerequisite remain with primary.

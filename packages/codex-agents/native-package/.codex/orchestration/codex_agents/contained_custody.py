@@ -472,8 +472,9 @@ def _remember_rejection(record, identity, persist):
 
 
 def _verify_removal_evidence(parent, name, identity, record, depth, budget, persist):
-    """Read-only preflight: incomplete rejection writes cannot permit adoption.
+    """Preflight: incomplete rejection writes cannot permit adoption.
 
+    Only shared-tree traversal is read-only; private intent/evidence is persisted.
     Empty bound staging cannot prove where its source went. Validate all known
     staging encountered in the owned tree before deleting even an ordinary file.
     """
