@@ -1573,7 +1573,7 @@
   },
   "learning_store.py::__init__": {
    "checks": 1,
-   "ends": "Schema-version comparison, not a lifetime count: the legacy flag lasts one owner connection. Step 16→17 replaces the singleton machine-local epoch, preserves project records, and creates no accumulating quota.",
+   "ends": "Schema-version comparison, not a lifetime count: the legacy flag lasts one owner connection. Step 16\u219217 replaces the singleton machine-local epoch, preserves project records, and creates no accumulating quota.",
    "test": "test_schema16_registration_gate_waits_for_writer_then_upgrades_without_record_consent",
    "kind": "validation"
   },
@@ -2366,7 +2366,7 @@
   },
   "project_history.py::replay_candidates": {
    "checks": 1,
-   "ends": "D4 (RS-D draft 3 §6): one bounded page per replay pass (at most REPLAY_PASS_LIMIT = 4 publications tried, each one body of at most 1 MiB) over `project_result_publications`, which holds only unfinished publications: a row ends with its commit or with the transaction that records `retiring`, so nothing accumulates and tombstones cost nothing; a refused row stays for retirement and the cursor moves on, so it never holds later ones back",
+   "ends": "D4 (RS-D draft 3 \u00a76): one bounded page per replay pass (at most REPLAY_PASS_LIMIT = 4 publications tried, each one body of at most 1 MiB) over `project_result_publications`, which holds only unfinished publications: a row ends with its commit or with the transaction that records `retiring`, so nothing accumulates and tombstones cost nothing; a refused row stays for retirement and the cursor moves on, so it never holds later ones back",
    "test": "test_the_replay_pass_completes_at_most_four_publications_and_the_next_pass_the_rest",
    "kind": "count"
   },
@@ -2665,7 +2665,7 @@
   },
   "project_result_contexts.py::_sweep_candidates": {
    "checks": 1,
-   "ends": "D3 (RS-D draft 4 §1): a per-pass batch bound over the live partial index (rows not `ended` or `expired`); a selected context ends `ended` when its files are gone, so only unfinished custody is ever scanned and tombstones cost nothing",
+   "ends": "D3 (RS-D draft 4 \u00a71): a per-pass batch bound over the live partial index (rows not `ended` or `expired`); a selected context ends `ended` when its files are gone, so only unfinished custody is ever scanned and tombstones cost nothing",
    "test": "test_U8_the_context_sweep_is_bounded_and_fair_across_passes",
    "kind": "count"
   },
@@ -2683,7 +2683,7 @@
   },
   "project_result_contexts.py::repairs": {
    "checks": 1,
-   "ends": "D3 (RS-D draft 3 §4): three report bounds per page, over contexts in `repair_required`, over reservations in `retiring` that have no context row, and over contexts in `retiring`, in that order with a cursor for the next page; each ends `ended` or `expired` once the retry succeeds or an operator removes the directory under its fixed name",
+   "ends": "D3 (RS-D draft 3 \u00a74): three report bounds per page, over contexts in `repair_required`, over reservations in `retiring` that have no context row, and over contexts in `retiring`, in that order with a cursor for the next page; each ends `ended` or `expired` once the retry succeeds or an operator removes the directory under its fixed name",
    "test": "test_R2_a_truncated_report_says_so_and_its_continuation_reaches_every_remaining_entry",
    "kind": "count"
   },
@@ -3917,7 +3917,7 @@
   "client_runtime.py::_read_runtime_endpoints": {
    "checks": 0,
    "kind": "validation",
-   "ends": "An optional hint list contains 1–16 distinct predecessor digests within the existing 8192-byte file. Invalid and past-limit lists refuse the hint.",
+   "ends": "An optional hint list contains 1\u201316 distinct predecessor digests within the existing 8192-byte file. Invalid and past-limit lists refuse the hint.",
    "test": "test_R8b_8_publish_and_reader"
   },
   "client_runtime.py::orchestration_client": {
@@ -4291,7 +4291,7 @@
    "ends": "Pre-registration account identity reads are removed on reply, failure or WAIT_SECONDS expiry; close cancels them and closes their connections. No run or writer reservation is held while waiting.",
    "kind": "count",
    "test": "test_identity_read_queue_admits_again_after_passing_its_limit"
-   },
+  },
   "runner_store.py::_path": {
    "checks": 1,
    "kind": "validation",
@@ -4330,7 +4330,7 @@
    "kind": "bytes",
    "ends": "A reconciliation note body over MAX_RECONCILE_NOTE_BYTES (1024) is refused per write; one owner-only note per skipped login, removed when the owner reconciles it.",
    "test": "test_notes_are_owner_only_and_bounded"
-   },
+  },
   "login_store.py::_mask": {
    "checks": 1,
    "kind": "count",
@@ -4359,7 +4359,7 @@
    "kind": "bytes",
    "ends": "A proxy ownership record over PROXY_RECORD_MAX_BYTES is treated as unreadable per call (the proxy is refused and preserved, never reused); nothing is counted or kept.",
    "test": "test_every_record_tamper_refuses_and_preserves_container"
-   },
+  },
   "runner_policy.py::_read": {
    "checks": 2,
    "kind": "bytes",
@@ -4370,7 +4370,7 @@
    "checks": 1,
    "kind": "validation",
    "ends": "Validates one policy object against the fixed 64 KiB format bound; rejects without changing stored bytes."
-   },
+  },
   "runner_store.py::_run_layout": {
    "checks": 1,
    "kind": "bytes",
@@ -4722,6 +4722,28 @@
    "checks": 1,
    "ends": "N094 G3: read-only staging recovery scans at most the entry budget per attempt, then retains private custody; no persistent lifetime quota.",
    "kind": "read_only"
+  },
+  "contained_custody.py::_remember_rejection": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "G4A1-AB12: 64 identities bound durable quarantine evidence within the 8192-byte record; no eviction or reset authorizes deletion. Saturation retains custody for explicit adjudication; terminal private cleanup removes the record.",
+   "test": "test_rejection_saturation_retains_custody_before_shared_access"
+  },
+  "contained_custody.py::remove_contained_run": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "G4A1-AB12: saturated durable evidence forbids shared access on every retry. It never evicts a rejection; explicit adjudication is required.",
+   "test": "test_rejection_saturation_retains_custody_before_shared_access"
+  },
+  "contained_custody.py::_verify_removal_evidence": {
+   "checks": 2,
+   "kind": "read_only",
+   "ends": "G4A1-AB13: depth and entry bounds limit each read-only evidence preflight; a fresh per-attempt budget never authorizes incomplete deletion."
+  },
+  "contained_custody.py::_reclaim_empty_run_staging": {
+   "checks": 1,
+   "kind": "precondition",
+   "ends": "G4A1-AB12: bound one complete parent scan before any empty staging reclamation; exceeding it retains custody. This is per-attempt work, never an accumulating quota."
   }
  }
 }
