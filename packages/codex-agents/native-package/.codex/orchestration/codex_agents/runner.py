@@ -285,6 +285,7 @@ class Runner:
         self._check_admission = admission
         self._check_receipt = None
         self._checks_stopped = False
+        self._shutdown_requested = False
         self._check_mutex = threading.RLock()
         self.registry, self.catalogue, self.lifetime = registry, catalogue, lifetime
         self._handoff_dispatch = False
@@ -759,13 +760,18 @@ class Runner:
             evidence.verify()
 
     def _open_runner_session(self, provider):
-        # Authorization precedes the provider factory: a contained constructor
-        # may already acquire host custody, so checking its result is too late.
+        # Factories only allocate inert, in-memory adapters: no reservation,
+        # custody, I/O or background work until the caller admits the result.
+        # flock is advisory: external replacement/unlock cannot be serialized by
+        # this mutex. Revalidate after construction and discard a stale result
+        # without calling any adapter method (even cleanup could have effects).
         with getattr(self, '_check_mutex', contextlib.nullcontext()):
             self._require_contained_owner()
             token = _CONTAINED_CONSTRUCTION_OWNER.set(self)
             try:
-                return self.registry.resolve_provider(provider).open_runner_session(self.policy)
+                adapter = self.registry.resolve_provider(provider).open_runner_session(self.policy)
+                self._require_contained_owner()
+                return adapter
             finally:
                 _CONTAINED_CONSTRUCTION_OWNER.reset(token)
 
@@ -780,8 +786,9 @@ class Runner:
                 self._reserved_runner_adapter = pending = None
             if pending is None:
                 pending = self._open_runner_session(provider)
-            if isinstance(pending, ContainedTransport):
+            else:
                 self._require_contained_owner()
+            if isinstance(pending, ContainedTransport):
                 if (isinstance(current, ContainedTransport) and current.provider == provider
                         and current.holds_writer_custody()):
                     pending.reserve_successor_writer(current)
@@ -1644,7 +1651,8 @@ class Runner:
         """The one dispatch gate (r5): None when work may go to the session now, else why not. Asked at the moment of
         every dispatch: the runner's own sends, and the adapters' queued work (Claude's next message, Codex's next
         turn) through adapter.gate. The owner's rule: pause is fully quiet, and nothing new starts after STOP."""
-        if self.stopping():
+        if (getattr(self, '_shutdown_requested', False)
+                or getattr(self, '_checks_stopped', False) or self.stopping()):
             return "stopping"
         if self._lifetime_failures:
             return 'project_service_unavailable'
@@ -1699,6 +1707,15 @@ class Runner:
 
     # ---- sessions ----------------------------------------------------------------------------
     def begin_session(self, provider, model, effort, first_text, *, contained_predecessor=None):
+        # Publication, reservation, start and first send share shutdown's cleanup
+        # mutex. Shutdown announces its intent before waiting for construction.
+        with getattr(self, '_check_mutex', contextlib.nullcontext()):
+            if getattr(self, '_shutdown_requested', False) or getattr(self, '_checks_stopped', False):
+                return False
+            return self._begin_session(provider, model, effort, first_text,
+                                       contained_predecessor=contained_predecessor)
+
+    def _begin_session(self, provider, model, effort, first_text, *, contained_predecessor=None):
         """True when started. The first message is sent now, or on resume when paused (owner F5: a session may
         start while paused, but nothing is sent to it until resume)."""
         pol = self.policy
@@ -1765,6 +1782,8 @@ class Runner:
                     raise OSError('the successor has no sealed container route')
                 s.adapter.deadline_ns = min(s.adapter.deadline_ns, contained_predecessor.deadline_ns)
             from .adapters.contained_transport import ContainedTransport
+            if getattr(self, '_shutdown_requested', False) or getattr(self, '_checks_stopped', False):
+                raise OSError('Runner shutdown has closed session startup.')
             if isinstance(s.adapter, ContainedTransport):
                 with self._check_mutex:
                     self._require_contained_owner()
@@ -2941,6 +2960,7 @@ class Runner:
             self._lock_fd = None
 
     def shutdown(self):
+        self._shutdown_requested = True
         errors = []
 
         def attempt(action, *args, **kwargs):
@@ -2950,10 +2970,11 @@ class Runner:
                 errors.append(error)
                 return None
 
-        try:
-            self._shutdown_sessions(attempt)
-        finally:
-            attempt(self._release_check_authority)
+        with getattr(self, '_check_mutex', contextlib.nullcontext()):
+            try:
+                self._shutdown_sessions(attempt)
+            finally:
+                attempt(self._release_check_authority)
         if len(errors) == 1:
             raise errors[0]
         if errors:
