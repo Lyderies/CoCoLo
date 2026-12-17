@@ -185,6 +185,16 @@ def _canonical_escapes(text):
     return re.sub(r'%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}', lambda match: match[0].lower(), text)
 
 
+def _merge_spans(spans):
+    merged = []
+    for start, end in sorted(spans):
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 def _form_pattern(form, wrapped=False):
     if wrapped:
         return (_BASE64_WRAP + '?').join(re.escape(char) for char in form)
@@ -409,19 +419,17 @@ class ResultScrubber:
         spans = list(self._short_base64_spans(value))
         if protected and spans:
             raise ValueError(REFUSAL)
-        if spans:
-            pieces, cursor = [], 0
-            for start, end in spans:
-                pieces.extend((value[cursor:start], '[removed]'))
-                cursor = end
-            value = ''.join((*pieces, value[cursor:]))
         for matcher in (self._protected_matchers if protected else self._matchers):
-            value = matcher.sub('[removed]', value)
+            spans.extend(match.span() for match in matcher.finditer(value))
         if not protected:
             for matcher in _shape_patterns():
-                value = matcher.sub((lambda match: match[1] + '[removed]')
-                                    if matcher is _SECRET_ASSIGNMENT else '[removed]', value)
-        return value
+                spans.extend((match.end(1) if matcher is _SECRET_ASSIGNMENT else match.start(), match.end())
+                             for match in matcher.finditer(value))
+        pieces, cursor = [], 0
+        for start, end in _merge_spans(spans):
+            pieces.extend((value[cursor:start], '[removed]'))
+            cursor = end
+        return ''.join((*pieces, value[cursor:]))
 
     def _scrub(self, value, protected=False):
         if isinstance(value, str):
@@ -662,16 +670,15 @@ class ResultScrubber:
             if len(continuation) != len(text) - prefix or closing:
                 self._end_continuation(key)
             text = text[:prefix] + text[prefix + consumed:]
-        self._replace_short_spans(slots, list(self._short_base64_spans(text, closing, encoded_context)))
-        text = ''.join(node[field] for _, node, field in slots)
-        # Apply each pattern to the current text, distributing edits into original
-        # fields. No held bytes ever migrate to a different frame or item.
+        # Discover every kind of match before rewriting any source bytes.
+        # Otherwise a short decoded match can hide an overlapping raw value.
+        spans = list(self._short_base64_spans(text, closing, encoded_context))
         known_tail = self._tail(text, left_context) if not closing else 0
         for matcher in (*self._matchers, *_shape_patterns()):
             matches = list(matcher.finditer(text))
             # A complete interior may still acquire a final sextet/padding in
             # the next frame. Hold it until the longer complete form resolves.
-            for match in reversed(matches):
+            for match in matches:
                 start = match.start(0)
                 if matcher in self._matchers and known_tail and match.start() >= len(text) - known_tail:
                     continue
@@ -688,11 +695,10 @@ class ResultScrubber:
                     auth_tail = len(text) - match.end()
                 elif matcher not in self._matchers and match.end() == len(text) and not closing:
                     self._start_continuation(key)
-                self._replace(slots, start, match.end(), '[removed]')
-            updated = ''.join(node[field] for _, node, field in slots)
-            if updated != text:
-                text = updated
-                known_tail = self._tail(text, left_context) if not closing else 0
+                spans.append((start, match.end()))
+        self._replace_short_spans(slots, _merge_spans(spans))
+        text = ''.join(node[field] for _, node, field in slots)
+        known_tail = self._tail(text, left_context) if not closing else 0
         # Ambiguous punctuation must never disappear merely because it was
         # delivered in smaller frames. Refuse at the existing hold limit.
         if auth_tail >= MAX_AUTH_DOTS:
