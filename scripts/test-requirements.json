@@ -10263,6 +10263,29 @@
   "source": "tests/requirements/s46r.json#RT2-REVIEW-6",
   "statement": "The review_invalid_spec next step names the task object and its allowed job types."
  },
+ "RU-1": {
+  "checks": [
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_every_known_review_refusal_has_fixed_guidance",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_exit_zero_refusal_has_runner_owned_guidance",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_guidance_import_failure_makes_the_review_step_unreadable",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_guidance_lookup_exceptions_make_the_review_step_unreadable",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_invalid_exit_zero_refusals_are_unreadable",
+   "codex:tests.test_review_runner.ReviewStepRefusalTests.test_unconfirmed_process_exit_makes_the_review_step_unreadable",
+   "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_failed_process_surfaces_only_the_known_code_fixed_guidance_and_step",
+   "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_invalid_failed_process_replies_are_unreadable",
+   "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_review_command_and_saved_step_show_the_process_refusal"
+  ],
+  "source": "tests/requirements/g4ru.json#RU-1",
+  "statement": "A non-zero review step with one well-formed refusal object and a known reason code surfaces that code, fixed guidance and the step name. Unavailable or invalid replies remain review_step_unreadable, and the existing login-busy retry stays unchanged."
+ },
+ "RU-2": {
+  "checks": [
+   "codex:tests.test_review_runner.ReviewCommandTests.test_learning_review_prints_and_saves_fixed_step_refusal",
+   "codex:tests.test_review_step_stop_process.ReviewStepRefusalTests.test_review_command_and_saved_step_show_the_process_refusal"
+  ],
+  "source": "tests/requirements/g4ru.json#RU-2",
+  "statement": "The review command and saved step reply carry the refusal code; the review wrapper saves the stage reply and prints its reason code."
+ },
  "RUN-PKG": {
   "checks": [
    "codex:tests.test_golive_acceptance.AcceptanceTests.test_A1_existing_runner_import_assertion_unchanged",
