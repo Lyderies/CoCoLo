@@ -317,6 +317,26 @@ class ContainedPreparationTests(unittest.TestCase):
         self.assertEqual(before, set(self.fixture.state.root.rglob('*')))
         self.assertEqual([], list(self.share.iterdir()))
 
+    @requirements('G4A0-AB11', why_not_scenario='An accessor-boundary alias to an unprotected root must refuse before entering allocation.')
+    def test_name_only_machine_nonprotected_accessor_alias_never_enters_allocation(self):
+        alias = self.base/'share-alias'
+        alias.symlink_to(self.share, target_is_directory=True)
+        self.runtime.platform = 'darwin'
+        self.runtime.machine = 'cocolo'
+        self.runtime.workspace_base = None
+        # The production accessor canonicalizes machine roots. Exercise the
+        # defensive alias check at its boundary so protected-root checks cannot
+        # mask its removal (the target is the otherwise accepted shared folder).
+        self.assertFalse(cr.overlaps_protected(str(self.share), cr.protected_roots(self.runtime.state_root)))
+        with mock.patch.object(cr, 'contained_share_root', return_value=str(alias)), \
+                mock.patch.object(custody, 'folder_identity', wraps=custody.folder_identity) as identity, \
+                mock.patch.object(custody, '_mark_contained_workspace') as mark, \
+                mock.patch.object(custody, '_private_child_at') as allocate:
+            self.refuse_at_export('unknown or aliased')
+            identity.assert_not_called()
+            mark.assert_not_called()
+            allocate.assert_not_called()
+
     @requirements('N094-1', 'N094-2', 'N094-4', why_not_scenario='Real bridge preparation and production mount guard, without starting an engine.')
     def test_contained_export_is_private_separate_and_accepted_by_launch_guard(self):
         artifact, data = self.build(contained=True, runtime=self.runtime)

@@ -188,6 +188,17 @@ class ResolverTests(StateCase):
             self.assertIsInstance(found, cr.MachineSpec, system)
             self.assertEqual('cocolo-two', found.name)
 
+    @requirements('G4A0-AB1', why_not_scenario='The running-machine stand-in is scoped to resolver inspection; all other engine commands are forbidden.')
+    def test_running_machine_fixture_never_masks_extra_inspect_or_direct_run(self):
+        self.write({'machine': self.machine()})
+        with mock.patch.object(cr.SubprocessPodman, '__call__', side_effect=no_podman):
+            self.assertEqual('cocolo', container_launch.machine_for(self.state, system='darwin').name)
+            runner = cr.SubprocessPodman()
+            with self.assertRaisesRegex(AssertionError, 'a podman command was issued'):
+                cr.inspect_machine(runner, user_settings.load(self.state).machine.spec())
+            with self.assertRaisesRegex(AssertionError, 'a podman command was issued'):
+                runner(['run', 'image'], 1)
+
     @requirements('S19b-2')
     def test_no_machine_on_a_mac_refuses_and_elsewhere_runs_podman_directly(self):
         refused = container_launch.machine_for(self.state, system='darwin')

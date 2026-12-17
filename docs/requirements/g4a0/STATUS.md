@@ -1,77 +1,85 @@
-# G4 A0 status — AB1 / AB11, sub-gate 4.2
+# G4 A0 fix round 1 — AB1 / AB11
 
-Builder complete, uncommitted by explicit instruction. Branch `fix/113-a0`, base
-`731b59aab`. Runner remains OFF. No install, push, container enablement or real
-engine run. Primary owns red then green commits and acceptance/native review.
+COCOLO-EXCEPTION builder g4-a0-fix1, branch fix/113-a0, base 1b01ee19d.
+Runner stays OFF. No install, push, merge or real engine run. Only the requested
+T1/T2/R1/R2/R3 corrections are in scope. Tests are prepared but UNCOMMITTED.
+The required tests-first commit is blocked: tools/commit.sh cannot create the
+Git index lock in the control checkout metadata; the require_escalated retry
+was rejected with "approval request failed". No fixture or product correction
+has been applied, preserving the required tests-first commit order.
 
-## Requirement → red → green
+## Requirement and red evidence
 
-Requirements were written in REQUIREMENTS.md before tests or product edits.
-`G4A0-AB1` and `G4A0-AB11` are registered in tests/requirements/g4a0.json.
+- T2: new ResolverTests.test_running_machine_fixture_never_masks_extra_inspect_or_direct_run
+  is red on the original fixture: the out-of-resolver inspection fails to raise.
+  Initial targeted run: 11 tests / 2.404 s, one failure, zero errors.
+- T1/R2: new ContainedPreparationTests.test_name_only_machine_nonprotected_accessor_alias_never_enters_allocation
+  is green with A0 and red when only the name-only raw alias input is disabled
+  (`raw = None`): 1 test / 2.367 s, one failure. Mutation restored immediately.
+  The alias points to the otherwise accepted, non-protected shared root. The
+  test supplies it at the accessor boundary, checking the exact alias refusal
+  and asserting folder_identity, custody marking and allocation are not called.
+  This is defensive boundary coverage: production contained_share_root
+  (container_runtime.py:1744–1750) delegates to egress_share_root
+  (container_launch.py:768–793), which calls machine_workspace_root
+  (container_runtime.py:1270–1298). That function canonicalizes with _canonical
+  at :1279 and returns the resolved path at :1298. Thus production name-only
+  roots are already canonical; this test deliberately preserves alias spelling
+  at the boundary so other protected-root refusals cannot mask guard removal.
+- R1: StoredMachineResolutionTests.test_missing_podman_with_empty_path_returns_plain_refusal
+  already green on A0: missing fixed-path engine plus empty PATH returns
+  podman_missing, never raises, creates a container or invokes run_guarded.
+  No product change needed: SubprocessPodman.path (container_runtime.py:818–826)
+  uses PODMAN_PATHS (:208), never PATH. Production ProjectDriver calls
+  launcher_for without runtime_options (project_driver.py:653); launcher_for
+  (:854–863) passes no runner, runtime_for (:758–765) constructs the runtime,
+  whose default is the same SubprocessPodman() (container_runtime.py:1776).
+  MachineBoundPodman (:1362–1365) preserves its podman_path. The watchdog
+  receives runner.path() (container_launch.py:1772–1776), then constructs the
+  explicitly pinned client (process_tree.py:1158). Injected engines belong to
+  test seams; production launch does not configure a different binary.
+- Existing assertion changes: none; see assertions.md. No new modules/IDs.
 
-- AB1: `tests.test_container_machine.StoredMachineResolutionTests` covers Darwin
-  missing/stopped/running stored machines, unreadable settings, and unchanged
-  Linux resolution. Missing/stopped returned a MachineSpec on base; running did
-  not inspect. All five now pass. Refusal tests reach production runtime launch
-  and prove only the named machine inspect occurs, with no default/direct run.
-- AB11: `ContainedPreparationTests.test_name_only_machine_checks_resolved_root_instead_of_workspace_base`
-  failed on base (an unrelated aliased Linux base incorrectly refused a safe Mac
-  root); now passes. Companion
-  `test_name_only_machine_resolved_protected_alias_refuses_before_allocation`
-  proves a resolved state alias refuses before allocating anything in state.
-- Final pre-code red run: 7 tests / 2.715 s, 4 failures, no errors. The protected
-  alias, unreadable-settings and Linux companion checks already passed on base.
-- Product edits: only `machine_for` in container_launch.py; contained_export's
-  raw alias-check input now uses the resolved root for a name-only machine.
-  Every contained-custody entry guard is preserved; structural audit passes.
-- Existing assertions changed: **none**. Machine-wiring fixture now supplies a
-  fake inspection for the resolver's default runner, retaining runtime engine
-  injection and real SubprocessPodman type checks. No new modules or module moves.
+## R3: Linux name-only runtimes are reachable
+
+ContainerRuntime accepts machine without machine_spec without a platform gate
+(container_runtime.py:1753–1755, :1785–1808). HealthContainers._sweep converts
+MachineSpec to its name (:163–164), then constructs a runtime using only machine
+(:194–197); _network_maintenance also does so (:262). These paths are not gated
+to Darwin. A stored setting on Linux returns its spec unchanged
+(container_launch.py:379–389). egress_share_root handles a name-only runtime
+independently of platform (:775–783). Existing preparation/guard coverage
+exercises the name-only branch. No additional behavior change is required.
 
 ## Validation
 
-All named runs used the control checkout's tools/run-tests.sh, this worktree,
-branch fix/113-a0 and COCOLO_SKIP_REAL_PODMAN=1. No test remains running.
-
-- Final affected wrapper: **294 tests / 42.057 s**, 14 failures + 21 errors;
-  `metadata_errors: []`. Included all five requested modules, machine wiring,
-  lifetime-cap, activation and review-verdict. Contained preparation **40/40
-  PASS**; launch **49 tests PASS (1 platform skip)**; all seven A0 checks PASS.
-- Paired baseline with the same tests/fixtures and base production files:
-  **294 tests / 39.063 s**, 18 failures + 21 errors. Final adds **no failing test
-  identities** and removes exactly the four A0 regression failures. Base source
-  was temporarily restored only for that run, then final source restored before
-  final validation. Remaining failures include unavailable native host scratch,
-  guest mount refusal mismatches, machine launch/recovery consequences, and the
-  sandbox activation boot-identity assertion. This is not full native green proof.
-- Required parallel run covers all three touched test modules plus lifetime-cap
-  and activation. `metadata_errors: []`; **G4A0-AB1 and G4A0-AB11 demonstrated**.
-  Overall run is red on the same native scratch/mount/activation dependencies.
-- Root wrapper: tests.test_generate_test_metadata + tests.test_s1_launch_metadata:
-  **9 PASS / 17.861 s**, `metadata_errors: []`. Review-verdict metadata gate passes
-  in the final affected run. Full repository ruff 0.16.3 and diff --check PASS.
-- Catalogue regenerated twice identically: SHA256
-  `72a284805776fd9941426972dde457c29bff9461fcfaa48b2961a957b11a2632`.
-
-## Primary commit order
-
-First commit REQUIREMENTS.md, requirement registration, new tests and regenerated
-catalogue (red against base production). Then commit the two product fixes and
-machine-wiring fixture adjustment (green for A0). No existing assertions need
-owner disposition. Raw temporary transcripts are retained under
-`/private/tmp/g4a0-*` and wrapper directories for owner cleanup; this status is
-the durable scrubbed evidence summary.
+- A0 named wrapper (all ten modules listed below): 298 tests / 39.731 s;
+  15 failures + 22 errors, metadata_errors: []. Contained preparation 41 PASS;
+  launch 49 PASS (one platform skip). The new T2 regression remains red;
+  remaining failures include guest mount expectations, native scratch/socket
+  restrictions and activation identity. This is not native green evidence.
+- Root metadata gates: 9 PASS / 18.173 s, metadata_errors: [].
+- Required parallel metadata run: all three touched modules / 39.8 s,
+  metadata_errors: []; machine 52 tests (11 failures), wiring 37 tests
+  (2 failures, 9 errors), preparation passes. No run remains in flight.
+- Ruff 0.16.3 and diff --check pass.
+Catalogue regenerated twice byte-identically: SHA256
+`b30a69a1cc23493f8695e9ef3ea20fa41bdd321070d0a667f84c73f266c46ed5`.
+T2 remains intentionally red until the tests-first commit is permitted.
+Pending T2 and R2 comment correction after committing tests: scope the inspect_machine patch inside a wrapper around
+machine_for only, and forward *args/**kwargs to the real inspect_machine with
+the synthetic runner. Keep the runtime engines and SubprocessPodman type
+checks. Update the contained_export comment to explain canonical machine roots
+and explicit-base alias refusal; preserve every first-statement custody guard.
+Raw run transcripts remain in wrapper temporary directories for owner cleanup.
 
 ## Outgoing hand-offs
 
-**H-G4A0-1** — source: container_launch.py:367 and contained_custody.py:129;
-receiver: primary / N lane at G4 sub-gate 4.2; proof class: **native**.
-Replay the complete affected module set before acceptance:
-`tests.test_contained_preparation tests.test_container_launch tests.test_container_machine tests.test_golive_mounts tests.test_host_paths tests.test_container_machine_wiring tests.test_lifetime_cap_guard tests.test_golive_activation tests.test_review_verdict_required`.
-Include **tests.test_golive_mounts_socket** for the separate native socket fixture;
-test_container_launch contains real fork/policy and platform socket/process
-proofs, test_host_paths includes the native host-scratch subprocess proof, and
-activation includes boot/process identity. Keep real Podman skipped. Require
-`metadata_errors: []`, resolve/disposition the baseline mount/scratch failures,
-and run the normal primary affected/review gates. No acceptance or activation is
-claimed by the sandbox results; the runner stays OFF.
+**H-G4A0-1** — receiver: primary / N lane at G4 sub-gate 4.2; proof: native.
+Source: container_launch.py:367; contained_custody.py:129.
+Replay with real Podman skipped, requiring metadata_errors: []:
+`tests.test_contained_preparation tests.test_container_launch tests.test_container_machine tests.test_golive_mounts tests.test_host_paths tests.test_container_machine_wiring tests.test_lifetime_cap_guard tests.test_golive_activation tests.test_review_verdict_required tests.test_golive_mounts_socket`.
+Socket/process modules: test_container_launch (fork/policy/socket), test_host_paths
+(native scratch subprocess), test_golive_activation (boot/process identity),
+test_golive_mounts_socket (socket fixture). Primary owns native affected/review
+acceptance and disposition of the earlier documented baseline/digest-pin failures.

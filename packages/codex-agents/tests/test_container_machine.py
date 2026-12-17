@@ -260,6 +260,24 @@ class StoredMachineResolutionTests(unittest.TestCase):
         self.assertEqual(('machine', 'inspect', 'cocolo'), self.fake.raw_calls[0])
         self.assertTrue(all('podman-machine-default' not in call for call in self.fake.raw_calls))
 
+    @requirements('G4A0-AB1')
+    def test_missing_podman_with_empty_path_returns_plain_refusal(self):
+        with mock.patch.object(container_launch, 'SubprocessPodman', cr.SubprocessPodman), \
+                mock.patch.dict(os.environ, {'PATH': ''}), \
+                mock.patch.object(cr, 'PODMAN_PATHS', ('/nonexistent/cocolo/podman',)), \
+                mock.patch.object(cr, 'run_guarded', side_effect=AssertionError('no engine may run')) as run:
+            result = container_launch.machine_for('/state', system='darwin')
+            self.assertIsInstance(result, cr.Refusal)
+            self.assertEqual('podman_missing', result.reason)
+            self.assertIn('podman is not installed', result.message)
+            self.assertNotIn('Traceback', result.message)
+            runtime = container_launch.runtime_for('project', result, login_recovery=False)
+            with mock.patch.object(cr, 'reviewed_image_problems', return_value=[]):
+                self.assertEqual(result, runtime.launch(mock.Mock(image='image'),
+                                                       lambda _: self.fail('container created')))
+            run.assert_not_called()
+        self.assertEqual([], self.fake.raw_calls)
+
 
 class MachineInitTests(unittest.TestCase):
     __why_not_scenario__ = 'A fake podman client; no real machine.'
