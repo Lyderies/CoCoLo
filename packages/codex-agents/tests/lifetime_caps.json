@@ -4291,7 +4291,7 @@
    "ends": "Pre-registration account identity reads are removed on reply, failure or WAIT_SECONDS expiry; close cancels them and closes their connections. No run or writer reservation is held while waiting.",
    "kind": "count",
    "test": "test_identity_read_queue_admits_again_after_passing_its_limit"
-  },
+   },
   "runner_store.py::_path": {
    "checks": 1,
    "kind": "validation",
@@ -4330,7 +4330,7 @@
    "kind": "bytes",
    "ends": "A reconciliation note body over MAX_RECONCILE_NOTE_BYTES (1024) is refused per write; one owner-only note per skipped login, removed when the owner reconciles it.",
    "test": "test_notes_are_owner_only_and_bounded"
-  },
+   },
   "login_store.py::_mask": {
    "checks": 1,
    "kind": "count",
@@ -4359,7 +4359,7 @@
    "kind": "bytes",
    "ends": "A proxy ownership record over PROXY_RECORD_MAX_BYTES is treated as unreadable per call (the proxy is refused and preserved, never reused); nothing is counted or kept.",
    "test": "test_every_record_tamper_refuses_and_preserves_container"
-  },
+   },
   "runner_policy.py::_read": {
    "checks": 2,
    "kind": "bytes",
@@ -4370,7 +4370,7 @@
    "checks": 1,
    "kind": "validation",
    "ends": "Validates one policy object against the fixed 64 KiB format bound; rejects without changing stored bytes."
-  },
+   },
   "runner_store.py::_run_layout": {
    "checks": 1,
    "kind": "bytes",
