@@ -2498,11 +2498,20 @@
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removal_error_keeps_custody_and_prevents_start",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removes_created_child_and_never_starts",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_registration_and_bound_and_unbound_start_refuse_runner_off",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_registration_is_exclusive_even_after_owner_removes_its_row",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_removed_preparation_cannot_be_registered_again_by_its_owner",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_runner_off_after_verification_refuses_at_engine_start_boundary",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_runner_off_while_waiting_for_preparation_lock_refuses_before_create",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_runner_switched_off_after_create_never_reaches_engine_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unbound_classification_uses_actual_runtime_and_resolves_it_once",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unbound_launcher_refuses_export_even_when_runner_is_on",
-   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unregistered_private_workspace_cannot_be_used_as_child_export"
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unregistered_private_workspace_cannot_be_used_as_child_export",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unresolved_namespace_refuses_before_create",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_workspace_fspath_is_the_authorized_and_mounted_source",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_new_machine_still_refuses_an_unregistered_workspace",
+   "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_postcreate_preparation_error_keeps_runner_session_and_writer",
+   "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_precreate_preparation_refusal_retires_runner_session"
   ],
   "source": "tests/requirements/g4c.json#G4C-1",
   "statement": "AB3: explicit activation-gated production preparation uses the same approved launch runtime and trusted config; effective mount inspection and contained identity verification follow create and precede start, mismatches remove the created container, removal errors retain custody, and only the export reaches the child."
@@ -2515,15 +2524,18 @@
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_independent_stop_waits_between_intent_check_and_create",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_missing_journal_without_child_death_proof_retains_custody",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_ownerless_contained_cleanup_retains_trees",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_primitive_death_does_not_skip_composite_stop_and_cleanup",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_child_stop_precedes_cleanup_and_failed_stop_is_retryable",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removal_error_keeps_custody_and_prevents_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_queued_stop_receives_full_started_metadata",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_recorded_child_death_allows_cleanup_after_production_journal_pruning",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_refused_child_death_survives_journal_pruning",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_refused_child_death_survives_stop_journal_failure_and_pruning",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_requested_stop_waits_between_intent_check_and_create",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_retry_stop_waits_between_intent_check_and_create",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_shutdown_stops_every_associated_child_before_cleanup",
-   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_stale_death_generation_cannot_authorize_tree_removal"
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_stale_death_generation_cannot_authorize_tree_removal",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not"
   ],
   "source": "tests/requirements/g4c.json#G4C-2",
   "statement": "AB4: production preparation cleanup stops every associated child and proves it gone before removing contained trees; uncertain stop retains custody through discard, shutdown and retry. Positive launcher child-death proof survives settled-journal pruning; missing journal state alone never authorizes cleanup."
@@ -4189,6 +4201,8 @@
    "codex:tests.test_golive_profiles.ProtectedRootsLauncherTests.test_every_launcher_caller_refuses_plainly_when_the_private_scratch_is_unknown",
    "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_a_networked_write_launch_validates_the_plan_before_its_network_or_container",
    "codex:tests.test_golive_profiles.RunnerWriteMountPlanTests.test_every_write_launch_validates_the_separate_runner_write_mount_plan_first",
+   "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_postcreate_preparation_error_keeps_runner_session_and_writer",
+   "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_precreate_preparation_refusal_retires_runner_session",
    "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_read_only_dispatch_still_refuses_writable_config",
    "codex:tests.test_golive_profiles.RunnerWriteProfileTests.test_runner_write_profile_is_the_only_writable_route",
    "codex:tests.test_golive_u21_checklist.FixtureGrammarTests.test_u9_fixture_uses_the_accepted_provider_grammar"
@@ -12027,6 +12041,8 @@
    "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_changed_between_intent_and_start_refuses_before_podman",
    "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call",
    "codex:tests.test_container_machine_wiring.TransitionTests.test_after_a_restart_the_recorded_machine_is_stopped_even_with_the_setting_removed",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_new_machine_still_refuses_an_unregistered_workspace",
    "codex:tests.test_container_machine_wiring.TransitionTests.test_the_launch_record_keeps_a_valid_machine_only",
    "codex:tests.test_container_machine_wiring.TransitionTests.test_the_watchdog_of_a_started_container_keeps_its_machine"
   ],

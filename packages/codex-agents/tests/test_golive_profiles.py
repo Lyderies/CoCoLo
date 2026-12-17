@@ -116,6 +116,38 @@ class RunnerWriteProfileTests(LauncherFixture, unittest.TestCase):
         self.assertEqual([], self.podman.commands('create'))
         self.assertEqual('intent', self.journal.entry(self.token)['state'])
 
+    @requirements('G4C-1', 'GL-LAUNCH-1')
+    def test_precreate_preparation_refusal_retires_runner_session(self):
+        from codex_agents.codex_preparation import PreparationError
+        launcher = self.launcher()
+        # A bound preparation owner rejects this unregistered ordinary workspace.
+        with mock.patch.object(container_launch, 'SETTINGS', launcher.config):
+            container_launch.bind_preparation_launcher(launcher, launcher.runtime)
+            with self.assertRaises(PreparationError):
+                launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
+                    workspace=self.workspace, run_tag='0'*32, deadline_ns=self.deadline(), networked=False)
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertFalse(child_launch.runner_session_active())
+
+    @requirements('G4C-1', 'GL-LAUNCH-1')
+    def test_postcreate_preparation_error_keeps_runner_session_and_writer(self):
+        from codex_agents.codex_preparation import PreparationError
+        launcher = self.launcher()
+        launch = launcher.runtime.launch
+        def uncertain(*args):
+            result = launch(*args)
+            self.assertNotIsInstance(result, container_launch.Refusal)
+            raise PreparationError('preparation_not_authorized')
+        with mock.patch.object(launcher.runtime, 'launch', side_effect=uncertain):
+            with self.assertRaises(PreparationError):
+                launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
+                    workspace=self.workspace, run_tag='0'*32, deadline_ns=self.deadline(), networked=False)
+        self.assertEqual(1, len(self.podman.commands('create')))
+        self.assertTrue(child_launch.runner_session_active())
+        self.assertIn(self.token, launcher._bound)
+        selected = launcher._bound[self.token][1]
+        self.assertIsNotNone(selected.writer._container)
+
     @requirements('GL-LAUNCH-1')
     def test_runner_write_profile_is_the_only_writable_route(self):
         base = container_launch.ContainerLaunchConfig('image', 'profile')

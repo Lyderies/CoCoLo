@@ -349,6 +349,90 @@ class ContainedPreparationLaunchTests(unittest.TestCase):
         return owner
 
     @requirements('G4C-1')
+    def test_registration_is_exclusive_even_after_owner_removes_its_row(self):
+        lane, handle, prepared = self.prepare()
+        other = self.unbound_launcher()
+        container_launch.bind_preparation_launcher(other, other.runtime)
+        for removed in (False, True):
+            if removed:
+                self.assertTrue(self.launcher.stop_preparation(prepared.workspace))
+            with self.subTest(removed=removed), self.assertRaises(self.prep.PreparationError):
+                other.register_preparation(prepared, other.runtime)
+            self.assertFalse(other.stop_preparation(prepared.workspace))
+
+    @requirements('G4C-1')
+    def test_removed_preparation_cannot_be_registered_again_by_its_owner(self):
+        lane, handle, prepared = self.prepare()
+        self.assertTrue(self.launcher.stop_preparation(prepared.workspace))
+        with self.assertRaises(self.prep.PreparationError):
+            self.launcher.register_preparation(prepared, lane._runtime)
+
+    @requirements('G4C-1')
+    def test_unbound_classification_uses_actual_runtime_and_resolves_it_once(self):
+        lane, handle, prepared = self.prepare()
+        other = self.unbound_launcher()
+        # Construction root is deliberately different from the runtime used to launch.
+        other.runtime.launch_config = container_launch.ContainerLaunchConfig('image', 'profile',
+            workspace_base=str(prepared.workspace.parent / 'elsewhere'))
+        with mock.patch.object(other, 'current_runtime', return_value=self.launcher.runtime) as resolve:
+            with self.assertRaises(self.prep.PreparationError):
+                other.start(self.bridge_id, ('/usr/bin/true',), workspace=prepared.export,
+                    run_tag='a'*32, deadline_ns=time.monotonic_ns()+60_000_000_000)
+        self.assertEqual(1, resolve.call_count)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4C-1')
+    def test_unresolved_namespace_refuses_before_create(self):
+        other = self.unbound_launcher()
+        with mock.patch('codex_agents.container_runtime.contained_share_root', side_effect=ValueError('unknown')):
+            with self.assertRaises(self.prep.PreparationError):
+                other.start(self.bridge_id, ('/usr/bin/true',), workspace=self.workspace,
+                    run_tag='a'*32, deadline_ns=time.monotonic_ns()+60_000_000_000)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4C-1')
+    def test_workspace_fspath_is_the_authorized_and_mounted_source(self):
+        lane, handle, prepared = self.prepare()
+        ordinary = Path(self.workspace)
+        other = self.unbound_launcher()
+        class SplitPath:
+            def __fspath__(self):
+                return str(ordinary)
+            def __str__(self):
+                return str(prepared.export)
+        other.start(self.bridge_id, ('/usr/bin/true',), workspace=SplitPath(),
+            run_tag='a'*32, deadline_ns=time.monotonic_ns()+60_000_000_000)
+        [create] = self.podman.commands('create')
+        self.assertIn('--volume=' + os.path.realpath(ordinary) + ':/workspace:ro', create)
+
+    @requirements('G4C-2')
+    def test_queued_stop_receives_full_started_metadata(self):
+        lane, handle, prepared = self.prepare()
+        check = self.journal.check_intent
+        def queued(*args):
+            check(*args)
+            partial = container_launch.StartedContainer(self.token,
+                self.journal.entry(self.token)['container_name'], '', '')
+            self.launcher._stop_record(partial, 'run_ended', None)
+        with mock.patch.object(self.journal, 'check_intent', side_effect=queued):
+            started = self.launch(prepared)
+        self.assertEqual(started, self.launcher._stops[self.token].started)
+
+    @requirements('G4C-2')
+    def test_primitive_death_does_not_skip_composite_stop_and_cleanup(self):
+        lane, handle, prepared = self.prepare()
+        self.journal.runner_custody(self.token)
+        started = self.launch(prepared)
+        self.launcher._record_stop(self.token, 'launch_refused', True, 'primitive gone')
+        with mock.patch.object(self.journal, 'custody_closed', return_value=False), \
+                mock.patch.object(self.launcher, 'complete_custody', return_value=False) as cleanup:
+            self.assertFalse(self.launcher.stop(started, now=True))
+            self.assertFalse(self.launcher._stops[self.token].gone)
+        with mock.patch.object(self.launcher, 'complete_custody', return_value=True) as cleanup:
+            self.assertTrue(self.launcher.stop(started, now=True))
+            cleanup.assert_called()
+
+    @requirements('G4C-1')
     def test_noncanonical_symlink_dotdot_cannot_select_another_mount(self):
         lane, handle, prepared = self.prepare()
         other = prepared.export.parent / 'other'

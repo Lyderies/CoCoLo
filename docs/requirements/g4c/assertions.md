@@ -92,3 +92,25 @@ malformed listings and injected recovery exceptions. The shared fixture now uses
 real private/shared custody allocation and `register_preparation`; no owner fields,
 verifier, machine guard or launch check are mocked. Fixture-only switch patches
 restore automatically; the shipped runner remains OFF.
+
+## Fix round 2 — confirmed review 20261218-024030
+
+S19b-2c regression restored (supersedes the two Fix round 1 completion adaptations):
+- Removed/corrupt setting: PreparationError('preparation_not_authorized') ->
+  ContainerLaunchRefused with exact machine_not_set / machine_setting_unreadable;
+  zero additional engine calls and zero containers remain asserted.
+- Machine set after service start: refused / journal intent -> trusted fresh
+  preparation, successful launch on cocolo and journal started without restart.
+  Unregistered-workspace refusal remains a separate G4C-1/S19b-2c test with
+  unchanged no-create assertions. A second witness rejects the old export, starts
+  fresh on cocolo-b and stops both children on their recorded machines. The
+  two-machine fake exposes process/monitor files on both available machines;
+  production mount, start, deadline and stop verification remain enabled.
+
+G4C-1/2 and GL-STORE-9 authorize the following AST inventory re-pins. No process
+call, spawn site, release digest, activation gate or stop-success assertion changed.
+
+| Inventory key | Old | New |
+| --- | --- | --- |
+| `codex_agents/codex_preparation.py` | `98f3dccc4ae4d2f36fbe4eda9883510e1a43c9330c9ef29a972ea840282e814e` | `e87d40a54e4fcb25f068e664dac494c1b53f0c9c48a9625c422a259e89a6f6cd` |
+| `codex_agents/container_launch.py` | `9d6b85498934d10b4621513a87614f0a6ebef30dec31e02e5efc3c76abcb8091` | `363e7a083c3e7dba023f78dd8b5977750d5b7d52bc9b8c3cf1870b4e7f638862` |

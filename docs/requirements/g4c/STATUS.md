@@ -1,68 +1,95 @@
-# G4C status — Fix round 1, fixture alignment completion
+# G4C status — Fix round 2 (LAST)
 
-COCOLO-EXCEPTION via tools/cocolo-builder.sh. Completion of Fix round 1 only;
-worktree `g4c`, branch `fix/113-c`, starting HEAD `f8ad8cd63`. Changes are
-uncommitted; no git commit attempted. Product files, shipped runner switch,
-activation blockers and release records are unchanged. Runner remains OFF.
+COCOLO-EXCEPTION via tools/cocolo-builder.sh. Worktree `g4c`, branch `fix/113-c`,
+base `959da4510`. **Uncommitted: no git commit attempted.** This section supersedes
+all current-status claims in the historical records below. Runner and containers
+remain OFF; SETTINGS, ACTIVATION_BLOCKERS, release records and version are unchanged.
+All named runs finished; no full/heavy run was started. Native acceptance is OPEN.
 
-The machine fixture now binds via production `bind_preparation_launcher`, also
-called by `ProjectRuntime.bind_preparation`, allocates real private/shared custody
-and registers the original export. Private scratch and mode-0700 shared roots
-satisfy the real custody checks. Recovery isolation and fault tests retain all
-assertions. The two S19b-2c expectation adaptations are recorded old -> new in
-assertions.md (D1849): removed/corrupt setting -> preparation refusal; a newly
-configured intent on an originally unavailable runtime -> refusal of the
-unregistered workspace, keeping the intent and allocating no child.
+Read the latest confirmed review `040-g4-c-confirm-run-20261218-024030`, including
+authoritative vresult.json and worker result.json. Implemented only the six requested
+findings, preserving registered-export admission, cleanup retry, prepared snapshots
+and the common off-state guard.
 
-Audit: searched every test caller of `require_contained_owner`, contained lane
-construction, `contained_export`, owner binding/registration and launcher
-construction/factories. `test_container_launch` already reaches
-`ProjectRuntime.bind_preparation`; `test_contained_preparation` already supplies
-the bound owner. Machine-runtime-only tests do not use launcher.start; the
-launcher in `test_container_machine` is watchdog-only. Other launcher fixtures
-(launch_journal, stop, recovery, hold_lifecycle, health_containers, golive_identity,
-profiles, orphans, activation, golive_recovery and s26_container_dispatch) use
-ordinary workspaces, runner sealing or stop/recovery-only records, not unbound
-preparation exports. No additional fixture correction was needed.
+## Fixes and evidence
 
-Validation and limitations:
+The launch witnesses below are in `test_container_launch.ContainedPreparationLaunchTests`.
+The requirements were recorded before the red run; the primary can commit the three
+red-test files separately from product changes.
 
-- Baseline named machine/lifetime/activation wrapper: **61 tests / 8.267 s,
-  2 failures / 11 errors**. Ten errors match the primary's owner-refusal set;
-  the extra unavailable-machine start error reports `guest_mounts_incomplete`.
-- Final focused wrapper: **61 tests / 8.371 s, 2 failures / zero errors**.
-  All transition/recovery isolation/recovery fault tests pass. Both remaining
-  failures also occurred at the unchanged baseline: LauncherTests named-machine
-  memory assertion receives `guest_mounts_incomplete`, and activation control
-  route has `custody['boot'] is None`. No existing assertions were weakened to
-  accommodate either failure.
-- Final required four modules plus S26 guards, one complete wrapper invocation:
-  **231 tests / 39.957 s, 2 failures / zero errors, one real-engine skip**.
-  `test_container_launch`: 77 tests PASS (one skip); `test_contained_preparation`:
-  38 PASS; dispatch/lifetime and every affected machine transition/recovery test
-  PASS. The only failures are the two unchanged baseline failures above.
-  Exact primary native replay (external control repository wrapper):
+| Finding / requirement | Implementation and red -> green evidence |
+| --- | --- |
+| 1 / G4C-1 | Resolve the actual per-launch runtime once and use its namespace. Unknown namespace refuses before create. A process-wide weak preparation registry enforces exclusive ownership independently of namespace classification, including descendant paths. `test_unbound_classification_uses_actual_runtime_and_resolves_it_once` and `test_unresolved_namespace_refuses_before_create` RED -> GREEN. |
+| 2 / G4C-1/2 | Prepared inputs carry their creator owner; an atomic registry claim prevents another launcher or another preparation claiming the same trees. Owner authority survives local-row removal. Removal permanently retires the preparation; foreign no-row cleanup is false. `test_registration_is_exclusive_even_after_owner_removes_its_row` and `test_removed_preparation_cannot_be_registered_again_by_its_owner` RED -> GREEN. |
+| 3 / G4C-1 | Convert the supplied PathLike with fspath once, resolve that source once, authorize it and place that exact string in ContainerSpec. Contained sources must still equal the stored canonical registered export. `test_workspace_fspath_is_the_authorized_and_mounted_source` RED -> GREEN (previously __str__ selected a different export). |
+| 4 / S19b-2c, G4C-1/2 | Trusted `preparation_runtime()` rechecks activation/config/owner and approves the newly resolved available machine. Production `CodexPreparationLane.submit` captures that runtime per job, and build/registration use the job runtime. Existing jobs/children keep theirs. Restored `test_a_machine_set_after_the_service_started_is_used_without_a_restart` to successful started journal on cocolo, and restored exact removed/corrupt-setting reasons: RED -> GREEN. New `test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not` RED -> GREEN; stale export refused, fresh child starts on cocolo-b, both stop on their recorded machines. Separate unregistered-workspace negative PASS. |
+| 5 / G4C-1, GL-LAUNCH-1 | start_runner also retires its receipt on PreparationError with proven no-create (no generation for the intent). Post-create generations retain the session and writer. `test_golive_profiles.RunnerWriteProfileTests.test_precreate_preparation_refusal_retires_runner_session` RED -> GREEN; paired `test_postcreate_preparation_error_keeps_runner_session_and_writer` PASS. |
+| 6 / G4C-2 | Primitive death is a separate generation fact for preparation-tree cleanup; it never sets composite stop success. A refused primitive stop schedules the normal stop/cleanup retry. Queued stop descriptors refresh at create, when inspected metadata becomes available (before fallible journalling), and on successful launch. `test_primitive_death_does_not_skip_composite_stop_and_cleanup` and `test_queued_stop_receives_full_started_metadata` RED -> GREEN. Existing stop-success assertions are unchanged. |
 
-  ```text
-  tools/run-tests.sh ~/Code/temp/g4c fix/113-c codex tests.test_container_machine_wiring tests.test_container_launch tests.test_contained_preparation tests.test_s26_container_dispatch tests.test_lifetime_cap_guard tests.test_golive_activation
-  ```
+## Validation and limits
 
-- The outside-sandbox required-module replay was rejected by automatic approval
-  review with `approval request failed`; no native run started. Primary must
-  replay the six-module list below natively before acceptance.
-- Whole-repository pinned Ruff and `git diff --check` PASS. No test names, requirement tags, metadata,
-  product schemas, reason codes or inventory pins changed.
+- Initial wrapper RED: **157 tests / 27.057 s, 9 failures / 3 errors**.
+  Expanded RED against unchanged HEAD product bytes (candidate restored afterward):
+  **160 tests / 26.303 s, 10 failures / 4 errors**. Failures include the requested
+  defects plus the unchanged boot-identity and machine-memory baseline failures.
+- Focused candidate wrapper: **195 tests / 41.659 s, 2 failures / zero errors**;
+  only those two baseline failures. Subsequent final run includes all final witnesses.
+- Final complete named wrapper: **383 tests / 363.382 s, 46 failures / zero errors**.
+  All eleven new witnesses and restored S19b-2c assertions PASS. Launch, contained
+  preparation, dispatch, profiles, inventory, runner acceptance/fix2, review-verdict
+  and lifetime checks PASS (one launch real-engine skip retained). Failure breakdown:
+  39 container-stop process/watchdog/probe failures (including explicit
+  `process_tracking_unavailable`, matching the prior sandbox failure class), four
+  host-slot setup collector-endpoint failures, one recovery setup collector-endpoint
+  failure, unavailable activation boot identity, and unchanged machine-memory test
+  receiving `guest_mounts_incomplete` rather than `machine_memory`. These are not
+  native green proof; no assertion was weakened to accommodate them. The added
+  stop coverage took 363 s because sandbox process witnesses reached failure waits.
+- Final touched-module `parallel_tests.py --jobs 2` execution, with lifetime and
+  activation: **160 tests / 33.4 s**, `metadata_errors: []`. Only failed units are
+  machine_wiring and activation, on the same two baseline assertions. All new
+  checks ran through the catalogue. No new/renamed module or requirement ID.
+- Root wrapper `test_generate_test_metadata tests.test_s1_launch_metadata`:
+  **9 tests / 27.938 s PASS**, `metadata_errors: []`. Codex review-verdict catalogue
+  validation in the complete run also reports `metadata_errors: []`.
+- Catalogue regenerated twice byte-identically: SHA256
+  `e920587fc434f4e16df5bbe9a5df1be69cc8745e32ef7599a1e3a4b73718f511`.
+  Whole-repository pinned Ruff and `git diff --check` PASS.
 
-Red-test file: `packages/codex-agents/tests/test_container_machine_wiring.py`
-(the unchanged baseline is at f8ad8cd63; only fixture/assertion alignment follows).
-Temporary evidence retained for owner cleanup: `/private/tmp/g4c-fix1b-*` and
-wrapper folders `/private/tmp/claude-501/rt-g4c-{19830,22847,25113,27922}`
-(the aligned2 log records its exact intermediate folder). No test run remains
-in flight.
-Existing H-G4C-1/2/3/4 remain open; no new hand-off or owner decision is requested.
+The outside-sandbox required-module replay was rejected by automatic approval
+review: **`approval request failed`**. No native replay started. The primary must
+run this final complete socket/process module list natively before acceptance
+(using the external control repository wrapper):
 
-The historical Fix round 1 and build records below remain for provenance; this
-completion section supersedes their current-worktree/uncommitted-change claims.
+```text
+tools/run-tests.sh ~/Code/temp/g4c fix/113-c codex tests.test_container_machine_wiring tests.test_container_launch tests.test_contained_preparation tests.test_s26_container_dispatch tests.test_host_slots tests.test_container_recovery tests.test_container_stop tests.test_golive_profiles tests.test_golive_git_inventory tests.test_golive_acceptance2 tests.test_golive_fix2 tests.test_review_verdict_required tests.test_lifetime_cap_guard tests.test_golive_activation
+```
+
+## Assertions and hand-off
+
+`assertions.md` records both restored expectations old -> new: preparation refusal
+-> exact machine_not_set / machine_setting_unreadable, and refused/intent -> fresh
+preparation/successful started on the newly set machine. The unregistered refusal
+is separate. Exactly two module AST hashes were re-pinned old -> new there:
+codex_preparation and container_launch; no process call/site or historical release
+pin changed. No persistent schema, reason code, operation or count limit changed.
+
+Red-test files (all uncommitted):
+- `packages/codex-agents/tests/test_container_launch.py`
+- `packages/codex-agents/tests/test_container_machine_wiring.py`
+- `packages/codex-agents/tests/test_golive_profiles.py`
+
+Existing H-G4C-1/2/3/4 remain open, including G2 mounted-object-through-start proof,
+production/native acceptance, inventory review and receiving orphan/restart cleanup.
+No new hand-off, activation exception or owner decision is requested. Temporary
+logs/scripts remain under `/private/tmp/g4c-fix2-*` for owner cleanup, including
+wrapper folders `rt-g4c-{26914,34988,36550,37788,39490,41252,43918}` under
+`/private/tmp/claude-501/`, root/metadata wrapper folders printed in their private
+logs, and catalogue execution folder `/private/tmp/ptna4twsql`.
+
+---
+
+Historical records below are retained for provenance; Fix round 2 above is current.
 
 # G4C status — Fix round 1
 

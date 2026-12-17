@@ -463,13 +463,18 @@ class MachineLaunchCase(StateCase):
         # Use the same binder as ProjectRuntime.bind_preparation, never fake owner fields.
         container_launch.bind_preparation_launcher(launcher, launcher.runtime)
         if launcher.runtime.unavailable is None:
-            private = Path(tempfile.mkdtemp(dir=self.private))
-            (private / 'export').mkdir(mode=0o700)  # the private workspace's initial empty export
-            export = contained_custody.contained_export(private, launcher.runtime)
-            prepared = codex_preparation.PreparedCodexInputs(None, private, (), '', (), export)
-            launcher.register_preparation(prepared, launcher.runtime)
-            self.workspace = export
+            self.fresh_preparation(launcher, launcher.runtime)
         return launcher
+
+    def fresh_preparation(self, launcher, runtime=None):
+        runtime = runtime if runtime is not None else launcher.preparation_runtime()
+        private = Path(tempfile.mkdtemp(dir=self.private))
+        (private / 'export').mkdir(mode=0o700)
+        export = contained_custody.contained_export(private, runtime)
+        prepared = codex_preparation.PreparedCodexInputs(None, private, (), '', (), export)
+        launcher.register_preparation(prepared, runtime)
+        self.workspace = export
+        return prepared
 
     def prepared(self, launcher, bridge=None):
         token = self.write_intent(launcher)
@@ -499,15 +504,17 @@ class TransitionTests(MachineLaunchCase):
 
     @requirements('S19b-2c')
     def test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call(self):
-        for change in (lambda path: path.unlink(), lambda path: path.write_text('{"machine": ')):
+        for reason, change in (('machine_not_set', lambda path: path.unlink()),
+                               ('machine_setting_unreadable', lambda path: path.write_text('{"machine": '))):
             path = self.write({'machine': self.machine()})
             launcher = self.launcher()
             self.assertEqual('cocolo', launcher.runtime.machine)  # the service started with a machine set
             self.prepared(launcher)
             change(path)
             before = len(self.fake.raw_calls)
-            with self.assertRaisesRegex(codex_preparation.PreparationError, 'preparation_not_authorized'):
+            with self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
                 self.start(launcher)
+            self.assertEqual(reason, caught.exception.reason)
             self.assertEqual(before, len(self.fake.raw_calls))  # zero podman calls
             self.assertEqual({}, self.fake.containers)
             for entry in self.launch_journal.entries():
@@ -520,15 +527,50 @@ class TransitionTests(MachineLaunchCase):
         self.write({'machine': self.machine()})
         token = self.prepared(launcher)
         self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
-        # Intent sees the new setting without a service restart, but the original
-        # unavailable runtime could not own a prepared export. Start must refuse it.
+        self.fresh_preparation(launcher)
+        started = self.start(launcher)
+        self.assertEqual('cocolo', started.machine)
+        self.assertEqual('started', self.launch_journal.entry(token)['state'])
+        self.assertIn('cocolo', self.machines_used(self.fake.raw_calls))
+
+    @requirements('S19b-2c', 'G4C-1')
+    def test_new_machine_still_refuses_an_unregistered_workspace(self):
+        launcher = self.launcher()
+        self.write({'machine': self.machine()})
+        self.prepared(launcher)
         before = len(self.fake.raw_calls)
-        with self.assertRaisesRegex(codex_preparation.PreparationError, 'preparation_not_authorized'):
+        with self.assertRaises(codex_preparation.PreparationError):
             self.start(launcher)
         self.assertEqual(before, len(self.fake.raw_calls))
-        self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
-        self.assertEqual('intent', self.launch_journal.entry(token)['state'])
         self.assertEqual({}, self.fake.containers)
+
+    @requirements('S19b-2c', 'G4C-1', 'G4C-2')
+    def test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not(self):
+        self.write({'machine': self.machine()})
+        launcher = self.launcher()
+        self.prepared(launcher)
+        old_export = self.workspace
+        old = self.start(launcher)
+        self.write({'machine': self.machine(name='cocolo-b')})
+        second_bridge = 'brg_' + 'e'*32
+        # MachineFake otherwise deliberately exposes process files only on cocolo.
+        # This second available machine has fake child/monitor facts too.
+        ssh_files = self.fake._ssh_files
+        self.enterContext(mock.patch.object(self.fake, '_ssh_files', side_effect=lambda name, script:
+            ssh_files('cocolo' if name == 'cocolo-b' else name, script)))
+        self.prepared(launcher, second_bridge)
+        before = len(self.fake.raw_calls)
+        with self.assertRaises(codex_preparation.PreparationError):
+            self.start(launcher, second_bridge)
+        self.assertEqual(before, len(self.fake.raw_calls))
+        self.fresh_preparation(launcher)
+        self.assertNotEqual(old_export, self.workspace)
+        new = self.start(launcher, second_bridge)
+        self.assertEqual('cocolo-b', new.machine)
+        for child, machine in ((old, 'cocolo'), (new, 'cocolo-b')):
+            before = len(self.fake.raw_calls)
+            self.assertTrue(launcher.stop(child, now=True))
+            self.assertEqual({machine}, self.machines_used(self.fake.raw_calls[before:]))
 
     @requirements('S19b-2c')
     def test_a_setting_changed_between_intent_and_start_refuses_before_podman(self):

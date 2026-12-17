@@ -32,3 +32,13 @@ before engine start. Serialize independent stops/retries with creation and retai
 child-generation death proof, including refused launches after journal pruning.
 Cleanup exceptions remain retryable. Failed identity handoff withdraws the worker
 using an intact snapshot and preserves cleanup custody.
+
+Fix round 2 (confirmed review 20261218-024030; G4C-1/2, S19b-2c):
+Authorize and mount one resolved source against the actual launch runtime; unresolved
+contained namespaces fail closed. Each preparation has an exclusive creator owner,
+retained through removal. Trusted new preparations may refresh to the configured
+available machine without restarting; old exports and old children retain their
+original runtime. Preserve precise missing/unreadable machine refusals. Proven
+pre-create runner refusals retire sessions; uncertain post-create effects retain
+them. Child death alone cannot report full stop completion; queued stops use full
+started metadata.
