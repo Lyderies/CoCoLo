@@ -4527,7 +4527,7 @@
    "test": "test_f4_short_proxy_password"
   },
   "result_scrubbing.py::_resolve": {
-   "checks": 3,
+   "checks": 2,
    "kind": "count",
    "ends": "Unfinished prefixes of 8 or more characters are redacted at item/stream termination. Auth tails before and after a complete match retain fewer than 16 ambiguous trailing dots; at 16 they refuse plainly without deleting punctuation. Continuation and carry end at item/stream close or refusal.",
    "test": "test_e4_dot_carry_is_bounded_and_never_leaks_continuation"
