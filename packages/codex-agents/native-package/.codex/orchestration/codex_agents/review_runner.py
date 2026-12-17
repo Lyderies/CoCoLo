@@ -123,6 +123,34 @@ def _unique_reply(pairs):
     return reply
 
 
+def _refused_step(name, reply, returncode):
+    from .client_runtime import RECHECK_REASONS, START_REASONS
+    from .contracts import RESULT_VALIDATION_REASON_CODES
+    from .dispatch_api import DISPATCH_REASONS
+    from .history_contracts import HISTORY_REASON_CODES
+    from .refusal_steps import EXACT, next_step
+
+    if (type(reply) is not dict or reply.keys() != {'ready', 'reason_code', 'error', 'next_step'}
+            or reply['ready'] is not False
+            or any(type(reply[key]) is not str for key in ('reason_code', 'error', 'next_step'))):
+        raise ValueError('invalid review refusal')
+    code = reply['reason_code']
+    if code == 'cocolo_login_busy':
+        if name == 'learning-open-host-run' and returncode == 2:
+            return {'ready': False, 'reason_code': code}
+        raise ValueError('unexpected login retry')
+
+    # The service contracts and explicit CLI refusals define the vocabulary.
+    # A family prefix in the guidance table does not establish a known code.
+    cli_codes = {'collector_code_stale', 'host_client_mismatch', 'observation_unavailable', 'open_failed',
+                 'orchestration_client_unavailable', 'probe_unavailable', 'project_service_other_version',
+                 'result_client_unavailable'}
+    if not any(code in codes for codes in (START_REASONS, DISPATCH_REASONS, HISTORY_REASON_CODES, RECHECK_REASONS,
+                                          RESULT_VALIDATION_REASON_CODES, EXACT, cli_codes)):
+        raise ValueError('unknown review refusal')
+    return {'ready': False, 'reason_code': code, 'next_step': next_step(code), 'step': name}
+
+
 def _claude_primary_caller() -> bool:
     """109v CRV-1..4: whether this review runs for a Claude primary and may run the project's installed CLI.
 
@@ -223,18 +251,12 @@ def project_cli(project_root: Path):
                                     str(target), name, *args],
                                    cwd=cwd, timeout=timeout, limit=cap)
         try:
-            if done.timed_out or done.cut:
+            if done.timed_out or done.cut or done.returncode is None or done.returncode < 0:
                 raise ValueError('review reply unavailable')
             if done.returncode == 0:
                 return parse_json(done.stdout)
-            if name == 'learning-open-host-run' and done.returncode == 2:
-                # A refused open is a failed process. Keep only its known retry code.
-                reply = parse_json(done.stdout, object_pairs_hook=_unique_reply)
-                if (type(reply) is dict and set(reply) == {'ready', 'reason_code', 'error', 'next_step'}
-                        and reply['ready'] is False and reply['reason_code'] == 'cocolo_login_busy'
-                        and type(reply['error']) is str and type(reply['next_step']) is str):
-                    return {'ready': False, 'reason_code': 'cocolo_login_busy'}
-            raise ValueError('review reply unavailable')
+            reply = parse_json(done.stdout, object_pairs_hook=_unique_reply)
+            return _refused_step(name, reply, done.returncode)
         except (ValueError, RecursionError):
             return {'ready': False, 'reason_code': 'review_step_unreadable'}
     return call
