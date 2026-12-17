@@ -4521,9 +4521,9 @@
    "test": "test_h4_union_bound_refuses_output"
   },
   "result_scrubbing.py::_refresh": {
-   "checks": 3,
+   "checks": 5,
    "kind": "validation",
-   "ends": "Short credentials use exact whole-token matching; longer credentials include encoded forms. Protected fields and keys refuse only remembered values of at least eight characters.",
+   "ends": "All known credentials include base64 coverage: values below eight characters use canonical token decoding and bounded sextet context; values of eight or more characters use exact bit-aligned encoded forms. Raw short credentials keep whole-token boundaries; no minimum-length exclusion applies to base64. Protected fields and keys refuse canonical encoded known credentials of every length; raw protected-field matching retains its existing eight-character threshold.",
    "test": "test_f4_short_proxy_password"
   },
   "result_scrubbing.py::_resolve": {
@@ -4535,7 +4535,7 @@
   "result_scrubbing.py::feed": {
    "checks": 1,
    "kind": "bytes",
-   "ends": "The existing 1-MiB aggregate bound covers pending output, actual left-context UTF-8 bytes, retained left-context keys and retained continuation keys (recursive object sizes plus 1024 bytes of bookkeeping per key). Charges are incremental and released on delimiter/item/stream close or refusal; live continuations are never evicted. Forty distinct 32-KiB paths and many short paths cross the shared bound. Stage G test_g2_left_context_keys_share_aggregate_budget also crosses it with retained context keys alone.",
+   "ends": "The existing 1-MiB aggregate bound covers pending output, actual left-context UTF-8 bytes plus at most three released base64 sextets per key, retained left-context keys, retained continuation keys and incremental short-token state (an unfinished wrap plus recursive key size and 1024 bytes of bookkeeping per key). Charges are incremental and released on delimiter/item/stream close or refusal; live continuations are never evicted. Forty distinct 32-KiB paths and many short paths cross the shared bound. Stage G test_g2_left_context_keys_share_aggregate_budget also crosses it with retained context keys alone.",
    "test": "test_f1_large_continuation_paths_share_aggregate_budget"
   },
   "runner_git.py::_read": {

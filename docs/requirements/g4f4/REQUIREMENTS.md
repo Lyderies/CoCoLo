@@ -1,0 +1,20 @@
+# F4 requirements (sub-gate 4.7; runner remains OFF)
+
+- GL-TEST-1 / BLK-11: the named `tests.test_golive_results.test_contained_claude_result_is_recorded` must exercise the real bridge, registered Claude adapter and production LearningLedger recording with a fake engine. Removing adapter result propagation must make it fail; restore the mutated file byte-for-byte.
+- GL-CON-5 / H-U17F (U21-CHECKLIST.md:56, STATUS-u17f.md carry-over): known login secrets encoded in standard or URL-safe base64, embedded at byte offsets 0, 1, 2 and 3 and wrapped at every interior encoded position with LF or CRLF, must be scrubbed through both production provider result entries before callbacks, raw answer and recording. Preserve safe prose and successful result propagation. This closes an existing requirement; no new ID.
+
+Baseline: 731b59aab, existing result tests 3/3 and lifetime guards 7/7 pass. Activation has one sandbox baseline failure (`custody['boot']` is None); primary native verification required. Existing named Claude test uses test-side recording; existing wrapped-base64 coverage is isolated and offset zero only.
+
+The strengthened named GL-TEST-1 uses the existing real-dispatch fixture and its temporary Git workspace; classify test_golive_results as scenario/integration, matching the existing fix1/fix2 dispatch modules. The metadata runner must execute it successfully with `metadata_errors: []`.
+
+Fix round 1 clarifications (GL-CON-5 / H-U17F; no minimum-length exemption):
+- All nonempty known credentials are exact values, including one-byte values. For values below eight characters, validate canonical standard/URL-safe base64 tokens (with optional padding and LF/CRLF or JSON-escaped wraps) and compare decoded bytes, rather than searching prose for one-character interior forms. The sextets carrying such a credential and its terminal padding are removed, preserving safe surrounding sextets identically across splits; values of eight characters or more use exact encoded forms with sufficient independent bits, including complete endings; ordinary prose without a matching canonical encoded credential survives exactly. Undecided secret-bearing encoded suffixes may wait for a delimiter or provider completion, within the existing aggregate pending-byte bound. Proven-safe frames release immediately; at most three released sextets per active path retain canonical decoding alignment, charged with the existing context bytes and keys.
+- Complete encodings remove the final data-bearing sextet and padding. Long credentials embedded between unknown bytes retain only the existing alignment boundary residual; encodings ending with the credential additionally match the complete known suffix.
+- Prefix retention must scan a bounded window incrementally without overlapping suffix normalization. Aggregate pending bytes retain the existing limit: equality is allowed, one byte above refuses, discards pending output and latches refusal.
+- Exact sanitized raw-answer JSON, recorded text and joined original callback frames must agree at every split, including repeated wraps, short values and pending boundaries.
+
+Fix round 2 (latest confirmation 040-g4-f4-confirm-run-20261217-235942/vresult.json):
+- Protected strings and dictionary keys inspect canonical encoded known credentials of every length and refuse rather than rewrite structural/accounting data. The existing raw protected-field policy remains.
+- Decoded occurrence intervals are sorted and merged without scanning all previously accepted intervals. A large repeated canonical token must fit a CPU budget.
+- A held short-credential token carries bounded incremental wrap state; extending it must not rescan the retained token or its frame history. State shares the existing pending-byte budget and clears on resolution, refresh, close or refusal.
+- `=` terminates a padded token and permits an assignment value to start a new canonical token. `+`, `/`, `-` and `_` retain their alphabet meaning and decoding alignment. Assignment tests cover every byte offset and frame split, plus repeated occurrences.
