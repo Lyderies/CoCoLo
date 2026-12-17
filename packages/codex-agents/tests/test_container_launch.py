@@ -30,6 +30,316 @@ from codex_agents.adapters.codex import CodexAdapter
 REAL_LISTENER_PROCESS = login_proxy.ListenerProcess
 
 
+class ContainedPreparationLaunchTests(unittest.TestCase):
+    """Production binder/lane/launcher, real custody and mount checks, fake engine."""
+    __why_not_scenario__ = 'Native mounted-object identity through start remains H-G4C-1 on the G2 machine.'
+
+    def setUp(self):
+        from tests.test_project_runtime import ProjectRuntimeTests
+        from tests.test_container_launch_journal import fake_launcher, write_intent, deadline_ms
+        from codex_agents import codex_preparation as prep
+        fixture = ProjectRuntimeTests(methodName='runTest')
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        self.project = fixture.start()
+        base = fake_launcher(self)
+        from dataclasses import replace
+        configured = Path(self.workspace).parent / 'configured-share'
+        configured.mkdir(mode=0o700)
+        config = replace(base.config, workspace_base=str(configured))
+        runtime = container_launch.runtime_for(self.project.monitor.scope().project_id, None,
+            runner=self.podman, host_files=self.host, platform='linux',
+            workspace_base=str(Path(self.workspace).parent), state_root=base.runtime.state_root,
+            monotonic=self.clock.monotonic, sleep=self.clock.sleep)
+        self.launcher = container_launch.ContainerLauncher(runtime, self.journal, config)
+        self.addCleanup(self.launcher.close)
+        self.enterContext(mock.patch.object(container_launch, 'SETTINGS', self.launcher.config))
+        self.enterContext(mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ()))
+        self.prep = prep
+        self.limits = prep.PreparationLimits(1, prep.MAX_PREPARATION_BYTES, prep.MAX_PREPARATION_EXPORT_BYTES)
+        self.token = write_intent(self.launcher)
+        self.bridge_id = 'brg_' + self.token[4:]
+        self.journal.admitted(self.token, self.bridge_id, deadline_ms())
+        self.events = []
+        call = type(self.podman).__call__
+        def observed(engine, args, timeout):
+            if args[0] in {'create', 'start', 'rm'}:
+                self.events.append(args[0])
+            return call(engine, args, timeout)
+        self.enterContext(mock.patch.object(type(self.podman), '__call__', observed))
+
+    def bind(self):
+        return self.project.bind_preparation(self.limits, authorizer=lambda context: True,
+            contained=True, runtime=self.launcher.runtime, launcher=self.launcher)
+
+    def prepare(self):
+        from codex_agents import bridge, contained_custody
+        lane = self.bind()
+        self.enterContext(mock.patch.object(bridge, 'temp_roots', return_value=set()))
+        self.enterContext(mock.patch.object(bridge, 'scratch_base', return_value=Path(self.workspace).parent))
+        errors = []
+        def build(*args, **options):
+            self.assertTrue(options['contained'])
+            self.assertIs(self.launcher.runtime, options['runtime'])
+            workspace = bridge.private_workspace('prepare-', claude=False, project_root=None)
+            export = contained_custody.contained_export(workspace, options['runtime'])
+            (export / 'source.txt').write_text('approved export')
+            return self.prep._Artifact(b'{}', workspace, (1, 'a'*40, 'b'*64),
+                'c'*64, ('/fixture-client', 'd'*64), export), None, workspace, False
+        def checked_build(*args, **kwargs):
+            try:
+                return build(*args, **kwargs)
+            except Exception as error:
+                errors.append(repr(error))
+                raise
+        with mock.patch.object(self.prep, '_build', side_effect=checked_build):
+            handle = lane.submit(self.prep.PreparationContext(b'fixture input'))
+            self.until(lambda: lane.snapshot(handle)['state'] in {'ready', 'failed', 'unknown'})
+        self.assertEqual([], errors)
+        self.assertEqual('ready', lane.snapshot(handle)['state'], lane.snapshot(handle))
+        return lane, handle, lane.prepared(handle)
+
+    def until(self, predicate):
+        end = time.monotonic() + 5
+        while not predicate():
+            self.project.run_once()
+            self.assertLess(time.monotonic(), end)
+            time.sleep(.002)
+
+    def launch(self, prepared):
+        return self.launcher.start(self.bridge_id, ('/usr/bin/true',), workspace=prepared.export,
+            run_tag='a'*32, deadline_ns=time.monotonic_ns() + 60_000_000_000)
+
+    @requirements('G4C-1')
+    def test_production_binding_refuses_while_blocked_or_switch_off(self):
+        for blockers, settings in ((('activation blocker',), self.launcher.config), ((), None)):
+            with self.subTest(blockers=blockers), \
+                    mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', blockers), \
+                    mock.patch.object(container_launch, 'SETTINGS', settings):
+                with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+                    self.bind()
+                self.assertIsNone(self.project.preparation)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4C-1')
+    def test_production_binding_and_launch_use_same_runtime_config_and_only_export(self):
+        lane, handle, prepared = self.prepare()
+        self.assertIs(self.launcher.runtime, lane._runtime)
+        self.assertIs(self.launcher.config, lane._runtime.launch_config)
+        self.assertNotEqual(self.launcher.config.workspace_base, lane._runtime.workspace_base)
+        self.assertTrue(prepared.export.is_relative_to(self.launcher.config.workspace_base))
+        effective = type(self.launcher.runtime)._effective_mount_refusal
+        verify = self.prep.verify_contained_mount
+        def mounts(runtime, *args):
+            self.events.append('effective')
+            return effective(runtime, *args)
+        def gate(*args, **kwargs):
+            self.events.append('verify')
+            return verify(*args, **kwargs)
+        with mock.patch.object(type(self.launcher.runtime), '_effective_mount_refusal', mounts), \
+                mock.patch.object(self.prep, 'verify_contained_mount', side_effect=gate):
+            started = self.launch(prepared)
+        self.assertLess(self.events.index('create'), self.events.index('effective'))
+        self.assertLess(self.events.index('effective'), self.events.index('verify'))
+        self.assertLess(self.events.index('verify'), self.events.index('start'))
+        arguments = str(self.podman.commands('create'))
+        self.assertIn(str(prepared.export), arguments)
+        self.assertNotIn(str(prepared.workspace), arguments)
+        self.assertIs(self.launcher.runtime, self.launcher.runtime_of(started))
+        lane.discard(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] == 'cleaned')
+
+    def replace_at_create(self, prepared):
+        call = type(self.podman).__call__
+        def replaced(engine, args, timeout):
+            result = call(engine, args, timeout)
+            if args[0] == 'create':
+                prepared.export.rename(prepared.export.with_name('original-export'))
+                prepared.export.mkdir(mode=0o700)
+                (prepared.export / 'replacement').write_text('keep')
+            return result
+        self.enterContext(mock.patch.object(type(self.podman), '__call__', replaced))
+
+    @requirements('G4C-1')
+    def test_production_mismatch_removes_created_child_and_never_starts(self):
+        lane, handle, prepared = self.prepare()
+        self.replace_at_create(prepared)
+        with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+            self.launch(prepared)
+        self.assertIn('create', self.events)
+        self.assertIn('rm', self.events)
+        self.assertNotIn('start', self.events)
+        self.assertTrue(prepared.workspace.exists())
+        self.assertEqual('gone', self.journal.entry(self.token)['state'])
+
+    @requirements('G4C-1', 'G4C-2')
+    def test_production_mismatch_removal_error_keeps_custody_and_prevents_start(self):
+        lane, handle, prepared = self.prepare()
+        self.replace_at_create(prepared)
+        with mock.patch.object(self.launcher.runtime, 'stop', side_effect=OSError('remove unavailable')):
+            with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+                self.launch(prepared)
+            lane.discard(handle)
+            self.until(lambda: lane.snapshot(handle)['state'] == 'unknown')
+        self.assertNotIn('start', self.events)
+        self.assertTrue(prepared.workspace.exists())
+        self.assertIn(self.token, self.launcher._runtimes)
+        self.assertEqual(prepared.workspace, lane.workspace_of(handle))
+
+    @requirements('G4C-2')
+    def test_production_child_stop_precedes_cleanup_and_failed_stop_is_retryable(self):
+        lane, handle, prepared = self.prepare()
+        started = self.launch(prepared)
+        remove = self.prep._remove
+        def cleanup(workspace):
+            self.assertIn('rm', self.events)
+            self.assertEqual('gone', self.journal.entry(started.token)['state'])
+            self.events.append('cleanup')
+            return remove(workspace)
+        with mock.patch.object(self.prep, '_remove', side_effect=cleanup), \
+                mock.patch.object(self.launcher.runtime, 'stop', side_effect=OSError('stop unavailable')):
+            lane.discard(handle)
+            self.until(lambda: lane.snapshot(handle)['state'] == 'unknown')
+            self.assertNotIn('cleanup', self.events)
+            self.assertTrue(prepared.workspace.exists())
+        with mock.patch.object(self.prep, '_remove', side_effect=cleanup):
+            lane.retry_cleanup(handle)
+            self.until(lambda: lane.snapshot(handle)['state'] == 'cleaned')
+        self.assertFalse(prepared.workspace.exists())
+        self.assertLess(self.events.index('rm'), self.events.index('cleanup'))
+
+    @requirements('G4C-1')
+    def test_effective_mount_inspection_still_refuses_before_start(self):
+        lane, handle, prepared = self.prepare()
+        inspect = type(self.podman).inspect_json
+        def mismatched(engine, container):
+            info = inspect(engine, container)
+            info['Mounts'][0]['Source'] = str(prepared.workspace)
+            return info
+        with mock.patch.object(type(self.podman), 'inspect_json', mismatched):
+            with self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
+                self.launch(prepared)
+        self.assertEqual('start_check_failed', caught.exception.reason)
+        self.assertIn('rm', self.events)
+        self.assertNotIn('start', self.events)
+
+    @requirements('G4C-1')
+    def test_unregistered_private_workspace_cannot_be_used_as_child_export(self):
+        lane, handle, prepared = self.prepare()
+        with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+            self.launcher.start(self.bridge_id, ('/usr/bin/true',), workspace=prepared.workspace,
+                run_tag='a'*32, deadline_ns=time.monotonic_ns() + 60_000_000_000)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4C-1')
+    def test_preparation_runtime_cannot_override_a_newly_selected_launch_machine(self):
+        from tests.test_container_launch_journal import write_intent, deadline_ms
+        from codex_agents import container_runtime
+        lane, handle, prepared = self.prepare()
+        selected = container_runtime.ContainerRuntime(self.launcher.runtime.project_id, machine='cocolo-new',
+            runner=self.podman, state_root=self.launcher.runtime.state_root, platform='linux',
+            workspace_base=self.launcher.runtime.workspace_base, launch_config=self.launcher.config)
+        self.launcher._resolve = lambda: None
+        with mock.patch.object(self.launcher, 'current_runtime', return_value=selected):
+            token = write_intent(self.launcher, run_handle='hrn_'+'e'*48)
+            self.bridge_id = 'brg_' + token[4:]
+            self.journal.admitted(token, self.bridge_id, deadline_ms())
+            with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+                self.launch(prepared)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4C-2')
+    def test_shutdown_stops_every_associated_child_before_cleanup(self):
+        from tests.test_container_launch_journal import write_intent, deadline_ms
+        lane, handle, prepared = self.prepare()
+        started = [self.launch(prepared)]
+        other = write_intent(self.launcher, run_handle='hrn_'+'e'*48)
+        self.bridge_id = 'brg_' + other[4:]
+        self.journal.admitted(other, self.bridge_id, deadline_ms())
+        started.append(self.launch(prepared))
+        remove = self.prep._remove
+        def cleanup(workspace):
+            self.assertEqual(2, len(self.podman.commands('rm')))
+            self.assertTrue(all(self.journal.entry(child.token)['state'] == 'gone' for child in started))
+            return remove(workspace)
+        with mock.patch.object(self.prep, '_remove', side_effect=cleanup):
+            self.project.request_close()
+            end = time.monotonic() + 5
+            while not self.project.threads_stopped():
+                self.assertLess(time.monotonic(), end)
+                time.sleep(.002)
+        self.assertEqual('cleaned', lane.snapshot(handle)['state'])
+        self.assertFalse(prepared.workspace.exists())
+
+    @requirements('G4C-2')
+    def test_discard_waits_for_inflight_create_then_stops_child_before_cleanup(self):
+        lane, handle, prepared = self.prepare()
+        created, proceed = threading.Event(), threading.Event()
+        self.addCleanup(proceed.set)
+        call = type(self.podman).__call__
+        launched, errors = [], []
+        def blocked(engine, args, timeout):
+            result = call(engine, args, timeout)
+            if args[0] == 'create':
+                created.set()
+                if not proceed.wait(5):
+                    raise TimeoutError('fixture create barrier')
+            return result
+        def launch():
+            try:
+                launched.append(self.launch(prepared))
+            except BaseException as error:
+                errors.append(error)
+        remove = self.prep._remove
+        def cleanup(workspace):
+            self.assertIn('rm', self.events)
+            return remove(workspace)
+        with mock.patch.object(type(self.podman), '__call__', blocked), \
+                mock.patch.object(self.prep, '_remove', side_effect=cleanup) as removed:
+            thread = threading.Thread(target=launch)
+            thread.start()
+            try:
+                self.assertTrue(created.wait(5))
+                lane.discard(handle)
+                self.assertEqual('cleanup', lane.snapshot(handle)['state'])
+                self.assertFalse(removed.called)
+                self.assertTrue(prepared.workspace.exists())
+            finally:
+                proceed.set()
+                thread.join(5)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual([], errors)
+            self.assertEqual(1, len(launched))
+            self.until(lambda: lane.snapshot(handle)['state'] == 'cleaned')
+        self.assertFalse(prepared.workspace.exists())
+
+    @requirements('G4C-2')
+    def test_recorded_child_death_allows_cleanup_after_production_journal_pruning(self):
+        lane, handle, prepared = self.prepare()
+        started = self.launch(prepared)
+        self.assertTrue(self.launcher.stop(started, now=True))
+        self.journal.settled(started.token, 'released')
+        self.journal.remove(started.token)  # RunDriver's releasing -> retiring order
+        self.assertIsNone(self.journal.entry(started.token))
+        lane.discard(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] in {'cleaned', 'unknown'})
+        self.assertEqual('cleaned', lane.snapshot(handle)['state'])
+        self.assertFalse(prepared.workspace.exists())
+        self.assertEqual(1, len(self.podman.commands('rm')))
+
+    @requirements('G4C-2')
+    def test_missing_journal_without_child_death_proof_retains_custody(self):
+        lane, handle, prepared = self.prepare()
+        started = self.launch(prepared)
+        self.journal.remove(started.token)
+        lane.discard(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] in {'cleaned', 'unknown'})
+        self.assertEqual('unknown', lane.snapshot(handle)['state'])
+        self.assertTrue(prepared.workspace.exists())
+        self.assertTrue(prepared.export.exists())
+        self.assertEqual([], self.podman.commands('rm'))
+
+
 class TrustedLaunchTests(ContainedCase):
     trusted_tls = True
     __why_not_scenario__ = ('Real admitted launch and durable journal with fake engines; native listener/process '

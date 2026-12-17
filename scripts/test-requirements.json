@@ -2487,6 +2487,31 @@
   "source": "PLAN-0.4.0.md T7",
   "statement": "Operational QA: accepted: true."
  },
+ "G4C-1": {
+  "checks": [
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_effective_mount_inspection_still_refuses_before_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_preparation_runtime_cannot_override_a_newly_selected_launch_machine",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_binding_and_launch_use_same_runtime_config_and_only_export",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_binding_refuses_while_blocked_or_switch_off",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removal_error_keeps_custody_and_prevents_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removes_created_child_and_never_starts",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unregistered_private_workspace_cannot_be_used_as_child_export"
+  ],
+  "source": "tests/requirements/g4c.json#G4C-1",
+  "statement": "AB3: explicit activation-gated production preparation uses the same approved launch runtime and trusted config; effective mount inspection and contained identity verification follow create and precede start, mismatches remove the created container, removal errors retain custody, and only the export reaches the child."
+ },
+ "G4C-2": {
+  "checks": [
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_discard_waits_for_inflight_create_then_stops_child_before_cleanup",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_missing_journal_without_child_death_proof_retains_custody",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_child_stop_precedes_cleanup_and_failed_stop_is_retryable",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removal_error_keeps_custody_and_prevents_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_recorded_child_death_allows_cleanup_after_production_journal_pruning",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_shutdown_stops_every_associated_child_before_cleanup"
+  ],
+  "source": "tests/requirements/g4c.json#G4C-2",
+  "statement": "AB4: production preparation cleanup stops every associated child and proves it gone before removing contained trees; uncertain stop retains custody through discard, shutdown and retry. Positive launcher child-death proof survives settled-journal pruning; missing journal state alone never authorizes cleanup."
+ },
  "G5": {
   "checks": [
    "root:test_e2e_scripted_first_install.FirstCapacityTests.test_shared_capacity_refusals_reuse_and_close"

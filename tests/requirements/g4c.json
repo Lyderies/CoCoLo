@@ -1,0 +1,7 @@
+{
+ "authority": "docs/requirements/g4c/REQUIREMENTS.md",
+ "requirements": [
+  {"id": "G4C-1", "source": "tests/requirements/g4c.json#G4C-1", "statement": "AB3: explicit activation-gated production preparation uses the same approved launch runtime and trusted config; effective mount inspection and contained identity verification follow create and precede start, mismatches remove the created container, removal errors retain custody, and only the export reaches the child."},
+  {"id": "G4C-2", "source": "tests/requirements/g4c.json#G4C-2", "statement": "AB4: production preparation cleanup stops every associated child and proves it gone before removing contained trees; uncertain stop retains custody through discard, shutdown and retry. Positive launcher child-death proof survives settled-journal pruning; missing journal state alone never authorizes cleanup."}
+ ]
+}

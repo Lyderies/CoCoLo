@@ -1,0 +1,258 @@
+# G4C status — implementation complete, native acceptance OPEN
+
+COCOLO-EXCEPTION via tools/cocolo-builder.sh; branch fix/113-c, base 731b59aab.
+Codex sandbox: **all changes uncommitted; no git commit attempted**. All wrapper
+commands and catalogue runs finished. No full/heavy run is in flight.
+Runner/containers remain OFF; SETTINGS and ACTIVATION_BLOCKERS were not changed.
+
+## Incoming obligations and scope
+
+H-U21C2-WS / AB3 and AB4, from PLAN-G4-UNITS.md lane C, sub-gate 4.2, and
+reviews/040-g4-units-plan/n094-activation-register.md:16,87-92. Unit wiring is
+implemented; native production-caller closure remains H-G4C-2. AB2 is H-G4C-1.
+Restart/orphan/sweeper integration remains lane A3 / H-G4C-4. No activation blocker
+is declared closed by this sandbox build.
+
+## Requirement -> red -> green
+
+Accepted requirements were written in REQUIREMENTS.md before tests, then code.
+The G4C-2 settled-journal clarification was written before its additional red test.
+All witnesses are in `tests.test_container_launch.ContainedPreparationLaunchTests`.
+
+| Requirement | Production-entry evidence |
+| --- | --- |
+| G4C-1 / AB3 | `test_production_binding_refuses_while_blocked_or_switch_off`; `test_production_binding_and_launch_use_same_runtime_config_and_only_export`; `test_production_mismatch_removes_created_child_and_never_starts`; `test_production_mismatch_removal_error_keeps_custody_and_prevents_start`; `test_effective_mount_inspection_still_refuses_before_start`; `test_unregistered_private_workspace_cannot_be_used_as_child_export`; `test_preparation_runtime_cannot_override_a_newly_selected_launch_machine`. Initial missing production-binder arguments RED -> all GREEN. |
+| G4C-2 / AB4 | The removal-error witness above; `test_production_child_stop_precedes_cleanup_and_failed_stop_is_retryable`; `test_shutdown_stops_every_associated_child_before_cleanup`; `test_discard_waits_for_inflight_create_then_stops_child_before_cleanup`; `test_recorded_child_death_allows_cleanup_after_production_journal_pruning`; `test_missing_journal_without_child_death_proof_retains_custody`. Missing production binding / retained `unknown` after proven death RED -> all GREEN. |
+
+- Initial red, before product edits: named launch/lifetime/activation wrapper,
+  **79 tests / 18.837 s**, six missing-argument subtest errors in the new cases;
+  separate known activation boot failure. New fixture corrections supplied the
+  private workspace arguments and synthetic trusted scratch base, preserving the
+  real protected-root and effective-mount checks.
+- Additional machine-selection RED: **35 tests / 10.405 s**, cached preparation
+  runtime wrongly overrides a newly selected machine. GREEN refuses before create
+  when current machine/spec differs, is unavailable, or config identity differs.
+- Additional settled-journal RED: **37 tests / 8.162 s**, `cleaned != unknown`.
+  Source `project_driver.py:2746,2755` removes the journal before preparation discard.
+  GREEN accepts only an existing positive launcher stop-record proof; missing journal
+  state without death proof retains both trees. No journal/schema change.
+- Final stable named launch/review/lifetime/activation wrapper: **97 tests /
+  20.053 s**. Launch **61 tests: 60 PASS, one real-engine SKIP**, all **12 new
+  production-entry witnesses PASS**; review **11/11 PASS**, lifetime **7/7 PASS**.
+  Activation **17 PASS / one known sandbox boot-identity failure** at
+  `test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing`.
+  `metadata_errors: []`. This is not a wholly green native run.
+- Final root wrapper `test_generate_test_metadata tests.test_s1_launch_metadata`:
+  **9 tests / 18.635 s PASS**, `metadata_errors: []`.
+- Final required catalogue runner `--module codex:tests.test_container_launch`:
+  **61 tests / 19.9 s**, `failed_units: []`, `metadata_errors: []`, G4C-1 and G4C-2
+  **demonstrated** (real-engine skip retained). Catalogue regenerated twice with
+  cocolo-tfvenv Python -B, byte-identical SHA256 **3eb098c8555229605450b3590efcb90eb285fac86ec82bf5551d4c4397d055f3**.
+- One earlier validation raced regeneration and saw the previous catalogue. It was
+  rerun only after generation completed; the final stable runs above supersede it.
+- Whole-repository pinned Ruff **PASS**. No new count limit, so lifetime_caps.json
+  is unchanged. Existing assertions **unchanged -> unchanged**; see assertions.md.
+
+Red-test file for primary's red commit:
+`packages/codex-agents/tests/test_container_launch.py` (requirements/registry and
+catalogue accompany it). Product changes are `project_runtime.py`,
+`container_launch.py`, `container_runtime.py`, and call-only lane integration in
+`codex_preparation.py`. No forbidden lane file, digest or inventory pin was edited.
+
+## Runtime behavior
+
+The trusted binder accepts explicit contained mode with the existing switch open,
+no blockers, and the launcher's exact runtime. Every runtime the launcher builds
+gets its same trusted launch_config; the unit witness uses different Linux config
+and runtime bases and proves config precedence in preparation AND the real guard.
+The lane registers its original prepared export with that runtime. Start requires
+that registration, serializes with cleanup, keeps current machine approval, mounts
+only the export, and performs create -> effective inspection -> contained verifier
+-> start. Refusal removes this labelled created child; uncertain removal prevents
+start and retains custody. Provider/caller environment supplies no admission.
+
+Before worker tree removal, the launch owner closes the preparation against late
+starts and proves every associated child gone through the existing stop action.
+Failed stop retains custody and supports cleanup retry. Shutdown, two children,
+in-flight create, failed create verification and journal pruning have witnesses.
+The new call integration does not alter contained-custody internals or its formats.
+
+The new class doubles original input/export decoding (`_build`) and uses fake
+engines. Binder, lane/worker handoff, real contained allocation/identity checking,
+real planned/effective mounts, launcher, journal, and stop paths are production
+code. No direct verifier call is used as production-caller closure. Native proof
+and global recorded/orphan cleanup are explicitly open below.
+
+## Broader named runs — NOT native green proof
+
+The grep-derived list includes constructors/binder, prepared/lane callers, launcher
+and runtime launch callers. **73 modules** were invoked in seven checked wrapper
+groups, each with lifetime and activation guards. These runs preceded only the
+localized positive-stop-record correction in `stop_preparation`; grep for that
+changed function finds only `test_container_launch`, rerun on the final candidate.
+The primary must replay the whole list on the final candidate natively.
+
+| Group | Wrapper wall seconds | Reported tests | Failures / errors | Completion |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 900.3 | 78 | 80 / 35 | Three lanes hit 900 s and have no test summary; counts are partial. |
+| 2 | 362.5 | 422 | 104 / 44 | Finished |
+| 3 | 59.9 | 308 | 11 / 11 | Finished |
+| 4 | 102.2 | 506 | 21 / 3 | Finished |
+| 5 | 86.0 | 383 | 148 / 10 | Finished |
+| 6 | 174.0 | 451 | 86 / 29 | Finished |
+| 7 | 16.2 | 69 | 17 / 0 | Finished |
+
+Counts include repeated guards, subtests and teardown errors; they are not unique
+test totals or native acceptance evidence. The script finishes even when a group
+fails; every failure/timeout is retained here. Sandbox process/socket suites can
+overrun native timing estimates; group 1 was bounded by the wrapper's hard alarm.
+
+Additional source-obligation wrapper (`test_bridge`, `test_bridge_deadline_delivery`,
+`test_bridge_liveness`, `test_workspace`, `test_golive_git_inventory`,
+`test_s1_launch_inventory`, lifetime, activation): **265 tests / 280.0 s**,
+**199 failures / 132 errors**, including subtests/teardown. Observed causes include
+denied `ps`, collector endpoint creation, unavailable native process tracking,
+missing boot identity, unknown native scratch, the existing AB5 mount mismatch,
+and changed-runtime inventory pins. Failures were not papered over by assertion
+or inventory changes. These runs require native replay before review/acceptance.
+
+## Primary native replay
+
+Use `tools/run-tests.sh <candidate-worktree> <candidate-branch> codex <modules...>`;
+split into bounded named groups by native timings and include lifetime/activation
+in each S26 run. These **82 codex modules** are the affected plus source-obligation
+list (includes every socket/process module attempted by this builder):
+
+```text
+tests.test_account_billing_admission
+tests.test_account_billing_admission_p2
+tests.test_account_billing_jobs
+tests.test_account_lane_restart
+tests.test_b4t_takeover_store
+tests.test_billing_gate
+tests.test_billing_gate_named
+tests.test_billing_probe_worker
+tests.test_billing_rejudge
+tests.test_billing_rejudge_b
+tests.test_billing_rejudge_c
+tests.test_billing_writers
+tests.test_bridge
+tests.test_bridge_deadline_delivery
+tests.test_bridge_liveness
+tests.test_codex_preparation
+tests.test_codex_verifier_preparation
+tests.test_contained_preparation
+tests.test_container_launch
+tests.test_container_launch_journal
+tests.test_container_machine
+tests.test_container_machine_wiring
+tests.test_container_recovery
+tests.test_container_runtime
+tests.test_container_runtime_2
+tests.test_container_runtime_3
+tests.test_container_stop
+tests.test_deadlines_retention
+tests.test_golive_activation
+tests.test_golive_custody
+tests.test_golive_exchange
+tests.test_golive_fix1
+tests.test_golive_git_inventory
+tests.test_golive_helper_bodies
+tests.test_golive_identity
+tests.test_golive_identity_markers
+tests.test_golive_logins
+tests.test_golive_mounts
+tests.test_golive_network
+tests.test_golive_network_accept
+tests.test_golive_network_fix1
+tests.test_golive_network_fix2
+tests.test_golive_orphans
+tests.test_golive_probe
+tests.test_golive_profiles
+tests.test_golive_recovery
+tests.test_golive_store
+tests.test_golive_transport
+tests.test_health_containers
+tests.test_health_workspaces
+tests.test_hold_lifecycle
+tests.test_host_slots
+tests.test_launch_signature_preparation
+tests.test_lifetime_cap_guard
+tests.test_memory_holds
+tests.test_memory_holds_crash
+tests.test_memory_holds_lane
+tests.test_open_withdrawal
+tests.test_project_driver
+tests.test_project_holds_schema
+tests.test_project_runtime
+tests.test_project_start_drain
+tests.test_publication_replay
+tests.test_result_diagnostics
+tests.test_result_lifetime_b
+tests.test_review_verdict_required
+tests.test_run_driver_retries
+tests.test_run_network
+tests.test_s15_failure_matrix
+tests.test_s15_owner_caps
+tests.test_s1_launch_inventory
+tests.test_s20_image
+tests.test_s20_security
+tests.test_s26_container_dispatch
+tests.test_s37_r8b_close_after_update
+tests.test_s40_stored_legacy
+tests.test_s47d_claude
+tests.test_signature_worker_pool
+tests.test_test_receipt
+tests.test_u4_probe_execution_capacity
+tests.test_unfreeze_refusals
+tests.test_workspace
+```
+
+Also run root `test_generate_test_metadata tests.test_s1_launch_metadata` and the
+catalogue runner for `codex:tests.test_container_launch`, requiring empty
+metadata_errors. Replaying fake-engine units natively does not close the real G2
+mounted-object or production native hand-offs.
+
+## Outgoing hand-offs
+
+Runtime file references below are under
+`packages/codex-agents/native-package/.codex/orchestration/codex_agents/`.
+
+- **H-G4C-1** — Source `reviews/040-g4-units-plan/n094-activation-register.md:87`
+  (AB2), `container_runtime.py:2155` (gate-to-start boundary). Receiver: primary /
+  G4 lane N, after G2 and before contained activation / sub-gate 4.2 acceptance.
+  Prove the mounted object stays the approved object THROUGH start, including
+  the gate-to-start race, on the G2 machine. Proof: **native + review**. Final
+  pathname verification alone does not close AB2.
+- **H-G4C-2** — Source `reviews/040-g4-units-plan/n094-activation-register.md:16`
+  (H-U21C2-WS), `project_runtime.py:116`, `container_launch.py:1382,1408` and
+  `codex_preparation.py:677`. Receiver: primary / G4 lane N, after G2, before
+  sub-gate 4.2 acceptance/activation. Supply real G2 production binder -> launcher
+  -> effective mounts -> verifier -> start proof, replacement/removal-error custody,
+  and child-stop-before-cleanup including shutdown, in-flight create and settled
+  journal pruning. Proof: **native production caller**; direct helper calls and
+  fake-engine replay are supporting evidence only. All blockers remain in force.
+- **H-G4C-3** — Source `packages/codex-agents/tests/test_s1_launch_inventory.py:25`
+  and `packages/codex-agents/tests/test_golive_git_inventory.py:16` in the source
+  wrapper. Receiver: primary / batch integration, before review/acceptance.
+  After native proof, review/re-pin affected AST sites and the four changed runtime
+  module hashes (`project_runtime`, `container_launch`, `container_runtime`,
+  `codex_preparation`); replay inventory, spawn-free and metadata guards. Proof:
+  **native + review**. Digest/version work remains primary-owned.
+- **H-G4C-4** — Source `codex_preparation.py:233` (`remove_recorded_workspace`),
+  `project_driver.py:3298`, `health_workspaces.py:811`, AB6/H-N094-ORPHAN.
+  Receiver: **G4 lane A3 / primary integration before contained activation**.
+  Recorded/orphan/restart cleanup must preserve custody until every old child is
+  proven gone AND shared removal is proven, in coordination with lane A's AB6
+  obligations. The live-lane barrier must not be bypassed by those callers.
+  Proof: **unit + native + review**. Global restart/orphan acceptance is not
+  inferred from this lane's in-memory live-run bindings.
+
+No real-engine call, install, push, commit or activation was performed. All wrapper
+processes finished; sandbox `ps` restrictions prevented native helper enumeration,
+so the primary retains normal native cleanup checks. Temporary evidence is kept
+for owner cleanup under `/private/tmp/g4c-*`, `/private/tmp/g4c_affected.py`,
+`/private/tmp/g4c_finish_status.py`, wrapper `/private/tmp/claude-501/rt-g4c-*`, and
+the catalogue runner's temporary log directory named in its JSON. The summaries
+and exact receiving obligations above are durable; acceptance does not depend on
+private scratch logs surviving.
