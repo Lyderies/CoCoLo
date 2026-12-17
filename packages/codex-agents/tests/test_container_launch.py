@@ -605,11 +605,11 @@ class ContainedPreparationLaunchTests(unittest.TestCase):
         lane, handle, prepared = self.prepare()
         started = self.launch(prepared)
         completed, errors = threading.Event(), []
-        observed = []
+        observed, answers = [], []
         def listener():
             def same_run_stop():
                 try:
-                    self.launcher.stop(started, now=True)
+                    answers.append(self.launcher.stop(started, now=True))
                 except BaseException as error:
                     errors.append(error)
                 finally:
@@ -618,9 +618,11 @@ class ContainedPreparationLaunchTests(unittest.TestCase):
             thread.start()
             observed.append(completed.wait(5))
             thread.join(10)
-        self.assertTrue(self.launcher.stop(started, now=True, on_gone=listener))
+        with mock.patch.object(container_launch, 'RUN_LOCK_WAIT_SECONDS', .05):
+            self.assertTrue(self.launcher.stop(started, now=True, on_gone=listener))
         self.assertTrue(completed.wait(10))
         self.assertEqual([True], observed, 'listener called under creation/record lock')
+        self.assertEqual([True], answers, 'nested stop must acquire the locks and succeed')
         self.assertEqual([], errors)
 
     @requirements('G4C-1', 'G4C-2')
@@ -640,6 +642,66 @@ class ContainedPreparationLaunchTests(unittest.TestCase):
         finally:
             old.unlink()
             moved.rename(old)
+
+    @requirements('G4C-1', 'G4C-2')
+    def test_case_alias_of_swapped_workspace_refuses_live_child_cleanup(self):
+        from codex_agents import container_runtime
+        lane, handle, prepared = self.prepare()
+        started = self.launch(prepared)
+        old = prepared.workspace
+        alias = str(old).swapcase()
+        canonical, lstat = container_runtime._canonical, os.lstat
+        # Model a case-insensitive volume without depending on the host's volume.
+        def folded(path):
+            return str(old) if os.fspath(path) == alias else path
+        with mock.patch.object(container_runtime, '_canonical', side_effect=lambda p: canonical(folded(p))), \
+                mock.patch.object(os, 'lstat', side_effect=lambda p, *a, **kw: lstat(folded(p), *a, **kw)):
+            registered = next(iter(self.launcher._preparations.values()))['workspace']
+            self.assertTrue(registered.same(container_launch._Tree.at(alias)))
+            moved = old.with_name(old.name + '-moved')
+            unrelated = old.with_name(old.name + '-unrelated')
+            old.rename(moved)
+            unrelated.mkdir()
+            old.symlink_to(unrelated, target_is_directory=True)
+            try:
+                self.assertFalse(self.launcher.stop_preparation(alias))
+                self.assertIn(started.name, self.podman.containers)
+                self.assertTrue(self.launcher._preparations)
+            finally:
+                old.unlink()
+                moved.rename(old)
+
+    @requirements('G4C-2')
+    def test_runtime_construction_runs_outside_map_lock_and_is_cached(self):
+        self.launcher._resolve = lambda: 'cocolo'
+        constructor = container_launch.TrustedContainerRuntime
+        def construct(*args, **kwargs):
+            self.assertFalse(self.launcher._stops_lock._is_owned(),
+                             'runtime constructor resolves the home directory')
+            return constructor(*args, **kwargs)
+        with mock.patch.object(container_launch, 'TrustedContainerRuntime', side_effect=construct) as built:
+            runtime = self.launcher.runtime_on('cocolo')
+            self.assertIs(runtime, self.launcher.runtime_on('cocolo'))
+        built.assert_called_once()
+        self.assertIs(self.launcher, runtime._custody_launcher)
+
+    @requirements('G4C-2')
+    def test_malformed_inspection_cgroup_runs_real_cleanup(self):
+        lane, handle, prepared = self.prepare()
+        inspect = self.podman.inspect_json
+        def malformed(container):
+            info = inspect(container)
+            info['State']['CgroupPath'] = ['bad-cgroup']
+            return info
+        with mock.patch.object(self.podman, 'inspect_json', side_effect=malformed), \
+                mock.patch.object(self.launcher.runtime, '_effective_mount_refusal', return_value=None), \
+                mock.patch.object(self.prep, 'verify_contained_mount'):
+            with self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
+                self.launch(prepared)
+        self.assertEqual('start_check_failed', caught.exception.reason)
+        self.assertEqual({}, self.podman.containers)
+        self.assertTrue(self.podman.commands('stop'))
+        self.assertTrue(self.podman.commands('rm'))
 
     @requirements('G4C-2')
     def test_partial_inspection_preserves_created_identity(self):

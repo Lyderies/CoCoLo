@@ -63,3 +63,31 @@ or release record changes.
 | --- | --- | --- |
 | `codex_agents/container_launch.py` | `287f976ce94c612c4f5e9b3a15399ea1c8cf42e562e52bdd783b67c07828407d` -> `44e4c560c62ccafe337250d8e126a139014bc868a7ed22db7e75f62bbf63c0a7` | 1 |
 | `codex_agents/container_runtime.py` | `f87d144c704b8286fad09d1651e69a2fc2c8f667639d34a909c5ded248742a61` -> `ce372ad5a5b48f2a82817dd09d3667fd33fed34b8d03cd0dbc2ffe53da3627c6` | 3 |
+
+## Fix round 2 (2026-12-18, D1849)
+
+- G4C-2 listener witness: nested stop return ignored, with the default 5-second
+  acquisition timeout equal to its outer completion wait -> capture and require
+  exactly `[True]`, with an injected 0.05-second acquisition timeout. The outer
+  5-second completion and 10-second joins remain. A deliberate notification under
+  `record.lock` was observed RED at the new assertion (`[True] != [False]`),
+  even though completion succeeded; the mutation was removed and the test is GREEN.
+- G4C-1/G4C-2: new deterministic case-folding + symlink-swap witness retains the
+  live fake child and requires cleanup refusal. It does not depend on the host
+  volume's case behavior or skip the alias case. Registered target dev/ino stays
+  immutable; directory-entry dev/ino identifies supported aliases after a swap.
+- G4C-2: new constructor witness requires `_stops_lock` unowned while constructing
+  the trusted runtime, then requires cache object identity and one construction.
+- G4C-2: new malformed-inspection witness supplies a nonempty list as CgroupPath
+  and uses the real runtime stop/removal path. It requires start_check_failed,
+  zero remaining fake containers, and actual fake-engine stop and rm commands.
+  No mocked stop substitutes for cleanup.
+- Existing assertions were strengthened only as stated above. No release pin,
+  process-site key, call expression, layer/stage or requirement ID changes.
+
+Only these module AST inventory pins change in this round (four rows total):
+
+| Module | Old -> new AST SHA256 | Rows |
+| --- | --- | --- |
+| `codex_agents/container_launch.py` | `44e4c560c62ccafe337250d8e126a139014bc868a7ed22db7e75f62bbf63c0a7` -> `bd9b8d1d28cd98eed267b7de520d3a9f065acc79645c82a2b4173dff8cd117a3` | 1 |
+| `codex_agents/container_runtime.py` | `ce372ad5a5b48f2a82817dd09d3667fd33fed34b8d03cd0dbc2ffe53da3627c6` -> `efba1eaa7741f304c1e461a706ccde74c7f42f60324bed654e7a47d07042c53e` | 3 |
