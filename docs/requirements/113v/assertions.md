@@ -8,3 +8,9 @@ D1885 sets the batch version to 0.8.113. D1849 approves requirement-driven asser
 - `test_b4t_native_p69` changes the stored floor and the equal-version check from `0.8.112` to `0.8.113`. The docstring, scenario explanation and refusal comment make the same change.
 - `test_b4t_takeover_store` changes the runtime floor from `0.8.112` to `0.8.113` so the test covers every released version below the new floor.
 - Claude `test_previous_release_catalogue` changes both expected counts from `58` to `59` and adds `0.8.112` to the comment listing the accepted records. The new record comes from published merge `2a213a3b` (PR #17), with Claude package version `0.0.0` and bundle digest `eb34209dacdac6d3fe00fcd8a3f4c055bb3cdf661683ea270abc527f95ff62d3`.
+
+## Merged-head spawn inventory re-pin (primary, D1849, 18 Dec)
+packages/codex-agents/tests/golive_spawn_inventory.json: 12 module_ast_sha256 values re-pinned to the merged batch head (keys unchanged,
+no site added or removed). Old values were the 731b59aab base or lane C's; new values are the AST hashes of the accepted unit code:
+container_launch, contained_transport, review_runner, login_proxy (+3 call-site entries), result_scrubbing, login_store, runner,
+egress_proxy, contained_custody. Found by the batch affected run (test_golive_git_inventory C1, Y7_Z8).
