@@ -6,6 +6,7 @@ import os
 from types import SimpleNamespace
 import threading
 import unittest
+import uuid
 from unittest import mock
 
 from test_framework import requirements
@@ -142,8 +143,7 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
         with mock.patch.object(factory, 'open_runner_session', wraps=original) as opened:
-            with self.assertRaisesRegex(OSError, 'lock'):
-                self.run_once(r, released)
+            self.assertEqual(1, self.run_once(r, released))
             opened.assert_not_called()
         self.assertEqual(1, len(competitor))
         self.assertEqual([], self.podman.commands('create'))
@@ -157,8 +157,7 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
             fcntl.flock(r._lock_fd, fcntl.LOCK_UN)
             flocks.append(self.watch_runner_flocks(r))
 
-        with self.assertRaisesRegex(OSError, 'lock'):
-            self.run_once(r, released)
+        self.assertEqual(1, self.run_once(r, released))
         self.assertEqual([], flocks[0], 'an authority check must not take even a temporary lock')
         self.assertEqual([], self.podman.commands('create'))
 
@@ -180,8 +179,7 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
             self.assertNotEqual(os.fstat(fd).st_ino, os.fstat(r._lock_fd).st_ino)
 
         with mock.patch.object(factory, 'open_runner_session', wraps=factory.open_runner_session) as opened:
-            with self.assertRaisesRegex(OSError, 'lock'):
-                self.run_once(r, replaced)
+            self.assertEqual(1, self.run_once(r, replaced))
             opened.assert_not_called()
         self.assertEqual([], flocks[0])
         self.assertEqual([], self.podman.commands('create'))
@@ -208,13 +206,13 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
                 thread.start()
                 thread.join(5)
                 self.assertFalse(thread.is_alive())
-                self.assertEqual(['refused', False], results)
+                self.assertEqual([False, False], results)
                 opened.assert_not_called()
             # Restore the empty session assigned by the Claude refusal.
             r.session = runner.Session(r.clock())
 
-        self.assertEqual(0, self.run_once(r, loaded))
-        self.assertIsNotNone(r.session.adapter._started)
+        self.assertEqual(1, self.run_once(r, loaded))
+        self.assertIsNone(r.session.adapter)
         self.assertEqual([], flocks[0])
 
     @requirements('G4F6-OWNER')
@@ -329,8 +327,8 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
         def loaded():
             try:
                 with mock.patch.object(factory, 'open_runner_session', side_effect=constructing):
-                    adapter = r._open_runner_session('codex')
-                self.assertIsNotNone(adapter)
+                    with self.assertRaisesRegex(OSError, 'lock'):
+                        r._open_runner_session('codex')
             finally:
                 for thread in threads:
                     thread.join(5)
@@ -447,7 +445,7 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
         mutex = r._check_mutex
         class ObservedMutex:
             def __enter__(self):
-                if threading.get_ident() != r._owner_run_thread:
+                if threading.get_ident() != getattr(r, '_owner_run_thread', threading.get_ident()):
                     entered.set()
                 return mutex.__enter__()
             def __exit__(self, *args):
@@ -541,6 +539,321 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
         with mock.patch.object(factory, 'open_runner_session', side_effect=distinct), \
                 mock.patch.object(r, 'begin_session', side_effect=begun):
             self.assertEqual(0, r.run(first_message='fixture', model='fixture-model', effort='high'))
+
+    def lifecycle_runner(self):
+        r = self.registered_runner()
+        r._gate = runner.Runner._gate.__get__(r)
+        r.paused = lambda: False
+        def construct(policy):
+            adapter = self.transport(protect=False)
+            adapter.session_id = 'f6d-' + uuid.uuid4().hex
+            return adapter
+        provider = SimpleNamespace(open_runner_session=construct)
+        r.registry = SimpleNamespace(resolve_provider=lambda name: provider)
+        r.policy = dict(r.policy, max_failed_starts=2, failed_start_backoff_s=0)
+        r.loop = lambda: r.request_stop('fixture_finished')
+        return r
+
+    def run_lifecycle(self, r):
+        return r.run(first_message='fixture', model='fixture-model', effort='high')
+
+    def assert_lock_changed_after_launch_record(self, change):
+        r = self.lifecycle_runner()
+        record = r._start_launch_record
+        def changed():
+            record()
+            self.change_lock(r, change)
+        with mock.patch.object(r, '_start_launch_record', side_effect=changed), \
+                mock.patch.object(self.launcher, 'start_runner', wraps=self.launcher.start_runner) as launch:
+            result = self.run_lifecycle(r)
+            launch.assert_not_called()
+            self.assertEqual(1, result)
+        self.assertEqual(0, r.failed_starts)
+
+    @requirements('H-G4F6-1')
+    def test_unlock_after_launch_record_stops_before_launch(self):
+        self.assert_lock_changed_after_launch_record('unlock')
+
+    @requirements('H-G4F6-1')
+    def test_replace_after_launch_record_stops_before_launch(self):
+        self.assert_lock_changed_after_launch_record('replace')
+
+    def assert_lock_changed_before_send(self, change, dispatch):
+        r = self.lifecycle_runner()
+        def during_run():
+            adapter = r.session.adapter
+            self.assertIsNotNone(adapter._started, r.log_event.call_args_list)
+            r._first_pending = 'pending first'
+            with mock.patch.object(adapter, 'send', wraps=adapter.send) as send, \
+                    mock.patch.object(adapter, '_write', wraps=adapter._write) as write:
+                if dispatch == 'queued':
+                    adapter._queued.append('queued prompt')
+                    adapter._queued_bytes = len('queued prompt')
+                    adapter._inflight = False
+                self.change_lock(r, change)
+                if dispatch == 'later':
+                    self.assertFalse(r._send('later prompt'))
+                elif dispatch == 'first':
+                    self.assertFalse(r.send_first())
+                else:
+                    adapter.pump()
+                send.assert_not_called()
+                write.assert_not_called()
+                self.assertTrue(r.stopping())
+        r.loop = during_run
+        self.assertEqual(1, self.run_lifecycle(r))
+
+    @requirements('H-G4F6-1')
+    def test_unlock_before_later_send_stops(self):
+        self.assert_lock_changed_before_send('unlock', 'later')
+
+    @requirements('H-G4F6-1')
+    def test_unlock_before_first_send_stops(self):
+        self.assert_lock_changed_before_send('unlock', 'first')
+
+    @requirements('H-G4F6-1')
+    def test_unlock_before_queued_send_stops(self):
+        self.assert_lock_changed_before_send('unlock', 'queued')
+
+    @requirements('H-G4F6-1')
+    def test_replace_before_later_send_stops(self):
+        self.assert_lock_changed_before_send('replace', 'later')
+
+    @requirements('H-G4F6-1')
+    def test_replace_before_first_send_stops(self):
+        self.assert_lock_changed_before_send('replace', 'first')
+
+    @requirements('H-G4F6-1')
+    def test_replace_before_queued_send_stops(self):
+        self.assert_lock_changed_before_send('replace', 'queued')
+
+    @requirements('H-G4F6-2')
+    def test_concurrent_shutdown_real_failed_start_no_retry_or_write_after_release(self):
+        r = self.lifecycle_runner()
+        provider = r.registry.resolve_provider('codex')
+        construct = provider.open_runner_session
+        entered = threading.Event()
+        threads, errors, after_release, stopping = [], [], [], []
+        mutex = r._check_mutex
+        class ObservedMutex:
+            def __enter__(self):
+                if threading.get_ident() != getattr(r, '_owner_run_thread', threading.get_ident()):
+                    entered.set()
+                return mutex.__enter__()
+            def __exit__(self, *args):
+                return mutex.__exit__(*args)
+        r._check_mutex = ObservedMutex()
+        def shutdown():
+            try:
+                r.shutdown()
+                fd = os.open(r.state_dir / 'runner.lock', os.O_RDWR)
+                self.addCleanup(os.close, fd)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                after_release.append(self.owner_files(r))
+            except BaseException as error:
+                errors.append(error)
+        def constructing(policy):
+            adapter = construct(policy)
+            thread = threading.Thread(target=shutdown)
+            threads.append(thread)
+            thread.start()
+            self.assertTrue(entered.wait(5))
+            stopping.append(r.stopping())
+            return adapter
+        begin = r.begin_session
+        def begun(*args, **kwargs):
+            result = begin(*args, **kwargs)
+            # Force shutdown and successor ownership before the real retry path
+            # and Runner.run's finally block continue. Do not replace failed_start.
+            for thread in threads:
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+            return result
+        with mock.patch.object(provider, 'open_runner_session', side_effect=constructing) as factory, \
+                mock.patch.object(r, 'begin_session', side_effect=begun), \
+                mock.patch.object(r, 'save_state', wraps=r.save_state) as save:
+            try:
+                result = self.run_lifecycle(r)
+            finally:
+                for thread in threads:
+                    thread.join(5)
+                    self.assertFalse(thread.is_alive())
+            self.assertEqual(0, result)
+            factory.assert_called_once()
+            self.assertEqual(0, r.failed_starts)
+            self.assertEqual(1, save.call_count)
+        self.assertEqual([], errors)
+        self.assertEqual([True], stopping)
+        # Stale callers and repeated cleanup cannot change the successor's store.
+        r.save_state()
+        r.log_event('stale_fixture_write')
+        r.shutdown()
+        self.assertEqual([self.owner_files(r)], after_release)
+
+    def owner_files(self, r):
+        return {str(p.relative_to(r.state_dir)): p.read_bytes()
+                for p in r.state_dir.rglob('*') if p.is_file()}
+
+    def assert_fresh_codex_owner_loss(self, phase):
+        r = self.lifecycle_runner()
+        snapshots = []
+        def lose():
+            self.change_lock(r, 'replace')
+            snapshots.append(self.owner_files(r))
+        if phase == 'initial':
+            close = r._close_orphan_launches
+            def closed():
+                close()
+                lose()
+            boundary = mock.patch.object(r, '_close_orphan_launches', side_effect=closed)
+        elif phase == 'retry':
+            begin = r.begin_session
+            attempts = []
+            def failed_launch():
+                raise OSError('fixture launch failure')
+            def attempted(*args, **kwargs):
+                attempts.append(True)
+                result = begin(*args, **kwargs)
+                if len(attempts) == 1:
+                    self.assertFalse(result)
+                    lose()
+                return result
+            boundary = contextlib.ExitStack()
+            boundary.enter_context(mock.patch.object(r, '_start_launch_record', side_effect=failed_launch))
+            boundary.enter_context(mock.patch.object(r, 'begin_session', side_effect=attempted))
+        else:
+            def later():
+                r.end_session()
+                lose()
+                self.assertFalse(r.begin_session('codex', 'fixture-model', 'high', 'later'))
+            r.loop = later
+            boundary = contextlib.nullcontext()
+        with boundary:
+            self.assertEqual(1, self.run_lifecycle(r))
+        if phase == 'retry':
+            self.assertEqual(2, len(attempts))
+            self.assertEqual(1, r.failed_starts)
+        self.assertEqual(snapshots[-1], self.owner_files(r), 'authority loss must fence owner writes')
+
+    @requirements('H-G4F6-3')
+    def test_fresh_codex_owner_loss_on_initial_is_controlled(self):
+        self.assert_fresh_codex_owner_loss('initial')
+
+    @requirements('H-G4F6-3')
+    def test_fresh_codex_owner_loss_on_retry_is_controlled(self):
+        self.assert_fresh_codex_owner_loss('retry')
+
+    @requirements('H-G4F6-3')
+    def test_fresh_codex_owner_loss_on_later_is_controlled(self):
+        self.assert_fresh_codex_owner_loss('later')
+
+    @requirements('H-G4F6-4')
+    def test_shutdown_during_writer_preparation_does_not_reserve(self):
+        r = self.lifecycle_runner()
+        provider = r.registry.resolve_provider('codex')
+        construct = provider.open_runner_session
+        entered = threading.Event()
+        threads, errors = [], []
+        mutex = r._check_mutex
+        class ObservedMutex:
+            def __enter__(self):
+                if threading.get_ident() != getattr(r, '_owner_run_thread', threading.get_ident()):
+                    entered.set()
+                return mutex.__enter__()
+            def __exit__(self, *args):
+                return mutex.__exit__(*args)
+        r._check_mutex = ObservedMutex()
+        def shutdown():
+            try:
+                r.shutdown()
+            except BaseException as error:
+                errors.append(error)
+        def constructing(policy):
+            adapter = construct(policy)
+            thread = threading.Thread(target=shutdown)
+            threads.append(thread)
+            thread.start()
+            self.assertTrue(entered.wait(5))
+            return adapter
+        r.lifetime = mock.Mock()
+        r.lifetime.packet.return_value = None
+        r.lifetime.admission_selection.return_value = {'provider': 'codex', 'model': 'fixture-model'}
+        with mock.patch.object(provider, 'open_runner_session', side_effect=constructing), \
+                mock.patch.object(self.launcher, 'reserve_runner_writer', wraps=self.launcher.reserve_runner_writer) as reserve:
+            try:
+                self.assertEqual(0, self.run_lifecycle(r))
+            finally:
+                for thread in threads:
+                    thread.join(5)
+                    self.assertFalse(thread.is_alive())
+            reserve.assert_not_called()
+        self.assertEqual([], errors)
+        r.lifetime.start.assert_not_called()
+        self.assertEqual({}, self.launcher._runner_admissions)
+
+    @requirements('G4F6-OWNER')
+    def test_clean_legacy_run_refuses_before_provider_construction(self):
+        r = self.production_runner(owner_scope=True)
+        r.catalogue = SimpleNamespace(provider_for_model=lambda model: 'codex')
+        state = self.launcher.runtime.state_root.parent / 'unregistered-owner'
+        state.mkdir(mode=0o700)
+        r._settings_root = state
+        self.enterContext(mock.patch('codex_agents.collector_paths.default_state_root', return_value=state))
+        factory = r.registry.resolve_provider('codex')
+        r.policy = dict(r.policy, max_failed_starts=2, failed_start_backoff_s=0)
+        with mock.patch.object(factory, 'open_runner_session', wraps=factory.open_runner_session) as opened:
+            self.assertEqual(1, self.run_lifecycle(r))
+            opened.assert_not_called()
+        self.assertRegex(r.display.out.getvalue(), 'owner-store runner.*lock')
+        self.assertIsNone(r._lock_fd)
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertEqual(0, r.failed_starts)
+
+    @requirements('H-G4F6-4')
+    def test_shutdown_during_predecessor_custody_check_prevents_reservation(self):
+        r = self.lifecycle_runner()
+        entered = threading.Event()
+        threads, errors = [], []
+        mutex = r._check_mutex
+        class ObservedMutex:
+            def __enter__(self):
+                if threading.get_ident() != getattr(r, '_owner_run_thread', threading.get_ident()):
+                    entered.set()
+                return mutex.__enter__()
+            def __exit__(self, *args):
+                return mutex.__exit__(*args)
+        r._check_mutex = ObservedMutex()
+        def shutdown():
+            try:
+                r.shutdown()
+            except BaseException as error:
+                errors.append(error)
+        def during_run():
+            current = r.session.adapter
+            custody = current.holds_writer_custody
+            def checking():
+                held = custody()
+                thread = threading.Thread(target=shutdown)
+                threads.append(thread)
+                thread.start()
+                self.assertTrue(entered.wait(5))
+                return held
+            r.lifetime = mock.Mock()
+            with mock.patch.object(current, 'holds_writer_custody', side_effect=checking), \
+                    mock.patch.object(self.launcher, 'reserve_runner_successor',
+                                      wraps=self.launcher.reserve_runner_successor) as reserve:
+                self.assertIsNone(r._lifetime_call('handoff', {'provider': 'codex'}, {}))
+                reserve.assert_not_called()
+            r.lifetime.handoff.assert_not_called()
+            self.assertEqual(0, r._lifetime_failures)
+        r.loop = during_run
+        try:
+            self.assertEqual(0, self.run_lifecycle(r))
+        finally:
+            for thread in threads:
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+        self.assertEqual([], errors)
 
     @requirements('G4F6-RELEASE')
     def test_production_release_refuses_concurrent_registered_runner_then_succeeds(self):

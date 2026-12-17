@@ -2489,6 +2489,7 @@
  },
  "G4F6-OWNER": {
   "checks": [
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_clean_legacy_run_refuses_before_provider_construction",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_direct_constructor_in_run_initializes_no_adapter_state",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_direct_transport_construction_outside_run_is_refused",
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_external_replacement_between_verification_and_factory_discards_result",
@@ -5592,6 +5593,44 @@
   ],
   "source": "tests/requirements/goal-evidence.json#GOAL-EVIDENCE-LIVE",
   "statement": "Owner 993: a live goal check requires linked live evidence, never test_green alone; the stale-collector digest guard remains. Authority: DESIGN-0.4.0-goal-loop.md section 3 iteration 6, GL-11/GL-21; LIFECYCLE-0.4.0-PLAN.md section 3; docs/requirements/goal-evidence/STATUS.md."
+ },
+ "H-G4F6-1": {
+  "checks": [
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_replace_after_launch_record_stops_before_launch",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_replace_before_first_send_stops",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_replace_before_later_send_stops",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_replace_before_queued_send_stops",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_unlock_after_launch_record_stops_before_launch",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_unlock_before_first_send_stops",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_unlock_before_later_send_stops",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_unlock_before_queued_send_stops"
+  ],
+  "source": "tests/requirements/g4f6d.json#H-G4F6-1",
+  "statement": "D1879: current runner.lock authority after launch bookkeeping and before launch and every later send; loss is a controlled stop. docs/requirements/g4f6d/REQUIREMENTS.md."
+ },
+ "H-G4F6-2": {
+  "checks": [
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_concurrent_shutdown_real_failed_start_no_retry_or_write_after_release"
+  ],
+  "source": "tests/requirements/g4f6d.json#H-G4F6-2",
+  "statement": "D1879: shutdown intent stops retries and cleanup cannot persist after authority release. docs/requirements/g4f6d/REQUIREMENTS.md."
+ },
+ "H-G4F6-3": {
+  "checks": [
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_fresh_codex_owner_loss_on_initial_is_controlled",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_fresh_codex_owner_loss_on_later_is_controlled",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_fresh_codex_owner_loss_on_retry_is_controlled"
+  ],
+  "source": "tests/requirements/g4f6d.json#H-G4F6-3",
+  "statement": "D1879: fresh Codex construction owner-check OSError is controlled authority loss before further owner writes. docs/requirements/g4f6d/REQUIREMENTS.md."
+ },
+ "H-G4F6-4": {
+  "checks": [
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_during_predecessor_custody_check_prevents_reservation",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_during_writer_preparation_does_not_reserve"
+  ],
+  "source": "tests/requirements/g4f6d.json#H-G4F6-4",
+  "statement": "D1879: shutdown during writer preparation must not reserve a writer. docs/requirements/g4f6d/REQUIREMENTS.md."
  },
  "H1c-1": {
   "checks": [
