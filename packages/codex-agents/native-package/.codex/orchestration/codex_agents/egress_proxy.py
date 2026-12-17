@@ -319,13 +319,42 @@ class RecordLog:
                 os.close(fd)
 
     def write(self, record: dict, *, deadline=None, completed=False) -> None:
+        """Bound every caller, including direct owner and login-policy writes.
+
+        Admission and main persistence share one deadline. Reserve another .2 s
+        for the independent fallback; stuck filesystem calls retain their locks
+        on at most two helpers until they return, never on the calling thread.
+        """
         deadline = time.monotonic() + 1 if deadline is None else deadline
+        fallback_deadline = deadline + .2
+        done, errors = threading.Event(), []
+
+        def persist():
+            try:
+                self._write(record, deadline=deadline, completed=completed)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                self._handler_slots.release()
+                done.set()
+
         try:
-            self._write(record, deadline=deadline, completed=completed)
+            if not self._handler_slots.acquire(timeout=max(0, deadline - time.monotonic())):
+                raise TimeoutError('record worker deadline expired')
+            try:
+                threading.Thread(target=persist, name='egress-record-' + threading.current_thread().name,
+                                 daemon=True).start()
+            except Exception:
+                self._handler_slots.release()
+                raise
+            if not done.wait(max(0, deadline - time.monotonic())):
+                raise TimeoutError('record persistence deadline expired')
+            if errors:
+                raise errors[0]
         except TimeoutError as exc:
             exc.refusal_attempted = True
             try:
-                self.write_refusal(record, completed=completed)
+                self.write_refusal(record, completed=completed, deadline=fallback_deadline)
             except OSError:
                 pass  # independent fallback already emitted observable evidence
             else:
@@ -373,12 +402,22 @@ class RecordLog:
         pending = self._uncertain.get(path)
         if pending is None:
             return
-        offset, line, identity, rolled_back = pending
-        fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+        offset, line, identity, rolled_back, inode = pending
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            # A peer rotated away the destination while holding this flock.
+            del self._uncertain[path]
+            return
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
                 raise OSError('unsafe record file')
+            if (info.st_dev, info.st_ino) != inode:
+                # The uncertain bytes belong to the old inode, not this file.
+                # Completion lookup will prove any retained rotated row below.
+                del self._uncertain[path]
+                return
             remaining = info.st_size - offset
             present = remaining >= len(line) and os.pread(fd, len(line), offset) == line
             if not rolled_back and remaining and not present:
@@ -408,6 +447,8 @@ class RecordLog:
                     with self._flock(other, deadline):
                         self._reconcile(other)
                 line = (json.dumps(record, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii')
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('record persistence deadline expired')
                 self._append(path, line)
 
     def _write(self, record: dict, *, deadline=None, completed=False) -> None:
@@ -502,6 +543,8 @@ class RecordLog:
             size = 0
         descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         appended = False
+        info = os.fstat(descriptor)
+        inode = (info.st_dev, info.st_ino)
         try:
             remaining = memoryview(line)
             while remaining:
@@ -512,12 +555,12 @@ class RecordLog:
             os.fsync(descriptor)
             appended = True
         except OSError:
-            self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), False)
+            self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), False, inode)
             # The caller still holds the writer/flock. Remove a failed prefix
             # so the next successful append cannot be glued to an invalid row.
             with contextlib.suppress(OSError):
                 os.ftruncate(descriptor, size)
-                self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), True)
+                self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), True, inode)
                 # Prove rollback while still holding the destination flock.
                 os.fsync(descriptor)
                 del self._uncertain[path]
@@ -657,40 +700,16 @@ class EgressProxy:
     def _record(self, run, client, host, port, decision, reason) -> bool:
         record = {"time": _now(), "run": run, "client": _printable(client, 64), "host": _printable(host),
                   "port": port, "decision": decision, "reason": reason}
-        # Filesystem I/O cannot be interrupted safely. Keep it on at most two
-        # daemon helpers per log; handlers never join an indefinitely stuck fsync.
-        deadline = time.monotonic() + 1.2
-        done = threading.Event()
-        result = []
-        if not self.log._handler_slots.acquire(blocking=False):
-            self.log._stderr(self.log._refusal(record))
-            return False
-
-        def persist():
-            try:
-                self.log.write(record, deadline=deadline - .2)
-                result.append(True)
-            except OSError as exc:
-                if not getattr(exc, 'refusal_recorded', False):
-                    # Timeouts already attempted fallback and emitted stderr
-                    # on failure. Other errors still need observable evidence.
-                    if not isinstance(exc, TimeoutError):
-                        self.log._stderr(self.log._refusal(record))
-                result.append(False)
-            finally:
-                self.log._handler_slots.release()
-                done.set()
-
         try:
-            threading.Thread(target=persist, name='egress-record', daemon=True).start()
+            self.log.write(record, deadline=time.monotonic() + 1)
+            return True
+        except OSError as exc:
+            if not getattr(exc, 'refusal_attempted', False):
+                self.log._stderr(self.log._refusal(record))
+            return False
         except Exception:
-            self.log._handler_slots.release()
             self.log._stderr(self.log._refusal(record))
             return False
-        if not done.wait(max(0, deadline - time.monotonic())):
-            self.log._stderr(self.log._refusal(record))
-            return False
-        return bool(result and result[0])
 
     @staticmethod
     def _answer(connection: socket.socket, status: str, reason: str) -> None:
