@@ -64,3 +64,31 @@ no process site/call expression, seal/profile assertion or release record change
 | --- | --- | --- |
 | `codex_agents/codex_preparation.py` | `2685bc3436837a94d85a47c4a1c5397850c12b4e93fd004643d92026fc535f4b` | `98f3dccc4ae4d2f36fbe4eda9883510e1a43c9330c9ef29a972ea840282e814e` |
 | `codex_agents/container_launch.py` | `dc39e734b732dd8f84938d1240ecc6bd08ef42af85ce7ca602f1c199cdc94a14` | `9d6b85498934d10b4621513a87614f0a6ebef30dec31e02e5efc3c76abcb8091` |
+
+## Fix round 1 completion — machine fixture alignment (D1849)
+
+Requirement: G4C-1/2 contained starts require the runtime's bound owner and a
+registered export. S19b-2c/d/e machine transition, isolation and fault assertions
+continue to exercise the real launcher and recovery paths. Product code is unchanged.
+
+- `test_container_machine_wiring.TransitionTests.test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call`:
+  old `ContainerLaunchRefused` with `machine_not_set` / `machine_setting_unreadable`
+  -> new `PreparationError('preparation_not_authorized')` because the prepared
+  runtime is no longer the approved current runtime. Both removal and corruption
+  still assert zero additional engine calls and zero containers.
+- `test_container_machine_wiring.TransitionTests.test_a_machine_set_after_the_service_started_is_used_without_a_restart`:
+  old successful start on newly configured machine / journal `started`
+  -> new refusal `preparation_not_authorized` / journal remains `intent`, zero
+  additional engine calls and zero containers. The original unavailable runtime
+  cannot allocate a contained export. The test still proves that intent resolves
+  and records the new machine without restarting; that setting does not authorize
+  an unregistered workspace to start. This is the D1849 pre-approved refusal
+  adaptation, not permission to bypass owner/custody checks.
+
+All other existing assertions are unchanged, including `machine_changed`,
+recorded-machine stop/watchdog routing, legacy-record holds, independent backoff,
+malformed listings and injected recovery exceptions. The shared fixture now uses
+`bind_preparation_launcher` (the binder called by `ProjectRuntime.bind_preparation`),
+real private/shared custody allocation and `register_preparation`; no owner fields,
+verifier, machine guard or launch check are mocked. Fixture-only switch patches
+restore automatically; the shipped runner remains OFF.

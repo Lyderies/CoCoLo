@@ -1,3 +1,69 @@
+# G4C status — Fix round 1, fixture alignment completion
+
+COCOLO-EXCEPTION via tools/cocolo-builder.sh. Completion of Fix round 1 only;
+worktree `g4c`, branch `fix/113-c`, starting HEAD `f8ad8cd63`. Changes are
+uncommitted; no git commit attempted. Product files, shipped runner switch,
+activation blockers and release records are unchanged. Runner remains OFF.
+
+The machine fixture now binds via production `bind_preparation_launcher`, also
+called by `ProjectRuntime.bind_preparation`, allocates real private/shared custody
+and registers the original export. Private scratch and mode-0700 shared roots
+satisfy the real custody checks. Recovery isolation and fault tests retain all
+assertions. The two S19b-2c expectation adaptations are recorded old -> new in
+assertions.md (D1849): removed/corrupt setting -> preparation refusal; a newly
+configured intent on an originally unavailable runtime -> refusal of the
+unregistered workspace, keeping the intent and allocating no child.
+
+Audit: searched every test caller of `require_contained_owner`, contained lane
+construction, `contained_export`, owner binding/registration and launcher
+construction/factories. `test_container_launch` already reaches
+`ProjectRuntime.bind_preparation`; `test_contained_preparation` already supplies
+the bound owner. Machine-runtime-only tests do not use launcher.start; the
+launcher in `test_container_machine` is watchdog-only. Other launcher fixtures
+(launch_journal, stop, recovery, hold_lifecycle, health_containers, golive_identity,
+profiles, orphans, activation, golive_recovery and s26_container_dispatch) use
+ordinary workspaces, runner sealing or stop/recovery-only records, not unbound
+preparation exports. No additional fixture correction was needed.
+
+Validation and limitations:
+
+- Baseline named machine/lifetime/activation wrapper: **61 tests / 8.267 s,
+  2 failures / 11 errors**. Ten errors match the primary's owner-refusal set;
+  the extra unavailable-machine start error reports `guest_mounts_incomplete`.
+- Final focused wrapper: **61 tests / 8.371 s, 2 failures / zero errors**.
+  All transition/recovery isolation/recovery fault tests pass. Both remaining
+  failures also occurred at the unchanged baseline: LauncherTests named-machine
+  memory assertion receives `guest_mounts_incomplete`, and activation control
+  route has `custody['boot'] is None`. No existing assertions were weakened to
+  accommodate either failure.
+- Final required four modules plus S26 guards, one complete wrapper invocation:
+  **231 tests / 39.957 s, 2 failures / zero errors, one real-engine skip**.
+  `test_container_launch`: 77 tests PASS (one skip); `test_contained_preparation`:
+  38 PASS; dispatch/lifetime and every affected machine transition/recovery test
+  PASS. The only failures are the two unchanged baseline failures above.
+  Exact primary native replay (external control repository wrapper):
+
+  ```text
+  tools/run-tests.sh ~/Code/temp/g4c fix/113-c codex tests.test_container_machine_wiring tests.test_container_launch tests.test_contained_preparation tests.test_s26_container_dispatch tests.test_lifetime_cap_guard tests.test_golive_activation
+  ```
+
+- The outside-sandbox required-module replay was rejected by automatic approval
+  review with `approval request failed`; no native run started. Primary must
+  replay the six-module list below natively before acceptance.
+- Whole-repository pinned Ruff and `git diff --check` PASS. No test names, requirement tags, metadata,
+  product schemas, reason codes or inventory pins changed.
+
+Red-test file: `packages/codex-agents/tests/test_container_machine_wiring.py`
+(the unchanged baseline is at f8ad8cd63; only fixture/assertion alignment follows).
+Temporary evidence retained for owner cleanup: `/private/tmp/g4c-fix1b-*` and
+wrapper folders `/private/tmp/claude-501/rt-g4c-{19830,22847,25113,27922}`
+(the aligned2 log records its exact intermediate folder). No test run remains
+in flight.
+Existing H-G4C-1/2/3/4 remain open; no new hand-off or owner decision is requested.
+
+The historical Fix round 1 and build records below remain for provenance; this
+completion section supersedes their current-worktree/uncommitted-change claims.
+
 # G4C status — Fix round 1
 
 COCOLO-EXCEPTION via tools/cocolo-builder.sh. Branch `fix/113-c`, base
