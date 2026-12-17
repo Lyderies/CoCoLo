@@ -3,6 +3,9 @@ import contextlib
 import fcntl
 import io
 import os
+import subprocess
+import sys
+import time
 from types import SimpleNamespace
 import threading
 import unittest
@@ -364,7 +367,7 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
             self.assertIsNone(adapter._scrub_result)
             r.request_stop('fixture_finished')
 
-        self.assertEqual(0, self.run_once(r, loaded))
+        self.assertEqual(1, self.run_once(r, loaded))
         self.assertEqual([], self.podman.commands('create'))
 
     @requirements('G4F6-OWNER')
@@ -390,7 +393,7 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
                 with self.assertRaisesRegex(OSError, 'lock'):
                     r._open_runner_session('codex')
             r.request_stop('fixture_finished')
-        self.assertEqual(0, self.run_once(r, loaded))
+        self.assertEqual(1, self.run_once(r, loaded))
         self.assertEqual(1, len(made))
         self.assertIsNone(made[0]._scrub_result)
         self.assertIsNone(made[0]._started)
@@ -944,6 +947,181 @@ class OwnerConstructionTests(base.RunnerScrubberIntegrationTests):
         retired = path.read_bytes()
         r._write_custody({'stale': True})
         self.assertEqual(retired, path.read_bytes())
+
+    def assert_startup_writer_after_shutdown(self, method):
+        r = self.lifecycle_runner()
+        original = getattr(r, method)
+        snapshots, errors = [], []
+
+        def paused_writer():
+            # Pause at the production call boundary, before its serialization.
+            worker = threading.Thread(target=shutdown, daemon=True)
+            worker.start()
+            worker.join(2)
+            self.assertFalse(worker.is_alive(), 'shutdown must finish before startup resumes')
+            self.assertEqual([], errors)
+            self.assertIsNone(r._lock_fd)
+            snapshots.append(self.owner_files(r))
+            return original()
+
+        def shutdown():
+            try:
+                r.shutdown()
+            except BaseException as error:
+                errors.append(error)
+
+        if method == '_keep_unreadable_custody':
+            r.state_dir.mkdir(parents=True, exist_ok=True)
+            (r.state_dir / 'custody.json').write_text('{unreadable')
+        from codex_agents import spiral_records
+        with mock.patch.object(r, method, side_effect=paused_writer), \
+                mock.patch.object(spiral_records, 'close_orphans', wraps=spiral_records.close_orphans) as close:
+            self.run_lifecycle(r)
+            if method == '_close_orphan_launches':
+                close.assert_not_called()
+        self.assertEqual(1, len(snapshots))
+        self.assertEqual(snapshots[0], self.owner_files(r), 'startup wrote after runner.lock release')
+
+    @requirements('H-G4F6-2', 'H-G4F6-4')
+    def test_startup_orphan_close_after_shutdown_cannot_write(self):
+        self.assert_startup_writer_after_shutdown('_close_orphan_launches')
+
+    @requirements('H-G4F6-2', 'H-G4F6-4')
+    def test_startup_unreadable_custody_after_shutdown_cannot_write(self):
+        self.assert_startup_writer_after_shutdown('_keep_unreadable_custody')
+
+    def assert_shutdown_cancels_flock(self, operation):
+        r = self.lifecycle_runner()
+        errors, completed = [], threading.Event()
+
+        def during_run():
+            folder = r.core.dir
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / 'goal').mkdir(exist_ok=True)
+            (folder / 'goal' / 'proposals.jsonl').write_text('{}\n')
+            decisions = folder / 'decisions.jsonl'
+            decisions.write_text('')
+            r.inbox_offset = runner.INBOX_READ_MAX
+            r.inbox_stream = 'fixture-stream'
+            engine = SimpleNamespace(store=SimpleNamespace(load=lambda: {
+                'goal': {'id': 'g'}, 'questions': [{'id': 'q', 'text': 'question'}]}))
+            target = {'inbox': r.state_dir, 'proposals': folder,
+                      'decisions': folder, 'append': decisions}[operation]
+            holder = subprocess.Popen([sys.executable, '-I', '-c',
+                'import fcntl,os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); '
+                'fcntl.flock(fd,fcntl.LOCK_EX); print("held",flush=True); sys.stdin.readline()',
+                str(target)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            entered = threading.Event()
+            flock = fcntl.flock
+            identity = target.stat()
+            def observed(fd, flags):
+                info = os.fstat(fd)
+                if (info.st_dev, info.st_ino) == (identity.st_dev, identity.st_ino):
+                    entered.set()
+                return flock(fd, flags)
+            def work():
+                try:
+                    with r._check_mutex:
+                        if operation == 'inbox':
+                            r.compact_inbox()
+                        elif operation == 'proposals':
+                            r._goal_proposals(engine)
+                        else:
+                            r._goal_decisions(engine, force=True)
+                except BlockingIOError:
+                    pass  # cancellation leaves records for a later pass
+                except BaseException as error:
+                    errors.append(error)
+            def stop():
+                try:
+                    r.shutdown()
+                    completed.set()
+                except BaseException as error:
+                    errors.append(error)
+            workers = []
+            try:
+                self.assertEqual('held', holder.stdout.readline().strip())
+                with mock.patch.object(fcntl, 'flock', side_effect=observed):
+                    workers.append(threading.Thread(target=work, daemon=True))
+                    workers[-1].start()
+                    self.assertTrue(entered.wait(2))
+                    workers.append(threading.Thread(target=stop, daemon=True))
+                    started = time.monotonic()
+                    workers[-1].start()
+                    self.assertTrue(completed.wait(.75), 'retained flock blocks shutdown')
+                    self.assertLess(time.monotonic() - started, .75)
+                    self.assertIsNone(holder.poll(), 'holder must retain the flock until shutdown completes')
+            finally:
+                holder.communicate('release\n', timeout=3)
+                for worker in workers:
+                    worker.join(3)
+                    self.assertFalse(worker.is_alive())
+            self.assertEqual([], errors)
+            self.assertIsNone(r._lock_fd)
+        # No adapter is needed: the real run enters its loop after controlled refusal.
+        with mock.patch.object(r, 'begin_session', return_value=True):
+            r.loop = during_run
+            self.run_lifecycle(r)
+
+    @requirements('H-G4F6-2')
+    def test_shutdown_cancels_inbox_folder_flock(self):
+        self.assert_shutdown_cancels_flock('inbox')
+
+    @requirements('H-G4F6-2')
+    def test_shutdown_cancels_goal_proposals_flock(self):
+        self.assert_shutdown_cancels_flock('proposals')
+
+    @requirements('H-G4F6-2')
+    def test_shutdown_cancels_goal_decisions_folder_flock(self):
+        self.assert_shutdown_cancels_flock('decisions')
+
+    @requirements('H-G4F6-2')
+    def test_shutdown_cancels_goal_decisions_append_flock(self):
+        self.assert_shutdown_cancels_flock('append')
+
+    @requirements('H-G4F6-2')
+    def test_pump_and_runner_poll_share_owner_then_transport_lock_order(self):
+        r = self.lifecycle_runner()
+        attempted = threading.Event()
+        errors = []
+        mutex = r._check_mutex
+        owner_thread = threading.get_ident()
+        class ObservedMutex:
+            def __enter__(self):
+                if threading.get_ident() != owner_thread:
+                    attempted.set()
+                return mutex.__enter__()
+            def __exit__(self, *args):
+                return mutex.__exit__(*args)
+        r._check_mutex = ObservedMutex()
+        def during_run():
+            adapter = r.session.adapter
+            lock = adapter._lock
+            class BoundedLock:
+                def __enter__(self):
+                    if not lock.acquire(timeout=.5):
+                        raise TimeoutError('transport lock waits on pump holding owner gate')
+                def __exit__(self, *args):
+                    lock.release()
+            adapter._lock = BoundedLock()
+            def pump():
+                try:
+                    adapter.pump()
+                except BaseException as error:
+                    errors.append(error)
+            worker = threading.Thread(target=pump, daemon=True)
+            try:
+                with r._check_mutex:
+                    worker.start()
+                    self.assertTrue(attempted.wait(2))
+                    adapter.poll(0)
+            finally:
+                worker.join(2)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual([], errors)
+        r.loop = during_run
+        # The off-owner pump is refused after the lock-order proof completes.
+        self.assertEqual(1, self.run_lifecycle(r))
 
 
 # Reuse only the disposable owner-store/fake-engine fixture, not the inherited tests.

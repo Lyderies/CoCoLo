@@ -1,5 +1,99 @@
 # G4 F6d status
 
+## Fix round 1 — 2026-12-18
+
+Base: fix/113-f6d at 637847bbd. Runner OFF; changes left uncommitted.
+Product fixes and focused validation complete; native acceptance remains open.
+Scope: the three HIGH findings in the fix brief and latest independent verdict
+040-g4-f6d-review-run-20261218-044626/vresult.json.
+
+- Startup: `_startup_write` holds `_check_mutex` and checks current owner
+  authority before `_close_orphan_launches` or `_keep_unreadable_custody`
+  can perform persistent effects. Retirement uses that same mutex, so shutdown
+  cannot release runner.lock while either admitted startup writer is writing.
+  A delayed writer resumed after shutdown raises controlled authority loss.
+- Record locks: all four identified blocking flock sites use LOCK_NB retries,
+  a one-second monotonic deadline, 10 ms retry sleeps and shutdown/stop checks
+  before acquisition and again after success. Inbox contention leaves the
+  prefix intact; goal contention aborts the pass for its existing retry path.
+- Global lock order: **Runner._check_mutex -> ContainedTransport._lock**.
+  Real contained construction supplies the owner mutex to the transport. Every
+  transport critical section acquires it before the transport mutex, including
+  pump, send, poll, usage recording and close. Gate callbacks re-enter the same
+  owner RLock; no path holding only the transport lock may acquire the owner
+  mutex. Custody publication retains its separate mutex and the prior journal
+  fence; this change does not add a journal-to-owner edge.
+
+Red-test file: packages/codex-agents/tests/test_g4f6_owner.py. Before product
+edits, the wrapper ran 44 tests on exact base product: 6 failures / 1 error in
+19.052 s. All seven new regressions failed: two startup tests pause at the real
+run call boundary until real shutdown releases runner.lock; four tests retain
+each target flock in another process while shutdown must finish (final bound
+750 ms, below the one-second contention deadline, proving cancellation); the pump/poll
+test forces the owner/transport lock cycle, with a timed transport-lock probe
+so the red test terminates. New tests retain existing requirement IDs.
+
+Regression identities, all in `OwnerConstructionTests` of the red-test file:
+
+| Finding | Requirement | Test |
+| --- | --- | --- |
+| Startup orphan close after release | H-G4F6-2/4 | test_startup_orphan_close_after_shutdown_cannot_write |
+| Startup custody copy after release | H-G4F6-2/4 | test_startup_unreadable_custody_after_shutdown_cannot_write |
+| Retained inbox directory flock | H-G4F6-2 | test_shutdown_cancels_inbox_folder_flock |
+| Retained proposal directory flock | H-G4F6-2 | test_shutdown_cancels_goal_proposals_flock |
+| Retained decisions directory flock | H-G4F6-2 | test_shutdown_cancels_goal_decisions_folder_flock |
+| Retained decisions append flock | H-G4F6-2 | test_shutdown_cancels_goal_decisions_append_flock |
+| Pump/poll inversion | H-G4F6-2 | test_pump_and_runner_poll_share_owner_then_transport_lock_order |
+
+The owner wrapper now passes all 44 tests in 12.406 s. Four pre-approved
+existing pins change run 0 -> 1 because authority loss is caught at the next
+startup write; full old -> new mapping is in assertions.md. Raw evidence:
+/private/tmp/g4f6d-fix1-red.log, /private/tmp/g4f6d-fix1-owner.log (old pins),
+/private/tmp/g4f6d-fix1-owner2.log (first green).
+
+Required 17-module wrapper has ENDED, including test_audit_a4r_runner and
+test_s32_runner_lifetime: 386 completed tests, 32 failures / 0 errors, longest
+completed lane 858.806 s. Audit lane 1 hit the 900 s cap without a summary.
+Completed failures: 21 custody, 8 authority/lifetime/scope, 1 sandbox boot identity,
+1 old routing count pin and 1 missing new-test catalogue registration. The last
+two are corrected in the final assertion/catalogue pass; no runtime code changed
+after the 17-module run. The lifetime lane reports cleanup_failed because the
+process list could not be read; this is not green native evidence. Raw evidence:
+/private/tmp/g4f6d-fix1-f6.log and
+/private/tmp/claude-501/rt-g4f6d-20160/. Disposable descendant cleanup is unverified;
+primary must inspect current identities before any cleanup, without trusting
+old numeric PIDs. No wrapper lane remains active.
+
+Native 17-module execution was rejected by automatic approval with
+`approval request failed`. The existing H-G4F6D-NATIVE-1 primary native obligation
+remains open, now covering this fix-round candidate and its raw run evidence.
+
+Final metadata/root validation: catalogue regenerated twice byte-identically,
+SHA256 16b21bf2b5b5a5b8e38cfceb03a494dc51c191ba673dc77ac3c7f82a13d7b59e.
+Root test_generate_test_metadata + tests.test_s1_launch_metadata: 9 pass in
+22.999 s, metadata_errors: []; /private/tmp/g4f6d-fix1-root.log. Repository-wide
+Ruff 0.16.3 and git diff --check pass.
+
+Final six-module codex wrapper (owner, routing, transport, review-verdict,
+lifetime-cap, activation): 194 tests in 52.522 s, 193 pass, 1 failure / 0 errors.
+Only activation's test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing
+fails, because custody boot identity is None in the sandbox. All 44 owner tests,
+including all seven new regressions and the final 750 ms shutdown bounds, pass.
+Routing's four-check pin and catalogue validation also pass. Evidence:
+/private/tmp/g4f6d-fix1-final.log and
+/private/tmp/claude-501/rt-g4f6d-94720/.
+
+Final touched-module scheduler (owner + routing): 112 tests pass, 29.2 s,
+metadata_errors: [], failed_units: []; /private/tmp/g4f6d-fix1-metadata.log,
+raw logs /private/tmp/pt8_bs9ot2/. No test run remains in flight.
+Primary red-commit guidance: take the seven new tests in test_g4f6_owner.py
+and their generated requirement checks against base product; keep the four
+run-return pins and one routing count pin with the green implementation.
+No new module, requirement ID, stage or layer; generated catalogue adds checks
+only for the seven new regressions under existing H-G4F6-2/4 IDs.
+
+## Earlier status (retained evidence)
+
 2026-12-18 completion correction, fix/113-f6d at 2a3d5ab81 plus
 uncommitted changes. Product deadlock correction and bounded regression complete;
 primary native confirmation remains required. Runner OFF. No commit, push,

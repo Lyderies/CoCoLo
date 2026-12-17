@@ -5611,7 +5611,14 @@
  "H-G4F6-2": {
   "checks": [
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_concurrent_shutdown_real_failed_start_no_retry_or_write_after_release",
-   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_custody_publication_finishes_while_runner_mutex_is_held"
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_custody_publication_finishes_while_runner_mutex_is_held",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_pump_and_runner_poll_share_owner_then_transport_lock_order",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cancels_goal_decisions_append_flock",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cancels_goal_decisions_folder_flock",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cancels_goal_proposals_flock",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_cancels_inbox_folder_flock",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_startup_orphan_close_after_shutdown_cannot_write",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_startup_unreadable_custody_after_shutdown_cannot_write"
   ],
   "source": "tests/requirements/g4f6d.json#H-G4F6-2",
   "statement": "D1879: shutdown intent stops retries and cleanup cannot persist after authority release. docs/requirements/g4f6d/REQUIREMENTS.md."
@@ -5628,7 +5635,9 @@
  "H-G4F6-4": {
   "checks": [
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_during_predecessor_custody_check_prevents_reservation",
-   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_during_writer_preparation_does_not_reserve"
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_shutdown_during_writer_preparation_does_not_reserve",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_startup_orphan_close_after_shutdown_cannot_write",
+   "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_startup_unreadable_custody_after_shutdown_cannot_write"
   ],
   "source": "tests/requirements/g4f6d.json#H-G4F6-4",
   "statement": "D1879: shutdown during writer preparation must not reserve a writer. docs/requirements/g4f6d/REQUIREMENTS.md."

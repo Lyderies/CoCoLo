@@ -143,7 +143,7 @@ class RunnerScrubberIntegrationTests(unittest.TestCase):
         r.loop = mock.Mock(side_effect=AssertionError('busy runner entered loop'))
         with mock.patch.object(r, '_require_contained_owner', wraps=r._require_contained_owner) as owner:
             result = r.run(first_message='fixture', model='fixture-model', effort='high')
-        self.assertEqual([mock.call(), mock.call(), mock.call()], owner.call_args_list)
+        self.assertEqual([mock.call(), mock.call(), mock.call(), mock.call()], owner.call_args_list)
         r.lifetime.start.assert_not_called()
         self.assertEqual(1, result)
         self.assertRegex(r.display.out.getvalue().lower(), 'busy.*retry|writer.*retry')

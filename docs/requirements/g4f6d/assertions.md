@@ -25,3 +25,29 @@ clean early refusal).
 The two-check routing pin failed after adding the immediate reservation check;
 the final 150-test scheduler run passes its new three-check pin and every other
 re-pinned assertion. See STATUS.md for exact run evidence.
+
+## Fix round 1 (2026-12-18)
+
+Pre-approved by the fix brief: the following four tests now return 1 instead of
+0 from Runner.run. Their loaded-state fixture invalidates runner.lock after a
+factory refusal; the startup writer now checks that authority before closing
+orphan records and converts the loss to the required controlled stop. All
+no-start, no-protection, no-create and admission assertions remain unchanged.
+
+| Test in test_g4f6_owner.py | Old -> new | Requirement |
+| --- | --- | --- |
+| test_external_replacement_between_verification_and_factory_discards_result | run 0 -> 1 | H-G4F6-2/3: refuse the next startup write after authority loss |
+| test_external_unlock_between_verification_and_factory_discards_result | run 0 -> 1 | H-G4F6-2/3: refuse the next startup write after authority loss |
+| test_external_replacement_during_factory_discards_result | run 0 -> 1 | H-G4F6-2/3: refuse the next startup write after authority loss |
+| test_external_unlock_during_factory_discards_result | run 0 -> 1 | H-G4F6-2/3: refuse the next startup write after authority loss |
+
+The two shared helpers each supply the pin for their replacement/unlock pair.
+Initial fixed-product owner run exposed all four old pins; the next owner run
+passes 44 tests in 12.406 seconds.
+
+Additional fix-round pin in test_golive_routing.py:
+`test_registered_runner_busy_before_capacity_releases_project_lock`: exactly
+3 owner calls -> exactly 4. H-G4F6-2/4 adds the startup orphan-writer authority
+check before the three retained construction/reservation checks. All busy,
+no-capacity, no-loop, return-1 and lock-release assertions remain intact.
+The required 17-module run exposed the old three-call pin.
