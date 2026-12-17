@@ -5,6 +5,11 @@
    "id": "CI113-1",
    "source": "tests/requirements/113ci.json#CI113-1",
    "statement": "The VM-flow tests avoid real Podman and machine access on every host and verify that Darwin resolves the stored spec when the named machine is running."
+  },
+  {
+   "id": "CI113-3",
+   "source": "tests/requirements/113ci.json#CI113-3",
+   "statement": "The F4 result matrices preserve every case, subtest label and assertion, use a 60-second attachment deadline on both matrices, and fit the existing CI time limits on loaded runners."
   }
  ]
 }

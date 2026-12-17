@@ -11,3 +11,7 @@ Preserve every existing assertion. Verify the three regression modules and the
 named F6, runner, lifetime, audit and routing modules through the named wrapper,
 plus root test_generate_test_metadata. Activation remains off. This applies the
 existing requirement IDs; it introduces no new catalogue IDs.
+
+## PR #18 CI round 3
+
+- CI113-3 requires the F4 result matrices to preserve every case, subtest label and assertion, use a 60-second attachment deadline on both matrices, and fit the existing CI time limits on loaded runners.
