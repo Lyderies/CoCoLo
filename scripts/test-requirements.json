@@ -4045,6 +4045,7 @@
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_notes_are_owner_only_and_bounded",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_recovered_marker_and_live_writer_need_no_step",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_replaced_unsafe_lock_still_needs_reconciliation",
+   "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_settle_gone_note_write_failure_keeps_owner_step_in_status",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_skipped_marker_shows_owner_reconciliation_step",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_switched_off_and_fresh_state_write_nothing",
    "codex:tests.test_golive_identity_markers.SkippedMarkerTests.test_unreadable_bound_marker_keeps_login_refused_and_shows_step",

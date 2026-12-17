@@ -17,12 +17,13 @@ import stat
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 from tests.support import ORCHESTRATION_ROOT
 from test_framework import requirements
-from codex_agents import client_runtime, container_runtime as cr, login_store as ls
+from codex_agents import client_runtime, container_recovery, container_runtime as cr, login_store as ls
 
 CONTAINER = 'cocolo-run-' + 'a' * 12
 PROJECT_ID = 'prj_' + 'a' * 32
@@ -79,6 +80,45 @@ class MarkerCase(unittest.TestCase):
 
 
 class SkippedMarkerTests(MarkerCase):
+    @requirements('GL-ID-4')
+    def test_settle_gone_note_write_failure_keeps_owner_step_in_status(self):
+        self.plant(mode=0o644)
+        marker = self.lock.read_bytes()
+        runtime = cr.ContainerRuntime(PROJECT_ID, runner=mock.Mock(), host_files=mock.Mock(),
+                                      state_root=str(self.state))
+        launcher = SimpleNamespace(runtime=runtime, release_runner_binding=mock.Mock())
+        journal = mock.Mock()
+        recovery = container_recovery.ContainerRecovery(
+            launcher, journal, fence=mock.Mock(return_value={'receipt': {'state': 'denied'}}),
+            settle=mock.Mock(), remove_workspace=mock.Mock(return_value=True))
+        # Enter the production settlement path with its caller's established death proof.
+        entry = {'token': 'gone-run', 'bridge_run_id': None, 'container_name': CONTAINER,
+                 'workspace': None}
+        with mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'no space left on device')) as write:
+            self.assertEqual('fenced', recovery._settle_gone(entry))
+        write.assert_called_once()
+        journal.settled.assert_called_once_with('gone-run', 'fenced')
+        self.assertFalse(any((self.state / ls.RECONCILE_FOLDER).iterdir()))
+        self.assertEqual(marker, self.lock.read_bytes())
+        with self.assertRaises(ValueError):
+            self.store.reserve('claude', 'other')
+        before = self.snapshot()
+        report = self.status()
+        [item] = self.steps(report)
+        self.assertEqual(('claude', 'other', 'unsafe', str(self.lock)),
+                         (item['provider'], item['login'], item['reason'], item['lock']))
+        step = item['step']
+        self.assertIn("CoCoLo login claude 'other' stays refused", step)
+        self.assertIn('its note could not be written', step)
+        self.assertIn('make sure no CoCoLo run on this machine is still using this login', step)
+        self.assertIn(f'delete {self.lock}', step)
+        self.assertIn('never clears it by guessing', step)
+        self.assertIn(step, report['account_health']['attention'])
+        self.assertNotEqual('ok', report['account_health']['state'])
+        self.assertEqual(report['login_reconciliation'], self.status()['login_reconciliation'])
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(marker, self.lock.read_bytes())
+
     @requirements('GL-ID-4')
     def test_skipped_marker_shows_owner_reconciliation_step(self):
         self.plant(mode=0o644)  # unsafe: readable by others, so recovery must skip it
