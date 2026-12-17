@@ -27,3 +27,13 @@ Runtime AST pins (pre-approved; no process boundary changes):
 
 - `codex_agents/codex_preparation.py`: `e87d40a54e4fcb25f068e664dac494c1b53f0c9c48a9625c422a259e89a6f6cd` -> `a06ec85f1b6c7be4e72a34ef34be62814b1d6e4c76057fafb30bfea995f50fc5` (G4A1-AB9/AB12/AB13/LATER; no spawn sites added).
 - `codex_agents/contained_custody.py`: `cb8e4d9271acf51ee520ee62f713c54126da28a121c9056eebb0516730db733f` -> `8b055687fd4904242b783aa630bd52072213f02f575fc6b15341e0884eb66df1` (G4A1-AB9/AB12/AB13/LATER; no spawn sites added).
+
+## Fix round 1 (D1849)
+
+- `codex_agents/contained_custody.py`: `8b055687fd4904242b783aa630bd52072213f02f575fc6b15341e0884eb66df1` -> `c6252726407f6e8851eac6fca3cf30eb43cc9d75a0738c02ab3fe37fa64228fa` (D1849; G4A1-AB9/AB12/AB13; no spawn-site changes).
+
+Source tests: nonempty detachments -> the exact staging dev/ino key maps to the
+sampled original child dev/ino; persistence-failure replacement inode -> same
+inode AND exact nonempty content through three retries. Existing assertions are
+preserved and strengthened. lifetime_caps.json restores pre-A1 escaping and
+indentation; only A1 site additions remain at the end of `sites`.

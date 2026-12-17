@@ -1070,6 +1070,7 @@ class ContainedPreparationTests(unittest.TestCase):
         artifact, data = self.build(contained=True, runtime=self.runtime)
         export = Path(data['export'])
         (export/'sampled').mkdir(mode=0o700)
+        sampled_identity = custody.folder_identity(Path(data['export'])/'sampled')
         original = os.open
         replacement = []
         def swap(name, flags, *args, **kwargs):
@@ -1091,7 +1092,9 @@ class ContainedPreparationTests(unittest.TestCase):
             self.assertFalse(preparation._remove(artifact.workspace))
         record = custody._contained_record(artifact.workspace)
         self.assertIn(replacement[0], record['rejections'])
-        self.assertTrue(record['detachments'])
+        stages = [p for p in self.share.rglob('.removing-*') if not list(p.iterdir())]
+        self.assertEqual(1, len(stages))
+        self.assertEqual(sampled_identity, record['detachments'][':'.join(map(str, custody.folder_identity(stages[0])))])
         for _ in range(3):
             self.assertFalse(preparation.remove_recorded_workspace(str(artifact.workspace)))
             matches = [p for p in self.share.rglob('*') if p.is_dir()
@@ -1278,6 +1281,7 @@ class ContainedPreparationTests(unittest.TestCase):
     def test_source_rejection_persist_failure_still_blocks_retry_deletion(self):
         artifact, data = self.build(contained=True, runtime=self.runtime)
         (Path(data['export'])/'sampled').mkdir(mode=0o700)
+        sampled_identity = custody.folder_identity(Path(data['export'])/'sampled')
         original_open, original_write = os.open, custody._write_custody
         replacement = []
         def swap(name, flags, *args, **kwargs):
@@ -1285,6 +1289,11 @@ class ContainedPreparationTests(unittest.TestCase):
                 parent = kwargs['dir_fd']
                 os.rename(name, 'saved-source', src_dir_fd=parent, dst_dir_fd=parent)
                 os.mkdir(name, 0o700, dir_fd=parent)
+                fd = original_open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=parent)
+                leaf = original_open('unowned', os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=fd)
+                os.write(leaf, b'preserve replacement')
+                os.close(leaf)
+                os.close(fd)
                 info = os.stat(name, dir_fd=parent, follow_symlinks=False)
                 replacement.append([info.st_dev, info.st_ino])
             return original_open(name, flags, *args, **kwargs)
@@ -1295,7 +1304,10 @@ class ContainedPreparationTests(unittest.TestCase):
         with mock.patch.object(os, 'open', side_effect=swap), mock.patch.object(custody, '_write_custody', side_effect=write):
             self.assertFalse(preparation._remove(artifact.workspace))
         self.assertEqual([], custody._contained_record(artifact.workspace)['rejections'])
-        self.assertTrue(custody._contained_record(artifact.workspace)['detachments'])
+        record = custody._contained_record(artifact.workspace)
+        stages = [p for p in self.share.rglob('.removing-*') if not list(p.iterdir())]
+        self.assertEqual(1, len(stages))
+        self.assertEqual(sampled_identity, record['detachments'][':'.join(map(str, custody.folder_identity(stages[0])))])
         for _ in range(3):
             with mock.patch('sys.stderr') as diagnostic:
                 self.assertFalse(preparation._remove(artifact.workspace))
@@ -1303,6 +1315,7 @@ class ContainedPreparationTests(unittest.TestCase):
             matches = [p for p in self.share.rglob('*') if p.is_dir()
                        and [p.stat().st_dev, p.stat().st_ino] == replacement[0]]
             self.assertEqual(1, len(matches))
+            self.assertEqual('preserve replacement', (matches[0]/'unowned').read_text())
 
     @requirements('G4A1-LATER', why_not_scenario='Private cleanup failure retains terminal removed custody without reopening a shared root on retries.')
     def test_terminal_removed_custody_survives_private_cleanup_failure(self):
@@ -1361,3 +1374,150 @@ class ContainedPreparationTests(unittest.TestCase):
                        and [p.stat().st_dev, p.stat().st_ino] == replacement[0]]
             self.assertEqual(1, len(matches))
             self.assertEqual('unowned leaf', matches[0].read_text())
+
+    @requirements('G4A1-AB12', why_not_scenario='A failure after run deletion cannot authorize a reused run inode on retry.')
+    def test_retry_after_run_deletion_refuses_reused_identity(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        run = Path(data['export']).parent
+        original = custody._write_custody
+        def write(private, record):
+            if not run.exists() and not list(run.parent.glob('.removing-*/tree')):
+                raise OSError('post-deletion persistence failure')
+            return original(private, record)
+        with mock.patch.object(custody, '_write_custody', side_effect=write):
+            self.assertFalse(preparation._remove(artifact.workspace))
+        record = custody._contained_record(artifact.workspace)
+        self.assertFalse(run.exists())
+        self.assertEqual([], list(run.parent.glob('.removing-*/tree')))
+        replacement = run.parent/'other-lane'
+        replacement.mkdir(mode=0o700)
+        (replacement/'valuable').write_text('other lane content')
+        # Emulate filesystem inode reuse at the production identity discovery seam.
+        original_scan = os.scandir
+        class Entry:
+            name = replacement.name
+            def stat(inner, **kwargs):
+                info = replacement.stat()
+                values = list(info)
+                values[1], values[2] = record['run_identity'][1], record['run_identity'][0]
+                return os.stat_result(values)
+        @contextlib.contextmanager
+        def scan(parent):
+            if type(parent) is int and os.fstat(parent).st_ino == run.parent.stat().st_ino:
+                yield iter([Entry()])
+            else:
+                with original_scan(parent) as entries:
+                    yield entries
+        with mock.patch.object(os, 'scandir', side_effect=scan), \
+                mock.patch.object(custody, '_remove_contained_tree', side_effect=AssertionError('adopted reused inode')) as removal:
+            self.assertFalse(preparation._remove(artifact.workspace))
+        removal.assert_not_called()
+        self.assertEqual('other lane content', (replacement/'valuable').read_text())
+        self.assertEqual('removal_begun', record['phase'])
+
+    @requirements('G4A1-AB13', 'G4A1-AB9', why_not_scenario='Failed leaf rejection persistence leaves a durable refusal, including at saturation.')
+    def test_failed_leaf_rejection_persistence_refuses_retry(self):
+        for count in (0, 63):
+            with self.subTest(rejections=count):
+                artifact, _ = self.build(contained=True, runtime=self.runtime)
+                record = custody._contained_record(artifact.workspace)
+                record['rejections'] = [[0, n] for n in range(count)]
+                (artifact.workspace/custody.CONTAINED_EXPORT_RECORD).write_text(json.dumps(record))
+                original_stat, original_write = os.stat, custody._write_custody
+                replacement = []
+                def substitute(name, *args, **kwargs):
+                    if name == 'source.txt' and 'dir_fd' in kwargs and not replacement:
+                        parent = kwargs['dir_fd']
+                        os.rename(name, 'saved-source.txt', src_dir_fd=parent, dst_dir_fd=parent)
+                        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+                        os.write(fd, b'valuable replacement')
+                        os.close(fd)
+                        info = original_stat(name, *args, **kwargs)
+                        replacement.append([info.st_dev, info.st_ino])
+                    return original_stat(name, *args, **kwargs)
+                def write(private, current):
+                    if len(current.get('rejections', [])) > count:
+                        raise OSError('rejection write failed')
+                    return original_write(private, current)
+                with mock.patch.object(os, 'stat', side_effect=substitute), \
+                        mock.patch.object(custody, '_write_custody', side_effect=write):
+                    self.assertFalse(preparation._remove(artifact.workspace))
+                for _ in range(2):
+                    self.assertFalse(preparation._remove(artifact.workspace))
+                    matches = [p for p in self.share.rglob('source.txt')
+                               if [p.stat().st_dev, p.stat().st_ino] == replacement[0]]
+                    self.assertEqual(1, len(matches))
+                    self.assertEqual('valuable replacement', matches[0].read_text())
+
+    @requirements('G4A1-AB13', why_not_scenario='Retry preflight must durably reject a sampled directory substituted before reopen.')
+    def test_preflight_reopen_substitution_preserves_replacement(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        export = Path(data['export'])
+        (export/'sampled').mkdir(mode=0o700)
+        # Establish real root detachment through production, without editing custody.
+        original_rename = os.rename
+        def detach_then_fail(source, target, *args, **kwargs):
+            result = original_rename(source, target, *args, **kwargs)
+            if target == 'tree':
+                raise OSError('interrupted after root detach')
+            return result
+        with mock.patch.object(os, 'rename', side_effect=detach_then_fail):
+            self.assertFalse(preparation._remove(artifact.workspace))
+        original_open = os.open
+        replacement = []
+        def swap(name, flags, *args, **kwargs):
+            if name == 'sampled' and not replacement:
+                parent = kwargs['dir_fd']
+                os.rename(name, 'saved-sampled', src_dir_fd=parent, dst_dir_fd=parent)
+                os.mkdir(name, 0o700, dir_fd=parent)
+                fd = original_open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=parent)
+                leaf = original_open('valuable', os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=fd)
+                os.write(leaf, b'preflight replacement')
+                os.close(leaf)
+                info = os.fstat(fd)
+                replacement.append([info.st_dev, info.st_ino])
+                os.close(fd)
+            return original_open(name, flags, *args, **kwargs)
+        with mock.patch.object(os, 'open', side_effect=swap):
+            self.assertFalse(preparation._remove(artifact.workspace))
+        self.assertIn(replacement[0], custody._contained_record(artifact.workspace)['rejections'])
+        for _ in range(2):
+            self.assertFalse(preparation._remove(artifact.workspace))
+            self.assertEqual(['preflight replacement'], [p.read_text() for p in self.share.rglob('valuable')])
+
+    @requirements('G4A1-AB12', why_not_scenario='An unbound staging replacement containing the owned run never grants parent deletion.')
+    def test_unbound_staging_parent_containing_owned_run_is_preserved(self):
+        artifact, data = self.build(contained=True, runtime=self.runtime)
+        run = Path(data['export']).parent
+        original = os.rename
+        def interrupted(source, target, *args, **kwargs):
+            result = original(source, target, *args, **kwargs)
+            if target == 'tree':
+                raise OSError('interrupted root detach')
+            return result
+        with mock.patch.object(os, 'rename', side_effect=interrupted):
+            self.assertFalse(preparation._remove(artifact.workspace))
+        staging = next(run.parent.glob('.removing-*'))
+        saved = staging.with_name('original-stage')
+        staging.rename(saved)
+        staging.mkdir(mode=0o700)
+        (saved/'tree').rename(staging/'tree')
+        identity = custody.folder_identity(staging)
+        for _ in range(2):
+            self.assertFalse(preparation._remove(artifact.workspace))
+            self.assertEqual(identity, custody.folder_identity(staging))
+            self.assertEqual('marker\n', (staging/'tree'/'export'/'source.txt').read_text())
+
+    @requirements('G4A1-AB12', why_not_scenario='An outer handled exception cannot suppress a new temporary housekeeping error.')
+    def test_outer_handled_error_does_not_suppress_temporary_cleanup_error(self):
+        artifact, _ = self.build(contained=True, runtime=self.runtime)
+        private = os.open(artifact.workspace, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, private)
+        error = OSError('local temporary cleanup error')
+        try:
+            raise ValueError('unrelated outer error')
+        except ValueError:
+            with mock.patch.object(custody, '_remove_entry_at', side_effect=error):
+                with self.assertRaises(OSError) as raised:
+                    custody._write_custody(private, custody._contained_record(artifact.workspace))
+        self.assertIs(error, raised.exception)
