@@ -155,3 +155,15 @@ left untouched. No raw private test log is added to this product branch.
 | H-G4E1-1 | login_proxy.py:685-726,854-897; validation above | Re-run complete E1 list natively on round-2 candidate, including socket/process tests and activation K2; round-1 523+12 native success is historical only. | native / primary / before G4 sub-gate 4.7 acceptance |
 | H-G4E1-2 | scripts/test-requirements.json; validation above | Canonical registration verified; re-pin affected runtime digests where required and validate committed candidate catalogue. | unit + review / primary / before E1 acceptance |
 | H-G4E1-3 | fix2-red.patch; red-test file above | Round-1 red/green commits already exist; commit round-2 tests/requirements/assertions first (red), then runtime/catalogue/STATUS (green). Builder must not commit. | review / primary / before E1 acceptance |
+
+## Accepted dark by independent decision (D1876, reviews/040-g4-e1-decision-run-20261218-001732: Claude and Codex decision A)
+E1 enters batch 0.8.113 dark. Outgoing hand-offs, ACTIVATION BLOCKERS for G4 sub-gate 4.7, receiver unit E1d (failing tests first):
+- H-G4E1-2 (HIGH, pre-existing evidence-loss gap): worker AND helper persistence both fail -> completion_recorded stays false, cleanup_complete
+  checks liveness not persistence, forward/stop can release custody (login_proxy.py ~705-709, 442-446, 735-736, 874-895). Proof: unit + native.
+- H-G4E1-3 (MED, new in E1): helper construction/start failure lets caller-finally touch None or join an unstarted thread (~773-777, 723-724);
+  stop joins an unstarted worker (~778, 874-877, pre-existing). Proof: unit.
+- H-G4E1-4 (MED): assertions inside mocked callbacks can be swallowed by production handlers; capture callback failures and assert in the
+  test thread. Proof: unit.
+- H-G4E1-5 (verification): show the EgressProxy CLI RecordLog path (poisoned tail -> 503, intended UAB5 fail-closed) is unreachable or
+  acceptable while the runner is off. Proof: review.
+- H-G4E1-1 (native) stays as listed above.
