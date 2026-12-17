@@ -1,11 +1,106 @@
-# G4C status — Build round b (before review)
+# G4C status — Fix round 1
 
-COCOLO-EXCEPTION via tools/cocolo-builder.sh. Branch `fix/113-c`, starting
-revision `4826f0bde` (primary committed round-a red `cd3b60bc5`, green `4826f0bde`).
-Round-b changes are **uncommitted**; no git commit attempted. Runner and containers
-remain OFF. SETTINGS and ACTIVATION_BLOCKERS are unchanged. No test run remains in flight.
+COCOLO-EXCEPTION via tools/cocolo-builder.sh. Branch `fix/113-c`, base
+`ef8ead423ff671c524623d5807189dc0c96bc455`. Codex sandbox: all fix-round changes
+are **uncommitted**; no git commit attempted. Runner and containers remain OFF;
+SETTINGS, ACTIVATION_BLOCKERS, version and release records are unchanged.
+This section supersedes the historical build records below. No test run is in flight.
 
-## Build round b
+Reviewed both worker result.json and authoritative vresult.json from
+`040-g4-c-review-run-20261218-004052`; fixed only the six requested findings.
+The accepted G4C-1/2 clarification preceded red tests in REQUIREMENTS.md.
+
+## Fixes and production-entry witnesses
+
+All test names below are methods of
+`tests.test_container_launch.ContainedPreparationLaunchTests` (G4C-1 / G4C-2).
+
+| Review finding | Change and evidence |
+| --- | --- |
+| 1 / HIGH / G4C-1 | Mounts derive from the registered export. Admission rejects alternate/noncanonical spellings. `test_noncanonical_symlink_dotdot_cannot_select_another_mount` RED -> GREEN. |
+| 2 / HIGH / G4C-1/2 | Direct contained lanes require their runtime's bound launch owner; every launcher checks both lexical and resolved export namespaces. Ownerless contained cleanup retains both trees. `test_unbound_launcher_refuses_export_even_when_runner_is_on`, `test_contained_lane_requires_bound_owner_and_runner_on`, `test_ownerless_contained_cleanup_retains_trees` RED -> GREEN. The alternate launcher has an independently constructed runtime. |
+| 3 / HIGH / G4C-2 | Lock order is preparation row -> creation -> stop record. Synchronous stops, requested stops and retries all serialize with the complete launch. Per-create generation identity invalidates stale death proof; refused-launch proof is retained before fallible journal writes. `test_independent_stop_waits_between_intent_check_and_create`, `test_requested_stop_waits_between_intent_check_and_create`, `test_retry_stop_waits_between_intent_check_and_create`, `test_stale_death_generation_cannot_authorize_tree_removal`, and both `test_refused_child_death_survives_*` witnesses RED -> GREEN. |
+| 4 / HIGH / G4C-1 | Shared `require_contained_owner` guards construction, registration, start, the acquired row, and the hook immediately before engine start. `test_registration_and_bound_and_unbound_start_refuse_runner_off`, `test_runner_off_while_waiting_for_preparation_lock_refuses_before_create`, `test_runner_off_after_verification_refuses_at_engine_start_boundary`, plus constructor-off subtest RED -> GREEN. The after-create switch-off witness also passes (it already passed at base). |
+| 5 / MED / G4C-2 | Cleanup exceptions produce retryable `unknown`, keeping the slot thread alive. `test_cleanup_owner_exception_keeps_slot_alive_for_retry` RED -> GREEN. |
+| 6 / MED / G4C-2 | Save the worker snapshot immediately after handoff, before fallible contained identity checks, so refusal can withdraw the worker and clean custody. `test_identity_failure_during_worker_handoff_withdraws_and_cleans` missing-snapshot TypeError RED -> GREEN. |
+
+There are 16 new witnesses. No persisted schema, reason code, operation, count limit,
+module name or requirement ID changed. Sealing and writable spec construction remain
+in ContainerLauncher.start; the production launcher still derives its trusted config.
+
+## Validation
+
+All wrapper invocations use the external control repository's `tools/run-tests.sh`
+with this worktree, branch `fix/113-c`, suite `codex` (or root as specified).
+
+- Initial RED: launch/lifetime/activation, **96 tests / 22.652 s**, 10 failures / one
+  error, including the independent known boot-identity failure. Expanded baseline
+  RED: **100 tests / 25.266 s**, 14 failures / one error. Separate death-proof RED:
+  **27 tests / 8.903 s**, three failures (two new plus boot identity). Final independent
+  runtime fixture RED: **27 tests / 8.435 s**, three failures (two new plus boot identity).
+  Product files were restored from Git only for these baseline reproductions, then
+  the candidate bytes were restored before green runs. No commits were made.
+- Required broader named run plus preparation/stop coverage: **340 tests /
+  361.743 s**, **45 failures / 32 errors**. Modules: `test_container_launch`,
+  `test_codex_preparation`, `test_contained_preparation`, `test_host_slots`,
+  `test_s26_container_dispatch`, `test_golive_profiles`, `test_golive_git_inventory`,
+  `test_container_recovery`, `test_container_stop`, `test_lifetime_cap_guard`,
+  `test_golive_activation` (all prefixed `tests.`). This is NOT native green proof.
+  Failures: 39 container-stop outcomes, including unavailable process tracking and
+  watchdog/process probes; four host-slot signature-worker teardown failures;
+  one recovery collector-endpoint startup refusal; one missing activation boot
+  identity. All 32 codex-preparation errors are teardown `ps` PermissionError.
+  No native baseline comparison of this run was possible; primary must replay it.
+- Final focused wrapper after independent-runtime fixture refinement:
+  **221 tests / 65.338 s**, **one failure / zero errors**. Modules: launch,
+  contained_preparation, s26_container_dispatch, golive_profiles,
+  golive_git_inventory, review_verdict_required, lifetime_cap_guard,
+  golive_activation. All new witnesses, R1, sealed-launch, writable-route,
+  inventory and lifetime assertions PASS. Sole failure remains
+  `test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing`
+  (`custody['boot'] is None`). Real-engine skip retained; metadata_errors empty.
+- Final required catalogue execution, `parallel_tests.py --jobs 4 --module
+  codex:tests.test_container_launch --module codex:tests.test_contained_preparation`:
+  **115 tests / 43.1 s PASS**, `failed_units: []`, `metadata_errors: []`,
+  G4C-1 and G4C-2 `demonstrated` at unit level. Earlier candidate run also passed
+  115 tests / 39.4 s. Catalogue regenerated twice byte-identically, SHA256
+  `cef6e31b40a614c25c37065f20b7320bf8185a3038cc0b44b229a61a574281bf`.
+- Root wrapper `test_generate_test_metadata tests.test_s1_launch_metadata`:
+  **9 tests / 17.974 s PASS**, `metadata_errors: []`.
+  Review-verdict/lifetime/activation wrapper: **36 tests / 17.596 s**, only the
+  same activation boot failure; review catalogue check reports empty metadata_errors.
+- Whole-repository pinned Ruff PASS; final `git diff --check` PASS.
+
+## Assertions, custody and hand-off
+
+Only existing behavior expectation changed: off-state contained construction now
+raises `preparation_not_authorized`, replacing a later submitted job's `failed`
+assertion. No-allocation and unchanged-tree assertions remain. Two on-state
+contained lane fixtures now provide the real bound owner. Exactly two runtime AST
+pins changed, with full old -> new values in assertions.md; all other inventory
+bytes and process call expressions are unchanged. No release pin was overwritten.
+
+Red-test file for the primary's red commit:
+`packages/codex-agents/tests/test_container_launch.py` (requirements/catalogue
+accompany it). Existing assertion/fixture adaptation is in
+`packages/codex-agents/tests/test_contained_preparation.py`.
+
+The native wrapper escalation was rejected by the approval system with
+`approval request failed`; no native run started. **Native acceptance remains OPEN.**
+Existing H-G4C-1/2/3/4 below remain open for mounted-object-through-start, real G2
+production caller proof, native/review inventory proof, and lane A3 orphan/restart
+cleanup. Primary must replay the full named list above outside the sandbox,
+including the new deterministic stop routes, before security acceptance. No new
+owner decision or activation exception is requested. The primary retains normal
+native orphan/process cleanup checks because sandbox process enumeration is denied.
+
+Temporary evidence is retained for owner cleanup under `/private/tmp/g4cf-*`,
+wrapper directories `/private/tmp/claude-501/rt-g4c-{15697,19742,28234,33596,39789,52497}`
+and the additional red/proof/guard wrapper paths printed in their logs, plus catalogue
+logs `/private/tmp/ptqt8x_84w` and `/private/tmp/pt7f5461z5`. The durable summaries
+above do not depend on those private logs surviving. No full/heavy run was started.
+
+## Historical build round b (primary committed at ef8ead423)
 
 Read the primary's entire 82-module native log: **2634 tests / 783.659 s,
 11 failures**, `metadata_errors: []`. Dispositions below refer to that native run,

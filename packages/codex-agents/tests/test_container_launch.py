@@ -339,6 +339,273 @@ class ContainedPreparationLaunchTests(unittest.TestCase):
         self.assertTrue(prepared.export.exists())
         self.assertEqual([], self.podman.commands('rm'))
 
+    def unbound_launcher(self):
+        runtime = container_launch.runtime_for(self.project.monitor.scope().project_id, None,
+            runner=self.podman, host_files=self.host, platform='linux',
+            workspace_base=self.launcher.runtime.workspace_base, state_root=self.launcher.runtime.state_root,
+            monotonic=self.clock.monotonic, sleep=self.clock.sleep)
+        owner = container_launch.ContainerLauncher(runtime, self.journal, self.launcher.config)
+        self.addCleanup(owner.close)
+        return owner
+
+    @requirements('G4C-1')
+    def test_noncanonical_symlink_dotdot_cannot_select_another_mount(self):
+        lane, handle, prepared = self.prepare()
+        other = prepared.export.parent / 'other'
+        other.mkdir()
+        (other / 'export').mkdir()
+        (prepared.export / 'jump').symlink_to(other / 'export', target_is_directory=True)
+        alternate = str(prepared.export) + '/jump/..'
+        self.assertEqual(str(prepared.export), os.path.abspath(alternate))
+        self.assertNotEqual(str(prepared.export), os.path.realpath(alternate))
+        with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+            self.launcher.start(self.bridge_id, ('/usr/bin/true',), workspace=alternate,
+                run_tag='a'*32, deadline_ns=time.monotonic_ns()+60_000_000_000)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4C-1')
+    def test_unbound_launcher_refuses_export_even_when_runner_is_on(self):
+        lane, handle, prepared = self.prepare()
+        other = self.unbound_launcher()
+        with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+            other.start(self.bridge_id, ('/usr/bin/true',), workspace=prepared.export,
+                run_tag='a'*32, deadline_ns=time.monotonic_ns()+60_000_000_000)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4C-1')
+    def test_contained_lane_requires_bound_owner_and_runner_on(self):
+        lane, handle, prepared = self.prepare()
+        for owner, off in ((None, False), (self.launcher, True)):
+            with self.subTest(owner=owner is not None, off=off), \
+                    mock.patch.object(container_launch, 'SETTINGS', None if off else self.launcher.config):
+                with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+                    unexpected = self.prep.CodexPreparationLane(lane._scope, lane._pool, self.limits,
+                        contained=True, runtime=lane._runtime, launch_owner=owner)
+                    unexpected.request_close()
+
+    @requirements('G4C-1')
+    def test_registration_and_bound_and_unbound_start_refuse_runner_off(self):
+        lane, handle, prepared = self.prepare()
+        other = self.unbound_launcher()
+        with mock.patch.object(container_launch, 'SETTINGS', None):
+            with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+                self.launcher.register_preparation(prepared, lane._runtime)
+            for owner in (self.launcher, other):
+                with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+                    owner.start(self.bridge_id, ('/usr/bin/true',), workspace=prepared.export,
+                        run_tag='a'*32, deadline_ns=time.monotonic_ns()+60_000_000_000)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4C-1')
+    def test_runner_switched_off_after_create_never_reaches_engine_start(self):
+        lane, handle, prepared = self.prepare()
+        call = type(self.podman).__call__
+        def switch_off(engine, args, timeout):
+            result = call(engine, args, timeout)
+            if args[0] == 'create':
+                container_launch.SETTINGS = None
+            return result
+        try:
+            with mock.patch.object(type(self.podman), '__call__', switch_off):
+                with self.assertRaisesRegex(self.prep.PreparationError, 'preparation_not_authorized'):
+                    self.launch(prepared)
+        finally:
+            container_launch.SETTINGS = self.launcher.config
+        self.assertNotIn('start', self.events)
+        self.assertIn('rm', self.events)
+
+    @requirements('G4C-2')
+    def test_ownerless_contained_cleanup_retains_trees(self):
+        lane, handle, prepared = self.prepare()
+        lane._launch_owner = None  # lost association must fail closed even for existing lanes
+        lane.discard(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] in {'unknown', 'cleaned'})
+        self.assertEqual('unknown', lane.snapshot(handle)['state'])
+        self.assertTrue(prepared.export.exists())
+        lane._launch_owner = self.launcher
+        lane.retry_cleanup(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] == 'cleaned')
+
+    @requirements('G4C-2')
+    def test_cleanup_owner_exception_keeps_slot_alive_for_retry(self):
+        lane, handle, prepared = self.prepare()
+        with mock.patch.object(self.launcher, 'stop_preparation', side_effect=OSError('journal unavailable')):
+            lane.discard(handle)
+            self.until(lambda: lane.snapshot(handle)['state'] == 'unknown')
+        self.assertTrue(lane._slots[0].thread.is_alive())
+        lane.retry_cleanup(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] == 'cleaned')
+
+    @requirements('G4C-2')
+    def test_refused_child_death_survives_journal_pruning(self):
+        lane, handle, prepared = self.prepare()
+        with mock.patch.object(self.prep.contained_custody, 'check_contained_export', side_effect=ValueError('changed')):
+            with self.assertRaises(self.prep.PreparationError):
+                self.launch(prepared)
+        self.journal.settled(self.token, 'released')
+        self.journal.remove(self.token)
+        lane.discard(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] in {'cleaned', 'unknown'})
+        self.assertEqual('cleaned', lane.snapshot(handle)['state'])
+
+    @requirements('G4C-2')
+    def test_identity_failure_during_worker_handoff_withdraws_and_cleans(self):
+        lane, handle, prepared = self.prepare()
+        job = lane._jobs[handle]
+        lane._pool.withdraw_prepared(prepared.worker)
+        job.artifact = self.prep._Artifact(b'{}', prepared.workspace, prepared.export_info,
+            prepared.inputs_digest, prepared.client_identity, prepared.export)
+        job.prepared = job.prepared_snapshot = None
+        job.state = 'exported'
+        with mock.patch.object(self.prep.contained_custody, 'check_contained_export', side_effect=ValueError('changed')):
+            lane.drive()
+        self.until(lambda: lane.snapshot(handle)['state'] in {'cleaned', 'unknown'})
+        self.assertEqual('cleaned', lane.snapshot(handle)['state'])
+        self.assertEqual({}, lane._pool._jobs)
+
+    @requirements('G4C-2')
+    def test_independent_stop_waits_between_intent_check_and_create(self):
+        self.stop_during_create('stop')
+
+    @requirements('G4C-2')
+    def test_requested_stop_waits_between_intent_check_and_create(self):
+        self.stop_during_create('request')
+
+    @requirements('G4C-2')
+    def test_retry_stop_waits_between_intent_check_and_create(self):
+        self.stop_during_create('retry')
+
+    def stop_during_create(self, route):
+        lane, handle, prepared = self.prepare()
+        checked, release, stopping, attempted = (threading.Event() for _ in range(4))
+        self.addCleanup(release.set)
+        original = self.journal.check_intent
+        def check(*args):
+            result = original(*args)
+            checked.set()
+            if not release.wait(5):
+                raise TimeoutError('intent barrier')
+            return result
+        results, errors = [], []
+        def launch():
+            try:
+                results.append(self.launch(prepared))
+            except BaseException as error:
+                errors.append(error)
+        entry = self.journal.entry(self.token)
+        child = container_launch.StartedContainer(self.token, entry['container_name'], '', '')
+        primitive = self.launcher.runtime.stop
+        def observed(*args, **kwargs):
+            attempted.set()
+            return primitive(*args, **kwargs)
+        def stop():
+            stopping.set()
+            if route == 'request':
+                self.launcher.request_stop(child, 'run_ended').result(5)
+            elif route == 'retry':
+                record = self.launcher._stop_record(child, 'run_ended', None)
+                record.retry_at = self.launcher._clock()
+                self.launcher.retry_stops()
+            else:
+                self.launcher.stop(child, now=True)
+        with mock.patch.object(self.journal, 'check_intent', side_effect=check), \
+                mock.patch.object(self.launcher.runtime, 'stop', side_effect=observed):
+            launch_thread = threading.Thread(target=launch)
+            stop_thread = threading.Thread(target=stop)
+            launch_thread.start()
+            self.assertTrue(checked.wait(5))
+            stop_thread.start()
+            self.assertTrue(stopping.wait(5))
+            try:
+                self.assertFalse(attempted.wait(.1), 'stop sampled absence before create finished')
+            finally:
+                release.set()
+                launch_thread.join(5)
+                stop_thread.join(5)
+        self.assertFalse(launch_thread.is_alive())
+        self.assertFalse(stop_thread.is_alive())
+        self.assertEqual([], errors)
+        self.assertEqual(1, len(results))
+        self.assertLess(self.events.index('start'), self.events.index('rm'))
+        self.journal.settled(self.token, 'released')
+        self.journal.remove(self.token)
+        lane.discard(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] == 'cleaned')
+
+    @requirements('G4C-1')
+    def test_runner_off_while_waiting_for_preparation_lock_refuses_before_create(self):
+        from codex_agents import runner
+        lane, handle, prepared = self.prepare()
+        checked = threading.Event()
+        row = self.launcher._preparations[str(prepared.export)]
+        real = runner.runner_refused
+        def observed():
+            refused = real()
+            checked.set()
+            return refused
+        errors = []
+        def launch():
+            try:
+                self.launch(prepared)
+            except BaseException as error:
+                errors.append(error)
+        with mock.patch.object(runner, 'runner_refused', side_effect=observed):
+            with row['lock']:
+                thread = threading.Thread(target=launch)
+                thread.start()
+                self.assertTrue(checked.wait(5))
+                container_launch.SETTINGS = None
+            thread.join(5)
+        container_launch.SETTINGS = self.launcher.config
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(1, len(errors))
+        self.assertIsInstance(errors[0], self.prep.PreparationError)
+        self.assertEqual([], self.podman.commands('create'))
+
+    @requirements('G4C-1')
+    def test_runner_off_after_verification_refuses_at_engine_start_boundary(self):
+        lane, handle, prepared = self.prepare()
+        original = self.prep.verify_contained_mount
+        def verified(*args, **kwargs):
+            result = original(*args, **kwargs)
+            container_launch.SETTINGS = None
+            return result
+        try:
+            with mock.patch.object(self.prep, 'verify_contained_mount', side_effect=verified):
+                with self.assertRaises(self.prep.PreparationError):
+                    self.launch(prepared)
+        finally:
+            container_launch.SETTINGS = self.launcher.config
+        self.assertNotIn('start', self.events)
+        self.assertIn('rm', self.events)
+
+    @requirements('G4C-2')
+    def test_stale_death_generation_cannot_authorize_tree_removal(self):
+        lane, handle, prepared = self.prepare()
+        started = self.launch(prepared)
+        record = self.launcher._stop_record(started, 'run_ended', None)
+        record.gone, record.generation = True, object()  # absence sampled for another generation
+        with mock.patch.object(self.launcher.runtime, 'stop', side_effect=OSError('still alive')):
+            lane.discard(handle)
+            self.until(lambda: lane.snapshot(handle)['state'] in {'unknown', 'cleaned'})
+        self.assertEqual('unknown', lane.snapshot(handle)['state'])
+        self.assertTrue(prepared.workspace.exists())
+        self.assertTrue(prepared.export.exists())
+        lane.retry_cleanup(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] == 'cleaned')
+
+    @requirements('G4C-2')
+    def test_refused_child_death_survives_stop_journal_failure_and_pruning(self):
+        lane, handle, prepared = self.prepare()
+        with mock.patch.object(self.prep.contained_custody, 'check_contained_export', side_effect=ValueError('changed')), \
+                mock.patch.object(self.journal, 'stopped', side_effect=container_launch.JournalError('write failed')):
+            with self.assertRaises(self.prep.PreparationError):
+                self.launch(prepared)
+        self.journal.remove(self.token)
+        lane.discard(handle)
+        self.until(lambda: lane.snapshot(handle)['state'] in {'cleaned', 'unknown'})
+        self.assertEqual('cleaned', lane.snapshot(handle)['state'])
+
 
 class TrustedLaunchTests(ContainedCase):
     trusted_tls = True

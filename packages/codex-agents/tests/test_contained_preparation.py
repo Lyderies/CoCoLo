@@ -102,6 +102,10 @@ class ContainedPreparationTests(unittest.TestCase):
                                      return_value=str(self.fixture.dispatch_parent.resolve())))
         self.runtime = cr.ContainerRuntime(self.fixture.project_id, workspace_base=str(self.share),
             state_root=str(self.fixture.state.root), login_recovery=False, platform='linux')
+        self.launch_owner = container_launch.ContainerLauncher(self.runtime, mock.Mock(),
+            container_launch.ContainerLaunchConfig('image', 'profile'))
+        self.launch_owner.bind_preparation_runtime(self.runtime)
+        self.addCleanup(self.launch_owner.close)
         self.scope = OrchestrationScope(self.fixture.project_id, 'primary', COLLECTOR_RUNTIME_DIGEST, 'supervisor', 1)
         route = self.fixture.bridged_route('codex')
         prospective = OpenScopeContext(self.scope, 'orc_'+'a'*48, self.fixture.assignment_for(route),
@@ -425,7 +429,8 @@ class ContainedPreparationTests(unittest.TestCase):
         context = preparation.PreparationContext(self.payload)
         lane = preparation.CodexPreparationLane(self.scope, pool,
             preparation.PreparationLimits(1, preparation.MAX_PREPARATION_BYTES, preparation.MAX_PREPARATION_EXPORT_BYTES),
-            authorizer=lambda value: value is context, contained=True, runtime=self.runtime)
+            authorizer=lambda value: value is context, contained=True, runtime=self.runtime,
+            launch_owner=self.launch_owner)
         def close():
             lane.request_close()
             for slot in lane._slots:
@@ -469,7 +474,8 @@ class ContainedPreparationTests(unittest.TestCase):
         context = preparation.PreparationContext(self.payload)
         lane = preparation.CodexPreparationLane(self.scope, pool,
             preparation.PreparationLimits(1, preparation.MAX_PREPARATION_BYTES, preparation.MAX_PREPARATION_EXPORT_BYTES),
-            authorizer=lambda value: value is context, contained=True, runtime=self.runtime)
+            authorizer=lambda value: value is context, contained=True, runtime=self.runtime,
+            launch_owner=self.launch_owner)
         def close():
             lane.request_close()
             for slot in lane._slots:
@@ -777,7 +783,6 @@ class ContainedPreparationTests(unittest.TestCase):
 
     @requirements('N094B-R1', why_not_scenario='Closed real GL-ACT-3 gate refuses helper and actual preparation lane without any allocation.')
     def test_runner_off_creates_no_contained_custody(self):
-        import time
         from codex_agents.codex_worker import CodexWorkerPool, CodexWorkerLimits, MAX_PACKET_BYTES
         from codex_agents.owned_execution import OwnedExecutionRegistry
         workspace = bridge.private_workspace('prepare-', claude=False, project_root=self.fixture.project)
@@ -795,30 +800,16 @@ class ContainedPreparationTests(unittest.TestCase):
                 self.assertEqual(initial, set(workspace.rglob('*')))
                 self.assertEqual([], list(self.share.iterdir()))
                 before = set(self.fixture.dispatch_parent.rglob('*'))
-                lane = preparation.CodexPreparationLane(self.scope, pool,
-                    preparation.PreparationLimits(1, preparation.MAX_PREPARATION_BYTES, preparation.MAX_PREPARATION_EXPORT_BYTES),
-                    authorizer=lambda value: value is context, contained=True, runtime=self.runtime)
-                lane.set_owner(self.fixture.state.root, self.scope.project_id, 'f'*32)
-                try:
-                    allocation = mock.patch.object(bridge, 'private_workspace', wraps=bridge.private_workspace)
-                    allocated = allocation.start()
-                    self.addCleanup(allocation.stop)
-                    handle = lane.submit(context)
-                    deadline = time.monotonic()+10
-                    while lane.snapshot(handle)['state'] not in {'ready', 'failed', 'unknown'}:
-                        lane.drive()
-                        self.assertLess(time.monotonic(), deadline)
-                        time.sleep(.002)
-                    self.assertEqual('failed', lane.snapshot(handle)['state'])
+                with mock.patch.object(bridge, 'private_workspace', wraps=bridge.private_workspace) as allocated:
+                    with self.assertRaisesRegex(preparation.PreparationError, 'preparation_not_authorized'):
+                        preparation.CodexPreparationLane(self.scope, pool,
+                            preparation.PreparationLimits(1, preparation.MAX_PREPARATION_BYTES,
+                                                          preparation.MAX_PREPARATION_EXPORT_BYTES),
+                            authorizer=lambda value: value is context, contained=True, runtime=self.runtime,
+                            launch_owner=self.launch_owner)
                     allocated.assert_not_called()
-                    allocation.stop()
-                    self.assertEqual(before, set(self.fixture.dispatch_parent.rglob('*')))
-                    self.assertEqual([], list(self.share.iterdir()))
-                finally:
-                    lane.request_close()
-                    for slot in lane._slots:
-                        slot.thread.join(5)
-                        self.assertFalse(slot.thread.is_alive())
+                self.assertEqual(before, set(self.fixture.dispatch_parent.rglob('*')))
+                self.assertEqual([], list(self.share.iterdir()))
 
     @requirements('N094B-R2', why_not_scenario='Closed gate retains existing custody and never opens the share; host no-record cleanup remains unchanged.')
     def test_runner_off_cleanup_retains_custody_without_shared_access(self):

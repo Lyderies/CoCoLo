@@ -23,3 +23,12 @@ Merge bar: production-entry unit witnesses red then green; all affected named mo
 lifetime/activation guards, catalogue regenerated twice identically and empty metadata_errors.
 AB2 mounted-object identity through start and production native proof require the G2 machine
 and remain outgoing hand-offs; this unit does not enable activation.
+
+Fix round 1 (review 20261218-004052; G4C-1/2): reject noncanonical or alternate
+export inputs and derive mounts only from registration; require a bound owner for
+contained starts and construction; never remove an ownerless contained lane.
+Use the runner off-state guard at construction, registration, start and immediately
+before engine start. Serialize independent stops/retries with creation and retain
+child-generation death proof, including refused launches after journal pruning.
+Cleanup exceptions remain retryable. Failed identity handoff withdraws the worker
+using an intact snapshot and preserves cleanup custody.

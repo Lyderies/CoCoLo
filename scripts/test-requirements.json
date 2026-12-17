@@ -2489,12 +2489,19 @@
  },
  "G4C-1": {
   "checks": [
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_contained_lane_requires_bound_owner_and_runner_on",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_effective_mount_inspection_still_refuses_before_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_noncanonical_symlink_dotdot_cannot_select_another_mount",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_preparation_runtime_cannot_override_a_newly_selected_launch_machine",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_binding_and_launch_use_same_runtime_config_and_only_export",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_binding_refuses_while_blocked_or_switch_off",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removal_error_keeps_custody_and_prevents_start",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removes_created_child_and_never_starts",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_registration_and_bound_and_unbound_start_refuse_runner_off",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_runner_off_after_verification_refuses_at_engine_start_boundary",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_runner_off_while_waiting_for_preparation_lock_refuses_before_create",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_runner_switched_off_after_create_never_reaches_engine_start",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unbound_launcher_refuses_export_even_when_runner_is_on",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_unregistered_private_workspace_cannot_be_used_as_child_export"
   ],
   "source": "tests/requirements/g4c.json#G4C-1",
@@ -2502,12 +2509,21 @@
  },
  "G4C-2": {
   "checks": [
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_cleanup_owner_exception_keeps_slot_alive_for_retry",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_discard_waits_for_inflight_create_then_stops_child_before_cleanup",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_identity_failure_during_worker_handoff_withdraws_and_cleans",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_independent_stop_waits_between_intent_check_and_create",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_missing_journal_without_child_death_proof_retains_custody",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_ownerless_contained_cleanup_retains_trees",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_child_stop_precedes_cleanup_and_failed_stop_is_retryable",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_production_mismatch_removal_error_keeps_custody_and_prevents_start",
    "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_recorded_child_death_allows_cleanup_after_production_journal_pruning",
-   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_shutdown_stops_every_associated_child_before_cleanup"
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_refused_child_death_survives_journal_pruning",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_refused_child_death_survives_stop_journal_failure_and_pruning",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_requested_stop_waits_between_intent_check_and_create",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_retry_stop_waits_between_intent_check_and_create",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_shutdown_stops_every_associated_child_before_cleanup",
+   "codex:tests.test_container_launch.ContainedPreparationLaunchTests.test_stale_death_generation_cannot_authorize_tree_removal"
   ],
   "source": "tests/requirements/g4c.json#G4C-2",
   "statement": "AB4: production preparation cleanup stops every associated child and proves it gone before removing contained trees; uncertain stop retains custody through discard, shutdown and retry. Positive launcher child-death proof survives settled-journal pruning; missing journal state alone never authorizes cleanup."

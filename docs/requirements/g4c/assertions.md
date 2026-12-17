@@ -46,3 +46,21 @@ computed base 731b59aab identity). It is never replaced by the new runtime ident
 Primary's 0.8.113 release bump must add the final integrated digest and update the
 version-sensitive assertion, with previous Claude release record per builder rules.
 No release/version assertion was edited here.
+
+## Fix round 1 — review 20261218-004052
+
+G4C-1/2 require owner-bound contained lanes and constructor off-state refusal.
+`test_contained_preparation.test_runner_off_creates_no_contained_custody`: old
+construct/submit and assert job `failed` -> new assert constructor raises
+`preparation_not_authorized`. The original no-allocation and unchanged-tree
+assertions remain. The two on-state lane fixtures now supply the real bound
+launcher; their custody/identity/removal assertions are unchanged. No other
+existing assertion changed. New regressions are in test_container_launch.py.
+
+GL-STORE-9 C1/Y7/Z8: authorized re-pins of enclosing module AST hashes only;
+no process site/call expression, seal/profile assertion or release record changes.
+
+| Inventory key | Old | New |
+| --- | --- | --- |
+| `codex_agents/codex_preparation.py` | `2685bc3436837a94d85a47c4a1c5397850c12b4e93fd004643d92026fc535f4b` | `98f3dccc4ae4d2f36fbe4eda9883510e1a43c9330c9ef29a972ea840282e814e` |
+| `codex_agents/container_launch.py` | `dc39e734b732dd8f84938d1240ecc6bd08ef42af85ce7ca602f1c199cdc94a14` | `9d6b85498934d10b4621513a87614f0a6ebef30dec31e02e5efc3c76abcb8091` |
