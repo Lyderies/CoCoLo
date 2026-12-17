@@ -4,8 +4,9 @@ COCOLO-EXCEPTION builder g4-a0-fix1, branch fix/113-a0, base 1b01ee19d.
 Runner stays OFF. No install, push, merge or real engine run. Only the requested
 T1/T2/R1/R2/R3 corrections are in scope. Primary committed the tests-first state
 as 96a761bed ("G4 A0 fix1 red"). Continuation g4-a0-fix1b completed only the
-pending T2 fixture and R2 comment corrections; these changes and this status
-remain UNCOMMITTED as instructed. No commit was attempted in this continuation.
+pending T2 fixture and R2 comment corrections; the primary committed that green
+state as c0da401d0 ("G4 A0 fix1 green"). No commit was attempted by the
+sandboxed continuation. The chronological red/green evidence below is retained.
 
 ## Requirement and red evidence
 
@@ -81,6 +82,48 @@ Completed pending T2 and R2 after the primary's tests-first commit:
   No run remains in flight. Runner remains OFF; no real engine run.
   Continuation raw evidence: /private/tmp/claude-501/rt-g4a0-73055/lane*.log.
 Raw run transcripts remain in wrapper temporary directories for owner cleanup.
+
+## Fix round 2 (last) — T2 only, 2026-12-17
+
+COCOLO-EXCEPTION builder g4-a0-fix2, base c0da401d0, branch fix/113-a0.
+Runner remains OFF. Changes are uncommitted; no commit was attempted.
+No product code change, new module, requirement ID or test retagging.
+
+- Requirement: synthesize only the first expected resolver inspection, matching
+  the stored spec and exact forwarded arguments (no extra positional/keyword
+  arguments). The regression pins name `cocolo`, the exact runner and full spec,
+  inspection count == 1 and `assert_called_once_with(runner, expected)`.
+  Further resolver inspections fail before synthesis; extra inspection outside
+  resolution and direct `run` remain forbidden by the real runner seam.
+- Assertion strengthened: name-only resolution equality -> full MachineSpec
+  equality, with explicit `cocolo` name, exact single inspection and arguments;
+  see assertions.md. No existing assertion was removed or weakened.
+- RED first: temporarily duplicated the production
+  `state = inspect_machine(SubprocessPodman(), spec)` statement in machine_for.
+  The named T2 regression failed with `1 != 2 : duplicate resolver inspection`.
+  Wrapper also ran lifetime-cap and activation guards: 26 tests / 8.582 s,
+  2 failures, zero errors (the other failure was activation boot identity).
+  Immediately restored container_launch.py byte-for-byte; SHA256
+  `d46af028e855f28da1eaebf82d8276ddb3d81e3287e66e5bc81b41e2853e7d0c`.
+- Restored candidate: T2 GREEN, required four-module wrapper 114 tests / 8.552 s,
+  13 failures + 9 errors. Baseline c0da401d0 replay with the original test file:
+  114 tests / 9.563 s, same 22 failing test identities (guest-mount refusal and
+  activation boot identity). Candidate test file restored byte-for-byte after
+  baseline replay. This is not native green evidence. Native retry could not
+  start: escalation returned `Rejected("approval request failed")`.
+- Exact required invocation (RT_VERBOSE=1):
+  `~/Code/temp/orchestrator-child-liveness/tools/run-tests.sh ~/Code/temp/g4a0 fix/113-a0 codex tests.test_container_machine_wiring tests.test_container_machine tests.test_lifetime_cap_guard tests.test_golive_activation`.
+  Ruff 0.16.3 (`ruff check .`) and `git diff --check` pass. No run remains in flight.
+- Red-test file: `packages/codex-agents/tests/test_container_machine_wiring.py`.
+  Mutation driver/backup: `/private/tmp/g4a0-fix2-mutation.py`,
+  `/private/tmp/g4a0-fix2-container_launch.original`.
+  Raw logs: `/private/tmp/g4a0-fix2-red.log`,
+  `/private/tmp/g4a0-fix2-required.log`, `/private/tmp/g4a0-fix2-baseline.log`.
+  Wrapper evidence directories: `/private/tmp/claude-501/rt-g4a0-7684`
+  (red), `/private/tmp/claude-501/rt-g4a0-8054` (candidate).
+  Baseline driver and candidate-test backup remain at
+  `/private/tmp/g4a0-fix2-baseline.py` and
+  `/private/tmp/g4a0-fix2-red-test-candidate.py` for owner cleanup.
 
 ## Outgoing hand-offs
 
