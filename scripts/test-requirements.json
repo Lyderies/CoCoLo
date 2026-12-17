@@ -3312,6 +3312,7 @@
   "checks": [
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_claude_result_is_recorded",
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_results_scrub_login_material",
+   "codex:tests.test_golive_results.ContainedResultsTests.test_wrapped_base64_every_offset_and_wrap_position_on_both_result_paths",
    "codex:tests.test_golive_results.TransportResultTests.test_transport_events_errors_and_tool_output_are_scrubbed",
    "codex:tests.test_golive_results_acca.CarryAcceptanceTests.test_a1_list_strings_share_identity_and_path_carry",
    "codex:tests.test_golive_results_acca.CarryAcceptanceTests.test_a2_terminal_strings_close_truncated_prefixes",
@@ -5210,6 +5211,7 @@
   "checks": [
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_claude_result_is_recorded",
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_results_scrub_login_material",
+   "codex:tests.test_golive_results.ContainedResultsTests.test_wrapped_base64_every_offset_and_wrap_position_on_both_result_paths",
    "codex:tests.test_golive_results_fix1.DispatchRecordingTests.test_h5_production_dispatch_records_claude_result",
    "codex:tests.test_golive_results_fix2.DispatchSecretTests.test_c4_split_hex_through_dispatch_is_scrubbed_before_callback_and_recording",
    "codex:tests.test_golive_results_fix2.DispatchSecretTests.test_f7_real_ledger_contains_only_scrubbed_result"

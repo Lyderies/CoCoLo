@@ -738,7 +738,7 @@
  "codex:tests.test_golive_helper_custody": "component",
  "codex:tests.test_golive_logins": "component",
  "codex:tests.test_golive_migration": "component",
- "codex:tests.test_golive_results": "component",
+ "codex:tests.test_golive_results": "scenario",
  "codex:tests.test_golive_results_fix1": "scenario",
  "codex:tests.test_golive_results_fix2": "scenario",
  "codex:tests.test_golive_results_acca": "component",

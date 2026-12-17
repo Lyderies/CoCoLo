@@ -1,0 +1,71 @@
+{
+  "base": "731b59aabe8e4608e44fc329d55dedd4838b6f2b",
+  "branch": "fix/113-f4",
+  "committed": false,
+  "runner": "OFF",
+  "red_tests": "packages/codex-agents/tests/test_golive_results.py",
+  "baseline": {
+    "tests": 28,
+    "failures": 1,
+    "seconds": 8.658,
+    "failure": "tests.test_golive_activation.OrchSubcommandTests.test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing: custody boot is None"
+  },
+  "red": {
+    "wrapped_matrix_failed_subtests": 32,
+    "split_crlf_failed_subtests": 16,
+    "propagation_mutation_named_test_failed": true
+  },
+  "mutation": {
+    "path": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/adapters/claude.py",
+    "change": "Claude bridge_run_claude terminal return result -> None",
+    "restored_byte_for_byte": true,
+    "sha256": "4558e86fa10faf466078284bb0ebb79cc513e2df15462d890f6db2f136770c47"
+  },
+  "final_affected": {
+    "modules": [
+      "tests.test_golive_results",
+      "tests.test_lifetime_cap_guard",
+      "tests.test_golive_activation",
+      "tests.test_golive_results_fix1",
+      "tests.test_golive_results_fix2",
+      "tests.test_golive_results_acca",
+      "tests.test_golive_results_accb",
+      "tests.test_golive_results_accc",
+      "tests.test_golive_results_accd",
+      "tests.test_golive_results_acce",
+      "tests.test_golive_results_accf",
+      "tests.test_golive_results_accg",
+      "tests.test_golive_results_acch",
+      "tests.test_golive_transport",
+      "tests.test_golive_routing",
+      "tests.test_review_verdict_required"
+    ],
+    "tests": 237,
+    "failures": 1,
+    "seconds": 34.337,
+    "failure": "same baseline activation boot=None failure; no F4 failures"
+  },
+  "root": {
+    "modules": [
+      "test_generate_test_metadata",
+      "tests.test_s1_launch_metadata"
+    ],
+    "tests": 9,
+    "failures": 0,
+    "seconds": 19.283
+  },
+  "metadata": {
+    "module": "codex:tests.test_golive_results",
+    "tests": 4,
+    "elapsed_seconds": 18.2,
+    "metadata_errors": [],
+    "requirement_failures": [],
+    "failed_units": []
+  },
+  "catalogue": {
+    "regenerations": 2,
+    "byte_identical": true,
+    "sha256": "b69d4e350e78af316691edb1741d21c439f0e85ac81dc857851da1c20f01f27d"
+  },
+  "lint": "ruff check . passes"
+}

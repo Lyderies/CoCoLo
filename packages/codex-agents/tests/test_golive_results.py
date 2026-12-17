@@ -1,4 +1,5 @@
 """U17f: synthetic engine output through real bridge, adapters and disk records."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,10 @@ class ContainedResultsTests(unittest.TestCase):
 
     def setUp(self):
         dispatch_fixture.DispatchTests.setUp(self)
+        # The metadata worker's numeric custody token is test bookkeeping,
+        # not a provider credential ("1" otherwise redacts the fake client version).
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop('COCOLO_TEST_UNIT_TOKEN', None)
         self.launcher.attach_arguments = lambda started: ['fake-engine-attach']
         self.root = Path(self.workspace)
         for name in ('control', 'export'):
@@ -87,11 +92,73 @@ class ContainedResultsTests(unittest.TestCase):
         return result, report, options['raw_answer'], self.records.handoffs()[-1]
 
     def test_contained_claude_result_is_recorded(self):
-        result, report, raw, recorded = self.run_result('claude', 'U17f Claude final answer')
-        self.assertEqual('U17f Claude final answer', recorded['text'])
-        self.assertEqual(result, json.loads(raw['bytes']))
-        self.assertTrue(self.podman.commands('create'))
-        self.assertEqual('claude', recorded['next']['provider'])
+        # Reuse the existing real-dispatch fixture, including ledger and raw-answer
+        # assertions. No test-side write_handoff stands in for production recording.
+        from tests.test_golive_results_fix1 import DispatchRecordingTests
+        case = DispatchRecordingTests('test_h5_production_dispatch_records_claude_result')
+        case.debug()
+
+    def test_wrapped_base64_every_offset_and_wrap_position_on_both_result_paths(self):
+        secret = 'login-material-F4+/opaque!\uffff'
+        for provider in ('claude', 'codex'):
+            for offset in range(4):
+                for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                    encoded = encode(b'x' * offset + secret.encode() + b'end').decode()
+                    for newline in ('\n', '\r\n'):
+                        # Every internal wrapping position, including cuts within
+                        # the secret's interior base64 match and adjacent bits.
+                        forms = [encoded[:cut] + newline + encoded[cut:]
+                                 for cut in range(1, len(encoded))]
+                        forms += [newline.join(encoded[i:i + width] for i in range(0, len(encoded), width))
+                                  for width in (1, 4, 8)]
+                        text = 'safe answer ' + ' | '.join(forms) + ' safe ending'
+                        with self.subTest(provider=provider, offset=offset,
+                                          encoding=encode.__name__, newline=repr(newline)):
+                            case = ContainedResultsTests()
+                            try:
+                                case.setUp()
+                                if provider == 'codex':
+                                    case.admit()
+                                login = case.store.login(provider, 'reader')
+                                (login.path / 'auth.json').write_text(json.dumps({'access_token': secret}))
+                                fragments, split_cases = [], []
+                                middle = len(encoded) // 2
+                                for wrap in (newline, json.dumps(newline)[1:-1]):
+                                    split_value = encoded[:middle] + wrap + encoded[middle:]
+                                    for cut in range(middle, middle + len(wrap) + 2):
+                                        identity = 'wrapped-' + str(len(split_cases))
+                                        split_cases.append((identity, split_value))
+                                        for part in (split_value[:cut], split_value[cut:]):
+                                            fragments.append(
+                                                {'type': 'assistant', 'message': {'id': identity,
+                                                 'content': [{'type': 'text', 'text': part}]}}
+                                                if provider == 'claude' else
+                                                {'type': 'item.updated', 'item': {'id': identity,
+                                                 'type': 'agent_message', 'text': part}})
+                                observed = []
+                                result, report, raw, recorded = case.run_result(
+                                    provider, text, observed=observed, extra_frames=fragments)
+                            finally:
+                                case.doCleanups()
+                            self.assertEqual(result, json.loads(raw['bytes']))
+                            self.assertEqual(result['summary'], recorded['text'])
+                            for surface in (result, report, raw['bytes'].decode(), recorded, observed):
+                                serialized = json.dumps(surface)
+                                for value in forms:
+                                    self.assertNotIn(json.dumps(value)[1:-1], serialized)
+                            for identity, split_value in split_cases:
+                                pieces = ([f['message']['content'][0]['text'] for f in observed
+                                           if f.get('message', {}).get('id') == identity]
+                                          if provider == 'claude' else
+                                          [f['item']['text'] for f in observed
+                                           if f.get('item', {}).get('id') == identity])
+                                self.assertEqual(2, len(pieces))
+                                self.assertIn('[removed]', ''.join(pieces))
+                                self.assertNotIn(split_value, ''.join(pieces))
+                            # Every encoded copy must have a redaction; safe text survives.
+                            self.assertEqual(len(forms), result['summary'].count('[removed]'))
+                            self.assertTrue(result['summary'].startswith('safe answer '))
+                            self.assertTrue(result['summary'].endswith(' safe ending'))
 
     def test_contained_results_scrub_login_material(self):
         secrets = ['opaque-access-u17f', 'opaque-refresh-u17f', 'proxy-user:proxy-pass-u17f',
