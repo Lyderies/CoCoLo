@@ -10852,6 +10852,9 @@
  },
  "RU-F3-1": {
   "checks": [
+   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_bare_refusal_keeps_its_reason_and_gets_fixed_guidance",
+   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_exit_zero_extended_refusal_uses_the_refusal_rules",
+   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_login_retry_requires_the_original_four_fields",
    "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_optional_fields_keep_the_refusal_and_only_a_known_cause"
   ],
   "source": "tests/requirements/g4ruf3.json#RU-F3-1",
@@ -10859,14 +10862,18 @@
  },
  "RU-F3-2": {
   "checks": [
-   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_only_well_formed_refusals_from_completed_steps_get_through"
+   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_exit_zero_extended_refusal_uses_the_refusal_rules",
+   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_only_well_formed_refusals_from_completed_steps_get_through",
+   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_rejections_report_a_fixed_rule_in_the_command_and_saved_reply"
   ],
   "source": "tests/requirements/g4ruf3.json#RU-F3-2",
   "statement": "Unknown reasons and causes, duplicate fields, malformed JSON, and cut or incomplete captures stay review_step_unreadable."
  },
  "RU-F3-3": {
   "checks": [
-   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_rejections_report_a_fixed_rule_in_the_command_and_saved_reply"
+   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_login_retry_requires_the_original_four_fields",
+   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_rejections_report_a_fixed_rule_in_the_command_and_saved_reply",
+   "codex:tests.test_g4_ruf3_dispatch_refusal.DispatchRefusalTests.test_unavailable_refusal_guidance_reports_the_fixed_rejection_rule"
   ],
   "source": "tests/requirements/g4ruf3.json#RU-F3-3",
   "statement": "The saved step and review command reply identify the RU-1 rejection rule using a fixed name without child text."

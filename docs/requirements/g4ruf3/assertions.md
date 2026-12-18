@@ -8,7 +8,7 @@
 | RU-F1 | Exit-zero classification before duplicate-key checking → deferred to 0.5.0. |
 | RU-F2 | Exit-zero `ready: true` reply with an arbitrary reason code → deferred to 0.5.0. |
 
-The red commit added RU-F3-1 through RU-F3-3 tests. Existing test assertions were preserved.
+The red commit added RU-F3-1 through RU-F3-3 tests. Existing test assertions were preserved in both fix rounds. Round 2 added cases for the bare refusal and login retry envelope (RU-1, RU-F3-1), missing and mistyped fields and exit-zero classification (RU-1, RU-F3-2), and fixed diagnostics in the saved and command replies (RU-2, RU-F3-3). The exit-zero cases preserve the classification pending RU-F1 and RU-F2.
 
 ## Pin applied by the primary (D1849)
 

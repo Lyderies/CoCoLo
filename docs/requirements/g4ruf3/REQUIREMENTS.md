@@ -20,7 +20,7 @@ Every cause emitted by these paths, including `unclassified`, belongs to `DISPAT
 
 ## RU-F3-2
 
-Unknown reason codes and causes, duplicate fields, malformed JSON, timeouts, cut output, missing required fields, unexpected fields and invalid field types remain `review_step_unreadable`. Preserve the existing exit-zero reply classification outside the refusal branch. RU-F1 and RU-F2 are deferred to 0.5.0.
+Unknown reason codes and causes, duplicate fields, malformed JSON, timeouts, cut output, missing required fields, unexpected fields and invalid field types remain `review_step_unreadable`. An exit-zero reply classified as a refusal (`ready: false`) uses the same envelope validation and runner-owned guidance. Preserve the existing exit-zero reply classification outside the refusal branch. RU-F1 and RU-F2 are deferred to 0.5.0.
 
 ## RU-F3-3
 
