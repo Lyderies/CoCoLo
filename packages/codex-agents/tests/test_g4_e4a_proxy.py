@@ -208,6 +208,15 @@ class RecordTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
+    @requirements('G4E4A-5')
+    def test_rotation_directory_contract_without_listener(self):
+        # The rotation contract needs only synthetic storage; run the original
+        # assertions without LocalProxyCase's unrelated socket setup.
+        from tests.test_run_network import RecordTests
+        contract = RecordTests('test_the_record_is_bounded_by_rotation')
+        contract.records = str(self.root)
+        contract.test_the_record_is_bounded_by_rotation()
+
     @requirements('G4E4A-3')
     def test_record_limit_valueerror_becomes_one_named_refusal(self):
         log = ep.RecordLog(str(self.root))

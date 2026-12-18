@@ -29,3 +29,5 @@ Fix round 1 (review 040-g4-e4a-review-run-20261218-161435): G4E4A-3 requires ser
 
 G4E4A-5/-6: the fsynced row is the durable ordering/acknowledgment authority. A counter-metadata sync failure after row persistence must not falsely report a failed row and trigger duplicate refusal recording; retained rows must recover ordering if counter metadata is lost.
 G4E4A-5/-9: a short sequence-reservation write must refuse without appending a row, and its bounded pending file must permit a later healthy writer to recover.
+
+Fix1b integration correction (D1849): G4E4A-5 sequence state is constant size: exactly one 33-byte counter and one empty lock, with no pending file after successful writes; current and rotated row files each remain <= max_bytes. The rotation-directory contract may allow exactly these two additional bounded files. Historical lifetime registry entries must remain byte-preserved against batch/0.8.114 (5f96502b8), including the existing _append body; register any added limit under a new helper site at the end of sites, without changing the pinned historical hash.

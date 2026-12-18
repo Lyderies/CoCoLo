@@ -1,9 +1,21 @@
-# E4a fix round 1 — review findings unit-proven; integration acceptance pending
+# E4a fix round 1b — integration corrections unit-proven; native acceptance pending
 
-COCOLO-EXCEPTION via tools/cocolo-builder.sh. Worktree g4e4a, branch fix/114-e4a, base a1696183f.
+COCOLO-EXCEPTION via tools/cocolo-builder.sh. Worktree g4e4a, branch fix/114-e4a, correction base ac9a54d76 (earlier fix1 base a1696183f).
 Runner OFF; containers OFF; FAKES ONLY; every test run used COCOLO_SKIP_REAL_PODMAN=1.
-No commit attempted. All changes remain uncommitted. Red-test file: packages/codex-agents/tests/test_g4_e4a_proxy.py.
+No commit attempted. This correction remains uncommitted; earlier work is already in the supplied base. Red-test file: packages/codex-agents/tests/test_g4_e4a_proxy.py.
 Requirements were extended before the red tests, then implementation changed. No raw logs/evidence were written into the repository; wrapper-managed temporary output remains for owner cleanup. No run remains in flight.
+
+## Fix1b correction (18 December 2026)
+
+Incoming: primary native run at ac9a54d76 (459 tests, three failures), control batch/0.8.114 at 5f96502b8 (93 tests green), D1849, H-G4E4A-5/-6. This brief authorizes the rotation-test edit and requires historical registry restoration. Earlier fix1 validation and identities below are historical, superseded by this section where applicable.
+
+- Requirement added first. Red: the three requested modules ran 122 tests / 12.893 s, reproducing both historical-prefix failures plus 15 sandbox socket setup errors. New test_rotation_directory_contract_without_listener in packages/codex-agents/tests/test_g4_e4a_proxy.py reused the original rotation assertions on synthetic files without listener setup: 30 tests / 0.197 s, one directory assertion failure. These are the red-test files for primary: test_g4_e4a_proxy.py (new fixture), test_golive_transport.py (unchanged existing red assertions), test_run_network.py (original contract reached by the fixture).
+- Green storage contract: main/current and .1 remain <=2000 bytes; exactly the original empty destination lock plus the 33-byte sequence counter and empty sequence lock are permitted. Both metadata locks/counter prohibit group/world writes; .pending must be absent after 200 successful writes. Existing row order, last host and lock-content assertions remain.
+- Restored _append registry entry byte-for-byte from 5f96502b8, including checks=1, historical ends and historical test. The entire prefix before adapters/contained_transport.py::offer is byte-identical to base. No pinned hash or test_golive_transport assertion changed. Extracted the added serialized-size check into _check_record_size; registered its one byte limit at the END of sites. Oversize refusal behavior is unchanged and still tested.
+- Final codex wrapper: run_network, golive_transport, g4_e4a_proxy, lifetime_cap_guard, golive_activation, golive_git_inventory, s15_contract_caps, s14g_hold_queries, review_verdict_required: 200 tests / 30.945 s. Both historical registry tests and the 30-test E4a module pass; only the known activation K2 custody boot=None failure and 15 sandbox socket setup EPERMs remain. metadata_errors=[].
+- Root wrapper: test_generate_test_metadata, tests.test_s1_launch_metadata, test_test_framework, test_s33d_terminal_release: 73 tests / 20.421 s, all pass, metadata_errors=[]. Ruff 0.16.3 and git diff --check pass. Canonical both-touched-module run also encounters the same 15 run_network socket setup errors; no new assertion failure.
+- Canonical E4a-only run: 30 tests pass, elapsed 0.8 s, metadata_errors=[], failed_units=[]. Catalogue regenerated twice byte-identically: SHA256 dd08359069156246560e2bfa70c47c1982f1e6715417e0045f392be19b8457cc. Current egress AST pin: 9230297ad2956bea0a43a77313d2775b4b1f3f530ae7b53ffbcd9af6c150c7e5.
+- Automatic approval review rejected the fake-only native retry with "approval request failed". Primary must rerun the named native modules before acceptance (H-G4E4A-1); no native pass is claimed. Runner/containers remain OFF and every test run sets COCOLO_SKIP_REAL_PODMAN=1. No raw test logs/evidence were written by this correction, no commit attempted, and no run remains in flight.
 
 ## Incoming IDs and disposition
 
@@ -57,8 +69,8 @@ The proxy-record consumers/enumerators found by source search are the transport,
 | H-G4E4A-2 | container_launch.py:604-623; assertions.md | D1902 test half already applied in all four close-fault cases. Caller half stays open: replace prose-derived completion flags at all three caller sites with valid structured completion_id semantics. unit + production-entry + review / E4a2 after F5 / before merge acceptance. container_launch.py untouched. |
 | H-G4E4A-3 | test_s15_contract_caps.py:421-432 | CLOSED unit: existing sequenced-byte fixture retains every exact two-row ceiling and two-rotated/one-current assertion; final affected run passes it. unit / primary integration review / before merge. |
 | H-G4E4A-4 | REQUIREMENTS.md, assertions.md, test_g4_e4a_proxy.py | Commit requirements/red tests before green implementation, pins and catalogue; independently review all four corrected findings and the counter format. review / primary / before merge. Builder makes no commit. |
-| H-G4E4A-5 | tests/test_run_network.py:314-325 | Scope extension requested, no answer yet: update exact directory enumeration to separately assert .sequence (33 bytes), .sequence.lock (empty), no leftover .pending after successful writes, while preserving both bounded row files, rotation and original empty destination-lock assertions. This file is outside the authorized edit list and is unchanged. Its test is blocked at socket setup in sandbox and will otherwise reject the new counter files. unit + native / primary / before acceptance. |
-| H-G4E4A-6 | tests/test_golive_transport.py:520-583; lifetime_caps.json | Resolve inherited registry-prefix/negative-mutation pins against the already accepted _append checks 1 -> 2 requirement; preserve every historical registry assertion with only specifically authorized normalization and a still-effective negative mutation. Existing pin failures reproduce from the byte-identical HEAD prefix; test file is outside this round's scope and untouched. unit + review / primary / before acceptance. |
+| H-G4E4A-5 | test_run_network.py:314; test_g4_e4a_proxy.py:212 | CLOSED unit by fix1b: D1849 exact bounded metadata assertions and unchanged rotation ceilings; storage-only fixture red -> green. Native invocation remains H-G4E4A-1 / primary / before acceptance. |
+| H-G4E4A-6 | test_golive_transport.py:520; lifetime_caps.json | CLOSED unit by fix1b: historical entry/prefix restored byte-for-byte; unchanged pinned hash and negative mutation both pass. New size limit has its own helper entry at end / primary review / before acceptance. |
 
 ## Tested source identities
 

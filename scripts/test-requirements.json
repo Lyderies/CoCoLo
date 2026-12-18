@@ -2705,6 +2705,7 @@
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_equal_clocks_and_restart_keep_strict_cross_destination_order",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_read_records_keeps_cross_destination_append_order",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_retained_rows_recover_stale_or_missing_counter_after_restart",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_rotation_directory_contract_without_listener",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_short_sequence_reservation_refuses_then_next_writer_recovers"
   ],
   "source": "tests/requirements/g4e4a.json#G4E4A-5",

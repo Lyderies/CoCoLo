@@ -942,10 +942,10 @@
    "test": "test_original_wire_peeks_and_proxy_head_cross_actual_byte_limits"
   },
   "egress_proxy.py::_append": {
-   "checks": 2,
-   "ends": "G4E4A-3/5: serialized rows must fit max_bytes; main and refusal files rotate at max_bytes and retain only current/.1. Oversized input refuses once, and later bounded writes recover and rotate.",
+   "checks": 1,
+   "ends": "Actual journal JSON passes at its exact reduced file ceiling and reading/writing refuses one byte beyond without replacing it. A real cleanup marker gains one byte and stops proving cleanup. Three actual log records cross a two-record byte ceiling, rotating exactly two records and retaining one in the current log.",
    "kind": "bytes",
-   "test": "test_oversized_record_refuses_once_and_next_record_recovers"
+   "test": "test_launch_journal_file_marker_and_rotation_cross_byte_limits"
   },
   "evaluation.py::_project_evaluation_rows": {
    "checks": 2,
@@ -4762,6 +4762,12 @@
    "kind": "bytes",
    "ends": "G4E4A-3: measure the full audit envelope with a maximum-width sequence; oversized refusals become fixed bounded named summaries before persistence. Current and rotated destinations remain bounded by max_bytes.",
    "test": "test_main_timeout_refusal_overflow_is_bounded_and_durable"
+  },
+  "egress_proxy.py::_check_record_size": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "G4E4A-3/5: each serialized row must fit max_bytes before append or rotation; oversized input refuses once and later bounded writes recover. Current and rotated files each remain bounded by max_bytes.",
+   "test": "test_oversized_record_refuses_once_and_next_record_recovers"
   }
  }
 }
