@@ -3,11 +3,11 @@
   "module_ast_sha256": "0ab1d10ed4d8be798c98f861414d036ed071a7d23f5c18393ef25c5921d0aba9"
  },
  "cli.py": {
-  "module_ast_sha256": "e576fdb0fa1712998fb0429024f7c0dd2b99317115695881ee1e9b7fb54dd016"
+  "module_ast_sha256": "778c0d9f100a63fead2e478762458cf38e14826fb5c03dda7da0f2d9614aa493"
  },
  "cli.py:main:os.execv:0": {
   "call": "os.execv(sys.executable, [sys.executable, *PYTHON_ISOLATION_FLAGS, str(ORCHESTRATION_ROOT / 'collector_host.py'), '--state-root', str(state.root), '--startup-lock-fd', str(descriptor)])",
-  "module_ast_sha256": "e576fdb0fa1712998fb0429024f7c0dd2b99317115695881ee1e9b7fb54dd016"
+  "module_ast_sha256": "778c0d9f100a63fead2e478762458cf38e14826fb5c03dda7da0f2d9614aa493"
  },
  "codex_agents/__init__.py": {
   "module_ast_sha256": "7b0f3ede1dd8fa806b0595f3f536aa2898f8cf3c13ac1241d363ceff19d787b3"

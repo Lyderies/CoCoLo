@@ -18,6 +18,15 @@ D1916 adds a read-only history operation. The previous-release reply catalogue r
 | RSV-P5 holder buckets for a retiring row without a body | `live=0, retiring=1` | `live=1, retiring=0`. Rows with a body remain in the retiring bucket. |
 | RSV-P2/P5 red fixtures | Stubbed status/report transport and expected full handles | Simulated frame exchange with the real request codec, project service, response codec, terminal client and CLI. Expected `hrn_` plus 12 hex digits. Tests also exercise the older-service refusal shape and the eight-digit request digest prefix. |
 
+The correction after the primary's native R9 failure keeps the RSV-P5 requirement wording and its expected diagnostic values.
+
+| Assertion | Before | After |
+| --- | --- | --- |
+| `test_busy_refusal_and_learning_status_name_releasing_run` | `learning-status.project_capacity.{admission_room,result_blockers}` | `learning-status.capacity_diagnostics.{admission_room,result_blockers}`. The older-service fixture also asserts that the sibling key is absent. |
+| `test_kept_result_bytes_reduce_admission_room` | `learning-status.project_capacity.admission_room` | `learning-status.capacity_diagnostics.admission_room`. The live count remains under `project_capacity.results_in_flight.live`. |
+| `test_learning_status_project_capacity_contains_only_limit_entries` | No check of every entry's shape | Each value is a dictionary with exactly `limit` and `live`, matching the R9 capacity map. |
+| Spawn inventory `cli.py` digest | `e576fdb0fa1712998fb0429024f7c0dd2b99317115695881ee1e9b7fb54dd016` | `778c0d9f100a63fead2e478762458cf38e14826fb5c03dda7da0f2d9614aa493`. The process boundary inventory and arguments are unchanged. |
+
 The runtime package inventory adds the contracts and report modules. The reviewed AST inventory pins the module changes below. All process-boundary sites and arguments match the prior inventory.
 
 | Module | Before | After |

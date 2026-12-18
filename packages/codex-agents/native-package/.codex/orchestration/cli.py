@@ -3444,9 +3444,10 @@ def main(args) -> int:
                 report[name] = None if holds is None else holds[name]
             diagnostics = capacity_diagnostics_client(args.state_root, args.project_root, host_client=label)
             if diagnostics is not None:
-                if report['project_capacity'] is not None:
-                    report['project_capacity'] = {**report['project_capacity'],
-                        'admission_room': diagnostics['admission_room'], 'result_blockers': diagnostics['result_blockers']}
+                report['capacity_diagnostics'] = {
+                    'admission_room': diagnostics['admission_room'],
+                    'result_blockers': diagnostics['result_blockers'],
+                }
                 if holds is not None:
                     report['recovery_pending'] = {**report['recovery_pending'], 'runs': diagnostics['recovery_runs']}
             # S44a: where each provider's per-run usage is.
