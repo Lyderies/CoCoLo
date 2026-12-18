@@ -91,3 +91,14 @@ Only these module AST inventory pins change in this round (four rows total):
 | --- | --- | --- |
 | `codex_agents/container_launch.py` | `44e4c560c62ccafe337250d8e126a139014bc868a7ed22db7e75f62bbf63c0a7` -> `bd9b8d1d28cd98eed267b7de520d3a9f065acc79645c82a2b4173dff8cd117a3` | 1 |
 | `codex_agents/container_runtime.py` | `ce372ad5a5b48f2a82817dd09d3667fd33fed34b8d03cd0dbc2ffe53da3627c6` -> `efba1eaa7741f304c1e461a706ccde74c7f42f60324bed654e7a47d07042c53e` | 3 |
+
+## 0.8.114 batch fixture correction
+
+- H-G4C-2 / G4C-2, `test_golive_acceptance2.py`, C3: stubbed
+  `launcher.start` with one synthetic create marker in every row and inferred
+  retention from the exception type -> run the real launcher and runtime,
+  lose the reply to a successful fake create in the three uncertain rows, and
+  inject the pre-create refusal during argument building. Assert one engine
+  create and retained session in each uncertain row, and zero engine creates
+  and a retired session on the pre-create refusal. The original exception
+  identity, message and retained-session host-launch guard assertions remain.

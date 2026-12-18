@@ -78,3 +78,19 @@ test): save_state successful return None -> True after durable atomic_write;
 skipped/refused saves still return None. drain_inbox may clear ledger.dirty
 and publish acknowledgements only after the True receipt. The new skipped-save
 test observes dirty retained and core.ack uncalled.
+
+## 0.8.114 batch fixture corrections
+
+- H-G4F6-2 / G4F6-OWNER, `test_golive_custody.py`: an uninitialized Runner
+  calling the unreadable-copy path directly -> a normally constructed Runner
+  exercising the same path inside Runner.run on a disposable registered owner
+  store with the real runner lock. Copy failure previously allowed any OSError
+  (or no exception in the restore case) -> requires the evidence-preservation
+  OSError so an authority refusal cannot satisfy the test. Writer-installation,
+  original-byte, distinct-name, and temporary-file assertions remain. The
+  random-token collision also freezes the timestamp to force the same name prefix.
+- H-G4F6-2 / G4F6-OWNER, `test_s35_health_spiral.py` (S35-R2-M2):
+  direct orphan close on a legacy .orch Runner with a manually acquired lock ->
+  the same close within an admitted Runner.run on its registered owner store.
+  The crash history is seeded there before startup. Both the no-merge suppression
+  and the durable interval end assertions remain.

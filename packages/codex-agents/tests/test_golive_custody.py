@@ -1,6 +1,7 @@
 """U5: independent engine enforcement before any task bytes or gate opening."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import io
 from pathlib import Path
 import time
 import unittest
@@ -9,7 +10,8 @@ from unittest import mock
 import tests.support  # noqa: F401
 from test_framework import requirements
 from codex_agents import container_launch, container_runtime as cr
-from tests.test_container_launch_journal import BRIDGE, deadline_ms, fake_launcher, write_intent
+from tests.runner_owner_support import exercise_owner_run, owner_runner
+from tests.test_container_launch_journal import BRIDGE, deadline_ms, fake_launcher, private_folder, write_intent
 
 
 class DeadlineAdmissionTests(unittest.TestCase):
@@ -331,39 +333,55 @@ class CompositeCustodyTests(unittest.TestCase):
 @requirements('GL-CUS-7', why_not_scenario='Unreadable evidence copy failures use disposable files.')
 class UnreadableEvidenceTests(unittest.TestCase):
     def setUp(self):
-        from tests.test_golive_helper_custody import WriteCustodyTests
-        WriteCustodyTests.setUp(self)
+        from codex_agents import runner, runner_proc
+        root = Path(private_folder(self))
+        project, state = root / 'project', root / 'state'
+        project.mkdir()
+        state.mkdir(mode=0o700)
+        self.r = owner_runner(project, runner.load_policy(), state, out=io.StringIO())
+        self.r.log_event = mock.Mock()
+        self.enterContext(mock.patch.object(runner_proc, '_owned', {}))
         self.path = self.r.state_dir / 'custody.json'
         self.path.write_bytes(b'{unreadable original')
 
     def test_injected_copy_failure_never_replaces_the_unreadable_record(self):
         from codex_agents import runner, runner_proc
-        with mock.patch.object(runner.orch_records, 'atomic_write', side_effect=OSError('copy failed')), \
-                mock.patch.object(runner_proc, 'set_journal') as writer, \
-                mock.patch.object(runner_proc, 'restore'):
-            try:
-                self.r._restore_custody()
-            except OSError:
-                pass
-        self.assertFalse(any(c.args == (self.r._write_custody,) for c in writer.call_args_list),
-                         'failed preservation must not install a replacement writer')
+
+        def exercise():
+            with mock.patch.object(runner.orch_records, 'atomic_write', side_effect=OSError('copy failed')), \
+                    mock.patch.object(runner_proc, 'set_journal') as writer, \
+                    mock.patch.object(runner_proc, 'restore'):
+                with self.assertRaisesRegex(OSError, 'custody evidence could not be preserved'):
+                    self.r._restore_custody()
+            self.assertFalse(any(c.args == (self.r._write_custody,) for c in writer.call_args_list),
+                             'failed preservation must not install a replacement writer')
+
+        exercise_owner_run(self.r, exercise)
         self.assertEqual(b'{unreadable original', self.path.read_bytes())
 
     def test_failed_copy_leaves_no_empty_evidence_file(self):
         from codex_agents import runner
-        with mock.patch.object(runner.orch_records, 'atomic_write', side_effect=OSError('copy failed')):
-            with self.assertRaises(OSError):
-                self.r._keep_unreadable_custody()
+
+        def exercise():
+            with mock.patch.object(runner.orch_records, 'atomic_write', side_effect=OSError('copy failed')):
+                with self.assertRaisesRegex(OSError, 'custody evidence could not be preserved'):
+                    self.r._keep_unreadable_custody()
+
+        exercise_owner_run(self.r, exercise)
         self.assertEqual([], list(self.r.state_dir.glob('custody.unreadable-*')))
         self.assertEqual(b'{unreadable original', self.path.read_bytes())
         self.assertEqual([], list(self.r.state_dir.glob('.custody.unreadable-*.tmp')))
 
     def test_two_copies_in_one_second_get_distinct_names(self):
         from codex_agents import runner
-        with mock.patch.object(runner, 'datetime') as date:
-            date.now.return_value.strftime.return_value = 'same-second'
-            self.r._keep_unreadable_custody()
-            self.r._keep_unreadable_custody()
+
+        def exercise():
+            with mock.patch.object(runner, 'datetime') as date:
+                date.now.return_value.strftime.return_value = 'same-second'
+                self.r._keep_unreadable_custody()
+                self.r._keep_unreadable_custody()
+
+        exercise_owner_run(self.r, exercise)
         copies = list(self.r.state_dir.glob('custody.unreadable-*'))
         self.assertEqual(2, len(copies))
         self.assertTrue(all(p.read_bytes() == self.path.read_bytes() for p in copies))
@@ -452,10 +470,16 @@ class InterruptedCompositeTests(CompositeCustodyTests):
 class CopyCollisionTests(UnreadableEvidenceTests):
     def test_random_name_collision_cannot_overwrite_prior_copy(self):
         from codex_agents import runner
-        with mock.patch.object(runner.secrets, 'token_hex', return_value='same'):
-            self.r._keep_unreadable_custody()
-            self.path.write_bytes(b'second unreadable')
-            self.r._keep_unreadable_custody()
+
+        def exercise():
+            with mock.patch.object(runner, 'datetime') as date, \
+                    mock.patch.object(runner.secrets, 'token_hex', return_value='same'):
+                date.now.return_value.strftime.return_value = 'same-second'
+                self.r._keep_unreadable_custody()
+                self.path.write_bytes(b'second unreadable')
+                self.r._keep_unreadable_custody()
+
+        exercise_owner_run(self.r, exercise)
         self.assertEqual({b'{unreadable original', b'second unreadable'},
             {p.read_bytes() for p in self.r.state_dir.glob('custody.unreadable-*')})
 

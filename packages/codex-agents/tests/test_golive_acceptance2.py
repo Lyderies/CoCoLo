@@ -205,22 +205,31 @@ class SessionTests(LauncherFixture, unittest.TestCase):
 
     @requirements('GL-LAUNCH-2', 'GL-SCOPE-1')
     def test_C3_uncertain_start_keeps_record_and_plain_original_error(self):
-        for failure in (OSError('failure after fake create'), ValueError('failure after fake create'),
-                        container_launch.ContainerLaunchRefused('invalid_spec', 'uncertain create', may_exist=True),
-                        container_launch.ContainerLaunchRefused('invalid_spec', 'refused before create')):
+        for keep, failure in (
+                (True, OSError('failure after fake create')),
+                (True, ValueError('failure after fake create')),
+                (True, container_launch.ContainerLaunchRefused('invalid_spec', 'uncertain create', may_exist=True)),
+                (False, container_launch.ContainerLaunchRefused('invalid_spec', 'refused before create'))):
             with self.subTest(failure=failure):
                 launcher = self.launcher()
-                creates = []
-                def start(*args, **kwargs):
-                    creates.append('fake create boundary')
-                    raise failure
-                with mock.patch.object(launcher, 'start', side_effect=start):
+                runtime = launcher.runtime
+                podman = runtime._podman
+
+                def lose_create_reply(args, *rest, **kwargs):
+                    result = podman(args, *rest, **kwargs)
+                    if args[0] == 'create':
+                        self.assertEqual(0, result.returncode)
+                        raise failure
+                    return result
+
+                injection = (mock.patch.object(runtime, '_podman', side_effect=lose_create_reply) if keep
+                             else mock.patch.object(runtime, 'create_arguments', side_effect=failure))
+                with injection:
                     with self.assertRaises(Exception) as caught:
                         launcher.start_runner(BRIDGE, SESSION, provider='codex', command=in_image('codex'),
                                               workspace=self.workspace, run_tag='0' * 32,
                                               deadline_ns=self.deadline(), networked=False)
-                keep = not isinstance(failure, container_launch.ContainerLaunchRefused) or failure.may_exist
-                self.assertEqual(['fake create boundary'], creates)
+                self.assertEqual(int(keep), len(self.podman.commands('create')))
                 self.assertEqual(keep, (self.root / (SESSION + '.json')).exists())
                 self.assertIs(failure, caught.exception)
                 self.assertNotIn('no runner child was started', str(caught.exception))

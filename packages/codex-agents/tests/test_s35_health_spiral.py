@@ -924,6 +924,7 @@ class Round2Tests(unittest.TestCase):
         dead = 2 ** 31 - 2  # no such process
         with self.assertRaises(ProcessLookupError):
             os.kill(dead, 0)
+        r, _, _ = self.runner(owner=True)
         self.project(last_merge_ms=NOW - 91 * MINUTE)
         launch = dict(launch_id='L-2', step_id='S35', started_ms=NOW - 100 * MINUTE, usage_checked=True)
         try:
@@ -931,10 +932,7 @@ class Round2Tests(unittest.TestCase):
         except TypeError:
             self.store.write_launch(self.records, **launch)
         self.assertNotIn('no_merge', self.reasons())
-        r, pol, transport = self.runner()
-        r.acquire_lock()
-        self.addCleanup(lambda: os.close(r._lock_fd))
-        r._close_orphan_launches()
+        exercise_owner_run(r, r._close_orphan_launches)
         self.assertIsNotNone(self.store.read_launches(self.records)[0]['ended_ms'])
 
     @requirements('S35-R2-M3')
