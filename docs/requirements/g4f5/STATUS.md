@@ -1,4 +1,40 @@
-# F5 — implementation complete; native/live acceptance pending
+# F5 fix round 1 — original red d5300753f; native/live acceptance pending
+
+## Fix round 1 of 2 (2026-12-18)
+
+COCOLO-EXCEPTION via tools/cocolo-builder.sh. Incoming review 040-g4-f5-review-run-20261218-160418 (Claude ready-with-corrections; Codex not-ready), findings 1–7. Base/HEAD d6d096105, branch fix/114-f5, worktree g4f5. Requirements were extended before red tests, then code. **No commits**: fix-round red-test file is `packages/codex-agents/tests/test_g4_f5_contained_init.py`; original red commit is **d5300753f**. Runner OFF; containers OFF; every run set COCOLO_SKIP_REAL_PODMAN=1. Only fake engines/frames, fake process fixtures and disposable state were used; no real credentials, sign-ins or containers were accessed. No raw test logs or evidence were added to the repository.
+
+### Requirement and review evidence (G4F5-1)
+
+| Item | Correction and named evidence in test_g4_f5_contained_init.py | Red → final green |
+| --- | --- | --- |
+| 1 | bridge.py:1148 treats admission sentinel as success for watchdog confirmation; failed reap becomes watchdog_unavailable, mapped by container_launch.py:1480 to durable monitor_unavailable and a fixed refusal. PromptDispatchInitTests.test_failed_watchdog_reap_refuses_valid_init. | 1 failure → 1 pass |
+| 2 | runner.py:466 retains one asynchronous monitor; pending init returns no trusted handle. Exchange close (runner.py:441), dispatch gates and deadline cancel the shared reader; stop callbacks remain outside journal/policy locks. test_silent_open_pipe_deadline_keeps_controls_responsive and test_silent_open_pipe_exchange_close_cancels. | 2 failures → 2 passes |
+| 3 | Unexpected monitor faults and cancellation-cleanup failures produce fixed host refusal messages/codes, with may_exist when death is unconfirmed. test_unexpected_monitor_exception_is_fixed_refusal and test_late_cancel_cleanup_exception_cannot_escape_to_alerts assert exact alert text. | 2 errors across the red runs → 2 passes |
+| 4 | adapters/claude.py:115 adds --permission-mode dontAsk and --verbose. test_prompt_command_matches_bridge_policy constructs a real bridge_launch and bridge_argv container command and compares both policy flags. | 1 failure → 1 pass |
+| 5 | ContainedInitTests.test_pre_init_ui_limit_and_fresh_valid_stream and PromptDispatchInitTests.test_direct_route_ui_cap_and_malformed_ui_before_valid_init put valid init AND result after overflow/malformed UI; the owned test retains the four-UI valid control. Failed-reap and silent-pipe additions are in items 1/2. | 0 product failures (existing fence already rejects) → 2 stronger boundary tests pass |
+| 6 | ContainerLauncher.stop records the first reason before waiting for creation; _record_stop (container_launch.py:2521) uses that record's reason when writing the journal. FirstStopReasonTests.test_cleanup_race_preserves_first_recorded_reason. | 1 failure → 1 pass |
+| 7 | assertions.md declares retained canonical inventory ordering, exact old → new pins/assertions and all incoming IDs; this header names original red d5300753f. | Documentation checked |
+
+Incoming IDs: G4F5-1, BLK-15, S47D-K1, S47D-R3, F4/F4d, D1894, D1902, D1849, H-G4F5-CODES, H-G4F5-MONITOR and H-G4F5-TESTFIX. All prior unit dispositions remain; H-G4F5-MONITOR now has asynchronous production-caller proof through Runner.dispatch_child_exchange → ContainerLauncher.start_dispatch → monitor_dispatch. Existing code/recovery and fixture-only dispositions remain covered. No requirement weakened. Pin and assertion changes are listed in assertions.md; eight new tests stay in the named F5 module, with only its catalogue entries added.
+
+### Fix-round validation
+
+- Accepted initial red: F5 alone **20 tests / 18.934 s; 5 failures, 1 error**, corresponding exactly to items 1, 2, 3 (monitor fault), 4 and 6. The later cancellation-cleanup red run was **46 tests / 14.143 s; 1 error** in the added F5 regression plus the known activation failure; lifetime guard passed. The preliminary red run's test-fixture constructor error was corrected before accepted red evidence.
+- Final focused wrapper: **91 tests / 36.707 s; 1 failure, 0 errors**. All **21 F5 tests**, exchange, spawn inventory, review-verdict and lifetime guard pass. Only activation test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing fails because sandbox custody boot is None. Command: `COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/orchestrator-child-liveness/tools/run-tests.sh ~/Code/temp/g4f5 fix/114-f5 codex tests.test_g4_f5_contained_init tests.test_golive_exchange tests.test_golive_git_inventory tests.test_review_verdict_required tests.test_lifetime_cap_guard tests.test_golive_activation`.
+- Final F5 parallel metadata runner: **21/21 / 15.012 s elapsed**, metadata_errors: [], process_leaks: []. Final root test_generate_test_metadata + tests.test_s1_launch_metadata wrapper: **9/9 / 22.199 s**, metadata_errors: []. Catalogue regenerated twice byte-identically: `8ce5f2b26bc9e33498dc52b1fa6e9fc23d3f31a3ee5c73cd965e60306c6f8e46`.
+- Broader fake-only wrapper (before the final cancellation-cleanup normalization): **229 tests / 360.080 s; 51 failures, 0 errors**. Named F5, exchange, inventory, review-verdict, lifetime guard, activation, container_stop, container_recovery, container_launch_journal, bridge_deadline_delivery and watchdog_lifetime. The F5/exchange/inventory/review/lifetime lane passed all **72 / 53.774 s**. Other failures are process_tracking_unavailable / missing process identity, collector endpoint creation, and the known activation boot None; no native pass is claimed. Stop lane was slower than estimated due to bounded waits after process tracking refusal; it completed, with no wrapper run left in flight.
+- Native rerun request of the focused fake-only command was rejected by the execution tool: **“approval request failed”**. Native acceptance is still required. Primary must verify any fake native-test descendants safely; the sandbox cannot enumerate their identities. F5's final metadata worker itself reports process_leaks: []. Wrapper/framework private temporary data remains for owner cleanup; no raw evidence is committed.
+- Three generated runtime cache directories were moved intact to `/private/tmp/g4f5-fix1-caches-idgp2d08` for owner cleanup; final runtime cache scan is empty. No cache contents were read.
+- Final lint and whitespace checks pass. Runner/container activation, commit, push, install and publication were not performed.
+
+### Outgoing hand-offs (retained)
+
+H-G4F5-NATIVE → Primary / F5 acceptance, proof class native: run the frozen candidate's full affected process/socket/runner sets below, including this fix-round module and new cancellation paths, and verify fake test descendant cleanup. Source: this validation section; production paths runner.py:466 and container_launch.py:1480. The 229-test sandbox run does not close this obligation; the prior timed-out runner set still needs a complete native run.
+
+H-G4F5-LIVE → Owner / primary, G3 then G4 sub-gate 4.8, proof class live: real contained Claude init and relevant refusal stops after owner sign-ins. Source: BLK-15 / control GO-LIVE-BLOCKERS.md.txt:25. Fake unit tests do not close this obligation. Runner and containers remain OFF.
+
+## Prior implementation and validation history (superseded by the fix-round results above)
 
 ## F5c native-run statement correction (2026-12-18)
 

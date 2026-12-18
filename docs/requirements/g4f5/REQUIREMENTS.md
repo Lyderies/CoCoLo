@@ -23,3 +23,7 @@ Seven individually failing fake-engine regressions (memory, permission, plugin, 
 ## Scope disposition
 
 D1902 authorizes launch_journal.py, container_launch.py, runner.py and fixture-only changes in test_golive_results_accc.py. The three original scope blockers are implemented and covered by fake unit proof. Native affected-suite acceptance, independent review and H-G4F5-LIVE remain outstanding; nothing is activated.
+
+## Fix round 1 (review 040-g4-f5-review-run-20261218-160418)
+
+G4F5-1 remains the requirement for all seven corrections. Successful init admission requires confirmed local follower and watchdog cleanup; a failed watchdog reap refuses with watchdog_unavailable (durable monitor_unavailable). Runner monitoring must be asynchronous and cancellable on exchange close or dispatch gates, with silent open pipes stopped by the absolute deadline. No handle is trusted before successful admission. Unexpected monitoring exceptions expose only monitor_unavailable and fixed host wording. Prompt-only commands use --permission-mode dontAsk and --verbose, matching bridge policy. UI overflow/malformed tests include subsequent valid init and result, and direct dispatch enforces the same cap. Concurrent cleanup retains the first recorded stop reason. Canonical spawn inventory ordering is declared in assertions.md. Original red commit: d5300753f.

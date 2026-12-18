@@ -2,6 +2,7 @@
 import json
 import os
 import time
+import threading
 from types import SimpleNamespace
 from unittest import mock
 
@@ -162,21 +163,23 @@ class ContainedInitTests(ContainedResultsFixture):
     def test_pre_init_ui_limit_and_fresh_valid_stream(self):
         ui = {'type': 'system', 'subtype': 'ui_invalidate', 'event': 'ui.render'}
         line = json.dumps(ui).encode() + b'\n'
-        self.refused('missing_init_frame', raw=line * 5)
+        self.refused('missing_init_frame', raw=line * 5 + json.dumps(init_frame()).encode())
         outcome, _, accepted, _, _ = self.stream(line * 4 + json.dumps(init_frame()).encode())
         self.assertIsNone(outcome['abort'])
         self.assertEqual(['untrusted-child-result'], accepted)
-        self.refused('missing_init_frame', {**ui, 'memory_paths': '/fake/memory'})
+        self.refused('missing_init_frame', raw=json.dumps({**ui, 'memory_paths': '/fake/memory'}).encode() + b'\n' + json.dumps(init_frame()).encode())
 
 
 @requirements('G4F5-1', why_not_scenario=WHY)
 class PromptDispatchInitTests(ContainedResultsFixture):
-    def dispatch(self, payload, *, keep_open=False):
+    def dispatch(self, payload, *, keep_open=False, reap=True, seconds=5, cancel=False, fault=False, late_cancel=False):
         from codex_agents.runner import Runner
         from codex_agents import container_launch
         row = {'kind': 'dispatch', 'payload': {'text': 'fake task', 'sandbox': 'read-only'}}
         runner = object.__new__(Runner)
         runner.dispatch_block = lambda: None
+        self.runner = runner
+        runner.display = mock.Mock()
         runner._child_exchange = mock.Mock()
         runner._child_exchange.peek.return_value = row
         runner._child_exchange.take.return_value = row
@@ -208,6 +211,8 @@ class PromptDispatchInitTests(ContainedResultsFixture):
             # Only the local attach-process factory is fake. No prepared ticket,
             # fake init verdict, fake monitor or replacement production launcher.
             self.assertNotIn('_execution', kwargs)
+            if fault:
+                raise RuntimeError('fake-private-exception-material')
             return original(*args, **kwargs, popen=create)
         with mock.patch.object(bridge, 'run_child', side_effect=child), \
                 mock.patch.object(self.launcher, 'stop', side_effect=stop), \
@@ -216,17 +221,104 @@ class PromptDispatchInitTests(ContainedResultsFixture):
                 mock.patch.object(bridge, 'process_table', return_value={}), \
                 mock.patch.object(bridge, '_stop_child'), \
                 mock.patch.object(bridge, '_WatchdogOwner') as watchdog:
-            watchdog.return_value.reap.return_value = True
+            watchdog.return_value.reap.return_value = reap
             try:
-                result = runner.dispatch_child_exchange(launcher=self.launcher, bridge_run_id=self.bridge_id,
+                began = time.monotonic()
+                args = dict(launcher=self.launcher, bridge_run_id=self.bridge_id,
                     adapter=ClaudeAdapter(), request_factory=lambda text, sandbox: {'prompt': text, 'sandbox_mode': sandbox},
-                    workspace=self.workspace, run_tag='a' * 32, deadline_ns=time.monotonic_ns() + 5_000_000_000)
+                    workspace=self.workspace, run_tag='a' * 32, deadline_ns=time.monotonic_ns() + int(seconds * 1e9))
+                try:
+                    result = runner.dispatch_child_exchange(**args)
+                finally:
+                    if keep_open and not payload:
+                        self.assertLess(time.monotonic() - began, 1.5, 'silent init must not block runner controls')
+                if keep_open and not payload:
+                    self.assertLess(time.monotonic() - began, 1.5, 'silent init must not block runner controls')
+                    self.assertIsNone(result, 'pending init must not return a trusted handle')
+                if cancel or late_cancel:
+                    if late_cancel:
+                        self.assertTrue(runner._dispatch_monitor['done'].wait(2))
+                        self.enterContext(mock.patch.object(self.launcher, 'request_stop',
+                            side_effect=RuntimeError('fake-private-cleanup-material')))
+                    runner.close_child_exchange()
+                until = time.monotonic() + seconds + 2
+                while result is None and time.monotonic() < until:
+                    time.sleep(0.01)
+                    result = runner.dispatch_child_exchange(**args)
+                self.assertIsNotNone(result, 'monitor did not complete within its deadline')
             except container_launch.ContainerLaunchRefused as error:
+                runner._refuse_child_exchange(error)
                 return error.reason, target.exists()
         self.accepted.append(result)
         self.ledger.append({'accepted': True})
         target.write_text('accepted valid direct dispatch')
         return None, target.exists()
+
+    def test_failed_watchdog_reap_refuses_valid_init(self):
+        stopped, written = self.dispatch(json.dumps(init_frame()).encode() + b'\n', reap=False)
+        self.assertEqual('monitor_unavailable', stopped)
+        self.assertFalse(written)
+        self.assertEqual(('gone', 'monitor_unavailable'), self.entry_state())
+
+    def entry_state(self):
+        entry = self.journal.container_entry(self.bridge_id)
+        return entry['state'], entry['stop_reason']
+
+    def test_silent_open_pipe_deadline_keeps_controls_responsive(self):
+        stopped, written = self.dispatch(b'', keep_open=True, seconds=3)
+        self.assertEqual('absolute_deadline', stopped)
+        self.assertFalse(written)
+        self.assertEqual(('gone', 'absolute_deadline'), self.entry_state())
+
+    def test_silent_open_pipe_exchange_close_cancels(self):
+        stopped, written = self.dispatch(b'', keep_open=True, cancel=True, seconds=5)
+        self.assertEqual('cancel_requested', stopped)
+        self.assertFalse(written)
+
+    def test_unexpected_monitor_exception_is_fixed_refusal(self):
+        stopped, written = self.dispatch(b'', fault=True)
+        self.assertEqual('monitor_unavailable', stopped)
+        self.assertFalse(written)
+        self.assertEqual('Child exchange refused: The contained Claude output was refused; the container is stopped.',
+            self.runner.display.on_alert.call_args.args[0])
+
+    def test_late_cancel_cleanup_exception_cannot_escape_to_alerts(self):
+        stopped, written = self.dispatch(json.dumps(init_frame()).encode() + b'\n', late_cancel=True)
+        self.assertEqual('cancel_requested', stopped)
+        self.assertFalse(written)
+        self.assertEqual('Child exchange refused: The contained dispatch was cancelled.',
+            self.runner.display.on_alert.call_args.args[0])
+
+    def test_direct_route_ui_cap_and_malformed_ui_before_valid_init(self):
+        ui = {'type': 'system', 'subtype': 'ui_invalidate', 'event': 'ui.render'}
+        for prelude in ([ui] * 5, [{**ui, 'memory_paths': '/fake/memory'}]):
+            with self.subTest(prelude=prelude):
+                case = PromptDispatchInitTests()
+                try:
+                    case.setUp()
+                    payload = b''.join(json.dumps(frame).encode() + b'\n' for frame in
+                        [*prelude, init_frame(), {'type': 'result', 'result': 'untrusted'}])
+                    stopped, written = case.dispatch(payload)
+                    self.assertEqual('missing_init_frame', stopped)
+                    self.assertFalse(written)
+                finally:
+                    case.doCleanups()
+
+    def test_prompt_command_matches_bridge_policy(self):
+        from tests.learning_support import assignment
+        adapter = ClaudeAdapter()
+        prompt = adapter.container_command({'prompt': 'fake task', 'sandbox_mode': 'read-only'})
+        argv, stdin, *_ = adapter.bridge_launch(bridge, route={'model': MODEL, 'effort': 'medium'},
+            assignment=assignment(), role_prompt='fake role', export=self.root / 'export',
+            control=self.root / 'control', schema=b'{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}',
+            executable='/host/unused', max_turns=1)
+        command = adapter.container_command({'bridge_argv': argv, 'bridge_stdin': stdin,
+            'workspace': str(self.root)})
+        for option in ('--verbose', '--permission-mode'):
+            self.assertIn(option, command)
+            self.assertIn(option, prompt)
+        self.assertEqual(command[command.index('--permission-mode') + 1],
+                         prompt[prompt.index('--permission-mode') + 1])
 
     def test_production_prompt_route_refuses_each_reason_before_returning_trust(self):
         frames = {**bad_frames(),
@@ -292,3 +384,20 @@ class InitStopRecoveryTests(ContainedResultsFixture):
         for reason, token in tokens.items():
             self.assertEqual(('settled', reason), (case.entry(token)['state'], case.entry(token)['stop_reason']))
         self.assertEqual(set(tokens.values()), set(case.settled_tokens()))
+
+
+@requirements('G4F5-1', why_not_scenario=WHY)
+class FirstStopReasonTests(ContainedResultsFixture):
+    def test_cleanup_race_preserves_first_recorded_reason(self):
+        self.admit()
+        entry = self.journal.container_entry(self.bridge_id)
+        from codex_agents.container_launch import StartedContainer
+        started = StartedContainer(entry['token'], entry['container_name'], '', '')
+        self.launcher._generations[started.token] = started
+        self.launcher._stop_record(started, 'cancel_requested', None)
+        done = threading.Thread(target=lambda: self.launcher._record_stop(
+            started.token, 'monitor_unavailable', True, None))
+        done.start()
+        done.join(2)
+        self.assertFalse(done.is_alive())
+        self.assertEqual('cancel_requested', self.journal.container_entry(self.bridge_id)['stop_reason'])

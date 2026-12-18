@@ -33,3 +33,22 @@ Only these module digests and their existing spawn rows change; no spawn site or
 | runner.py | 686d312039526ddaede9faf61a8cc3a03108512e463f1a9951ca94c3fd7d4457 | ddf5e649f189405c866ccb08b1a63a20636b4a3b73b1ec485b3f904a3f34cf8e |
 
 Catalogue regenerated twice byte-identically: `2d5b98f50d2d1d16cc2681c9fc792090168bb012c792c26d6723bdee90b3fee8`. Final root and touched-module runners report `metadata_errors: []`.
+
+## Fix round 1: review corrections (2026-12-18)
+
+Incoming IDs retained: G4F5-1, BLK-15, S47D-K1, S47D-R3, F4/F4d, D1894, D1902, H-G4F5-CODES, H-G4F5-MONITOR, H-G4F5-TESTFIX; D1849 authorizes these pin/assertion updates. Review: 040-g4-f5-review-run-20261218-160418, findings 1–7. H-G4F5-NATIVE and H-G4F5-LIVE remain primary/owner acceptance obligations. Original red commit is **d5300753f**; fix-round red file is packages/codex-agents/tests/test_g4_f5_contained_init.py (uncommitted).
+
+Old → new assertions: overflow prelude followed only by result → overflow prelude followed by valid init AND result; malformed UI followed only by result → malformed UI followed by valid init AND result. These strengthen boundary proof. Synchronous prompt dispatch result → poll pending admission, trusting only its completed successful result. Existing acceptance assertions remain. New regressions require failed-reap refusal, silent-open-pipe control responsiveness/deadline/cancellation, fixed exception alerts, real bridge_argv command policy parity and first stop reason under concurrent cleanup.
+
+Canonical inventory reorder: the reviewed candidate's reorder is retained. golive_spawn_inventory.json is serialized with sort_keys=True (lexical object-key order), including existing rows; ordering alone changes no site or policy. Only the four F5 modules' AST pins and corresponding existing spawn-row digests change. No spawn expression/site is added or removed.
+
+| Module | Old AST SHA-256 | New AST SHA-256 |
+| --- | --- | --- |
+| codex_agents/adapters/claude.py | e682c7617f334d1c18d7eeb155b85a5cb6fda996fa51cd626ed9f0d15ef654a4 | 45fd0a0839626b908df5d6977eafcef5484c0e1364d8c7300d6a36c58cb57c73 |
+| codex_agents/bridge.py | 707642bb214ca19db51c92a8bf9f26203c7dd2d615430d0b147a7ab09cddf12f | 6ccc9ffbd737b0f6b7b019c5e9c37e7dff4e6c92ba383ec3506bf5f062088955 |
+| codex_agents/container_launch.py | 3f2d4ea1177bde6426714cc1a38dd088f2589e25f5988c4ebf0ed3e112048f33 | 26d761718529b739deea5d066d552faa2c806b6700e6d0bde4e229313e7cc24a |
+| codex_agents/runner.py | ddf5e649f189405c866ccb08b1a63a20636b4a3b73b1ec485b3f904a3f34cf8e | ad20eabce0cf0c5d3a0bad3fe1755d94c444fa2e97cee2ca9bb85721139414e5 |
+
+The fixed-error checks also cover cancellation after admission when queuing cleanup itself fails: cancellation remains a fixed refusal with may_exist=True; no raw exception reaches alerts. The seven new tests became eight after this additional item-3 regression.
+
+Fix-round final catalogue regenerated twice byte-identically: `8ce5f2b26bc9e33498dc52b1fa6e9fc23d3f31a3ee5c73cd965e60306c6f8e46`; final root and F5 module runners report metadata_errors: []. The inventory retains its original one-space indentation; this fix changes only six digest values for the four listed modules, and no site keys or call expressions.
