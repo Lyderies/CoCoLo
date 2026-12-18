@@ -1080,6 +1080,10 @@ class LoginStore:
                             unattributed.add(path.name)
                         if fd is None:
                             skipped.setdefault(path.name, 'replaced')
+                            # Open/operational flock failure has no marker custody.
+                            # Keep independent write-ahead refusal even if both
+                            # permanent-record and note publication then fail.
+                            _sync_refusal(intent)
                         elif refused:
                             info = os.fstat(fd)
                             skipped[path.name] = ('unsafe' if not _safe_lock(info)
@@ -1493,13 +1497,24 @@ def _finish_recovery_intent(path):
 
     An earlier intent always takes the refusal path, never authorizes a truncate.
     """
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        return
     directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
+        # Establish directory durability before risking the only refusal signal.
+        # In particular, an unavailable directory must leave the intent intact.
         os.fsync(directory)
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return
+        try:
+            os.fsync(directory)
+        except OSError:
+            # Removal is not confirmed. Recreate independent custody before the
+            # caller attempts fallible record/note/chmod publication. If syncing
+            # the replacement also fails, its existence still refuses reuse and
+            # the caller retains journal custody for a later durability retry.
+            _sync_refusal(path)
+            raise
     finally:
         os.close(directory)
 
