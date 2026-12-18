@@ -4,12 +4,16 @@
 
 Round 2 started at `e1925aee7` on `fix/114-ruf3`. Red commit `f45343dbd` added the requirements and `packages/codex-agents/tests/test_g4_ruf3_dispatch_refusal.py`. Green commit `0aa7f9dee` implemented RU-F3. Pin commit `0f477f81c` updated the `review_runner.py` `module_ast_sha256` under D1849. [Old and new values](assertions.md)
 
-The primary's earlier native results came from two revisions. The primary will rerun at the final head. Native results for `test_review_step_stop_process` are pending the primary's run.
+Final-head native results (primary, `tools/run-tests.sh`, `COCOLO_SKIP_REAL_PODMAN=1`, 18 Dec) at `4bdf3895d` supersede the earlier two-revision rows below, which are kept as history.
 
 | Revision | Suite | Modules | Result |
 | --- | --- | --- | --- |
-| `0f477f81c` | Codex | `test_g4_ruf3_dispatch_refusal`, `test_review_runner`, `test_review_runner_provenance`, `test_lifetime_cap_guard`, `test_golive_activation`, `test_golive_git_inventory`, `test_review_verdict_required` | 103 passed |
-| `0aa7f9dee` | Root | `test_generate_test_metadata`, `test_s1_launch_metadata`, `test_e2e_review_limits` | 13 passed |
+| `4bdf3895d` | Codex | `test_g4_ruf3_dispatch_refusal`, `test_review_runner`, `test_review_runner_provenance`, `test_golive_helpers`, `test_review_step_limits`, `test_refusal_steps`, `test_lifetime_cap_guard`, `test_golive_activation`, `test_golive_git_inventory`, `test_review_verdict_required` | 156 passed |
+| `4bdf3895d` | Codex | `test_review_step_stop_process`, `test_review_step_limits` | 14 passed |
+| `4bdf3895d` | Root | `test_generate_test_metadata`, `test_s1_launch_metadata`, `test_e2e_review_limits` | 13 passed; the 2 errors in that run were loader errors for the two Codex-only modules also named on the root command |
+| `4bdf3895d` | Codex (red) | `test_g4_ruf3_dispatch_refusal` against the `5f96502b8` runner | 7 methods, 33 failures, 0 errors |
+| `0f477f81c` | Codex (history) | seven modules | 103 passed |
+| `0aa7f9dee` | Root (history) | three modules | 13 passed |
 
 The primary's red run was recorded at worktree revision `0aa7f9dee` and used the RU-F3 test module with `review_runner.py` from base `5f96502b8`. All three test methods ran and recorded 26 failures including subtests, with no errors, in 0.876 s.
 
@@ -25,7 +29,7 @@ The original Codex review was `not-ready` on incomplete evidence and reported no
 
 The revised module ran seven methods against the historical `5f96502b8` runner loaded in memory. It recorded 33 failures including subtests and zero errors in 0.845 s. All seven passed in 0.813 s against the runner at `e1925aee7` using fake process replies.
 
-The named checks ran with a disposable home and `COCOLO_SKIP_REAL_PODMAN=1`. The test wrapper and `parallel_tests.py --module` write logs or run records, so this round used direct unittest with the wrapper's Python and import paths. Root `test_generate_test_metadata` and `test_s1_launch_metadata` passed all 9 tests in 30.020 s. The Codex run of `test_g4_ruf3_dispatch_refusal`, `test_review_runner`, `test_review_runner_provenance`, `test_lifetime_cap_guard`, `test_golive_activation`, and `test_review_verdict_required` passed 102 of 103 tests in 29.436 s. The sole failure was the previously recorded sandbox boot-identity assertion in `test_golive_activation`. Both metadata checks reported `"metadata_errors": []`. Ruff and `git diff --check` passed.
+The named checks ran with a disposable home and `COCOLO_SKIP_REAL_PODMAN=1`. The test wrapper and `parallel_tests.py --module` write logs or run records, so this round used direct unittest with the wrapper's Python and import paths. Root `test_generate_test_metadata` and `test_s1_launch_metadata` passed all 9 tests in 30.020 s. The builder's sandbox Codex run (102 of 103; the one failure was the known sandbox boot-identity assertion) is superseded by the final-head native run above (156 passed). Both metadata checks reported `"metadata_errors": []`. Ruff and `git diff --check` passed.
 
 ## Original requirement evidence
 
