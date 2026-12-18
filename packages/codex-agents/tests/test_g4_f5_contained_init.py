@@ -172,12 +172,22 @@ class ContainedInitTests(ContainedResultsFixture):
 
 @requirements('G4F5-1', why_not_scenario=WHY)
 class PromptDispatchInitTests(ContainedResultsFixture):
-    def dispatch(self, payload, *, keep_open=False, reap=True, seconds=5, cancel=False, fault=False, late_cancel=False):
+    def dispatch(self, payload, *, keep_open=False, reap=True, seconds=5, cancel=False, fault=False, late_cancel=False, gate_close=None, close_without_poll=False):
         from codex_agents.runner import Runner
         from codex_agents import container_launch
         row = {'kind': 'dispatch', 'payload': {'text': 'fake task', 'sandbox': 'read-only'}}
         runner = object.__new__(Runner)
-        runner.dispatch_block = lambda: None
+        if gate_close:
+            from tests.test_s32_runner import RunnerTests
+            from codex_agents.adapters.contained_transport import ContainedTransport
+            fixture = RunnerTests()
+            fixture.setUp()
+            self.addCleanup(fixture.doCleanups)
+            runner = fixture.runner()
+            runner.session.adapter = mock.Mock(spec=ContainedTransport, blocked=None)
+            self.addCleanup(setattr, runner.session, 'adapter', None)
+        else:
+            runner.dispatch_block = lambda: None
         self.runner = runner
         runner.display = mock.Mock()
         runner._child_exchange = mock.Mock()
@@ -187,10 +197,30 @@ class PromptDispatchInitTests(ContainedResultsFixture):
         target = self.root / 'export' / 'accepted-direct-change'
         original = bridge.run_child
         original_stop = self.launcher.stop
+        entered, release, stopped_event = threading.Event(), threading.Event(), threading.Event()
+        silent = keep_open and not payload
+        self.addCleanup(release.set)
+        deadline_probe = silent and not (cancel or gate_close)
+        fake_now = [1000.0]
+        selector_type = bridge.selectors.DefaultSelector
+        class SilentSelector(selector_type):
+            def select(self, timeout=None):
+                # The real reader has registered its silent open pipe. Hold it
+                # here until the control thread has returned and handled gates.
+                entered.set()
+                if not release.wait(5):
+                    raise AssertionError('runner did not release the silent pipe reader')
+                if deadline_probe:
+                    fake_now[0] += seconds + 1
+                    return []
+                return super().select(timeout)
         def stop(*args, **kwargs):
             self.assertFalse(self.journal._gate._is_owned(), 'monitor must stop outside the journal gate')
             self.assertFalse(container_launch.NETWORK_LOCK._is_owned(), 'monitor must stop outside policy')
-            return original_stop(*args, **kwargs)
+            try:
+                return original_stop(*args, **kwargs)
+            finally:
+                stopped_event.set()
         def create(argv, **options):
             self.assertEqual(['fake-engine-attach'], argv)
             self.assertTrue(self.podman.commands('create'))
@@ -222,29 +252,64 @@ class PromptDispatchInitTests(ContainedResultsFixture):
                 mock.patch.object(bridge, '_stop_child'), \
                 mock.patch.object(bridge, '_WatchdogOwner') as watchdog:
             watchdog.return_value.reap.return_value = reap
+            if deadline_probe:
+                self.enterContext(mock.patch.object(bridge, 'time',
+                    SimpleNamespace(monotonic=lambda: fake_now[0], sleep=lambda _: None)))
+            if silent:
+                self.enterContext(mock.patch.object(bridge, 'selectors', SimpleNamespace(
+                    DefaultSelector=SilentSelector, EVENT_READ=bridge.selectors.EVENT_READ,
+                    EVENT_WRITE=bridge.selectors.EVENT_WRITE)))
             try:
-                began = time.monotonic()
                 args = dict(launcher=self.launcher, bridge_run_id=self.bridge_id,
                     adapter=ClaudeAdapter(), request_factory=lambda text, sandbox: {'prompt': text, 'sandbox_mode': sandbox},
                     workspace=self.workspace, run_tag='a' * 32, deadline_ns=time.monotonic_ns() + int(seconds * 1e9))
-                try:
+                if gate_close:
+                    runner.session.adapter.child_dispatch = args
+                    runner.drain_inbox()
+                    result = None
+                else:
                     result = runner.dispatch_child_exchange(**args)
-                finally:
-                    if keep_open and not payload:
-                        self.assertLess(time.monotonic() - began, 1.5, 'silent init must not block runner controls')
-                if keep_open and not payload:
-                    self.assertLess(time.monotonic() - began, 1.5, 'silent init must not block runner controls')
+                pending = runner._dispatch_monitor
+                if silent:
+                    # The reader cannot finish until the control thread releases it.
+                    # Returning pending proves responsiveness without a speed threshold.
+                    self.assertTrue(entered.wait(5))
+                    self.assertFalse(pending['done'].is_set())
                     self.assertIsNone(result, 'pending init must not return a trusted handle')
+                if gate_close or close_without_poll:
+                    try:
+                        if close_without_poll:
+                            self.assertTrue(pending['done'].wait(5))
+                            runner.close_child_exchange()
+                        else:
+                            if gate_close == 'pause':
+                                self.assertEqual('done', runner._perform({'action': 'pause'})[0])
+                            elif gate_close == 'STOP':
+                                runner._marker('STOP')
+                            elif gate_close == 'blocked':
+                                runner.session.adapter.blocked = {'reason': 'fake_budget_block'}
+                            else:
+                                runner.request_stop('fake-owner-stop')
+                            runner.drain_inbox()
+                        self.assertTrue(pending['cancel'].is_set(), 'production gate/close must cancel init')
+                        # No dispatch poll follows this close/gate. The stop component
+                        # must act even while a silent reader is still held at the barrier.
+                        self.assertTrue(stopped_event.wait(5), 'stop must run without another dispatch poll')
+                        self.assertEqual(('gone', 'cancel_requested'), self.entry_state())
+                        self.assertTrue(pending['stop_future'].result(timeout=5))
+                    finally:
+                        release.set()
+                        self.assertTrue(pending['done'].wait(5))
+                    return 'cancel_requested', target.exists()
+                release.set()
                 if cancel or late_cancel:
                     if late_cancel:
                         self.assertTrue(runner._dispatch_monitor['done'].wait(2))
                         self.enterContext(mock.patch.object(self.launcher, 'request_stop',
                             side_effect=RuntimeError('fake-private-cleanup-material')))
                     runner.close_child_exchange()
-                until = time.monotonic() + seconds + 2
-                while result is None and time.monotonic() < until:
-                    time.sleep(0.01)
-                    result = runner.dispatch_child_exchange(**args)
+                self.assertTrue(pending['done'].wait(5), 'monitor did not complete')
+                result = runner.dispatch_child_exchange(**args)
                 self.assertIsNotNone(result, 'monitor did not complete within its deadline')
             except container_launch.ContainerLaunchRefused as error:
                 runner._refuse_child_exchange(error)
@@ -274,6 +339,22 @@ class PromptDispatchInitTests(ContainedResultsFixture):
         stopped, written = self.dispatch(b'', keep_open=True, cancel=True, seconds=5)
         self.assertEqual('cancel_requested', stopped)
         self.assertFalse(written)
+
+    def test_production_pause_cancels_pending_monitor_without_poll(self):
+        self.assertEqual(('cancel_requested', False), self.dispatch(b'', keep_open=True, gate_close='pause'))
+
+    def test_production_stop_marker_cancels_pending_monitor_without_poll(self):
+        self.assertEqual(('cancel_requested', False), self.dispatch(b'', keep_open=True, gate_close='STOP'))
+
+    def test_production_budget_gate_cancels_pending_monitor_without_poll(self):
+        self.assertEqual(('cancel_requested', False), self.dispatch(b'', keep_open=True, gate_close='blocked'))
+
+    def test_production_stop_request_cancels_pending_monitor_without_poll(self):
+        self.assertEqual(('cancel_requested', False), self.dispatch(b'', keep_open=True, gate_close='request_stop'))
+
+    def test_completed_monitor_close_stops_without_poll(self):
+        self.assertEqual(('cancel_requested', False), self.dispatch(
+            json.dumps(init_frame()).encode() + b'\n', close_without_poll=True))
 
     def test_unexpected_monitor_exception_is_fixed_refusal(self):
         stopped, written = self.dispatch(b'', fault=True)

@@ -52,3 +52,15 @@ Canonical inventory reorder: the reviewed candidate's reorder is retained. goliv
 The fixed-error checks also cover cancellation after admission when queuing cleanup itself fails: cancellation remains a fixed refusal with may_exist=True; no raw exception reaches alerts. The seven new tests became eight after this additional item-3 regression.
 
 Fix-round final catalogue regenerated twice byte-identically: `8ce5f2b26bc9e33498dc52b1fa6e9fc23d3f31a3ee5c73cd965e60306c6f8e46`; final root and F5 module runners report metadata_errors: []. The inventory retains its original one-space indentation; this fix changes only six digest values for the four listed modules, and no site keys or call expressions.
+
+## Fix round 2 of 2 (2026-12-18)
+
+Incoming: confirmation 040-g4-f5-confirm-run-20261218-165925 findings 1–4; G4F5-1, BLK-15, S47D-K1, S47D-R3, F4/F4d, D1894, D1902, D1849, H-G4F5-CODES, H-G4F5-MONITOR, H-G4F5-TESTFIX. Existing code and fixture obligations remain covered. H-G4F5-NATIVE and H-G4F5-LIVE retain their primary/owner acceptance dispositions. No requirement is weakened.
+
+Old → new: two elapsed-time assertions requiring silent dispatch to finish within 1.5 s → event ordering proves that the production reader has registered its silent open pipe, dispatch has returned pending, and controls run while the reader remains blocked on a test event. A selector-driven fake monotonic clock crosses the absolute deadline; completion uses an event rather than sleep/poll loops. Event wait timeouts are deadlock guards, not performance acceptance thresholds. Existing exact refusal, no-trust, write and ledger assertions are preserved. Five added regressions cover production pause, STOP marker, stop request, adapter budget closure, and close after successful admission with no subsequent poll; each requires attempted stop, recorded cancel_requested, and the retained stop future.
+
+Runner AST pin old → new: `ad20eabce0cf0c5d3a0bad3fe1755d94c444fa2e97cee2ca9bb85721139414e5` → `ab9b8532faf5d720b9c8c95e3e01919e0ebbc1eca27d324cdaf78030bdd73d82`. No process expression/site changes, canonical ordering is retained, and no other inventory row changes. child_launch.py changes comments only, so its AST pin is unchanged.
+
+Documentation old → new: unconditional “container is stopped on failure” → stopping is attempted and tracked, and unconfirmed cleanup awaits OS death proof. This states container_launch.monitor_dispatch's existing may_exist behavior; refusal/trust requirements are unchanged.
+
+Final-round catalogue regenerated twice byte-identically: `ea35fa7c1b5dd47af12b1d6930aa2ce07c43d8411fba2812dc0eaed925c70d1e`. Final F5 and root metadata checks report metadata_errors: []. Exactly five new G4F5-1 check entries; module/layer/stage registrations are unchanged.

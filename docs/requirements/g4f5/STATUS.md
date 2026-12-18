@@ -1,3 +1,36 @@
+# F5 fix round 2 of 2 — uncommitted; native/live acceptance pending
+
+## Final fix round (2026-12-18)
+
+COCOLO-EXCEPTION via tools/cocolo-builder.sh. Base e3a6eafb0, branch fix/114-f5, worktree g4f5. Incoming confirmation 040-g4-f5-confirm-run-20261218-165925 (Codex not-ready), findings 1–4. Requirements recorded before the five red regressions; product changes followed red. No commits: red-test file is `packages/codex-agents/tests/test_g4_f5_contained_init.py`; original unit red commit d5300753f is retained in the history below. Runner OFF; containers OFF. Every run sets COCOLO_SKIP_REAL_PODMAN=1. Only fake engines, disposable state and synthetic process/pipe fixtures were used; no real credentials, sign-ins, containers or services were accessed. No raw test logs/evidence were written into the repository.
+
+| Incoming finding / requirement | Correction and evidence in PromptDispatchInitTests | Red → green |
+| --- | --- | --- |
+| 1 HIGH / G4F5-1 / H-G4F5-MONITOR | Runner.drain_inbox → pump_child_exchange → dispatch_child_exchange → real ContainerLauncher monitor. Tests keep Runner.dispatch_block and its real gate, then use production _perform(pause), STOP marker, request_stop, or adapter blocked budget; a second drain_inbox reaches the closed gate. test_production_pause_cancels_pending_monitor_without_poll, test_production_stop_marker_cancels_pending_monitor_without_poll, test_production_stop_request_cancels_pending_monitor_without_poll, test_production_budget_gate_cancels_pending_monitor_without_poll. Gate cancellation queues the real request_stop component immediately, independently of the reader. | 4 failures → 4 passes |
+| 2 HIGH / G4F5-1 / H-G4F5-MONITOR | close_child_exchange → _cancel_dispatch_monitor queues and retains a stop future, including after the monitor's done event. test_completed_monitor_close_stops_without_poll waits for completed admission, closes, then NEVER calls dispatch/pump again; stop is attempted and cancel_requested is recorded in the real fake-engine journal. Gate tests also forbid subsequent dispatch polls. | 1 failure → 1 pass |
+| 3 / G4F5-1 | SilentSelector signals from the real registered silent pipe reader; its release event proves controls returned while admission remains pending. A fake monotonic clock driven by select crosses the absolute deadline without sleeping. Existing exact deadline/cancellation/no-trust assertions are retained. | Existing tests green with stronger deterministic ordering |
+| 4 LOW / S47D-R3 | security-model.md and child_launch.py now describe attempted, tracked stops and unconfirmed OS death proof, matching monitor_dispatch's may_exist behavior. | Both named wording/exclusion test classes pass |
+
+Incoming IDs: G4F5-1, BLK-15, S47D-K1, S47D-R3, F4/F4d, D1894, D1902, D1849, H-G4F5-CODES, H-G4F5-MONITOR, H-G4F5-TESTFIX and all four confirmation findings. Previous code/recovery/fixture dispositions remain intact. assertions.md records every incoming ID, 1.5 s assertions → event/fake-clock proof, and the exact runner AST pin old → new. No assertion was removed without replacement and no requirement was weakened.
+
+### Final-round validation
+
+- Red wrapper: F5 + lifetime guard + activation, **51 tests / 40.406 s, 6 failures, 0 errors**: exactly five new lifecycle regression failures plus the known activation custody boot None. Red-test file named above; no commit.
+- Final focused wrapper: **101 tests / 34.743 s, 1 failure, 0 errors**. All **26 F5 tests** pass, as do exchange, inventory, review-verdict, lifetime guard, RemainingSourceTests and ContainedPathExclusionTests. Only activation test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing fails at custody['boot'] is None. The preceding green run had the same 100/101 outcome in 32.909 s, before strengthening the event signal to originate inside the actual registered silent pipe selector.
+- Exact final wrapper command: `COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/orchestrator-child-liveness/tools/run-tests.sh ~/Code/temp/g4f5 fix/114-f5 codex tests.test_g4_f5_contained_init tests.test_golive_exchange tests.test_golive_git_inventory tests.test_review_verdict_required tests.test_lifetime_cap_guard tests.test_golive_activation tests.test_s47d_claude.RemainingSourceTests tests.test_s47d_claude.ContainedPathExclusionTests`.
+- Native rerun request was rejected by the execution tool: **“approval request failed”**. No native pass is claimed. Primary native acceptance and the frozen candidate's full affected process/socket/runner set remain required under H-G4F5-NATIVE. No wrapper run is left in flight.
+
+- Final F5 parallel metadata run: **26/26 / 13.900 s elapsed**, failed_units: [], metadata_errors: []. Final root generate-test-metadata + s1 launch metadata wrapper: **9/9 / 19.343 s**, metadata_errors: []. Catalogue regenerated twice byte-identically: `ea35fa7c1b5dd47af12b1d6930aa2ce07c43d8411fba2812dc0eaed925c70d1e`. No modules were added/renamed, no new requirement IDs or limits were introduced, and only five G4F5-1 check entries were added.
+- Final lint and whitespace checks pass. No commit, push, install, publication or activation. All wrapper/metadata workers ended. Runtime cache scan is empty after moving 3 generated cache directories intact to `/private/tmp/g4f5-fix2-caches-1p6m38am` for owner cleanup; contents were not read. Private wrapper/framework temporary data remains for owner cleanup.
+
+### Outgoing hand-offs (retained)
+
+H-G4F5-NATIVE → Primary / F5 acceptance, proof class native. Source packages/codex-agents/native-package/.codex/orchestration/codex_agents/runner.py:441 (_cancel_dispatch_monitor), :454 (close_child_exchange), :1854 (dispatch_block) and this validation section. Run the frozen candidate's full affected set retained below, including final F5, exchange, runner and process/socket checks, and verify fake descendant cleanup before acceptance. The sandbox activation failure and rejected native request do not close this obligation.
+
+H-G4F5-LIVE → Owner / primary, G3 then G4 sub-gate 4.8, proof class live. Source BLK-15 / control GO-LIVE-BLOCKERS.md.txt:25. After owner sign-ins, prove real contained Claude init and refusal stop outcomes; fake evidence does not close this gate. Runner and containers remain OFF.
+
+## Retained earlier implementation history
+
 # F5 fix round 1 — original red d5300753f; native/live acceptance pending
 
 ## Fix round 1 of 2 (2026-12-18)
