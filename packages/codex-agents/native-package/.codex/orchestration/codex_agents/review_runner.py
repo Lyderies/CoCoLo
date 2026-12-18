@@ -128,19 +128,31 @@ def _unique_reply(pairs):
 
 
 def _refused_step(name, reply, returncode):
+    from .capacity_diagnostics_contracts import checked_capacity_diagnostics
     from .client_runtime import RECHECK_REASONS, START_REASONS
     from .contracts import RESULT_VALIDATION_REASON_CODES
     from .dispatch_api import DISPATCH_CAUSES, DISPATCH_REASONS
-    from .history_contracts import HISTORY_REASON_CODES
+    from .history_contracts import HISTORY_REASON_CODES, HistoryError
     from .refusal_steps import EXACT, next_step
 
     required = {'ready', 'reason_code', 'error', 'next_step'}
     allowed = required | {'cause', 'detail'}
-    if (type(reply) is not dict or not required <= reply.keys() <= allowed
+    if type(reply) is not dict:
+        raise _RefusalRuleError('invalid_envelope')
+    capacity = {'admission_room', 'result_blockers'}
+    has_capacity = reply.get('reason_code') == 'result_capacity_busy' and capacity <= reply.keys()
+    if has_capacity:
+        allowed |= capacity
+    if (not required <= reply.keys() <= allowed
             or reply['ready'] is not False
             or any(type(reply[key]) is not str for key in ('reason_code', 'error', 'next_step'))
             or (reply.get('detail') is not None and type(reply['detail']) is not str)):
         raise _RefusalRuleError('invalid_envelope')
+    if has_capacity:
+        try:
+            checked_capacity_diagnostics({key: reply[key] for key in capacity} | {'recovery_runs': []})
+        except HistoryError:
+            raise _RefusalRuleError('invalid_envelope') from None
     cause = reply.get('cause')
     if 'cause' in reply and (type(cause) is not str or cause not in DISPATCH_CAUSES):
         raise _RefusalRuleError('unknown_cause')

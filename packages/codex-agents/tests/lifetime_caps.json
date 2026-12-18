@@ -4756,6 +4756,21 @@
    "kind": "count",
    "ends": "At most four exact UI invalidation frames may precede init. The fifth stops the container; the counter is per-stream and discarded with the fence. A fresh valid stream proceeds.",
    "test": "test_pre_init_ui_limit_and_fresh_valid_stream"
+  },
+  "capacity_diagnostics_contracts.py::checked_capacity_diagnostics": {
+   "checks": 1,
+   "ends": "Each diagnostic reply independently validates both run lists.",
+   "kind": "validation"
+  },
+  "project_capacity_diagnostics.py::_blockers": {
+   "checks": 1,
+   "ends": "A bounded read of charged rows for one diagnostic reply. It does not affect admission.",
+   "kind": "read_only"
+  },
+  "service_restart.py::_remaining_after_stop": {
+   "checks": 2,
+   "ends": "RSV-P7 counts the rows still charged in a read-only snapshot after stop. No count controls admission or changes custody.",
+   "kind": "read_only"
   }
  }
 }

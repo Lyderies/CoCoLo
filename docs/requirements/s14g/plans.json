@@ -654,6 +654,17 @@
    ]
   },
   {
+   "file": "project_capacity_diagnostics.py",
+   "line": 13,
+   "lines": [
+    13
+   ],
+   "sql": "SELECT c.run_handle, h.state, h.request_digest, h.state='releasing' AND h.kind IN ('lease','reservation') AND EXISTS (SELECT 1 FROM takeover_obligations o WHERE o.kind=h.kind AND o.identity=h.identity AND o.original_request_digest='unverified') AS unverified FROM (SELECT 'reservation' AS kind, claim_id AS identity, run_handle FROM result_reservations WHERE project_id=? AND state<>'expired' AND (state='reserved' OR (state!='expired' AND body_size IS NULL)) UNION ALL SELECT 'lease', run_handle||':'||attempt, run_handle FROM result_leases WHERE project_id=? AND state IN ('reserved','claim_pending')) c LEFT JOIN project_holds h ON h.project_id=? AND h.kind=c.kind AND h.identity=c.identity ORDER BY unverified DESC, (h.state='releasing') DESC, c.run_handle, c.identity LIMIT ?",
+   "plan": [
+    "SEARCH h USING INDEX sqlite_autoindex_project_holds_1 (project_id=? AND kind=? AND identity=?) LEFT-JOIN"
+   ]
+  },
+  {
    "file": "project_history.py",
    "line": 315,
    "lines": [

@@ -615,7 +615,42 @@ def _record(state, project_id, use, *, caller_refused=False):
         return False
 
 
-def _message(outcome, reason_code, held, released):
+def _remaining_after_stop(state, project_id):
+    """Read durable project counts without starting the fresh service."""
+    import sqlite3
+    from contextlib import closing
+    from .collector_paths import _check_owner_mode
+    from .project_history import RESULT_RESERVATION_CHARGED
+    from .recovery_report import pending_settlement_runs
+
+    path = _record_path(state, project_id)
+    if path is None:
+        return None, None
+    directory = path.parent
+    database = directory / 'history.sqlite3'
+    try:
+        for folder in (directory.parent, directory):
+            _check_owner_mode(folder, directory=True)
+        _check_owner_mode(database, directory=False)
+        for suffix in ('-journal', '-wal', '-shm'):
+            try:
+                _check_owner_mode(database.with_name(database.name + suffix), directory=False)
+            except FileNotFoundError:
+                pass
+        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=0.25)) as db:
+            db.execute('PRAGMA query_only=ON')
+            db.execute('BEGIN')
+            pending = len(pending_settlement_runs(db, project_id))
+            in_flight = db.execute(
+                f"SELECT (SELECT COUNT(*) FROM result_reservations WHERE project_id=? AND {RESULT_RESERVATION_CHARGED})"
+                " + (SELECT COUNT(*) FROM result_leases WHERE project_id=? AND state IN ('reserved','claim_pending'))",
+                (project_id, project_id)).fetchone()[0]
+            return pending, in_flight
+    except Exception:
+        return None, None  # A reporting failure must not recast an already completed stop as a refusal.
+
+
+def _message(outcome, reason_code, held, released, pending, in_flight):
     if outcome == 'refused':
         return 'Refused (' + reason_code + '): ' + REASONS[reason_code]
     if outcome == 'not_running':
@@ -623,12 +658,13 @@ def _message(outcome, reason_code, held, released):
                 'a fresh one.')
     held_words = ('it held no run' if held == 0 else
                   f"no child of the {held} run{'s' if held != 1 else ''} it held was alive")
-    released_words = '' if not held else (
-        f' {released} of them {"was" if released == 1 else "were"} released as it stopped; the next CoCoLo request '
-        'starts a fresh service, which releases the rest.' if released else
-        ' The next CoCoLo request starts a fresh service, which releases them.')
+    released_words = (f' {released} of them {"was" if released == 1 else "were"} released as it stopped.'
+                      if released else '')
+    settlement_words = ''
+    if pending or in_flight or (held and (released is None or released < held)):
+        settlement_words = ' Any remaining reservation stays charged until the fresh service completes settlement.'
     return (f"This project's service was stopped through its own stop after CoCoLo proved {held_words}."
-            + (released_words or ' The next CoCoLo request starts a fresh one.'))
+            + released_words + ' The next CoCoLo request starts a fresh service.' + settlement_words)
 
 
 def restart_service(state_root, project_root, *, environ=None, explicit_host=None, now_ms=None):
@@ -698,8 +734,12 @@ def restart_service(state_root, project_root, *, environ=None, explicit_host=Non
                                                                         caller_refused=caller_refused)
     if caller_refused:
         recorded = None  # FIX-R2 P3: a refused caller's reply never says what the records hold (or whether they exist)
+    pending, in_flight = _remaining_after_stop(state, project_id) if outcome == 'stopped' else (None, None)
     reply = {'ready': outcome != 'refused', 'outcome': outcome, 'reason_code': reason, 'held_slots': held,
-             'released_at_stop': released, 'recorded': recorded, 'message': _message(outcome, reason, held, released)}
+             'released_at_stop': released, 'recorded': recorded,
+             'message': _message(outcome, reason, held, released, pending, in_flight)}
+    if outcome == 'stopped':
+        reply.update(needs_settlement=pending, results_in_flight=in_flight)
     if outcome == 'refused':
         reply['error'] = REASONS[reason]
     return reply

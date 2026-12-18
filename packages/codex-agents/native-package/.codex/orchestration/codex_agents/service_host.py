@@ -75,6 +75,7 @@ _KINDS = ('control', 'project', 'driver')
 OWNER_HISTORY_OPERATIONS = frozenset({'history.learning_cycle', 'history.learning_report',
                                       'history.learning_feedback', 'history.learning_review_case', 'history.learning_evaluation', 'history.learning_routing',
                                       'history.orchestration_report', 'history.capacity_report', 'history.holds_report',
+                                      'history.capacity_diagnostics',
                                       'history.orchestration_counts', 'history.run_usage',
                                       'history.takeover_report'})
 DRIVER_ENDPOINT = 'run.sock'  # Beside the control socket; client_runtime uses the same name.
@@ -711,6 +712,7 @@ class ProjectServiceHost:
         if request.operation in {'history.learning_cycle', 'history.learning_report', 'history.learning_review_case',
                                  'history.learning_evaluation', 'history.learning_routing',
                                  'history.orchestration_report', 'history.capacity_report', 'history.holds_report',
+                                 'history.capacity_diagnostics',
                                  'history.orchestration_counts', 'history.run_usage',
                                  'history.takeover_report'}:
             # The project's own learning: any enrolled primary of this project may run and

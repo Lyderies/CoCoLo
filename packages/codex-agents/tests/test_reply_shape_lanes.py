@@ -28,12 +28,12 @@ class ReplayBoundaryTests(unittest.TestCase):
         self.lanes = reply_lanes
 
     def test_original_recorder_groups_exclusions_and_all_five_checks_are_intact(self):
-        self.assertEqual(original_contract(), 'e41221c0f47138c42f80d2c18f9f7a60f44fa7487a59c4cf5e6dd1648f8bff8d')
+        self.assertEqual(original_contract(), 'afa4d8a509ca23d03b4fa0e2b2a18e8c6ca942d54e792000a63e24cede418406')
         a, b, c = live.DRIVERS
         self.assertEqual(self.lanes.plan(live.DRIVERS), (
             a, (b[0], b[1][:7] + b[1][8:]), (b[0], (b[1][7],)), c))
         self.assertEqual(b[1][7], 'test_project_driver')
-        self.assertEqual([23, 13, 6], [len(names) for group, names in live.DRIVERS])
+        self.assertEqual([24, 13, 6], [len(names) for group, names in live.DRIVERS])
 
     def test_every_expected_test_and_its_terminal_outcome_are_required(self):
         record = dict(ids=['tests.a.T.test_x', 'tests.a.T.test_y'],

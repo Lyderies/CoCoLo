@@ -1,0 +1,40 @@
+# RSV-P2, RSV-P5 and RSV-P7 assertion changes
+
+D1916 adds a read-only history operation. The previous-release reply catalogue remains frozen under RS-B-B4m-2.
+
+| Pin or assertion | Before | After |
+| --- | --- | --- |
+| `test_b2_service_outcome.OPERATIONS` | Existing history operations through `history.holds_report` and other registered operations | Same set plus `history.capacity_diagnostics` |
+| `test_holds_report.service_for` fixture authorization | `history.holds_report`, `history.capacity_report` | Same set plus `history.capacity_diagnostics` |
+| `test_holds_report_socket` CLI request order | holds, usage, takeover | holds, capacity diagnostics, usage, takeover |
+| `test_holds_report_socket` CLI recovery status | `reasons`, `stale` | `reasons`, `stale`, `runs: []` for the fixture. The existing holds wire reply retains its exact field assertion. |
+| `reply_shapes.REPLY_FIELDS` | No capacity diagnostics row | New required fields `admission_room`, `recovery_runs`, `result_blockers` |
+| `history_api.LARGE_REPLY_OPERATIONS` | No capacity diagnostics entry | Adds capacity diagnostics so one bounded reply can carry every entry in a full observed journal pass |
+| `service_host` owner and primary read operations | No capacity diagnostics entry | Both accept capacity diagnostics under the same enrollment rules as holds |
+| `test_reply_shape_live.DRIVERS` and `test_reply_shape_lanes` | Group sizes `[23, 13, 6]` and recorder hash `e41221c0f47138c42f80d2c18f9f7a60f44fa7487a59c4cf5e6dd1648f8bff8d` | Adds `test_rsv_p2_capacity_reasons` to account/history, sizes `[24, 13, 6]`, hash `afa4d8a509ca23d03b4fa0e2b2a18e8c6ca942d54e792000a63e24cede418406`. Removing that single driver yields the old hash. |
+| Review step refusal parser | Closed existing refusal envelope | Accepts the validated pair `admission_room` and `result_blockers` exclusively on `result_capacity_busy`, and preserves the projected review refusal fields |
+| S14g query fixture | No capacity diagnostics hold lookup | New charge-holder query pins the full `(project_id, kind, identity)` lookup. The existing recovery query also serves the restart count. |
+| Lifetime-cap inventory | No diagnostic or restart snapshot entries | One wire list bound, one read-only blocker query bound and two restart snapshot counts |
+| RSV-P5 holder buckets for a retiring row without a body | `live=0, retiring=1` | `live=1, retiring=0`. Rows with a body remain in the retiring bucket. |
+| RSV-P2/P5 red fixtures | Stubbed status/report transport and expected full handles | Simulated frame exchange with the real request codec, project service, response codec, terminal client and CLI. Expected `hrn_` plus 12 hex digits. Tests also exercise the older-service refusal shape and the eight-digit request digest prefix. |
+
+The runtime package inventory adds the contracts and report modules. The reviewed AST inventory pins the module changes below. All process-boundary sites and arguments match the prior inventory.
+
+| Module | Before | After |
+| --- | --- | --- |
+| `cli.py` | `3be4715c20cdb2053cf94d139967527fbc83970891bd47f83bf3fca5886e6d19` | `e576fdb0fa1712998fb0429024f7c0dd2b99317115695881ee1e9b7fb54dd016` |
+| `codex_agents/capacity_diagnostics_contracts.py` | `absent` | `57aee9321e72f6985c9062fa5f0704c25ae762710ee6d72a14da4fe85f79d840` |
+| `codex_agents/client_runtime.py` | `606251362a390f40f54cfbda5295b35a5ea88a2527a9eb3f14cd4daaf39beb78` | `9e7f6ac6ca21479952152d95ae87d88459bd9a45d6fef4adfc2017e075a2cfe9` |
+| `codex_agents/container_recovery.py` | `cdf3f8fd6492ba90d72067bf48737787fc42f93e5e856ba714b8367c6ec46060` | `29e87e43c5e4981293d7b126eaedd214fb447bc36dc64085f86ff3de953eb722` |
+| `codex_agents/history_api.py` | `5e2240653a55fd03df19555fb473b3d4f4f84405f3171afb4c32e22ec8a4d52e` | `e9ced6d3b8e96f95119eba797c803b065359d73663ccbed21ea1a1e38a514468` |
+| `codex_agents/history_service.py` | `6d51aeceb2c7ca79542392ba1435306ab0770777bd4b57bc6492edbfaa512823` | `e568ba9287831bf760f1e48b75b80a927c3aee7a4b697e5417488a6005a9d540` |
+| `codex_agents/project_capacity_diagnostics.py` | `absent` | `83675af3058a4905f4270b36dfeffc94c071867613aa32bcf8e22f7cf4496284` |
+| `codex_agents/project_capacity_report.py` | `4634799fb0023875b89d514699ae578f142bf6d15a1509217726322753cc0759` | `09421d2094241f2e20cf53728df6b010501cae8d1e86cbed3e8d73bd2554449a` |
+| `codex_agents/project_driver.py` | `637b514afbf7b524c5ff1f345013315c24686ada3a3e7a49facce69880010387` | `da921c531b58ce71c78a904bae0e256b9d9420c694eed584173261ef98784f1b` |
+| `codex_agents/project_history.py` | `28b7c2bbc6fc529a6636061b406e27539078f3d8888c7a5fe9aa7e76a8d52659` | `5b860d290efc9a65c17b63007aeaa2119dcc754ac4482cbeb065b51b7c87b271` |
+| `codex_agents/recovery_report.py` | `748577ffb34409cb0c45a46b419d13fedc2fb028ab27d1b36084b46090722486` | `69941d187fab2ef64220694e73034d83394de83f091393602b42f78a48212df5` |
+| `codex_agents/reply_shapes.py` | `a9c99acd00881f995395264d632a8cd043a641f8301389a8e238355762bf700d` | `c1a863f22c0ce9d2e051e4d2a5700cef6db7fd9d65833cb089ea3abf4a675428` |
+| `codex_agents/review_runner.py` | `9b790b56a50f9d8602b67d9f42e30cc990442ca1eff5278eb01757d2ad07fc3f` | `4ee8bbbf49d460daf62f858553913d135af7e739479c8a9c2b31cdd7951ff141` |
+| `codex_agents/runtime_files.py` | `c17d3f6b2fc15fb4adeb56bdfe1a51a1a296bd42f31674c97d82020db855670f` | `f9b2d3f022dfbb97dfd249f7bee78fd2d8a2a41fd5dda1f70a64f3e38f5a8d0d` |
+| `codex_agents/service_host.py` | `4381074730454a17e19f9bf937f1725716b71fa03a1b68aa2d5a6badf5681eef` | `74bb178e1ec1552d51368ce857f9e852c3b426dcd8c1f7893d0cbc32b524b2e9` |
+| `codex_agents/service_restart.py` | `4cdf98f4bcfbe81a554aad2bd2d77c200b69b2bbf830540cfef76cec7e2e5880` | `b13e739686c9ba68b0dd6cb9d3442de7f622debcb5072464f195f28559b019f8` |

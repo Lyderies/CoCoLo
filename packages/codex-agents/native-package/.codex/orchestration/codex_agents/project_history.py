@@ -293,6 +293,9 @@ class _ExecutionProvenanceRejected(HistoryError):
         super().__init__('history_execution_not_ready')
 
 
+RESULT_RESERVATION_CHARGED = "(state='reserved' OR (state!='expired' AND body_size IS NULL))"
+
+
 def _operation(function, *, read_only=False):
     @functools.wraps(function)
     def guarded(self, *args, **kwargs):
@@ -1671,19 +1674,25 @@ class ProjectHistory:
         # never be armed again, but no longer takes a place. In 0.8.29 every row ever written counted,
         # so a project could record only max_entries results in its whole life.
         entries, charged, written = self._result_counts()
-        if entries >= self._result_capacity.max_entries:
+        entry_room, byte_room = self._result_admission_room(entries, charged, written)
+        if entry_room <= 0:
             raise HistoryError("history_result_capacity")
-        if (charged + 1) * MAX_RESULT_BODY_BYTES + written > self._result_capacity.max_reserved_bytes:
+        if byte_room <= 0:
             # O10 RC-1: running results hold the space (busy: wait for them); with none running, the
             # written results fill it (full).
             raise HistoryError("history_result_capacity_busy" if charged else "history_result_capacity")
+
+    def _result_admission_room(self, entries, charged, written):
+        limits = self._result_capacity
+        body_room = (limits.max_reserved_bytes - written) // MAX_RESULT_BODY_BYTES - charged
+        return limits.max_entries - entries, body_room
 
     def _result_counts(self):
         """Live entries, results in flight (charged a whole body) and bytes written: the counts the
         result limits use, and so the counts learning-status shows (0.3.4 R9)."""
         counts = self._connection.execute(
             "SELECT SUM(CASE WHEN state!='expired' THEN 1 ELSE 0 END),"
-            "SUM(CASE WHEN state='reserved' OR (state!='expired' AND body_size IS NULL) THEN 1 ELSE 0 END),"
+            f"SUM(CASE WHEN {RESULT_RESERVATION_CHARGED} THEN 1 ELSE 0 END),"
             "SUM(CASE WHEN state IN ('committed','retiring') AND body_size IS NOT NULL "
             "THEN MIN(MAX(body_size,0),?) ELSE 0 END) "
             "FROM result_reservations WHERE project_id=?", (MAX_RESULT_BODY_BYTES, self.project_id),
