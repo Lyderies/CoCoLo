@@ -439,6 +439,9 @@ class Runner:
         return exchange
 
     def close_child_exchange(self):
+        pending = getattr(self, '_dispatch_monitor', None)
+        if pending is not None:
+            pending['cancel'].set()
         exchange = getattr(self, '_child_exchange', None)
         if exchange is not None:
             exchange.close()
@@ -466,6 +469,21 @@ class Runner:
         All launch authority/paths come from the host. No generic/native launch callback.
         An uncertain start is never replayed; normal launcher custody owns reconciliation.
         """
+        pending = getattr(self, '_dispatch_monitor', None)
+        if pending is not None:
+            if self.dispatch_block() or getattr(self, '_child_exchange', None) is not pending['exchange']:
+                pending['cancel'].set()
+            if not pending['done'].is_set():
+                return None
+            self._dispatch_monitor = None
+            if pending['error'] is not None:
+                raise pending['error']
+            if pending['cancel'].is_set():
+                from .container_launch import ContainerLaunchRefused
+                with contextlib.suppress(Exception):
+                    pending['launcher'].request_stop(pending['result']['started'], 'cancel_requested')
+                raise ContainerLaunchRefused('cancel_requested', 'The contained dispatch was cancelled.', may_exist=True)
+            return pending['result']
         why = self.dispatch_block()
         if why:
             return why
@@ -502,9 +520,40 @@ class Runner:
         provenance = exchange.take('dispatch')
         started = launcher.start_dispatch(bridge_run_id, adapter, request, workspace=workspace,
                                           run_tag=run_tag, deadline_ns=deadline_ns)
+        result = {'provenance': provenance, 'started': started}
         if getattr(adapter, 'provider_id', None) == 'claude':
-            launcher.monitor_dispatch(started, adapter, request, workspace=workspace, deadline_ns=deadline_ns)
-        return {'provenance': provenance, 'started': started}
+            # One in-flight admission per runner; the control thread only polls.
+            # The worker owns follower cleanup and container refusal stops.
+            from .container_launch import ContainerLaunchRefused
+            pending = {'cancel': threading.Event(), 'done': threading.Event(),
+                       'exchange': exchange, 'result': result, 'launcher': launcher,
+                       'error': ContainerLaunchRefused('monitor_unavailable',
+                           'The contained Claude monitor is unavailable.', may_exist=True)}
+            self._dispatch_monitor = pending
+            def monitor():
+                from .container_launch import ContainerLaunchRefused
+                try:
+                    launcher.monitor_dispatch(started, adapter, request, workspace=workspace,
+                        deadline_ns=deadline_ns, cancel=pending['cancel'].is_set)
+                    pending['error'] = None
+                except ContainerLaunchRefused as error:
+                    pending['error'] = error
+                except Exception:
+                    with contextlib.suppress(Exception):
+                        launcher.request_stop(started, 'monitor_unavailable')
+                finally:
+                    pending['done'].set()
+            try:
+                threading.Thread(target=monitor, name='contained-init', daemon=True).start()
+            except Exception:
+                self._dispatch_monitor = None
+                with contextlib.suppress(Exception):
+                    launcher.request_stop(started, 'monitor_unavailable')
+                from .container_launch import ContainerLaunchRefused
+                raise ContainerLaunchRefused('monitor_unavailable',
+                    'The contained Claude monitor is unavailable.', may_exist=True) from None
+            return None
+        return result
 
     def weighted_usage(self, provider):
         return provider is not None and getattr(self.registry.resolve_provider(provider), 'runner_weighted_usage', False)

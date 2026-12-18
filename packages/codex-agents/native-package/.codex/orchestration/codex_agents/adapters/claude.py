@@ -122,7 +122,8 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         # container_init_fence before accepting output (init_memory_present included).
         # The runner's prompt-only dispatch uses ContainerLauncher.monitor_dispatch.
         # Containers remain OFF pending the native and owner-live acceptance gates.
-        return tuple(child_launch('claude', ['/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
+        return tuple(child_launch('claude', ['/usr/local/bin/claude', '--print', '--verbose',
+                '--permission-mode', 'dontAsk', '--output-format', 'stream-json',
                 '--input-format', 'stream-json', '--model', CLAUDE_CONTAINED_MODEL,
                 '--tools', 'Read,Glob,Grep'], path='container').argv)
 

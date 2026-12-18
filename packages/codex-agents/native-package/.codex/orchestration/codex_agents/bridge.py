@@ -858,6 +858,7 @@ def run_child(
     popen: Callable[..., Any] = subprocess.Popen,
     _execution: ExecutionTicket | None = None,
     stdin_data: bytes | None = None,
+    cancel: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Run one child in its own session, feeding each JSON line to `on_frame`.
 
@@ -923,6 +924,8 @@ def run_child(
     environment = {**environment, RUN_TAG_VARIABLE: run_tag}
 
     def requested_abort():
+        if cancel is not None and cancel():
+            return "cancelled"
         if _execution is None:
             return None
         return {"cancel_requested": "cancelled", "absolute_deadline": "timed_out",
@@ -1142,7 +1145,7 @@ def run_child(
                 cleanup_step(process.stdin.close, ignored=(OSError,))
             cleanup_step(process.stdout.close)
         _, watchdog_reaped = cleanup_step(watchdog.reap)
-        if not watchdog_reaped and outcome["abort"] is None:
+        if not watchdog_reaped and outcome["abort"] in {None, "contained_init_admitted"}:
             outcome["abort"] = "watchdog_unavailable"
         # O0c M1: a child stopped before its bind is confirmed too once its tree was identified.
         if watchdog_reaped and cleanup_entered and _execution is not None and (
