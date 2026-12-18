@@ -50,6 +50,8 @@ class ProxyTests(unittest.TestCase):
     def test_success_waits_for_completion_helper_exit_before_next_forward(self):
         self.activate()
         helper_done, release, returned = threading.Event(), threading.Event(), threading.Event()
+        boundary = threading.Event()
+        joins = []
         results, errors = [], []
         thread_type = threading.Thread
         def thread_factory(*args, **kwargs):
@@ -61,7 +63,15 @@ class ProxyTests(unittest.TestCase):
                     if not release.wait(2):
                         errors.append('completion helper not released')
                 kwargs['target'], kwargs['args'] = finishing, ()
-            return thread_type(*args, **kwargs)
+            thread = thread_type(*args, **kwargs)
+            if kwargs.get('name') == 'trusted-login-complete':
+                original_join = thread.join
+                def join(timeout=None):
+                    joins.append(thread)
+                    boundary.set()
+                    return original_join(timeout)
+                thread.join = join
+            return thread
         def request():
             try:
                 results.append(self.request())
@@ -69,12 +79,15 @@ class ProxyTests(unittest.TestCase):
                 errors.append(type(exc).__name__)
             finally:
                 returned.set()
+                boundary.set()
         caller = thread_type(target=request)
         with mock.patch.object(lp.threading, 'Thread', side_effect=thread_factory):
             try:
                 caller.start()
                 self.assertTrue(helper_done.wait(1))
-                self.assertFalse(returned.wait(.03), 'success escaped while its completion helper was still exiting')
+                self.assertTrue(boundary.wait(1))
+                self.assertTrue(joins, 'caller must join the held completion helper before returning')
+                self.assertFalse(returned.is_set())
             finally:
                 release.set()
                 caller.join(2)
@@ -166,6 +179,25 @@ class ProxyTests(unittest.TestCase):
         reply = process.handle({'op': 'peer', 'peer': 'untrusted'})
         self.assertEqual({'refused': True, 'recorded': True}, reply)
         self.transport.record.assert_called_once_with('untrusted', '', 'deny', 'CONNECT refused')
+
+    @requirements('G4E4A-6')
+    def test_forward_acknowledges_only_durable_initial_record(self):
+        self.activate()
+        process = lp.ListenerProcess.__new__(lp.ListenerProcess)
+        process.owner = mock.Mock(transport=self.transport)
+        frame = {'op': 'forward', 'peer': 'untrusted', 'host': 'api.openai.com',
+                 'method': 'POST', 'path': '/v1/responses', 'headers': {}, 'body': ''}
+        for durable in (False, True):
+            with self.subTest(durable=durable):
+                error = OSError('synthetic recorder failure')
+                error.refusal_recorded = durable
+                self.transport.record = mock.Mock(side_effect=error)
+                reply = process.handle(frame)
+                self.assertTrue(reply['refused'])
+                self.assertEqual(durable, reply.get('recorded', False))
+        self.transport.record = None
+        self.assertFalse(process.handle(frame).get('recorded', False))
+
 
 
 class RecordTests(unittest.TestCase):
@@ -277,11 +309,110 @@ class RecordTests(unittest.TestCase):
         self.assertTrue(Path(log.path + '.1').exists())
         self.assertTrue(Path(log.path + '.refused.1').exists())
         expected = list(range(8))
-        for listing in (list(self.root.iterdir()), list(reversed(list(self.root.iterdir())))):
-            with mock.patch.object(ep.os, 'listdir', return_value=[p.name for p in listing]):
-                self.assertEqual(expected, [row['n'] for row in ep.read_records(str(self.root))])
-                self.assertEqual(expected, [row['n'] for row in ep.read_records(str(self.root), 'run')])
-                self.assertEqual([], ep.read_records(str(self.root), 'absent'))
+        self.assertEqual(expected, [row['n'] for row in ep.read_records(str(self.root))])
+        self.assertEqual(expected, [row['n'] for row in ep.read_records(str(self.root), 'run')])
+        self.assertEqual([], ep.read_records(str(self.root), 'absent'))
+        self.assertEqual(expected, [row['n'] for row in ep.read_records(str(self.root))])
+
+    @requirements('G4E4A-5')
+    def test_equal_clocks_and_restart_keep_strict_cross_destination_order(self):
+        for clocks in ((100, 100, 100, 100), (100000, 100001, 1, 2)):
+            with self.subTest(clocks=clocks), tempfile.TemporaryDirectory() as directory:
+                with mock.patch.object(ep.time, 'monotonic_ns', side_effect=clocks):
+                    for n in range(4):
+                        # Distinct writer instances model restart: no instance counter survives.
+                        log = ep.RecordLog(directory)
+                        (log.write_refusal if n % 2 else log.write)({'run': 'run', 'n': n})
+                rows = ep.read_records(directory)
+                self.assertEqual(list(range(4)), [row['n'] for row in rows])
+                sequences = []
+                for name in (ep.RECORD_FILE, ep.RECORD_FILE + '.refused'):
+                    sequences.extend(json.loads(line)['_record_sequence'] for line in
+                                     Path(directory, name).read_text().splitlines())
+                self.assertEqual(4, len(set(sequences)))
+
+    @requirements('G4E4A-5')
+    def test_retained_rows_recover_stale_or_missing_counter_after_restart(self):
+        for counter in (None, b'00000000000000000000000000000001\n'):
+            with self.subTest(counter=counter), tempfile.TemporaryDirectory() as directory:
+                # Existing clock-only format is also the recovery source after a
+                # crash loses a counter rename but retains an fsynced row.
+                Path(directory, ep.RECORD_FILE).write_text(
+                    json.dumps({'run': 'old', '_record_sequence': 9000}) + '\n')
+                if counter is not None:
+                    Path(directory, ep.RECORD_FILE + '.sequence').write_bytes(counter)
+                with mock.patch.object(ep.time, 'monotonic_ns', return_value=1):
+                    ep.RecordLog(directory).write_refusal({'run': 'new'})
+                self.assertEqual(['old', 'new'], [row['run'] for row in ep.read_records(directory)])
+                row = json.loads(Path(directory, ep.RECORD_FILE + '.refused').read_text())
+                self.assertEqual(9001, row['_record_sequence'])
+
+    @requirements('G4E4A-5', 'G4E4A-9')
+    def test_short_sequence_reservation_refuses_then_next_writer_recovers(self):
+        log = ep.RecordLog(str(self.root))
+        write = os.pwrite
+        with mock.patch.object(ep.os, 'pwrite', side_effect=lambda fd, data, offset: write(fd, data[:7], offset)):
+            with self.assertRaises(OSError):
+                log.write({'run': 'failed'})
+        self.assertEqual([], ep.read_records(str(self.root)))
+        ep.RecordLog(str(self.root)).write({'run': 'healthy'})
+        self.assertEqual(['healthy'], [row['run'] for row in ep.read_records(str(self.root))])
+        self.assertFalse(Path(log.path + '.sequence.pending').exists())
+        self.assertEqual(33, Path(log.path + '.sequence').stat().st_size)
+
+    @requirements('G4E4A-5', 'G4E4A-6')
+    def test_counter_sync_failure_does_not_invalidate_durable_row(self):
+        log = ep.RecordLog(str(self.root))
+        sync = os.fsync
+        failed = []
+        def fail_counter(fd):
+            if os.fstat(fd).st_ino == os.stat(log.path + '.sequence').st_ino:
+                failed.append(True)
+                raise OSError('synthetic counter metadata sync failure')
+            return sync(fd)
+        with mock.patch.object(ep.os, 'fsync', side_effect=fail_counter):
+            log.write({'run': 'durable'})
+        self.assertTrue(failed)
+        with mock.patch.object(ep.time, 'monotonic_ns', return_value=1):
+            ep.RecordLog(str(self.root)).write_refusal({'run': 'next'})
+        self.assertEqual(['durable', 'next'], [row['run'] for row in ep.read_records(str(self.root))])
+
+    @requirements('G4E4A-3', 'G4E4A-7')
+    def test_timeout_refusal_maximum_escaped_summary_fits(self):
+        log = ep.RecordLog(str(self.root), 1024)
+        row = {key: '\\' * 256 for key in ('time', 'run', 'client', 'host')}
+        row.update(completion_id='\\' * 127, reason='x' * 2048, decision='allow')
+        with mock.patch.object(log, '_write', side_effect=TimeoutError('synthetic')):
+            with self.assertRaises(TimeoutError) as caught:
+                log.write(row)
+        self.assertTrue(caught.exception.refusal_recorded)
+        rows = ep.read_records(str(self.root))
+        self.assertEqual(1, len(rows))
+        self.assertEqual(row['completion_id'], rows[0]['completion_id'])
+        self.assertEqual('record_limit_invalid', rows[0]['reason_code'])
+        self.assertLessEqual(Path(log.path + '.refused').stat().st_size, 1024)
+
+    @requirements('G4E4A-3', 'G4E4A-8')
+    def test_main_timeout_refusal_overflow_is_bounded_and_durable(self):
+        for padding in (850, 2048):
+            with self.subTest(padding=padding), tempfile.TemporaryDirectory() as directory:
+                log = ep.RecordLog(directory, 1024)
+                row = {'run': 'synthetic', 'reason': 'x' * padding, 'decision': 'allow'}
+                if padding == 850:
+                    self.assertLess(len(json.dumps(row)) + 80, 1024)
+                log.lock.acquire()
+                try:
+                    with self.assertRaises(TimeoutError) as caught:
+                        log.write(row, deadline=ep.time.monotonic() + .02)
+                finally:
+                    log.lock.release()
+                self.assertTrue(caught.exception.refusal_recorded)
+                rows = ep.read_records(directory)
+                self.assertEqual(1, len(rows))
+                self.assertEqual('record_limit_invalid', rows[0]['reason_code'])
+                self.assertTrue(rows[0]['audit_required'])
+                self.assertEqual('deny', rows[0]['decision'])
+                self.assertLessEqual(Path(log.path + '.refused').stat().st_size, 1024)
 
     @requirements('G4E4A-7')
     def test_completion_uses_identity_and_never_reason_or_body_text(self):
@@ -337,9 +468,25 @@ class RecordTests(unittest.TestCase):
     def test_competing_shared_writer_cannot_append_under_held_outer_lock(self):
         log = ep.RecordLog.shared(str(self.root))
         peer = ep.RecordLog.shared(os.path.relpath(self.root))
-        entered, done, errors = threading.Event(), threading.Event(), []
+        boundary, done, errors = threading.Event(), threading.Event(), []
+        raw_lock = log.lock
+        blocked = []
+        class ObservedLock:
+            def acquire(self, **kwargs):
+                if raw_lock.acquire(blocking=False):
+                    return True
+                blocked.append(True)
+                boundary.set()
+                return raw_lock.acquire(**kwargs)
+            def release(self):
+                raw_lock.release()
+        log.lock = ObservedLock()
+        original_persist = log._persist
+        def persist(*args):
+            boundary.set()
+            return original_persist(*args)
+        log._persist = persist
         def compete():
-            entered.set()
             try:
                 peer.write({'run': 'competitor'})
             except Exception as exc:
@@ -350,8 +497,9 @@ class RecordTests(unittest.TestCase):
         worker = threading.Thread(target=compete)
         try:
             worker.start()
-            self.assertTrue(entered.wait(1))
-            self.assertFalse(done.wait(.03))
+            self.assertTrue(boundary.wait(1))
+            self.assertEqual([True], blocked, 'competitor must encounter the held outer lock')
+            self.assertFalse(done.is_set())
             self.assertEqual([], ep.read_records(str(self.root)))
         finally:
             log.lock.release()

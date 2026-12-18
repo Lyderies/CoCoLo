@@ -25,3 +25,13 @@ H-U17A stays with F9. No runner/container/live activation is authorized.
 The first ordering fixture used six 300-byte payloads, which caused the bounded refusal log to legitimately discard its oldest rotation. Eight 200-byte payloads now exercise both rotations while retaining all eight rows. Expected sequence remains exact and repeatable; no retention requirement changed.
 
 - New lifetime_caps site at the end of sites: egress_proxy.py::_limit_record (scanner checks=0); explicit 32-character routing summaries and a 256-byte encoded identity budget, proven by escaped-field refusal and untruncated/omitted identity checks.
+
+## Fix round 1 (incoming review 040-g4-e4a-review-run-20261218-161435)
+
+Incoming findings: HIGH refusal-envelope overflow (G4E4A-3), HIGH equal/reboot clock ordering (G4E4A-5), MEDIUM false recording acknowledgment (G4E4A-6), deterministic concurrency negatives and unused listdir mock (G4E4A-2/-9). All original incoming IDs above remain accounted for.
+- `returned.wait(.03) == False` -> actual helper `join` boundary event observed, join list nonempty, returned event unset; helper remains held until test releases it (G4E4A-2).
+- event before peer.write plus `done.wait(.03) == False` -> actual failed nonblocking acquire of held production outer lock, boundary event and blocked list asserted, done unset and no rows before release (G4E4A-9).
+- Unused reversed-listdir mock -> direct repeated exact-order/read-filter/absent-run assertions; both rotations and all eight rows retained (G4E4A-5).
+- New lifetime_caps write_refusal entry appended at end; bounds the final refusal envelope, proven by fitting-input and oversized-input timeout cases.
+- Fix1 D1849 codex_agents/egress_proxy.py AST (all existing spawn entries): `a4a6616c3eaa147c3f99867640d8ce0afca937125638f8f6ed262fb4a0058741` -> `b45adc28bb75e261f6a11df38a4b1256df71c407eec0b246e74eca1bea408354`; G4E4A-3/5/6, no new spawn.
+- Fix1 D1849 codex_agents/login_proxy.py AST (all existing spawn entries): `e56450a2841e0e3a8fc9edb4f388067d876a0e805c5f70a6697f7a1a1300b5b3` -> `245ab4cb911fc0ebb7cc578ce524c5e4575cb42001228f05bcb0747bc0043a99`; G4E4A-3/5/6, no new spawn.
