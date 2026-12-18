@@ -442,29 +442,90 @@ class RecordTests(unittest.TestCase):
                 log = ep.RecordLog(directory)
                 fifo = log.path + suffix
                 os.mkfifo(fifo, 0o600)
-                done = threading.Event()
-                errors = []
-                def persist():
-                    try:
-                        log.write({'run': 'main'})
-                        log.write_refusal({'run': 'refusal'})
-                    except Exception as exc:
-                        errors.append(exc)
-                    finally:
-                        done.set()
-                worker = threading.Thread(target=persist, daemon=True)
-                worker.start()
-                try:
-                    self.assertTrue(done.wait(1), 'FIFO open blocked the sequence reservation')
-                finally:
-                    # Rescue a regressed blocking open before removing the fixture.
-                    rescue = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
-                    worker.join(2)
-                    os.close(rescue)
-                self.assertFalse(worker.is_alive())
-                self.assertEqual([], errors)
+                self.assert_fifo_safe(fifo, lambda: (
+                    log.write({'run': 'main'}), log.write_refusal({'run': 'refusal'})))
                 self.assertEqual('main', json.loads(Path(log.path).read_text())['run'])
                 self.assertEqual('refusal', json.loads(Path(log.path + '.refused').read_text())['run'])
+
+    def assert_fifo_safe(self, fifo, operation):
+        # Fail at the unsafe boundary BEFORE calling a potentially blocking API.
+        # The event proves the FIFO was encountered, rather than inferring safety
+        # from a wall-clock wait. All permitted opens still use the real FIFO.
+        encountered = threading.Event()
+        opened, fdopen, builtin_open = os.open, os.fdopen, open
+        def safe_open(path, flags, *args, **kwargs):
+            if os.fspath(path) == fifo:
+                encountered.set()
+                self.assertTrue(flags & os.O_NONBLOCK, 'FIFO open must be nonblocking')
+                self.assertTrue(flags & os.O_NOFOLLOW, 'retained open must not follow symlinks')
+            return opened(path, flags, *args, **kwargs)
+        def safe_fdopen(fd, *args, **kwargs):
+            self.assertTrue(stat.S_ISREG(os.fstat(fd).st_mode), 'non-regular fd reached a read')
+            return fdopen(fd, *args, **kwargs)
+        def safe_builtin_open(path, *args, **kwargs):
+            self.assertNotEqual(fifo, os.fspath(path), 'retained FIFO bypassed safe open')
+            return builtin_open(path, *args, **kwargs)
+        done, errors = threading.Event(), []
+        def run():
+            try:
+                operation()
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                done.set()
+        worker = threading.Thread(target=run, daemon=True)
+        with mock.patch.object(ep.os, 'open', side_effect=safe_open), \
+                mock.patch.object(ep.os, 'fdopen', side_effect=safe_fdopen), \
+                mock.patch('builtins.open', side_effect=safe_builtin_open):
+            worker.start()
+            worker.join(2)  # cleanup guard only; boundary assertions prove safety
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(done.is_set())
+        self.assertEqual([], errors)
+        self.assertTrue(encountered.is_set(), 'retained FIFO was not examined')
+
+    @requirements('G4E4A-5', 'G4E4A-9')
+    def test_completion_write_skips_retained_fifo_on_both_destinations(self):
+        for refusal in (False, True):
+            with self.subTest(refusal=refusal), tempfile.TemporaryDirectory() as directory:
+                log = ep.RecordLog(directory)
+                fifo = log.path + '.1'
+                os.mkfifo(fifo, 0o600)
+                write = log.write_refusal if refusal else log.write
+                self.assert_fifo_safe(fifo, lambda: write({'run': 'healthy', 'completion_id': 'synthetic-id'}))
+                path = log.path + ('.refused' if refusal else '')
+                self.assertEqual('synthetic-id', json.loads(Path(path).read_text())['completion_id'])
+
+    @requirements('G4E4A-5', 'G4E4A-9')
+    def test_read_records_skips_retained_fifo_without_blocking(self):
+        log = ep.RecordLog(str(self.root))
+        fifo = log.path + '.1'
+        os.mkfifo(fifo, 0o600)
+        log.write({'run': 'healthy'})
+        rows = []
+        self.assert_fifo_safe(fifo, lambda: rows.extend(ep.read_records(str(self.root))))
+        self.assertEqual(['healthy'], [row['run'] for row in rows])
+
+    @requirements('G4E4A-5', 'G4E4A-9')
+    def test_completion_write_skips_recursive_retained_json_on_both_destinations(self):
+        for refusal in (False, True):
+            with self.subTest(refusal=refusal), tempfile.TemporaryDirectory() as directory:
+                log = ep.RecordLog(directory)
+                nested_line = '[' * 2000 + '0' + ']' * 2000 + '\n'
+                Path(log.path + '.1').write_text(nested_line)
+                loads, observed = json.loads, []
+                def decode(line):
+                    if line == nested_line or line == nested_line.encode():
+                        observed.append(True)
+                        raise RecursionError('synthetic nested JSON decoder limit')
+                    return loads(line)
+                with mock.patch.object(ep.json, 'loads', side_effect=decode):
+                    write = log.write_refusal if refusal else log.write
+                    write({'run': 'healthy', 'completion_id': 'synthetic-id'})
+                    self.assertEqual(['healthy'], [row['run'] for row in ep.read_records(directory)])
+                self.assertTrue(observed)
+                path = log.path + ('.refused' if refusal else '')
+                self.assertEqual('synthetic-id', loads(Path(path).read_text())['completion_id'])
 
     @requirements('G4E4A-5', 'G4E4A-9')
     def test_nested_json_recovery_line_does_not_stop_healthy_write(self):

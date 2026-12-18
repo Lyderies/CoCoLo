@@ -2701,6 +2701,8 @@
  },
  "G4E4A-5": {
   "checks": [
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_completion_write_skips_recursive_retained_json_on_both_destinations",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_completion_write_skips_retained_fifo_on_both_destinations",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_counter_is_synced_before_rename_and_directory_before_append",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_counter_sync_failure_before_row_refuses_then_recovers",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_counter_sync_failure_does_not_invalidate_durable_row",
@@ -2709,6 +2711,7 @@
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_invalid_and_unreadable_counters_recover_on_both_destinations",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_nested_json_recovery_line_does_not_stop_healthy_write",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_read_records_keeps_cross_destination_append_order",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_read_records_skips_retained_fifo_without_blocking",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_retained_rows_recover_stale_or_missing_counter_after_restart",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_rotation_directory_contract_without_listener",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_row_sync_and_rollback_failure_reconciles_one_completion",
@@ -2760,10 +2763,13 @@
  "G4E4A-9": {
   "checks": [
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_competing_shared_writer_cannot_append_under_held_outer_lock",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_completion_write_skips_recursive_retained_json_on_both_destinations",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_completion_write_skips_retained_fifo_on_both_destinations",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_fifo_recovery_scan_never_blocks_main_or_refusal",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_invalid_completion_fields_do_not_deduplicate_ordinary_attempts",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_malformed_and_nonobject_rows_do_not_hide_following_valid_rows",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_nested_json_recovery_line_does_not_stop_healthy_write",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_read_records_skips_retained_fifo_without_blocking",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_row_sync_and_rollback_failure_reconciles_one_completion",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_short_sequence_reservation_refuses_then_next_writer_recovers"
   ],
