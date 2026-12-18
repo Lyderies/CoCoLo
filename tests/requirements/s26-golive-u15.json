@@ -1,0 +1,81 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-STORE-7",
+   "statement": "Child usage only raises recorded spend through a monotonic host session/request-bound merge; replay, stale and cross-session claims have no authority. Child claims cannot clear holds, advance trusted reset epochs, replace windows or establish trusted measurement. Missing measurement keeps RT-19j unchanged."
+  },
+  {
+   "id": "GL-U15-F1",
+   "statement": "Claude result receipts bind to the host dispatch generation and selected session; serialized queued duplicates and idle or foreign-session frames cannot finish a later request, including concurrent poll/pump. Codex turn matching is retained."
+  },
+  {
+   "id": "GL-U15-F2",
+   "statement": "Restored daily spend must be finite non-negative numeric data. Invalid evidence retains the accounting hold across saves, fresh runners and date rollover; valid totals restore unchanged."
+  },
+  {
+   "id": "GL-U15-F3",
+   "statement": "Child cumulative spend has a separate baseline for each host adapter/process generation; decreases within a generation never reduce spend and a replacement starts accruing immediately."
+  },
+  {
+   "id": "GL-U15-F4",
+   "statement": "Host-created oversized-event failures have a one-use receipt, record the request as failed, and leave transport cancellation intact."
+  },
+  {
+   "id": "GL-U15-F5",
+   "statement": "A fresh runner initializes unknown-window alert state alongside its session/accounting state and emits only one unknown-window alert without changing RT-19j."
+  },
+  {
+   "id": "GL-U15-G1",
+   "statement": "Claude completions must echo a host-selected per-request nonce carried in the request and structured result. Serialized late A frames arriving after B dispatch cannot acquire a receipt; Codex turn IDs remain checked."
+  },
+  {
+   "id": "GL-U15-G2",
+   "statement": "Dispatch waits for pending receipt consumption and completion of accounting and records, including deterministic poll/pump/consume interleavings."
+  },
+  {
+   "id": "GL-U15-G3",
+   "statement": "Touched-file malformed status accounting and contained runner provider grammar regressions pass with fully initialized fixtures and unchanged acceptance assertions."
+  },
+  {
+   "id": "GL-U15-G4",
+   "statement": "Persisted weighted token totals are finite non-negative numbers; invalid totals retain a fail-closed hold across restart and rollover, with the intended owner recovery policy documented."
+  },
+  {
+   "id": "GL-U15-A1",
+   "statement": "Validated Claude structured answers enter normal complete-text recording and display exactly once before completion, including long answers and tool turns."
+  },
+  {
+   "id": "GL-U15-A2",
+   "statement": "Validate the entire closed structured result schema before granting a receipt. Unusable terminals explicitly refuse and record failed completion while fencing the attempt; identified stale results remain harmless."
+  },
+  {
+   "id": "GL-U15-A3",
+   "statement": "Claude answers are limited to 65536 UTF-8 bytes, with duplicated serialized terminal frames bounded at 1048576 bytes; oversized answers and frames produce plain limit refusals."
+  },
+  {
+   "id": "GL-U15-A4",
+   "statement": "Claude assistant text lacking host request correlation never reaches display, recording or child exchange, including late A text after B dispatch."
+  },
+  {
+   "id": "GL-U15-B1",
+   "statement": "Stage B integration: Claude terminal structured_output.answer carries every encoded login value with the current host request ID through the real ResultScrubber, poll and Runner recording/display without disclosure; whole-answer equivalents replace obsolete Claude frame splits while Codex coverage is unchanged."
+  },
+  {
+   "id": "GL-U15-B2",
+   "statement": "Stage B integration: surviving pre-U10 lifetime registry entries retain identical body bytes under the original hash. Only runner.py::main may be missing because U8 removed main() (fecd50b07; registry integration correction fdd7dee00). U21c2 may rename egress_proxy.py::write to egress_proxy.py::_append (D1849). Changed bodies, unexplained renames and unexplained deletions fail assertions."
+  },
+  {
+   "id": "GL-U15-C1",
+   "statement": "Stage C exchange fixtures use correlated Claude terminal answers after host send, preserve stripped assistant usage and metadata, count responses once, retain context and seen IDs, display once and consume child exchange once; Codex behavior remains unchanged."
+  },
+  {
+   "id": "GL-U15-C2",
+   "statement": "A matching-request valid Claude result without a session_id (missing or null) ends with a plain protocol refusal, one failed completion and no child usage authority; queued work stays fenced."
+  },
+  {
+   "id": "GL-U15-C3",
+   "statement": "Claude login encoding coverage uses distinct whole terminal answers; remove the redundant joined-token split loop while retaining all encoded forms, real scrubber and Runner sink assertions and unchanged Codex split coverage."
+  }
+ ]
+}

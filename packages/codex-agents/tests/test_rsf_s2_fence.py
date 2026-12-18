@@ -321,7 +321,7 @@ class HistoricalExecutableTests(unittest.TestCase):
     def setUp(self):
         FenceTests.setUp(self)
         top = HERE.parents[2]
-        archive = subprocess.run(['git', '-C', str(top), 'archive', '8d4a7ce3',
+        archive = subprocess.run(['git', '-C', str(top), 'archive', '252da74a',
                                   'packages/codex-agents/native-package'], capture_output=True, check=True)
         self.old = self.base / 'old'
         self.old.mkdir()

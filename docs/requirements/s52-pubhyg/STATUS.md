@@ -50,3 +50,7 @@ Validation (sequential test processes, TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=
 - Catalogue regenerated twice byte-identical (hash evidence alongside); generated catalogue has no diff. Metadata preflight: metadata_errors=[]; no new module or requirement ID introduced.
 - Ruff: clean. Final repository identifier scan recorded separately.
 - Named modules only, per brief; no full/affected run. All invoked test processes finished. Process inventory via ps was refused by the sandbox; no attempt made to bypass it.
+
+## Raw evidence removed (decision 1017)
+
+19 raw evidence file(s) were kept in this folder (2026-12-04): install-baseline.log, install-focused-green.log, install-green.log, install-red.log, r1-installer-focused-green.log, r1-installer-red.log, r1-installer-verification.log, r1-root-focused-green.log, r1-root-red.log, r1-root-verification.log, r2-installer-verification.log, r2-layout-green.log, r2-layout-red.log, r2-metadata-verification.log, r2-root-verification.log, r2-ruff.log, root-verification.log, scanner-green.log, scanner-red.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

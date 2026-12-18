@@ -1,4 +1,4 @@
-"""Accepted B4t Draft 2 tests, written on ce81bd96 before implementation.
+"""Accepted B4t Draft 2 tests, written on 6521c40e before implementation.
 
 Boundary tests use a deterministic operations port and real durable journal files.
 Store/kernel/archive tests belong below or in the explicitly named integration modules;
@@ -107,6 +107,10 @@ class Operations:
         self.act('start_collector', journal)
         self.collector = B
 
+    def verify_collector(self, journal):
+        if self.collector != B:
+            raise RuntimeError('no current account writer')
+
     def finish(self, journal):
         self.act('finish', journal)
         self.service = B
@@ -133,11 +137,146 @@ class JournalTests(unittest.TestCase):
         from codex_agents.takeover_journal import TakeoverJournal
         return TakeoverJournal(self.root)
 
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_preinstall_authorization_does_not_start_the_successor_on_an_older_project(self):
+        """The project still holds the older files until the installer runs."""
+        phases = []
+        result = self.takeover(lambda phase, document: phases.append(phase)).run()
+        self.assertEqual('authorized', result['phase'])
+        self.assertEqual(list(PHASES[:PHASES.index('authorized') + 1]), phases)
+        self.assertNotIn('start_collector', self.ops.events)
+        self.assertIsNone(self.ops.collector)
+        self.assertIsNone(self.ops.service)
+        self.assertEqual(b'successor', self.ops.authorization)
+        self.assertEqual(result, self.journal().read())
+        # A failed package transaction leaves the earlier files in place.
+        # The new coordinator sees that same authorized attempt on retry.
+        before = list(self.ops.events)
+        retry = self.takeover().run()
+        self.assertEqual(result, retry)
+        self.assertEqual(result, self.journal().read())
+        self.assertEqual(before, self.ops.events)
+        self.assertIsNone(self.ops.collector)
+
+    @requirements('RS-B-B4t-10')
+    def test_stale_continuation_leaves_a_replacement_attempt_untouched(self):
+        """A caller that already passed preflight must not finish another update."""
+        from codex_agents.update_takeover import TakeoverError
+        journal = self.journal()
+        for action, phase in (('installed', 'account_done'), ('complete', 'installed')):
+            for change in ('project_id', 'root_digest', 'successor', 'attempt_only'):
+                with self.subTest(action=action, change=change):
+                    intent = self.ops.preflight()
+                    original = journal.create(intent, self.ops.runs)
+                    journal.phase(original, phase)
+                    caller = self.takeover()
+                    accepted = caller.run()
+                    self.assertEqual(original['takeover_id'], accepted['takeover_id'])
+                    # A different owner completes the earlier attempt, then
+                    # publishes a valid replacement before this caller returns.
+                    journal.remove()
+                    if change == 'project_id':
+                        intent[change] = 'prj_' + '2' * 32
+                    elif change == 'root_digest':
+                        intent[change] = 'e' * 64
+                    elif change == 'successor':
+                        intent[change] = dict(version='0.8.68', digest=C)
+                    replacement = journal.create(intent, self.ops.runs)
+                    self.assertNotEqual(original['takeover_id'], replacement['takeover_id'])
+                    journal.phase(replacement, phase)
+                    before = journal.path.read_bytes()
+                    events = list(self.ops.events)
+                    try:
+                        getattr(caller, action)()
+                    except TakeoverError as exc:
+                        outcome = exc.code
+                    else:
+                        outcome = 'allowed'
+                    self.assertEqual(('takeover_unfinished', True, events),
+                                     (outcome, journal.path.exists() and journal.path.read_bytes() == before,
+                                      self.ops.events))
+
+    @requirements('RS-B-B4t-10')
+    def test_late_installed_checkpoint_cannot_rewind_completion(self):
+        from codex_agents.update_takeover import TakeoverError
+        journal = self.journal()
+        original = journal.create(self.ops.preflight(), self.ops.runs)
+        journal.phase(original, 'complete')
+        before = journal.path.read_bytes()
+        try:
+            self.takeover().installed()
+        except TakeoverError as exc:
+            self.assertEqual('takeover_unfinished', exc.code)
+        self.assertEqual(before, journal.path.read_bytes())
+        self.assertEqual([], self.ops.events)
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_postpublication_start_failure_and_account_checkpoint_cut_resume_in_order(self):
+        """Recording port only. Native installation and readiness remain separate checks."""
+        from codex_agents.update_takeover import TakeoverError
+        journal = self.journal()
+        original = journal.create(self.ops.preflight(), self.ops.runs)
+        authorized = journal.phase(original, 'authorized')
+        self.ops.authorization = b'successor'
+        self.ops.collector = self.ops.service = None
+        managed = self.root / 'managed'
+        managed.write_bytes(b'published')
+        starts = []
+        phases = []
+        start = self.ops.start_collector
+
+        def readiness(document):
+            starts.append((journal.read()['phase'], managed.read_bytes()))
+            if len(starts) == 1:
+                raise TakeoverError('collector_start_failed', phase='authorized')
+            start(document)
+
+        def interrupt(phase, document):
+            phases.append((phase, self.ops.collector, journal.read()['phase']))
+            if phase == 'account_done':
+                raise Cut()
+
+        self.ops.start_collector = readiness
+        with self.assertRaises(TakeoverError) as failure:
+            self.takeover(interrupt).installed()
+        self.assertEqual([('authorized', b'published')], starts)
+        self.assertEqual('collector_start_failed', failure.exception.code)
+        self.assertEqual(authorized, journal.read())
+        self.assertIsNone(self.ops.collector)
+        self.assertEqual([], phases)
+
+        with self.assertRaises(Cut):
+            self.takeover(interrupt).installed()
+        self.assertEqual([('account_done', B, 'account_done')], phases)
+        self.assertEqual('account_done', journal.read()['phase'])
+        resumed = self.takeover(interrupt)
+        self.assertEqual('installed', resumed.installed()['phase'])
+        self.assertEqual('installed', resumed.installed()['phase'])
+        self.assertEqual([('account_done', B, 'account_done'), ('installed', B, 'installed')], phases)
+        self.assertEqual([('authorized', b'published')] * 2, starts)
+        self.assertEqual(authorized['takeover_id'], journal.read()['takeover_id'])
+        self.assertEqual(['start_collector'], self.ops.events)
+        self.assertIsNone(self.ops.service)
+        self.assertEqual(b'published', managed.read_bytes())
+
+    def publish(self):
+        observed = []
+        def check(phase, document):
+            if phase == 'account_done':
+                self.assertEqual(document, self.journal().read())
+                observed.append(document.copy())
+        command = self.takeover(check)
+        self.assertEqual('authorized', command.run()['phase'])
+        self.assertNotIn('start_collector', self.ops.events)
+        self.assertEqual('installed', command.installed()['phase'])
+        self.assertEqual(1, len(observed))
+        return observed[0]
+
     @requirements('RS-B-B4t-0', 'RS-B-B4t-1')
     def test_B4t_0_update_with_a_running_child_goes_ahead(self):
         with mock.patch('os.kill', side_effect=AssertionError('collector signal')), \
                 mock.patch('os.killpg', side_effect=AssertionError('collector group signal')):
-            result = self.takeover().run()
+            result = self.publish()
         self.assertEqual('account_done', result['phase'])
         self.assertEqual(B, self.ops.collector)
         self.assertIn('service_stop', self.ops.events)
@@ -191,7 +330,7 @@ class JournalTests(unittest.TestCase):
         self.assertNotIn('nothing was changed', str(caught.exception))
         self.assertEqual('store_adopting', self.journal().read()['phase'])
         self.ops.adopt_project = original
-        self.assertEqual('account_done', self.takeover().run()['phase'])
+        self.assertEqual('account_done', self.publish()['phase'])
 
     @requirements('RS-B-B4t-9', 'RS-B-B4t-10')
     def test_a_database_failure_is_redacted_and_keeps_its_resumable_phase(self):
@@ -258,13 +397,24 @@ class JournalTests(unittest.TestCase):
                 root = Path(folder).resolve()
                 ops = Operations(root)
                 from codex_agents.update_takeover import UpdateTakeover
+                accounts = []
+                def record(phase, doc):
+                    if phase == 'account_done':
+                        accounts.append(doc.copy())
                 def cut(phase, doc):
+                    record(phase, doc)
                     if phase == target:
                         raise Cut()
+                interrupted = UpdateTakeover(root, ops, checkpoint=cut)
                 with self.assertRaises(Cut):
-                    UpdateTakeover(root, ops, checkpoint=cut).run()
-                resumed = UpdateTakeover(root, ops).run()
-                self.assertEqual('account_done', resumed['phase'])
+                    interrupted.run()
+                    interrupted.installed()
+                command = UpdateTakeover(root, ops, checkpoint=record)
+                resumed = command.run()
+                self.assertEqual('account_done' if target == 'account_done' else 'authorized', resumed['phase'])
+                self.assertEqual('installed', command.installed()['phase'])
+                self.assertEqual(['account_done'], [doc['phase'] for doc in accounts])
+                self.assertEqual(1, ops.events.count('start_collector'))
                 self.assertEqual(B, ops.collector)
                 self.assertEqual({'quiesce', 'collector_stop', 'withdraw_hint', 'service_stop',
                                   'adopt_project', 'adopt_ledger', 'authorize', 'start_collector'}, ops.effects)
@@ -375,7 +525,7 @@ class JournalTests(unittest.TestCase):
     @requirements('RS-B-B4t-10')
     def test_journal_past_the_run_and_byte_limits_changes_nothing(self):
         self.ops.runs = [run_entry(i) for i in range(1000)]
-        result = self.takeover().run()
+        result = self.publish()
         self.assertEqual(64, len(result['runs']))
         self.assertEqual(936, result['runs_unlisted'])
         self.assertLessEqual(self.journal().path.stat().st_size, 16384)
@@ -585,7 +735,7 @@ class MigrationCutsTests(unittest.TestCase):
         cls.archive = cls.root / 'old'
         cls.archive.mkdir()
         top = Path(__file__).parents[3]
-        packed = subprocess.run(['git', '-C', str(top), 'archive', 'afb6f610', 'packages/codex-agents', 'scripts'],
+        packed = subprocess.run(['git', '-C', str(top), 'archive', '07ed7d14', 'packages/codex-agents', 'scripts'],
                                 capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.archive)], input=packed.stdout, check=True)
         cls.source = cls.root / 'source'
@@ -724,6 +874,9 @@ class ServiceStopTests(unittest.TestCase):
         request = HistoryRequest(1, 'service.stop_for_update', 'update-stop', 'prj_' + '1' * 32, B, {})
         host = ProjectServiceHost.__new__(ProjectServiceHost)
         host._frontend = mock.Mock()
+        # UPD-0888-8 fixture: a host whose last pass held no work (the bare stop is the idle-only stop).
+        import threading
+        host._stop_gate, host._work_seen = threading.Lock(), False
         enrolled = SimpleNamespace(role='host', host_client=OWNER_CLIENT, request_digest=history_request_digest(request))
         host._frontend.context.return_value = SimpleNamespace(kind='project', enrolled=enrolled)
         self.assertIsNotNone(host._authorize_history(request, 'token'))
@@ -796,10 +949,15 @@ class CollectorStopTests(unittest.TestCase):
             stack.enter_context(mock.patch('codex_agents.learning_store._wait_for_collector_shutdown',return_value=True))
             ops.stop_collector(dict(predecessor_collector=identity,collector_children=True))
             factory.return_value.shutdown.assert_called_once_with(only_if_drained=False,echo_digest=identity['digest'])
+            # UPD-0888-10 fixture: no state root on disk, so its client paths are supplied (enrollment is mocked).
+            stack.enter_context(mock.patch('codex_agents.takeover_preflight.client_paths',side_effect=lambda state: state))
             stack.enter_context(mock.patch('codex_agents.client_runtime.enroll_clients'))
             call=stack.enter_context(mock.patch('codex_agents.history_api.HistoryClient._call',return_value={'stopping':True}))
             stack.enter_context(mock.patch.object(ops,'_service_locks',return_value=[]))
-            ops.stop_service(dict(predecessor_service=old))
+            # UPD-0888-11 (K4) fixture: the journal names its project and root digest (a census that cannot be read fails
+            # closed); the stop-time census counts no child here.
+            stack.enter_context(mock.patch('codex_agents.takeover_preflight._registry',return_value=(None,17,{})))
+            ops.stop_service(dict(project_id='prj_'+'1'*32,root_digest='d'*64,predecessor_service=old))
             call.assert_called_once_with('service.stop_for_update','update-stop',{})
 
     @requirements('RS-B-B4t-3')

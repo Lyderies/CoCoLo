@@ -17,7 +17,8 @@ from .collector_paths import CollectorPaths, StateError, _canonical_project_root
 from .dispatch_api import DispatchError
 from .host_paths import PYTHON_ISOLATION_FLAGS
 
-START_TIMEOUT_SECONDS = 8.0
+# 108g HS-WAIT-1: a live, not-failed new host is waited for this long (CI runners 3-7x slower; 3x CPU load took 9.6 s).
+START_TIMEOUT_SECONDS = 60.0
 WITHDRAW_TIMEOUT_SECONDS = 5.0
 # L15.1: how long a project's deletion waits for its idle service to stop (it checks its hint once a second).
 STOP_TIMEOUT_SECONDS = 10.0
@@ -265,7 +266,7 @@ def ensure_project_host(state_root, orchestration_root, project_root, *, timeout
     try:
         state = CollectorPaths(state_root)
         root = _canonical_project_root(Path(project_root))
-        entry = (Path(orchestration_root) / HOST_ENTRY).resolve(strict=True)
+        entry = None  # caller-supplied runtime paths have no selection authority
     except (StateError, OSError, ValueError):
         return False
 
@@ -289,39 +290,30 @@ def ensure_project_host(state_root, orchestration_root, project_root, *, timeout
 
 @contextlib.contextmanager
 def _service_entry(entry, root):
-    """D-UPD-1 U1 (decision 1026): the entry this project's service starts from, or None to start nothing.
+    """GL-STORE-12: only this build's verified, pinned protected copy may start.
 
-    An installed project's service runs only from its protected runtime copy (verified as its launch target and held
-    against pruning while it starts) or from its installed copy, never from the tree this client runs from, such as
-    a source clone setup runs in: an update could not prove a service started from there. Only this build's runtime
-    is started. A tree with no install manifest (never set up) has no installed copy and keeps the given entry."""
-    from .host_commands import (HostCommandError, _copy_root, _require_manifest, _runtime_contents,
-                                launch_target_problem, pin_runtime_copy, runtime_digest)
-    installed = root / '.codex' / 'orchestration' / HOST_ENTRY
-    if entry == installed.resolve():
-        yield entry
-        return
-    try:
-        _require_manifest(root)
-    except HostCommandError:
-        yield entry
-        return
-    try:
-        digest = runtime_digest(_runtime_contents(root))
-    except (HostCommandError, OSError, ValueError):
-        digest = None
-    if digest != COLLECTOR_RUNTIME_DIGEST:
-        yield None
-        return
+    Project files prove compatibility, never executable selection. Pin before
+    verification and retain the pin until startup finishes; project_host takes
+    its own process-lifetime pin before publishing a serving endpoint.
+    """
+    from .host_commands import (HostCommandError, _copy_root, _require_manifest,
+                                _runtime_contents, launch_target_problem,
+                                pin_runtime_copy, runtime_digest)
+    from .installed_helpers import checked_runtime_helper
     with contextlib.ExitStack() as stack:
-        chosen = installed
+        chosen = None
         try:
-            copy = _copy_root(root, digest, None)
-            if launch_target_problem(copy, root) is None:
-                stack.enter_context(pin_runtime_copy(copy))
-                chosen = copy / '.codex' / 'orchestration' / HOST_ENTRY
-        except (HostCommandError, OSError):
-            pass  # no verified copy (or setup is replacing it now): the installed copy is this same runtime
+            _require_manifest(root)
+            if runtime_digest(_runtime_contents(root)) != COLLECTOR_RUNTIME_DIGEST:
+                raise HostCommandError('the installed runtime differs from this build')
+            copy = _copy_root(root, COLLECTOR_RUNTIME_DIGEST, None)
+            stack.enter_context(pin_runtime_copy(copy))
+            problem = launch_target_problem(copy, root)
+            if problem is not None:
+                raise HostCommandError(problem)
+            chosen = checked_runtime_helper(copy, HOST_ENTRY, root)
+        except (HostCommandError, OSError, ValueError):
+            pass  # Plain refusal; no project, clone or caller-supplied fallback.
         yield chosen
 
 

@@ -396,6 +396,37 @@ class SignatureJobIntake:
             raise SignatureJobError("signature_job_invalid_transition")
         self._release(handle)
 
+    def jobs_held(self) -> bool:
+        """Whether a job still holds an admission capture some owner will compare again (D1655, D1657).
+
+        Called from the maintenance thread inside `ledger._held()`. Not held: a cancelled job, a job whose worker
+        result expired or otherwise did not complete (its owner refuses it and never compares the capture), a
+        queued/selected plain signature job (no admission capture) and any released job (gone from `_jobs`). Held:
+        any job that is only reserved (plain signature jobs included: its admission capture may be read at any
+        moment), and any job with an admission capture otherwise.
+
+        Locking: this intake and its pool are single-owner-thread objects with no lock of their own (`_guard`,
+        `SignatureWorkerPool._owner`), so there is none to take here. The maintenance thread reads atomic copies
+        (`dict.copy()` is one C call under the GIL, no Python callback runs: handles are plain `object`s) and then
+        only reads attributes. Taking no lock also means no lock-order inversion with `ledger._held()`, which the
+        caller already holds (order: ledger._held() -> nothing). A job reserved after the copy captures only
+        after the sweep's ledger lock is released, so it reads the post-publication state."""
+        pool = getattr(self, "_signature_worker_pool", None)
+        returned = {} if pool is None else pool._returned.copy()
+        for handle, job in self._jobs.copy().items():
+            if job.cancel_requested:
+                continue
+            if job.state == "reserved":
+                return True
+            if job.admission is None:
+                continue
+            if job.state == "returned":
+                result = returned.get(handle)
+                if result is not None and result.reason != "signature_execution_completed":
+                    continue
+            return True
+        return False
+
     def snapshot(self) -> SignatureIntakeSnapshot:
         self._guard()
         states = [job.state for job in self._jobs.values()]

@@ -289,6 +289,9 @@ _REMOVE_EXACT = ("remove the package files themselves, exactly these: " + ", ".j
 # setup.sh's explain_installer, in its order: the first pattern that matches gives the fixed message.
 # The installer's own text is only matched, never shown.
 _INSTALLER_REFUSALS = (
+    (("*unfinished setup files beside an existing bytecode cache*",),
+     "There are unfinished setup files beside an existing copy of the program. Wait for any other setup "
+     "to finish and try again. If this message returns, leave the files in place and ask for help."),
     (("*codex_install_pending*", "*invalid pending install*"),
      "A Codex package update did not finish. Rerun ./setup.sh --update from its unfinished version with the original Python "
      "first on PATH. If that download or Python is no longer available, follow 'Interrupted package update' in "
@@ -341,6 +344,9 @@ _INSTALLER_REFUSALS = (
      "package files may be half written. " + _LOOK_AND_SAVE + " then put the package files back from Git, "
      "delete the two control files " + CLAUDE_CONTROL_FILES + ", and run setup again. Delete them only "
      "when no setup or install is running."),
+    (("*installation_busy*",),
+     "Another setup or install is working in this project right now (installation busy), so the Claude package "
+     "was not touched. Nothing was changed. Wait for the other setup or install to finish, then run setup again."),
     (("*not_installed*",),
      "The Claude package is not installed in this project yet (not installed), so there is nothing to update "
      "or verify. Nothing was changed. Run setup to install it."),
@@ -737,6 +743,23 @@ def commit_status(status: int) -> tuple[str, str]:
         return "committed", ("Committed, but Git could not update the project's index. Run git status in the "
                              "project and stage the committed files yourself.")
     return "failed", ""
+
+
+def enforcement_lines(reply) -> list[str]:
+    """D1067 (b0886r2): what setup tells the owner about S53g, from the installer's reply: that it is not offered in
+    this release and, when an earlier test install is still there, what remains and the plain rollback command."""
+    report = reply.get('enforcement') if isinstance(reply, dict) else None
+    if not isinstance(report, dict) or report.get('action') != 'not_offered':
+        return []
+    existing = [item for item in report.get('existing') or [] if isinstance(item, str)]
+    if not existing:
+        return []  # nothing to say on a normal install: the release notes and security model say it is off
+    lines = ['Agent-side enforcement (S53g) is not offered in this release, and an earlier test install of it is still '
+             'here. Setup left it as it is: ' + '; '.join(existing) + '.']
+    if isinstance(report.get('rollback'), str):
+        lines.append('To take it out, run this in a plain terminal (it moves the settings aside, deleting nothing):')
+        lines.append(report['rollback'])
+    return lines
 
 
 def status_warnings(reply) -> list[str]:

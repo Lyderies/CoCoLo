@@ -2386,6 +2386,10 @@ class LearningLedger:
     # (project id, source record id) -> evidence record ids; read at open, kept on write (see
     # _backfill_goal_lineage_locked). None for a ledger object built without __init__.
     _goal_lineage_pending = None
+    # D1657: the signature job intake of this ledger (set by SignatureJobIntake), None until one is built.
+    _signature_job_intake = None
+    # D1657 round 2: monotonic ns when sweep first deferred a supersession for a held job (None: not deferring).
+    _supersession_deferred_since_ns = None
 
     def __init__(
         self,
@@ -7791,7 +7795,8 @@ class LearningLedger:
                     refs = [{"project_id": str(row[0]), "digest": str(row[1])} for row in rows]
                 states[provider] = {**state, "account_fingerprint": fingerprint,
                     "identity_evidence": identity[1] if identity is not None else None,
-                    "identity_available": identity is not None, "evidence_refs": refs}
+                    "identity_available": identity is not None, "evidence_refs": refs,
+                    "client_version": identity[0]["client_version"] if identity is not None else None}
         return ProviderStateSnapshot(project_id, timestamp, states)
 
     def _evaluate_admission_locked(
@@ -14323,8 +14328,9 @@ class CollectorServer:
                                   vm=lambda: container_launch.vm_disk(self.state.root))
         # S19b-3 (HM-5): CoCoLo's machine, only while the container switch is on (off as shipped: no podman call).
         health_vm.register(self.health_monitor, self.state, spec=lambda: container_launch.vm_spec(self.state.root))
-        # S53g EN-7: the bypass alarm from the orchestration guard's records, once setup installed the guard's folder.
-        health_enforce.register_if_installed(self.health_monitor, self.state.root)
+        # S53g EN-7 / R2-M2: the bypass alarm from the orchestration guard's records, always registered (quiet on a
+        # machine setup never installed the guard on; `enforcement_not_installed` once its folder is lost).
+        health_enforce.register_always(self.health_monitor, self.state.root)
         self._clients = client_capabilities or load_client_capabilities(
             Path(__file__).resolve().parent.parent / "config" / "learning-clients.json"
         )
@@ -15100,6 +15106,11 @@ class CollectorServer:
                     # M4b E1a-3: refused ledger-lock waits by caller, read without the ledger lock.
                     "ledger_waits": self.ledger.lock_refusals(),
                 }
+                if self._ledger_owner is not None:
+                    # Bind health to this owner's original ephemeral writer stamp.
+                    fence = self._ledger_owner.ledger._fence
+                    fence.lock()
+                    response["writer_digest"] = hashlib.sha256(fence.stamp).hexdigest()
                 if self.account_lanes is not None:
                     try:
                         response["account_lanes"] = self.account_lanes()

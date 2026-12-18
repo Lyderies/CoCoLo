@@ -1,0 +1,35 @@
+{
+ "authority": "docs/requirements/a4t-custody/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "A4T-2",
+   "source": "tests/requirements/a4t-custody.json#A4T-2",
+   "statement": "Runner session processes are identified by pid plus kernel start time and by descent (parent chain and session id recorded at launch); a setsid descendant is found by descent while it lives and is signalled only after its identity is re-verified; unfinished custody is saved at launch and restored after a runner crash, and a restarted runner starts no session while any recorded process of an earlier session may live (unknown counts as live)."
+  },
+  {
+   "id": "A4T-3",
+   "source": "tests/requirements/a4t-custody.json#A4T-3",
+   "statement": "Custody results are live, empty or unknown with a plain reason; an externally reaped leader, a PermissionError at the enumeration seam, an unreadable process list or a mismatched identity is unknown, never empty; unknown blocks replacement and new sessions; ProcGroup.end() is True only when emptiness is proven."
+  },
+  {
+   "id": "A4T-4",
+   "source": "tests/requirements/a4t-custody.json#A4T-4",
+   "statement": "A plain owner command in the runner CLI (release-custody) releases recorded custody only after proving every recorded process is gone (pid absent, or start time different; an absent leader's process group and session also empty); while any recorded process may still live it refuses with a plain reason and changes nothing, it never signals anything, it refuses while a runner holds the project, and it records what it released. It replaces deleting custody.json by hand."
+  },
+  {
+   "id": "A4T-5",
+   "source": "tests/requirements/a4t-custody.json#A4T-5",
+   "statement": "A truncated custody record never drops custody silently: when the runner owns more process groups than custody.json keeps (CUSTODY_GROUPS_MAX), the record says so (truncated), custody counts as unknown (every new session is blocked with a plain reason, as A4T-3), a restarted runner restoring a cut record stays blocked, and release-custody refuses while the record is cut."
+  },
+  {
+   "id": "A4T-6",
+   "source": "tests/requirements/a4t-custody.json#A4T-6",
+   "statement": "A group record that lists only CUSTODY_DESCENDANTS_MAX of the processes the group started never drops them silently: the record marks that group (descendants_truncated), custody counts as unknown (every new session is blocked with a plain reason, as A4T-5), a restored marked group stays unknown across restarts, and release-custody refuses it."
+  },
+  {
+   "id": "RUNNER-OFF-1",
+   "source": "tests/requirements/a4t-custody.json#RUNNER-OFF-1",
+   "statement": "Package 0.8.87 does not offer the S32 runner for real use (decision D1078, owner decision 1048 A: runner children run only inside S26 containers): starting a runner session through the public entry (`orch_runner.py run`, `cli.py orch run`) refuses with one plain line, exits non-zero, starts nothing and writes no records; the owner's read-only commands (status, handoff-get, release-custody) keep working."
+  }
+ ]
+}

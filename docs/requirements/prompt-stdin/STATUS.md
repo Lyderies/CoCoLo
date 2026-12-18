@@ -175,3 +175,7 @@ It uses the exact adapter builders, real output schema, private temporary HOME /
 working dirs, a 120 s timeout per provider, and short exit/result/argv-marker
 status lines. See `probe.md`. Only its `--help` and offline argv/schema test were
 run here; no provider call, real Podman, installation, commit or push was made.
+
+## Raw evidence removed (decision 1017)
+
+16 raw evidence file(s) were kept in this folder (2026-12-04): final-focused.log, fix-r1-green.log, fix-r1-metadata.log, fix-r1-red.log, fix-r1-requested.log, fix-r2-green.log, fix-r2-metadata.log, fix-r2-red.log, fix-r2-requested.log, fix-r2-ruff.log, metadata-proof.log, native-bridge.log, native-process.log, red-green.md, remaining-modules.log, root-audits.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

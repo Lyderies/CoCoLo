@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import faulthandler
+import importlib.abc
+import importlib.machinery
 import json
 import os
 import resource
@@ -11,6 +13,7 @@ import selectors
 from threading import local as ThreadContext
 import socket
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -195,12 +198,130 @@ class Result(unittest.TextTestResult):
         super().addUnexpectedSuccess(test)
 
 
+class _OwnerStateIsolation(importlib.abc.MetaPathFinder):
+    """D1710: a CI runner has no owner state folder, so the native-spawn guard cannot rule out a runner session and refuses
+    every process a test starts. When child_launch is first imported, wrap its runner_sessions_root: where the owner state
+    root exists (a developer machine, or state a test built) the answer is unchanged; where it is absent, the answer is a
+    fresh private (0700) folder under this worker's TMPDIR whose parent exists. HOME and XDG_STATE_HOME are untouched,
+    and a test that patches runner_sessions_root itself overrides this."""
+
+    _NAME = 'codex_agents.child_launch'
+    _TARGETS = {'codex_agents.child_launch': 'isolate_runner_sessions', 'codex_agents.git_admission': 'isolate_git_admission'}
+
+    def find_spec(self, name, path=None, target=None):
+        if name not in self._TARGETS:
+            return None
+        spec = importlib.machinery.PathFinder.find_spec(name, path)
+        if spec is None or spec.loader is None:
+            return None
+        loader = spec.loader
+        original = loader.exec_module
+
+        def exec_module(module):
+            original(module)
+            globals()[self._TARGETS[name]](module)
+        loader.exec_module = exec_module
+        return spec
+
+
+def isolate_runner_sessions(child_launch):
+    real = child_launch.runner_sessions_root
+    private = []
+
+    def runner_sessions_root():
+        root = real()
+        if root is None:
+            return None
+        try:
+            os.lstat(root.parent)
+            return root
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return root
+        try:  # D1711: the same rule as the git wrapper: a surviving history witness means lost state, which must refuse
+            import importlib
+            os.lstat(importlib.import_module('codex_agents.git_admission')._anchor_path(root.parent))
+            return root
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return root
+        if not private:
+            folder = tempfile.mkdtemp(prefix='oss', dir=os.path.realpath(tempfile.gettempdir()))
+            private.append(Path(folder) / child_launch.RUNNER_SESSIONS_FOLDER)
+        return private[0]
+    child_launch.runner_sessions_root = runner_sessions_root
+
+
+def isolate_git_admission(git_admission):
+    """The same for git admission: git reads and writes need the owner state folder to exist. Where the default state
+    root is absent (and no authority was chosen), use a fresh private (0700) existing folder in this worker's TMPDIR instead."""
+    real = git_admission.authority_root
+    private = []
+
+    def authority_root():
+        root = real()
+        if git_admission._AUTHORITY is not None:  # an explicit authority (a host or a test) is never replaced
+            return root
+        try:
+            os.lstat(root)
+            return root
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return root
+        try:  # a surviving history witness means the state was lost, not never created: that must still refuse
+            os.lstat(git_admission._anchor_path(root))
+            return root
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return root
+        if not private:
+            private.append(Path(tempfile.mkdtemp(prefix='oga', dir=os.path.realpath(tempfile.gettempdir()))))
+        return private[0]
+    git_admission.authority_root = authority_root
+
+
+# D1711: the hook is for the unit and integration stages only (never e2e), and never for a module that tests owner-state
+# initialization or the absent-root refusal: those must see the product exactly as it is. A worker whose module list
+# names any of these base names (or prefixes) runs unhooked.
+OWNER_STATE_UNHOOKED_MODULES = frozenset({
+    'test_golive_fix1', 'test_s1_child_launch', 'test_golive_git_admission', 'test_admission_history_growth',
+    'test_s32_round2', 'test_state_location', 'test_runner_check_authority', 'test_setup_sh',
+    'test_s53g_enforce_r2'})
+OWNER_STATE_UNHOOKED_PREFIXES = ('test_install', 'test_setup_wizard')
+
+
+def owner_state_hook_wanted(stage, module_names):
+    """True when a worker of this stage, running these modules ('suite:dotted.name', comma separated), gets the hook."""
+    if stage not in ('unit', 'integration'):
+        return False
+    for entry in str(module_names or '').split(','):
+        base = entry.split(':')[-1].split('#')[0].split('.')[-1]
+        if base in OWNER_STATE_UNHOOKED_MODULES or base.startswith(OWNER_STATE_UNHOOKED_PREFIXES):
+            return False
+    return True
+
+
+def install_owner_state_isolation():
+    for name, function in _OwnerStateIsolation._TARGETS.items():
+        module = sys.modules.get(name)
+        if module is not None:
+            globals()[function](module)
+    if not any(isinstance(finder, _OwnerStateIsolation) for finder in sys.meta_path):
+        sys.meta_path.insert(0, _OwnerStateIsolation())
+
+
 def main(names=None):
     names = sys.argv[1:] if names is None else names
     destination = os.environ.get('COCOLO_TEST_RESULTS')
     faulthandler.dump_traceback_later(float(os.environ.get('COCOLO_WORKER_TIMEOUT', '600')), exit=True)
     from test_profiles import activate
     activate()
+    if owner_state_hook_wanted(os.environ.get('COCOLO_TEST_STAGE'), os.environ.get('COCOLO_TEST_MODULE', ','.join(names))):
+        install_owner_state_isolation()
     # A nested legacy unit probe sets STAGE but may inherit its parent's layer.
     # The unit stage must always impose unit restrictions, never inherit broader permission.
     layer = 'unit' if os.environ.get('COCOLO_TEST_STAGE') == 'unit' else os.environ.get('COCOLO_TEST_LAYER', 'scenario')

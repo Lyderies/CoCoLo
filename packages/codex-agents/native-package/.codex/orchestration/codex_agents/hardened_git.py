@@ -55,7 +55,7 @@ from .git_plumbing import (
     GIT_ENVIRONMENT,
     GIT_OPTIONS,
     GitOutputLimitError,
-    _bounded_git_output,
+    run_git,
     git_executable,
     repository_layout_problem,
 )
@@ -70,21 +70,11 @@ STORE_MARKER = "cocolo-private-store.json"
 STORE_FORMAT = 1
 OID_LENGTHS = {"sha1": 40, "sha256": 64}
 
-HARDENED_OPTIONS = (
-    *GIT_OPTIONS,
-    "-c", "core.sshCommand=false",
-    "-c", "core.attributesFile=/dev/null",
-    "-c", "commit.gpgSign=false",
-    "-c", "tag.gpgSign=false",
-    "-c", "log.showSignature=false",
-    "-c", "core.protectHFS=true",
-    "-c", "core.protectNTFS=true",
-    "-c", "submodule.recurse=false",
-)
+HARDENED_OPTIONS = GIT_OPTIONS
 HARDENED_ENVIRONMENT = {**GIT_ENVIRONMENT, "GIT_ATTR_NOSYSTEM": "1"}
 
 READ_SUBCOMMANDS = frozenset({
-    "version", "rev-parse", "cat-file", "ls-tree", "config", "diff-tree", "check-attr", "ls-files",
+    "version", "rev-parse", "cat-file", "ls-tree", "config", "diff-tree", "check-attr", "ls-files", "merge-file",
 })
 # The merge's reads (slice 2), in fixed shapes only: a raw tree comparison (no diff program, no
 # textconv, no rename detection), attributes read from a tree (not the working tree), and the
@@ -159,10 +149,58 @@ def _quoted_alternate(path: Path) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _read_shape(arguments: tuple[str, ...]) -> bool:
+    """Closed command/flag grammar for the reads shared by all owner callers."""
+    command, *rest = arguments
+    if command == 'rev-parse':
+        outputs = {'--show-toplevel', '--git-dir', '--git-common-dir', '--show-object-format',
+                   '--is-bare-repository', '--is-inside-work-tree', '--local-env-vars'}
+        if rest and set(rest) <= outputs | {'--path-format=absolute'}:
+            return bool(set(rest) & outputs) and len(set(rest)) == len(rest)
+        match rest:
+            case [reference] if reference and not reference.startswith('-'):
+                return True
+            case ['--verify', *flags, reference] if reference and not reference.startswith('-'):
+                return tuple(flags) in ((), ('--quiet',), ('--end-of-options',), ('--quiet', '--end-of-options'))
+        return False
+    if command == 'cat-file':
+        match rest:
+            case ['-s' | '-t' | '-p' | 'blob' | 'commit', reference]:
+                return bool(reference) and not reference.startswith('-')
+        return False
+    if command == 'ls-tree':
+        options = {'-r', '-l', '-z', '--full-tree', '--name-only'}
+        seen = set()
+        while rest and rest[0] in options:
+            option = rest.pop(0)
+            if option in seen:
+                return False
+            seen.add(option)
+        if not rest or not rest[0] or rest[0].startswith('-'):
+            return False
+        rest.pop(0)
+        return not rest or (rest[0] == '--' and bool(rest[1:]))
+    if command == 'config':
+        match rest:
+            case [operation, key] if operation in CONFIG_READS:
+                return bool(key) and not key.startswith('-')
+            case [operation, '-z' | '--null', key] if operation in CONFIG_READS:
+                return bool(key) and not key.startswith('-')
+        return False
+    if command == 'merge-file':
+        match rest:
+            case ['-p', owner, base, child]:
+                return all(os.path.isabs(path) for path in (owner, base, child))
+        return False
+    return True
+
+
 def _call_problem(arguments: tuple[str, ...], private: PrivateRepository | None) -> str | None:
     if not arguments or any(type(item) is not str or "\0" in item for item in arguments):
         return "a git call needs a subcommand and text arguments"
     subcommand, rest = arguments[0], arguments[1:]
+    if not _read_shape(arguments):
+        return "git command or flags are not allowed"
     if subcommand not in READ_SUBCOMMANDS | WRITE_SUBCOMMANDS:
         return f"git {subcommand} is not allowed"
     if subcommand in WRITE_SUBCOMMANDS and (private is None or private.index_file is None):
@@ -189,7 +227,9 @@ def _call_problem(arguments: tuple[str, ...], private: PrivateRepository | None)
         return "git diff-tree runs only as a raw comparison of two tree ids"
     if subcommand == "check-attr" and not _attribute_read(rest):
         return "git check-attr runs only as check-attr -z --source=<tree id> <attributes> -- <paths>"
-    if subcommand == "ls-files" and (len(rest) < 4 or rest[:3] != LS_FILES_OPTIONS):
+    if subcommand == "ls-files" and rest not in (
+        ("--stage", "-v"), ("-z", "--cached", "--others", "--exclude-per-directory=.gitignore"),
+    ) and (len(rest) < 4 or rest[:3] != LS_FILES_OPTIONS):
         return "git ls-files runs only as ls-files -z -v -- <paths>"
     if subcommand == "read-tree" and (not rest or any(item.startswith("-") for item in rest)):
         return "git read-tree takes tree-ish arguments only"
@@ -211,12 +251,17 @@ def _call_problem(arguments: tuple[str, ...], private: PrivateRepository | None)
 
 
 def _attribute_read(rest: tuple[str, ...]) -> bool:
-    if len(rest) < 5 or rest[0] != "-z" or not rest[1].startswith("--source="):
+    if not rest or rest[0] != '-z':
         return False
-    if _HEX.fullmatch(rest[1][len("--source="):]) is None or "--" not in rest[2:]:
+    rest = rest[1:]
+    if rest and rest[0].startswith('--source='):
+        if _HEX.fullmatch(rest[0][len('--source='):]) is None:
+            return False
+        rest = rest[1:]
+    if '--' not in rest:
         return False
-    separator = rest.index("--", 2)
-    names, paths = rest[2:separator], rest[separator + 1:]
+    separator = rest.index('--')
+    names, paths = rest[:separator], rest[separator + 1:]
     return bool(names) and bool(paths) and all(
         re.fullmatch(r"[a-z][a-z0-9-]*", name) is not None for name in names
     )
@@ -239,16 +284,15 @@ def run_hardened_git(
     before starting anything, for a call outside the allow-list.
     """
 
+    if arguments and arguments[0] == 'check-attr' and not any(
+            item.startswith('--source=') for item in arguments):
+        raise GitCallRefused('hardened attribute reads require a source tree')
     problem = _call_problem(arguments, private)
     if problem is not None:
         raise GitCallRefused(problem)
-    if private is not None:
-        cwd, environment = private.git_dir, private.environment()
-    else:
-        environment = dict(HARDENED_ENVIRONMENT)
-    return _bounded_git_output(
-        [executable, *HARDENED_OPTIONS, "-C", str(cwd), *arguments],
-        text=text, timeout=timeout, limit=max_output_bytes, deadline=deadline, env=environment,
+    return run_git(
+        executable, private.git_dir if private is not None else cwd, *arguments, private=private,
+        text=text, timeout=timeout, max_output_bytes=max_output_bytes, deadline=deadline,
     )
 
 

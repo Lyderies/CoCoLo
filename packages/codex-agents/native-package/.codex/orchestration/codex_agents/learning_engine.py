@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .installed_catalogue import selected_model
+from .installed_catalogue import installed_context
 
 import base64
 import errno
@@ -868,6 +868,7 @@ MAX_QA_TEMP_BYTES = 128 * 1024 * 1024
 MAX_QA_TRANSIENT_TREE_SCANS = 8
 MAX_QA_FILE_BYTES = 8 * 1024 * 1024
 MAX_QA_OPEN_FILES = 64
+MAX_SNAPSHOT_SECONDS = 60
 MAX_RUNTIME_LIBRARIES = 16
 MAX_RUNTIME_LIBRARY_BYTES = 64 * 1024 * 1024
 HOMEBREW_CELLAR_ROOT = Path("/opt/homebrew/Cellar")
@@ -1282,9 +1283,12 @@ def _validate_check_driver(
     raise ContractError("operational check driver is invalid")
 
 
-def _snapshot_file(path: Path, expected_digest: str, target: Path) -> None:
-    """Copy the exact opened bytes that match an owner-approved digest."""
+def _snapshot_file(path: Path, expected_digest: str, target: Path, *, budget=None) -> None:
+    """Copy digest-approved bytes with shared byte/time bounds during every read/write."""
 
+    if budget is None:
+        budget = [MAX_RUNTIME_LIBRARY_BYTES, time.monotonic() + MAX_SNAPSHOT_SECONDS]
+    copied = 0
     descriptor = _open_regular_no_follow(path)
     output = -1
     try:
@@ -1294,11 +1298,27 @@ def _snapshot_file(path: Path, expected_digest: str, target: Path) -> None:
             0o500,
         )
         hasher = hashlib.sha256()
-        while chunk := os.read(descriptor, 65_536):
+        while True:
+            if time.monotonic() >= budget[1]:
+                raise ContractError("operational check snapshot deadline exceeded")
+            chunk = os.read(descriptor, min(65_536, MAX_COMMITTED_EXECUTABLE_BYTES - copied + 1,
+                                            budget[0] + 1))
+            if time.monotonic() >= budget[1]:
+                raise ContractError("operational check snapshot deadline exceeded")
+            if not chunk:
+                break
+            copied += len(chunk)
+            if copied > MAX_COMMITTED_EXECUTABLE_BYTES or len(chunk) > budget[0]:
+                raise ContractError("operational check snapshot exceeds its bounds")
+            budget[0] -= len(chunk)
             hasher.update(chunk)
             view = memoryview(chunk)
             while view:
+                if time.monotonic() >= budget[1]:
+                    raise ContractError("operational check snapshot deadline exceeded")
                 written = os.write(output, view)
+                if written <= 0:
+                    raise ContractError("operational check snapshot write failed")
                 view = view[written:]
         os.fsync(output)
         if hasher.hexdigest() != expected_digest:
@@ -1318,17 +1338,19 @@ def _snapshot_file(path: Path, expected_digest: str, target: Path) -> None:
 
 
 def _snapshot_runtime_libraries(
-    temporary: Path, runtime_libraries: list[dict[str, str]]
+    temporary: Path, runtime_libraries: list[dict[str, str]], *, budget=None
 ) -> None:
     if not runtime_libraries:
         return
+    if budget is None:
+        budget = [MAX_RUNTIME_LIBRARY_BYTES, time.monotonic() + MAX_SNAPSHOT_SECONDS]
     destination = temporary / "runtime-libraries"
     destination.mkdir(mode=0o700)
     for library in runtime_libraries:
         _snapshot_file(
             Path(library["resolved"]),
             library["sha256"],
-            destination / library["name"],
+            destination / library["name"], budget=budget,
         )
     if sum(path.stat().st_size for path in destination.iterdir()) > MAX_RUNTIME_LIBRARY_BYTES:
         raise ContractError("operational check runtime libraries exceed their bounds")
@@ -1342,20 +1364,21 @@ def _snapshot_check_argv(
     runtime_tree: dict[str, str] | None,
     runtime_libraries: list[dict[str, str]],
 ) -> list[str]:
+    budget = [MAX_RUNTIME_LIBRARY_BYTES, time.monotonic() + MAX_SNAPSHOT_SECONDS]
     executable = temporary / "approved-check"
-    _snapshot_file(Path(identity["resolved"]), identity["digest"], executable)
-    _snapshot_runtime_libraries(temporary, runtime_libraries)
+    _snapshot_file(Path(identity["resolved"]), identity["digest"], executable, budget=budget)
+    _snapshot_runtime_libraries(temporary, runtime_libraries, budget=budget)
     interpreter = identity["interpreter"]
     if interpreter is None:
         return [str(executable), *argv[1:]]
     if runtime_tree is None:
         runtime = temporary / "approved-runtime"
-        _snapshot_file(Path(interpreter["resolved"]), interpreter["digest"], runtime)
+        _snapshot_file(Path(interpreter["resolved"]), interpreter["digest"], runtime, budget=budget)
         return [str(runtime), str(executable), *argv[1:]]
     environment = temporary / "runtime-environment"
     runtime = environment / "bin" / "python"
     runtime.parent.mkdir(parents=True, mode=0o700)
-    _snapshot_file(Path(interpreter["resolved"]), interpreter["digest"], runtime)
+    _snapshot_file(Path(interpreter["resolved"]), interpreter["digest"], runtime, budget=budget)
     packages = (
         environment / "lib" / runtime_tree["python_directory"] / "site-packages"
     )
@@ -2184,7 +2207,6 @@ def _qa_file_manifest(root: Path) -> bytes | None:
             return None
         completed = run_git(
             executable, root, *QA_MANIFEST_LIST_ARGS, timeout=60, max_output_bytes=MAX_QA_MANIFEST_BYTES,
-            config=QA_MANIFEST_CONFIG,
         )
     except (OSError, UnicodeError, subprocess.SubprocessError):
         return None
@@ -2286,7 +2308,7 @@ def _security_findings(
 
 
 def run_operational_check_suite(
-    project_root: Path, *, scratch_root: Path,
+    project_root: Path, *, scratch_root: Path, registered_root: Path | None = None,
     diagnostics: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run the exact project-approved QA commands without a shell or inherited secrets.
@@ -2296,12 +2318,32 @@ def run_operational_check_suite(
     directory, which a sandboxed Codex primary could write and race.
     """
 
+    # Identity comes from the caller's admitted ledger/host scope, never QA config.
+    # Resolve once, before configuration, git, sandbox probes or process creation.
+    from .host_paths import temp_roots, trusted_location_problem
+    from . import container_launch
+    from .session_guard import scratch_folders
+    from .git_admission import check_outside_workspaces
+    try:
+        root = project_root.resolve(strict=True)
+        if registered_root is None or root != registered_root.resolve(strict=True):
+            raise ValueError("operational check root is not the registered project")
+        if (trusted_location_problem(root, [*temp_roots(), scratch_root]) is not None
+                or trusted_location_problem(root, scratch_folders()) is not None):
+            raise ValueError("operational check root is child-writable or unsafe")
+        config = container_launch.SETTINGS
+        if config is not None and config.workspace_base is not None:
+            if root.is_relative_to(Path(config.workspace_base).resolve()):
+                raise ValueError("operational check root is in the runner workspace base")
+        check_outside_workspaces(root)
+    except (OSError, ValueError) as exc:
+        raise ContractError("operational check requires the registered owner-controlled project") from exc
+
     if not operational_sandbox_preflight():
         raise ContractError(
             "operational check sandbox preflight failed; run through an approved "
             "unsandboxed command boundary"
         )
-    root = project_root.resolve(strict=True)
     normalized = load_operational_check_configuration(root)
 
     environment = {
@@ -3321,6 +3363,10 @@ def validate_runtime_candidate(
     return checked
 
 
+class CandidateClientUnavailable(ContractError):
+    """The resolved client cannot run the candidate's model."""
+
+
 def apply_candidate_to_route(
     route: dict[str, Any],
     candidate: dict[str, Any],
@@ -3354,12 +3400,19 @@ def apply_candidate_to_route(
                     "configuration"
                 )
             if (
-                after["model"] == selected_model("hard_end_to_end")
+                after["model"] in {
+                    model for tier, model in installed_context()[1].routes.items()
+                    if tier.startswith("hard_end_to_end")
+                }
                 and result.get("reason") != "hard_end_to_end_evidence"
             ):
                 raise ContractError(
-                    "Astra candidates require the hard end-to-end route boundary"
+                    "Protected model candidates require the hard end-to-end route boundary"
                 )
+            version = result.get("availability", {}).get("providers", {}).get(route_provider, {}).get("client_version")
+            refusal = installed_context()[1].client_model_refusal(after["model"], version)
+            if refusal is not None:
+                raise CandidateClientUnavailable(refusal)
             result["model"] = after["model"]
             result["effort"] = after["effort"]
         else:
@@ -3958,6 +4011,7 @@ class OwnerGrantAuthority:
         *,
         namespace: str = OWNER_SIGNATURE_NAMESPACE,
     ) -> bool:
+        signature_path = signers_copy = None
         try:
             executable = SSH_KEYGEN_PATH
             executable_stat = executable.lstat()
@@ -4036,9 +4090,9 @@ class OwnerGrantAuthority:
                 raise
             return False
         finally:
-            if "signature_path" in locals():
+            if signature_path is not None:
                 signature_path.unlink(missing_ok=True)
-            if "signers_copy" in locals():
+            if signers_copy is not None:
                 signers_copy.unlink(missing_ok=True)
 
     @staticmethod

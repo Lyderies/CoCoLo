@@ -1,0 +1,117 @@
+{
+  "branch": "fix/c3-container-fence",
+  "head": "8cfaba02",
+  "committed": false,
+  "switch": "OFF",
+  "environment": {
+    "PYTHONPATH": "../../scripts:tests",
+    "COCOLO_SKIP_REAL_PODMAN": "1",
+    "TMPDIR": "<scratch>",
+    "python": "~/Code/temp/cocolo-tfvenv/bin/python"
+  },
+  "requested_serial_runs": [
+    {
+      "module": "tests.test_account_claim_storage",
+      "log": "c3-test_account_claim_storage.log",
+      "tests": 12,
+      "unittest_seconds": 45.773,
+      "exit_code": 1,
+      "result": "FAILED (failures=4)"
+    },
+    {
+      "module": "tests.test_lost_run_settlement",
+      "log": "c3-test_lost_run_settlement.log",
+      "tests": 11,
+      "unittest_seconds": 2.35,
+      "exit_code": 1,
+      "result": "FAILED (failures=8)"
+    },
+    {
+      "module": "tests.test_container_recovery.ContainerRecoveryHoldTests",
+      "log": "c3-ContainerRecoveryHoldTests.log",
+      "tests": 3,
+      "unittest_seconds": 0.723,
+      "exit_code": 1,
+      "result": "FAILED (failures=3)"
+    },
+    {
+      "module": "tests.test_lifetime_cap_guard",
+      "log": "c3-test_lifetime_cap_guard.log",
+      "tests": 7,
+      "unittest_seconds": 0.849,
+      "exit_code": 0,
+      "result": "OK"
+    }
+  ],
+  "additional_serial_checks": [
+    {
+      "module": "C3 socket-free regression checks",
+      "log": "c3-green.log",
+      "tests": 4,
+      "unittest_seconds": 1.712,
+      "exit_code": 0,
+      "result": "OK"
+    },
+    {
+      "module": "tests.test_claim_denial_recovery",
+      "log": "c3-test_claim_denial_recovery.log",
+      "tests": 18,
+      "unittest_seconds": 18.01,
+      "exit_code": 0,
+      "result": "OK"
+    },
+    {
+      "module": "tests.test_s14g_hold_queries",
+      "log": "c3-test_s14g_hold_queries.log",
+      "tests": 11,
+      "unittest_seconds": 1.326,
+      "exit_code": 0,
+      "result": "OK"
+    },
+    {
+      "module": "root:test_test_framework",
+      "log": "c3-test_test_framework.log",
+      "tests": 38,
+      "unittest_seconds": 1.171,
+      "exit_code": 0,
+      "result": "OK"
+    },
+    {
+      "module": "root:test_s33d_terminal_release",
+      "log": "c3-test_s33d_terminal_release.log",
+      "tests": 17,
+      "unittest_seconds": 0.147,
+      "exit_code": 0,
+      "result": "OK"
+    },
+    {
+      "module": "root:test_generate_test_metadata",
+      "log": "c3-test_generate_test_metadata.log",
+      "tests": 5,
+      "unittest_seconds": 7.875,
+      "exit_code": 0,
+      "result": "OK"
+    }
+  ],
+  "red": {
+    "module": "C3 socket-free regression checks before ledger fix",
+    "log": "c3-red.log",
+    "tests": 4,
+    "unittest_seconds": 1.833,
+    "exit_code": 1,
+    "result": "FAILED (failures=2)"
+  },
+  "affected": {
+    "started": false,
+    "reason": "Required vm.swapusage preflight is sandbox-denied; ps inventory is also denied.",
+    "native_command": "COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=<scratch> ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --affected 8cfaba02 --jobs 4"
+  },
+  "cleanup": {
+    "all_tool_sessions_completed": true,
+    "global_process_inventory": "sandbox-denied; primary native audit required",
+    "started_live_services": false,
+    "started_real_podman": false
+  },
+  "requested_unittest_seconds": 49.695,
+  "final_verification_unittest_seconds": 79.936
+}

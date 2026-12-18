@@ -1,0 +1,85 @@
+{
+ "authority": "docs/requirements/s26/U21-BRIEF.md",
+ "requirements": [
+  {
+   "id": "U21-A2",
+   "source": "tests/requirements/s26-golive-u21.json#U21-A2",
+   "statement": "Stage A2: U9 fixture uses accepted literal prompt grammar; existing writable-route/seal assertions and production option validation remain unchanged."
+  },
+  {
+   "id": "U21-A3",
+   "source": "tests/requirements/s26-golive-u21.json#U21-A3",
+   "statement": "Stage A3: pre-activation checklist inventories all 40 D1314 audit notes with verifier corrections, receiver/stage/proof/status, outstanding native IDs, all gates, live/owner steps and carried U20/U17 boundaries. This static document check is not live evidence."
+  },
+  {
+   "id": "U21-B1",
+   "source": "tests/requirements/s26-golive-u21.json#U21-B1",
+   "statement": "D1325 Stage B1: identity binding requires the exact selected login current active writer; missing, stale, foreign and replaced leases change neither identity nor mismatch hold."
+  },
+  {
+   "id": "U21-B2",
+   "source": "tests/requirements/s26-golive-u21.json#U21-B2",
+   "statement": "D1325 Stage B2: trusted VM controller invalidates old identity before credential commit, observes through a default-unobservable trusted source and binds only with the held writer; failed or stale completion stays unbound; container sign-in refuses."
+  },
+  {
+   "id": "U21-C1",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C1",
+   "statement": "D1325 Stage C1: trusted per-run proxy acceptor, readiness, single cleanup owner, retirement and recovery with no network/proxy/CA leftovers after proven cleanup."
+  },
+  {
+   "id": "U21-C2",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C2",
+   "statement": "D1325 Stage C2: accepted connections use the trusted run network and inspected peer, never workload headers; cross-run and retired connections refuse."
+  },
+  {
+   "id": "U21-C3",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C3",
+   "statement": "D1325 Stage C3: CONNECT provider hosts and exact method/path policy are trusted data, empty by default; admin, credential routes, ambiguous framing and redirects refuse."
+  },
+  {
+   "id": "U21-C4",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C4",
+   "statement": "D1325 Stage C4: provider-only TLS interception, trusted private CA, certificate-only workload trust plan, verified system-store upstream TLS before credential transmission."
+  },
+  {
+   "id": "U21-C5",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C5",
+   "statement": "D1325 Stage C5: selected-login injection interface has no provider implementation and refuses by default; refresh failures never leak credentials."
+  },
+  {
+   "id": "U21-C2-1",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C2-1",
+   "statement": "D1330 Stage C2-1: retirement cancels in-flight upstream/client I/O without the request mutex; each forward has one total deadline and refuses partial responses; unfinished work retains cleanup custody."
+  },
+  {
+   "id": "U21-C2-2",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C2-2",
+   "statement": "D1330 Stage C2-2: the default unavailable credential hook opens no upstream connection; rootless trust plans are provisional certificate metadata; native status includes test_golive_network."
+  },
+  {
+   "id": "U21-C3-1",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C3-1",
+   "statement": "D1335 Stage C3-1: trusted numeric policy addresses avoid unbounded DNS; publish cancellable raw and TLS sockets before connect/handshake and use the one total forward deadline."
+  },
+  {
+   "id": "U21-C3-2",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C3-2",
+   "statement": "D1335 Stage C3-2: concurrent stops retain socket custody through physical close; bounded wait refuses incomplete cleanup and prevents request reuse until absence is proven."
+  },
+  {
+   "id": "U21-C3-3",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C3-3",
+   "statement": "D1335 Stage C3-3: publish retirement independently of startup I/O; startup checks cancellation between certificate/network/bind steps, refuses activation, and cleans up after pending I/O completes."
+  },
+  {
+   "id": "U21-C4-1",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C4-1",
+   "statement": "D1338 Stage C4-1: recovery refuses without side effects while startup is admitted or ownership is held; every startup step rejects terminal retirement, including after recovery."
+  },
+  {
+   "id": "U21-C4-2",
+   "source": "tests/requirements/s26-golive-u21.json#U21-C4-2",
+   "statement": "D1338 Stage C4-2: failed upstream closes retain custody and remain retryable; socket close is attempted independently of connection close; completion requires successful physical cleanup before stop releases network, TLS and ownership."
+  }
+ ]
+}

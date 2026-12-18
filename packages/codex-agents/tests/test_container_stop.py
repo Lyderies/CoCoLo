@@ -34,7 +34,11 @@ they create containers named `cocolo-test-*` with a per-test project label and r
 from __future__ import annotations
 
 from concurrent.futures import Future
+from types import SimpleNamespace
+from test_framework import requirements
+from tests.login_identity_support import PLACEHOLDER, fixture_bind_identity, install_after_observer
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -49,6 +53,7 @@ import threading
 import time
 import unittest
 from unittest import mock
+from tests.helper_pins import pin_engine, engine_bootstrap
 
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, REPOSITORY_ROOT, SHORT_TMP
@@ -59,6 +64,7 @@ from tests.test_container_launch_journal import (BRIDGE, CONTAINER_PROJECT, HAND
 from tests.test_container_runtime import FakeClock, FakeHostFiles, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 
 from codex_agents import bridge, container_launch, launch_journal, process_tree
+from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
 from codex_agents import container_runtime as cr
 from codex_agents.codex_worker import CodexWorkerLimits, CodexWorkerPool
 from codex_agents.launch_journal import JournalError, LaunchJournal
@@ -94,6 +100,8 @@ class RunningPodman(TimeoutPodman):
 
 def stop_launcher(test, *, grace_seconds=1):
     """A launcher over the running fake podman; its back-off clock is the test's fake clock."""
+    from tests.helper_pins import pin_helpers
+    pin_helpers(test)
     root = private_folder(test)
     test.workspace = os.path.join(root, 'workspace')
     os.mkdir(test.workspace)
@@ -479,12 +487,17 @@ class Immediately:
         pass
 
 
+@requirements('U18-I2', why_not_scenario='Real own-ended driver and identity decisions with injected account transport.')
 class OwnEndedRunTests(unittest.TestCase):
     def setUp(self):
         self.driver = driver(self)
         self.driver._sweeper = Immediately()
         self.driver._settle_entry = mock.Mock(return_value={'state': 'settled'})
         self.driver._runs = {}
+        self.observations = install_after_observer(self, self.driver, self.driver._containers, self.journal)
+        from codex_agents.login_store import LoginStore
+        store = LoginStore(self.driver._containers.runtime.state_root)
+        fixture_bind_identity(store, 'codex', 'reader', PLACEHOLDER)
 
     def admitted_run(self, *, state='failed', container='gone', bridge_run_id=BRIDGE, reason='startup_silence'):
         """A run of this service whose claim the account admitted, with its container entry in that state."""
@@ -493,12 +506,16 @@ class OwnEndedRunTests(unittest.TestCase):
         run.key = (HANDLE[:-1] + str(len(self.driver._runs)), 1)
         token = run.launch_token
         self.journal.admitted(token, bridge_run_id, deadline_ms())
+        self.journal.bind_identity_observation(token, 'codex', 'reader', PLACEHOLDER)
+        run.prospective = SimpleNamespace(route={'provider': 'codex'})
         if container != 'intent':
             self.journal.started(token, 'a' * 64, '/machine.slice/libpod-x.scope')
             if container in ('gone', 'stop_failed'):
                 self.journal.stopping(token, reason)
                 self.journal.stopped(token, container == 'gone', 'the container no longer exists'
                                      if container == 'gone' else 'not gone 10 s after the kill; hold its slot')
+        if container == 'gone':
+            self.driver._containers.restore_observation(token)
         run.receipt = {'state': 'claimed', 'bridge_run_id': bridge_run_id, 'deadline_at_ms': deadline_ms()}
         run.state, run.reason, run.prepared = state, reason, 'preparation-' + bridge_run_id
         self.driver._runs[run.key] = run
@@ -509,6 +526,8 @@ class OwnEndedRunTests(unittest.TestCase):
         self.driver._settle_own_ended()
         self.driver._settle_own_ended()
         self.driver._settle_entry.assert_called_once()
+        self.assertEqual(1, len(self.observations))
+        self.assertEqual('admitted', self.journal.entry(run.launch_token)['identity_outcome'])
         [settled] = self.driver._settle_entry.call_args.args
         self.assertEqual((run.launch_token, BRIDGE), (settled['token'], settled['bridge_run_id']))
         entry = self.journal.entry(run.launch_token)
@@ -925,16 +944,20 @@ class WatchdogTests(unittest.TestCase):
 
     def test_the_launcher_gives_the_watchdog_the_container_and_podman_environment(self):
         launcher = stop_launcher(self, grace_seconds=3)
-        runner = cr.SubprocessPodman('/opt/example/podman', global_args=('--url', 'unix:///run/x.sock'))
+        engine = pin_engine(self)
+        # D1673 R2: the watchdog gets the podman client's own environment, captured when the client was built
+        # (as every other podman command of the runtime, D1659), not whatever this process holds when it launches.
+        with mock.patch.dict(os.environ, {'HOME': '/var/empty/cocolo-home', 'XDG_RUNTIME_DIR': '/run/user/501'}):
+            runner = cr.SubprocessPodman(engine, global_args=('--url', 'unix:///run/x.sock'))
         real = container_launch.ContainerLauncher(cr.ContainerRuntime(CONTAINER_PROJECT, runner=runner),
                                                   launcher.journal, launcher.config)
         started = container_launch.StartedContainer('lnc_' + '1' * 32, 'cocolo-run-' + '2' * 32, '3' * 64,
                                                     '/machine.slice/libpod-3.scope')
-        with mock.patch.dict(os.environ, {'HOME': '/var/empty/cocolo-home', 'XDG_RUNTIME_DIR': '/run/user/501'}):
+        with mock.patch.dict(os.environ, {'HOME': '/var/empty/changed-later', 'XDG_RUNTIME_DIR': '/run/user/999'}):
             config = real.watchdog_config(started)
         argument = json.loads(config['argument'])
         self.assertEqual({'project': CONTAINER_PROJECT, 'prefix': cr.DEFAULT_NAME_PREFIX,
-                          'podman': '/opt/example/podman', 'global': ['--url', 'unix:///run/x.sock'],
+                          'podman': engine, 'global': ['--url', 'unix:///run/x.sock'],
                           'name': started.name, 'grace': 3, 'cgroup': started.cgroup_path, 'parent': os.getpid(),
                           'run': started.token,  # decision 49: the run label the stop checks before it stops
                           'record': str(launcher.journal.watchdog_result_path(started.token))}, argument)
@@ -1058,6 +1081,68 @@ elif args[:1] == ['stop']:
 """
 
 
+class WatchdogEngineFingerprintTests(unittest.TestCase):
+    """D1721 R-REAL-5: the watchdog is a FRESH interpreter, so a fingerprint pinned in the test process or its service child
+    never reaches it. Run 4 (real Podman): watchdog record exit 2 "installed helper has no recorded digest" after 0.1 s.
+    Here a fake podman stands in for the engine; the launch command is the product's (isolation flags, bare environment)."""
+
+    RUN = 'lnc_' + '1' * 32
+    LABELS = {cr.PROJECT_LABEL: 'cocolo-test-x', cr.RUN_LABEL: RUN}
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix='cocolo-test-', dir=SHORT_TMP)
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.record = os.path.join(self.folder, 'record.json')
+        self.podman = os.path.join(self.folder, 'podman')
+        Path(self.podman).write_text(FAKE_PODMAN.replace('@PYTHON@', sys.executable)
+                                     .replace('@FOLDER@', repr(self.folder)).replace('@MODE@', repr('ok'))
+                                     .replace('@LABELS@', repr(self.LABELS)))
+        os.chmod(self.podman, 0o700)
+
+    def watch(self, rewrite):
+        child = subprocess.Popen(['/bin/sleep', '600'], start_new_session=True)
+        self.addCleanup(child.wait)
+        self.addCleanup(lambda: child.poll() is None and child.kill())
+        tree = process_tree.ProcessTree(child.pid, None)
+        self.assertTrue(wait_until(lambda: tree.identify(process_tree.process_table()), 5))
+        config = {'project': 'cocolo-test-x', 'prefix': cr.DEFAULT_NAME_PREFIX, 'podman': self.podman, 'global': [],
+                  'name': 'cocolo-run-' + '2' * 32, 'grace': 1, 'cgroup': None, 'parent': 99_999_999,
+                  'run': self.RUN, 'record': self.record}
+        helper = str(ORCHESTRATION_ROOT / 'codex_agents' / 'process_tree.py')
+        command = [sys.executable, *PYTHON_ISOLATION_FLAGS, helper, str(child.pid), tree.root_birth,
+                   repr(time.monotonic() + 600), '--container', json.dumps(config)]
+        if rewrite:
+            digest = hashlib.sha256(Path(self.podman).read_bytes()).hexdigest()
+            command = real_probe.watchdog_command(command, self.podman, digest)
+        else:  # a fresh interpreter that only has the fixed path, as the real engine path is in PODMAN_PATHS
+            index = command.index(helper)
+            command = [*command[:index], '-c',
+                       f'import sys; sys.path.insert(0, {str(ORCHESTRATION_ROOT)!r}); '
+                       'from codex_agents import container_runtime as cr; '
+                       f'cr.PODMAN_PATHS = ({self.podman!r},); '
+                       "import runpy; sys.argv = ['process_tree.py', *sys.argv[1:]]; "
+                       "runpy.run_module('codex_agents.process_tree', run_name='__main__')", *command[index + 1:]]
+        watchdog = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, start_new_session=True, env={'PATH': os.defpath})
+        self.addCleanup(lambda: watchdog.poll() is None and watchdog.kill())
+        status = watchdog.wait(40)
+        return status, json.loads(Path(self.record).read_text()), child
+
+    def test_R_REAL_5_a_watchdog_without_the_fingerprint_fails_as_in_run_4(self):
+        status, record, _ = self.watch(rewrite=False)
+        self.assertEqual(('error', 2), (record['outcome'], record['exit']))
+        self.assertEqual(2, status)
+        self.assertIn('no recorded digest', record['detail'])
+        self.assertFalse(os.path.exists(os.path.join(self.folder, 'gone')))  # it never stopped the container
+
+    def test_R_REAL_5_a_watchdog_given_the_fingerprint_stops_the_container(self):
+        status, record, child = self.watch(rewrite=True)
+        self.assertEqual(process_tree.WATCHDOG_EXIT_GONE, status)
+        self.assertEqual(('gone', 0), (record['outcome'], record['exit']))
+        self.assertTrue(os.path.exists(os.path.join(self.folder, 'gone')))
+        self.assertIsNotNone(child.wait(5))
+
+
 class WatchdogProductionPathTests(unittest.TestCase):
     """Decision 49: the real watchdog process (process_tree.py as a script, as the bridge starts it), the
     service dead, over a real podman-shaped client: the exit status, the written result, the processes, the time."""
@@ -1098,7 +1183,8 @@ class WatchdogProductionPathTests(unittest.TestCase):
                   'run': self.RUN, 'record': self.record}
         self.started = time.monotonic()
         watchdog = subprocess.Popen(
-            [sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', process_tree.__file__,
+            [sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', '-c',
+             engine_bootstrap(podman) + "import runpy; sys.argv = ['process_tree.py', *sys.argv[1:]]; runpy.run_module('codex_agents.process_tree', run_name='__main__')",
              str(child.pid), tree.root_birth, repr(time.monotonic() + 600), '--container', json.dumps(config)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True, env={'PATH': os.defpath})
@@ -1210,6 +1296,9 @@ WATCHED_SERVICE = textwrap.dedent('''
     from tests import real_probe
     review = json.loads(sys.argv[10])
     real_probe.patch_in_child(review)
+    import unittest
+    from tests.helper_pins import pin_helpers  # D1677: the watchdog needs the pinned protected runtime copy (after real_probe: it
+    pin_helpers(unittest.TestCase())  # captures the account's Podman environment at import, before HOME is replaced)
     runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-", runner=real_probe.runner(sys.argv[4]),
                                   **real_probe.options(review))
     config = container_launch.ContainerLaunchConfig(image=sys.argv[5], seccomp_profile=sys.argv[6],
@@ -1235,6 +1324,36 @@ WATCHED_SERVICE = textwrap.dedent('''
 ''')
 
 
+class ServiceSpawnEnvironmentTests(unittest.TestCase):
+    """D1669: the real-test service child is spawned with the account Podman environment (behaviour proven in
+    test_container_launch_journal.ServiceChildPodmanEnvironmentTests); this pins that this spawn site passes it."""
+
+    def test_service_spawn_passes_the_account_podman_environment(self):
+        import inspect
+        source = inspect.getsource(RealContainerStopTests.kill_service_once_armed)
+        self.assertIn('env=real_probe.child_environment()', source)
+
+
+class RealRunProtectedCopyPinTests(unittest.TestCase):
+    """D1677 (R4a, R4b, R4d): a real run launches the watchdog through `protected_helper`, which needs the pinned protected
+    runtime copy (`pin_helpers`). Real tests are skipped in CI, so this non-real guard fails if an in-process real
+    class or a real service child script lacks the pin, or pins before the Podman environment is captured."""
+
+    def test_R4a_the_in_process_real_classes_pin_the_protected_copy_in_set_up(self):
+        import inspect
+        from tests.test_container_launch_journal import RealContainerLaunchTests
+        for case in (RealContainerStopTests, RealContainerLaunchTests):
+            self.assertIn('pin_helpers(self)', inspect.getsource(case.setUp), case.__name__)
+
+    def test_R4b_the_real_service_child_scripts_pin_the_protected_copy_after_importing_real_probe(self):
+        from tests.test_container_launch_journal import DEADLINE_SERVICE
+        for name, script in (('WATCHED_SERVICE', WATCHED_SERVICE), ('DEADLINE_SERVICE', DEADLINE_SERVICE)):
+            self.assertIn('pin_helpers(', script, name)
+            # real_probe captures the account's Podman environment at import: that import must come first.
+            self.assertLess(script.index('from tests import real_probe'), script.index('pin_helpers('), name)
+            self.assertLess(script.index('pin_helpers('), script.index('ContainerRuntime('), name)
+
+
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealContainerStopTests(unittest.TestCase):
     """Real containers in the existing podman machine; names and the project label start cocolo-test-."""
@@ -1243,6 +1362,7 @@ class RealContainerStopTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        real_probe.pin_test_engine(cls, REAL_PODMAN)
         from linux_limits_check import pinned_local_image
         global REAL_IMAGE
         REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
@@ -1258,27 +1378,22 @@ class RealContainerStopTests(unittest.TestCase):
             os.rmdir(cls.folder)
 
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)  # D1677: the in-process real runs start the production watchdog, which needs the pinned protected copy
         self.project = 'cocolo-test-' + secrets.token_hex(4)
         self.addCleanup(self.remove_test_containers)
         self.workspace = private_folder(self)
         self.directory = Path(private_folder(self)) / 'launches'
 
     def podman(self, *args, timeout=60):
-        return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return real_probe.podman(REAL_PODMAN, *args, timeout=timeout)  # D1717: the import-time Podman environment
 
     def remove_test_containers(self):
         """Remove exactly this test's containers: those carrying its own cocolo-test- project label."""
-        listing = self.podman('ps', '--all', f'--filter=label={cr.PROJECT_LABEL}={self.project}', '--format=json')
-        for row in json.loads(listing.stdout or '[]'):
-            name = row['Names'][0]
-            if name.startswith('cocolo-test-') and row['Labels'].get(cr.PROJECT_LABEL) == self.project:
-                self.podman('rm', '--force', '--time=0', name)
+        real_probe.remove_labelled_containers(self.podman, cr.PROJECT_LABEL, self.project)  # D1717: fails loudly
 
     def exists(self, name):
-        code = self.podman('container', 'exists', name).returncode
-        self.assertIn(code, (0, 1), f'podman container exists failed (exit {code}): not the same as absent')
-        return code == 0
+        return real_probe.exists(self.podman, name)  # D1723: exit 125 (cannot connect) raises, never reads as absent
 
     def supervised_run(self, command):
         runtime = cr.ContainerRuntime(self.project, name_prefix='cocolo-test-', runner=real_probe.runner(REAL_PODMAN),
@@ -1339,8 +1454,10 @@ class RealContainerStopTests(unittest.TestCase):
         service = subprocess.Popen(
             [sys.executable, '-B', '-c', WATCHED_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
              REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, delay, str(REPOSITORY_ROOT), json.dumps(self.review)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-        try:
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+            env=real_probe.child_environment())  # D1669: the account's Podman environment, not the fixture HOME
+        cleanup = real_probe.service_cleanup(service)  # D1723: group kill, bounded reap, close; never replaces a failure
+        with cleanup:
             line = service.stdout.readline().decode()
             self.assertTrue(line, service.stderr.read(4096).decode() if not line else '')
             name = json.loads(line)
@@ -1351,13 +1468,10 @@ class RealContainerStopTests(unittest.TestCase):
             # The watchdog is spawned after the container runs (bridge.start): wait until it is armed.
             self.assertTrue(wait_until(lambda: watchdog_armed(name, service.pid), 60),
                             'the watchdog was never armed')
-        finally:
-            os.killpg(service.pid, signal.SIGKILL)  # only the service: the attach and watchdog have their own
-            service.wait(10)
-            service.stdout.close()
-            service.stderr.close()
         killed = time.monotonic()
-        self.assertTrue(wait_until(lambda: not self.exists(name), 20), 'the watchdog did not stop the container')
+        stopped = wait_until(lambda: not self.exists(name), real_probe.STOP_WAIT_SECONDS)
+        self.assertTrue(stopped, '' if stopped else real_probe.stop_evidence(  # D1720 R-REAL-4: the evidence, same wait
+            self.podman, name, self.directory, killed, real_probe.STOP_WAIT_SECONDS) + f'\n[R-REAL-4] service cleanup: {cleanup.note}')
         seconds = time.monotonic() - killed
         print(f'\n[C3 real] watchdog removed the container {seconds:.2f} s after its service was killed',
               file=sys.stderr)

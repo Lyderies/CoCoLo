@@ -190,3 +190,7 @@ Open the PR for `feat/s29a-linux-limits` (the workflow runs on pull requests), t
 5. `memory.oom.group`: memory is not "did not report a killed allocation" with an empty result (whole container
    killed). If so, the probe needs the owner's decision (for example a child cgroup per allocation).
 6. Then the ruleset step above (add `linux-limits` to the main ruleset's required checks) once green.
+
+## Raw evidence removed (decision 1017)
+
+8 raw evidence file(s) were kept in this folder (2026-11-28 to 2026-12-04): red-0883.txt, red-mutation.txt, red-round2.txt, red-round3.txt, red-round4.txt, red-round5.txt, red.txt, verification-0883.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

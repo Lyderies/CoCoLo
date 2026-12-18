@@ -5,37 +5,37 @@ Relative to `44f16529` (same reviewed product as `146955fc`). VERSION and the ru
 - `docs/requirements/b4t/STATUS.md`
 - `docs/requirements/b4t/assertion-audit.md`
 - `docs/requirements/b4t/assertions.md`
-- `docs/requirements/b4t/evidence/fix-round/a1-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/ascii-width-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/b4t-first.txt`
-- `docs/requirements/b4t/evidence/fix-round/complete-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/consent-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/copiers.txt`
-- `docs/requirements/b4t/evidence/fix-round/delivery-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/e2e-unit-green.txt`
-- `docs/requirements/b4t/evidence/fix-round/endpoint-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/exit-race-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/final-focused.txt`
-- `docs/requirements/b4t/evidence/fix-round/final-handoff-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/final-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/final-proof-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/first-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/fourth-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/gate-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/handoff-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/high2-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/idle-proven-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/later-width-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/migration-offline.txt`
-- `docs/requirements/b4t/evidence/fix-round/mutation_witnesses.py`
-- `docs/requirements/b4t/evidence/fix-round/mutations.txt`
-- `docs/requirements/b4t/evidence/fix-round/retention-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/second-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/summary.json`
-- `docs/requirements/b4t/evidence/fix-round/third-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/vendor-red.txt`
-- `docs/requirements/b4t/evidence/fix-round/verified-named.txt`
-- `docs/requirements/b4t/evidence/fix-round/width-red.txt`
+- `a1-red.txt (raw file, kept privately by the owner)`
+- `ascii-width-red.txt (raw file, kept privately by the owner)`
+- `b4t-first.txt (raw file, kept privately by the owner)`
+- `complete-named.txt (raw file, kept privately by the owner)`
+- `consent-red.txt (raw file, kept privately by the owner)`
+- `copiers.txt (raw file, kept privately by the owner)`
+- `delivery-named.txt (raw file, kept privately by the owner)`
+- `e2e-unit-green.txt (raw file, kept privately by the owner)`
+- `endpoint-red.txt (raw file, kept privately by the owner)`
+- `exit-race-red.txt (raw file, kept privately by the owner)`
+- `final-focused.txt (raw file, kept privately by the owner)`
+- `final-handoff-named.txt (raw file, kept privately by the owner)`
+- `final-named.txt (raw file, kept privately by the owner)`
+- `final-proof-named.txt (raw file, kept privately by the owner)`
+- `first-named.txt (raw file, kept privately by the owner)`
+- `fourth-named.txt (raw file, kept privately by the owner)`
+- `gate-named.txt (raw file, kept privately by the owner)`
+- `handoff-named.txt (raw file, kept privately by the owner)`
+- `high2-red.txt (raw file, kept privately by the owner)`
+- `idle-proven-red.txt (raw file, kept privately by the owner)`
+- `later-width-red.txt (raw file, kept privately by the owner)`
+- `migration-offline.txt (raw file, kept privately by the owner)`
+- `mutation_witnesses.py (raw file, kept privately by the owner)`
+- `mutations.txt (raw file, kept privately by the owner)`
+- `retention-red.txt (raw file, kept privately by the owner)`
+- `second-named.txt (raw file, kept privately by the owner)`
+- `summary.json (raw file, kept privately by the owner)`
+- `third-named.txt (raw file, kept privately by the owner)`
+- `vendor-red.txt (raw file, kept privately by the owner)`
+- `verified-named.txt (raw file, kept privately by the owner)`
+- `width-red.txt (raw file, kept privately by the owner)`
 - `docs/requirements/b4t/files.md`
 - `docs/requirements/b4t/fix-round-rerun.md`
 - `docs/requirements/b4t/requirements.md`

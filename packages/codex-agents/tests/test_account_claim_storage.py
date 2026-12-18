@@ -34,6 +34,8 @@ class AccountClaimStorageTests(unittest.TestCase):
     )
 
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.base = fixtures.AccountClaimOperationTests(methodName="runTest")
         self.base.setUp()
         self.addCleanup(self.base.doCleanups)

@@ -201,3 +201,7 @@ One planted symlink or foreign-owned file in `.cocolo/staging` blocks all furthe
 workspace preparation for that project (it fails closed and shows as
 `workspace_unavailable`). HM-2b reports it; the owner removes it. Revisit in S28,
 where a child writes into the workspace.
+
+## Raw evidence removed (decision 1017)
+
+2 raw evidence file(s) were kept in this folder (2026-11-28 to 2026-12-04): security-round2-green.json, security-round2-red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

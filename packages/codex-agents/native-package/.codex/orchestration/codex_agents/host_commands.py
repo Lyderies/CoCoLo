@@ -99,6 +99,9 @@ PRIMARY_HOST_COMMANDS = (
     "learning-run-operational-checks",
     "learning-record-operational-qa",
     "learning-review",
+    # UNFREEZE (UNF-1b): the primary may clear a frozen service itself; a child is refused (A2M2-1 and the command's
+    # own child check).
+    "learning-restart-service",
 )
 CLI_RELATIVE = Path(".codex") / "orchestration" / "cli.py"
 MANIFEST_RELATIVE = ".codex/orchestration/install-manifest.json"
@@ -332,39 +335,13 @@ def _read_nofollow(root: Path, relative: str, limit: int) -> bytes | None:
     refuses. `root` itself is opened as given (callers pass canonical paths).
     """
 
-    parts = PurePosixPath(relative).parts
+    from .immutable_import import snapshot
     try:
-        descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        return snapshot(root / relative, limit)
     except FileNotFoundError:
         return None
     except OSError as exc:
-        raise HostCommandError("a runtime file is unavailable") from exc
-    try:
-        for part in parts[:-1]:
-            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = child
-        handle = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
-    except FileNotFoundError:
-        os.close(descriptor)
-        return None
-    except OSError as exc:
-        os.close(descriptor)
-        raise HostCommandError("a runtime file is a symlink or unavailable") from exc
-    os.close(descriptor)
-    try:
-        if not stat.S_ISREG(os.fstat(handle).st_mode):
-            raise HostCommandError("a runtime file is not a regular file")
-        chunks = []
-        received = 0
-        while chunk := os.read(handle, 1_048_576):
-            received += len(chunk)
-            if received > limit:
-                raise HostCommandError("a runtime file is too large")
-            chunks.append(chunk)
-        return b"".join(chunks)
-    finally:
-        os.close(handle)
+        raise HostCommandError("a runtime file is unsafe or exceeds its bound") from exc
 
 
 def _manifest_files(raw: bytes) -> dict[str, str]:
@@ -1124,6 +1101,10 @@ def install_runtime_copy(
                 raise HostCommandError("the runtime copy is in use by a starting service; run setup again shortly")
             os.rename(copy.name, aside, src_dir_fd=container, dst_dir_fd=container)
             outcome = "replaced"
+        elif candidate is not None:
+            # A previous preparation may have left an external binding behind.
+            # Check under the same project lock as publication and pruning.
+            _check_detached_record(container, copy)
         os.mkdir(staging, 0o700, dir_fd=container)
         staged = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=container)
         try:
@@ -1175,6 +1156,23 @@ def install_runtime_copy(
         raise HostCommandError(f"the runtime copy could not be verified: {problem}")
     _validate_runtime(copy / CLI_RELATIVE)
     return copy, outcome
+
+
+def _check_detached_record(container: int, copy: Path) -> None:
+    import bytecode_runtime
+    name = bytecode_runtime.install_record_path(copy / '.codex/orchestration').name
+    pins = _pins_directory(container, create=False)
+    if pins is None:
+        return
+    try:
+        try:
+            os.stat(name, dir_fd=pins, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        raise HostCommandError("an installation record exists without its protected copy. "
+                               "Leave the record in place and check the earlier setup before retrying.")
+    finally:
+        os.close(pins)
 
 
 def _record_bytecode_install(container, copy, bound):

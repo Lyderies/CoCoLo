@@ -15,3 +15,7 @@ Base: 7ef0adf5 (installed 0.8.85). Severity as corrected by the verifier.
 
 Not in this unit (verifier "missed" items, for the primary/owner): COCOLO_TOKEN env fallback scope (core_api.py
 resolve_token), the user-wide Codex prefix rule for host commands (host_commands.py PRIMARY_HOST_COMMANDS).
+
+Amended by b0886r1 (B0886R1-GROUP, decision 243 HIGH 3): an unprovable or leaderless child keeps its claim and its start
+slot, unsignalled, while any process of its group still runs; the claim ends as `failed` / `child_unverified` only once
+the group is gone. An exited leader (reaped or not) never proves the group. See docs/requirements/b0886r1/.

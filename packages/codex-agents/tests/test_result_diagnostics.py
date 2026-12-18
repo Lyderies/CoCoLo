@@ -642,5 +642,40 @@ class HomeRedactionTests(unittest.TestCase):
         self.assertNotIn(FAKE_HOME, json.dumps([finished, report]))
 
 
+class AccountHomeAliasTests(unittest.TestCase):
+    """B0886R1-HOME: the account database's raw home spelling is redacted even when it is an alias and HOME differs."""
+
+    @requirements("B0886R1-HOME")
+    def test_a_symlinked_account_home_and_a_different_home_both_become_a_tilde_in_a_stored_result(self) -> None:
+        import os
+        import pwd
+        import tempfile
+        from pathlib import Path
+        from codex_agents import host_paths
+        base = Path(os.path.realpath(tempfile.mkdtemp(prefix="b0r1home")))
+        self.addCleanup(__import__("shutil").rmtree, base, ignore_errors=True)
+        real = base / "volume" / "fixtureowner"
+        real.mkdir(parents=True)
+        alias = base / "Users" / "fixtureowner"  # the account database names the alias, as written
+        alias.parent.mkdir()
+        alias.symlink_to(real)
+        other = base / "other" / "fixtureowner"  # HOME set elsewhere (sudo, a wrapper, a test harness)
+        other.mkdir(parents=True)
+        entry = pwd.struct_passwd(("fixtureowner", "x", os.getuid(), os.getgid(), "", str(alias), "/bin/sh"))
+        with mock.patch.object(host_paths.pwd, "getpwuid", return_value=entry), \
+                mock.patch.dict("os.environ", {"HOME": str(other)}):
+            spellings = host_paths.home_spellings()
+            for spelling in (str(alias), str(real), str(other)):
+                with self.subTest(spelling=spelling):
+                    self.assertIn(spelling, spellings)
+            value = result()
+            value["summary"] = "Read " + str(alias) + "/notes.md and " + str(real) + "/x and " + str(other) + "/y"
+            finished, _report, fenced, _reviewed, _terminal, _reason = bridge.prepare_dispatch_result(
+                assignment(), deepcopy(value), {"outcome": "result", "rerouted": False})
+        self.assertFalse(fenced)
+        self.assertEqual("Read ~/notes.md and ~/x and ~/y", finished["summary"])
+        self.assertNotIn(str(alias), json.dumps(finished))
+
+
 if __name__ == "__main__":
     unittest.main()

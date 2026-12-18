@@ -1,0 +1,14 @@
+[
+  {
+    "file": "packages/codex-agents/tests/test_container_recovery.py",
+    "old_assertion_calls": 142,
+    "new_assertion_calls": 142,
+    "removed_or_changed": []
+  },
+  {
+    "file": "packages/codex-agents/tests/test_s26_container_dispatch.py",
+    "old_assertion_calls": 132,
+    "new_assertion_calls": 149,
+    "removed_or_changed": []
+  }
+]

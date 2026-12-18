@@ -1,0 +1,80 @@
+{
+ "authority": "docs/requirements/dcap1/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "DCAP1-1",
+   "source": "tests/requirements/dcap1.json#DCAP1-1",
+   "statement": "Every dispatch refusal records its specific cause (a fixed reason code plus a scrubbed detail) in the reply, the run status and learning-status; dispatch_unavailable is never returned without a cause."
+  },
+  {
+   "id": "DCAP1-2",
+   "source": "tests/requirements/dcap1.json#DCAP1-2",
+   "statement": "A dispatch refused before its run's result was published releases every reservation it took (account slot, result-in-flight, run slot) and leaves its orchestration closable without a service restart; results_in_flight never keeps counting such a run."
+  },
+  {
+   "id": "DCAP1-3",
+   "source": "tests/requirements/dcap1.json#DCAP1-3",
+   "statement": "An already stuck attempt (run ready with a dead dispatch job, run status cleanup_confirmed) is settled at the next status or admission check, not only at the next service start, and only with the launch journal's proof that no child process of it exists."
+  },
+  {
+   "id": "DCAP1-4",
+   "source": "tests/requirements/dcap1.json#DCAP1-4",
+   "statement": "Tonight's sequence is reproduced red first: a refused dispatch, then a second refused retry, then a third review admitted without a restart (refused result_capacity_busy before the fix)."
+  },
+  {
+   "id": "DCAP1-5",
+   "source": "tests/requirements/dcap1.json#DCAP1-5",
+   "statement": "Settlement of a run whose dispatch ended fails closed when the worker-pool snapshot raises: it is skipped and asked again later, never treated as an absent worker, so nothing is released while the worker may be queued."
+  },
+  {
+   "id": "DCAP1-6",
+   "source": "tests/requirements/dcap1.json#DCAP1-6",
+   "statement": "A dispatch job that ended retired (or any ended state) without a committed result, and a run whose publication stopped after its lane left the unpublished states, are detected and settled by the same proof-gated path (or the lane carries them to commit); no run holds capacity in this service until a restart, and nothing is released without the launch journal's process proof."
+  },
+  {
+   "id": "DCAP1-7",
+   "source": "tests/requirements/dcap1.json#DCAP1-7",
+   "statement": "A valid child result whose hand-over for publication fails transiently is retried within the assignment deadline before the run is failed; it is never discarded on the first transient failure."
+  },
+  {
+   "id": "DCAP1-8",
+   "source": "tests/requirements/dcap1.json#DCAP1-8",
+   "statement": "Client-side dispatch causes (prepare, submit, status, transport) are kept in the run status and learning-status of that attempt, dispatch_never_submitted keeps the earlier client cause, and every cause detail is a member of a fixed approved code catalogue, not any identifier."
+  },
+  {
+   "id": "DCAP1-9",
+   "source": "tests/requirements/dcap1.json#DCAP1-9",
+   "statement": "The bounded wait for a stopped dispatch's cause passes only the remaining wait into each run.describe, so a blocking exchange never runs past its limit."
+  },
+  {
+   "id": "DCAP1-10",
+   "source": "tests/requirements/dcap1.json#DCAP1-10",
+   "statement": "learning-status reports result capacity by holder (live, committed but its orchestration unclosed, retiring) so a result_capacity_busy refusal explains itself."
+  },
+  {
+   "id": "DCAP1-11",
+   "source": "tests/requirements/dcap1.json#DCAP1-11",
+   "statement": "A valid child result is never dropped on a transient fault: when its hand-over fails and the pool read that checks it also fails, the job keeps the result and hands it over again until the run's hard deadline."
+  },
+  {
+   "id": "DCAP1-12",
+   "source": "tests/requirements/dcap1.json#DCAP1-12",
+   "statement": "Settlement tells a worker the pool definitely no longer holds (absent, still gated by the launch journal's process proof) from a pool read error (held and asked again), so neither a read error releases early nor a forgotten worker holds forever."
+  },
+  {
+   "id": "DCAP1-13",
+   "source": "tests/requirements/dcap1.json#DCAP1-13",
+   "statement": "Settlement re-reads the dispatch job just before it uses the launch journal's proof: a job that was accepted and has not ended, or a dispatch service that cannot be read, keeps the run held."
+  },
+  {
+   "id": "DCAP1-14",
+   "source": "tests/requirements/dcap1.json#DCAP1-14",
+   "statement": "A store-writer fault (run_unavailable) is an explicit, bounded hold: the refusal names service_writer_fault, the faulted service stops at once (D13) and the next command's service settles the run with the journal's process proof, with no manual restart."
+  },
+  {
+   "id": "DCAP1-15",
+   "source": "tests/requirements/dcap1.json#DCAP1-15",
+   "statement": "A review step's saved reply carries only approved cause codes: free text in a refused reply's cause or detail never reaches the saved file."
+  }
+ ]
+}

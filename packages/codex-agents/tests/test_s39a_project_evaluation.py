@@ -1,4 +1,5 @@
 """P1 owner workflows on disposable project stores; no provider executions."""
+from contextlib import ExitStack
 import unittest
 import time
 from unittest import mock
@@ -21,7 +22,10 @@ from codex_agents.history_contracts import HistoryError
 
 class ProjectEvaluationTests(unittest.TestCase):
     def setUp(self):
+        from tests import helper_pins
+        self.addCleanup(self.assertEqual, helper_pins._fixture_users.copy(), helper_pins._fixture_users)
         self.fixture = legacy.LearningStoreTests()
+        self.addCleanup(lambda: self.assertTrue(self.fixture.doCleanups()))
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
         self.project = self.fixture.project_a_id
@@ -333,8 +337,11 @@ class ProjectEvaluationTests(unittest.TestCase):
         self.test_evaluate_candidate_records_decision_in_project()
         for activated in (False, True):
             for kind in ('evaluation_assignment', 'evaluation_trial', 'evidence_review', 'comparison', 'promotion'):
-                with self.subTest(activated=activated, kind=kind):
+                with self.subTest(activated=activated, kind=kind), ExitStack() as cleanup:
+                    from tests import helper_pins
+                    enclosing = helper_pins._fixture_users.copy()
                     source = legacy.LearningStoreTests()
+                    cleanup.callback(lambda case=source: self.assertTrue(case.doCleanups()))
                     source.setUp()
                     try:
                         if activated:
@@ -356,6 +363,7 @@ class ProjectEvaluationTests(unittest.TestCase):
                             target.close()
                     finally:
                         source.tearDown()
+                self.assertEqual(enclosing, helper_pins._fixture_users)
 
     @requirements('S39A-1', 'S39A-2', 'S39A-3', why_not_scenario='Past the real outcome cap, observing the actual request SQL plans.')
     def test_p1_calls_and_binding_ignore_outcomes_past_lifetime_cap(self):

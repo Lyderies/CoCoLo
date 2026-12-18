@@ -435,7 +435,8 @@ class DispatchPreflightTests(unittest.TestCase):
         started = time.monotonic()
         with mock.patch.object(git_plumbing.subprocess, "Popen", side_effect=launch), \
                 self.assertRaises(subprocess.TimeoutExpired):
-            git_plumbing.run_git(str(script), self.root, "unused", timeout=0.15, max_output_bytes=65536)
+            git_plumbing._bounded_git_output([str(script)], text=False, timeout=0.15, limit=65536,
+                                             env=git_plumbing.GIT_ENVIRONMENT, cwd=self.base)
         self.assertLess(time.monotonic() - started, 3)
         self.assertIsNotNone(spawned[0].returncode)
 

@@ -109,3 +109,7 @@ Terminal capture: the S33h settings cases are freshly captured from this exact c
 The newer terminal's earlier non-settings report contracts remain intact: this goal-core
 base lacks some of their F2/F3 diagnostic fields. The scoped fixture provenance and
 full fresh capture are in terminal docs/s33h; no unrelated contract was downgraded.
+
+## Raw evidence removed (decision 1017)
+
+24 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): ASSERTIONS-round2.log, ASSERTIONS-round3.log, CORE-API-INPROCESS-round3.log, GOAL-INPROCESS-round2.log, GREEN-round2.log, GREEN.log, IMPORT-ASSERTIONS.log, INPROCESS-round2.log, INPROCESS-round3.log, LINT-round2.log, LINT-round3.log, LINT.log, METADATA-tests.log, METADATA.log, RED-boundaries.log, RED-round2.log, RED-scopes.log, RED.log, REQUIREMENTS-round2.log, REQUIREMENTS-second-round2.log, RUNNER-round2.log, RUNNER-round3.log, RUNNER-settings.log, RUNNER.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

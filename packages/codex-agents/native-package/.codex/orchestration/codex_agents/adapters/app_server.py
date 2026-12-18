@@ -1,10 +1,12 @@
 """Codex read-only account observation wire transport. No approval or write requests."""
-from ..child_launch import child_launch
+from ..child_launch import child_launch, refuse_native
+from ..immutable_import import parse_json
 
 class ReadOnlyAppServerSession:
     """A stdio app-server session that can send only the allow-listed reads."""
 
     def __init__(self, runtime, project_root, *, environ, tmpdir, popen, timeout, untrusted):
+        refuse_native('codex', 'observation')  # GL-SCOPE-1: no host app-server during a runner session
         self._runtime = runtime
         self._runtime._require_no_api_keys(environ)
         executable, self.client_sha256 = self._runtime.resolve_client('codex', untrusted=untrusted)
@@ -57,7 +59,7 @@ class ReadOnlyAppServerSession:
                     if not line.strip():
                         continue
                     try:
-                        message = self._runtime.json.loads(line)
+                        message = parse_json(line)
                     except (ValueError, RecursionError) as exc:
                         raise self._runtime.ContractError('Codex app-server output is invalid') from exc
                     if isinstance(message, dict) and message.get('id') == identifier:
@@ -80,6 +82,9 @@ class ReadOnlyAppServerSession:
                 stream.close()
             except (OSError, AttributeError):
                 pass
+        if callable(getattr(type(process), 'anchored_cleanup', None)):
+            process.anchored_cleanup()
+            return
         try:
             self._runtime.os.killpg(process.pid, self._runtime.signal.SIGTERM)
         except (ProcessLookupError, PermissionError, OSError):

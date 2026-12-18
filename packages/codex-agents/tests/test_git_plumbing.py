@@ -16,6 +16,7 @@ from unittest import mock
 
 from tests.support import BUNDLE_ROOT, TEMP_ROOT
 from tests.learning_support import assignment, routing_fields
+from test_framework import requirements
 
 from codex_agents import git_plumbing, host_paths
 from codex_agents.bridge import BridgeRefused, export_committed_paths
@@ -118,6 +119,8 @@ class HostileOwnRepositoryTests(unittest.TestCase):
         self.marker.unlink()
         self.executable = git_plumbing.git_executable()
         self.home = self.base / "home"
+        # A1: an owner route needs an existing trusted authority, even with no admissions.
+        (self.home / ".local/state/codex-agents").mkdir(mode=0o700, parents=True)
         self.env = {
             **os.environ, "HOME": str(self.home),
             "XDG_STATE_HOME": str(self.home / ".local" / "state"),
@@ -167,6 +170,7 @@ class HostileOwnRepositoryTests(unittest.TestCase):
             with self.subTest(command=arguments[0]):
                 completed = self.run_prefix(*arguments)
                 self.assertTrue(completed.stdout.startswith("{"), completed.stderr)
+                self.assertIsInstance(json.loads(completed.stdout), dict)
                 self.assert_never_ran()
         subcommands: list[str] = []
         real_run = subprocess.run
@@ -174,12 +178,12 @@ class HostileOwnRepositoryTests(unittest.TestCase):
 
         def recording(argv, **options):
             if argv[0] == self.executable:
-                subcommands.append(argv[argv.index("-C") + 2])
+                subcommands.append(argv[3 + len(git_plumbing.GIT_OPTIONS) + 2])
             return real_run(argv, **options)
 
         def recording_popen(argv, **options):
             if argv[0] == self.executable:
-                subcommands.append(argv[argv.index("-C") + 2])
+                subcommands.append(argv[3 + len(git_plumbing.GIT_OPTIONS) + 2])
             return real_popen(argv, **options)
 
         with mock.patch.object(git_plumbing.subprocess, "run", recording), \
@@ -192,6 +196,121 @@ class HostileOwnRepositoryTests(unittest.TestCase):
         self.assertLessEqual(set(subcommands), {"rev-parse", "ls-tree", "cat-file", "config"})
         self.assertLessEqual({"ls-tree", "cat-file"}, set(subcommands))
         self.assert_never_ran()
+
+    def installed_lifecycle(self, phase):
+        """Persist state via installed owner APIs; each CLI gets a fresh interpreter."""
+        orchestration = self.project / '.codex/orchestration'
+        state = self.home / '.local/state/codex-agents'
+        session = 'u16-installed-lifecycle'
+        # The workspace planner excludes provider-home names. Preserve the installed
+        # owner files around its walk, as in the existing owner lifecycle fixture.
+        setup = r"""
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from codex_agents import child_launch, git_admission, host_paths, login_store
+project, base = Path(sys.argv[2]), Path(sys.argv[3])
+state = host_paths.default_state_root()
+saved = base / 'saved-install'
+saved.mkdir()
+for item in project.iterdir():
+    if item.name in login_store._SECRET_DESCENDANTS:
+        item.rename(saved / item.name)
+try:
+    git_admission.record_workspace(state, login_store.workspace_plan(
+        project, workspace_base=base, state_root=state))
+finally:
+    for item in saved.iterdir():
+        item.rename(project / item.name)
+child_launch.register_runner_session('u16-installed-lifecycle', 'fixture-project')
+if sys.argv[4] == 'ended':
+    child_launch.end_runner_session('u16-installed-lifecycle')
+print(json.dumps({'state': str(state), 'active': child_launch.runner_session_active(), 'pid': os.getpid()}))
+"""
+        prepared = subprocess.run(
+            [sys.executable, *PYTHON_FLAGS, '-c', setup, str(orchestration),
+             str(self.project), str(self.base), phase],
+            env=self.env, capture_output=True, text=True, timeout=30, check=False,
+        )
+        self.assertEqual(0, prepared.returncode, prepared.stderr)
+        observed = json.loads(prepared.stdout)
+        self.assertEqual(str(state), observed['state'])
+        self.assertNotEqual(os.getpid(), observed['pid'])
+        if phase == 'ended':
+            self.assertIsNone(observed['active'])
+        else:
+            self.assertEqual('session ' + session, observed['active'].split(',', 1)[0])
+            self.assertIn('project fixture-project, record ', observed['active'])
+            self.assertIn('use orch release-custody', observed['active'])
+        record = state / 'runner-sessions' / (session + '.json')
+        self.assertEqual(phase != 'ended', record.exists())
+        if record.exists():
+            self.assertEqual(session, json.loads(record.read_text())['session'])
+            self.assertEqual(0o600, record.stat().st_mode & 0o777)
+        admission = state / 'git-admissions.json'
+        history = admission.read_bytes()
+        self.assertIn(str(self.project), history.decode())
+        self.assertIn(str(self.project / '.git'), history.decode())
+        task = self.base / 'lifecycle-task.json'
+        task.write_text(json.dumps({
+            'id': 'task-1', 'objective': 'Read one fixture', 'family': 'research',
+            'complexity': 'low', 'risk': 'low', **routing_fields(),
+            'meaningful': True, 'deterministic_validation': True,
+            'independent_parts': 1, 'parallel_safe': False, 'failed_attempts': 0,
+            'failure_events': [],
+        }))
+        assigned, grant, result = (self.base / name for name in ('assignment.json', 'grant.json', 'result.json'))
+        assigned.write_text(json.dumps(assignment()))
+        grant.write_text(json.dumps({'version': 1}))
+        result.write_text('{}')
+        context = ('--task', str(task), '--assignment', str(assigned),
+                   '--parent-grant', str(grant), '--project-root', str(self.project))
+        commands = (
+            ('validate',), ('route', '--task', str(task)),
+            ('learning-route', '--task', str(task), '--project-root', str(self.project)),
+            ('validate-assignment', *context), ('result-preflight', *context),
+            ('validate-result', *context, '--result', str(result)),
+        )
+        if phase == 'unresolved':
+            # Real owner-root resolution must fail; no patched lookup or fallback HOME.
+            self.env['XDG_STATE_HOME'] = str(self.base / 'unresolved-owner-root')
+        for arguments in commands:
+            with self.subTest(phase=phase, command=arguments[0]):
+                completed = self.run_prefix(*arguments)
+                if phase == 'unresolved':
+                    self.assertNotEqual(0, completed.returncode)
+                    self.assertFalse(json.loads(completed.stdout)['ready'])
+                    self.assertRegex(completed.stdout + completed.stderr,
+                                     'git admission authority.*unresolved|XDG_STATE_HOME')
+                    self.assertNotIn('Traceback', completed.stderr)
+                else:
+                    self.assertTrue(completed.stdout.startswith('{'), completed.stderr)
+                    payload = json.loads(completed.stdout)
+                    self.assertIsInstance(payload, dict)
+                    self.assertNotIn('git admission', completed.stdout + completed.stderr)
+                    self.assertNotIn('Traceback', completed.stderr)
+                self.assert_never_ran()
+                self.assertEqual(history, admission.read_bytes())
+                self.assertEqual(phase != 'ended', record.exists())
+        self.assertEqual([], list(self.project.rglob('__pycache__')))
+
+    @requirements('GL-STORE-9', why_not_scenario='Installed CLI process and real persisted-state integration; no scenario harness.')
+    def test_C2_installed_cli_active_persisted_session(self):
+        self.assertTrue(callable(getattr(self, 'installed_lifecycle', None)),
+                        'installed CLI persisted lifecycle driver is missing')
+        self.installed_lifecycle('active')
+
+    @requirements('GL-STORE-9', why_not_scenario='Installed CLI process and real persisted-state integration; no scenario harness.')
+    def test_C2_installed_cli_after_persisted_teardown(self):
+        self.assertTrue(callable(getattr(self, 'installed_lifecycle', None)),
+                        'installed CLI persisted lifecycle driver is missing')
+        self.installed_lifecycle('ended')
+
+    @requirements('GL-STORE-9', why_not_scenario='Installed CLI process and real persisted-state integration; no scenario harness.')
+    def test_C2_installed_cli_unresolved_owner_root_refuses(self):
+        self.assertTrue(callable(getattr(self, 'installed_lifecycle', None)),
+                        'installed CLI persisted lifecycle driver is missing')
+        self.installed_lifecycle('unresolved')
 
     def test_modified_files_are_still_detected(self) -> None:
         config = self.project / ".codex" / "orchestration" / "operational-checks.json"

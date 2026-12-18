@@ -119,7 +119,7 @@ def route_scene(primary: str):
     if route.get("provider") == "claude":
         world.claude_frames([
             {"type": "system", "subtype": "init", "session_id": "s", "apiKeySource": "none",
-             "model": route.get("model"), "plugins": [], "claude_code_version": "2.1.311", "mcp_servers": [],
+             "model": route.get("model"), "plugins": [], "claude_code_version": "2.1.311", "permissionMode": "dontAsk", "mcp_servers": [],
              "tools": []},
             {"type": "result", "subtype": "success", "is_error": False, "result": "{}",
              "usage": {"input_tokens": 1, "output_tokens": 1}, "total_cost_usd": 0.1, "permission_denials": []}])

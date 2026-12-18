@@ -33,6 +33,7 @@ import binascii
 import configparser
 import contextlib
 import dataclasses
+import errno
 import fcntl
 import fnmatch
 import hashlib
@@ -68,6 +69,24 @@ MAX_HELPER_FILES = 4096  # S24-5b: files parsed for imports in one weakness chec
 MAX_ARGUMENT_BYTES = 4096
 MAX_LEFTOVERS_SWEPT = 64  # A3-RECEIPT-LEFTOVERS: crash leftovers removed per save
 _LEFTOVER = re.compile(r'\.tmp-[0-9a-f]{16}')
+# A3X4-1: a stored receipt whose load was refused (tampered or unsafe) is kept aside as evidence, never overwritten;
+# at most this many are kept, beyond that the save is refused.
+MAX_UNSOUND_KEPT = 8
+_UNSOUND = re.compile(r'[0-9a-f]{64}\.unsound-[0-9a-f]{16}')
+# Batch 0.8.87 merge: at most this many receipts kept outside the store (`<store parent>/kept-receipts/<dated>/`) are
+# named one by one by `cli.py kept-receipts`; the rest are counted. Nothing is kept or removed by listing them.
+MAX_KEPT_LISTED = 256
+# A3X5-1: the runner refusal reasons a receipt refusal may name; any other is shown as `other`. No runner text is copied.
+RUNNER_REFUSAL_CODES = frozenset({
+    'journal_missing', 'dependencies_not_allowed', 'image_mismatch', 'candidate_unrepresentable', 'invalid_spec',
+    'stage_mismatch', 'test_run_failed', 'test_output_unavailable', 'test_container_not_gone',
+    'create_failed', 'image_missing', 'machine_below_minimum', 'machine_memory', 'machine_missing', 'machine_mounts',
+    'machine_not_cocolo', 'machine_not_set', 'machine_setting_unreadable', 'machine_spec', 'machine_start_failed',
+    'machine_stopped', 'machine_unreadable', 'name_in_use', 'network_missing', 'network_not_internal',
+    'network_not_this_run', 'not_owned', 'output_too_large', 'podman_cleanup_failed', 'podman_failed',
+    'podman_missing', 'podman_timeout', 'podman_unavailable', 'record_failed', 'seccomp_unreadable',
+    'start_check_failed', 'start_failed',
+})
 TEST_SECONDS = 600
 COUNT_WINDOW = 65_536
 _HEX64 = re.compile(r'[0-9a-f]{64}')
@@ -923,6 +942,8 @@ class Receipt:
     body: dict
     seal: str
     reused: bool = False
+    # A3X4-1: the refusal reason of a stored receipt this one replaced (kept aside as evidence); not sealed.
+    replaced_unsound: str | None = None
 
     @property
     def ok(self):
@@ -944,6 +965,29 @@ class Receipt:
 
 def _tampered():
     return _refused('receipt_tampered', 'The stored receipt is not the one that was sealed.')
+
+
+class KeptReceiptsFull(ValueError):
+    """A3X4-1/A3X4-2: the store already keeps MAX_UNSOUND_KEPT unsound receipts, so a further one is not set aside."""
+
+
+# A3X4-2: the owner's command that lists the kept receipts and moves them out of the store (cli.py).
+KEPT_RECEIPTS_COMMAND = 'kept-receipts'
+# b0886r1: the owner-only folder beside the store that receipts are moved into, whole, in dated subfolders.
+KEPT_FOLDER = 'kept-receipts'
+
+
+def _sync_directory(folder):
+    """fsync one directory (its entries: a new or removed name in it survives a crash)."""
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+class KeptAsideError(OSError):
+    """An unusable older receipt could not be moved aside; it stays in the store and the move is retried."""
 
 
 class ReceiptStore:
@@ -1074,14 +1118,20 @@ class ReceiptStore:
 
     def _redact_legacy_locked(self):
         """A3-RECEIPT-PRIVACY upgrade: once per store, every receipt written before the audit is rewritten redacted
-        (bounded by MAX_RECEIPTS; a receipt that does not verify is removed, never kept raw)."""
+        (bounded by MAX_RECEIPTS; a receipt that fails its seal or can never be loaded is moved whole to the owner's
+        kept folder, never deleted; the marker is written only once every move is confirmed)."""
         marker = self.root / 'receipt.redacted'
         if marker.exists():
             return
+        complete = True
         for _, name in self._entries()[-MAX_RECEIPTS:]:
-            self._migrate_locked(name)
-        descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        os.close(descriptor)
+            try:
+                self._migrate_locked(name)
+            except KeptAsideError:
+                complete = False  # still in the store, unusable: moved on a later save, never deleted
+        if complete:
+            descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            os.close(descriptor)
 
     def _migrate_locked(self, name):
         path = self.root / name
@@ -1091,19 +1141,93 @@ class ReceiptStore:
             return None
         with os.fdopen(descriptor, 'rb') as stream:
             info = os.fstat(stream.fileno())
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > MAX_RECEIPT_BYTES):
-                return None
-            raw = stream.read(MAX_RECEIPT_BYTES + 1)
+            unusable = (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                        or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > MAX_RECEIPT_BYTES)
+            raw = None if unusable else stream.read(MAX_RECEIPT_BYTES + 1)
+        if unusable:
+            # V2 (b0886r1): a receipt that can never be loaded (not a private regular file, or oversized) may hold raw
+            # output from before redaction: it is moved whole out of the store into the owner's kept folder (never
+            # deleted, never left in the store). A failed move raises KeptAsideError: no marker, retried next save.
+            self._keep_aside(path, info)
+            return None
         found = self.parse(raw)
         if not found.ok:
-            path.unlink(missing_ok=True)
+            self._keep_aside(path, info)  # b0886r1 (lose nothing): fails its seal, moved whole, never deleted
             return None
         if found.body.get('redaction') == REDACTION:
             return found
         migrated = self.sign(redacted_body(found.body))
         self._write_locked(name, migrated.to_bytes(), info.st_mtime_ns)
         return migrated
+
+    def _kept_folder(self):
+        """The dated, owner-only folder for receipts moved aside: kept-receipts/YYYYMMDD/ beside the store (0700)."""
+        return private_kept_folder(self.root.parent, time.strftime('%Y%m%d', time.gmtime()))
+
+    def moved_aside(self):
+        """Batch 0.8.87 merge: ([(path, plain reason)], how many more) of the files kept whole outside the store in
+        `<store parent>/kept-receipts/<dated>/` (the b0886r1 upgrade's moves, and the owner command's when the
+        owner state holds the store). Reads names only, never follows a link, changes nothing; at most
+        MAX_KEPT_LISTED are named, the rest are counted. A kept-receipts folder that is a link, or not a private
+        folder of this user, raises ValueError (nothing in it is trusted)."""
+        folder = self.root.parent / KEPT_FOLDER
+        try:
+            info = os.lstat(folder)
+        except FileNotFoundError:
+            return [], 0
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError(f'{folder} is not a private folder of this user (mode 0700, not a link)')
+        found, more = [], 0
+        why = 'moved out of the store, whole and unchanged (it could not be rewritten, verified or trusted there)'
+        with os.scandir(folder) as dated_entries:
+            dated = sorted(entry.name for entry in dated_entries if entry.is_dir(follow_symlinks=False))
+        for name in dated:
+            with os.scandir(folder / name) as entries:
+                for item in sorted(entry.name for entry in entries):
+                    if len(found) >= MAX_KEPT_LISTED:
+                        more += 1
+                    else:
+                        found.append((folder / name / item, why))
+        return found, more
+
+    def _keep_aside(self, path, info):
+        """Move one unusable older receipt whole into the kept folder (0600, never overwriting a name), one log line."""
+        try:
+            if info.st_uid != os.geteuid() or not stat.S_ISREG(info.st_mode):
+                raise KeptAsideError('the receipt is not a regular file owned by this user')
+            dated = self._kept_folder()
+            for number in range(MAX_RECEIPTS + 1):
+                target = dated / (path.name if number == 0 else '%s.%d' % (path.name, number))
+                try:
+                    os.link(path, target, follow_symlinks=False)  # never replaces an existing name
+                    break
+                except FileExistsError:
+                    if os.path.samefile(path, target):
+                        break  # an earlier attempt linked it already (its sync failed): no second copy
+                    continue
+            else:
+                raise KeptAsideError('no free name in the kept-receipts folder')
+            # B0886R2-N1: every directory entry on the kept path is durable before the source goes: the dated folder's
+            # new link, the dated folder in kept-receipts, kept-receipts beside the store. Then the removal itself.
+            for folder in (dated, dated.parent, self.root.parent):
+                _sync_directory(folder)
+            os.unlink(path)  # the kept copy is durable: only now does it leave the store
+            _sync_directory(self.root)
+            # Only now 0600: the link shares the store file's inode, so an earlier chmod would have changed the store's
+            # copy too (inside the 0700 kept folder it is private either way).
+            descriptor = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                os.fchmod(descriptor, 0o600)
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        except KeptAsideError:
+            raise
+        except OSError as error:
+            raise KeptAsideError('the older receipt could not be moved aside') from error
+        from .host_paths import redact_home
+        print(redact_home('CoCoLo moved an older test receipt it could not rewrite or verify (it may hold raw test output) out of '
+                          'the receipt store, unchanged, to ' + str(target)), file=sys.stderr)
 
     def count(self):
         return len(self._entries()) if self._directory(False) else 0
@@ -1125,14 +1249,106 @@ class ReceiptStore:
         finally:
             os.close(descriptor)  # closing releases the lock
 
-    def save(self, receipt):
+    def save(self, receipt, *, set_aside=False):
+        """Store a sealed receipt. `set_aside`: the stored one under this key did not load soundly; it is renamed
+        to `<key>.unsound-<16 hex>` first (A3X4-1), so it is kept as evidence rather than overwritten."""
         body = receipt.body
         raw = receipt.to_bytes()
         if type(body.get('key')) is not str or not _HEX64.fullmatch(body['key']) or len(raw) > MAX_RECEIPT_BYTES:
             raise ValueError('the receipt is not storable')
         self._directory(True)
         with self._locked():
+            if set_aside:
+                self._set_aside_locked(body['key'] + '.json')
             self._save_locked(body['key'] + '.json', raw)
+
+    def _set_aside_locked(self, name):
+        if not os.path.lexists(self.root / name):
+            return
+        with os.scandir(self.root) as entries:
+            kept = sum(1 for entry in entries if _UNSOUND.fullmatch(entry.name))
+        if kept >= MAX_UNSOUND_KEPT:
+            raise KeptReceiptsFull('the receipt store already keeps as many unsound receipts as it may')
+        os.rename(self.root / name, self.root / (name[:-len('.json')] + '.unsound-' + secrets.token_hex(8)))
+
+    def _kept_names(self):
+        with os.scandir(self.root) as entries:
+            return sorted(entry.name for entry in entries if _UNSOUND.fullmatch(entry.name))
+
+    def _why_kept(self, name):
+        """A3X4-2: (kind, plain reason) a kept receipt did not load soundly, checked again now without following
+        links: 'unsafe' (a link, or not a private regular file), 'tampered' (not what was sealed here)."""
+        path = self.root / name
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            return 'gone', 'it is no longer in the store'
+        if stat.S_ISLNK(info.st_mode):
+            return 'unsafe', 'it is a link, which a stored receipt may never be'
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_size > MAX_RECEIPT_BYTES):
+            return 'unsafe', 'it is not a private regular file of this user (mode 0600, at most 64 KiB)'
+        try:
+            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            return 'unsafe', 'it cannot be opened safely'
+        with os.fdopen(descriptor, 'rb') as stream:
+            raw = stream.read(MAX_RECEIPT_BYTES + 1)
+        found = self.parse(raw)
+        if not found.ok:
+            return 'tampered', 'its contents are not the receipt that was sealed here'
+        if found.body.get('key') != name[:64]:
+            return 'tampered', 'it is a sealed receipt stored under another receipt\'s name'
+        return 'sound now', 'it checks as sound now, but it did not load soundly when it was set aside'
+
+    def kept_aside(self):
+        """A3X4-2: [(file name, kind, plain reason)] of every receipt kept aside as unsound (A3X4-1), by name. Reads
+        only; nothing is changed."""
+        if not self._directory(False):
+            return []
+        return [(name, *self._why_kept(name)) for name in self._kept_names()]
+
+    def move_kept_aside(self, destination):
+        """A3X4-2: move every kept unsound receipt into `destination` (an absolute folder outside the store, created
+        0700 when missing). Nothing is deleted and nothing is overwritten: each file is hard-linked under its name
+        (which fails on any existing name, even one created during the move), the folder is synced, and only then
+        does the store's name go; a name the destination already has stays in the store. A destination on another
+        disk (EXDEV) refuses with a plain ValueError before anything moves. Returns (moved names, names left)."""
+        destination = Path(destination)
+        if not destination.is_absolute():
+            raise ValueError('the folder to move them to must be an absolute path')
+        if not self._directory(False):
+            return [], []
+        inside = os.path.realpath(destination)
+        store = os.path.realpath(self.root)
+        if os.path.commonpath([store, inside]) == store:
+            raise ValueError('the folder to move them to must be outside the receipt store')
+        os.makedirs(destination, mode=0o700, exist_ok=True)
+        if not destination.is_dir() or os.path.realpath(destination) != inside:
+            raise ValueError('the folder to move them to is not a plain folder')
+        moved, left = [], []
+        with self._locked():
+            try:
+                for name in self._kept_names():
+                    source, target = self.root / name, Path(inside) / name
+                    try:
+                        # Part B review: a no-replace move. link() fails when the name exists, even one created a
+                        # moment ago (rename would replace it); the source goes only once the new name is durable.
+                        os.link(source, target, follow_symlinks=False)
+                    except FileExistsError:
+                        left.append(name)
+                        continue
+                    except OSError as error:
+                        if error.errno == errno.EXDEV:
+                            raise ValueError('the folder to move them to is on another disk than the receipt store; '
+                                             'choose a folder on the same disk with --to') from error
+                        raise
+                    _sync_directory(inside)
+                    os.unlink(source)
+                    moved.append(name)
+            finally:
+                _sync_directory(self.root)
+        return moved, left
 
     def _save_locked(self, name, raw):
         self._sweep_leftovers()
@@ -1305,12 +1521,16 @@ def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_c
         sealed = store.verify(kept, verified, command, image, base_test_count=base_test_count)
         if sealed.ok and sealed.passed:
             return dataclasses.replace(sealed, reused=True)
+    # A3X4-1: a stored receipt that did not load soundly is retested, then kept aside and reported, never overwritten.
+    unsound = kept.reason if kept is not None and not kept.ok else None
     try:
         outcome = runner.run(RunRequest(command, files, key, image, seconds))
     except Exception:
         return _refused('test_run_failed', 'The test run failed before it gave a result.')
     if not getattr(outcome, 'ok', False):
-        return _refused('test_run_refused', str(getattr(outcome, 'message', 'The test run was refused.'))[:400])
+        reason = getattr(outcome, 'reason', None)
+        shown = reason if type(reason) is str and reason in RUNNER_REFUSAL_CODES else 'other'
+        return _refused('test_run_refused', f'The test run was refused ({shown}); no receipt was issued.')
     if type(getattr(outcome, 'exit_code', None)) is not int:
         return _refused('test_run_failed', 'The test run gave no usable result.')
     stdout, stderr = getattr(outcome, 'output', None), getattr(outcome, 'stderr', None)
@@ -1347,7 +1567,102 @@ def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_c
             'finished_at': int(now()), 'redaction': REDACTION}
     try:
         receipt = store.sign(body)
-        store.save(receipt)
+        store.save(receipt, set_aside=unsound is not None)
+    except KeptReceiptsFull:
+        return _refused('receipt_not_stored', (
+            f'The receipt store already keeps {MAX_UNSOUND_KEPT} receipts set aside as tampered or unsafe, so this '
+            f'receipt was not stored and nothing was overwritten. To see them, with why each was kept, run '
+            f'`cli.py {KEPT_RECEIPTS_COMMAND} --store <the receipt folder>`; add --move to move them out of the '
+            f'store after you confirm (nothing is deleted).'))
     except (ValueError, OSError):
         return _refused('receipt_not_stored', 'The receipt could not be stored safely, so none was issued.')
-    return receipt
+    return receipt if unsound is None else dataclasses.replace(receipt, replaced_unsound=unsound)
+
+
+def private_kept_folder(parent, dated):
+    """`<parent>/kept-receipts/<dated>/`, both folders created 0700 when missing and checked to be private folders of
+    this user, never links (b0886r1). The one layout for receipts kept outside the store; KeptAsideError otherwise."""
+    folder = Path(parent) / KEPT_FOLDER
+    for part in (folder, folder / dated):
+        try:
+            os.mkdir(part, 0o700)
+        except FileExistsError:
+            pass
+        info = os.lstat(part)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise KeptAsideError('the kept-receipts folder must be owned by this user, mode 0700, and not a link')
+    return folder / dated
+
+
+def kept_receipts_command(store_root, *, move=False, to=None, state_root=None, yes=False, ask=None, out=print,
+                          now=time.time):
+    """A3X4-2: the owner's `cli.py kept-receipts`. Lists the receipts kept aside as unsound with why each was kept,
+    and (batch 0.8.87 merge) the receipts already kept outside the store in `<store parent>/kept-receipts/<dated>/`
+    (b0886r1's upgrade moves them there whole). With `move`, moves the ones in the store (never deletes) into `to`
+    or the same private dated layout `<state_root>/kept-receipts/<date-time>/` (0700) after the owner confirms (typing
+    yes, or `yes=True`); the ones already outside the store stay where they are. Nothing is ever removed. Returns the
+    exit code."""
+    store = ReceiptStore(Path(os.path.abspath(store_root)))
+    try:
+        kept = store.kept_aside()
+    except (ValueError, OSError) as error:
+        out(f'The receipt folder {store.root} cannot be read safely ({error}), so nothing was listed or moved.')
+        return 1
+    if kept:
+        out(f'The receipt store {store.root} keeps {len(kept)} receipt(s) set aside (at most {MAX_UNSOUND_KEPT}); '
+            f'each did not load soundly, so it was kept as evidence instead of being overwritten:')
+        for name, kind, why in kept:
+            out(f'  - {name}: {kind}: {why}')
+    else:
+        out(f'The receipt store {store.root} keeps no receipts set aside. Nothing to do.')
+    try:
+        outside, more = store.moved_aside()
+    except (ValueError, OSError) as error:
+        out(f'The kept-receipts folder beside the store cannot be read safely ({error}), so it was not listed.')
+    else:
+        if outside:
+            out(f'{len(outside) + more} file(s) are kept outside the store in {store.root.parent / KEPT_FOLDER}; nothing '
+                f'deletes them, and --move leaves them where they are:')
+            for path, why in outside:
+                out(f'  - {path}: {why}')
+            if more:
+                out(f'  ... and {more} more there, not listed')
+    if not kept:
+        return 0
+    if not move:
+        out(f'Nothing was changed. While {MAX_UNSOUND_KEPT} are kept, a further tampered or unsafe receipt is not '
+            f'stored. To move them out of the store (nothing is deleted), run this command again with --move '
+            f'(optionally --to FOLDER; the default is a dated folder under the CoCoLo state).')
+        return 0
+    dated = None
+    if to is not None:
+        destination = Path(os.path.abspath(to))
+    elif state_root is not None:
+        dated = time.strftime('%Y-%m-%d-%H%M%S', time.localtime(now()))
+        destination = Path(state_root) / KEPT_FOLDER / dated
+    else:
+        out('No folder to move them to was given (--to FOLDER), so nothing was moved.')
+        return 1
+    out(f'They will be moved to {destination} (nothing is deleted).')
+    if not yes:
+        try:
+            answer = (ask or input)('Move them now? Type yes to move: ')
+        except EOFError:
+            answer = ''
+        if answer.strip().lower() not in ('y', 'yes'):
+            out('Nothing was moved (not confirmed).')
+            return 1
+    try:
+        if dated is not None:
+            os.makedirs(state_root, mode=0o700, exist_ok=True)  # as before: a missing owner state is created 0700
+            private_kept_folder(state_root, dated)  # the same private dated layout as b0886r1's moves
+        moved, left = store.move_kept_aside(destination)
+    except (ValueError, OSError) as error:
+        out(f'Stopped: {error}. Nothing was deleted or overwritten; anything already moved is in {destination}.')
+        return 1
+    out(f'Moved {len(moved)} file(s) to {destination}.')
+    if left:
+        out(f'{len(left)} file(s) stayed in the store because {destination} already has a file with that name '
+            f'(nothing was overwritten): ' + ', '.join(left))
+        return 1
+    return 0

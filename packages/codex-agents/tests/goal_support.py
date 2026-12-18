@@ -168,10 +168,11 @@ class FakeLauncher:
     def alive(self, orchestration_id):
         return orchestration_id.startswith("orch-") and orchestration_id[5:] in self.children
 
-    def finish(self, unit_id, ok=True, commit=None, verdict=None, findings=0, failure_class=None, provider=None):
+    def finish(self, unit_id, ok=True, commit=None, verdict=None, findings=0, failure_class=None, provider=None, **extra):
+        # **extra (S45e): further result fields a live launcher returns, e.g. outcome_record_id.
         self.children.pop(unit_id, None)
         self._results.append({"unit_id": unit_id, "ok": ok, "commit": commit, "verdict": verdict, "findings": findings,
-                              "failure_class": failure_class, "provider": provider})
+                              "failure_class": failure_class, "provider": provider, **extra})
 
     def poll(self):
         out, self._results = self._results, []

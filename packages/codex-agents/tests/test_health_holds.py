@@ -48,6 +48,7 @@ class HoldsTests(unittest.TestCase):
         from tests.test_learning_store import LearningStoreTests
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         fixture.ledger._connection.execute(
             "INSERT INTO run_holds(kind,project_id,identity,state,taken_at_ms) "
@@ -61,6 +62,7 @@ class HoldsTests(unittest.TestCase):
         from tests.test_learning_store import LearningStoreTests
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         fixture.ledger._connection.execute(
             'INSERT INTO host_run_bindings(project_id,handle_digest,run_id,assignment_digest,task_digest,'
@@ -79,6 +81,7 @@ class HoldsTests(unittest.TestCase):
         from codex_agents.ledger_owner import LedgerOwner
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         owner = LedgerOwner(ledger=fixture.ledger)
         return fixture, owner
@@ -250,7 +253,7 @@ class HoldsTests(unittest.TestCase):
         import subprocess
         repository = Path(__file__).resolve().parents[3]
         path = Path(__file__).with_name('lifetime_caps.json')
-        original = json.loads(subprocess.check_output(['git', 'show', '95ebe3a5:' + str(path.relative_to(repository))], cwd=repository))
+        original = json.loads(subprocess.check_output(['git', 'show', 'c29c2473:' + str(path.relative_to(repository))], cwd=repository))
         current = json.loads(path.read_text(encoding='utf-8'))
         # Decision 383's individually reviewed changes are explicit old -> new
         # fixtures, independent of the live registry. Every other value stays pinned.
@@ -357,6 +360,7 @@ class HoldsTests(unittest.TestCase):
         from tests.test_learning_store import LearningStoreTests
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         connection = fixture.ledger._connection
         target = 'prj_' + 'f' * 32
@@ -385,6 +389,7 @@ class HoldsTests(unittest.TestCase):
         from tests.test_learning_store import LearningStoreTests
         fixture = LearningStoreTests(methodName='runTest')
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(fixture.tearDown)
         from codex_agents.ledger_owner import LedgerOwner
         LedgerOwner(ledger=fixture.ledger)

@@ -418,7 +418,7 @@ class AuthorityTests(unittest.TestCase):
         # S39a evaluations and S39c project lifecycle routing.
         'history.learning_evaluation', 'history.learning_routing',
         'history.orchestration_report', 'history.capacity_report', 'history.result_reference',
-        'history.holds_report',
+        'history.holds_report', 'history.capacity_diagnostics',
         # T7 S2 (L14.1): learning-status reads this project's orchestrations from its store (s2fix, assertions.md).
         'history.orchestration_counts',
         # S44a: learning-status reads each provider's run-usage coverage from the project's service.
@@ -426,7 +426,9 @@ class AuthorityTests(unittest.TestCase):
         # B4t (DESIGN-0.4.0-B4-takeover D2.9, D2.8, H4b): the one new read and the owner stop for an update.
         'history.takeover_report', 'service.stop_for_update',
         # RS-B-B4t-2.1 (decision 485): the route a published attempt was opened with, read from its stored context.
-        'history.stored_route'})
+        'history.stored_route',
+        # UNFREEZE (UNF-2b): learning-restart-service's stop, accepted only if the journal is still as proven.
+        'service.stop_for_restart'})
 
     def test_operation_set_unchanged(self):
         self.assertEqual(self.OPERATIONS, history_api.HISTORY_OPERATIONS)

@@ -19,8 +19,9 @@ from setup_wizard import terminal_release  # noqa: E402
 # reviews, build and full-run logs, requirement notes, review responses, extra terminal builds, untracked files) is not shipped.
 # Exact paths only, except the directory prefixes below, which are matched against files Git tracks.
 TOP_FILES = ('setup.sh', 'README.md', 'LICENSE', 'NOTICE', 'CHANGELOG.md', 'SECURITY.md')
+# scripts/enforce.py: the installer loads it to install the orchestration guard (S53g), and the owner runs it for exceptions.
 SCRIPT_FILES = ('scripts/install.py', 'scripts/setup-wizard.py', 'scripts/attest.py', 'scripts/cocolo-terminal.py',
-                'scripts/terminal_supervisor.py')
+                'scripts/terminal_supervisor.py', 'scripts/enforce.py')
 PUBLIC_DOCS = ('docs/README.md', 'docs/getting-started.md', 'docs/using-it.md', 'docs/setup-wizard.md', 'docs/how-it-works.md',
                'docs/troubleshooting.md', 'docs/faq.md', 'docs/configuration.md', 'docs/manual-setup.md', 'docs/routing-table.md',
                'docs/run-states.md', 'docs/security-model.md', 'docs/service-api-development.md', 'docs/images/setup-welcome.svg',

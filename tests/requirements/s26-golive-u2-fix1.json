@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/s26/U2-FIX-R1.md",
+ "requirements": [
+  {
+   "id": "GL-ID-1-FINAL",
+   "source": "tests/requirements/s26-golive-u2-fix1.json#GL-ID-1-FINAL",
+   "statement": "H1/L3: Each launch token has at most one after-observation decision under the launcher lock. A mismatch or held login cannot be admitted, repeats are refused, and decided tokens release their retained binding."
+  },
+  {
+   "id": "GL-ID-1-PREFLIGHT",
+   "source": "tests/requirements/s26-golive-u2-fix1.json#GL-ID-1-PREFLIGHT",
+   "statement": "M1/L2: Read the selected provider identity from the existing account service before registration. A different valid bound identity, missing identity or held login refuses before any run slot, writer reservation, lease or claim; no fallback deviation."
+  },
+  {
+   "id": "GL-ID-1-FIXTURE",
+   "source": "tests/requirements/s26-golive-u2-fix1.json#GL-ID-1-FIXTURE",
+   "statement": "L1: Sign-in fixtures bind one fixed fake-provider identity, never rebind observations or clear holds, and retain the real admission and observation checks."
+  },
+  {
+   "id": "GL-ID-1-STORE",
+   "source": "tests/requirements/s26-golive-u2-fix1.json#GL-ID-1-STORE",
+   "statement": "L3: Bind and mismatch hold use the same cross-process lock; bound-identity reads create no folders or files."
+  }
+ ]
+}

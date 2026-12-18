@@ -94,3 +94,7 @@ goal controls append commands with full method action and params. Runner applies
 and acknowledges them. Proposals are the core's bounded intake exception to the
 runner-only goal record writer rule; runner applies/refuses them under the shared
 records lock. No runner interface is implemented here.
+
+## Raw evidence removed (decision 1017)
+
+7 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): R2-green.txt, R2-red.txt, R3-bytes-red.txt, R3-green.txt, R3-red.txt, R3-types-red.txt, red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

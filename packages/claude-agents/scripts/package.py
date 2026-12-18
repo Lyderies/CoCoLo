@@ -18,10 +18,11 @@ def main() -> int:
     parser.add_argument("--target", required=True, type=Path)
     parser.add_argument("--previous-source", type=Path)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--project-lock-fd", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         result = package_operation(
-            SOURCE_ROOT, args.target.absolute(), args.operation, apply=args.apply,
+            SOURCE_ROOT, args.target.absolute(), args.operation, apply=args.apply, writer=args.project_lock_fd,
             previous_source_root=(args.previous_source.absolute()
                                   if args.previous_source else None),
         )

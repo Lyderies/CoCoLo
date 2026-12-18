@@ -1,14 +1,14 @@
 {
-  "status": "owner-build-required",
+  "status": "approved-image-activation-blocked",
   "origin": "reviewed-local-recipe",
-  "output_image": null,
-  "base_image": null,
+  "output_image": "localhost/cocolo-child@sha256:f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f",
+  "base_image": "docker.io/library/alpine@sha256:b5ac4df5e99669dffdfe70f57cf3002dc86c84de66424814811c8c035428ed4a",
   "git_minimum": "2.50.1",
   "inputs": {
-    "base": "exact sha256 required from owner review",
-    "git": "local reviewed artifact >=2.50.1 and sha256",
-    "claude": "reviewed local client artifact and sha256",
-    "codex": "reviewed local client artifact and sha256"
+    "base": "Alpine 3.25.1 arm64 (base_image digest)",
+    "git": "git 2.56.1 (apk)",
+    "claude": "claude 2.1.345 musl, PGP-signed, key 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE",
+    "codex": "codex 0.177.3 musl, signed by openai/codex rust-release.yml"
   },
   "required_tools": [
     "git",
@@ -34,5 +34,18 @@
     "Verify Python tmpfs probe, shell gate, unshare denial and engine --init compatibility.",
     "Record output image content digest and review provenance; configure only exact repository@sha256 reference after owner sign-in tests."
   ],
-  "environment": {}
+  "environment": {
+    "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "USE_BUILTIN_RIPGREP": "0"
+  },
+  "engine_environment": [
+    "container",
+    "HOSTNAME",
+    "HOME"
+  ],
+  "provenance": {
+    "image_id": "23d5afad0c291c5baecb29467edba350085833587d79707a2d1a685a188c36a1",
+    "review_run": "reviews/040-g1-image-decision-run-20261216-224415 (control project)",
+    "scope": "image content approved only; unshare denial, --init, owner sign-ins and activation not yet passed"
+  }
 }

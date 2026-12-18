@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/a2m1/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "A2M1-1",
+   "source": "tests/requirements/a2m1.json#A2M1-1",
+   "statement": "No child launched by CoCoLo, on any provider, purpose or path, receives a COCOLO_* variable (any case) other than the process-custody markers COCOLO_RUN_TAG, COCOLO_TEST_CUSTODY and COCOLO_TEST_UNIT_TOKEN: child_launch removes them once, right after copying the environment, so every return path gets it, without changing the caller's mapping; the container client that streams a bridge child's output starts without them too."
+  }
+ ]
+}

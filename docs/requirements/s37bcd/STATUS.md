@@ -19,3 +19,7 @@ Primary remainder: affected run, test_reply_shape_live (--profile soak), lifecyc
 - S37c / S37-R4b: all drained decisions use `_capacity_clock_reference` (static) (test_drained_uses_account_clock_for_crashed_claim, test_capture_and_revalidation_use_account_clock, test_update_check_uses_account_clock).
 - S37d / S37-R4c: test_one_lock_covers_drain_stop_and_later_admission, test_prepared_claim_cannot_commit_after_stop, test_foreign_callers_cannot_stop_an_active_claim.
 - Assertions changed: none (refusal_steps matrix gained the route_stale pair; assertions.md). Details: requirements.md, VERIFICATION.md, verification.json.
+
+## Raw evidence removed (decision 1017)
+
+16 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): green-core.txt, green-final-fixed.txt, green-final.txt, green-focused.txt, green-initial.txt, green-large-backups.txt, green-records.txt, green-vocabulary-extra.txt, green-vocabulary-safe.txt, green-vocabulary.txt, red-clock-errors.txt, red-provider-refresh.txt, red-update-check.txt, red.txt, round2-regressions-green.txt, round2-regressions-red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

@@ -160,7 +160,8 @@ class ClaudeChildRecordAfterHandOverTests(HandOver, ClaudeChildHarness):
     def run_child(self, context, route_path, run_handle):
         self.assertEqual(('claude', 'bridge'), tuple(json.loads(Path(route_path).read_text())[n]
                                                      for n in ('provider', 'dispatch')))
-        self.frames('claude', [init_frame(), result_frame()])
+        model = json.loads(Path(route_path).read_text())['model']
+        self.frames('claude', [init_frame(model=model), result_frame()])
         dispatched = self.dispatch_claude(context, route_path, run_handle)
         self.assertEqual('result', dispatched['bridge_report']['outcome'])
         return dispatched

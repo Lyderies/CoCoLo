@@ -11,10 +11,12 @@ import os
 from pathlib import Path
 import queue
 import stat
+import sys
 import threading
+import weakref
 
 from .preparation_reasons import PREPARATION_STAGE_REASONS
-from . import bridge
+from . import bridge, contained_custody
 from .codex_worker import MAX_INPUT_BYTES, CodexWorkerError, CodexWorkerPool, _decode_input
 from .contracts import validate_assignment
 from .history_api import HistoryClient
@@ -46,6 +48,16 @@ class PreparationError(RuntimeError):
         super().__init__(self.reason_code)
 
 
+def require_contained_owner(runtime, owner):
+    """One off-state and ownership guard for every contained admission entry."""
+    from .runner import runner_refused
+    if (runner_refused() or owner is None or runtime is None
+            or getattr(runtime, '_custody_launcher', None) is not owner
+            or runtime not in getattr(owner, '_preparation_runtimes', ())
+            or runtime.launch_config is not owner.config):
+        raise PreparationError('preparation_not_authorized')
+
+
 @dataclass(frozen=True)
 class PreparationLimits:
     workers: int
@@ -73,6 +85,58 @@ class PreparedCodexInputs:
     export_info: tuple
     inputs_digest: str
     client_identity: tuple
+    export: Path | None = None
+    _owner: object = field(default=None, compare=False, repr=False, kw_only=True)
+    _retired: bool = field(default=False, init=False, compare=False, repr=False)
+
+
+_PREPARATION_OWNERS_LOCK = threading.RLock()
+_PREPARATION_OWNERS = weakref.WeakValueDictionary()
+
+
+def preparation_at(source):
+    """Live preparation identity, independent of a launcher's local rows."""
+    with _PREPARATION_OWNERS_LOCK:
+        exact = _PREPARATION_OWNERS.get(source)
+        if exact is not None:
+            return exact
+        for root, prepared in tuple(_PREPARATION_OWNERS.items()):
+            if os.path.commonpath((root, source)) == root:
+                return prepared
+        return None
+
+
+def claim_preparation(prepared, owner):
+    """Exclusive authority persists while the lane retains the preparation, including removal."""
+    sources = (os.path.realpath(prepared.workspace), os.path.realpath(prepared.export))
+    with _PREPARATION_OWNERS_LOCK:
+        if prepared._retired or prepared._owner is not None and prepared._owner is not owner:
+            raise PreparationError('preparation_not_authorized')
+        if any((previous := _PREPARATION_OWNERS.get(source)) is not None and previous is not prepared
+               for source in sources):
+            raise PreparationError('preparation_not_authorized')
+        object.__setattr__(prepared, '_owner', owner)
+        for source in sources:
+            _PREPARATION_OWNERS[source] = prepared
+
+
+def verify_contained_mount(prepared, *, remove_created):
+    """Launcher gate AFTER create, BEFORE start; remove the created child on refusal.
+
+    The launcher must call this with the original prepared inputs and its own
+    created-container cleanup callback. Mount inspection remains mandatory.
+    Private preparation custody stays with the lane until child removal proves
+    it is safe to discard; a cleanup error must also prevent start.
+    """
+    try:
+        contained_custody.check_contained_export(prepared.workspace, prepared.export)
+    except (ValueError, OSError, TypeError):
+        try:
+            remove_created()
+        except BaseException as cleanup_error:
+            print('Contained created-child cleanup failed; custody retained.', file=sys.stderr)
+            raise PreparationError('preparation_not_authorized') from cleanup_error
+        raise PreparationError('preparation_not_authorized') from None
 
 
 class PreparationHandle:
@@ -86,6 +150,7 @@ class _Artifact:
     export_info: tuple
     inputs_digest: str
     client_identity: tuple
+    export: Path
 
 
 @dataclass(repr=False)
@@ -99,7 +164,9 @@ class _Job:
     workspace: Path | None = None
     prepared: PreparedCodexInputs | None = None
     prepared_snapshot: tuple | None = None
+    prepared_identity: tuple | None = None
     reason: str | None = None
+    runtime: object = None
 
 
 class _Slot:
@@ -129,6 +196,20 @@ def preparation_payload(prospective, project_root, bundle_root, environ, *, expe
 
 
 def _remove(workspace):
+    # Keep the private custody record until the shared run is observed absent.
+    # Failed removal stays chargeable/retryable through the original workspace.
+    try:
+        workspace.lstat()
+    except FileNotFoundError:
+        return _absent_workspace_proves_cleanup(workspace)
+    except BaseException:
+        return False
+    try:
+        if contained_custody.remove_contained_run(workspace) is False:
+            return False
+    except BaseException:
+        print('Contained cleanup unproved; private custody retained for retry.', file=sys.stderr)
+        return False
     try:
         remove_private_directory(workspace)
     except BaseException:
@@ -138,10 +219,32 @@ def _remove(workspace):
     try:
         workspace.lstat()
     except FileNotFoundError:
+        # Shared cleanup was proved above. Only now may external custody go.
+        marker = contained_custody.contained_custody_marker(workspace)
+        try:
+            marker_info = marker.lstat()
+        except FileNotFoundError:
+            return True
+        except BaseException:
+            return False
+        try:
+            contained_custody.discard_contained_marker(workspace, identity=[marker_info.st_dev, marker_info.st_ino])
+        except BaseException:
+            return False
         return True
     except BaseException:
         pass
     return False
+
+
+def _absent_workspace_proves_cleanup(workspace):
+    try:
+        contained_custody.contained_custody_marker(workspace).lstat()
+    except FileNotFoundError:
+        return True  # PREPCLEAN-4: an absent host workspace is already clean.
+    except BaseException:
+        return False
+    return False  # Lost contained custody cannot prove shared removal.
 
 
 def _write_owner_marker(workspace, marker):
@@ -178,7 +281,7 @@ def _write_owner_marker(workspace, marker):
 
 
 def remove_recorded_workspace(recorded):
-    """Remove a folder an earlier service recorded as not yet removed (PREPCLEAN-4); True once it is observed absent.
+    """Remove a folder an earlier service recorded as not yet removed (PREPCLEAN-4); True once host absence or contained cleanup is proven.
 
     The record is data from the store, never trusted as a path: only this host's own preparation folder (a real
     directory of this user, named `prepare-*`, directly in the scratch container) is removed. A record that names
@@ -193,7 +296,7 @@ def remove_recorded_workspace(recorded):
         try:
             info = os.lstat(path)
         except FileNotFoundError:
-            return True
+            return _absent_workspace_proves_cleanup(path)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or os.path.realpath(container) != str(container):
             return False
     except Exception:
@@ -232,9 +335,15 @@ def _worker_input(prospective, endpoint, supplied=None):
     return parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
 
 
-def _build(payload, scope, marker=None):
+def _build(payload, scope, marker=None, *, contained=False, runtime=None):
     workspace, started, stage = None, False, 'decode'
     try:
+        if type(contained) is not bool or (contained and runtime is None):
+            raise PreparationError('preparation_invalid_input')
+        if contained:
+            from .runner import runner_refused
+            if runner_refused():
+                raise PreparationError('preparation_not_authorized')
         value = parse_bounded_json(payload, max_bytes=MAX_INPUT_BYTES)
         if (type(value) is not dict or value.keys() != {'prospective', 'project_root', 'bundle_root',
                 'environ', 'expected_export_commit', 'history_endpoint', 'worker_result'}):
@@ -285,30 +394,35 @@ def _build(payload, scope, marker=None):
         stage = 'workspace'
         workspace = bridge.private_workspace('prepare-', claude=claude, project_root=root)
         _write_owner_marker(workspace, marker)
+        export = contained_custody.contained_export(workspace, runtime) if contained else workspace/'export'
         try:
-            metadata = bridge.export_committed_snapshot(root, paths, workspace/'export',
-                expected_commit=value['expected_export_commit'])
+            metadata = bridge.export_committed_snapshot(root, paths, export,
+                expected_commit=value['expected_export_commit'],
+                **({'contained_workspace': workspace} if contained else {}))
         except Exception:
             raise PreparationError('preparation_export_failed') from None
         stage = 'worker_result'
-        worker_path = None if worker_result is None else bridge.place_worker_result(workspace/'export', worker_result)
-        refusal = adapter.preparation_refusal(bridge, environment, workspace / 'export', identity[0], workspace)
+        worker_path = None if worker_result is None else bridge.place_worker_result(export, worker_result,
+            **({'contained_workspace': workspace} if contained else {}))
+        refusal = adapter.preparation_refusal(bridge, environment, export, identity[0], workspace)
         if refusal is not None:
             raise PreparationError(refusal)
+        if contained:
+            contained_custody.check_contained_export(workspace, export)
         stage = 'client_recheck'
         if resolve_client(provider, untrusted=[root]) != identity:
             raise PreparationError('preparation_client_changed')
         stage = 'body'
         body = canonical_json({'task': prospective.task, 'route': route, 'assignment': assignment,
             'parent_grant': prospective.parent_grant, 'schema': None if schema is None else schema.decode('utf-8'),
-            'export': str(workspace/'export'), 'control': str(workspace/'control'), 'executable': identity[0],
+            'export': str(export), 'control': str(workspace/'control'), 'executable': identity[0],
             'environ': environment, 'role_prompt': role_prompt, 'worker_result_path': worker_path})
         if len(body) > MAX_INPUT_BYTES:
             raise PreparationError('preparation_invalid_input')
         stage = 'decode_check'
         _decode_input(body)  # The original execution decoder must accept it before account readiness.
         artifact = _Artifact(body, workspace, (metadata['file_count'], metadata['commit'], metadata['manifest_digest']),
-            open_inputs_digest(assignment, prospective.task, route, prospective.parent_grant), identity)
+            open_inputs_digest(assignment, prospective.task, route, prospective.parent_grant), identity, export)
         return artifact, None, workspace, False
     except BaseException as error:
         # No exception text, traceback or rejected/private input is retained: only the
@@ -323,13 +437,18 @@ def _build(payload, scope, marker=None):
 
 
 class CodexPreparationLane:
-    def __init__(self, scope, pool, limits, *, authorizer=None):
+    def __init__(self, scope, pool, limits, *, authorizer=None, contained=False, runtime=None, launch_owner=None):
         if (type(scope) is not OrchestrationScope or type(pool) is not CodexWorkerPool
-                or type(limits) is not PreparationLimits or (authorizer is not None and not callable(authorizer))):
+                or type(limits) is not PreparationLimits or (authorizer is not None and not callable(authorizer))
+                or type(contained) is not bool or (contained and runtime is None)):
             raise PreparationError('preparation_invalid_input')
+        if contained:
+            require_contained_owner(runtime, launch_owner)
         pool._owner()
         limits.__post_init__()
         self._limits = PreparationLimits(limits.workers, limits.retained_bytes, limits.export_bytes)
+        self._contained, self._runtime = contained, runtime
+        self._launch_owner = launch_owner
         self._reserved_bytes = self._reserved_export_bytes = 0
         self._scope, self._pool, self._authorizer = OrchestrationScope(**scope.as_data()), pool, authorizer
         self._pid, self._owner_thread = os.getpid(), threading.current_thread()
@@ -388,6 +507,8 @@ class CodexPreparationLane:
         try:
             job = _Job(context, context.payload, None)
             self._authorize(job)
+            if self._contained:
+                job.runtime = self._launch_owner.preparation_runtime()
             with self._lock:
                 slot = next((s for s in self._slots if s.current is None and s.thread.is_alive()), None)
                 if (slot is None or self._reserved_bytes+MAX_PREPARATION_BYTES > self._limits.retained_bytes
@@ -417,9 +538,15 @@ class CodexPreparationLane:
                     self._authorize(job)
                     worker = self._pool.prepare(job.artifact.payload, client_sha256=job.artifact.client_identity[1])
                     job.prepared = PreparedCodexInputs(worker, job.workspace, job.artifact.export_info,
-                        job.artifact.inputs_digest, job.artifact.client_identity)
+                        job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export,
+                        _owner=self._launch_owner)
+                    # Save worker custody before any fallible contained identity check.
                     job.prepared_snapshot = (worker, job.workspace, job.artifact.export_info,
-                        job.artifact.inputs_digest, job.artifact.client_identity)
+                        job.artifact.inputs_digest, job.artifact.client_identity, job.artifact.export)
+                    if self._contained:
+                        claim_preparation(job.prepared, self._launch_owner)
+                        contained_custody.check_contained_export(job.workspace, job.artifact.export)
+                        job.prepared_identity = tuple(contained_custody.folder_identity(job.artifact.export))
                     self._authorize(job)
                     with self._lock:
                         job.artifact, job.state = None, 'ready'
@@ -445,8 +572,17 @@ class CodexPreparationLane:
                     raise PreparationError('preparation_not_ready')
                 value = job.prepared
                 if (value.worker, value.workspace, value.export_info, value.inputs_digest,
-                        value.client_identity) != job.prepared_snapshot:
+                        value.client_identity, value.export) != job.prepared_snapshot:
                     raise PreparationError('preparation_not_authorized')
+                if self._contained:
+                    try:
+                        contained_custody.check_contained_export(value.workspace, value.export)
+                        if tuple(contained_custody.folder_identity(value.export)) != job.prepared_identity:
+                            raise ValueError('prepared export changed identity')
+                    except (ValueError, OSError):
+                        raise PreparationError('preparation_not_authorized') from None
+                if self._launch_owner is not None:
+                    self._launch_owner.register_preparation(value, job.runtime)
                 return value
         finally:
             self._busy = False
@@ -579,7 +715,8 @@ class CodexPreparationLane:
                         job.state = 'exporting'
                     marker = self._marker
                 if state == 'queued':
-                    artifact, reason, workspace, unknown = _build(job.payload, self._scope, marker)
+                    artifact, reason, workspace, unknown = _build(job.payload, self._scope, marker,
+                        contained=self._contained, runtime=job.runtime)
                     with self._lock:
                         job.artifact, job.reason, job.workspace = artifact, reason, workspace
                         cleanup = artifact is not None and (job.cancelled or self._closing)
@@ -592,7 +729,14 @@ class CodexPreparationLane:
                         continue
                 elif state != 'cleanup':
                     raise PreparationError()
-                clean = _remove(job.workspace)
+                # The production launch owner serializes with create/start and proves
+                # every associated child gone before any contained tree is touched.
+                try:
+                    authorized = (self._launch_owner.stop_preparation(job.workspace)
+                                  if self._launch_owner is not None else not self._contained)
+                    clean = authorized and _remove(job.workspace)
+                except Exception:
+                    clean = False  # Keep this slot alive so retry_cleanup can try again.
                 with self._lock:
                     job.artifact = None
                     if clean:

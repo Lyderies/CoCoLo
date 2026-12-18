@@ -14,7 +14,9 @@ from tests.test_bridge import RATE_LIMIT, BridgeTestCase, init_frame, result, re
 
 from codex_agents import bridge
 
-DISABLED_NAMES = ("cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-plugin-authoring", "cc-plugin-easel")
+# S47D-2 (docs/requirements/s47d/assertions.md A2): cc-plugin-verbs (Claude Code 2.1.333+) is switched off too.
+DISABLED_NAMES = ("cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-plugin-authoring", "cc-plugin-easel",
+                  "cc-plugin-verbs")
 STRUCTURED = ["StructuredOutput", "Read", "Glob", "Grep"]
 
 
@@ -125,10 +127,12 @@ class InitCheckTests(unittest.TestCase):
                 self.assertEqual("additional_directories_present",
                                  self.check(frame_2_1_323(additional_directories=value)))
 
-    def test_CI_2_an_older_client_without_those_keys_still_passes(self):
+    def test_CI_2_S47C_6_a_client_without_permission_mode_stops_the_child(self):
+        # Changed for S47C-6 (requirement): a missing permissionMode fails closed instead of being skipped.
         frame = init_frame(model="claude-haiku-5-5", tools=[], claude_code_version="2.1.311")
-        self.assertNotIn("permissionMode", frame)
-        self.assertIsNone(self.check(frame))
+        del frame["permissionMode"]
+        self.assertNotIn("additional_directories", frame)
+        self.assertEqual("permission_mode_mismatch", self.check(frame))
 
     def test_CI_4_only_a_plain_version_is_recorded(self):
         self.assertEqual("2.1.323", bridge._init_client_version(frame_2_1_323()))
@@ -141,14 +145,15 @@ class InitCheckTests(unittest.TestCase):
 class ChildInitTests(BridgeTestCase):
     """CI-1 and CI-3 for a routed child: the real-settings frame runs to its result, a disallowed one stops."""
 
-    def run_with(self, first):
+    def run_with(self, init_changes):
         route, assigned, handle = self.claude_run()
-        self.frames("claude", [first, {"sleep": 30}, result_frame()])
+        init = frame_2_1_323(**{"model": route["model"], "tools": STRUCTURED, **init_changes})
+        self.frames("claude", [init, {"sleep": 30}, result_frame()])
         return self.dispatch(route, assigned, handle)["bridge_report"]["outcome"]
 
     def test_CI_1_a_child_with_the_real_settings_frame_runs_to_its_result(self):
         route, assigned, handle = self.claude_run()
-        init = frame_2_1_323(model="claude-opus-5-5", tools=STRUCTURED)
+        init = frame_2_1_323(model=route["model"], tools=STRUCTURED)
         self.frames("claude", [init, RATE_LIMIT, result_frame()])
         output = self.dispatch(route, assigned, handle)
         report = output["bridge_report"]
@@ -156,15 +161,11 @@ class ChildInitTests(BridgeTestCase):
         self.assertEqual(result(), output["result"])
 
     def test_CI_3_a_child_stops_with_the_reason_of_the_violation(self):
-        model = "claude-opus-5-5"
         cases = {
-            "init_plugin_not_allowed": frame_2_1_323(model=model, tools=STRUCTURED,
-                                                      plugins=[builtin("cc-plugin-sec-default")]),
-            "init_plugin_not_disabled": frame_2_1_323(model=model, tools=STRUCTURED,
-                                                       plugins=[PRIVACY, builtin("cc-plugin-telemetry")]),
-            "init_permission_mode_mismatch": frame_2_1_323(model=model, tools=STRUCTURED, permissionMode="default"),
-            "init_additional_directories_present": frame_2_1_323(model=model, tools=STRUCTURED,
-                                                                  additional_directories=["/x"]),
+            "init_plugin_not_allowed": {"plugins": [builtin("cc-plugin-sec-default")]},
+            "init_plugin_not_disabled": {"plugins": [PRIVACY, builtin("cc-plugin-telemetry")]},
+            "init_permission_mode_mismatch": {"permissionMode": "default"},
+            "init_additional_directories_present": {"additional_directories": ["/x"]},
         }
         for reason, init in cases.items():
             with self.subTest(reason=reason):

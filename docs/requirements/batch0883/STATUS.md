@@ -232,3 +232,7 @@ No release entry, older version, workflow, schema, runtime limit or refusal was 
   sessions and subprocesses returned, and the copied executable/scratch files
   were removed. No commit, live install, push or service change.
 
+
+## Raw evidence removed (decision 1017)
+
+23 raw evidence file(s) were kept in this folder (2026-12-04): b7b-counter-red.log, b7b-runtime-green.log, ci2-admission-after.log, ci2-admission-before.log, ci2-admission-probe-green.log, ci2-admission-probe.log, ci2-catalogue.log, ci2-codex-final.log, ci2-guards-after.log, ci2-guards-before.log, ci2-journal-after.log, ci2-journal-before.log, ci2-metadata.log, ci2-root-final.log, ci2-s33e-after.log, ci2-s33e-before.log, ci2-sql-deadlines.log, crash-r2-catalogue.log, crash-r2-metadata.log, crash-r2-ruff.log, install-journal-green.log, install-journal-linux-green.log, install-journal-linux-red.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

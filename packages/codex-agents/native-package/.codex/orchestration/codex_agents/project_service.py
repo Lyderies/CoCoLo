@@ -275,7 +275,14 @@ def serve_project(state_root, project_root, *, stopped=None, idle_stop_ns=IDLE_S
                   liveness=LIVENESS):
     """Run the host until a signal, idleness, withdrawal or a writer fault; return a closed report."""
 
+    from .git_admission import admission_authority
     state = CollectorPaths(state_root)
+    with admission_authority(state.root):
+        return _serve_project(state, project_root, stopped=stopped, idle_stop_ns=idle_stop_ns,
+                              bundle_root=bundle_root, liveness=liveness)
+
+
+def _serve_project(state, project_root, *, stopped, idle_stop_ns, bundle_root, liveness):
     root = _canonical_project_root(Path(project_root))
     try:
         project_id = CollectorClient(state.socket, timeout=2).project(root)
@@ -322,7 +329,9 @@ def serve_project(state_root, project_root, *, stopped=None, idle_stop_ns=IDLE_S
         stopped = lambda: bool(stopping)  # noqa: E731
 
     def finished():
-        if stopped() or host.stopping_for_update():
+        # UPD-0888-13 + UNF (BATCH-0888 merge): one act point decides a waiting idle-only update stop, then acts on an
+        # accepted restart stop within its window; each keeps its own checks (service_host.service_stop_due).
+        if stopped() or host.service_stop_due():
             return True
         if host.faulted():
             # O10 D13: its result writer faulted, so every later store call is refused for good.

@@ -485,6 +485,7 @@
   "inventory",
   "learning-bind-host-agent",
   "learning-observe-host-run",
+  "learning-restart-service",
   "route"
  ],
  "x-steps": [

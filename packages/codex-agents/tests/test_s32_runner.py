@@ -10,12 +10,37 @@ import tests.support  # noqa: F401
 from test_framework import requirements
 
 
+def load_owner_policy_fixture(case, overrides):
+    """Policy-file validation uses a real owner-state file after OD-1; it never imports a project file."""
+    import json
+    from codex_agents import runner_policy, runner_store
+    from codex_agents.learning_store import LearningLedger, LearningState
+    state_tmp = tempfile.TemporaryDirectory()
+    case.addCleanup(state_tmp.cleanup)
+    state = LearningState(Path(state_tmp.name).resolve() / 'owner')
+    project = case.project.resolve()
+    ledger = LearningLedger(state)
+    try:
+        ledger.register_project(project, now_ms=1)
+    finally:
+        ledger.close()
+    store = runner_store.open_store(project, state.root)
+    store.write(runner_policy.POLICY_NAME, json.dumps(overrides))
+    return case.mod.load_policy(project=project, state_root=state.root)
+
+
 class RunnerTests(unittest.TestCase):
     __why_not_scenario__ = 'Focused runner boundaries complement the end-to-end fake-process scenarios.'
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.project = Path(self.tmp.name)
+        from unittest import mock
+        from codex_agents import collector_paths
+        owner = tempfile.TemporaryDirectory()
+        self.addCleanup(owner.cleanup)
+        self.owner_state = Path(owner.name).resolve()
+        self.enterContext(mock.patch.object(collector_paths, 'default_state_root', return_value=self.owner_state))
         try:
             self.mod = importlib.import_module('codex_agents.runner')
         except ModuleNotFoundError:
@@ -29,6 +54,8 @@ class RunnerTests(unittest.TestCase):
                    children_check=None, max_handoffs_per_hour=8, stop_after_handoffs=2,
                    close_wait_s=0.2, first_context_max=300000)
         r = self.mod.Runner(self.project, pol, out=io.StringIO(), registry=registry, catalogue=catalogue)
+        # Native/fake adapter unit fixture; real owner-run authorization is covered by test_g4f6_owner.
+        r._require_contained_owner = Mock()
         self.addCleanup(r.shutdown)
         return r
 
@@ -189,8 +216,9 @@ with patch.object(builtins,'open',side_effect=AssertionError('file I/O')), \\
         adapter = registry.resolve_provider('stubprov')
         adapter.open_runner_session = lambda policy: transport
         with using_context(registry, catalogue):
-            policy = self.mod.load_policy(self.project / 'policy.json')
+            policy = load_owner_policy_fixture(self, {'default_model': 'stub-model-1', 'default_effort': 'high'})
         r = self.mod.Runner(self.project, policy, out=io.StringIO(), registry=registry, catalogue=catalogue)
+        r._require_contained_owner = Mock()  # fake third-provider unit fixture, not an admitted owner run
         self.addCleanup(r.shutdown)
         self.assertTrue(r.begin_session('stubprov', 'stub-model-1', 'high', 'begin'))
         transport.start.assert_called_once_with('stub-model-1', 'high', self.project)

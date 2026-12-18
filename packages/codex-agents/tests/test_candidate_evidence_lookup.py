@@ -247,7 +247,7 @@ class CandidateEvidenceLookupTests(AppendLookupTests):
             with self.subTest(error=type(error).__name__):
                 with mock.patch.object(subprocess, 'run', side_effect=error):
                     with self.assertRaisesRegex(AssertionError,
-                                                r'AP3 compatibility needs previous Codex release 0\.8\.61 source commit 782a7eed'):
+                                                r'AP3 compatibility needs previous Codex release 0\.8\.61 source commit 2a45bdb3'):
                         self.test_AP3_indexed_copy_opens_reads_and_appends_with_real_previous_release()
 
     @requirements('AP3', why_not_scenario='Extract recorded prior release source and reopen an indexed ledger copy in a real subprocess.')

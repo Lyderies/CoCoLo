@@ -61,7 +61,7 @@ outbox/stale collector plus ledger tests to S36f.
 
 ## Evidence
 
-- [red-evidence.json](red-evidence.json): all 80 tests run with expectedFailure disabled;
+- red-evidence.json (raw file, kept privately by the owner): all 80 tests run with expectedFailure disabled;
   every test is genuinely red in its body, with a verified missing-behavior reason.
   The 48 runner tests preserve the original `self.fail` diagnostic with the underlying
   exact `codex_agents.orch_goal` ModuleNotFoundError; 26 core tests fail for missing
@@ -107,7 +107,7 @@ From this worktree's root (no install or provider executable required):
 
 ```sh
 PY=~/Code/temp/cocolo-tfvenv/bin/python
-COCOLO_SKIP_REAL_PODMAN=1 "$PY" -B scripts/check_s36a_pending.py --output docs/requirements/s36a/red-evidence.json
+COCOLO_SKIP_REAL_PODMAN=1 "$PY" -B scripts/check_s36a_pending.py --output red-evidence.json (raw file, kept privately by the owner)
 COCOLO_SKIP_REAL_PODMAN=1 "$PY" -B scripts/parallel_tests.py --jobs 2 \
   --module codex:tests.test_orch_16_goal \
   --module codex:tests.test_core_api_goal \
@@ -157,3 +157,7 @@ The earlier evidence files and timing table above describe the initial port run.
 `~/Code/temp/cocolo-lintvenv/bin/ruff check .` passed after these corrections.
 LOW's fixture descriptions now disclose the line-140 home-path placeholder written
 with ~. No owner decision is needed.
+
+## Raw evidence removed (decision 1017)
+
+2 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): module-run.log, red-evidence.json. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

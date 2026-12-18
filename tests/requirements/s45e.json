@@ -1,0 +1,6 @@
+{
+ "requirements": [
+  {"id": "S45E-LINK-1", "statement": "A finished review unit whose launcher result carries outcome_record_id (the CoCoLo outcome record of that review run, in the ledger identifier shape) records its goal review evidence with that id as source, so the evidence's ledger copy names the review outcome (source_record_id) and the ledger links outcome -> evidence (S36F-LINEAGE). Without one, or with one that is not a ledger identifier, the source stays the unit id as before. Authority: RT-16 (D1359), control-project DESIGN-0.4.0-S45e-evidence-record.md."},
+  {"id": "S45E-LINK-2", "status": "planned", "statement": "The live goal launcher (S36h) returns the CoCoLo outcome record id of each review run it launched as outcome_record_id in that unit's result. Authority: RT-16 (D1359); built with S36h's live wiring."}
+ ]
+}

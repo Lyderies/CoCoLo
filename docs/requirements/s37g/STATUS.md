@@ -60,3 +60,7 @@ Each row below names a failing base check that is now green, in `tests.test_s37_
 - Requirements generated twice byte-identically after final registration; `root:test_generate_test_metadata` confirms consistency. The new module is registered in layers/stages/timings; all 15 IDs have catalogue sources/checks. Lifetime-cap guard passes. Full-repository ruff and `git diff --check` pass.
 - Existing assertions changed: **none**; `assertions.md` records the comment-only existing-test edit. No validated code/vocabulary removed.
 - Native/socket modules and live installation proof remain for primary/owner as the brief requires; full named list and failure handoff are in `primary-socket-checks.md`. No provider CLI, real podman, network, live install or real project store was used. The two indirect native-service attempts above are explicitly disclosed; no socket-enabled validation is claimed.
+
+## Raw evidence removed (decision 1017)
+
+9 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): green-core.txt, green-final.txt, green-fix2.txt, green-records.txt, red-baseline.txt, red-final-baseline.txt, red-narrow-adapter.txt, red-native-8a.txt, red-real-lane-8a.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

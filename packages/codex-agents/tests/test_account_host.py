@@ -33,6 +33,8 @@ from codex_agents.service_enrollment import EnrollmentError, enrollment_preamble
                      'account signature workers need the reviewed macOS sandbox')
 class AccountHostTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
         temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         self.addCleanup(temporary.cleanup)
         self.base = Path(temporary.name)

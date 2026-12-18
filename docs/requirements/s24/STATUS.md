@@ -111,3 +111,7 @@ fake podman; `container_launch.SETTINGS` stays None; no VERSION bump and no rele
 - Modules run here (named, COCOLO_SKIP_REAL_PODMAN=1): test_test_receipt, test_lifetime_cap_guard,
   test_runtime_release, test_s17c_installed_catalogue, test_provider_restrictions, root test_generate_test_metadata,
   root test_test_framework_guards: all green except the expected digest mismatch; ruff check . clean.
+
+## Raw evidence removed (decision 1017)
+
+7 raw evidence file(s) were kept in this folder (2026-11-28 to 2026-12-04): green-r2.txt, green-r3.txt, green.txt, red-r2.txt, red-r3.txt, red.txt, timings.json.run.json. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

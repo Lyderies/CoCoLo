@@ -7,6 +7,7 @@ import importlib.util
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -207,6 +208,11 @@ def git_changes(project, paths: list[str], why: list | None = None, *, resume_in
         return None
     install = installer()
     try:
+        # D1711: a read-only summary never prepares owner state; setup prepares it only after the install choice.
+        if install.owner_state_not_set_up():
+            if why is not None:
+                why.append(install.NOT_SET_UP)
+            return None
         changes = install.install_changes if resume_install else install.project_changes
         return changes(Path(project), list(paths))
     except install.InstallRefused as exc:
@@ -622,6 +628,87 @@ def legacy_report() -> dict | None:
     except Exception:
         return None
     return report if isinstance(report, dict) else None
+
+
+def fresh_default_owner_state() -> bool:
+    """Read-only entry classification; absence is established without following links.
+
+    Existing or legacy-only state keeps its ordinary route. Ambiguous roots,
+    unsafe components and surviving admission history never count as fresh.
+    """
+    module = attest()
+
+    def present(path, *, private=False):
+        path = Path(path)
+        if not path.is_absolute() or ".." in path.parts:
+            raise EffectRefused("Setup could not locate the private state safely.")
+        directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for index, part in enumerate(path.parts[1:]):
+                try:
+                    info = os.stat(part, dir_fd=directory, follow_symlinks=False)
+                except FileNotFoundError:
+                    return False
+                if stat.S_ISLNK(info.st_mode) or module._component_problem(info):
+                    raise EffectRefused("Setup refused an unsafe private state path.")
+                last = index == len(path.parts) - 2
+                if last and not private:
+                    return True
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+                os.close(directory)
+                directory = child
+                info = os.fstat(directory)
+                if module._component_problem(info):
+                    raise EffectRefused("Setup refused an unsafe private state path.")
+                if last and (info.st_uid != os.geteuid() or info.st_mode & 0o077):
+                    raise EffectRefused("The private state folder is not yours alone.")
+            return True
+        finally:
+            os.close(directory)
+
+    try:
+        with source_only():
+            default = module.host_paths.default_state_root()
+            legacy = module.host_paths.legacy_state_root()
+            existing = present(default, private=True)
+            old = legacy is not None and present(legacy)
+            if existing and old:
+                raise EffectRefused("Both legacy and default state folders exist; resolve the competing roots first.")
+            if existing or old:
+                return False
+            if module.default_state_root() != default:
+                raise EffectRefused("Setup could not identify a fresh default state folder.")
+            admission = module.clone_module("git_admission")
+            roots = (default,) if legacy is None else (default, legacy)
+            if any(present(admission._anchor_path(root)) for root in roots):
+                raise EffectRefused("State is missing but its Git admission history survives; restore it or use owner recovery.")
+            admission._load(default)  # read only; no recovery or new history
+            return True
+    except (module.AttestError, module.host_paths.HostPathError, OSError, ValueError) as exc:
+        raise EffectRefused("Setup could not check the private state safely; nothing was prepared.") from exc
+
+
+def require_reviewed_owner_state() -> None:
+    """The separate reviewed adapter has no pre-inspection owner-choice contract.
+
+    Keep legacy/unknown/fresh state closed before its project checks. Ordinary
+    setup supplies signer review and an Install choice with preparation disclosure;
+    never infer either consent from script approval or reviewed-build approval.
+    """
+    report = legacy_report()
+    if not isinstance(report, dict) or report.get("present") is not False:
+        reason = ("Reviewed installation needs the old records checked and moved through ordinary setup first; "
+                  "its adapter has no early signer-review consent step. Nothing was installed.")
+        print(reason, file=sys.stderr)
+        raise OSError(reason)
+    module = attest()
+    try:
+        module.default_state_root().lstat()
+    except (module.AttestError, OSError) as exc:
+        reason = ("Reviewed installation needs existing private state; its adapter has no disclosed Install "
+                  "choice before project checks. Use ordinary setup first. Nothing was installed.")
+        print(reason, file=sys.stderr)
+        raise OSError(reason) from exc
 
 
 def owner_key_report() -> dict | None:

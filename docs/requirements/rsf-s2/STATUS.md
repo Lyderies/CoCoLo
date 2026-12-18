@@ -317,3 +317,7 @@ Full changed-file inventory: [files.txt](files.txt). Production changes are the
 new fence, the two owners, the SQL connection base, schema metadata, backup/
 source readers and the standalone owner backup tool. Remaining changes are
 requirements/evidence/registry files and the audited tests/fixtures.
+
+## Raw evidence removed (decision 1017)
+
+10 raw evidence file(s) were kept in this folder (2026-11-25 to 2026-12-04): fix-round-cleanup-custody.log, fix-round-green.txt, fix-round-red.txt, fix-round-unit-red.log, fix-round-unit-red.txt, hardlink-red.txt, lock-owner-red.txt, missing-epoch-red.txt, red.txt, returned-cursor-red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

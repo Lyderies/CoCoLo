@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-LAUNCH-1",
+   "source": "tests/requirements/s26-golive-u9.json#GL-LAUNCH-1",
+   "statement": "runner-write is a separate S26 profile with a writable workspace; everything else matches the read-only profile. The read-only dispatch guards (read_only_config and its callers) are unchanged."
+  },
+  {
+   "id": "GL-LAUNCH-2",
+   "source": "tests/requirements/s26-golive-u9.json#GL-LAUNCH-2",
+   "statement": "Native refusal is structural: a provider starts only through a sealed launch object that ContainerLauncher.start alone consumes. Every model path is covered, including the host codex --version diagnostic, the observation codex app-server path and the gate path. The refusal is terminal, with its own plain reason, and never counts as a failed start. U9-FIX-R1: deny unsealed spawns by default using real paths and file identity; keep issued/consumed seal state private to the issuing process; recheck runner authorization at consumption; reject shared session records and retire only the owning attempt under a lock. U9-FIX-R2: no unsealed git; one exact-event private permit for fixed root-owned hardened plumbing; root-owned native tools and installed-provider inode/size/hash pins captured once at the first required spawn check; independently discriminated activation, image identity and session ownership checks; registration receipts unwind failures without retiring replacements. U9-ACCEPT A1: install the hook at import with no file I/O; lazily initialize executable pins under a lock, publish only the complete snapshot, cache failure and refuse native tools and git if identities cannot be computed. U9-ACCEPT-2 C1-C7: requested native executable paths must equal pinned real paths; loader-controlled environments refuse (hardened Git is scrubbed); unsafe candidate installations are omitted without poisoning safe pins; uncertain starts retain session custody and their original error; ownership tests isolate the pin cache, hardened Git ignores planted repository helpers, and registration cleanup preserves the original fstat failure without retiring replacements. U9-ACCEPT-3 E1-E6: implicit native environments refuse even after os.putenv; ps/getconf callers pass fixed clean environments and resolved pinned real paths on merged-/usr hosts; exact-path Git aliases refuse; loader/Git/helper markers discriminate removed checks; unsafe primary candidates are omitted at snapshot time; the Python backstop does not cover native code or ctypes spawns."
+  },
+  {
+   "id": "GL-SCOPE-1",
+   "source": "tests/requirements/s26-golive-u9.json#GL-SCOPE-1",
+   "statement": "While any runner session exists, every model child path (runner, restricted, bridge, gate, observation, billing) is either contained or refused with a plain reason; no path silently falls back to native. An unresolved, unreadable or unsafe session state fails closed; every reviewed host sink retains no-session compatibility (unit part; the live probe is U19/U21). U9-FIX-R2: every importing process installs the audit hook; one sessions-folder stat per spawn, fail closed on unsafe state, retain verified no-session native behavior. U9-ACCEPT A1: imports and no-session spawns do not compute executable identities; the unchanged runner import assertion remains mandatory. U9-ACCEPT-2 C3/C7: pre-start failures unwind owned receipts; after start is entered only a ContainerLaunchRefused with no may_exist can retire the record; registration failures preserve the original error and never remove a replacement."
+  },
+  {
+   "id": "GL-STORE-6",
+   "source": "tests/requirements/s26-golive-u9.json#GL-STORE-6",
+   "statement": "The contained orchestrator always carries the COCOLO_CHILD_SESSION marker; it is treated as an untrusted child, and primary-host commands are refused from inside the container using both the engine marker and a launcher-set kernel hostname that the capability-free child cannot change (unit part; the live probe is U19/U21)."
+  }
+ ]
+}

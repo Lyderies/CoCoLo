@@ -1,0 +1,79 @@
+{
+ "observed": {
+  "BoundingCaps": null,
+  "EffectiveCaps": null,
+  "HostConfig": {
+   "CapAdd": [],
+   "CapDrop": [
+    "CAP_CHOWN",
+    "CAP_DAC_OVERRIDE",
+    "CAP_FOWNER",
+    "CAP_FSETID",
+    "CAP_KILL",
+    "CAP_NET_BIND_SERVICE",
+    "CAP_SETFCAP",
+    "CAP_SETGID",
+    "CAP_SETPCAP",
+    "CAP_SETUID",
+    "CAP_SYS_CHROOT"
+   ],
+   "CgroupMode": "private",
+   "CgroupnsMode": "<absent>",
+   "IpcMode": "shareable",
+   "NetworkMode": "bridge",
+   "PidMode": "private",
+   "Privileged": false,
+   "SecurityOpt": [
+    "no-new-privileges",
+    "seccomp=/private/tmp/cocolo-test-state-9e42t4nf/container-profiles/start-8ziae1j9/seccomp.json"
+   ],
+   "Tmpfs": {
+    "/tmp": "size=16777216,rprivate,nosuid,nodev,tmpcopyup"
+   },
+   "UTSMode": "private",
+   "UsernsMode": "private"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "cocolo-test-egress-132a5f239caacf7fd17bed17": {
+     "Aliases": [
+      "a52ef1e5d53d",
+      "cocolo-test-host"
+     ],
+     "DriverOpts": null,
+     "EndpointID": "",
+     "Gateway": "",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "IPAMConfig": null,
+     "IPAddress": "",
+     "IPPrefixLen": 0,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "",
+     "NetworkID": "f658cfcdb3d63161d40ffc1508412e500278e125984f07154329b1d720c5f5ae"
+    }
+   },
+   "keys": [
+    "Bridge",
+    "EndpointID",
+    "Gateway",
+    "GlobalIPv6Address",
+    "GlobalIPv6PrefixLen",
+    "HairpinMode",
+    "IPAddress",
+    "IPPrefixLen",
+    "IPv6Gateway",
+    "LinkLocalIPv6Address",
+    "LinkLocalIPv6PrefixLen",
+    "MacAddress",
+    "Networks",
+    "Ports",
+    "SandboxID",
+    "SandboxKey"
+   ]
+  },
+  "State.Status": "created"
+ },
+ "source": "d1658-raw.txt first [D1658 inspect] line, Podman 6.1.0 client / 6.1.4 server, macOS; the observed fields of a created, not started proxy; HostConfig.CgroupMode \"private\" added from the D1667 real Podman 6.1.4 controls (reviews/040-107-podman61/d1667-controls): d1658/d1664 raw captures do not record CgroupMode, so the primary next real run must confirm it for the proxy"
+}

@@ -317,8 +317,21 @@ class RecordTests(LocalProxyCase):
             log.write({"time": "2026-11-21T00:00:00Z", "run": "run:a", "client": "10.89.1.5",
                        "host": f"host{number}.example", "port": 443, "decision": "deny", "reason": "not allowed"})
         files = sorted(os.listdir(self.records))
-        self.assertEqual([ep.RECORD_FILE, ep.RECORD_FILE + ".1"], files)
-        for name in files:
+        lock_name = ep.RECORD_FILE + ".lock"
+        sequence_name = ep.RECORD_FILE + ".sequence"
+        metadata = {lock_name: 0, sequence_name: 33, sequence_name + ".lock": 0}
+        record_files = [name for name in files if name not in metadata]
+        self.assertEqual([ep.RECORD_FILE, ep.RECORD_FILE + ".1"], record_files)
+        self.assertEqual(sorted(metadata), [name for name in files if name not in record_files])
+        for name, size in metadata.items():
+            path = Path(self.records, name)
+            self.assertEqual(size, path.stat().st_size)
+            self.assertEqual(0, path.stat().st_mode & 0o022)
+        self.assertFalse(Path(self.records, sequence_name + ".pending").exists())
+        lock_path = Path(self.records, lock_name)
+        self.assertEqual(b"", lock_path.read_bytes())
+        self.assertEqual(0, lock_path.stat().st_mode & 0o022)
+        for name in record_files:
             self.assertLessEqual(os.path.getsize(os.path.join(self.records, name)), 2000)
         rows = ep.read_records(self.records)
         self.assertEqual("host199.example", rows[-1]["host"])
@@ -421,9 +434,69 @@ class FakeNetPodman:
     def _net_view(self, net):
         return {key: value for key, value in net.items() if key != "containers"}
 
+    def _inspect_view(self, container):
+        """`podman container inspect`'s fields, derived from the create arguments as podman reports them (U17c)."""
+        args = list(container["args"])
+
+        def last(flag):
+            values = option_values(args, flag)
+            return values[-1] if values else None
+
+        def number(flag):
+            value = last(flag)
+            return int(value) if value is not None else 0
+
+        image_at = next((index for index, arg in enumerate(args[1:], 1) if not arg.startswith("-")), None)
+        entrypoint = last("--entrypoint")
+        tmpfs = {}
+        for value in option_values(args, "--tmpfs"):
+            target, _, options = value.partition(":")
+            tmpfs[target] = ",".join(part for part in (options, "rw", "rprivate", "nosuid", "nodev", "tmpcopyup")
+                                     if part)
+        mounts = []
+        for value in option_values(args, "--volume"):
+            source, target, *mode = value.split(":")
+            mounts.append({"Type": "bind", "Source": source, "Destination": target,
+                           "RW": "ro" not in (mode[0].split(",") if mode else []), "Propagation": "rprivate"})
+        dropped = "--cap-drop=ALL" in args
+        options = option_values(args, "--security-opt")
+        return {
+            "Id": container["id"], "Name": container["name"],
+            "State": {"Status": container["status"], "Running": container["status"] == "running"},
+            "EffectiveCaps": [] if dropped else ["CAP_CHOWN", "CAP_NET_BIND_SERVICE"],
+            "BoundingCaps": [] if dropped else ["CAP_CHOWN", "CAP_NET_BIND_SERVICE"],
+            "Mounts": mounts,
+            "Config": {"Labels": container["labels"], "Env": ["PATH=/usr/bin:/bin"],
+                       "Cmd": args[image_at + 1:] if image_at is not None else [],
+                       "Entrypoint": json.loads(entrypoint) if entrypoint else [],
+                       "Image": args[image_at] if image_at is not None else ""},
+            "HostConfig": {"Init": "--init" in args, "ReadonlyRootfs": "--read-only" in args,
+                           "Privileged": "--privileged" in args, "CapAdd": option_values(args, "--cap-add"),
+                           "CapDrop": ["ALL"] if dropped else [],
+                           "SecurityOpt": list(options),  # Podman 6.1 reports seccomp=<path> beside no-new-privileges
+                           "PidsLimit": number("--pids-limit"), "Memory": number("--memory"),
+                           "MemorySwap": number("--memory-swap"), "CpuPeriod": number("--cpu-period"),
+                           "CpuQuota": number("--cpu-quota"), "Tmpfs": tmpfs, "PortBindings": {}, "Devices": [],
+                           "NetworkMode": "bridge", "PidMode": "private", "IpcMode": "shareable",
+                           "UTSMode": "private",
+                           # Podman 6.1: a private user namespace (--userns=keep-id) reads "private"; CgroupnsMode is
+                           # never reported, CgroupMode is (D1667)
+                           "UsernsMode": "private" if option_values(args, "--userns") else "",
+                           "CgroupMode": "private"},
+            "NetworkSettings": {"Networks": {net: {"IPAddress": address}
+                                             for net, address in container["networks"].items()}},
+        }
+
     def __call__(self, args, timeout):
         args = tuple(args)
         self.calls.append(args)
+        # Podman accepts immutable engine Ids for container operations, including network joins.
+        target = (1 if args[0] == "exec" else len(args) - 1)
+        if (args[0] in ("exec", "start", "stop", "rm") or args[:2] in
+                (("container", "inspect"), ("network", "connect"), ("network", "disconnect"))):
+            name = next((name for name, item in self.containers.items() if item["id"] == args[target]), None)
+            if name is not None:
+                args = (*args[:target], name, *args[target + 1:])
         if self.missing:
             raise FileNotFoundError("podman")
         if self.time_out:
@@ -447,7 +520,10 @@ class FakeNetPodman:
                 return cr.PodmanResult(125, "", f"Error: network name {name} already used: network already exists")
             labels = dict(value.split("=", 1) for value in option_values(args, "--label"))
             internal = "--internal" in args and not self.network_create_ignores_internal
-            self.add_network(name, labels, internal=internal, dns="--disable-dns" not in args)
+            row = self.add_network(name, labels, internal=internal, dns="--disable-dns" not in args)
+            if option_values(args, '--subnet'):
+                row['subnets'] = [{'subnet': option_values(args, '--subnet')[-1],
+                                   'gateway': option_values(args, '--gateway')[-1]}]
             return cr.PodmanResult(0, name + "\n", "")
         if args[:2] == ("network", "connect"):
             network, name = args[-2], args[-1]
@@ -503,14 +579,7 @@ class FakeNetPodman:
             container = self.containers.get(args[-1])
             if container is None:
                 return cr.PodmanResult(125, "[]", f'Error: no such container "{args[-1]}"')
-            return self._json([{
-                "Id": container["id"], "Name": container["name"],
-                "State": {"Status": container["status"], "Running": container["status"] == "running"},
-                "Config": {"Labels": container["labels"], "Env": ["PATH=/usr/bin:/bin"]},
-                "HostConfig": {"Init": "--init" in container["args"]},
-                "NetworkSettings": {"Networks": {net: {"IPAddress": address}
-                                                 for net, address in container["networks"].items()}},
-            }])
+            return self._json([self._inspect_view(container)])
         if args[0] == "rm":
             name = args[-1]
             container = self.containers.pop(name, None)
@@ -753,9 +822,12 @@ class ProxyContainerTests(NetworkCase):
         network = self.prepared("run:a")
         proxy = self.proxy()
         proxy["labels"][rn.DIGEST_LABEL] = "0" * 64
+        before = len(self.podman.calls)
         ready = self.networks.ensure_proxy()
-        self.assertIsInstance(ready, rn.ProxyReady, ready)
-        self.assertEqual(2, len(self.podman.commands("create")))
+        self.assert_refused(ready, "proxy_name_in_use")
+        self.assertEqual(1, len(self.podman.commands("create")))
+        self.assertIs(proxy, self.proxy())
+        self.assertFalse([call for call in self.podman.calls[before:] if call[0] in ("rm", "exec", "create")])
         self.assertIn(network.name, self.proxy()["networks"])
         self.assertEqual(["run:a"], [run["run"] for run in self.podman.policy["runs"]])
 
@@ -957,12 +1029,6 @@ def real_podman_reason():
     return path, ""
 
 
-REAL_PODMAN, REAL_SKIP_REASON = (None, "not probed")
-if os.environ.get("COCOLO_SKIP_REAL_PODMAN") != "1":
-    REAL_PODMAN, REAL_SKIP_REASON = real_podman_reason()
-else:
-    REAL_SKIP_REASON = "COCOLO_SKIP_REAL_PODMAN=1"
-
 # Run inside a child: each probe's outcome goes to /workspace/<name>.json.
 PROBE = r"""
 import json, os, socket, ssl, sys, threading, time
@@ -1014,12 +1080,21 @@ time.sleep(float(sys.argv[4]))
 """
 
 
-@unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
 class RealNetworkTests(unittest.TestCase):
     """Real networks, proxy and children in the existing podman machine; names start cocolo-test-."""
 
     @classmethod
     def setUpClass(cls):
+        # Component tests import FakeNetPodman. Probe only when the real class runs.
+        global REAL_PODMAN
+        if os.environ.get("COCOLO_SKIP_REAL_PODMAN") == "1":
+            raise unittest.SkipTest("COCOLO_SKIP_REAL_PODMAN=1")
+        if real_probe.process_free_worker():
+            raise unittest.SkipTest("process-free test worker")
+        REAL_PODMAN, reason = real_podman_reason()
+        if REAL_PODMAN is None:
+            raise unittest.SkipTest(reason)
+        real_probe.pin_test_engine(cls, REAL_PODMAN)
         runner = cr.SubprocessPodman(REAL_PODMAN)
         cls.host = cr.default_host_files(runner)
         from linux_limits_check import pinned_local_image
@@ -1051,25 +1126,13 @@ class RealNetworkTests(unittest.TestCase):
         self.addCleanup(self.remove_test_objects)
 
     def podman(self, *args, timeout=60):
-        return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return real_probe.podman(REAL_PODMAN, *args, timeout=timeout)  # D1717: the import-time Podman environment
 
     def remove_test_objects(self):
         """Remove exactly this test's containers and networks, by name, after checking the labels."""
-        listing = self.podman("ps", "--all", f"--filter=label={cr.PROJECT_LABEL}={self.project}", "--format=json")
-        for row in json.loads(listing.stdout or "[]"):
-            name = row["Names"][0]
-            if name.startswith("cocolo-test-") and row["Labels"].get(cr.PROJECT_LABEL) == self.project:
-                self.podman("rm", "--force", "--time=0", name)
-        listing = self.podman("ps", "--all", f"--filter=label={rn.PROXY_LABEL}={self.project}", "--format=json")
-        for row in json.loads(listing.stdout or "[]"):
-            name = row["Names"][0]
-            if name.startswith("cocolo-test-") and row["Labels"].get(rn.PROXY_LABEL) == self.project:
-                self.podman("rm", "--force", "--time=0", name)
-        listing = self.podman("network", "ls", f"--filter=label={cr.PROJECT_LABEL}={self.project}", "--format=json")
-        for row in json.loads(listing.stdout or "[]"):
-            if row["name"].startswith("cocolo-test-") and row.get("labels", {}).get(cr.PROJECT_LABEL) == self.project:
-                self.podman("network", "rm", row["name"])
+        real_probe.remove_labelled_containers(self.podman, cr.PROJECT_LABEL, self.project)  # D1717: fails loudly
+        real_probe.remove_labelled_containers(self.podman, rn.PROXY_LABEL, self.project)
+        real_probe.remove_labelled_networks(self.podman, cr.PROJECT_LABEL, self.project)
 
     def wait_for(self, predicate, timeout):
         deadline = time.monotonic() + timeout

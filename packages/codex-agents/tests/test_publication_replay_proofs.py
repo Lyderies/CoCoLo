@@ -17,6 +17,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from tests import test_publication_replay as store_tests
 from tests import test_publication_replay_driver as driver_tests
+from tests import test_publication_replay_driver_b as driver_b_tests
 from codex_agents import project_history, result_persistence
 from codex_agents.learning_contracts import keyed_digest
 
@@ -33,7 +34,7 @@ class PublicationProofSensitivityTests(unittest.TestCase):
 
     def stopped_scenario(self, fault):
         """Run the real stopped-instance observer with socket-free service/dispatch substitutes."""
-        case = driver_tests.StoppedInstanceOrderTests(methodName='runTest')
+        case = driver_b_tests.StoppedInstanceOrderTests(methodName='runTest')
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         case.tools = Path(directory.name)
@@ -63,7 +64,7 @@ class PublicationProofSensitivityTests(unittest.TestCase):
                 values.insert(0, types.SimpleNamespace(run_handle='target', bridge_run_id='other'))
             for value in values:
                 try:
-                    driver_tests.AccountClient.settle_lost_run(None, value)
+                    driver_b_tests.AccountClient.settle_lost_run(None, value)
                 except AssertionError:
                     pass  # the real lost sweep also catches callback failures
 
@@ -77,8 +78,8 @@ class PublicationProofSensitivityTests(unittest.TestCase):
                 driver_tests.project_driver.RunDriver._sweep_lost(None)
 
         case.start_host = start_host
-        with mock.patch.object(driver_tests, 'HeldLiveCommit', lambda: contextlib.nullcontext(held)), \
-                mock.patch.object(driver_tests.AccountClient, 'settle_lost_run', return_value='reply'), \
+        with mock.patch.object(driver_b_tests, 'HeldLiveCommit', lambda: contextlib.nullcontext(held)), \
+                mock.patch.object(driver_b_tests.AccountClient, 'settle_lost_run', return_value='reply'), \
                 mock.patch.object(driver_tests.project_driver.RunDriver, '_settle_lost', sweep), \
                 mock.patch.object(driver_tests.project_driver.RunDriver, '_sweep_lost',
                                   lambda driver: driver_tests.project_driver.RunDriver._settle_lost(driver)), \
@@ -102,7 +103,7 @@ class PublicationProofSensitivityTests(unittest.TestCase):
         self.stopped_scenario(None)
 
     def test_driver_teardown_still_rejects_each_inherited_named_worker_leak(self):
-        case = driver_tests.StoppedInstanceOrderTests(methodName='runTest')
+        case = driver_b_tests.StoppedInstanceOrderTests(methodName='runTest')
         case.stop, case.threads, case.failures = threading.Event(), [], []
         case._host_stop = threading.Event()
         for name in ('account-observation', 'signature-fixed-worker', 'codex-agents-collector', 'account-ingress'):
@@ -114,7 +115,7 @@ class PublicationProofSensitivityTests(unittest.TestCase):
             case.stop_services()
 
     def test_registered_cleanup_obeys_the_shared_deadline_even_after_teardown_fails(self):
-        case = driver_tests.StoppedInstanceOrderTests(methodName='runTest')
+        case = driver_b_tests.StoppedInstanceOrderTests(methodName='runTest')
         case.stop, case.failures = threading.Event(), []
         case._host_stop = threading.Event()
         clock, joins = [59.5], []
@@ -124,7 +125,9 @@ class PublicationProofSensitivityTests(unittest.TestCase):
             clock[0] += timeout  # emulate a thread that consumes the whole join timeout
 
         case.threads = [types.SimpleNamespace(name='stuck-host', join=join, is_alive=lambda: True)]
-        with mock.patch.object(driver_tests, 'MODULE_END', 50), \
+        # The modelled budget is the local one (50 s + 10 s grace); on CI test_bound scales it (Q1791, D1810).
+        with mock.patch.object(driver_b_tests, 'MODULE_END', 50), \
+                mock.patch.object(driver_b_tests, 'test_bound', lambda seconds: seconds), \
                 mock.patch.object(driver_tests.time, 'monotonic', side_effect=lambda: clock[0]):
             with self.assertRaises(AssertionError):
                 case.stop_services()

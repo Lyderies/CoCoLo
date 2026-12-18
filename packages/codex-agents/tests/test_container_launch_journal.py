@@ -40,6 +40,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, REPOSITORY_ROOT, SHORT_TMP
 from tests import real_probe
+from test_framework import requirements
 from tests.test_container_runtime import (FakeClock, FakeHostFiles, FakePodman, REAL_IMAGE, REAL_PODMAN,
                                           REAL_SKIP_REASON)
 
@@ -103,31 +104,87 @@ def private_folder(test):
 
 def reviewed_fixture(test, root, *, workspace_base=None):
     """S20 round 2 neighbour fixture: the fake reviewed recipe (output image + ENV) and the explicit workspace_base and
-    state_root a ContainerRuntime needs; returns the runtime options. Same values as fake_launcher below."""
+    state_root a ContainerRuntime needs; returns the runtime options. The fake engine models Linux without a Mac
+    machine, as does fake_launcher below, so select that platform explicitly even on Darwin."""
     test.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
                         'environment': {'PATH': '/usr/bin:/bin'}}
     review = mock.patch.object(cr, 'reviewed_recipe', return_value=test.fake_recipe)
     review.start()
     test.addCleanup(review.stop)
-    return {'workspace_base': workspace_base or root, 'state_root': Path(root) / 'state'}
+    return {'workspace_base': workspace_base or root, 'state_root': Path(root) / 'state', 'platform': 'linux'}
 
 
-def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
+def trusted_network_doubles(test, podman, *, trusted_tls=False):
+    """Double listener/TLS effects and inspect a distinct workload peer for fake engines.
+
+    Network ownership, gateway preparation, protected roots and effective mounts
+    still use production checks. Component tests never perform a TLS handshake.
+    """
+    from codex_agents import login_proxy
+
+    class ListenerProcess(login_proxy.ListenerProcess):
+        active = set()
+
+        def start(self):
+            self.owner.transport.address = (self.owner.gateway, 9443)
+            self.active.add(self.marker)
+
+        @property
+        def ready(self):
+            return self.marker in self.active and self.owner.transport.ready
+
+        def stop(self, deadline, *, join=True):
+            self.active.discard(self.marker)
+            return True
+
+    test.enterContext(mock.patch.object(login_proxy, 'ListenerProcess', ListenerProcess))
+    if not trusted_tls:
+        def certificates(transport):
+            # Component fixtures never perform a TLS handshake. The TLS/process
+            # modules exercise real certificate generation and verification.
+            transport.tls_path.mkdir(mode=0o700)
+            transport._tls_owned = True
+            (transport.tls_path / 'ca.pem').write_bytes(b'COMPONENT PUBLIC CA')
+            key = transport.tls_path / 'ca.key'
+            key.write_bytes(b'COMPONENT PRIVATE KEY')
+            key.chmod(0o600)
+        test.enterContext(mock.patch.object(login_proxy.ProxyTransport, '_certificates', certificates))
+    inspect = type(podman).inspect_json
+
+    def inspected(engine, container):
+        info = inspect(engine, container)
+        netpod = getattr(test, 'netpod', None)
+        for name, row in info['NetworkSettings']['Networks'].items():
+            network = netpod.networks.get(name) if netpod is not None else None
+            if network is not None:
+                row['IPAddress'] = network['subnets'][0]['subnet'].rsplit('.', 1)[0] + '.3'
+        return info
+    test.enterContext(mock.patch.object(type(podman), 'inspect_json', inspected))
+
+
+def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1, trusted_tls=False):
     """A launcher over the fake podman, with its journal, podman and clock on the test."""
+    from tests.helper_pins import pin_helpers
+    pin_helpers(test)
     root = private_folder(test)
+    # The fake host has its own trusted scratch base. Keep protected_roots and
+    # effective-mount validation real, including in a clean sandbox environment.
+    from codex_agents import host_paths
+    test.enterContext(mock.patch.object(host_paths, 'host_scratch_base', return_value=root))
     test.workspace = os.path.join(root, 'workspace')
     os.mkdir(test.workspace)
     test.seccomp = os.path.join(root, 'seccomp.json')
     Path(test.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
     test.host = FakeHostFiles()
     test.podman = TimeoutPodman(test.host)
+    trusted_network_doubles(test, test.podman, trusted_tls=trusted_tls)
     test.clock = FakeClock()
     test.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
                         'environment': {'PATH': '/usr/bin:/bin'}}
     review = mock.patch.object(cr, 'reviewed_recipe', return_value=test.fake_recipe)
     review.start()
     test.addCleanup(review.stop)
-    runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host,
+    runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host, platform='linux',
                                   workspace_base=root, state_root=Path(getattr(test, 'root', root)) / 'state',
                                   monotonic=test.clock.monotonic, sleep=test.clock.sleep)
     if journal is None:
@@ -135,8 +192,16 @@ def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
         test.addCleanup(journal.release)
     test.journal = journal
     config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=test.seccomp,
-                                                    grace_seconds=grace_seconds)
-    return container_launch.ContainerLauncher(runtime, journal, config, attach=attach)
+                                                    grace_seconds=grace_seconds,
+                                                    login_names=(('codex', 'reader'), ('claude', 'reader')))
+    launcher = container_launch.ContainerLauncher(runtime, journal, config, attach=attach)
+    start_runner = launcher.start_runner
+    def host_start_runner(*args, **kwargs):
+        from codex_agents.git_admission import admission_authority
+        with admission_authority(runtime.state_root):
+            return start_runner(*args, **kwargs)
+    launcher.start_runner = host_start_runner
+    return launcher
 
 
 def write_intent(launcher, **changes):
@@ -543,7 +608,7 @@ class ContainerLaunchTests(unittest.TestCase):
         [create] = self.podman.commands('create')
         timeout = [arg for arg in create if arg.startswith('--timeout=')]
         self.assertEqual(1, len(timeout))
-        self.assertIn(int(timeout[0][len('--timeout='):]), (42, 43))
+        self.assertIn(int(timeout[0][len('--timeout='):]), (32, 33))  # U5 M2: reserve 10 s for startup
         self.assertIn('--label=cocolo.kind=run', create)
 
     def test_dec49_the_backstop_is_applied_and_named_when_podman_supports_it(self):
@@ -551,15 +616,16 @@ class ContainerLaunchTests(unittest.TestCase):
         started = self.start()
         self.assertTrue(started.timeout_backstop.startswith('applied'), started)
 
-    def test_dec49_a_podman_without_the_run_time_limit_starts_it_without_and_says_why(self):
+    def test_u5_a_podman_without_the_run_time_limit_refuses_before_create(self):
         self.admit()
         self.podman.versions = ('3.4.2', '3.4.2')
-        started = self.start()
-        [create] = self.podman.commands('create')
-        self.assertFalse([arg for arg in create if arg.startswith('--timeout')], create)
-        self.assertTrue(started.timeout_backstop.startswith('skipped'), started)
-        self.assertIn('3.4.2', started.timeout_backstop)
-        self.assertEqual('started', self.journal.entry(self.token)['state'])  # the run still launched
+        with self.assertRaises(container_launch.ContainerLaunchRefused) as refused:
+            self.start()
+        self.assertEqual('start_check_failed', refused.exception.reason)
+        self.assertIn('independent deadline', str(refused.exception))
+        self.assertIn('3.4.2', str(refused.exception))
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertEqual('intent', self.journal.entry(self.token)['state'])
 
     def test_dec49_the_switch_stays_off(self):
         self.assertIsNone(container_launch.SETTINGS)
@@ -650,6 +716,24 @@ class RegistryContainerTests(unittest.TestCase):
         self.assertEqual([self.token], [entry['token'] for entry in self.journal.entries()])
         self.assertEqual(BRIDGE, self.registry.key(self.ticket, cleaned=True).bridge_run_id)
 
+    @requirements('A2M1-1', why_not_scenario='A fake podman; the attach stand-in is a real local process '
+                  'that reports its own environment.')
+    def test_A2M1_1_the_local_attach_process_gets_no_cocolo_credential(self):
+        # The container client streaming a bridge child's output starts from this process's environment; synthetic
+        # owner credentials there never reach it. Only the custody markers pass (the run's tag among them).
+        report = ('import json, os; print(json.dumps({"type": "environment", "names": sorted(k for k in os.environ '
+                  'if k.upper().startswith("COCOLO_")), "value": "a2m1-synthetic-owner-token" in repr(os.environ)}))')
+        self.launcher._attach = lambda started: [sys.executable, '-I', '-B', '-c', report]
+        synthetic = {'COCOLO_TOKEN': 'a2m1-synthetic-owner-token', 'COCOLO_CORE_SOCKET': '/fixture/a2m1/core.sock',
+                     'cocolo_token': 'a2m1-synthetic-owner-token'}
+        with mock.patch.dict(os.environ, synthetic):
+            outcome, received = self.run_child()
+        self.assertEqual({'returncode': 0, 'abort': None}, outcome)
+        [frame] = received
+        self.assertEqual(['COCOLO_RUN_TAG'], [name for name in frame['names']
+                                              if name not in {'COCOLO_TEST_CUSTODY', 'COCOLO_TEST_UNIT_TOKEN'}])
+        self.assertFalse(frame['value'])
+
     def test_a_container_not_proven_gone_keeps_the_run_held(self):
         self.podman.stop_does_nothing = self.podman.rm_fails = True
         outcome, _ = self.run_child()
@@ -680,7 +764,12 @@ DEADLINE_SERVICE = textwrap.dedent('''
     from tests import real_probe
     review = json.loads(sys.argv[10])
     real_probe.patch_in_child(review)
-    runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-", runner=real_probe.runner(sys.argv[4]),
+    import unittest
+    from tests.helper_pins import pin_helpers  # D1677: the watchdog needs the pinned protected runtime copy (after real_probe: it
+    pin_helpers(unittest.TestCase())  # captures the account's Podman environment at import, before HOME is replaced)
+    # D1721 R-REAL-5: the engine timeout each create carries, and the container's State before the product removes a refused one
+    runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-",
+                                  runner=real_probe.runner(sys.argv[4], evidence=lambda line: print("[R-REAL-5] " + line, file=sys.stderr, flush=True)),
                                   **real_probe.options(review))
     config = container_launch.ContainerLaunchConfig(image=sys.argv[5], seccomp_profile=sys.argv[6],
                                                     name_prefix="cocolo-test-")
@@ -689,11 +778,37 @@ DEADLINE_SERVICE = textwrap.dedent('''
                             identity_digest="e" * 64, claim_request_id="claim-" + "f" * 32,
                             storage_evidence=b"{}", workspace=None)
     journal.admitted(token, "brg_" + "c" * 32, int(time.time() * 1000) + 600000)
-    started = launcher.start("brg_" + "c" * 32, ("sleep", "600"), workspace=sys.argv[7], run_tag="0" * 32,
-                             deadline_ns=time.monotonic_ns() + int(float(sys.argv[8]) * 1e9))
+    begun = time.monotonic()  # D1720 R-REAL-4: the launch timestamps (this clock is shared with the test process)
+    try:
+        started = launcher.start("brg_" + "c" * 32, ("sleep", "600"), workspace=sys.argv[7], run_tag="0" * 32,
+                                 deadline_ns=time.monotonic_ns() + int(float(sys.argv[8]) * 1e9))
+    except BaseException:
+        print(f"[R-REAL-4] launch began at monotonic {begun:.2f}, failed at {time.monotonic():.2f}: "
+              f"{time.monotonic() - begun:.2f} s used of the {float(sys.argv[8]):g} s deadline", file=sys.stderr, flush=True)
+        raise
     print(json.dumps([started.name, time.monotonic()]), flush=True)
     time.sleep(600)
 ''')
+
+
+class ServiceChildPodmanEnvironmentTests(unittest.TestCase):
+    """D1669: a real-test service child started under a fixture HOME still gets the account's Podman environment."""
+
+    SCRIPT = textwrap.dedent('''
+        import json, sys
+        sys.path[:0] = [sys.argv[1], sys.argv[2]]
+        from tests import real_probe
+        print(json.dumps(real_probe.runner("/nonexistent/podman")._environment))
+    ''')
+
+    def test_child_under_a_fixture_home_gets_the_import_time_podman_environment(self):
+        with tempfile.TemporaryDirectory(dir=SHORT_TMP) as fixture_home:
+            environment = real_probe.child_environment()
+            environment['HOME'] = fixture_home  # what pin_helpers does to the test process
+            child = subprocess.run([sys.executable, '-B', '-c', self.SCRIPT, str(ORCHESTRATION_ROOT), str(REPOSITORY_ROOT)],
+                                   env=environment, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, child.returncode, child.stderr[-500:])
+        self.assertEqual(real_probe._IMPORT_PODMAN_ENVIRONMENT, json.loads(child.stdout))
 
 
 @unittest.skipIf(REAL_PODMAN is None, REAL_SKIP_REASON)
@@ -702,6 +817,7 @@ class RealContainerLaunchTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        real_probe.pin_test_engine(cls, REAL_PODMAN)
         from linux_limits_check import pinned_local_image
         global REAL_IMAGE
         REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
@@ -717,22 +833,19 @@ class RealContainerLaunchTests(unittest.TestCase):
             os.rmdir(cls.folder)
 
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)  # D1651: the production watchdog needs the pinned protected runtime copy, as fake_launcher has
         self.project = 'cocolo-test-' + secrets.token_hex(4)
         self.addCleanup(self.remove_test_containers)
         self.workspace = private_folder(self)
         self.directory = Path(private_folder(self)) / 'launches'
 
     def podman(self, *args, timeout=60):
-        return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return real_probe.podman(REAL_PODMAN, *args, timeout=timeout)  # D1717: the import-time Podman environment
 
     def remove_test_containers(self):
         """Remove exactly this test's containers: those carrying its own cocolo-test- project label."""
-        listing = self.podman('ps', '--all', f'--filter=label={cr.PROJECT_LABEL}={self.project}', '--format=json')
-        for row in json.loads(listing.stdout or '[]'):
-            name = row['Names'][0]
-            if name.startswith('cocolo-test-') and row['Labels'].get(cr.PROJECT_LABEL) == self.project:
-                self.podman('rm', '--force', '--time=0', name)
+        real_probe.remove_labelled_containers(self.podman, cr.PROJECT_LABEL, self.project)  # D1717: fails loudly
 
     def launcher(self):
         runtime = cr.ContainerRuntime(self.project, name_prefix='cocolo-test-', runner=real_probe.runner(REAL_PODMAN),
@@ -754,7 +867,26 @@ class RealContainerLaunchTests(unittest.TestCase):
         return token, registry, ticket
 
     def exists(self, name):
-        return self.podman('container', 'exists', name).returncode == 0
+        return real_probe.exists(self.podman, name)  # D1723: exit 125 (cannot connect) raises, never reads as absent
+
+    @staticmethod
+    def run_child_recorded(*args, **kwargs):
+        """D1651 diagnostic only: run the bridge and print the full cause chain of any abort or escaping exception."""
+        def chain(error):
+            parts, seen = [], set()
+            while error is not None and id(error) not in seen:
+                seen.add(id(error))
+                parts.append(f'{type(error).__name__}:{error}')
+                error = error.__cause__ or error.__context__
+            return ' <- '.join(parts)
+        try:
+            outcome = bridge.run_child(*args, **kwargs)
+        except BaseException as error:
+            print('\n[D1651 cause] ' + chain(error), file=sys.stderr)
+            raise
+        if outcome.get('abort'):
+            print(f'\n[D1651 cause] outcome={outcome!r}', file=sys.stderr)
+        return outcome
 
     def test_real_bridge_launch_runs_in_a_container(self):
         launcher = self.launcher()
@@ -764,9 +896,9 @@ class RealContainerLaunchTests(unittest.TestCase):
                   ' "home": os.environ["HOME"]})); print(json.dumps({"done": True}))')
         received = []
         started = time.monotonic()
-        outcome = bridge.run_child(['python3', '-c', script], environment={'PATH': os.defpath},
-                                   cwd=Path(self.workspace), deadline_seconds=60, on_frame=received.append,
-                                   _execution=ticket)
+        outcome = self.run_child_recorded(['python3', '-c', script], environment={'PATH': os.defpath},
+                                          cwd=Path(self.workspace), deadline_seconds=60, on_frame=received.append,
+                                          _execution=ticket)
         elapsed = time.monotonic() - started
         self.assertEqual({'returncode': 0, 'abort': None}, outcome)
         self.assertEqual([{'uid': 1000, 'input': 'seen', 'home': cr.CONTAINER_HOME}, {'done': True}], received)
@@ -779,30 +911,30 @@ class RealContainerLaunchTests(unittest.TestCase):
     def test_real_bridge_deadline_stops_the_container(self):
         launcher = self.launcher()
         token, registry, ticket = self.registry_ticket(launcher, 60)
-        outcome = bridge.run_child(['sleep', '600'], environment={'PATH': os.defpath}, cwd=Path(self.workspace),
-                                   deadline_seconds=3, on_frame=lambda frame: None, _execution=ticket)
+        outcome = self.run_child_recorded(['sleep', '600'], environment={'PATH': os.defpath}, cwd=Path(self.workspace),
+                                          deadline_seconds=3, on_frame=lambda frame: None, _execution=ticket)
         self.assertEqual('timed_out', outcome['abort'])
         entry = self.journal.entry(token)
         self.assertEqual('gone', entry['state'])
         self.assertFalse(self.exists(entry['container_name']))
 
     def test_real_deadline_fires_with_the_service_killed(self):
-        seconds = 4
+        seconds = 20
+        spawned_at = time.monotonic()
         service = subprocess.Popen(
             [sys.executable, '-B', '-c', DEADLINE_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
              REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, str(seconds), str(REPOSITORY_ROOT),
              json.dumps(self.review)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-        try:
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+            env=real_probe.child_environment())  # D1669: the child runs Podman as the account, not as the fixture HOME
+        with real_probe.service_cleanup(service):  # D1723: group kill, bounded reap, close; the note joins any failure
             line = service.stdout.readline().decode()
-            self.assertTrue(line, service.stderr.read(4096).decode() if not line else '')
+            self.assertTrue(line, '' if line else (  # D1720 R-REAL-4: the start failure, with the timestamps
+                f'the service printed no launch line {time.monotonic() - spawned_at:.2f} s after it was spawned '
+                f'(child start-up included; deadline {seconds} s counted from inside the child); its stderr:\n'
+                + service.stderr.read(4096).decode()))
             name, _ = json.loads(line)
             launched_at = time.monotonic()
-        finally:
-            os.killpg(service.pid, signal.SIGKILL)  # the service is gone; only podman can stop it now
-            service.wait(10)
-            service.stdout.close()
-            service.stderr.close()
         self.assertEqual('running', self.podman('inspect', name, '--format', '{{.State.Status}}').stdout.strip())
         deadline = time.monotonic() + seconds + 20
         while time.monotonic() < deadline:

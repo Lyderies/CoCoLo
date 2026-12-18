@@ -177,3 +177,7 @@ See [requirement mapping](../s32.md), [record rules](records-upgrade.md),
 [assertion accounting](assertions.md), [primary reruns](PRIMARY.md), and
 [OWNER live proof](OWNER.md). No full suite or background run is left in flight
 at handoff. RT-18's live two-rollover/day metrics remain OWNER evidence.
+
+## Raw evidence removed (decision 1017)
+
+8 raw evidence file(s) were kept in this folder (2026-11-28): R2-lock-green.txt, R2-lock-red.txt, R2-red.txt, R3-core-green.txt, R3-matrix-green.txt, R3-red.txt, R4-core-green.txt, R4-red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

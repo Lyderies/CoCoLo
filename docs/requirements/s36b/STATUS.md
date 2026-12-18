@@ -106,3 +106,7 @@ Stored record shapes changed: **yes**, new goal flat files plus version-1
 `meta.json`/`transaction.json`; explicit upgrade backup, checked restore, rolling
 retention and fixed lifetime/byte bounds are covered. Existing runner state,
 archive envelope and ledger schema versions are unchanged.
+
+## Raw evidence removed (decision 1017)
+
+4 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): round2-catalogue-red.log, round2-records-first-run.log, round2-red.log, round2-validation.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

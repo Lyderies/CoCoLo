@@ -63,17 +63,17 @@ FAULTS = {
     # put the project back as it was. (L11.2's own red proof.)
     "failed_update_leaves_files": [
         {"module": "claude_agents.packaging",
-         "old": "        report = _operate(source_root, target, operation, apply, previous_source_root)\n",
+         "old": "        report = _operate(source_root, target, operation, apply, previous_source_root, writer)\n",
          "new": "        if apply and operation == \"update\":\n"
                 "            (target / \"e2e-left-by-the-failed-update.txt\").write_text(\"left\\n\")\n"
                 "            _fail(\"e2e_forced_failure\")\n"
-                "        report = _operate(source_root, target, operation, apply, previous_source_root)\n"}],
+                "        report = _operate(source_root, target, operation, apply, previous_source_root, writer)\n"}],
     # The forced failure also rewrites a NON-content column (`ingested_at_ms`) of every record in the project history stores,
     # leaving every record's content and the files untouched: a rollback that does not keep the history exactly. (L11.2's own
     # red proof for the history store, review t7s5-r2c.)
     "failed_update_alters_history": [
         {"module": "claude_agents.packaging",
-         "old": "        report = _operate(source_root, target, operation, apply, previous_source_root)\n",
+         "old": "        report = _operate(source_root, target, operation, apply, previous_source_root, writer)\n",
          "new": "        if apply and operation == \"update\":\n"
                 "            import sqlite3 as _sqlite3\n"
                 "            for _db in (Path.home() / \".local\" / \"state\" / \"codex-agents\" / \"projects\").glob(\"*/history.sqlite3\"):\n"
@@ -82,7 +82,7 @@ FAULTS = {
                 "                _c.commit()\n"
                 "                _c.close()\n"
                 "            _fail(\"e2e_forced_failure\")\n"
-                "        report = _operate(source_root, target, operation, apply, previous_source_root)\n"}],
+                "        report = _operate(source_root, target, operation, apply, previous_source_root, writer)\n"}],
     # The update does not stop at uncommitted managed files. (L12.4's own red proof.)
     "update_ignores_uncommitted_files": [
         {"module": "setup_wizard.flow",
@@ -112,9 +112,9 @@ FAULT_ALSO_RED = {"update_handover_broken": ("G1", "G8", "L11.2", "L12.4", "L12.
 # Claude package's update step, which runs after the Codex package's has been applied, fails once.
 FORCED_FAILURE = [
     {"module": "claude_agents.packaging",
-     "old": "        report = _operate(source_root, target, operation, apply, previous_source_root)\n",
+     "old": "        report = _operate(source_root, target, operation, apply, previous_source_root, writer)\n",
      "new": "        if apply and operation == \"update\":\n            _fail(\"e2e_forced_failure\")\n"
-            "        report = _operate(source_root, target, operation, apply, previous_source_root)\n"}]
+            "        report = _operate(source_root, target, operation, apply, previous_source_root, writer)\n"}]
 
 
 def fault_patches(*, forced: bool = False) -> list:

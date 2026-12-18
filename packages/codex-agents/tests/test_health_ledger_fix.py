@@ -411,6 +411,62 @@ class JsonLoaderDeepNestingTests(unittest.TestCase):
                 with self.assertRaises(claude_host.ClaudeHostDenied):
                     claude_host._settings(path)
 
+    @requirements('S9-HM4-4', why_not_scenario='The guard reads its grant-use record in-process on a patched decoder; the real '
+                                               'hook process is root:test_s53g_enforce.')
+    def test_guard_grant_use_record_raising_recursion_error_refuses_the_grant(self):
+        import hashlib
+        import os
+        import tempfile
+        from pathlib import Path
+        from codex_agents import enforce_guard as guard
+        secret = 'b' * 32
+        item = {'id': '0123456789ab', 'secret_sha256': hashlib.sha256(secret.encode()).hexdigest(),
+                'kinds': ['codex-launch'], 'reason': 'r', 'owner': 'o', 'created_at_ms': 1, 'expires_at_ms': 10 ** 13,
+                'end_condition': 'e', 'max_uses': 5, 'folder': None, 'revoked_at_ms': None}
+        real = json.loads
+
+        def loads(raw, *args, **kwargs):
+            if bytes(raw).startswith(b'[['):
+                raise RecursionError('deep')
+            return real(raw, *args, **kwargs)
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(os.path.realpath(directory))
+            policy, uses = folder / guard.POLICY_NAME, folder / guard.USES_NAME
+            policy.write_text(json.dumps({'format': guard.FORMAT, 'exceptions': [item]}))
+            uses.write_bytes(b'{"exception": "ffffffffffff"}\n')
+            for path in (policy, uses):
+                path.chmod(0o600)
+
+            def use():
+                return guard.use_exception(str(folder), [(item['id'], secret)], 'codex-launch', '/tmp', now_ms=1000,
+                                           session='s')
+            with mock.patch.object(guard.json, 'loads', side_effect=loads):
+                self.assertEqual(item['id'], use())  # control: a readable record lets the grant be used once
+                with uses.open('ab') as handle:
+                    handle.write(b'[[0]]\n')
+                before = uses.read_bytes()
+                with self.assertRaises(guard.GuardError):  # fail closed: the grant is refused, nothing escapes
+                    use()
+            self.assertEqual(before, uses.read_bytes())  # and no use is recorded
+
+    @requirements('S9-HM4-4', why_not_scenario='The health check reads the guard install record in-process on a patched decoder; '
+                                               'no collector process is involved.')
+    def test_guard_health_check_reports_a_recursion_error_install_record_as_not_installed(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from codex_agents import enforce_guard, health_enforce
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(os.path.realpath(directory)) / health_enforce.FOLDER
+            folder.mkdir(mode=0o700)
+            (folder / enforce_guard.INSTALL_NAME).write_text(json.dumps({
+                'format': 1, 'guard': 'guard-0123456789abcdef.py', 'sha256': '0' * 64, 'installed_at_ms': 1,
+                'interpreter': os.path.realpath(sys.executable)}))
+            check = health_enforce.EnforcementCheck(folder.parent, clock=lambda: 1)
+            with mock.patch.object(health_enforce.json, 'loads', side_effect=RecursionError('deep')):
+                findings = check.run(None)
+        self.assertEqual([('enforcement_not_installed', 'guard')], [(f.reason_code, f.subject) for f in findings])
+
     # Deep enough that json.loads raises RecursionError on every supported Python (3.14 included).
     DEEP = b'[' * 1_000_000 + b']' * 1_000_000
 

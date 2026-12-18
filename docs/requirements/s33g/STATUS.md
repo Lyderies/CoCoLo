@@ -81,3 +81,7 @@ and terminal docs/s33g/socket-tests.txt (83). OWNER ONLY after review/install: r
 from the owner terminal; record versions, fingerprints, date, check outcomes, exit status and
 F4 projection, and verify no .codex/__pycache__. That live acceptance was NOT run here.
 No background test remains running.
+
+## Raw evidence removed (decision 1017)
+
+29 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): ASSERTIONS-round2.log, GOAL-INPROCESS-round2.log, GREEN-conformance.log, GREEN-final.log, GREEN-initial.log, GREEN-probe.log, GREEN-round2.log, GREEN-setup.log, GUARD-round2-frames.log, INPROCESS-round2.log, LINT.log, METADATA-round2.log, PROBE.log, RED-client-change.log, RED-conformance.log, RED-round2-integrity.log, RED-round2-setup.log, RED-round2.log, RED-scratch.log, RED-setup.log, RED-terminal-frame.log, RED.log, REGRESSION-round2.log, REGRESSION.log, REQUIREMENTS-round2.log, RUNNER-final.log, RUNNER-round2.log, RUNNER.log, RUNTIME.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

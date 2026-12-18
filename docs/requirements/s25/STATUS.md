@@ -204,3 +204,7 @@ This is recorded as FAILED, not passed/skipped. No socket test was retried here.
    root:test_generate_test_metadata per builder rules. No ledger schema step is
    needed for this change. S28 still supplies availability/execution custody,
    reservations, passing-test and approval checks, and eventual landing policy.
+
+## Raw evidence removed (decision 1017)
+
+18 raw evidence file(s) were kept in this folder (2026-11-28): green-initial.txt, green.txt, r2-green.txt, r2-red.txt, red-boundaries.txt, red-validation.txt, red.txt, regression-logs/1.log, regression-logs/10.log, regression-logs/11.log, regression-logs/2.log, regression-logs/3.log, regression-logs/4.log, regression-logs/5.log, regression-logs/6.log, regression-logs/7.log, regression-logs/8.log, regression-logs/9.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

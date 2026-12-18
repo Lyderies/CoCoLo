@@ -726,6 +726,10 @@ class Engine:
         adapter = self.reviewed
         wrapped = None
         if adapter is not None:
+            def inspect():
+                effects.require_reviewed_owner_state()
+                return adapter.inspect()
+
             def install(control, build):
                 started.append(True)
                 with self.handover("reviewed install"):
@@ -734,7 +738,7 @@ class Engine:
                         return adapter.install(control, build)
                     finally:
                         sys.stderr = captured
-            wrapped = SimpleNamespace(inspect=adapter.inspect, install=install)
+            wrapped = SimpleNamespace(inspect=inspect, install=install)
         code, status = 2, "failed"
         with self.cancellable(), contextlib.redirect_stderr(captured):
             try:
@@ -932,9 +936,9 @@ class EngineWizard(flow.Wizard):
         return hashlib.sha256(text.encode()).hexdigest()[:12]
 
     def changed_state(self) -> str:
-        if self.unknown:
+        if self.unknown or self.legacy_move_uncertain:
             return "unknown"
-        return "some" if self.began or self.install_applied else "none"
+        return "some" if self.began or self.install_applied or self.legacy_moved_aside else "none"
 
     def update_refusal(self, folder: str):
         """F4-ONE finding 4: setup.run on an installed project offers Update (and the walk-through update) in its own menu, and

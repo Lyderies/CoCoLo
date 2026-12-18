@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/108b/STATUS.md",
+ "requirements": [
+  {
+   "id": "CI-OWNER-STATE-1",
+   "source": "tests/requirements/ci-owner-state.json#CI-OWNER-STATE-1",
+   "statement": "A test whose subject assumes an installed account (the wizard Git effects) holds its own private prepared owner state, so it gives the same result on a fresh runner account that has none; the product's not-set-up answer and spawn guard are unchanged."
+  },
+  {
+   "id": "CI-OWNER-STATE-2",
+   "source": "tests/requirements/ci-owner-state.json#CI-OWNER-STATE-2",
+   "statement": "A module-level probe that starts a process while a test module is imported (the real-podman probe) runs under a private prepared owner state, so importing the module succeeds on a fresh runner account; the spawn guard is unchanged."
+  }
+ ]
+}

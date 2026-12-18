@@ -70,7 +70,8 @@ class ClaudeUpgradeTestsBase(unittest.TestCase):
     def setUp(self) -> None:
         # The install and the previous release's files are built once per process and restored by copy.
         fast_installers(self)
-        self.base, self.codex_options = installed_base(self, "claude-upgrade", self.build_previous_release)
+        self.base, self.codex_options = installed_base(self, "claude-upgrade", self.build_previous_release,
+                                                        initialized=True)
         self.target = self.base / "target"
 
     def build_previous_release(self, base: Path) -> list[str]:
@@ -184,6 +185,30 @@ class ClaudeUpgradeTestsBase(unittest.TestCase):
 
 
 class ClaudeUpgradeTests(ClaudeUpgradeTestsBase):
+
+    @__import__('test_framework').requirements('L11.2', why_not_scenario='Competing project access at each real undo boundary.')
+    def test_project_stays_locked_through_both_package_rollbacks(self):
+        import fcntl
+        before = inventory(self.target)
+        original = installer._undo
+        seen = []
+
+        def undo(target, package, *args):
+            fd = os.open(target, os.O_DIRECTORY | os.O_RDONLY)
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    seen.append(package)
+            finally:
+                os.close(fd)
+            return original(target, package, *args)
+
+        self.patch("_undo", undo)
+        self.patch("apply_settings", mock.Mock(side_effect=installer.InstallRefused("settings failed")))
+        summary = installer.operate("install", self.target, apply=True, codex_options=self.codex_options)
+        self.assert_stays_on_the_previous_install(summary, before)
+        self.assertEqual(["claude", "codex"], seen)
 
     def test_a_failed_settings_step_after_the_claude_update_restores_the_previous_install(self) -> None:
         before = inventory(self.target)

@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from test_framework import requirements
 from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT
 
 from codex_agents import learning_store
@@ -464,6 +465,36 @@ class StatusLedgerBusyTests(unittest.TestCase):
                                  (report['active'], report['ready'], report['reason_code']))
                 self.assert_project_fields_unavailable(report)
         self.assertIn('again in a moment', refusal_steps.next_step('status_ledger_busy'))
+
+
+    @requirements('TF-1', why_not_scenario='Test-helper check: a fake CLI reply and a fake clock stand in for the product; the designed busy answer itself is covered above.')
+    def test_the_status_helper_retries_only_a_busy_ledger_within_a_bound(self):
+        from tests.support import status_when_ready
+        busy = (1, {'reason_code': 'status_ledger_busy'})
+        ready = (0, {'ingestion': {}})
+        slept = []
+
+        def run(replies, wait=10.0):
+            calls = iter(replies)
+            now = [0.0]
+
+            def sleep(seconds):
+                slept.append(seconds)
+                now[0] += seconds
+            return status_when_ready(lambda: next(calls), wait=wait, poll=0.5, sleep=sleep, clock=lambda: now[0])
+
+        self.assertEqual(ready, run([busy, busy, ready]))
+        self.assertEqual([0.5, 0.5], slept)
+        slept.clear()
+        refused = (1, {'reason_code': 'account_invalid_response'})  # another refusal is returned at once, never retried
+        self.assertEqual(refused, run([refused]))
+        self.assertEqual([], slept)
+        self.assertEqual(busy, run([busy] * 100, wait=2.0))  # exhaustion returns the last busy reply, bounded
+        self.assertEqual(4, len(slept))
+        slept.clear()
+        failed_exit = (1, {})  # a non-zero exit without that reason is not busy
+        self.assertEqual(failed_exit, run([failed_exit]))
+        self.assertEqual([], slept)
 
 
 if __name__ == '__main__':

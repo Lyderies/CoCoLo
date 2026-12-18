@@ -31,7 +31,7 @@ class RouteExhaustedOpenTests(unittest.TestCase):
     def snapshot(self):
         return self.ledger.provider_state_snapshot(self.project, now_ms=self.base.clock + 1)
 
-    def store_head(self, provider, used=95, *, at=None, project=None, reset=None):
+    def store_head(self, provider, used=100, *, at=None, project=None, reset=None):
         stamp = self.base.tick() if at is None else at
         record = headroom_record(provider=provider, account_fingerprint=self.accounts[provider],
             windows=[{'scope': None, 'window_minutes': 300, 'used_percent': used, 'resets_at': reset}],
@@ -42,6 +42,23 @@ class RouteExhaustedOpenTests(unittest.TestCase):
     def recover(self, task, opener):
         return routing.open_routed_task(task, self.policy, project_id=self.project,
             snapshot=self.snapshot, open_route=opener, primary_provider='codex')
+
+    @requirements('CC-1')
+    def test_security_route_uses_the_version_from_cached_provider_observation(self):
+        task = base_task(family='security', operation='review', risk='high')
+        for version, model in (('0.169.0', 'gpt-6-astra'), ('0.177.1', 'gpt-6.3-astra')):
+            with self.subTest(version=version):
+                self.base.version('codex', f'codex-cli {version}\n')
+                self.base.observe()
+                with mock.patch('codex_agents.providers.read_client_version',
+                                side_effect=AssertionError('routing probed the provider')):
+                    result = self.recover(task, lambda route: route)
+                # R109R-1: the security worker is Claude Opus; the Codex Astra verifier is the model that follows the client.
+                self.assertEqual(('claude', 'claude-opus-5-5', 'high'),
+                                 tuple(result['route'][key] for key in ('provider', 'model', 'effort')))
+                self.assertEqual(('codex', model, 'medium'),
+                                 tuple(result['route']['verifier'][key] for key in ('provider', 'model', 'effort')))
+                self.assertEqual(version, result['route']['availability']['providers']['codex']['client_version'])
 
     @requirements('RT-RX-1', 'RT-RX-6', 'RT-RX-7', 'RT-RX-19')
     def test_service_builds_account_scoped_snapshot_from_foreign_project_evidence(self):
@@ -258,7 +275,7 @@ class RouteExhaustedOpenTests(unittest.TestCase):
                 verification_for_provider=worker['provider'], verification_for_family='research')
             stale_verifier = invoke('learning-route', verification)
             self.assertEqual(('codex', False), (stale_verifier['provider'], stale_verifier['independent']))
-            self.store_head('codex', 95)
+            self.store_head('codex', 100)
             refused = invoke('learning-route', task, expected=2)
             self.assertEqual(('unsatisfied', False, 'no_provider_allowance'),
                 (refused['status'], refused['ready'], refused['reason_code']))

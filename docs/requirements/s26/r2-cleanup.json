@@ -1,0 +1,10 @@
+{
+  "all_started_commands_finished": true,
+  "test_timeouts": [],
+  "orphan_subprocess_warnings": [],
+  "removed_owned_temp_directories": [
+    "<scratch>"
+  ],
+  "preexisting_s26_scratch": "untouched",
+  "global_process_inventory": "ps denied by sandbox; native primary orphan inventory still required"
+}

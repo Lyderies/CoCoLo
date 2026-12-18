@@ -55,6 +55,7 @@ import getpass
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import pwd
 import re
@@ -649,7 +650,6 @@ def client_status(name: str, project: Path | None = None) -> tuple[int, bytes]:
     return (0 if process.returncode == 0 else CLIENT_SIGNED_OUT), output
 
 
-KEY_TYPE = re.compile(r"[a-z0-9@.-]{1,40}")
 LEGACY_READ_LIMIT = 65_536
 
 
@@ -671,14 +671,57 @@ def _read_small(path: Path) -> bytes | None:
     return content if len(content) <= LEGACY_READ_LIMIT else None
 
 
-def _shown_key(fields: list[str]) -> tuple[tuple[str, str] | None, str | None]:
-    """((type, blob), "type SHA256:...") for a public key's fields, or (None, None)."""
+def _check_display_parameters(contracts, key_type: str, encoded: str) -> None:
+    """Additional public-parameter checks, solely for the legacy display.
 
-    if len(fields) < 2 or KEY_TYPE.fullmatch(fields[0]) is None:
-        return None, None
+    The shared encoding checker establishes field counts and canonical integers;
+    it does not establish curve membership or sensible RSA public parameters.
+    This is not verification, proof of possession or an owner-authority check.
+    """
+
+    parts = contracts._ssh_key_parts(base64.b64decode(encoded, validate=True))
+    if key_type in {"ecdsa-sha2-nistp256", "sk-ecdsa-sha2-nistp256@openssh.com"}:
+        point = parts[2]
+        x = int.from_bytes(point[1:33], "big")
+        y = int.from_bytes(point[33:], "big")
+        p = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
+        b = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b
+        # P-256 has cofactor one: a finite point on this curve is in its subgroup.
+        if not (0 < x < p and 0 < y < p and (y * y - (x * x * x - 3 * x + b)) % p == 0):
+            raise ValueError("invalid display curve point")
+    elif key_type == "ssh-rsa":
+        exponent, modulus = (int.from_bytes(part, "big") for part in parts[1:])
+        if (modulus.bit_length() < 1024 or modulus % 2 != 1
+                or not 3 <= exponent < modulus or exponent % 2 != 1
+                or math.gcd(exponent, modulus) != 1 or math.isqrt(modulus) ** 2 == modulus):
+            raise ValueError("invalid display RSA parameters")
+
+
+def _shown_key(raw: bytes, *, signer: bool = False) -> tuple[tuple[str, str] | None, str | None]:
+    """One checked public record's exact tuple and display, or unknown; never spawn."""
+
     try:
-        return (fields[0], fields[1]), describe_key(fields[0], fields[1])
-    except AttestError:
+        contracts = clone_module("owner_key_contracts")
+        if signer:
+            value, fingerprint = contracts.owner_public_key_from_line(raw)
+        else:
+            text = raw.decode("utf-8")
+            # Only one optional final line ending; never join fields across lines.
+            if text.endswith("\r\n"):
+                text = text[:-2]
+            elif text.endswith("\n"):
+                text = text[:-1]
+            if any(not char.isprintable() and char != "\t" for char in text):
+                return None, None
+            fields = re.fullmatch(r"[ \t]*([^ \t]+)[ \t]+([^ \t]+)(?:[ \t]+.*)?", text)
+            if fields is None:
+                return None, None
+            # An optional single-line public comment is never displayed.
+            value, fingerprint = contracts.checked_public_key(f"{fields[1]} {fields[2]}")
+        key_type, encoded = value.split(" ")
+        _check_display_parameters(contracts, key_type, encoded)
+        return (key_type, encoded), f"{key_type} {fingerprint}"
+    except (AttestError, ValueError, IndexError, OverflowError):
         return None, None
 
 
@@ -707,12 +750,11 @@ def legacy_state_report() -> dict:
     signers = _read_small(legacy / "owner-allowed-signers")
     signer_key, signer_shown = (None, None)
     if signers is not None:
-        first = signers.decode("utf-8", "replace").splitlines()[:1]
-        signer_key, signer_shown = _shown_key(first[0].split()[1:] if first else [])
+        signer_key, signer_shown = _shown_key(signers, signer=True)
     current = _read_small(ssh_folder() / "codex-agents-owner.pub")
     current_key, current_shown = (None, None)
     if current is not None:
-        current_key, current_shown = _shown_key(current.decode("utf-8", "replace").split())
+        current_key, current_shown = _shown_key(current)
     usable = stat.S_ISDIR(info.st_mode) and (signers is not None or not os.path.lexists(
         legacy / "owner-allowed-signers"))
     return {

@@ -79,7 +79,7 @@ class LifecycleCliRuntimeTests(unittest.TestCase):
             self.server.stdout.close()
             self.server.stderr.close()
 
-    def cli(self, command, *args, host='codex', expected=0):
+    def cli(self, command, *args, host='codex', expected=0, no_service=False):
         env = {k: v for k, v in os.environ.items() if not any(s in k.upper() for s in ('API_KEY', 'ACCESS_TOKEN', 'SECRET'))}
         for name in ('CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID'):
             env.pop(name, None)
@@ -87,6 +87,10 @@ class LifecycleCliRuntimeTests(unittest.TestCase):
             env['CODEX_THREAD_ID'] = 'fixture-primary'
         else:
             env.update(CLAUDECODE='1', CLAUDE_CODE_SESSION_ID='fixture-primary')
+        if no_service:
+            # D1759 (TESTSPEED-3): no collector or project service runs here, so the CLI's best-effort starts of both end
+            # at once in the fixture instead of paying two more isolated interpreter starts (12 s bound on a CI runner).
+            env['COCOLO_TEST_ENDED_SERVICE_STARTS'] = '1'
         process = subprocess.Popen([sys.executable, '-B', '-m', 'tests.dispatch_cli_fixture', command,
             '--state-root', str(self.state), '--project-root', str(self.project), *args],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
@@ -143,7 +147,7 @@ class LifecycleCliRuntimeTests(unittest.TestCase):
         self.assertEqual((True, 1, 'active'), (known['known'], known['sequence'], known['status']))
 
     def test_unconfigured_frontend_and_missing_runtime_have_no_direct_fallback(self):
-        absent = self.cli('learning-open-orchestration', '--request-id', 'absent', expected=2)
+        absent = self.cli('learning-open-orchestration', '--request-id', 'absent', expected=2, no_service=True)
         self.assertEqual('orchestration_client_unavailable', absent['reason_code'])
         self.start(authorized=False)
         denied = self.cli('learning-open-orchestration', '--request-id', 'denied', expected=2)

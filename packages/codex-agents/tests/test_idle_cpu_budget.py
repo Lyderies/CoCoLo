@@ -10,7 +10,7 @@ once no account client or work has been held for 400 passes, runs interleaved wi
 project 0.007-0.010. Each budget sits above the changed loop and below the lowest base run (CPU time, not wall time,
 so load moves it little).
 """
-from tests.support import REPOSITORY_ROOT, SHORT_TMP  # noqa: F401  (bootstraps the import path)
+from tests.support import REPOSITORY_ROOT, SHORT_TMP, owner_state_environment  # noqa: F401  (bootstraps the import path)
 import json
 import os
 import subprocess
@@ -31,7 +31,7 @@ class IdleCpuBudgetTests(unittest.TestCase):
         done = subprocess.run(
             [sys.executable, '-B', str(TOOL), '--seconds', '10', '--collector-budget', str(COLLECTOR_BUDGET),
              '--project-budget', str(PROJECT_BUDGET)],
-            capture_output=True, text=True, timeout=180, env={**os.environ, 'TMPDIR': SHORT_TMP})
+            capture_output=True, text=True, timeout=180, env={**os.environ, **owner_state_environment(self), 'TMPDIR': SHORT_TMP})
         rates = {}
         for line in done.stdout.splitlines():
             if line.startswith('{'):

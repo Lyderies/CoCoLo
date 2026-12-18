@@ -3,11 +3,13 @@
 """CoCoLo orchestration enforcement (S53g, owner decision 1019): the guard's files and the owner's exceptions.
 
     enforce.py status
-    enforce.py exception-add --reason TEXT --end-condition TEXT [--kinds K,K] [--hours N] [--uses N]
-                             [--folder PATH] [--owner NAME]
+    enforce.py install            (not offered in 0.8.86: refuses, D1067)
+    enforce.py exception-add      (not offered in 0.8.86: refuses, D1067)
+               --reason TEXT --end-condition TEXT [--kinds K,K] [--hours N] [--uses N] [--folder PATH] [--owner NAME]
     enforce.py exception-revoke ID
 
-Setup (scripts/install.py) installs the guard: a read-only copy of codex_agents/enforce_guard.py in the owner's state
+In 0.8.86 S53g is switched off (D1067): setup installs nothing, `install` and `exception-add` refuse with one plain
+line, `status` still reports. When offered, setup (scripts/install.py) installs the guard: a read-only copy of codex_agents/enforce_guard.py in the owner's state
 folder (`<state>/enforce/guard-<digest>.py`), the install record, an empty exceptions policy when there is none, and
 the managed-policy fragments the owner installs with admin rights (Claude managed settings, Codex requirements).
 Nothing here writes outside the owner's state folder.
@@ -23,10 +25,12 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import secrets
 import stat
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +52,20 @@ CLAUDE_MANAGED = (Path('/Library/Application Support/ClaudeCode/managed-settings
 CODEX_MANAGED = Path('/etc/codex/requirements.toml')
 MAX_MANAGED_BYTES = 1 << 20
 DEFAULT_KINDS = ('agent-tool', 'codex-launch', 'claude-launch')
+# A recorded live probe of the installed Codex with the managed requirement (written by the owner's probe step). Until a
+# probe matching this guard and this requirements file exists, Codex is reported 'managed-unprobed', never 'managed'.
+PROBE_NAME = 'codex-probe.json'
+PROBE_FIELDS = frozenset({'format', 'guard_sha256', 'managed_sha256', 'codex_path', 'codex_version', 'result',
+                          'probed_at_ms'})
+PROBE_RESULT = 'refused-before-run'
+CODEX_VERSION_SECONDS = 5
+# Interpreters a version manager keeps under a versioned folder: an upgrade or cleanup removes them, and every guarded
+# call would then refuse.
+VERSIONED_INTERPRETERS = re.compile(r'/(\.pyenv/versions|uv/python|\.asdf/installs|mise/installs|\.rye/py|'
+                                    r'\.local/share/rtx/installs)/')
+# Environment variables an agent session sets in the shells it runs.
+AGENT_ENVIRONMENT = ('CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_THREAD_ID', 'CODEX_SANDBOX',
+                     'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_MANAGED_BY_NPM')
 
 
 class EnforceError(RuntimeError):
@@ -124,6 +142,57 @@ def _read(path: Path, limit: int) -> bytes | None:
     return data
 
 
+def stable_interpreter(executable: str) -> str:
+    """The interpreter path the hooks name: never a versioned Homebrew Cellar path, which a `brew upgrade` removes
+    (every guarded call would then refuse). A Cellar path becomes its `opt` alias when that alias resolves to the same
+    file; without one, the guard cannot be installed safely. A minor-version file such as Linux's /usr/bin/python3.14,
+    which a distribution upgrade removes, becomes the `python3` beside it when that resolves to the same file (CI0886-1)."""
+    real = os.path.realpath(executable)
+    manager = VERSIONED_INTERPRETERS.search(real)
+    if manager is not None:
+        raise EnforceError('the Python setup runs on is a versioned interpreter of a version manager '
+                           f'({manager.group(1).lstrip(".").split("/")[0]}); an upgrade or cleanup removes it and the '
+                           'guard would then stop every agent call. Run setup with a Python whose path survives '
+                           'upgrades (Homebrew or python.org)')
+    match = re.match(r'^(?P<prefix>.*)/Cellar/(?P<formula>[^/]+)/(?P<version>[^/]+)/(?P<rest>.+)$', real)
+    if match is None:
+        sibling = os.path.join(os.path.dirname(real), 'python3')
+        if (re.fullmatch(r'python3\.\d+', os.path.basename(real)) and os.path.isfile(sibling)
+                and os.path.realpath(sibling) == real):
+            return sibling
+        return real
+    alias = f"{match['prefix']}/opt/{match['formula']}/{match['rest']}"
+    if os.path.isfile(alias) and os.path.realpath(alias) == real:
+        return alias
+    raise EnforceError('the Python setup runs on is a versioned Homebrew path with no stable alias; the guard would stop '
+                       'every agent call after an upgrade. Run setup with a Python whose path survives upgrades')
+
+
+def agent_session_reason(ancestry=None) -> str | None:
+    """Why this process runs inside an agent session (an exception may not be made or revoked there), else None."""
+    for name in AGENT_ENVIRONMENT:
+        if os.environ.get(name):
+            return f'it runs inside an agent session ({name} is set)'
+    chain = (ancestry or guard.default_ancestry)()
+    if not chain:
+        return ('its parent processes cannot be read (/bin/ps gave nothing), so an agent session cannot be ruled out. '
+                'Owner: open a new Terminal window (not one an agent started) and run it there; if it still '
+                'refuses, check that /bin/ps works')
+    for _pid, args in chain:
+        if guard.AGENT_PROCESS.search(args.split(' --', 1)[0]):
+            return 'it runs inside an agent session (a Claude or Codex process started it)'
+    return None
+
+
+def owner_terminal(ancestry=None) -> None:
+    """Refuse unless the owner runs this in their own terminal, outside any agent session."""
+    if not (os.isatty(0) and os.isatty(1)):
+        raise EnforceError('exceptions are made by the owner in their own terminal, not by an agent or a script')
+    reason = agent_session_reason(ancestry)
+    if reason:
+        raise EnforceError('exceptions are made and revoked only by the owner, outside any agent session: ' + reason)
+
+
 def guard_bytes() -> bytes:
     return GUARD_SOURCE.read_bytes()
 
@@ -173,10 +242,29 @@ def install_guard(interpreter: str, *, now_ms: int | None = None) -> dict:
     if _read(folder / guard.POLICY_NAME, guard.MAX_POLICY_BYTES) is None:
         _write_atomic(folder, guard.POLICY_NAME, (json.dumps({'format': guard.FORMAT, 'exceptions': []}, indent=2)
                                                   + '\n').encode())
+    seq = guard.read_seq(str(folder))
+    if seq is None or seq.get('rebuilt'):
+        # A fresh log record (R2-M2); a rebuilt one is acknowledged by the owner running setup again.
+        lines, head = guard._file_chain(str(folder / guard.LOG_NAME))
+        old_lines, old_head = guard._file_chain(str(folder / guard.OLD_LOG_NAME))
+        guard.write_seq(str(folder), {'log': lines, 'old': old_lines, 'head': head, 'old_head': old_head,
+                                      'rebuilt': False})
+    marker = folder.parent / guard.INSTALLED_MARKER
+    if _read(marker, 4096) is None:
+        _write_atomic(folder.parent, guard.INSTALLED_MARKER, b'the CoCoLo orchestration guard was installed here\n')
+    digest = hashlib.sha256(data).hexdigest()
     managed = _private_dir(folder / MANAGED_FOLDER, True)
+    try:
+        existing = _read(CLAUDE_MANAGED, MAX_MANAGED_BYTES)
+    except EnforceError:
+        existing = None
+    try:
+        claude_fragment = guard.render_claude_managed(interpreter, target, folder, digest, existing)
+    except ValueError:
+        claude_fragment = guard.render_claude_managed(interpreter, target, folder, digest)
     fragments = {
-        'claude-managed-settings.json': guard.render_claude_managed(interpreter, target, folder),
-        'codex-requirements.toml': guard.render_codex_requirements(interpreter, target, folder),
+        'claude-managed-settings.json': claude_fragment,
+        'codex-requirements.toml': guard.render_codex_requirements(interpreter, target, folder, digest),
     }
     for fragment, content in fragments.items():
         if _read(managed / fragment, MAX_MANAGED_BYTES) != content:
@@ -186,11 +274,51 @@ def install_guard(interpreter: str, *, now_ms: int | None = None) -> dict:
 
 def claude_hooks(interpreter: str, folder: Path) -> dict:
     """The Claude hook groups the project settings get for this release's guard."""
-    return guard.hook_groups(interpreter, planned_guard(folder), folder, 'claude')
+    return guard.hook_groups(interpreter, planned_guard(folder), folder, 'claude', hashlib.sha256(guard_bytes()).hexdigest())
+
+
+def _managed_policy(host: str, raw: bytes) -> dict | None:
+    try:
+        text = raw.decode('utf-8')
+        data = json.loads(text) if host == 'claude' else tomllib.loads(text)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def managed_policy_holds(host: str, raw: bytes, command: str) -> bool:
+    """True when an administrator policy, read structurally, runs `command` as the synchronous PreToolUse handler for
+    every tool, with only managed hooks allowed and hooks not turned off."""
+    data = _managed_policy(host, raw)
+    if data is None:
+        return False
+    if host == 'claude':
+        if data.get('allowManagedHooksOnly') is not True or data.get('disableAllHooks') is True:
+            return False
+    else:
+        features = data.get('features')
+        if data.get('allow_managed_hooks_only') is not True or not isinstance(features, dict) \
+                or features.get('hooks') is not True:
+            return False
+    return guard.blocking_handler_present(data.get('hooks'), command)
+
+
+def read_probe(folder: Path) -> dict | None:
+    raw = _read(folder / PROBE_NAME, 65536)
+    if raw is None:
+        return None
+    try:
+        record = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(record, dict) or set(record) != PROBE_FIELDS or record['format'] != guard.FORMAT:
+        return None
+    return record
 
 
 def managed_level(host: str, folder: Path | None, install: dict | None) -> str | None:
-    """'managed' when the host's administrator policy holds this guard's blocking hook, else None."""
+    """'managed' when the host's administrator policy holds this guard's blocking hook (for Codex: and a recorded live
+    probe of that policy with this guard exists), 'managed-unprobed' for Codex without that probe, else None."""
     if folder is None or install is None:
         return None
     path = CLAUDE_MANAGED if host == 'claude' else CODEX_MANAGED
@@ -200,16 +328,56 @@ def managed_level(host: str, folder: Path | None, install: dict | None) -> str |
         return None
     if raw is None:
         return None
-    command = guard.hook_command(install['interpreter'], folder / install['guard'], folder, host, 'pre-tool-use')
-    text = raw.decode('utf-8', 'replace')
-    expected = json.dumps(command) if host == 'codex' else json.dumps(command)[1:-1]
-    if expected not in text:
+    command = guard.hook_command(install['interpreter'], folder / install['guard'], folder, host, 'pre-tool-use',
+                                 install['sha256'])
+    if not managed_policy_holds(host, raw, command):
         return None
-    if host == 'claude' and '"allowManagedHooksOnly": true' not in text:
+    if host == 'claude':
+        return 'managed'
+    return 'managed' if probe_problem(folder, install, raw) is None else 'managed-unprobed'
+
+
+def codex_host() -> tuple[str, str] | None:
+    """(resolved path, reported version) of the `codex` the owner's PATH finds now, or None."""
+    import shutil
+    import subprocess
+    found = shutil.which('codex')
+    if not found:
         return None
-    if host == 'codex' and 'allow_managed_hooks_only = true' not in text:
+    path = os.path.realpath(found)
+    try:
+        result = subprocess.run([path, '--version'], capture_output=True, text=True, timeout=CODEX_VERSION_SECONDS,
+                                stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError, ValueError):
         return None
-    return 'managed'
+    version = result.stdout.strip() if result.returncode == 0 else ''
+    return (path, version) if version else None
+
+
+def probe_problem(folder: Path, install: dict, raw: bytes) -> str | None:
+    """Why the recorded Codex probe does not show that this Codex runs this guard from this requirements file, or
+    None. The probe is bound to the host as it is now: its executable path and the version it reports (R2-H6)."""
+    try:
+        probe = read_probe(folder)
+    except EnforceError:
+        probe = None
+    if probe is None:
+        return 'no live probe of this Codex is recorded'
+    if (probe['result'] != PROBE_RESULT or probe['guard_sha256'] != install['sha256']
+            or probe['managed_sha256'] != hashlib.sha256(raw).hexdigest()):
+        return 'the recorded probe was made with another guard or requirements file'
+    if not isinstance(probe['codex_version'], str) or not probe['codex_version'].strip() \
+            or not isinstance(probe['codex_path'], str) or type(probe['probed_at_ms']) is not int \
+            or probe['probed_at_ms'] <= 0:
+        return 'the recorded probe names no Codex executable, version or time'
+    host = codex_host()
+    if host is None:
+        return 'the installed Codex cannot be found or does not report its version'
+    if host[0] != probe['codex_path']:
+        return 'the recorded probe was made with another Codex executable'
+    if host[1] != probe['codex_version']:
+        return 'the recorded probe was made with another Codex version (the host was upgraded); probe again'
+    return None
 
 
 def host_status(host: str, *, project_level: str | None, project_reason: str | None = None) -> dict:
@@ -225,9 +393,24 @@ def host_status(host: str, *, project_level: str | None, project_reason: str | N
         return {'level': 'not_enforced', 'reason': 'the guard file is missing; run setup again'}
     if not os.path.isfile(install['interpreter']):
         return {'level': 'not_enforced', 'reason': 'the interpreter the guard runs on is gone; run setup again'}
-    if managed_level(host, folder, install):
-        return {'level': 'managed', 'reason': 'the managed policy holds the guard; workspace trust and project '
-                                              'settings cannot turn it off'}
+    level = managed_level(host, folder, install)
+    if level == 'managed':
+        return {'level': 'managed', 'reason': (
+            'the managed policy holds the guard; workspace trust and project settings cannot turn it off'
+            + (' (managed-only hooks also turn project and user hooks off; keep the hooks you need in the managed '
+               'file)' if host == 'claude' else
+               ' (a live probe of this Codex executable and version is recorded; a hook the host kills at its timeout '
+               'still runs the call)'))}
+    if level == 'managed-unprobed':
+        try:
+            raw = _read(CODEX_MANAGED, MAX_MANAGED_BYTES) or b''
+        except EnforceError:
+            raw = b''
+        why = probe_problem(folder, install, raw) or 'no live probe of this Codex is recorded'
+        return {'level': 'managed-unprobed',
+                'reason': ('the managed requirement names the guard, but ' + why + ': nothing shows that this Codex '
+                           'runs the hook and refuses before a call runs (and a hook the host kills at its timeout '
+                           'is not refused); record the probe before relying on it')}
     managed_path = CLAUDE_MANAGED if host == 'claude' else CODEX_MANAGED
     fragment = folder / MANAGED_FOLDER / ('claude-managed-settings.json' if host == 'claude'
                                           else 'codex-requirements.toml')
@@ -262,8 +445,8 @@ def exception_add(*, reason: str, end_condition: str, kinds=DEFAULT_KINDS, hours
                   folder_scope: str | None = None, owner: str | None = None, now_ms: int | None = None,
                   require_terminal: bool = True) -> dict:
     """Add one owner exception and return it with its grant (shown once; only its digest is stored)."""
-    if require_terminal and not (os.isatty(0) and os.isatty(1)):
-        raise EnforceError('exceptions are made by the owner in their own terminal, not by an agent or a script')
+    if require_terminal:
+        owner_terminal()
     kinds = tuple(kinds)
     if not kinds or any(kind not in guard.KINDS for kind in kinds):
         raise EnforceError('kinds must be some of: ' + ', '.join(guard.KINDS))
@@ -334,8 +517,10 @@ def status(*, now_ms: int | None = None) -> dict:
     """Exceptions (never their secrets) with their uses, recent decisions and each host's enforcement level."""
     now = int(time.time() * 1000) if now_ms is None else now_ms
     folder = state_dir()
-    report: dict = {'state': str(folder) if folder else None,
+    report: dict = {'state': str(folder) if folder else None, 'offered': guard.ENFORCEMENT_OFFERED,
                     'hosts': {host: host_status(host, project_level=None) for host in guard.HOSTS}}
+    if not guard.ENFORCEMENT_OFFERED:
+        report['note'] = guard.NOT_OFFERED
     if folder is None:
         report['exceptions'] = []
         return report
@@ -359,6 +544,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('status', help='enforcement level per host, exceptions and recent decisions')
+    commands.add_parser('install', help='install the guard files (not offered in 0.8.86)')
     add = commands.add_parser('exception-add', help='owner only: allow named launches (prints the grant once)')
     add.add_argument('--reason', required=True)
     add.add_argument('--end-condition', required=True)
@@ -373,11 +559,19 @@ def main(argv=None) -> int:
     try:
         if args.command == 'status':
             result = status()
+        elif not guard.ENFORCEMENT_OFFERED and args.command in ('install', 'exception-add'):
+            if args.command == 'exception-add':
+                owner_terminal()  # an agent is still told it is the owner's tool
+            print(guard.NOT_OFFERED, file=sys.stderr)  # D1067: one plain line, nothing written
+            return 2
+        elif args.command == 'install':
+            result = install_guard(stable_interpreter(sys.executable))
         elif args.command == 'exception-add':
             result = exception_add(reason=args.reason, end_condition=args.end_condition,
                                    kinds=[kind for kind in args.kinds.split(',') if kind], hours=args.hours,
                                    uses=args.uses, folder_scope=args.folder, owner=args.owner)
         else:
+            owner_terminal()
             result = exception_revoke(args.id)
     except EnforceError as exc:
         print(json.dumps({'refused': str(exc)}, indent=2))

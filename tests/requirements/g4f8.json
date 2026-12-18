@@ -1,0 +1,8 @@
+{
+ "authority": "docs/requirements/g4f8b/REQUIREMENTS.md",
+ "requirements": [{
+  "id": "G4F8-1",
+  "source": "tests/requirements/g4f8.json#G4F8-1",
+  "statement": "H-U21-B-1/H-N20: both providers' owner VM command signs in in fresh trusted private state, persists selected 0600 credentials only after writers stop, observes the selected account with the provider client and binds via VMLoginController; failure or unobservable identity leaves unbound; re-sign-in only replaces through this path; runner remains OFF."
+ }]
+}

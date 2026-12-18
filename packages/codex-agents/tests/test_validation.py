@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.support import BUNDLE_ROOT, ORCHESTRATION_ROOT
+from tests.support import BUNDLE_ROOT, ORCHESTRATION_ROOT, resolved_codex
 
 from codex_agents.validation import validate_package
 
@@ -55,6 +55,29 @@ assert "codex_agents.learning_store" not in sys.modules
         self.assertTrue(report["package_ready"], report)
         self.assertFalse(report["project_ready"], report)
         self.assertFalse(report["ready"], report)
+
+    def test_shipped_planning_smoke_matches_current_route(self) -> None:
+        from codex_agents.installed_catalogue import load_context
+        from codex_agents.routing import load_policy, route_task
+
+        policy = load_policy(ORCHESTRATION_ROOT / "config" / "routing-policy.json")
+        _, catalogue = load_context(ORCHESTRATION_ROOT / "config")
+        task = {
+            "id": "smoke-risk-separation", "objective": "plan one critical cross-system change",
+            "family": "planning", "complexity": "high", "risk": "critical",
+            "operation": "synthesis", "ambiguity": "high", "context_breadth": "cross_system",
+            "acceptance_strength": "independent_judgment", "routing_evidence_refs": [],
+            "meaningful": True, "deterministic_validation": False,
+            "independent_parts": 2, "parallel_safe": True,
+            "failed_attempts": 0, "failure_events": [],
+        }
+        preferred = route_task(task, policy, **resolved_codex("0.177.1"))
+        self.assertEqual(("gpt-6.3-astra", "low"), (preferred["model"], preferred["effort"]))
+        self.assertEqual(preferred["model"], catalogue.routes["smoke_planning"])
+        route = route_task(task, policy, **resolved_codex("0.169.0"))
+        self.assertEqual(("gpt-6-astra", "low"), (route["model"], route["effort"]))
+        self.assertNotIn("critical risk changed the evidence-based planning route",
+                         validate_package(BUNDLE_ROOT)["package_errors"])
 
     def test_package_only_validation_exits_on_package_readiness(self) -> None:
         completed = subprocess.run(

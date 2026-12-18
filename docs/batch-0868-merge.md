@@ -204,7 +204,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 ## Full run (bump 325d8427, 0.8.68)
 
-Command: `parallel_tests.py --base ce81bd96 --save-timings docs/batch-0868-full-run-timings.json` (output docs/batch-0868-full-run.txt). Exit 1. 549 units, 8179 tests (claude 134, codex 6851, root 1194). Elapsed 613 s (16 jobs, 5974 job seconds); preflight 7.5 s vs tests ~605 s. metadata_errors: none. Budget failures: 2 over-budget lines (test_project_start integration/scenario 189 s, test_run_retention_scale 70 s, budget 60 s) plus the usual debt list. requirement_failures: S8-HM3-5, RS-B-B4t-0, RS-B-B4t-9.
+Command: `parallel_tests.py --base ce81bd96 --save-timings batch-0868-full-run-timings.json (raw file, kept privately by the owner)` (output docs/batch-0868-full-run.txt). Exit 1. 549 units, 8179 tests (claude 134, codex 6851, root 1194). Elapsed 613 s (16 jobs, 5974 job seconds); preflight 7.5 s vs tests ~605 s. metadata_errors: none. Budget failures: 2 over-budget lines (test_project_start integration/scenario 189 s, test_run_retention_scale 70 s, budget 60 s) plus the usual debt list. requirement_failures: S8-HM3-5, RS-B-B4t-0, RS-B-B4t-9.
 
 Wiring (step 1) not done: the S8 holds registration (health_monitor) and S11 `health_workspaces.register` (learning_store.py) are product code, not registry JSON.
 

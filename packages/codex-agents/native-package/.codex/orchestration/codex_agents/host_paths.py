@@ -65,11 +65,12 @@ def darwin_directory(name: str) -> str | None:
     """A per-user Darwin directory from getconf, or None."""
 
     try:
-        info = os.lstat(GETCONF)
+        path = os.path.realpath(GETCONF)
+        info = os.lstat(path)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0:
             return None
         completed = subprocess.run(
-            [GETCONF, name], env={"PATH": os.defpath}, stdin=subprocess.DEVNULL,
+            [path, name], env={"PATH": os.defpath}, stdin=subprocess.DEVNULL,
             capture_output=True, text=True, timeout=5, check=False,
         )
     except (OSError, subprocess.SubprocessError):
@@ -170,6 +171,11 @@ def home_spellings() -> tuple[str, ...]:
 
     found: set[str] = set()
     candidates: list[str] = [os.environ.get("HOME") or ""]
+    try:
+        # B0886R1-HOME: the account database's spelling as written (an alias survives realpath otherwise).
+        candidates.append(str(pwd.getpwuid(os.getuid()).pw_dir or ""))
+    except (KeyError, OSError, ValueError):
+        pass
     try:
         candidates.append(str(account_home()))
     except (KeyError, OSError, ValueError):
@@ -389,7 +395,16 @@ def host_scratch_base() -> str | None:
     """
 
     if sys.platform == "darwin":
-        value = darwin_directory("DARWIN_USER_CACHE_DIR")
+        # H-N09: every launch and HM-5 pass now names the private scratch as protected; read it with confstr (Darwin
+        # SDK unistd.h: _CS_DARWIN_USER_CACHE_DIR is 65538, the same value getconf prints) and start no child process,
+        # falling back to getconf only when the interpreter cannot answer.
+        value = None
+        try:
+            value = os.confstr(os.confstr_names.get("CS_DARWIN_USER_CACHE_DIR", 65538))
+        except (ValueError, OSError):
+            value = None
+        if not value or not os.path.isabs(value):
+            value = darwin_directory("DARWIN_USER_CACHE_DIR")
     else:
         value = os.environ.get("XDG_RUNTIME_DIR")
     return value if value and os.path.isabs(value) else None

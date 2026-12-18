@@ -38,6 +38,8 @@ SIGNATURE_WORKER = ((sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").
 @unittest.skipUnless(SIGNATURE_WORKER, "needs the macOS sandbox-exec policy or Linux")
 class AccountClaimJobTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.fixture = fixture_module.AccountClaimOperationTests("test_handler_claims_with_owner_deadline_and_returns_known_state")
         self.fixture.setUp()
         self.addCleanup(lambda: self.assertTrue(self.fixture.doCleanups()))

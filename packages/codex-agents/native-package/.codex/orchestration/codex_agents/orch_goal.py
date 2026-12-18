@@ -12,10 +12,10 @@ import json
 import os
 from pathlib import Path
 import re
-import stat
 import time
 
 from .runner_records import atomic_write, locked
+from .immutable_import import snapshot, parse_json, UnsafeImport
 
 SCHEMA_VERSION = 1
 STEPS_MAX = 40
@@ -87,7 +87,7 @@ def _loads(text):
     """json.loads, with deep nesting refused as malformed input (S9-HM4-4, as fix/s32-json-depth did for the runner's
     loaders): a RecursionError never escapes a goal record read."""
     try:
-        return json.loads(text)
+        return parse_json(text)
     except RecursionError:
         raise ValueError('goal record is nested too deeply') from None
 
@@ -135,10 +135,11 @@ def _journal(data, parts):
 
 def _read(path, default, texts=None):
     try:
-        with path.open(encoding='utf-8') as handle:
-            raw = handle.read(STORE_BYTES_MAX + 1)
+        raw = snapshot(path, STORE_BYTES_MAX).decode('utf-8')
     except FileNotFoundError:
         return copy.deepcopy(default)
+    except UnsafeImport as error:
+        raise ValueError('goal record is unsafe or exceeds byte bound') from error
     if len(raw.encode('utf-8')) > STORE_BYTES_MAX:
         raise ValueError('goal record exceeds byte bound')
     if texts is not None:
@@ -432,7 +433,8 @@ class GoalStore:
         # active/full units and evidence/source ids remain untouched.
         if len(units) > UNIT_ROWS_MAX:
             n = len(units) - UNIT_ROWS_MAX + 1
-            protected = {e['source'] for e in data['evidence'] if e.get('source')}
+            # S45E-LINK-1: a review evidence row names its unit (`unit`) when its source is the review's outcome.
+            protected = {e[key] for e in data['evidence'] for key in ('source', 'unit') if e.get(key)}
             selected = [u for u in units if u.get('summary') and u.get('id') not in protected][:n]
             if len(selected) < n:
                 raise GoalRefused('unit_cap')
@@ -799,22 +801,13 @@ class GoalStore:
         Descriptor-relative opens prevent a path swap from bypassing the check;
         O_NONBLOCK and fstat refuse FIFOs/devices without waiting for a writer.
         """
-        path = Path(path).absolute()
-        descriptor = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            for part in path.parts[1:-1]:
-                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
-                os.close(descriptor)
-                descriptor = child
-            handle = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
-            with os.fdopen(handle, 'rb') as stream:
-                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                    raise GoalRefused('invalid_import_file')
-                raw = stream.read(IMPORT_BYTES_MAX + 1)
+            raw = snapshot(path, IMPORT_BYTES_MAX)
+        except UnsafeImport as exc:
+            code = 'too_large' if 'bound' in str(exc) else 'invalid_import_file'
+            raise GoalRefused(code) from exc
         except OSError as exc:
             raise GoalRefused('invalid_import_file') from exc
-        finally:
-            os.close(descriptor)
         if len(raw) > IMPORT_BYTES_MAX:
             raise GoalRefused('too_large')
         try:

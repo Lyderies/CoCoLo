@@ -7,7 +7,7 @@ first answer arrives (the plain health, the project's health, and the account en
 large ledger with a warm file cache; the 1 s bound is the requirement (S1-U9), which leaves two orders of
 magnitude for a loaded machine. The wait for each socket is a wait for the file, bounded, never a fixed sleep.
 """
-from tests.support import ORCHESTRATION_ROOT, SHORT_TMP  # noqa: F401  (bootstraps the import path)
+from tests.support import ORCHESTRATION_ROOT, SHORT_TMP, owner_state_environment  # noqa: F401  (bootstraps the import path)
 import os
 import signal
 import socket
@@ -58,13 +58,128 @@ class CollectorFirstResponseTests(unittest.TestCase):
         self.paths = CollectorPaths(self.state.root)
         self.account = account_endpoint_path(self.paths)
 
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_current_collector_confirms_writer_identity_and_releases_startup_lock(self):
+        import fcntl
+        import hashlib
+
+        process = self.start_collector()
+        self.wait_for_sockets(process)
+        health = self.first_answer(CollectorClient(self.paths.socket))
+        stamp = self.state.lock.read_bytes()
+        self.assertEqual(64, len(stamp))
+        self.assertEqual(hashlib.sha256(stamp).hexdigest(), health.get('writer_digest'))
+        with (self.state.root / 'collector-start.lock').open('rb') as startup:
+            fcntl.flock(startup, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with self.state.lock.open('rb') as writer, self.assertRaises(BlockingIOError):
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    @requirements('RS-B-B4t-1', 'RS-B-B4t-10')
+    def test_protected_launch_survives_interrupted_acknowledgement_without_replacement(self):
+        """Real current build, private account, seeded authorized record. No old service."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from codex_agents.collector_client import PACKAGE_VERSION
+        from codex_agents.learning_contracts import keyed_digest
+        from codex_agents.takeover_journal import TakeoverJournal
+        from codex_agents.takeover_owner import OwnerOperations, run_owner_takeover
+        from codex_agents.update_takeover import TakeoverError
+        from tests.helper_pins import pin_helpers
+        from tests.test_b4t_takeover import Cut
+
+        from tests.test_host_commands import install_package
+        from codex_agents import host_paths, installed_helpers
+        from codex_agents.collector_paths import default_state_root
+
+        # SHORT_TMP is outside the driver's lazy fixture root. Use the
+        # explicit disposable installation instead of trusting an empty project.
+        home = self.base / 'home'
+        home.mkdir()
+        install_package(self.root)
+        with mock.patch.object(host_paths, 'account_home', lambda: home):
+            LearningState(default_state_root())
+        pin_helpers(self, authority={'home': home, 'project': self.root})
+        with installed_helpers.protected_helper('cli.py', self.root) as entry_path:
+            self.assertTrue(Path(entry_path).is_file())
+        journal = TakeoverJournal(self.state.root)
+        intent = dict(project_id=self.project_id, root_digest=keyed_digest(self.state.digest_key(), str(self.root)),
+                      successor=dict(version=PACKAGE_VERSION, digest=COLLECTOR_RUNTIME_DIGEST),
+                      predecessor_collector=None, predecessor_service=None,
+                      prior_authorization=self.state.collector_authorization.read_bytes())
+        original = journal.phase(journal.create(intent, []), 'authorized')
+        processes = []
+        diagnostic = self.enterContext(tempfile.TemporaryFile(dir=self.base))
+        spawn = subprocess.Popen
+
+        def observe(command, **kwargs):
+            if 'learning-serve' not in command:
+                return spawn(command, **kwargs)
+            self.assertEqual(1, len(kwargs['pass_fds']))
+            self.assertEqual(str(kwargs['pass_fds'][0]), command[command.index('--startup-lock-fd') + 1])
+            self.assertNotEqual(ORCHESTRATION_ROOT / 'cli.py', Path(command[6]))
+            self.assertEqual(str(self.state.root), command[command.index('--state-root') + 1])
+            kwargs["stderr"] = diagnostic
+            # D1761: the collector re-executes itself, which the native-spawn guard refuses while the account has no owner
+            # state (a CI runner); it reads this test's prepared account. The guard is untouched.
+            kwargs["env"] = {**kwargs["env"], **owner_state_environment(self)}
+            process = spawn(command, **kwargs)
+            processes.append(process)
+            self.addCleanup(self.stop_owned_collector, process)
+            # Preserve our ability to reap the exact child after the production
+            # launcher gives up its detached handle.
+            return SimpleNamespace(poll=process.poll)
+
+        def installed():
+            owner = OwnerOperations(self.state, ORCHESTRATION_ROOT / 'cli.py', self.root, journal.read)
+            return run_owner_takeover(owner, action='installed')
+
+        with mock.patch.object(subprocess, 'Popen', observe):
+            with mock.patch.object(TakeoverJournal, 'phase', side_effect=Cut), self.assertRaises(Cut):
+                try:
+                    installed()
+                except TakeoverError as failure:
+                    diagnostic.seek(0)
+                    self.fail((len(processes), type(failure.__context__).__name__, str(failure.__context__),
+                               diagnostic.read(1024)))
+            self.assertEqual(original, journal.read())
+            self.assertEqual(1, len(processes))
+            self.assertIsNone(processes[0].poll())
+            health = CollectorClient(self.paths.socket).health()
+            self.assertEqual('running', health['account_services'])
+            self.assertEqual('installed', installed()['phase'])
+            committed = journal.path.read_bytes()
+            entry = self.root / '.codex/orchestration/cli.py'
+            content = entry.read_bytes()
+            try:
+                entry.write_bytes(content + b'\n')
+                with self.assertRaises(TakeoverError):
+                    installed()
+                self.assertEqual(committed, journal.path.read_bytes())
+            finally:
+                entry.write_bytes(content)
+            self.assertEqual('installed', installed()['phase'])
+            self.assertEqual(1, len(processes))
+            self.assertIsNone(processes[0].poll())
+            self.assertEqual(health['writer_digest'], CollectorClient(self.paths.socket).health()['writer_digest'])
+
+    @staticmethod
+    def stop_owned_collector(process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(30)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(10)
+
     def start_collector(self):
         """The product's own start: `learning-serve` through the checked CLI, detached, with a fixed environment."""
         process = subprocess.Popen(
             [sys.executable, *PYTHON_ISOLATION_FLAGS, str(ORCHESTRATION_ROOT / 'cli.py'), 'learning-serve',
              '--state-root', str(self.paths.root)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd='/', close_fds=True,
-            env={'PATH': os.defpath, 'xcrun_nocache': '1'}, start_new_session=True)
+            # D1761: plus this test's prepared account (the collector's self re-exec needs an owner state, a CI runner has none).
+            env={'PATH': os.defpath, 'xcrun_nocache': '1', **owner_state_environment(self)}, start_new_session=True)
 
         def stop():
             if process.poll() is None:

@@ -52,7 +52,7 @@ No existing assertion was weakened or removed. Changes, old -> new:
 | tests/test_project_holds_schema.py test_SB_a_copy_of_an_18_store_carries_the_new_tables_and_a_restore_opens_validated | setup: settlement row `lost` for claim 2 while claim 2's reservation row stays `held` | setup also writes claim 2's reservation row `released lost` (replaces the held row; the `1 + 5` row count is unchanged) | already failing at e57f84a5 (history_incompatible at open): RS-B-B4-7 refuses a held reservation with a settlement row; assertions unchanged |
 | tests/test_project_holds_schema.py test_X5_M3_a_settlement_row_is_written_and_read_back | setup: settlement row for claim 2, its reservation row `held` | the same transaction releases claim 2's reservation row `lost` | as above (already failing at e57f84a5); assertion (row read back after a validated reopen) unchanged |
 
-New tests (red first, docs/requirements/b4s/red.md): tests/test_account_settlement.py ReviewRoundOneStoreTests (5),
+New tests (red first, red.md (raw file, kept privately by the owner)): tests/test_account_settlement.py ReviewRoundOneStoreTests (5),
 tests/test_account_settlement_driver.py ReviewRoundOneDriverTests (9; the process-mode HIGH 3 test stays skipped with
 its cause). test_r1_H1_a_recorded_settlement... was edited before it went green (its own, new in this round): the
 account's tombstone evidence is cleared after the purge (a run settled before the tombstone kept it), and its

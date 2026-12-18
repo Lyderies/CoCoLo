@@ -24,6 +24,7 @@ class LearningSourceImageTests(unittest.TestCase):
     def setUp(self):
         self.fixture = legacy.LearningStoreTests()
         self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(self.fixture.tearDown)
         self.fixture.ledger.close()
         self.fixture.ledger = store.LearningLedger(self.fixture.state,

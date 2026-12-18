@@ -23,7 +23,7 @@ test_previous_release_recorded, test_b4t_takeover, test_b4t_native_p69, test_can
 `python -m unittest tests.test_generate_test_metadata` passes (3 tests, 6 s) when run directly.
 
 ## Full run (HEAD before this note: bump commit, `--base 6edd6a79`, real sockets; redacted /HOME/ and <user>)
-Output docs/batch-0873-full-run.txt, timings docs/batch-0873-full-run-timings.json (+ .run.json).
+Output docs/batch-0873-full-run.txt, timings batch-0873-full-run-timings.json (raw file, kept privately by the owner) (+ .run.json).
 exit 1; units 574; elapsed 609.9 s; preflight 8.11 s; metadata_errors []; budget_failures []; failed_units
 [root:test_generate_test_metadata]. test_project_start 145.9 s (ceiling 183.4 s, debt), test_run_retention_scale 14.9 s.
 Over-budget modules (billing_gate, bridge, host_commands, learning_cli, lost_run_settlement, project_driver, project_start, ...)

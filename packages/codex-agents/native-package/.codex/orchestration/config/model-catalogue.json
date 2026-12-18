@@ -79,10 +79,49 @@
       "probe_models": []
     },
     {
+      "id": "gpt-6.2-sol",
+      "provider": "codex",
+      "client_aliases": {
+        "codex-host-v1": "gpt-6.2-sol"
+      },
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "modes": [
+        "read-only"
+      ],
+      "helper_models": [],
+      "probe_models": []
+    },
+    {
       "id": "gpt-6-astra",
       "provider": "codex",
       "client_aliases": {
         "codex-host-v1": "gpt-6-astra"
+      },
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "modes": [
+        "read-only"
+      ],
+      "helper_models": [],
+      "probe_models": []
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "provider": "codex",
+      "minimum_client_version": "0.177.0",
+      "client_aliases": {
+        "codex-host-v1": "gpt-6.3-astra"
       },
       "efforts": [
         "low",
@@ -217,11 +256,12 @@
     }
   ],
   "routes": {
-    "legacy_fallback": "gpt-5.6-sol",
-    "hard_end_to_end": "gpt-6-astra",
+    "legacy_fallback": "gpt-6.2-sol",
+    "hard_end_to_end": "gpt-6.3-astra",
     "smoke_bounded": "gpt-6.1-sol",
-    "smoke_planning": "gpt-6.1-sol",
-    "billing_probe": "claude-haiku-5-5"
+    "smoke_planning": "gpt-6.3-astra",
+    "billing_probe": "claude-haiku-5-5",
+    "hard_end_to_end_legacy": "gpt-6-astra"
   },
   "roles": {
     "codex_agents_researcher": "gpt-6.1-sol",
@@ -235,7 +275,9 @@
     "claude_agents_security_reviewer": "claude-opus-5-5",
     "claude_agents_verification_worker": "claude-opus-5-5"
   },
-  "fallbacks": {},
+  "fallbacks": {
+    "gpt-6.3-astra": ["gpt-6-astra"]
+  },
   "provider_policy": {
     "codex": {
       "label": "Codex",
@@ -243,7 +285,7 @@
         "auth.openai.com",
         "chatgpt.com"
       ],
-      "reviewed_client_range": ">=0.164.0,<0.170.0"
+      "reviewed_client_range": ">=0.164.0,<0.178.0"
     },
     "claude": {
       "label": "Claude",

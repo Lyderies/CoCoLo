@@ -96,3 +96,7 @@ $PY -B scripts/parallel_tests.py --module codex:tests.test_state_location --modu
 ```
 
 `git diff --check` passes. The primary owns the merge-time runtime digest update.
+
+## Raw evidence removed (decision 1017)
+
+4 raw evidence file(s) were kept in this folder (2026-11-25): r1-invalidation-red.log, r1-red.log, r1-targeted.log, r1-timeout-red.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

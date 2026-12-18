@@ -16,6 +16,7 @@ from unittest import mock
 
 from tests.goal_support import GoalBase, FakeLauncher, FakeSession, step
 from tests.goal_runner_support import Env, base_policy
+from tests.runner_owner_support import owner_runner
 from tests import goal_core_contract as core_contract
 from codex_agents.runner_core_records import CoreRecords
 from test_framework import requirements
@@ -494,11 +495,11 @@ class GL13Handoff(Env):
                                          launcher=self.launcher, session=self.sess, checker=FakeChecker(), ledger=FakeLedger())
 
     def start(self, base):
-        from codex_agents import runner as orch_runner
         self.fake(base=base, grow=0, handoff="good")
         self.shown = []
         cap = type("Cap", (), {"write": lambda _s, t: self.shown.append(t) or len(t), "flush": lambda _s: None})()
-        r = orch_runner.Runner(self.proj, base_policy(soft_tokens=200_000, hard_tokens=250_000), out=cap)
+        r = owner_runner(self.proj, base_policy(soft_tokens=200_000, hard_tokens=250_000),
+                         self.tmp / 'owner-state', out=cap)
         self.addCleanup(r.shutdown)
         r.attach_goal(self.engine)   # an attached engine marks the end of each iteration as a phase boundary (runner.phase_done)
         t, res = self.run_bg(r)

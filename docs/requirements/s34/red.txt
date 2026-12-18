@@ -1,9 +1,0 @@
-Before health_spiral_drift.py existed (run: python -B -m unittest tests.test_s34_priority_drift, from packages/codex-agents):
-
-    from codex_agents import health_spiral_drift as drift
-ImportError: cannot import name 'health_spiral_drift' from 'codex_agents'
-
-Ran 1 test in 0.000s
-FAILED (errors=1)
-
-After the module: Ran 26 tests, OK.

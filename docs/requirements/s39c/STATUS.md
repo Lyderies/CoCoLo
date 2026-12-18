@@ -237,3 +237,7 @@ Fix round 2 verification complete:
   Same G sequence on S39b aa5b5cfc (still in G3 at 200 s). No code changed. Evidence:
   l19-native-diagnosis.txt. Run the gate with --jobs 4 and a timeout above ~300 s plus margin.
 
+
+## Raw evidence removed (decision 1017)
+
+23 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): attested-red.txt, compat-contract-routing.json.run.json, compat-records.json.run.json, extra-red.txt, final-project.json.run.json, fix-round-1-green.json, fix-round-1-green.json.run.json, fix-round-1-green.txt, fix-round-1-red.txt, fix-round-2-compat.json.run.json, fix-round-2-final.json.run.json, fix-round-2-focused.json.run.json, fix-round-2-host-red.txt, fix-round-2-red-corrected.txt, fix-round-2-red.txt, fix-round-2-registry-red.txt, focused-green.txt, green-initial.txt, green-round1.txt, green-round2.txt, red-corrected.txt, red.txt, verified-focused.json.run.json. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

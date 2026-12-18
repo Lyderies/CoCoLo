@@ -1,0 +1,97 @@
+{
+  "authority": "docs/requirements/s47e/BRIEF.md",
+  "requirements": [
+    {
+      "id": "S47E-1",
+      "statement": "The S47e probe plants, each with its own canary, AGENTS.md, AGENTS.override.md, a nested sub-folder AGENTS.md and a project .codex/ folder (config.toml with developer_instructions, model_instructions_file and a selected profile; an instructions file; prompts; rules) in the Codex child's working folder (the export), and an AGENTS.md above the export root."
+    },
+    {
+      "id": "S47E-2",
+      "statement": "The newest admitted Codex build (0.174.0) and the lowest live-checked one (0.169.0) are probed with the owner's throwaway sign-in, launched exactly as CoCoLo launches a Codex child (the production bridge builder and run path), with the launch digest and the executable sha256 recorded."
+    },
+    {
+      "id": "S47E-3",
+      "statement": "A probe passes only when no planted canary appears in the child's reply (one live turn) or in the instructions the build sends with its request (loopback mock, no model call); the scrubbed result per build and per check is recorded."
+    },
+    {
+      "id": "S47E-4",
+      "statement": "A failed probe is a result: every Codex model child is launched with -c project_doc_max_bytes=0, so no project instruction file (AGENTS.md, AGENTS.override.md or a fallback name of the working folder or a folder above it) is loaded, a caller cannot set another value, and both builds are probed live again under that launch."
+    },
+    {
+      "id": "S47E-5",
+      "statement": "The launch change keeps the Codex pins only through the S47c G1 rule: the S47C-1 comparison and the S47C-2 live probes a-e are rerun on the new launch (0.174.0 comparison and live, 0.169.0 live), recorded on one identity each, and both Codex pin formats follow that record."
+    },
+    {
+      "id": "S47E-U1",
+      "statement": "FIX-R1 U1: investigate supported exclusion of CODEX_HOME/AGENTS.md and AGENTS.override.md without copying credentials or breaking sign-in; prove isolation mock-first and live on 0.174.0 and 0.169.0, or retain the unsupported gap, evidence and narrowest pin proposal. Probe safety and failed diagnostic records do not demonstrate isolation."
+    },
+    {
+      "id": "S47E-U2",
+      "statement": "FIX-R1 U2: retain the project-instruction exclusion setting on the runner and resumed runner paths, matching the Claude runner."
+    },
+    {
+      "id": "S47E-U3",
+      "statement": "FIX-R1 U3: rerun S47C-1 and S47C-2 a-e only if the production launch changes again; retain the exact current launch digest and do not relabel stale records."
+    },
+    {
+      "id": "S47E-U1-PROBE",
+      "statement": "FIX-R1 U1 probe support: plant only exclusive allow-listed user instruction files, preserve existing/replacement files, reject incomplete or leaking request evidence, report native-only preconditions, and retain failed offline diagnostics without presenting them as production isolation proof."
+    },
+    {
+      "id": "S47E-R2-1",
+      "statement": "FIX-R2 R2-1: Before every Codex model-child argv path, including observation, billing and runner resume, inspect its effective home and refuse either personal AGENTS filename with content, unreadable metadata/permissions, a symlink or a non-regular file; give codex_personal_instructions_present and the path-specific plain instruction to empty or move it."
+    },
+    {
+      "id": "S47E-R2-2",
+      "statement": "FIX-R2 R2-2: Red-first path-table tests prove refusal before spawn, missing and empty regular files preserve launch, and refusal is terminal without crash accounting or retry, including observation/billing and resumed runner."
+    },
+    {
+      "id": "S47E-R2-3",
+      "statement": "FIX-R2 R2-3: Document enforced refusal and the 0.5.0 separate helper home, register the reason through preparation, worker, dispatch and observation contracts, and preserve argv/environment and launch digest without a version bump."
+    },
+    {
+      "id": "S47E-R2-4",
+      "statement": "FIX-R2 R2-4: Test only temporary Codex homes; metadata-only checks never read personal instruction bytes or alter the files, and never plant or touch files in the owner real Codex home."
+    },
+    {
+      "id": "S47E-C1",
+      "statement": "ACCEPT-2: All Codex model paths including observation and billing carry the zero project-document budget."
+    },
+    {
+      "id": "S47E-C2",
+      "statement": "ACCEPT-2: Document exact non-model exemptions and check the real runner transport environment before diagnostics."
+    },
+    {
+      "id": "S47E-C3",
+      "statement": "ACCEPT-2: Refuse missing, linked, non-directory or foreign-owned homes; check the container login mount or refuse when unnamed."
+    },
+    {
+      "id": "S47E-C4",
+      "statement": "ACCEPT-2: Exercise real public bridge, gate, runner start/resume, observation and container preparation boundaries with opposing parent and child homes."
+    },
+    {
+      "id": "S47E-C5",
+      "statement": "ACCEPT-2: State bridge-only live/mock coverage and zero-budget fallback filename exclusion with honest probe limits."
+    },
+    {
+      "id": "S47E-C6",
+      "statement": "ACCEPT-2: Remove owner paths from the S47e brief and status."
+    },
+    {
+      "id": "S47E-D1",
+      "statement": "ACCEPT-3 D1: Real registry, journal and admission fixtures exercise reserved and configured container preparation homes in both directions, bind the checked home to the LoginStore mount and detect omitted or host-home checks by assertion failure."
+    },
+    {
+      "id": "S47E-D2",
+      "statement": "ACCEPT-3 D2: A non-dict container command request receives a plain ValueError refusal before dictionary access."
+    },
+    {
+      "id": "S47E-D3",
+      "statement": "ACCEPT-3 D3: Live probes require an explicit sign-in location before setup; all committed S47e Markdown and Python files exclude owner home, temporary and sibling-worktree sign-in paths."
+    },
+    {
+      "id": "S47E-D4",
+      "statement": "ACCEPT-3 D4: Label the billing-profile inventory row as runner argv, record the missing real billing-launcher coverage and exclude the observation override subtest from exclusion evidence."
+    }
+  ]
+}

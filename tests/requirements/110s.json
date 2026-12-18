@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/110S/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "R110S-1",
+   "source": "tests/requirements/110s.json#R110S-1",
+   "statement": "a hand-over left `prepared` (never entered) by an update does not stop a later update to a different runtime: it is judged against its own runtime, interpreter and snapshot, then fenced; a changed one stays refused."
+  },
+  {
+   "id": "R110S-2",
+   "source": "tests/requirements/110s.json#R110S-2",
+   "statement": "a hand-over left `preparing`, `prepared` or `fenced` with a stage from another release, with nothing published, is superseded on its own evidence; same-release retry behaviour is unchanged."
+  },
+  {
+   "id": "R110S-3",
+   "source": "tests/requirements/110s.json#R110S-3",
+   "statement": "a real install rehearsal (real setup processes, isolated HOME and project): N-2 -> N-1 -> N, and an update killed after `prepared` or while `preparing` with a stage, then a different-runtime release; every later update completes all steps."
+  },
+  {
+   "id": "R110S-4",
+   "source": "tests/requirements/110s.json#R110S-4",
+   "statement": "a release-cut check: runtime-releases.json has no duplicate digest and no version gap."
+  }
+ ]
+}

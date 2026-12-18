@@ -22,6 +22,7 @@ from codex_agents.sql_read_budget import SQLReadLimits
 class LearningSourceImageLegacyTests(unittest.TestCase):
     def setUp(self):
         self.fixture = legacy.LearningStoreTests()
+        self.addCleanup(self.fixture.doCleanups)
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
         self.fixture.test_operational_qa_supersedes_unverified_run_and_surfaces_no_owner_review()

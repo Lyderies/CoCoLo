@@ -100,3 +100,7 @@ Fixed on the integration head: lineage backfill parsed JSON in SQL on every appe
 owner (now only for a project with goal evidence); the status harness's folder precondition (the collector now
 makes client-runtimes for goal keys) and the health monitor's late cleanup registration (leaked collector threads,
 600 s hang). Details and the two fixture lines: assertions.md, "P6 integration fix step".
+
+## Raw evidence removed (decision 1017)
+
+1 raw evidence file(s) were kept in this folder (2026-11-29): red-r2.md. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

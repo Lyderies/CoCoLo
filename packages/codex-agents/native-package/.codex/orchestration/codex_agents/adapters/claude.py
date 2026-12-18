@@ -1,5 +1,5 @@
 """Claude's existing subscription-only, read-only execution boundary."""
-from ..child_launch import child_launch
+from ..child_launch import CLAUDE_AUTO_MEMORY_OFF, CLAUDE_NO_SETTING_SOURCES, child_launch, claude_init_reports_memory, refuse_native
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
@@ -12,6 +12,42 @@ import re
 
 CLAUDE_AGENT_ALLOWED_KEYS = {"name", "description", "tools", "model", "maxTurns"}
 CLAUDE_READ_ONLY_TOOLS = {"Read", "Glob", "Grep"}
+
+
+# The prompt-only contained route has no routing argv. Select its model explicitly
+# so a child cannot appoint its own expected model in its init frame.
+CLAUDE_CONTAINED_MODEL = 'claude-opus-5-5'
+
+
+class _ContainedInitFence:
+    """Host-side admission, before scrubbing, callbacks or result persistence."""
+    def __init__(self, model, allowed, *, schema_held):
+        self.model, self.allowed, self.schema_held = model, allowed, schema_held
+        self.initialized = False
+        self.pre_init_ui = 0
+
+    def feed(self, frame):
+        from .. import bridge
+        CLAUDE_PRE_INIT_UI_FRAMES_MAX = bridge.CLAUDE_PRE_INIT_UI_FRAMES_MAX
+        if self.initialized:
+            return True
+        if bridge._claude_pre_init_frame_ignored(frame):
+            self.pre_init_ui += 1
+            if self.pre_init_ui > CLAUDE_PRE_INIT_UI_FRAMES_MAX:
+                raise bridge._Abort('missing_init_frame')
+            return False
+        if frame.get('type') != 'system' or frame.get('subtype') != 'init':
+            raise bridge._Abort('missing_init_frame')
+        violation = bridge._check_claude_init(frame, self.model, self.allowed, schema_held=self.schema_held)
+        if violation is not None:
+            raise bridge._Abort('init_' + violation)
+        self.initialized = True
+        return True
+
+    def finish(self):
+        from .. import bridge
+        if not self.initialized:
+            raise bridge._Abort('missing_init_frame')
 
 
 class GatedLaunch:
@@ -28,6 +64,7 @@ class GatedLaunch:
 
     def spawn(self, popen=None, **streams):
         """Re-run every check against the same values, then start with exactly the checked cwd and environment."""
+        refuse_native('claude', 'gate')  # GL-SCOPE-1
         if streams.keys() - {'stdin', 'stdout', 'stderr'}:
             raise ValueError('unreviewed gated launch option')
         from ..hook_config import read_gate_settings
@@ -77,18 +114,38 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
 
     def container_command(self, request):
         """S20: fixed in-image command, never the host client's credential environment."""
+        if isinstance(request, dict) and 'bridge_argv' in request:
+            self.container_stdin(request)
+            return self.container_bridge_command(request, '/usr/local/bin/claude')
         self.container_stdin(request)
-        return tuple(child_launch('claude', ['/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
-                '--input-format', 'stream-json', '--tools', 'Read,Glob,Grep'], path='container').argv)
+        # S47D-K1 / S26 GO-LIVE-BLOCKERS: an owned run_child reader installs
+        # container_init_fence before accepting output (init_memory_present included).
+        # The runner's prompt-only dispatch uses ContainerLauncher.monitor_dispatch.
+        # Containers remain OFF pending the native and owner-live acceptance gates.
+        return tuple(child_launch('claude', ['/usr/local/bin/claude', '--print', '--verbose',
+                '--permission-mode', 'dontAsk', '--output-format', 'stream-json',
+                '--input-format', 'stream-json', '--model', CLAUDE_CONTAINED_MODEL,
+                '--tools', 'Read,Glob,Grep'], path='container').argv)
+
+    def container_init_fence(self, request):
+        """Use only the host-owned plan, never an output frame, as admission policy."""
+        from .. import bridge
+        if 'bridge_argv' in request:
+            arguments = request['bridge_argv']
+            model = arguments[arguments.index('--model') + 1]
+            return _ContainedInitFence(model, bridge.CLAUDE_RUN_TOOLS, schema_held=True)
+        return _ContainedInitFence(CLAUDE_CONTAINED_MODEL, bridge.CLAUDE_TOOLS, schema_held=False)
 
     def container_stdin(self, request):
+        if isinstance(request, dict) and 'bridge_argv' in request:
+            return self.container_bridge_stdin(request)
         from ..bridge import prompt_stdin
         prompt = request.get('prompt') if isinstance(request, dict) else None
         if not isinstance(prompt, str) or not prompt or '\0' in prompt:
             raise ValueError('a nonempty contained prompt is required')
         return prompt_stdin(prompt, stream_json=True)
 
-    # None until owner records exact help/docs and GA-16 evidence for >=2.1.0,<2.2.0.
+    # None until owner records exact help/docs and GA-16 evidence for >=2.1.0,<2.1.336.
     gate_setting_sources = None
 
     def _gate_settings_sources(self, *, cwd, environ, settings):
@@ -247,6 +304,8 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             "switchModelsOnFlag": False,
             "permissions": {"defaultMode": "dontAsk"},
             "enabledPlugins": {name: False for name in CLAUDE_DISABLED_PLUGINS},
+            # S47D-R3: the client neither reads nor writes its auto-memory folder.
+            **CLAUDE_AUTO_MEMORY_OFF,
         }
 
     def bridge__claude_model_usage(self, runtime, model_usage):
@@ -293,6 +352,13 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             return None
         return "plugin_not_disabled" if f"{name}@builtin" in CLAUDE_DISABLED_PLUGINS else "plugin_not_allowed"
 
+    def bridge__pre_init_frame_ignored(self, runtime, frame):
+        """S47D-3: True only for the exact `system`/`ui_invalidate` frame Claude Code 2.1.333+ may write before init."""
+
+        return (type(frame) is dict and frame.get("type") == "system" and frame.get("subtype") == "ui_invalidate"
+                and frame.get("event") == "ui.render" and frame.keys() <= runtime.CLAUDE_PRE_INIT_UI_KEYS
+                and all(type(value) is str for value in frame.values()))
+
     def bridge__init_client_version(self, runtime, frame):
         """CI-4: the client version an init frame reports, only when it is a plain dotted number."""
 
@@ -322,8 +388,9 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             not isinstance(tool, str) or tool not in allowed for tool in tools
         ):
             return "tool_not_allowed"
-        # CI-2: newer clients report these; one that does must report what COCOLO set (older ones report neither).
-        if "permissionMode" in frame and frame["permissionMode"] != CLAUDE_PERMISSION_MODE:
+        # CI-2: the client must report the mode COCOLO set. S47C-6: a frame that does not report it fails
+        # closed like one that reports another mode (a missing plugin list already stops above).
+        if frame.get("permissionMode") != CLAUDE_PERMISSION_MODE:
             return "permission_mode_mismatch"
         if "additional_directories" in frame and frame["additional_directories"] != []:
             return "additional_directories_present"
@@ -331,6 +398,10 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         # No version, or one that cannot be read, is refused like an old one (review 040-vf-dr-code).
         if schema_held and runtime._client_version(frame.get("claude_code_version")) < CLAUDE_SCHEMA_MIN_VERSION:
             return "client_unsupported"
+        # S47D-R4: auto-memory is off in every child's settings, so a reported memory source means something turned
+        # it back on (a later build, managed policy, a memory store): stopped like any other unexpected source.
+        if claude_init_reports_memory(frame):
+            return "memory_present"
         return None
 
     def bridge__client_observation_code(self, runtime, value, allowed, fallback):
@@ -363,7 +434,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             "--effort", route["effort"],
             "--tools", ",".join(CLAUDE_TOOLS),
             "--permission-mode", "dontAsk",
-            "--setting-sources", "project",
+            "--setting-sources", CLAUDE_NO_SETTING_SOURCES,
             "--settings", str(settings),
             "--strict-mcp-config",
             "--no-session-persistence",
@@ -382,6 +453,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         return child_launch('claude', arguments, path='bridge').argv, stdin_data, original_schema
 
     def bridge_run_claude(self, runtime, *, ledger, project_id, run_handle, route, assignment, role_prompt, export, control, environ, deadline_seconds, max_turns, executable, schema, worker_result_path, _execution, raw_answer):
+        refuse_native('claude', 'bridge')  # GL-SCOPE-1 backstop; bridge.dispatch refuses before its intent
         CLAUDE_HELPER_MODELS = runtime.CLAUDE_HELPER_MODELS
         CLAUDE_RUN_TOOLS = runtime.CLAUDE_RUN_TOOLS
         CLIENT_ERROR_CODES = runtime.CLIENT_ERROR_CODES
@@ -391,12 +463,13 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         arguments, stdin_data, original_schema = self.bridge_launch(runtime, route=route, assignment=assignment,
             role_prompt=role_prompt, export=export, control=control, schema=schema, executable=executable,
             max_turns=max_turns, worker_result_path=worker_result_path)
+        self.prepare_container_bridge(_execution, arguments, stdin_data, control.parent)
         state: dict[str, runtime.Any] = {
             "init": None, "result": None, "rate_limit_events": 0, "rate_limit_kept": 0,
             "result_frame_seen": False, "result_subtype": None, "client_error_code": None,
             "rate_limit_failed": False, "frames": 0,
             "models": set(),
-            "helper_models": set(), "denial_count": 0, "denied_tools": set(),
+            "helper_models": set(), "denial_count": 0, "denied_tools": set(), "pre_init_ui": 0,
         }
         activity = (runtime.ClaudeActivity(model, CLAUDE_RUN_TOOLS) if type(_execution) is runtime.ExecutionTicket
                     and _execution.activity_enabled() else None)
@@ -423,6 +496,12 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
                     frame.get("subtype"), CLIENT_RESULT_SUBTYPES, "unrecognized_result"
                 )
             if state["init"] is None:
+                if runtime._claude_pre_init_frame_ignored(frame):
+                    # S47D-3: ignored and kept nowhere; only a few, and init must still come first of everything else.
+                    state["pre_init_ui"] += 1
+                    if state["pre_init_ui"] > runtime.CLAUDE_PRE_INIT_UI_FRAMES_MAX:
+                        raise runtime._Abort("missing_init_frame")
+                    return
                 if kind != "system" or frame.get("subtype") != "init":
                     raise runtime._Abort("missing_init_frame")
                 violation = runtime._check_claude_init(frame, model, CLAUDE_RUN_TOOLS, schema_held=True)
@@ -574,6 +653,8 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         if state["denial_count"] > 0:
             # A denial wins over a concurrent stop: the stored reason never hides it.
             return None, {**report, "outcome": "claude_tool_not_allowed"}
+        if "launch_refusal" in outcome:
+            report["launch_refusal"] = outcome["launch_refusal"]
         if outcome["abort"] is not None:
             return None, {**report, "outcome": outcome["abort"]}
         if raw_answer is not None and isinstance(result_frame, dict):
@@ -620,13 +701,25 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             path.format(user=user) for path in MANAGED_PREFERENCE_PATHS[platform]
         )
 
-    def bridge_managed_configuration_present(self, runtime):
-        """Whether enterprise managed settings or MDM preferences exist for Claude Code."""
+    def bridge_managed_instruction_paths(self, runtime):
+        platform = "darwin" if runtime.sys.platform == "darwin" else "linux"
+        return runtime.MANAGED_INSTRUCTION_PATHS[platform]
 
+    def bridge_managed_instructions_present(self, runtime):
+        """Whether a managed CLAUDE.md or managed rules folder exists (S47D-F1)."""
+
+        return any(runtime.os.path.lexists(path) for path in runtime.managed_instruction_paths())
+
+    def _managed_settings_present(self, runtime):
         return any(
             runtime.os.path.lexists(path)
             for path in (*runtime.managed_settings_paths(), *runtime.managed_preference_paths())
         )
+
+    def bridge_managed_configuration_present(self, runtime):
+        """Whether enterprise managed settings, MDM preferences or managed instructions exist for Claude Code."""
+
+        return self._managed_settings_present(runtime) or runtime.managed_instructions_present()
 
     def bridge_check_context_boundary(self, runtime, workspace):
         """Refuse when Claude would load context from a directory above the export.
@@ -647,6 +740,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             current = current.parent
 
     def bridge__run_claude_billing_probe(self, runtime, arguments, *, environment, cwd, deadline_seconds, execution, observed):
+        refuse_native('claude', 'billing')  # GL-SCOPE-2: recheck immediately before execution
         MAX_PROBE_EVENTS = runtime.MAX_PROBE_EVENTS
         from ..installed_catalogue import selected_model
         PROBE_MODEL = selected_model('billing_probe')
@@ -654,10 +748,16 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
 
         `observed`, when given, receives the client version the init frame reported (CI-4), even when the
         init check then stops the probe."""
-        state: dict[str, runtime.Any] = {"init": False, "infos": [], "result": False}
+        state: dict[str, runtime.Any] = {"init": False, "infos": [], "result": False, "pre_init_ui": 0}
 
         def on_frame(frame: dict[str, runtime.Any]) -> None:
             if not state["init"]:
+                if runtime._claude_pre_init_frame_ignored(frame):
+                    # S47D-3: as in the bridge run: ignored, bounded, and init still comes first of everything else.
+                    state["pre_init_ui"] += 1
+                    if state["pre_init_ui"] > runtime.CLAUDE_PRE_INIT_UI_FRAMES_MAX:
+                        raise runtime._Abort("missing_init_frame")
+                    return
                 if frame.get("type") != "system" or frame.get("subtype") != "init":
                     raise runtime._Abort("missing_init_frame")
                 if observed is not None:
@@ -718,6 +818,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         return state["infos"], reason
 
     def bridge_claude_billing_probe(self, runtime, environ, *, project_root, untrusted):
+        refuse_native('claude', 'billing')  # GL-SCOPE-2: before setup or client access
         PROBE_DEADLINE_SECONDS = runtime.PROBE_DEADLINE_SECONDS
         PROBE_EFFORT = runtime.PROBE_EFFORT
         from ..installed_catalogue import selected_model
@@ -740,8 +841,9 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             raise runtime.BridgeRefused("a provider API key is set")
         workspace = runtime.private_workspace("probe-", claude=True, project_root=project_root)
         try:
-            if runtime.managed_configuration_present():
-                raise runtime.BridgeRefused("managed_settings_present")
+            refusal = self.managed_configuration_refusal(runtime)
+            if refusal is not None:
+                raise runtime.BridgeRefused(refusal)
             empty = workspace / "export"
             control = workspace / "control"
             check_backend(environ, empty)
@@ -755,7 +857,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
                 "--effort", PROBE_EFFORT,
                 "--tools", "",
                 "--permission-mode", "dontAsk",
-                "--setting-sources", "project",
+                "--setting-sources", CLAUDE_NO_SETTING_SOURCES,
                 "--settings", str(settings),
                 "--strict-mcp-config",
                 "--no-session-persistence",
@@ -827,6 +929,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         return runtime.validate_provider_identity(record)
 
     def providers_observe_claude(self, runtime, *, digest_key, observed_at_ms, tmpdir, environ, popen, timeout, untrusted):
+        refuse_native('claude', 'observation')  # GL-SCOPE-1
         caller = runtime.os.environ if environ is None else environ
         runtime._require_no_api_keys(caller)
         executable, client_sha256 = runtime.resolve_client("claude", untrusted=untrusted)
@@ -972,7 +1075,12 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         return runtime._claude_role_prompt(bundle_root, route)
 
     def managed_configuration_refusal(self, runtime):
-        return 'managed_settings_present' if runtime.managed_configuration_present() else None
+        if not runtime.managed_configuration_present():
+            return None
+        # Managed settings keep their own name; only managed instructions alone are named as such (S47D-F1).
+        if runtime.managed_instructions_present() and not self._managed_settings_present(runtime):
+            return 'managed_instructions_present'
+        return 'managed_settings_present'
 
     def workspace_needs_context_guard(self):
         return True
@@ -1009,7 +1117,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         settings = runtime._private_file(workspace / 'control/settings.json',
                                         canonical_json(runtime.claude_settings(model)))
         return tuple(child_launch('claude', [executable, '-p', '--model', model, '--effort', runtime.PROBE_EFFORT,
-            '--tools', '', '--permission-mode', 'dontAsk', '--setting-sources', 'project', '--settings', str(settings),
+            '--tools', '', '--permission-mode', 'dontAsk', '--setting-sources', CLAUDE_NO_SETTING_SOURCES, '--settings', str(settings),
             '--strict-mcp-config', '--no-session-persistence', '--output-format', 'stream-json', '--verbose',
             '--max-turns', '1', '--', runtime.PROBE_PROMPT], path='billing').argv)
 

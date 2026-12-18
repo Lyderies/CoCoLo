@@ -45,6 +45,8 @@ def attempt(number=1):
 
 class BridgeLivenessTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.origin = time.monotonic_ns()
         self.clock = FakeClock(self.origin)
         self.deadline = self.origin + 60 * SECOND

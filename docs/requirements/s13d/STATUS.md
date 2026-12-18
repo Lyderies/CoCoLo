@@ -254,3 +254,7 @@ Final checks (unsandboxed, TMPDIR under <scratch>
 
 No VERSION or digest catalogue change; runtime digest pin in `test_runtime_release` stays stale by design.
 
+
+## Raw evidence removed (decision 1017)
+
+4 raw evidence file(s) were kept in this folder (2026-11-26): evidence/ab-continuation.tsv, evidence/ab-lost-run.txt, evidence/round-r1.txt, evidence/round-r2.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

@@ -37,14 +37,15 @@ DRIVERS = (
         'test_project_qa_check_receipts', 'test_project_qa_commit', 'test_project_history',
         'test_result_read_api', 'test_account_terminal_delivery', 'test_account_cleanup_release',
         'test_account_observation', 'test_account_claim_operation', 'test_account_original_open',
-        'test_holds_report', 'test_e2a_wake_wire', 'test_b4t_takeover', 'test_b4t_takeover_store',
+        'test_holds_report', 'test_rsv_p2_capacity_reasons', 'test_e2a_wake_wire', 'test_b4t_takeover', 'test_b4t_takeover_store',
         'test_b4t_takeover_owner')),  # B4t's new service stop producer
     ('outcomes/lanes', (
         'test_b2_service_outcome', 'test_lost_run_settlement', 'test_account_observation_failure',
         'test_account_billing_execution', 'test_run_holds', 'test_project_orchestration',
         'test_claim_denial_recovery', 'test_project_driver', 'test_account_settlement_driver',
         'test_account_settlement_lifecycle', 'test_account_settlement_recovery',
-        'test_b4t_record_after_handover')),  # RS-B-B4t-2.1: history.stored_route's real producer
+        'test_b4t_record_after_handover',  # RS-B-B4t-2.1: history.stored_route's real producer
+        'test_unfreeze_restart')),  # UNF-2b: service.stop_for_restart's real producer
     ('host open/billing', (
         'test_project_host_open', 'test_host_open_lane', 'test_required_host_open',
         'test_account_billing_admission', 'test_account_billing_jobs', 'test_account_slot_health')),
@@ -116,31 +117,33 @@ class Recorder:
                 mock.patch.object(history, '_reply', history_reply_))
 
 
+@contextlib.contextmanager
+def driver_context(recorder):
+    """Install the original fake-provider and recorder context before driver discovery."""
+    with contextlib.ExitStack() as stack:
+        tools = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='reply-shape-clients-'))) / 'tools'
+        fake_provider_tools(tools)
+        stack.enter_context(trusted_tools(tools))
+        for patch in recorder.patches():
+            stack.enter_context(patch)
+        yield io.StringIO()
+
+
 @requirements('RS-B-B4m-2', why_not_scenario='Drives the real services through existing test modules and checks every reply they produce.')
 class LiveReplyShapeTests(unittest.TestCase):
     recorder = None
 
     @classmethod
     def observed(cls):
+        from tests.reply_lanes import LaneError, replay
         if cls.recorder is None:
-            recorder = Recorder()
-            # Setup (decision 175): no driver may reach a real provider client. The default trusted search path
-            # is the fake clients, exactly as the drivers' own BridgeTestCase setup installs them; a driver's own
-            # trusted_tools still wins inside it.
-            with contextlib.ExitStack() as stack:
-                tools = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='reply-shape-clients-'))) / 'tools'
-                fake_provider_tools(tools)
-                stack.enter_context(trusted_tools(tools))
-                for patch in recorder.patches():
-                    stack.enter_context(patch)
-                loader = unittest.defaultTestLoader
-                for group, modules in DRIVERS:
-                    suite = loader.loadTestsFromNames([f'tests.{name}' for name in modules])
-                    stream = io.StringIO()
-                    result = unittest.TextTestRunner(stream=stream, verbosity=0).run(suite)
-                    if not result.wasSuccessful():
-                        recorder.driver_failures.append((group, stream.getvalue()[-4000:]))
-            cls.recorder = recorder
+            try:
+                cls.recorder = replay(sys.modules[__name__])
+            except LaneError as error:
+                # A single incomplete proof invalidates even isolated outer selectors.
+                cls.recorder = str(error)
+        if isinstance(cls.recorder, str):
+            raise LaneError(cls.recorder)
         return cls.recorder
 
     def test_every_replayed_driver_group_passed(self):

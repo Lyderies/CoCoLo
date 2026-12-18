@@ -118,3 +118,7 @@ S32 core-wire rerun list remains in ../s32/PRIMARY.md.
 No sockets, provider commands, containers, network, install, live-service access,
 git metadata writes or commits were used. No test is left in flight. All changes
 are in this worktree; primary release identity and socket checks remain explicit.
+
+## Raw evidence removed (decision 1017)
+
+11 raw evidence file(s) were kept in this folder (2026-12-03): bounds-red.txt, followup-red.txt, green-initial.txt, green.txt, ledger-red.txt, numeric-red.txt, r2-green.txt, r2-red.txt, red.txt, safety-red.txt, writer-red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

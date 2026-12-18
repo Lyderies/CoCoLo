@@ -68,3 +68,10 @@ listing, git, or operational commands; they do not construct provider model
 children. Container runtime's embedded guard starts the previously supplied
 container command. Both the outer runtime sink and the embedded guard's own
 subprocess sink are enumerated as generic boundaries; neither builds provider argv.
+
+S53g (0.8.86 batch) added two reviewed entries. The orchestration guard's `default_ancestry` runs `/bin/ps` to read its
+own parent chain (a process listing, never a provider child); it is pinned as a sink. The guard's shell analyser
+`enforce_guard.py:_Analysis.command` holds the words `codex`, `exec` and `-p` because it decides whether a command would
+start an agent; it builds no argv and starts nothing. It is listed in `DETECTORS` (tests/s1_launch_structure.py) with
+that reason and pinned under `detectors` in the inventory, never as an implicit exemption: a listed detector that gains
+any process sink is reported as an unprofiled builder again (`test_listed_detectors_are_exempt_only_while_they_cannot_launch`).

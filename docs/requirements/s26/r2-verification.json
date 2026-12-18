@@ -1,0 +1,211 @@
+[
+  {
+    "module": "tests.test_container_recovery",
+    "exit_code": 1,
+    "wall_seconds": 0.941,
+    "log": "docs/requirements/s26/r2-test_container_recovery.log",
+    "tests": 31,
+    "test_seconds": 0.412,
+    "failures": 1,
+    "errors": 0,
+    "skipped": 4
+  },
+  {
+    "module": "tests.test_s26_container_dispatch",
+    "exit_code": 0,
+    "wall_seconds": 0.508,
+    "log": "docs/requirements/s26/r2-test_s26_container_dispatch.log",
+    "tests": 33,
+    "test_seconds": 0.195,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_s20_logins",
+    "exit_code": 0,
+    "wall_seconds": 0.181,
+    "log": "docs/requirements/s26/r2-test_s20_logins.log",
+    "tests": 8,
+    "test_seconds": 0.115,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_contracts",
+    "exit_code": 0,
+    "wall_seconds": 3.386,
+    "log": "docs/requirements/s26/r2-test_contracts.log",
+    "tests": 51,
+    "test_seconds": 3.268,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_refusal_steps",
+    "exit_code": 0,
+    "wall_seconds": 0.506,
+    "log": "docs/requirements/s26/r2-test_refusal_steps.log",
+    "tests": 15,
+    "test_seconds": 0.344,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_reply_shape_compatibility",
+    "exit_code": 0,
+    "wall_seconds": 0.13,
+    "log": "docs/requirements/s26/r2-test_reply_shape_compatibility.log",
+    "tests": 3,
+    "test_seconds": 0.004,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_result_read_api",
+    "exit_code": 1,
+    "wall_seconds": 0.998,
+    "log": "docs/requirements/s26/r2-test_result_read_api.log",
+    "tests": 31,
+    "test_seconds": 0.799,
+    "failures": 1,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_history_api",
+    "exit_code": 1,
+    "wall_seconds": 1.2,
+    "log": "docs/requirements/s26/r2-test_history_api.log",
+    "tests": 31,
+    "test_seconds": 0.961,
+    "failures": 4,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_learning_migration",
+    "exit_code": 1,
+    "wall_seconds": 21.756,
+    "log": "docs/requirements/s26/r2-test_learning_migration.log",
+    "tests": 17,
+    "test_seconds": 21.323,
+    "failures": 2,
+    "errors": 2,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_learning_source_image",
+    "exit_code": 0,
+    "wall_seconds": 2.83,
+    "log": "docs/requirements/s26/r2-test_learning_source_image.log",
+    "tests": 33,
+    "test_seconds": 2.461,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_learning_source_image_legacy",
+    "exit_code": 0,
+    "wall_seconds": 2.281,
+    "log": "docs/requirements/s26/r2-test_learning_source_image_legacy.log",
+    "tests": 7,
+    "test_seconds": 1.945,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_learning_source_transfer",
+    "exit_code": 0,
+    "wall_seconds": 4.568,
+    "log": "docs/requirements/s26/r2-test_learning_source_transfer.log",
+    "tests": 13,
+    "test_seconds": 4.194,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_account_observation_backup",
+    "exit_code": 0,
+    "wall_seconds": 0.719,
+    "log": "docs/requirements/s26/r2-test_account_observation_backup.log",
+    "tests": 2,
+    "test_seconds": 0.377,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_backup_reply_private",
+    "exit_code": 0,
+    "wall_seconds": 4.424,
+    "log": "docs/requirements/s26/r2-test_backup_reply_private.log",
+    "tests": 11,
+    "test_seconds": 3.866,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_backup_installed_project",
+    "exit_code": 1,
+    "wall_seconds": 0.941,
+    "log": "docs/requirements/s26/r2-test_backup_installed_project.log",
+    "tests": 2,
+    "test_seconds": 0.418,
+    "failures": 1,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_owner_backup_streamed",
+    "exit_code": 0,
+    "wall_seconds": 20.554,
+    "log": "docs/requirements/s26/r2-test_owner_backup_streamed.log",
+    "tests": 20,
+    "test_seconds": 20.036,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_owner_backup_streamed_b",
+    "exit_code": 0,
+    "wall_seconds": 20.413,
+    "log": "docs/requirements/s26/r2-test_owner_backup_streamed_b.log",
+    "tests": 20,
+    "test_seconds": 19.876,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_large_project_backups",
+    "exit_code": 0,
+    "wall_seconds": 21.653,
+    "log": "docs/requirements/s26/r2-test_large_project_backups.log",
+    "tests": 8,
+    "test_seconds": 21.101,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  {
+    "module": "tests.test_claim_denial_recovery",
+    "exit_code": 0,
+    "wall_seconds": 15.819,
+    "log": "docs/requirements/s26/r2-test_claim_denial_recovery.log",
+    "tests": 18,
+    "test_seconds": 15.314,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+]

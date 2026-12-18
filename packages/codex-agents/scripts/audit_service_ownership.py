@@ -51,12 +51,15 @@ SQL_METHODS = frozenset({
 # ceiling while retaining the existing total byte/AST/call/report budgets and
 # every client root. A larger inventory never changes conformance findings.
 # 0.4.0 (2026-11-29, P6 integration fix): the S32 runner modules took the runtime past 256 (265 with the
-# integration's branches; the full report answered audit_source_limit); doubled, still finite. The total byte
-# ceiling (6.75 of 8 MiB) is unchanged.
+# integration's branches; the full report answered audit_source_limit); doubled, keeping the 8 MiB source cap.
 MAX_MODULES = 512
 MAX_SOURCE_BYTES = 1_048_576
-MAX_TOTAL_BYTES = 8 * MAX_SOURCE_BYTES
-MAX_AST_NODES = 1_000_000
+# 0.8.114 crossed the 8 MiB total while each file remained within its own cap.
+MAX_TOTAL_BYTES = 9 * MAX_SOURCE_BYTES
+# 0.4.0 (2026-12-05, D-CAP-1): the runtime passed 1,000,000 AST nodes (1,001,529 with batch 0.8.87 and D-CAP-1; the
+# full report answered audit_source_limit); doubled, still finite, as MAX_MODULES and MAX_CALLS were. The byte,
+# call, import, depth and report ceilings are unchanged and still bound the parse.
+MAX_AST_NODES = 2_000_000
 MAX_AST_DEPTH = 128
 MAX_DIRECTORY_DEPTH = 64
 # Full 0.3.0 runtime inventory exceeds the original 20,000 call sites. Keep a
@@ -64,7 +67,9 @@ MAX_DIRECTORY_DEPTH = 64
 # parsing and retained metadata. A successful inventory still fails unsafe roots.
 # 0.4.0 (2026-11-21): the runtime passed 32,768 call sites (32,840 with the M3 gate and merge modules); doubled,
 # still finite and well inside MAX_AST_NODES.
-MAX_CALLS = 65_536
+# 0.4.0 (2026-12-14, batch 0.8.108 full run): the runtime passed 65,536 call sites (66,823 with batches 0.8.94-0.8.108; the
+# full report answered audit_source_limit); doubled, still finite, as before. The other ceilings are unchanged.
+MAX_CALLS = 131_072
 MAX_IMPORTS = 8_192
 # The report is derived from the sources it audits (about 1.43 bytes per source
 # byte in 0.8.38: 5,252,094 for 3,662,524), so its envelope follows the source

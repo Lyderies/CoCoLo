@@ -12,6 +12,7 @@ import time
 import unittest
 
 import tests.support  # noqa: F401
+from tests.support import ci_factor, owner_state_environment
 from tests import test_account_claim_storage as fixtures
 from tests.learning_support import admit_provider, replace_fake_client
 from tests.test_bridge import CLEAN
@@ -92,7 +93,7 @@ class ProjectExecutionProcessTests(unittest.TestCase):
 
     def read(self, child, expected):
         process = child["process"]
-        if not select.select([process.stdout], [], [], 15)[0]:
+        if not select.select([process.stdout], [], [], 15 * ci_factor())[0]:  # D1745C: longer than the fixture's own until()
             self.fail("supervisor fixture response timed out: " + expected)
         raw = process.stdout.readline(131_073)
         if not raw:
@@ -144,6 +145,10 @@ else:
 ''')
             wrapper.chmod(0o700)
         pairs = [socket.socketpair() for _ in range(2)]
+        # D1761: the fixture process reads the account it runs in (spawn guard, Codex personal-instructions check); a CI
+        # runner has no owner state and no ~/.codex, so it gets this test's own prepared account home (the product checks
+        # stay live). Only the home folder is passed: its state is found through the account, never through XDG_STATE_HOME.
+        account = owner_state_environment(self)
         environment = dict(os.environ)
         for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK"):
             environment.pop(key, None)
@@ -174,7 +179,7 @@ else:
                           'bundle_root': str(self.bridge.bundle), 'tools': str(self.bridge.tools),
                           'expected_export_commit': (subprocess.check_output(['git', 'rev-parse', 'HEAD'],
                               cwd=self.bridge.project, text=True).strip() if actual_preparation else None),
-                          'client_result': client_result, 'client_capability': self.bridge.clients['bridge-v1'],
+                          'account_home': account['HOME'], 'client_result': client_result, 'client_capability': self.bridge.clients['bridge-v1'],
                           'lose_result_reply': lose_result_reply,
                           'primary_client': getattr(self, 'primary_client', 'codex-host-v1'),
                           'prospective': original.prospective.snapshot()[1] if client_open or actual_preparation else None,

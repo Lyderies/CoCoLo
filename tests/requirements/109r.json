@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/109r/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "R109R-1",
+   "source": "tests/requirements/109r.json#R109R-1",
+   "statement": "A high-risk security review routes Claude claude-opus-5-5 (high) as the worker and Codex gpt-6.3-astra (medium) as the verifier; the Astra 6.3 verifier still falls back to gpt-6-astra on older Codex clients."
+  },
+  {
+   "id": "R109R-2",
+   "source": "tests/requirements/109r.json#R109R-2",
+   "statement": "No research policy cell routes claude-haiku-5-5 as a worker; those cells route claude-sonnet-5-5 at the same effort."
+  },
+  {
+   "id": "R109R-3",
+   "source": "tests/requirements/109r.json#R109R-3",
+   "statement": "Every other model-table cell is unchanged by the 109r change."
+  }
+ ]
+}

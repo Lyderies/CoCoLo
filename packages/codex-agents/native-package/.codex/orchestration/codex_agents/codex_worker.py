@@ -43,7 +43,7 @@ _RUN_CODEX = bridge.run_codex
 _RUN_CLAUDE = bridge.run_claude
 _PREPARE_RESULT = bridge.prepare_dispatch_result
 _OUTCOMES = frozenset({
-    "result", "launch_failed", "process_tracking_unavailable", "watchdog_unavailable",
+    "result", "launch_failed", 'codex_personal_instructions_present', "process_tracking_unavailable", "watchdog_unavailable",
     "unparseable_stream", "stream_too_large", "timed_out", "cancelled", "startup_silence",
     "work_silence", "monitor_unavailable", "codex_activity_invalid", "child_reported_error",
     "missing_result", "unparseable_result", "invalid_result", "result_too_large", "usage_exhausted",
@@ -54,7 +54,7 @@ CLAUDE_OUTCOMES = frozenset({
     "provider_rejected", "rate_limit_event_invalid",
     *("init_" + name for name in ("api_key_source", "model_mismatch", "plugin_not_allowed", "mcp_server_loaded",
                                   "tool_not_allowed", "client_unsupported", "permission_mode_mismatch",
-                                  "additional_directories_present", "plugin_not_disabled")),
+                                  "additional_directories_present", "plugin_not_disabled", "memory_present")),
 })
 _CLAUDE_USAGE = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 _CODEX_USAGE = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens")
@@ -416,6 +416,13 @@ class CodexWorkerPool:
             job = self._job(handle)
             return {"state": job.state, "returned": job.state == "returned",
                     "error_code": None if job.packet is None else job.packet.error_code}
+
+    def holds(self, handle):
+        """D-CAP-1 round 3 (DCAP1-12): whether this pool still holds the worker (False only when it is gone for
+        certain: never prepared here, withdrawn or retired). Owner thread only; a failure raises."""
+        self._owner()
+        with self._registry._lock:
+            return type(handle) is CodexWorkerHandle and handle in self._jobs
 
     def packet(self, handle):
         with self._registry._lock:

@@ -100,7 +100,10 @@ from tests.learning_support import (
 
 
 class LearningStoreTests(unittest.TestCase):
-    def setUp(self) -> None:
+    def setUp(self, *, pin_runtime: bool = True) -> None:
+        if pin_runtime:
+            from tests.helper_pins import pin_helper_processes
+            pin_helper_processes(self)
         self.temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         base = Path(self.temporary.name)
         self.state_root = base / "state"
@@ -3770,6 +3773,10 @@ class LearningStoreTests(unittest.TestCase):
     def test_a_collector_that_takes_seconds_to_start_is_waited_for_except_by_a_hook(self) -> None:
         from codex_agents import collector_runtime
 
+        # The launch simulation starts from an idle account with no writer.
+        self.ledger.close()
+        self._leave_ledger_closed()
+
         def start(ended=None, **arguments):
             clock = [0.0]
             answers = iter([CollectorError("down")] * 6)  # Down, then five polls before it answers.
@@ -4160,6 +4167,9 @@ class LearningStoreTests(unittest.TestCase):
         popen.assert_not_called()
 
     def test_detached_collector_receives_no_inherited_environment(self) -> None:
+        # This case requires a real launch boundary, so vacate the setup writer first.
+        self.ledger.close()
+        self._leave_ledger_closed()
         healthy = {
             "ok": True,
             "schema_version": learning_store.LEDGER_SCHEMA_VERSION,

@@ -509,3 +509,7 @@ proved empty metadata errors. No unrelated catalogue edits remain.
 Primary socket modules, **not run here**: `tests.test_hold_lifecycle` (B0-2 stays
 skipped), `tests.test_host_slots`. They are later integration evidence, not a
 substitute for resolving P3 or completing the remaining matrix/guard work.
+
+## Raw evidence removed (decision 1017)
+
+1 raw evidence file(s) were kept in this folder (2026-12-04): affected-run.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

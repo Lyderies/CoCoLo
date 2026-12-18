@@ -142,7 +142,9 @@ class AdmissionCaptureBytesTests(unittest.TestCase):
 
     def header_follows_the_metadata(self, base):
         """The fixed bytes are the runtime's own count for the metadata given: a longer signer moves them by
-        exactly the added bytes in both counts (held and signature input); another provider moves them too."""
+        exactly the added bytes in both counts (held and signature input); another provider's name moves them by
+        exactly its added bytes in both counts, and its client versions by theirs in the held count (batch 0.8.88 F2:
+        the two can cancel, so each is pinned exactly rather than only "different")."""
         copy = sqlite3.connect(":memory:")
         self.addCleanup(copy.close)
         self.ledger._connection.backup(copy)
@@ -154,7 +156,14 @@ class AdmissionCaptureBytesTests(unittest.TestCase):
         recorded = copy.execute("SELECT length(signer_line) FROM owner_key_history ORDER BY sequence DESC LIMIT 1").fetchone()[0]
         self.assertEqual(base, fixed())  # the defaults (recorded signer, installed policy) give the job's shape
         self.assertEqual(base + 2 * 30, fixed(signer_bytes=recorded + 30))
-        self.assertNotEqual(base, fixed("claude"))  # another provider's name and client versions
+        codex, claude = self.jobs._views._claim_policy("codex"), self.jobs._views._claim_policy("claude")
+        name = 2 * (len("claude") - len("codex"))  # the provider's name, in both counts
+        self.assertNotEqual(0, name)  # so the provider-only variant below provably changes the bytes
+        self.assertNotEqual(base, fixed("claude", policy=codex))  # another provider's name alone
+        self.assertEqual(base + name, fixed("claude", policy=codex))
+        versions = (len(claude.minimum_version) + len(claude.maximum_exclusive_version)
+                    - len(codex.minimum_version) - len(codex.maximum_exclusive_version))
+        self.assertEqual(base + name + versions, fixed("claude"))  # and its installed client versions, exactly
 
     def signature_count_mutations_break_parity(self):
         """In-memory product mutations of the intake's own accounting: the job's charge moves and parity,

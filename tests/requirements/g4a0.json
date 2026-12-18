@@ -1,0 +1,7 @@
+{
+ "authority": "docs/requirements/g4a0/REQUIREMENTS.md",
+ "requirements": [
+  {"id": "G4A0-AB1", "source": "tests/requirements/g4a0.json#G4A0-AB1", "statement": "Darwin machine resolution refuses missing or stopped stored CoCoLo machines and unreadable settings without default-machine or direct-run fallback; Linux is unchanged."},
+  {"id": "G4A0-AB11", "source": "tests/requirements/g4a0.json#G4A0-AB11", "statement": "Contained export validates the resolved root of name-only machines, refuses protected aliases before allocation and accepts a safe root independently of unrelated workspace bases."}
+ ]
+}

@@ -108,6 +108,11 @@ class BackoffTests(StarterBase):
 
 
 class OwnerCommandTests(StarterBase):
+    def setUp(self):
+        super().setUp()
+        from tests.helper_pins import pin_helper_processes
+        pin_helper_processes(self)
+
     @requirements('E2c-4', why_not_scenario=SCENARIO)
     def test_E2c_4_the_owner_start_command_unparks_with_the_collector_down(self):
         """Review round 1, MED 1: the compatible collector first, then the owner-signed unpark, then the start."""

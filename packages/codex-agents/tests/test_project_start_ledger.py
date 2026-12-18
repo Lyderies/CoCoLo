@@ -80,6 +80,7 @@ class LedgerStartTests(unittest.TestCase):
         self.fixture = store_tests.LearningStoreTests(methodName='runTest')
         with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
             self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)  # its pins unwind with this test, not at garbage collection
         self.addCleanup(self.fixture.tearDown)
         self.ledger = self.fixture.ledger
         self.project = self.fixture.project_a_id
@@ -174,7 +175,7 @@ class ReleasedLedgerUpgradeTests(upgrade_tests.Fixture, unittest.TestCase):
     does) opens and works under this build: E2a's launch columns and wake tables and E2c's start table are added by
     an additive, idempotent migration. S2 then adds the machine-local epoch in step 16→17."""
 
-    RELEASED_COMMIT = '227b0c5e'  # 0.8.59
+    RELEASED_COMMIT = '4e18a350'  # 0.8.59
     EXPECTED = {
         'projects': {'launch_copy', 'launch_digest'},
         'project_wake': {'project_id', 'allocated_epoch', 'epoch', 'seq', 'state', 'next_due_at_ms', 'body_digest',

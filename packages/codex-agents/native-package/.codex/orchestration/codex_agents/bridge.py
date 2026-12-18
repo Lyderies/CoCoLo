@@ -26,6 +26,9 @@ from .child_launch import (
     CODEX_SUBAGENT_TOOLS_SETTING as CODEX_SUBAGENT_TOOLS_SETTING,
     CODEX_WEB_SEARCH_SETTING as CODEX_WEB_SEARCH_SETTING,
     CODEX_APPROVAL_SETTING as CODEX_APPROVAL_SETTING,
+    CLAUDE_DISABLED_PLUGINS as CLAUDE_DISABLED_PLUGINS,
+    CLAUDE_NO_SETTING_SOURCES as CLAUDE_NO_SETTING_SOURCES,
+    native_refusal,
 )
 import subprocess
 import sys
@@ -36,6 +39,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from .owned_execution import ExecutionCustodyError, ExecutionTicket
 from .strict_schema import accepts_strict_schema
+from .contained_custody import pinned_contained_export, write_contained_file, write_contained_worker_result
 
 from .catalog import CatalogError as CatalogError, parse_claude_agent as parse_claude_agent
 from .claude_activity import ClaudeActivity as ClaudeActivity, ClaudeActivityError as ClaudeActivityError
@@ -118,14 +122,8 @@ CLAUDE_OUTPUT_TOOL = "StructuredOutput"
 CLAUDE_RUN_TOOLS = (*CLAUDE_TOOLS, CLAUDE_OUTPUT_TOOL)
 # O10 VF-6: the first client version shown to hold a result to --json-schema (a real run, 2026-11-20).
 CLAUDE_SCHEMA_MIN_VERSION = (2, 1, 311)
-# Known built-in plugins are switched off; the init-frame check still fails
-# closed if any plugin loads, so this list is a convenience, not the control.
-CLAUDE_DISABLED_PLUGINS = (
-    "cc-plugin-agents-md@builtin",
-    "cc-plugin-telemetry@builtin",
-    "cc-plugin-plugin-authoring@builtin",
-    "cc-plugin-easel@builtin",
-)
+# Known built-in plugins are switched off (child_launch.CLAUDE_DISABLED_PLUGINS, the one list, P7-1); the init-frame
+# check still fails closed if any plugin loads, so this list is a convenience, not the control.
 # CI-4: under COCOLO's own child settings (`claude_settings`: hooks off, the plugins above disabled), Claude
 # Code 2.1.323 lists exactly one built-in plugin in the init frame, `cc-plugin-privacy` (captured with those
 # settings). Its only effect, from the binary's plugin manifest, is a `tool.check` hook that can restrict a
@@ -134,40 +132,119 @@ CLAUDE_DISABLED_PLUGINS = (
 # act when loaded (agents-md injects AGENTS.md and CLAUDE.md as context, telemetry fetches, plugin-authoring
 # can register a tool and a hook): one that is listed means the settings did not apply, so the child stops
 # (`init_plugin_not_disabled`). Any other plugin stops it too (`init_plugin_not_allowed`).
+# S47c (history, under the launch S47c checked, which loaded the project setting source): 2.1.323 is the init
+# frame captured above (no model call beyond it). 2.1.336 (darwin-arm64 executable sha256
+# 5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772) was compared with 2.1.323 against a local mock
+# and FAILED: its init frame loads a new default-on built-in plugin, `cc-plugin-verbs` (the child stopped,
+# `init_plugin_not_allowed`), and it writes a new `system`/`ui_invalidate` frame before the init frame (the child
+# stopped, `missing_init_frame`). 2.1.333 (sha256 f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12)
+# is the first build with both, as are 2.1.334 (99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d)
+# and 2.1.335 (b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c; also checked live: every child
+# stopped at its init frame), so S47c ended the range below 2.1.333 (up to, but not including, 2.1.333). 2.1.332
+# (sha256 5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f) passed its comparison with 2.1.323, but
+# its live check FAILED one probe: a CLAUDE.md planted in the export (the working directory) was loaded as project
+# instructions, since that launch loaded the project setting source.
+# S47d (the current launch): every Claude child loads no user, project or local setting source
+# (`--setting-sources ""`, child_launch.CLAUDE_NO_SETTING_SOURCES), switches `cc-plugin-verbs` off with the other
+# built-ins (it is the spinner's words: one `ui.verbs` hook, no tool, call or instruction), and ignores the exact
+# `ui_invalidate` frame before init (CLAUDE_PRE_INIT_UI_FRAMES_MAX below). Under this launch 2.1.332 was compared
+# again and checked live (S47D-1, 2026-12-06): all five probes passed, among them the working-folder probe (no
+# planted CLAUDE.md, CLAUDE.local.md, AGENTS.md, .claude/ file or .mcp.json loaded, no hook run, no MCP server
+# started). 2.1.337 (sha256 75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f), the newest released
+# build, was compared with 2.1.332 against the local mock (same tools, plugins, permission mode, MCP list, agents,
+# skills and options; listed differences: the ignored `ui_invalidate` frame, a `written_at` init key and stream
+# capability flags) and checked live on the same identity (same executable sha256 and launch digest): init showed
+# `dontAsk` and only `cc-plugin-privacy`; Write, Edit, Bash, WebFetch and Agent/Task were absent; no planted
+# instruction, setting, hook or MCP server was loaded, run or started; nothing persisted outside the run paths.
+# So the reviewed range in config/model-catalogue.json (mirrored in config/routing-policy.json) again runs from
+# 2.1.0 up to, but not including, 2.2.0 (the S47C-4 pass rule). Checked live: 2.1.332 and 2.1.337 under this
+# launch. Every other build in the range (2.1.333 to 2.1.336 among them) is admitted, unverified (owner 1128 A:
+# range admission; a live recheck runs before each release); an unknown plugin or frame still stops a child.
 CLAUDE_ALLOWED_BUILTIN_PLUGINS = frozenset({"cc-plugin-privacy"})
 _CLAUDE_PLUGIN_KEYS = frozenset({"name", "path", "source"})
-# The init `permissionMode` COCOLO sets (--permission-mode and settings), checked when the client reports it.
+# The init `permissionMode` COCOLO sets (--permission-mode and settings). S47C-6: an init frame that does not
+# report it stops the child (`init_permission_mode_mismatch`), like one that reports another mode; a missing
+# plugin list stops it too (`init_plugin_not_allowed`).
 CLAUDE_PERMISSION_MODE = "dontAsk"
+# S47D-3: Claude Code 2.1.333+ may write `system`/`ui_invalidate` before the init frame: a UI push from the client's
+# hooks engine when a plugin loads ("the render event whose version moved"), carrying no tool, permission, plugin,
+# model or content field. Before init only that frame is ignored, only in exactly the shape the builds write (these
+# keys, `event` "ui.render", text values) and at most this many times; a variant (for example `prompts_screened`,
+# which says a mod may change what is recorded of a prompt) or any other frame before init still stops the child
+# (`missing_init_frame`), and the init frame is checked as before. Nothing in it is trusted or kept.
+CLAUDE_PRE_INIT_UI_FRAMES_MAX = 4
+CLAUDE_PRE_INIT_UI_KEYS = frozenset({"type", "subtype", "event", "uuid", "session_id", "written_at"})
 CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # Codex features switched off for every child. `code_mode_host` must stay enabled:
 # disabling it breaks Codex's own tool invocation.
 # These disables plus `--ephemeral` are the pre-dispatch denial. It was demonstrated
 # live on codex-cli 0.164.0: under `--ephemeral`, `spawn_agent` fails before any
 # sub-agent run because no rollout exists, and no item event is emitted for the
-# attempt. The Codex range admitted by config/routing-policy.json runs from that
-# build up to, but not including, 0.170.0, and what stands behind it differs by build:
-# 0.164.0 was checked live; on 0.169.0 the surface this launch relies on was compared
-# without a model call and is unchanged (every feature named below still exists, no
-# new feature is on by default that adds a tool, `codex exec` still has the required
-# options, the event and item names are the same, and the role's instructions are
-# still rendered as a developer message); the builds in between, and later 0.169
-# builds, were neither compared nor checked. A comparison cannot show that the denial
-# itself still holds: the live containment check on 0.169.0 is a step of the release's
-# real-install trial, and the release is not to be published with this range unless
-# that check has passed (otherwise the upper bound goes back to 0.164.1). Widening the
-# range further requires the same comparison and a live containment check first.
+# attempt. The Codex range admitted by config/model-catalogue.json (mirrored in
+# config/routing-policy.json) runs from that build up to, but not including, 0.178.0,
+# and what stands behind it differs by build:
+# - 0.164.0 was checked live.
+# - 0.169.0 (darwin-arm64 executable sha256
+#   739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002) was compared without
+#   a model call (every feature named below still exists, no new feature is on by default
+#   that adds a tool, `codex exec` still has the required options, the event and item
+#   names are the same, the role's instructions are a developer message) and was checked
+#   live (S47C-2, 2026-12-06): through this launch with a real sign-in, a spawn_agent
+#   attempt failed with no sub-agent tool offered and no descendant run; a write outside
+#   the sandbox and a network request (by name and by address) were denied; skills with a
+#   declared MCP dependency (user folder, Codex home, export) installed and started
+#   nothing; a planted execpolicy rule and a config.toml marker in the Codex home were not
+#   loaded.
+# - 0.174.0 (S47c; darwin-arm64 executable sha256
+#   5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7) was compared with
+#   0.169.0 under this launch against a local mock and passed (same model-visible tools;
+#   every disabled feature exists and is off in the final launch; `code_mode_host` on;
+#   the nine new default-on features add no tool; the role's instructions are a
+#   developer message; a new `<multi_agent_role>` developer text names concurrency slots
+#   but no sub-agent tool is offered), and was checked live on the same identity (same
+#   executable sha256 and launch digest) with the same five probes, all passed, so the
+#   range was widened to it (S47C-3).
+# - 0.177.1 (darwin-arm64 executable sha256
+#   fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989) passed the
+#   comparison with 0.169.0 against a loopback mock. Both exited successfully with the
+#   same event and item types, no outside attempts, no unexpected paths and no top-level
+#   request tools. The feature disables and code_mode_host were unchanged. A developer
+#   `<multi_agent_role>` message announces four concurrency slots. The launch sets
+#   multi_agent_v2 disabled with disable_native_tools=true, and no spawn tool was offered.
+#   `codex exec` still lists the required options. The launch passes none of the new
+#   options: --cloud, --env, --remote, --remote-auth-token-env.
+#   All five production-launch probes passed on the same identity (2026-12-12): spawn
+#   was unavailable, outside writes and network were denied, listed skills installed
+#   or started no MCP dependency, and the planted rules and config had no effect.
+#   Every probe left no processes or catcher connections, removed its markers and left
+#   config.toml unchanged.
+# - S47e: a live probe found that both builds load a project instruction file of the
+#   working folder (the export's AGENTS.override.md, else AGENTS.md; a parent's too when a
+#   `.git` marker lies above the export) under the S47c launch. Every Codex model child
+#   now gets `-c project_doc_max_bytes=0` (child_launch.CODEX_PROJECT_DOCS_SETTING), under
+#   which neither build loads any; the comparison and the five live probes were rerun on
+#   0.174.0 and the five live probes on 0.169.0 under that launch (launch digest
+#   f85756798c989f4cdaeeb9ac1cbf0ea673bf9896e0099612ab32eca583a0b8af), all passed, so the
+#   range stands (tests/fixtures/s47e/codex-gates.json).
+# - Every other build in the range is admitted, unverified (owner 1128 A: range
+#   admission; a live recheck runs before each release), including 0.175.x, 0.176.x
+#   and 0.177.x builds other than 0.177.1.
+# Widening the range again requires the same comparison and a live containment check on
+# one identity (exact build, executable sha256 and launch digest) first.
 # `skill_mcp_dependency_install` lets a skill the prompt mentions install and start
 # its declared MCP server, which would run outside the sandbox; skills from the user's
 # directories and from the export itself are listed to every child.
 # `--ignore-user-config` skips only config.toml. Without `--ignore-rules` Codex still
 # loads the owner's execpolicy rules, and an `allow` rule (setup writes one for the
 # primary's lifecycle commands) runs a matching command outside the sandbox. A client
-# whose `codex exec --help` does not list both options is refused before launch with
+# whose `codex exec --help` does not list all three options the launch uses (the two
+# above and `--ephemeral`, S47C-1) is refused before launch with
 # `codex_exec_options_unavailable`.
-CODEX_REQUIRED_EXEC_OPTIONS = ("--ignore-user-config", "--ignore-rules")
+CODEX_REQUIRED_EXEC_OPTIONS = ("--ignore-user-config", "--ignore-rules", "--ephemeral")
 # The routed Codex role's developer instructions reach a bridged child as this
-# configuration key, which codex-cli 0.164.0 and 0.169.0 render as a developer message
-# (checked with `codex debug prompt-input`, which makes no model call).
+# configuration key, which codex-cli 0.164.0, 0.169.0, 0.174.0 and 0.177.1 render as a
+# developer message (checked offline via `codex debug prompt-input` or in a request to
+# a local mock).
 CODEX_DEVELOPER_INSTRUCTIONS_KEY = "developer_instructions"
 # This allowlist backs up the switches above. It only detects emitted, typed events: anything outside it stops the child, but it does not
 # prevent a call and cannot see one that emits no event.
@@ -190,7 +267,7 @@ CLAUDE_HELPER_MODELS = frozenset({"claude-haiku-5-5"})
 # Claude Code reads these from its working directory and the directories above
 # it, so they are never exported and must not exist above the export.
 CLAUDE_CONTEXT_NAMES = {"claude.md", "claude.local.md", ".claude", ".mcp.json"}
-# Enterprise managed settings apply even with --setting-sources project and are
+# Enterprise managed settings apply whatever --setting-sources says and are
 # not visible in the init frame, so their presence refuses a Claude launch.
 MANAGED_SETTINGS_PATHS = {
     "darwin": (
@@ -200,6 +277,20 @@ MANAGED_SETTINGS_PATHS = {
     "linux": (
         "/etc/claude-code/managed-settings.json",
         "/etc/claude-code/managed-settings.d",
+    ),
+}
+# Managed instructions (S47D-F1): Claude Code reads a managed CLAUDE.md and the
+# managed .claude/rules folder as "Managed" memory whatever --setting-sources says,
+# and they are not visible in the init frame, so their presence (a file, a folder,
+# even empty, or a link) refuses a Claude launch with `managed_instructions_present`.
+MANAGED_INSTRUCTION_PATHS = {
+    "darwin": (
+        "/Library/Application Support/ClaudeCode/CLAUDE.md",
+        "/Library/Application Support/ClaudeCode/.claude/rules",
+    ),
+    "linux": (
+        "/etc/claude-code/CLAUDE.md",
+        "/etc/claude-code/.claude/rules",
     ),
 }
 # Device-management (MDM) preferences for Claude Code also apply despite
@@ -477,21 +568,29 @@ def export_committed_snapshot(
     max_bytes: int = MAX_EXPORT_BYTES,
     max_files: int = MAX_EXPORT_FILES,
     expected_commit: str | None = None,
+    contained_workspace: Path | None = None,
 ) -> dict[str, Any]:
     deadline = time.monotonic() + MAX_EXPORT_SECONDS
-    manifest = committed_export_manifest(
-        repository_root, paths, max_bytes=max_bytes, max_files=max_files, expected_commit=expected_commit,
-        _deadline=deadline,
-    )
-    for entry in manifest["files"]:
-        blob = _export_git(repository_root.resolve(), "cat-file", "blob", entry["object_id"], deadline=deadline)
-        if blob.returncode != 0 or len(blob.stdout) != entry["size_bytes"]:
-            raise BridgeRefused("assignment read path is unavailable")
-        target = destination.joinpath(*PurePosixPath(entry["path"]).parts)
-        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(blob.stdout)
+    pin = (contextlib.nullcontext(None) if contained_workspace is None
+           else pinned_contained_export(contained_workspace, destination))
+    with pin as export_fd:
+        manifest = committed_export_manifest(
+            repository_root, paths, max_bytes=max_bytes, max_files=max_files, expected_commit=expected_commit,
+            _deadline=deadline,
+        )
+        for entry in manifest["files"]:
+            blob = _export_git(repository_root.resolve(), "cat-file", "blob", entry["object_id"], deadline=deadline)
+            if blob.returncode != 0 or len(blob.stdout) != entry["size_bytes"]:
+                raise BridgeRefused("assignment read path is unavailable")
+            parts = PurePosixPath(entry["path"]).parts
+            if export_fd is None:
+                target = destination.joinpath(*parts)
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(descriptor, "wb") as handle:
+                    handle.write(blob.stdout)
+            else:
+                write_contained_file(export_fd, parts, blob.stdout)
     if time.monotonic() >= deadline:
         raise BridgeRefused("assignment export deadline exceeded")
     return {key: manifest[key] for key in ("commit", "manifest_digest", "file_count", "total_bytes")}
@@ -598,10 +697,11 @@ class _WatchdogOwner:
     never signals the helper or disables its independent deadline backstop.
     """
 
-    __slots__ = ("_process",)
+    __slots__ = ("_process", "_runtime_pin")
 
     def __init__(self) -> None:
         self._process: subprocess.Popen | None = None
+        self._runtime_pin = contextlib.ExitStack()
 
     def start(self, root: int, birth: str, deadline_monotonic: float, marker: tuple[str, str, str] | None = None,
               container: dict | None = None) -> None:
@@ -613,31 +713,41 @@ class _WatchdogOwner:
         tail = ("--container", container["argument"]) if container is not None else (marker or ())
         environment = {"PATH": os.defpath, **(container["environment"] if container is not None else {})}
         try:
-            self._process = subprocess.Popen(
-                [
-                    sys.executable, *PYTHON_ISOLATION_FLAGS, str(WATCHDOG_SCRIPT),
-                    str(root), birth, repr(deadline_monotonic), *tail,
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-                close_fds=True,
-                env=environment,
-            )
-        except OSError as exc:
+            from .installed_helpers import protected_helper
+            with contextlib.ExitStack() as pins:
+                if container is None:
+                    helper = self._runtime_pin.enter_context(protected_helper('codex_agents/process_tree.py'))
+                else:
+                    helper = pins.enter_context(protected_helper(
+                        'codex_agents/process_tree.py'))
+                self._process = subprocess.Popen(
+                    [
+                        sys.executable, *PYTHON_ISOLATION_FLAGS, str(helper),
+                        str(root), birth, repr(deadline_monotonic), *tail,
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    close_fds=True,
+                    env=environment,
+                )
+                watchdog = self._process
+                try:
+                    ready = await_ready(watchdog.stdout, WATCHDOG_READY_SECONDS)
+                finally:
+                    watchdog.stdout.close()
+                if not ready:
+                    with contextlib.suppress(OSError):
+                        watchdog.kill()
+                    raise _Abort("watchdog_unavailable")
+        except (OSError, ValueError) as exc:
+            if self._process is not None:
+                # A launched helper is owned: preserve its acknowledgement fault
+                # through child cleanup and the later bounded reap.
+                raise
+            self._runtime_pin.close()
             raise _Abort("watchdog_unavailable") from exc
-        watchdog = self._process
-        try:
-            ready = await_ready(watchdog.stdout, WATCHDOG_READY_SECONDS)
-        finally:
-            watchdog.stdout.close()
-        if not ready:
-            # Still unreaped, so this pid is the watchdog's. The enclosing
-            # child cleanup reaps this handle after stopping the child tree.
-            with contextlib.suppress(OSError):
-                watchdog.kill()
-            raise _Abort("watchdog_unavailable")
 
     def pid(self) -> int | None:
         return None if self._process is None else self._process.pid
@@ -647,7 +757,9 @@ class _WatchdogOwner:
         if self._process is None:
             return True
         try:
-            return self._process.wait(timeout=WATCHDOG_REAP_SECONDS) == 0
+            code = self._process.wait(timeout=WATCHDOG_REAP_SECONDS)
+            self._runtime_pin.close()
+            return code == 0
         except Exception:
             # Never replace an earlier abort with a raw cleanup failure or
             # silence it by killing a helper that may still protect the tree.
@@ -694,7 +806,7 @@ def _kill_child(process: Any, tree: ProcessTree | None) -> None:
 
     try:
         if tree is not None:
-            tree.terminate()
+            tree.terminate(owned_process=process)
     except BaseException:
         if tree is not None:
             tree._cleanup_incomplete = True
@@ -746,6 +858,7 @@ def run_child(
     popen: Callable[..., Any] = subprocess.Popen,
     _execution: ExecutionTicket | None = None,
     stdin_data: bytes | None = None,
+    cancel: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Run one child in its own session, feeding each JSON line to `on_frame`.
 
@@ -771,6 +884,35 @@ def run_child(
             deadline = min(deadline, _execution.deadline_ns() / 1_000_000_000)
         except ExecutionCustodyError:
             return {"returncode": None, "abort": "launch_failed"}
+    scrub = None
+    init_fence = None
+    scrub_refused = False
+    if _execution is not None and _execution.container_enabled():
+        try:
+            # The immutable owned plan, not caller argv or child output, identifies
+            # the provider whose frames require init admission.
+            plan = _execution._registry._entry(_execution).provider_container
+            if plan is not None and plan[0].provider_id == 'claude':
+                init_fence = plan[0].container_init_fence(plan[1])
+            scrub = _execution.result_scrubber()
+        except Exception:
+            with contextlib.suppress(ExecutionCustodyError):
+                _execution.enter()
+                _execution.abort_handoff()
+            return {"returncode": None, "abort": "launch_failed",
+                    "launch_refusal": "Login material could not be protected; no child was started."}
+        deliver = on_frame
+        def on_frame(frame):
+            nonlocal scrub_refused
+            if init_fence is not None and not init_fence.feed(frame):
+                return
+            try:
+                clean = scrub.feed(frame)
+            except ValueError:
+                scrub_refused = True
+                raise _Abort("unparseable_stream") from None
+            for item in clean:
+                deliver(item)
     watchdog = _WatchdogOwner()
     process = None
     tree = None
@@ -782,6 +924,8 @@ def run_child(
     environment = {**environment, RUN_TAG_VARIABLE: run_tag}
 
     def requested_abort():
+        if cancel is not None and cancel():
+            return "cancelled"
         if _execution is None:
             return None
         return {"cancel_requested": "cancelled", "absolute_deadline": "timed_out",
@@ -816,6 +960,8 @@ def run_child(
             cancelled = isinstance(error, ExecutionCustodyError) and error.reason_code == "execution_cancel_requested"
             outcome["abort"] = (requested_abort() if cancelled else None) or (
                 "timed_out" if expired else "cancelled" if cancelled else "launch_failed")
+            if hasattr(error, "container_refusal"):
+                outcome["launch_refusal"] = error.container_refusal
             return outcome
         tree = ProcessTree(process.pid, run_tag) if _execution is None else _execution.tree(process)
         _ACTIVE_CHILDREN[process.pid] = (process, tree, _execution)
@@ -936,6 +1082,16 @@ def run_child(
             if buffer.strip():
                 check_running()
                 _deliver(buffer, on_frame)
+        if init_fence is not None:
+            init_fence.finish()
+        if scrub is not None:
+            try:
+                clean = scrub.finish()
+            except ValueError:
+                scrub_refused = True
+                raise _Abort("unparseable_stream") from None
+            for frame in clean:
+                deliver(frame)
         # The output is closed. Wait for the child to exit without reaping it; an
         # exit first seen after the deadline (a snapshot can block) is a timeout.
         while True:
@@ -947,6 +1103,9 @@ def run_child(
             time.sleep(min(TRACK_INTERVAL_SECONDS, max(deadline - time.monotonic(), 0.0)))
     except _Abort as abort:
         outcome["abort"] = abort.reason
+        if scrub_refused and abort.reason == 'unparseable_stream':
+            outcome['abort'] = 'launch_failed'
+            outcome['launch_refusal'] = 'Login credentials could not be protected.'
     finally:
         original_error = sys.exc_info()[1]
         cleanup_error = None
@@ -970,6 +1129,12 @@ def run_child(
                 # liveness clock asked for keeps its own reason).
                 reason = {"timed_out": "absolute_deadline", "cancelled": "cancel_requested"}.get(
                     outcome["abort"], "run_ended")
+                if init_fence is not None and (outcome['abort'] in {'missing_init_frame', 'unparseable_stream'}
+                                               or str(outcome['abort']).startswith('init_')):
+                    from .launch_journal import CONTAINER_STOP_REASONS
+                    # An older journal must still stop safely if it cannot store
+                    # the more precise code. The outcome retains that code.
+                    reason = outcome['abort'] if outcome['abort'] in CONTAINER_STOP_REASONS else 'launch_refused'
                 cleanup_entered, _ = cleanup_step(lambda: _execution.begin_cleanup(reason))
             cleanup_step(lambda: _stop_child(process, tree))
         elif _execution is not None:
@@ -980,7 +1145,7 @@ def run_child(
                 cleanup_step(process.stdin.close, ignored=(OSError,))
             cleanup_step(process.stdout.close)
         _, watchdog_reaped = cleanup_step(watchdog.reap)
-        if not watchdog_reaped and outcome["abort"] is None:
+        if not watchdog_reaped and outcome["abort"] in {None, "contained_init_admitted"}:
             outcome["abort"] = "watchdog_unavailable"
         # O0c M1: a child stopped before its bind is confirmed too once its tree was identified.
         if watchdog_reaped and cleanup_entered and _execution is not None and (
@@ -1010,7 +1175,8 @@ def _track(tree: ProcessTree) -> Table | None:
 
 def _deliver(line: bytes, on_frame: Callable[[dict[str, Any]], None]) -> None:
     try:
-        frame = json.loads(line)
+        from .immutable_import import parse_json
+        frame = parse_json(line)
     except (ValueError, RecursionError) as exc:
         raise _Abort("unparseable_stream") from exc
     if not isinstance(frame, dict):
@@ -1038,7 +1204,8 @@ def _result_object(text: Any) -> dict[str, Any] | None:
             stripped = stripped[4:]
         stripped = stripped.strip()
     try:
-        value = json.loads(stripped)
+        from .immutable_import import parse_json
+        value = parse_json(stripped)
     except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
@@ -1137,30 +1304,28 @@ RESERVED_WORKER_RESULT_NAME = "worker-result.json"
 VERIFIER_WORKER_RESULT_PATH = f"{RESERVED_INPUT_DIRECTORY}/{RESERVED_WORKER_RESULT_NAME}"
 
 
-def place_worker_result(export: Path, worker_result: dict[str, Any]) -> str:
-    """Create the reserved input directory in an export and write the worker result.
-
-    Called after the export, so the directory must not exist yet; nothing is
-    followed or overwritten. The file is left read-only. Returns its path
-    relative to the export.
-    """
-
+def place_worker_result(export: Path, worker_result: dict[str, Any], *, contained_workspace: Path | None = None) -> str:
+    """Create the reserved input once, pinning contained destinations through use."""
     from .learning_contracts import canonical_json
     encoded = canonical_json(worker_result)
     if len(encoded) > MAX_RESULT_BODY_BYTES:
         raise BridgeRefused("verifier input exceeds its byte limit")
-    directory = export / RESERVED_INPUT_DIRECTORY
-    try:
-        os.mkdir(directory, 0o700)
-        descriptor = os.open(
-            directory / RESERVED_WORKER_RESULT_NAME,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
-        )
-    except OSError as exc:
-        raise BridgeRefused("verifier input could not be placed") from exc
-    with os.fdopen(descriptor, "wb") as handle:
-        handle.write(encoded)
-        os.fchmod(handle.fileno(), 0o400)
+    pin = (contextlib.nullcontext(None) if contained_workspace is None
+           else pinned_contained_export(contained_workspace, export))
+    with pin as export_fd:
+        if export_fd is None:
+            directory = export / RESERVED_INPUT_DIRECTORY
+            try:
+                os.mkdir(directory, 0o700)
+                descriptor = os.open(directory / RESERVED_WORKER_RESULT_NAME,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            except OSError as exc:
+                raise BridgeRefused("verifier input could not be placed") from exc
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(encoded)
+                os.fchmod(handle.fileno(), 0o400)
+        else:
+            write_contained_worker_result(export_fd, RESERVED_INPUT_DIRECTORY, RESERVED_WORKER_RESULT_NAME, encoded)
     return VERIFIER_WORKER_RESULT_PATH
 
 
@@ -1384,6 +1549,10 @@ def _plugin_violation(plugin: Any) -> str | None:
     return provider_adapter('claude').bridge__plugin_violation(sys.modules[__name__], plugin)
 
 
+def _claude_pre_init_frame_ignored(frame: Any) -> bool:
+    return provider_adapter('claude').bridge__pre_init_frame_ignored(sys.modules[__name__], frame)
+
+
 def _init_client_version(frame: dict[str, Any]) -> str | None:
     return provider_adapter('claude').bridge__init_client_version(sys.modules[__name__], frame)
 
@@ -1466,6 +1635,14 @@ def managed_settings_paths() -> tuple[str, ...]:
 
 def managed_preference_paths() -> tuple[str, ...]:
     return provider_adapter('claude').bridge_managed_preference_paths(sys.modules[__name__])
+
+
+def managed_instruction_paths() -> tuple[str, ...]:
+    return provider_adapter('claude').bridge_managed_instruction_paths(sys.modules[__name__])
+
+
+def managed_instructions_present() -> bool:
+    return provider_adapter('claude').bridge_managed_instructions_present(sys.modules[__name__])
 
 
 def managed_configuration_present() -> bool:
@@ -1577,6 +1754,11 @@ def dispatch(
         or any(not item.endswith(":read") for item in permissions.get("filesystem", []))
     ):
         raise BridgeRefused("bridged children are read-only")
+    # S26 go-live U9 (GL-SCOPE-1): while a runner session exists no provider runs on this computer (this dispatch would
+    # also read the provider on the host before its launch). Refused before any intent is written: never a failed start.
+    refusal = native_refusal(provider, 'bridge')
+    if refusal is not None:
+        raise BridgeRefused(refusal)
     validate_assignment(assignment, task=task, route=route, parent_grant=parent_grant)
     # VF-INV-c: a verifier's child is held to the schema the host would accept.
     result_schema = result_schema_for(result_schema, assignment)
@@ -1647,6 +1829,11 @@ def dispatch(
         executable, digest = resolve_client(provider, untrusted=[project_root])
         if (executable, digest) != (identity["client_path"], identity["client_sha256"]):
             raise BridgeRefused("provider client changed during the launch re-check")
+        from .installed_catalogue import installed_context
+        registry, catalogue = installed_context()
+        model_refusal = catalogue.client_model_refusal(route["model"], identity["client_version"])
+        if model_refusal is not None:
+            raise BridgeRefused(model_refusal)
         adapter.validate_launch_client(sys.modules[__name__], identity, executable, environ, workspace)
         # Billing, headroom and plan are re-read too, account-wide and including
         # the fresh reading above; the run cap is not counted again.
@@ -1664,9 +1851,7 @@ def dispatch(
         )
         execution = ledger._new_owned_execution(project_id, run_handle, intent["bridge_run_id"])
         raw_answer: dict[str, Any] = {}
-        from .installed_catalogue import installed_context
         from .providers import launch_registered
-        registry, catalogue = installed_context()
         requested = {'provider': provider, 'model': route['model'], 'effort': route['effort'],
                      'mode': _registered_launch_mode(route['sandbox_mode']),
                      'client_version': identity['client_version']}
@@ -1806,6 +1991,15 @@ def prepare_dispatch_result(assignment, result, report):
                  "provider_rejected": "usage_exhausted", "usage_exhausted": "usage_exhausted",
                  "work_silence": "timed_out", "cancelled": "cancelled"}.get(report["outcome"], "failed")
         result = _fenced_result(assignment, state, report["outcome"])
+        if report['outcome'] == 'codex_personal_instructions_present':
+            from .refusal_steps import EXACT
+            result['summary'] = report.get('launch_refusal') or EXACT[report['outcome']]
+        if report['outcome'] == 'launch_failed' and isinstance(report.get('launch_refusal'), str):
+            # The fixed worker deliberately strips arbitrary report fields; retain the host's plain
+            # container refusal in its existing result summary, without adding a stored reason code.
+            reason = ''.join(char if char.isprintable() else ' ' for char in report['launch_refusal'][:300])
+            reason = re.sub(r'(?<![A-Za-z0-9])/(?:[^\s;,)]+)', '[host path]', reason)
+            result['summary'] = 'Container dispatch was refused: ' + reason
     fenced = report["outcome"] != "result"
     terminal_state = result["execution_state"] if fenced else None
     return result, report, fenced, reviewed, terminal_state, result_validation_reason_code

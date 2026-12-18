@@ -20,12 +20,20 @@ from codex_agents.project_service import serve_project  # noqa: E402
 
 
 def main(config):
+    import atexit
+    import unittest
+    from tests.helper_pins import pin_helper_processes
+    fixture_authority = unittest.TestCase()
+    pin_helper_processes(fixture_authority)
+    atexit.register(fixture_authority.doCleanups)
     base = Path(config['base'])
     for name, value in (
         ('WORKSPACE_PARENT', str(base / 'dispatch')),
         ('temp_roots', lambda: set()),
         ('MANAGED_SETTINGS_PATHS', {'darwin': (str(base / 'managed-settings.json'),),
                                     'linux': (str(base / 'managed-settings.json'),)}),
+        ('MANAGED_INSTRUCTION_PATHS', {'darwin': (str(base / 'managed-instructions' / 'CLAUDE.md'),),
+                                       'linux': (str(base / 'managed-instructions' / 'CLAUDE.md'),)}),
         ('MANAGED_PREFERENCE_PATHS', {
             'darwin': (str(base / 'managed-preferences' / '{user}' / 'claude.plist'),),
             'linux': (str(base / 'managed-preferences' / '{user}' / 'claude.plist'),)}),

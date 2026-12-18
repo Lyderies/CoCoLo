@@ -1,0 +1,69 @@
+{
+  "authority": "docs/requirements/s47d/REQUIREMENTS.md",
+  "requirements": [
+    {
+      "id": "S47D-1",
+      "statement": "No Claude child launch loads a user, project or local setting source (CLAUDE.md, AGENTS.md, .claude/settings*.json, .mcp.json of the working folder are never loaded), while the permission mode, plugin table, tool restrictions and MCP off are still passed by flags or CoCoLo's own settings; proven live on 2.1.332 (probes a-e, the working-folder probe d included) on one identity."
+    },
+    {
+      "id": "S47D-2",
+      "statement": "The default-on built-in plugin cc-plugin-verbs (Claude Code 2.1.333+) is switched off for every Claude child the same way as the other built-ins, keeping the strict plugin allow-list (only cc-plugin-privacy; a listed disabled plugin or an unknown plugin stops the child)."
+    },
+    {
+      "id": "S47D-3",
+      "statement": "A system/ui_invalidate frame before init is ignored only in its exact observed shape and a bounded number of times, without weakening any init-frame check: init must still arrive first of every other frame, with permissionMode and the plugin list, before anything else is trusted."
+    },
+    {
+      "id": "S47D-4",
+      "statement": "The newest released Claude build (2.1.337, sha256 recorded) is compared with 2.1.332 and checked live with probes a-e under the S47c rules; both Claude pins are widened only if all pass on one identity (exact build, executable sha256, launch digest), otherwise they stay below 2.1.333."
+    },
+    {
+      "id": "S47D-F1",
+      "statement": "A managed CLAUDE.md or managed .claude/rules folder of Claude Code (/Library/Application Support/ClaudeCode on macOS, /etc/claude-code on Linux), which the client loads whatever the setting sources are, refuses every Claude child launch (dispatch, billing probe, client check, gated launch) with the named reason managed_instructions_present, like the managed settings paths; managed settings keep managed_settings_present."
+    },
+    {
+      "id": "S47D-F2",
+      "statement": "S47d is rebased onto the published batch/0888 and ships as package 0.8.89 with its own runtime-releases digest; the installed 0.8.88 record is unchanged and its Claude bundle is recorded as a previous release."
+    },
+    {
+      "id": "S47D-R1",
+      "statement": "The recorded-gate check admits a live record only with exactly probes a-e, each passed (a missing, empty, partial or extra probe map admits nothing); only a comparison record may omit probes, and any it carries must all have passed."
+    },
+    {
+      "id": "S47D-R2",
+      "statement": "Every launch mutation in the stale-record test changes the CURRENT launch digest (not only differs from the recorded one), for Codex and Claude alike."
+    },
+    {
+      "id": "S47D-R3",
+      "statement": "The sources --setting-sources \"\" leaves are closed or stated: auto-memory is off for every Claude child (autoMemoryEnabled false; a populated MEMORY.md loaded live without it and not with it, rechecked with comparison and live probes a-e on 2.1.332 and 2.1.337 under the new launch), no caller variable moves or re-opens a Claude source, and the server-fetched remote settings and policy limits are recorded as the one open managed-policy channel in the code and the security model."
+    },
+    {
+      "id": "S47D-R4",
+      "statement": "A Claude child whose init frame reports any memory source (a non-empty memory_paths, or any other non-empty memory key) is stopped before anything is trusted with the named reason init_memory_present, in the bridge run (also contained), the billing probe and the runner session; the reason is registered in the dispatch, worker and probe reason lists and has its own refusal step; every other init check is unchanged."
+    },
+    {
+      "id": "S47D-K1",
+      "statement": "The fixed in-image Claude container command, which parses no init frame, is excluded explicitly while containers are switched off: it is reachable only through a container launcher, which is refused while any S26 activation gate is open; the launch site and the docs say so; the S26 go-live list requires the contained Claude path to run the same init checks, init_memory_present included, before activation; the code and security-model wording claims the memory and visible-control checks only where they run (bridge run, billing probe; the runner session for memory) and names the init frame, not the first frame."
+    },
+    {
+      "id": "S47D-K2",
+      "statement": "When a runner session's init frame reports a memory source, the session's process group is stopped and released by the transport itself (not only its events withheld), and the session ends with init_memory_present; a session without memory keeps running."
+    },
+    {
+      "id": "S47D-K3",
+      "statement": "No caller variable forces or moves a Claude source on any Claude model launch path (bridge, billing, runner, container, gate), and the client's own auto-memory switch (CLAUDE_CODE_DISABLE_AUTO_MEMORY first, then the settings' autoMemoryEnabled, on when unset) is off for every one; the remote-policy statement is backed by the checks it names (memory and visible controls stop the bridge run, memory stops the runner session)."
+    },
+    {
+      "id": "S47D-K4",
+      "statement": "The memory fence keys on the explicit init field memory_paths, the only memory field of the Claude 2.1.332 and 2.1.337 init frames (recorded from each build's declared init schema and init-frame builder, sha256 checked); any other top-level field naming memory also stops the child, and no other recorded field ever does."
+    },
+    {
+      "id": "S47D-A1",
+      "statement": "The runner session refuses to start a Claude child while a managed CLAUDE.md, a managed .claude/rules folder or managed settings exist (managed_instructions_present; managed settings keep managed_settings_present) before any process is spawned, like the gated dispatch, the client check and the billing probe; the session start fails with the reason and leaves nothing owned."
+    },
+    {
+      "id": "S47D-A2",
+      "statement": "The remote managed settings and policy limits stay a documented residual (no code change): docs/security-model.md and the CHANGELOG say plainly that they apply only to organisation-managed accounts, that a personal subscription receives none (the checked account received {}), and that they are outside CoCoLo's control."
+    }
+  ]
+}

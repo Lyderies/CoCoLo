@@ -2,10 +2,13 @@
 
 Target 5 (an expected failure until it is met); today's safe count is pinned so no new start slips in. Every
 remaining start and the reason it stays is in docs/requirements/s37i/STATUS.md."""
+import contextlib
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -13,11 +16,24 @@ from setup_straight_support import SetupStraightSupport  # noqa: E402
 from setup_update_support import REGISTERED, SetupUpdateSupport  # noqa: E402
 from test_setup_sh import WizardTerminalTests  # noqa: E402
 from test_framework import requirements  # noqa: E402
+from setup_fixture_state import under_fixture_guard_state  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / "scripts") not in sys.path:  # After the standard library, as setup-wizard.py adds it.
     sys.path.append(str(ROOT / "scripts"))
+
+
+@contextlib.contextmanager
+def private_account(install):
+    """D1727: an install choice prepares the owner state under the account home. These tests run the installer
+    transaction in this process with its collaborators recorded; the subject is the transaction, not a fresh account,
+    so the product creates its (0700) state in a private temporary account home, never the real one (a CI runner has
+    none, and test_setup_sh forbids a test from creating it)."""
+    with tempfile.TemporaryDirectory() as account, \
+            mock.patch.object(install.attest.host_paths, "account_home", return_value=Path(os.path.realpath(account))), \
+            mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}):
+        yield
 
 
 class VersionCheckLivesInTheWizardTests(unittest.TestCase):
@@ -43,6 +59,7 @@ class VersionCheckLivesInTheWizardTests(unittest.TestCase):
         self.assertTrue(done.stderr.endswith(". Install Python 3.14, then run setup again.\n"), done.stderr)
 
     @requirements('PY-MIN', why_not_scenario='The wizard file is run once under an interpreter older than 3.14; the setup scenario tests cover the normal path.')
+    @under_fixture_guard_state  # D1727: the subject is the interpreter, not the account
     def test_an_interpreter_older_than_3_14_is_refused_with_the_minimum_and_its_own_version(self):
         import subprocess
         old = next((p for p in ("/usr/bin/python3", "/usr/bin/python") if Path(p).exists() and subprocess.run(
@@ -71,6 +88,7 @@ class VersionCheckLivesInTheWizardTests(unittest.TestCase):
             self.assertEqual(text.count("actions/setup-python"), len(versions), path.name)
 
     @requirements('PY-MIN', why_not_scenario='Each owner command file is run once under an interpreter older than 3.14.')
+    @under_fixture_guard_state  # D1727: the subject is the interpreter, not the account
     def test_standalone_owner_commands_refuse_an_older_python_before_their_bootstrap(self):
         import subprocess
         old = next((p for p in ("/usr/bin/python3", "/usr/bin/python") if Path(p).exists() and subprocess.run(
@@ -94,6 +112,13 @@ class VersionCheckLivesInTheWizardTests(unittest.TestCase):
 class SetupPythonStartsTests(WizardTerminalTests):
     """The REAL terminal driver: bash setup.sh in a pty, the stand-in python3 first on PATH logging every real start
     (not the in-process driver, which emulates launches and writes a synthesized launcher log)."""
+
+    # These scenarios start after machine initialization (a project install, not a first-use machine).
+    established_home_tests = WizardTerminalTests.established_home_tests | frozenset({
+        "test_a_full_straight_set_up_starts_python_at_most_twice",
+        "test_an_update_adds_at_most_one_python_start",
+        "test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python",
+    })
 
     to_fresh_choice = SetupStraightSupport.to_fresh_choice
     straight_set_up = SetupStraightSupport.straight_set_up
@@ -518,7 +543,7 @@ class InProcessOperationTests(unittest.TestCase):
         def run(installer, operation, target, apply, extra):
             calls.append((Path(installer).name, operation, apply))
             return {"result": "ok", "exit_code": 0}
-        with tempfile.TemporaryDirectory() as folder, \
+        with tempfile.TemporaryDirectory() as folder, private_account(install), \
                 mock.patch.object(install, "check_target"), mock.patch.object(install, "_run", run), \
                 mock.patch.object(install, "plan_settings", lambda target, operation: {}), \
                 mock.patch.object(install, "_settings_report", lambda plan: {}), \
@@ -593,7 +618,7 @@ class InProcessOperationTests(unittest.TestCase):
             if apply and name == flip_after:
                 state["expired"] = True
             return {"result": "ok", "exit_code": 0}
-        with tempfile.TemporaryDirectory() as folder, \
+        with tempfile.TemporaryDirectory() as folder, private_account(install), \
                 mock.patch.object(install, "check_target"), mock.patch.object(install, "_run", run), \
                 mock.patch.object(install, "plan_settings", lambda target, operation: {}), \
                 mock.patch.object(install, "_settings_report", lambda plan: {}), \
@@ -677,7 +702,7 @@ class InProcessOperationTests(unittest.TestCase):
                         os.kill(os.getpid(), signal.SIGTERM)
                         signal.pthread_sigmask(signal.SIG_BLOCK, set())
                     return {"result": "ok", "exit_code": 0}
-                with tempfile.TemporaryDirectory() as folder, \
+                with tempfile.TemporaryDirectory() as folder, private_account(install), \
                         mock.patch.object(install, "check_target"), mock.patch.object(install, "_run", fake_run), \
                         mock.patch.object(install, "plan_settings", lambda target, operation: {}), \
                         mock.patch.object(install, "_settings_report", lambda plan: {}), \

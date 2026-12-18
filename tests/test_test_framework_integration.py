@@ -90,6 +90,8 @@ class PhaseA1RunnerDefects(unittest.TestCase):
             'tests/test_install.py': {'XDG_STATE_HOME'},  # isolate_home() patches this value
             'packages/codex-agents/tests/test_verified_bytecode.py': {'COCOLO_SETUP_COMPILED'},  # _process(run)
             'packages/codex-agents/tests/test_billing_gate.py': {'ANTHROPIC_API_KEY'},  # mutation('api key')
+            # LL-3 (D1756): patch.dict seeds XDG_DATA/CONFIG_HOME and private_owner_state sets XDG_STATE_HOME
+            'tests/test_linux_limits_check.py': {'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME'},
         }
         for suite in runner.SUITES.values():
             for path in sorted((suite / 'tests').rglob('test_*.py')):

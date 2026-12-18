@@ -23,10 +23,9 @@ never follows a symlink and never raises. Nothing is read or written at import; 
 
 from __future__ import annotations
 
-import json
+from .immutable_import import snapshot, parse_json
 import os
 import re
-import stat
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -60,6 +59,10 @@ def _is_ms(value) -> bool:
     return type(value) is int and 0 <= value <= MAX_MS
 
 
+class RecordsDirectory(int):
+    """A pinned descriptor with its original absolute name for chain verification."""
+
+
 def open_records_dir(path):
     """A descriptor for the records directory itself: opened without following a symlink as its last component, and
     owned by this user and not writable by anyone else. None when it does not exist. Records are then opened relative to
@@ -77,40 +80,31 @@ def open_records_dir(path):
     except BaseException:
         os.close(fd)
         raise
-    return fd
+    pinned = RecordsDirectory(fd)
+    pinned.path = Path(os.path.abspath(path))
+    return pinned
 
 
-def _read_bounded(dir_fd: int, name: str, limit: int, *, tail: bool):
+def _read_bounded(dir_fd: RecordsDirectory, name: str, limit: int, *, tail: bool):
     """(bytes, cut): at most `limit` bytes of a regular file in the pinned directory, opened without following a
     symlink; `tail` keeps the end. A missing file is None."""
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0),
-                     dir_fd=dir_fd)
+        data, info = snapshot(dir_fd.path / name, limit, tail=tail, with_info=True,
+                              parent_fd=dir_fd, trim_tail=False)
+        return data, info.st_size > limit
     except FileNotFoundError:
+        # Only a missing leaf is optional. The pinned directory must still have
+        # its original name, including when capture failed before opening it.
+        try:
+            named = os.stat(dir_fd.path, follow_symlinks=False)
+            pinned = os.fstat(dir_fd)
+        except OSError:
+            raise InputInvalid from None
+        if (named.st_dev, named.st_ino) != (pinned.st_dev, pinned.st_ino):
+            raise InputInvalid
         return None
     except OSError:
         raise InputInvalid from None
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise InputInvalid
-        size = info.st_size
-        cut = size > limit
-        if tail and cut:
-            os.lseek(fd, size - limit, os.SEEK_SET)
-        wanted = min(size, limit) if tail else limit + 1
-        chunks, got = [], 0
-        while got < wanted:
-            data = os.read(fd, min(READ_CHUNK, wanted - got))
-            if not data:
-                break
-            chunks.append(data)
-            got += len(data)
-        return b''.join(chunks), (cut if tail else got > limit)
-    except OSError:
-        raise InputInvalid from None
-    finally:
-        os.close(fd)
 
 
 def _launch_row(line: bytes):
@@ -118,7 +112,7 @@ def _launch_row(line: bytes):
     if len(line) > MAX_ROW_BYTES:
         return None
     try:
-        row = json.loads(line)
+        row = parse_json(line)
     except (ValueError, RecursionError):
         return None
     if type(row) is not dict or type(row.get('v')) is not int or row['v'] != 1 or 'ended_ms' not in row:
@@ -179,7 +173,7 @@ def read_priority(path, *, dir_fd: int | None = None):
     if over:
         raise InputInvalid
     try:
-        record = json.loads(data)
+        record = parse_json(data)
     except (ValueError, RecursionError):
         raise InputInvalid from None
     steps = record.get('steps') if type(record) is dict else None

@@ -45,7 +45,6 @@ import json
 import os
 import sqlite3
 import stat
-import subprocess
 import sys
 import tempfile
 import threading
@@ -53,6 +52,8 @@ import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+from .git_plumbing import git_executable, run_git
 
 MAX_FILE_BYTES = 4 * 1024 * 1024
 MAX_LANDING_BYTES = 16 * 1024 * 1024
@@ -606,8 +607,7 @@ def _stage(s, batch, effective):
 
 def _git(s, *args):
     def read():
-        result = subprocess.run(['git', '-C', str(s.project), *args], capture_output=True, timeout=15,
-                                env=dict(os.environ, GIT_OPTIONAL_LOCKS='0', GIT_CONFIG_NOSYSTEM='1'))
+        result = run_git(git_executable(untrusted=[s.project]), s.project, *args, timeout=15)
         if result.returncode:
             raise _Refusal('io')
         return result.stdout
@@ -1159,24 +1159,29 @@ def _merge(s, base, owner, child, staging, tag):
     childpath = staging / (tag + '-child')
     for p, data in dict([(basepath, base), (ownerpath, owner), (childpath, child)]).items():
         _publish(s, p, Content(data))
-    argv = ['git', 'merge-file', '-p', str(ownerpath), str(basepath), str(childpath)]
-    result = s.io('merge_file', lambda: subprocess.run(argv, cwd=staging, capture_output=True, timeout=15),
-                  staging, argv=argv, cwd=str(staging))
+    executable = git_executable(untrusted=[s.project, staging])
+    arguments = ['merge-file', '-p', str(ownerpath), str(basepath), str(childpath)]
+    result = run_git(executable, staging, *arguments, timeout=15,
+                     _io=lambda action, argv, cwd: s.io('merge_file', action, staging, argv=argv, cwd=str(cwd)))
     return Content(result.stdout) if result.returncode == 0 else None
 
 
 def three_way_merge(base, owner, child, *, hook=None):
     with tempfile.TemporaryDirectory() as root:
-        root = Path(root)
+        root = Path(root).resolve()
         for name, data in (('base', base), ('owner', owner), ('child', child)):
             (root / name).write_bytes(data)
-        argv = ['git', 'merge-file', '-p', str(root / 'owner'), str(root / 'base'), str(root / 'child')]
-        detail = dict(argv=argv, cwd=str(root), mutating=False)
-        if hook:
-            hook(IOCall('merge_file', 'before', 'staging', str(root), detail=detail))
-        result = subprocess.run(argv, cwd=root, capture_output=True, timeout=15)
-        if hook:
-            hook(IOCall('merge_file', 'after', 'staging', str(root), detail=detail, result=result))
+        executable = git_executable(untrusted=[root])
+        arguments = ['merge-file', '-p', str(root / 'owner'), str(root / 'base'), str(root / 'child')]
+        def observed(action, argv, cwd):
+            detail = dict(argv=argv, cwd=str(cwd), mutating=False)
+            if hook:
+                hook(IOCall('merge_file', 'before', 'staging', str(root), detail=detail))
+            result = action()
+            if hook:
+                hook(IOCall('merge_file', 'after', 'staging', str(root), detail=detail, result=result))
+            return result
+        result = run_git(executable, root, *arguments, timeout=15, process_cwd=root, _io=observed)
         return Content(result.stdout) if result.returncode == 0 else None
 
 

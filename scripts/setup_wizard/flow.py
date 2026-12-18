@@ -1,6 +1,7 @@
 """The wizard's steps (S5): setup.sh's step functions and main loop, ported one for one. Decisions
 come from `steps`, file and Git work from `effects`, the screen and keys from `terminal`."""
 
+import contextlib
 import json
 import os
 import platform
@@ -11,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import effects, inproc, login_start, steps
+from . import effects, handover, inproc, login_start, steps
 from .terminal import Stop
 
 CLONE = effects.CLONE
@@ -119,6 +120,11 @@ class Wizard:
         # S13H-S9a: projects whose bytecode may have been persisted by this run and not yet proven. NOT part of
         # reset_attempt: "Back to the main menu" never forgets it; only a passed proof clears a project.
         self.bytecode_unproven: set[str] = set()
+        # Account-wide progress survives choosing another project in this wizard.
+        self.legacy_settled = False
+        self.legacy_moved_aside = ""
+        self.legacy_upgrade_approved = False
+        self.legacy_move_uncertain = False
         self.reset_attempt()
 
     def ask(self, items: list[str], update: int | str = 0, *, implied: bool = False, preview: bool = False) -> int:
@@ -170,8 +176,11 @@ class Wizard:
         self.accept_pending: str | None = None  # an accepted installed project not yet remembered (UPDFIX-3)
         self.projects_undo: tuple | None = None  # the list as it was before an interactive open remembered a project
         self.install_applied = False  # UPDFIX-4: the installer has written during this run
+        self.entry_install_intent = False
+        self.entry_setup = False
         self.takeover_plan = {}
-        self.takeover_active = self.ledger_upgrade_approved = False
+        self.takeover_active = False
+        self.ledger_upgrade_approved = self.legacy_upgrade_approved
         self.profile_wanted = self.profile_ready = self.codex_primary = False
         self.rule_file = self.rule_copy = self.rule_status = self.rule_reason = ""
         self.rule_ready = self.rule_exists = self.temp_project = False
@@ -345,7 +354,8 @@ class Wizard:
 
     def owner_tool(self, *args: str) -> subprocess.CompletedProcess:
         """setup.sh's owner_tool: one of attest.py's owner checks, inside this process (ONE-4)."""
-        status, out, err = inproc.execute("tool", args)
+        status, out, err = inproc.execute("tool", args,
+                                        scope="handover" if args[:1] == ("move-reviewed-state",) else None)
         return subprocess.CompletedProcess(["attest.py", *args], status, out, err)
 
     def owner_cli_reply(self, *args: str) -> subprocess.CompletedProcess:
@@ -729,8 +739,20 @@ class Wizard:
         self.t.list_add('fail', steps.get(self.last_reply, 'error') or 'Bytecode preparation failed; the update stopped.')
         return False
 
+    def discard_prepared_bytecode(self, project: str) -> None:
+        """A failed update leaves the project as it was: the installer's rollback put the old files back, so the new
+        release's bytecode that setup prepared before the hand-over goes too (the retry prepares it again). The reply
+        is not needed: a candidate that could not be removed is still judged by the exit proof."""
+        native = CLONE / 'packages' / 'codex-agents' / 'scripts' / 'install.py'
+        try:
+            self.run_inproc_op('Removing the bytecode prepared for the failed update', 'nested',
+                               [str(native), 'discard-candidate-bytecode', '--target', project],
+                               draw=self.t.render, scope='installer')
+        except Exception:  # fail closed: a candidate left behind is proven or removed by the exit proof
+            return
+
     def prepare_update_takeover(self) -> bool:
-        """Owner choices and the hand-over both finish before installer --apply."""
+        """Authorize the successor before installer --apply. Startup follows publication."""
         plan = self.takeover_plan
         if plan.get('records_upgrade') and not self.ledger_upgrade_approved:
             if not self.approve_ledger_upgrade():
@@ -738,21 +760,51 @@ class Wizard:
                 return False
             self.ledger_upgrade_approved = True
             self.begin_step(4)
-        # A first install has no running predecessor or installed source to protect; the installer's own
-        # --apply compiles before it writes. Only an existing install is prepared ahead (S13H-U2).
-        if self.install_exists and not self.prepare_bytecode_update():
+        # Only an existing installation with a planned handover needs a
+        # receiver decision. Keep ordinary standalone preparation unchanged.
+        pending = plan.get('takeover') in {'planned', 'resume'}
+        try:
+            evidence = contextlib.nullcontext()
+            records = bytecode_records() if pending and self.install_exists is True else None
+            # With a HOME that is not the account's home no protected copy or launch pin can exist (record_home is
+            # None), so there is no hand-over record to keep: the hand-over runs as it did without one.
+            if records is not None and records.record_home() is not None:
+                evidence = handover.preparation(records.record_home(), self.project,
+                                                inproc.load_cli().COLLECTOR_RUNTIME_DIGEST, records.interpreter_key(),
+                                                private=True)
+            with evidence as prepared:
+                if self.install_exists and not self.prepare_bytecode_update():
+                    return False
+                if not pending:
+                    return True
+                ticket = prepared(self.last_reply) if prepared else None
+                return self._dispatch_takeover(plan, ticket)
+        except handover.PublicationUnconfirmed:
+            self.t.list_add('fail', 'Setup could not confirm the hand-over record. An earlier update was interrupted during '
+                            'publication of its files, so CoCoLo stops to protect your project. Keep both copies, '
+                            'then contact support or follow "An interrupted update publication" in '
+                            'docs/troubleshooting.md. Automatic recovery arrives in 0.5.0.')
             return False
-        if plan.get('takeover') not in {'planned', 'resume'}:
-            return True
+        except (OSError, ValueError) as error:
+            self.t.list_add('fail', 'Setup could not confirm the hand-over record (' + type(error).__name__
+                            + '). Keep the existing files and check the earlier setup before retrying.')
+            return False
+
+    def _dispatch_takeover(self, plan, ticket):
         count, version = plan.get('children', 0), plan.get('service_version')
-        if type(count) is int and count > 0 and isinstance(version, str):
-            self.t.list_add('warn', f"This project's service (CoCoLo {version}) is running {count} child "
-                            + ('run. The update stops it now: that run ends as lost. ' if count == 1 else
-                               'runs. The update stops it now: those runs end as lost. ')
-                            + 'Finished results are kept and can still be recorded.')
         options = ['--upgrade-ledger'] if self.ledger_upgrade_approved else []
-        if self.run_owner_cli('Handing over the earlier runtime', 'learning-update-takeover', '--project-root',
-                              self.project, '--action', 'run', *options, draw=self.t.render) != 0:
+        if type(count) is int and count > 0 and isinstance(version, str):
+            runs = 'child run' if count == 1 else 'child runs'
+            self.t.list_add('warn', f"This project's service (CoCoLo {version}) is running {count} {runs}. The update "
+                            f"may end up to {count} {runs} as lost, including runs that replace those currently "
+                            'running. Finished results are kept and can still be recorded.')
+            # UPD-0888-11: the number of runs this warning showed is the hand-over's consent (a number, not particular
+            # runs); when more are counted, none is ended (the hand-over stops child_run_started and is undone).
+            options += ['--lose-children', str(count)]
+        args = ('learning-update-takeover', '--project-root', self.project, '--action', 'run', *options)
+        with handover.dispatch(ticket, args):
+            status = self.run_owner_cli('Handing over the earlier runtime', *args, draw=self.t.render)
+        if status != 0 or (ticket and ticket.phase() != "entered"):
             self.forget_refused()
             self.t.list_add('fail', steps.get(self.last_reply, 'error') or
                             f'The hand-over did not finish. Run {steps.update_command(self.project)} to finish.')
@@ -761,25 +813,32 @@ class Wizard:
         if self.takeover_active:
             old, new = steps.get(self.last_reply, 'predecessor_version'), steps.get(self.last_reply, 'successor_version')
             lost, kept = self.last_reply.get('lost', 0), self.last_reply.get('finished_kept', 0)
-            self.takeover_outcome = dict(version=new, lost=lost)
-            self.t.list_add('ok', f'Handed over from CoCoLo {old} to {new}. {lost} child '
+            self.takeover_outcome = dict(version=new, lost=lost, phase=self.last_reply.get('phase'))
+            status = 'Authorized the update' if self.last_reply.get('phase') == 'authorized' else 'Handed over'
+            self.t.list_add('ok', f'{status} from CoCoLo {old} to {new}. {lost} child '
                             + ('run ended' if lost == 1 else 'runs ended')
                             + f' (lost, ended by the update). {kept} finished results kept.')
-            for other in (self.last_reply.get('other_projects') or {}).get('updates', []):
-                children, version = other['children'], other['version'] or '(number unavailable)'
-                self.t.list_add('warn', f"1 other project still runs CoCoLo {version} and has {children} child "
-                    + ('run. ' if children == 1 else 'runs. ')
-                    + 'It keeps running. To record it, update that project: ' + other['update_message'])
+            self._report_other_projects()
             if self.last_reply.get('killed') is True:
                 self.t.list_add('warn', 'The old service did not stop in time and was ended. Its child run may still '
                                 'be running. Its slot stays held until it is proven gone, at most until its deadline.')
         return True
 
+    def _report_other_projects(self):
+        for other in (self.last_reply.get('other_projects') or {}).get('updates', []):
+            children, version = other['children'], other['version'] or '(number unavailable)'
+            self.t.list_add('warn', f"1 other project still runs CoCoLo {version} and has {children} child "
+                + ('run. ' if children == 1 else 'runs. ')
+                + 'It keeps running. To record it, update that project: ' + other['update_message'])
+
     def takeover_checkpoint(self, action):
         if not self.takeover_active:
             return True
-        return self.run_owner_cli('Finishing the update hand-over', 'learning-update-takeover', '--project-root',
-                                  self.project, '--action', action, draw=self.t.render) == 0
+        success = self.run_owner_cli('Finishing the update hand-over', 'learning-update-takeover', '--project-root',
+                                     self.project, '--action', action, draw=self.t.render) == 0
+        if success and action == 'installed':
+            self._report_other_projects()
+        return success
 
     def prepare_project_inputs(self, folder: str) -> None:
         self.install_opts = []
@@ -827,7 +886,14 @@ class Wizard:
         t = self.t
         intro = ("Choose the project to set up. It must be the top folder of a Git working tree. Nothing is changed in "
                  "this step; it only previews.")
+        first_attempt = True
         while True:
+            if not first_attempt:
+                if self.entry_setup:
+                    self.straight = False
+                    t.no_pauses = self.update
+                self.entry_install_intent = self.entry_setup = False
+            first_attempt = False
             self.begin_step(2)
             t.body(intro)
             answer = default if self.update else self.pick_project(default)
@@ -873,6 +939,7 @@ class Wizard:
             self.install_exists = False
             self.projects_undo = None
             if os.path.isfile(os.path.join(folder, ".codex", "orchestration", "install-manifest.json")):
+                self.entry_install_intent = self.entry_setup = False
                 self.install_exists = True
                 if not self.update:  # Offered first next time once chosen, put back if refused; an update waits to be accepted.
                     self.remember_chosen(folder)
@@ -970,7 +1037,9 @@ class Wizard:
                 t.body("The install can be updated. Continue to choose providers.")
             else:
                 t.body("A fresh install is possible. Continue to choose providers.")
-            if not self.update and not self.install_exists and not self.straight:
+            if self.entry_setup:
+                self.straight = t.no_pauses = True
+            if not self.update and not self.install_exists and not self.straight and not self.entry_install_intent:
                 # S4-1: the recommended way first; Configure is the step-by-step setup as before.
                 first = self.t.menu(0, ["Set up (recommended)", "Configure step by step", "Quit"])
                 if first == 2:
@@ -1136,9 +1205,24 @@ class Wizard:
         t.body(f"Install into: {project}")
         self.show_plan()
         t.body("This adds or updates files under .codex, .agents and .claude, then writes "
-               ".codex/orchestration/provider-routing.json. Nothing outside the project is touched.")
+               ".codex/orchestration/provider-routing.json. Choosing Install also prepares your private "
+               "CoCoLo state folder if it has never existed. Those empty private folders may remain if a later "
+               "installation check refuses; no learning records are created by preparation.")
         while True:
-            choice = self.ask(["Install now", "Show the full list of files", "Skip the install", "Quit"], implied=True, preview=True)
+            if self.entry_install_intent and not t.confirms_preview:
+                # Installation was explicitly chosen before the first guarded
+                # check. Review the same full plan without asking Install again.
+                self.entry_install_intent = False
+                if any(entry in ("ADD", "UPDATE", "REMOVE", "UNTRACK") for entry, _ in self.plan):
+                    self.view_plan()
+                t.body("Installation was chosen at entry. Review the plan above before continuing.")
+                choice = 0 if t.menu(0, ["Continue", "Quit"]) == 0 else 3
+            else:
+                # An established home's Set up choice followed project selection.
+                # Keep its straight-through behavior. A fresh entry's consent was
+                # consumed above and cannot stand in for a later attempt.
+                choice = self.ask(["Install now", "Show the full list of files", "Skip the install", "Quit"],
+                                  implied=not self.entry_setup, preview=True)
             if choice == 1:
                 self.view_plan()
                 continue
@@ -1173,9 +1257,16 @@ class Wizard:
                 raise Stop(1, f'The update hand-over did not finish. Run {steps.update_command(project)} to finish.')
             self.failure_menu()
             return False
+        if self.install_exists:
+            effects.installer().project_writer_fd(Path(project))
+        if self.takeover_active and handover.wizard_update() is not None and self.update_refusal(project):
+            self.forget_refused()
+            raise Stop(1, f'The hand-over could not be verified. Run {steps.update_command(project)} to resume.')
         self.remember_accepted()  # the last check that can refuse has passed
         if self.run_installer("Installing", "install", "--target", project, *self.install_opts, "--apply",
                               draw=t.render) != 0:
+            if self.install_exists:
+                self.discard_prepared_bytecode(project)
             t.screen_reset()
             self.begin_step(4)
             self.explain_installer("The install failed", self.manual_installer("install", project, apply=True))
@@ -1183,7 +1274,9 @@ class Wizard:
             if self.takeover_active:
                 outcome = self.takeover_outcome
                 lost = outcome['lost']
-                t.list_sub("The update stopped at step 4. The hand-over was done: the old service was stopped and "
+                if outcome.get('phase') == 'authorized':
+                    t.list_sub("The collector stays paused until the update installs the new files.")
+                t.list_sub("The update stopped at step 4. The old service was stopped and "
                            f"{lost} child " + ('run ended' if lost == 1 else 'runs ended') + " as lost. "
                            f"This project's records now belong to CoCoLo {outcome['version']}. "
                            f"Run the update again to finish: {steps.update_command(project)}.")
@@ -1200,6 +1293,11 @@ class Wizard:
         t.screen_reset()
         self.begin_step(4)
         t.list_add("ok", "Packages installed")
+        notice = steps.enforcement_lines(applied)  # D1067: S53g is not offered; an earlier test install is reported
+        if notice:
+            t.list_add("warn", notice[0])
+            for line in notice[1:]:
+                t.list_sub(line)
         before = self.last_rc
         self.hooks_trusted = self.runtime_matches()
         self.last_rc = before
@@ -1395,8 +1493,11 @@ class Wizard:
         declines or the old records cannot be checked."""
         import re
         t = self.t
-        report = effects.legacy_report() or {}
-        if steps.get(report, "present") != "true":
+        report = effects.legacy_report()
+        if not isinstance(report, dict) or type(report.get("present")) is not bool:
+            t.list_add("fail", "Setup could not check for old orchestrator records safely; nothing was moved.")
+            return None
+        if report["present"] is False:
             return []
         created = steps.plain(steps.get(report, "created"))
         signer = steps.plain(steps.get(report, "signer_key"))
@@ -1427,6 +1528,55 @@ class Wizard:
             t.list_add("skip", "The old records were not moved, so the collector was not registered.")
             return None
         return ["--move-legacy-state", digest]
+
+    def settle_legacy_state(self) -> None:
+        """D1413: review and move before the first guarded project/provider effect.
+
+        No scratch folder, project record or installer preparation precedes consent.
+        Only the existing runtime move is used; schema changes wait for registration.
+        """
+        if self.legacy_settled:
+            return
+        self.begin_step(1)
+        approval = self.review_legacy_state()
+        if approval is None:
+            self.t.render()
+            raise Stop(1, "Setup stopped: old records were not moved.")
+        if not approval:
+            self.legacy_settled = True
+            return
+
+        def move(upgrade=False):
+            self.legacy_move_uncertain = True
+            done = self.owner_tool("move-reviewed-state", "--project-root", self.start_dir,
+                                   *approval, *(["--upgrade-ledger"] if upgrade else []))
+            try:
+                reply = json.loads(done.stdout)
+            except (ValueError, UnicodeError):
+                reply = None
+            self.last_reply = reply
+            return done.returncode, reply
+
+        status, reply = move()
+        if status != 0 and steps.get(reply, "reason_code") == "ledger_upgrade_required":
+            self.legacy_move_uncertain = False  # the runtime's pre-mutation refusal
+            if not self.approve_ledger_upgrade():
+                self.t.render()
+                raise Stop(1, "Setup stopped: the records upgrade was declined; the old records were not moved.")
+            self.legacy_upgrade_approved = self.ledger_upgrade_approved = True
+            status, reply = move(True)  # identical reviewed digest, separate upgrade consent
+        moved = steps.get(reply, "state_moved")
+        if moved.startswith("/"):
+            self.legacy_moved_aside = moved
+            self.t.list_add("info", "Kept the old copy at: " + steps.plain(moved))
+        if status != 0 or steps.get(reply, "ready") != "true" or not moved.startswith("/"):
+            self.t.list_add("fail", "The approved old records could not be moved safely. Setup stopped.")
+            self.t.render()
+            raise Stop(1, "Setup stopped: the approved old records move did not finish safely.")
+        self.legacy_move_uncertain = False
+        self.legacy_settled = True
+        self.t.list_add("ok", "Moved your old records to the protected folder.")
+        self.t.render()
 
     def approve_ledger_upgrade(self) -> bool:
         t = self.t
@@ -1498,15 +1648,22 @@ class Wizard:
             self.mark_step(5, "fail", "orchestrator differs from this setup")
             t.pause()
             return
-        legacy = self.review_legacy_state()
+        legacy = [] if self.legacy_settled else self.review_legacy_state()
         if legacy is None:
             self.mark_step(5, "skip", "old records not moved")
+            t.pause()
+            return
+        # An update already prepared the protected copy before handover.
+        # A new project only became eligible after the installer wrote it.
+        # Registration needs that copy even when the commands rule is skipped.
+        if self.install_applied and not self.install_exists and not self.prepare_bytecode_update():
+            self.mark_step(5, "fail", "collector runtime preparation failed")
             t.pause()
             return
         approval = ['--upgrade-ledger'] if self.ledger_upgrade_approved else []
         status = self.run_owner_cli("Registering the collector", "learning-register", "--project-root", self.project,
                                     *approval, *legacy, draw=self.t.render)
-        moved = steps.get(self.last_reply, "state_moved")
+        moved = steps.get(self.last_reply, "state_moved") or self.legacy_moved_aside
         if status != 0 and steps.get(self.last_reply, "reason_code") == "ledger_upgrade_required":
             if not self.approve_ledger_upgrade():
                 self.mark_step(5, "skip", "records not upgraded")
@@ -2139,7 +2296,7 @@ class Wizard:
         self.verify_rule()
         self.t.pause()
 
-    def prove_bytecode(self, project: str) -> str | None:
+    def prove_bytecode(self, project: str, *, keep_pending: bool = False) -> str | None:
         """S13H-S9: one proof pass in a process that has no setup run folder and an empty memo: every module is compiled
         fresh and compared byte for byte with the installed folder, the protected copy and the release folder. None
         when proven, else the plain reason (S13H-S9b: the installer removes what it could not prove)."""
@@ -2162,7 +2319,8 @@ class Wizard:
                     f"{PROOF_SECONDS} seconds), so it may be unproven; run setup again")
         if status == 0:
             self.bytecode_unproven.discard(project)
-            return self.clear_record(project)
+            # Installed files alone cannot prove an unfinished private preparation.
+            return None if keep_pending else self.clear_record(project)
         reply = self.last_reply
         if isinstance(reply, dict) and isinstance(reply.get("error"), str):
             # The installer ran, said why and removed what failed; the on-disk record stays (S13H-S9e, S9f).
@@ -2182,7 +2340,7 @@ class Wizard:
                     + type(exc).__name__ + "), so CoCoLo keeps running this project from source; run setup again")
         return None
 
-    def final_bytecode_proof(self, projects: list[str] | None = None) -> str | None:
+    def final_bytecode_proof(self, projects: list[str] | None = None, *, keep_pending: bool = False) -> str | None:
         """S13H-S9a: prove every project whose bytecode may have been persisted (or `projects`). Runs on EVERY exit,
         before the run folder is removed. S13H-S9g: further signals are ignored BEFORE the active command is stopped,
         so no second signal can land between the two. None when nothing is pending or all passed."""
@@ -2198,7 +2356,7 @@ class Wizard:
             if not pending:
                 return None
             self.t.stop_active()
-            problems = [problem for project in pending if (problem := self.prove_bytecode(project))]
+            problems = [problem for project in pending if (problem := self.prove_bytecode(project, keep_pending=keep_pending))]
         finally:
             for number, handler in saved.items():
                 signal.signal(number, handler)
@@ -2214,12 +2372,19 @@ class Wizard:
         records = bytecode_records()
         try:
             home = records.record_home()
-            left = home is not None and records.unproven_recorded(project, home)
-        except (OSError, ValueError, KeyError):
-            left = True
-        if not left:
-            return
-        failure = self.final_bytecode_proof([project])
+            with handover.startup_proof(home, project, inproc.load_cli().COLLECTOR_RUNTIME_DIGEST,
+                                        records.interpreter_key()) as allowed:
+                left = home is not None and records.unproven_recorded(project, home)
+                if left:
+                    failure = self.final_bytecode_proof([project], keep_pending=not allowed)
+                if not allowed:
+                    raise Stop(1, "Setup was interrupted before verification. Keep the project and its "
+                               "private files unchanged until the earlier setup can be checked.", stderr=True)
+                if not left:
+                    return
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            raise Stop(1, "Setup could not confirm the hand-over record. Keep the earlier files "
+                       "unchanged and check the previous setup.", stderr=True) from exc
         if failure is None:
             self.t.list_add("ok", "Bytecode an earlier setup run left unproven was checked: it is proven")
         else:
@@ -2424,6 +2589,7 @@ class Wizard:
             start = ""
         self.t.term_size()
         try:
+            self.fresh_entry_choice()
             self.run_steps(start)
         except Stop as stop:
             if self.update and self.t.step > 1:  # S1: the summary of what was and was not done
@@ -2431,12 +2597,65 @@ class Wizard:
                 self.t.render()
             raise
 
+    def fresh_entry_choice(self) -> None:
+        """Ordinary interactive fresh entry: choose before any guarded request."""
+        if self.update or self.answers is not None or self.straight or self.t.confirms_preview:
+            return
+        try:
+            if not effects.fresh_default_owner_state():
+                return
+            self.begin_step(1)
+            self.t.body("Welcome to COCOLO. Set up installs CoCoLo into the project you choose. "
+                        "Choosing Set up, or Configure then Install now, also prepares your private state folder. "
+                        "Empty private folders may remain if a later check refuses. "
+                        "No learning records are created by this preparation.")
+            choice = self.t.menu(0, ["Set up (recommended)", "Configure step by step", "Quit"])
+            if choice == 2:
+                raise Stop(0, "Stopped.")
+            if choice not in (0, 1):
+                raise Stop(1, "Setup stopped: no setup action was chosen.")
+            setup = choice == 0
+            if not setup:
+                self.t.body("Install now authorizes installation into the project you choose and preparation of "
+                            "your private state folder. Empty folders may remain after a later refusal; "
+                            "no learning records are created by preparation. The file plan is reviewed later.")
+                choice = self.t.menu(0, ["Install now", "Skip the install", "Quit"])
+                if choice != 0:
+                    raise Stop(0, "Stopped; no private state was prepared.")
+            inproc.prepare_fresh_owner_state()
+            self.entry_install_intent = True
+            self.entry_setup = setup
+        except effects.EffectRefused as exc:
+            raise Stop(1, str(exc), stderr=True) from exc
+
+    def _install_and_register(self) -> bool:
+        """Serialize an update from its final check through the owner checkpoints."""
+        install = effects.installer()
+        project = Path(self.project)
+        guard = install.project_writer(project) if self.install_exists else contextlib.nullcontext()
+        try:
+            scope = handover.update_scope() if self.install_exists else contextlib.nullcontext()
+            with guard, scope:
+                if not self.step_install():
+                    return False
+                if self.install_exists:
+                    install.project_writer_fd(project)
+                self.step_collector()
+                return True
+        except install.InstallRefused as exc:
+            self.forget_refused()
+            raise Stop(1, str(exc)) from None
+
     def run_steps(self, start: str) -> None:
+        entry_intent, entry_setup = self.entry_install_intent, self.entry_setup
+        self.settle_legacy_state()
         self.step_checks()
         self.init_logdir()
         while True:
             self.go_back = False
             self.reset_attempt()
+            self.entry_install_intent, self.entry_setup = entry_intent, entry_setup
+            entry_intent = entry_setup = False
             self.answer_raw = ""
             self.hooks_trusted = False
             self.step_project(start)
@@ -2446,10 +2665,9 @@ class Wizard:
                 if not self.step_providers():
                     self.mark_step(4, "skip", self.fail_reason)
                     self.skip_rest(self.fail_reason)
-                elif not self.step_install():
+                elif not self._install_and_register():
                     self.skip_rest(self.fail_reason)
                 else:
-                    self.step_collector()
                     self.step_billing()
                     if not self.go_back:
                         self.step_profile()

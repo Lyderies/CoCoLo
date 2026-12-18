@@ -215,7 +215,12 @@ def render_gate_hooks(interpreter, script, socket_path, run_id, attempt_id, toke
                         _quoted(paths[1], 'gate script'), '--socket', _quoted(paths[2], 'socket'),
                         '--run-id', "'" + run_id + "'", '--attempt-id', "'" + attempt_id + "'",
                         '--token-file', _quoted(paths[3], 'token')])
-    return (json.dumps({'permissions': {'defaultMode': 'dontAsk', 'allow': []}, 'hooks': {'PreToolUse': [{'matcher': '.*', 'hooks': [
+    # P7-6: Claude's built-in plugins off, the one list (child_launch); check_gate_settings accepts only this rendering.
+    # S47D-R3: auto-memory off as for every Claude child.
+    from .child_launch import CLAUDE_AUTO_MEMORY_OFF, CLAUDE_PLUGINS_OFF
+    return (json.dumps({'permissions': {'defaultMode': 'dontAsk', 'allow': []}, 'enabledPlugins': dict(CLAUDE_PLUGINS_OFF),
+                        **CLAUDE_AUTO_MEMORY_OFF,
+                        'hooks': {'PreToolUse': [{'matcher': '.*', 'hooks': [
         {'type': 'command', 'command': command, 'timeout': 601}]}]}}, sort_keys=True) + '\n').encode()
 
 

@@ -10,11 +10,20 @@ from test_framework import requirements
 from codex_agents import container_runtime as cr, container_launch
 
 IMAGE = "localhost/cocolo-child@sha256:" + "a" * 64
+APPROVED_IMAGE = "localhost/cocolo-child@sha256:f0d0305808ad453a79bd97714d6440f7c2fc5a3e0f85496160faa3900886073f"
+APPROVED_BASE = "docker.io/library/alpine@sha256:b5ac4df5e99669dffdfe70f57cf3002dc86c84de66424814811c8c035428ed4a"
+APPROVED_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "USE_BUILTIN_RIPGREP": "0"}
 PROFILE = REPOSITORY_ROOT / "native-package/.codex/orchestration/codex_agents/child-seccomp.json"
 
 
 class ImageTests(RuntimeCase):
     __why_not_scenario__ = "Temporary workspaces, fake runtime and kernel observations; no real containers."
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from codex_agents import host_paths
+        self.enterContext(mock.patch.object(host_paths, 'host_scratch_base', return_value=self.root))
 
     def secure_spec(self, **changes):
         self.assertTrue(PROFILE.is_file(), "S20 bundled seccomp file missing")
@@ -118,8 +127,8 @@ class ImageTests(RuntimeCase):
     def test_recipe_floor_and_profile_digest(self):
         recipe = json.loads((REPOSITORY_ROOT.parents[1] / "images/child/recipe.json").read_text())
         self.assertEqual("2.50.1", recipe["git_minimum"])
-        self.assertEqual("owner-build-required", recipe["status"])
-        self.assertIsNone(recipe["output_image"])
+        self.assertEqual("approved-image-activation-blocked", recipe["status"])
+        self.assertEqual(APPROVED_IMAGE, recipe["output_image"])
         self.assertEqual(cr.BUNDLED_SECCOMP_SHA256, hashlib.sha256(PROFILE.read_bytes()).hexdigest())
         self.assertEqual("SCMP_ACT_ERRNO", json.loads(PROFILE.read_bytes())["defaultAction"])
 
@@ -143,7 +152,7 @@ class ImageTests(RuntimeCase):
         lease = store.start(CodexAdapter(), "primary", request={"prompt": "x"}, run=run)
         self.assertTrue(lease.handle.ok, lease.handle)
         args = self.podman.commands("create")[-1]
-        self.assertIn(f"--volume={selected.path}:/var/cocolo-home/.codex:rw", args)
+        self.assertFalse(any(str(selected.path) in arg for arg in args))  # GL-CON-11
         self.assertNotIn(str(owner), str(args))
         with self.assertRaises(LoginBusy):
             store.start(CodexAdapter(), "primary", login=True, run=lambda p: None)
@@ -187,7 +196,14 @@ class ImageTests(RuntimeCase):
                 run_tag="s20",
                 deadline_ns=time.monotonic_ns() + 60_000_000_000,
             )
-            expected = adapter.container_command({"prompt": "hello"})
+            if adapter.provider_id == "codex":
+                from codex_agents.child_launch import CodexPersonalInstructionsRefused
+                with self.assertRaises(CodexPersonalInstructionsRefused):
+                    adapter.container_command({"prompt": "hello"})
+                home = store.login("codex", "primary").path
+                expected = adapter.container_command({"prompt": "hello"}, container_home=home)
+            else:
+                expected = adapter.container_command({"prompt": "hello"})
             self.assertEqual(expected, tuple(self.podman.commands("create")[-1][-len(expected) :]))
             self.assertEqual("started", self.journal.entry(token)["state"])
             self.assertTrue(lease.active)
@@ -228,3 +244,83 @@ class ImageTests(RuntimeCase):
             launcher.runtime.stop(self.journal.entry(token)["container_name"], grace_seconds=0).gone
         )
         self.assertFalse(caught.exception.login_lease.active)
+
+
+class ApprovedImageRecipeTests(RuntimeCase):
+    __why_not_scenario__ = "Reads the two recipe copies and drives fake-runtime launches; no real containers."
+
+    def both_copies(self):
+        source = REPOSITORY_ROOT.parents[1] / "images/child/recipe.json"
+        bundled = Path(cr.__file__).with_name("child-image-recipe.json")
+        return source.read_bytes(), bundled.read_bytes()
+
+    @requirements("IMG-1")
+    def test_both_recipe_copies_are_identical_and_carry_the_approved_values(self):
+        source, bundled = self.both_copies()
+        self.assertEqual(source, bundled)
+        recipe = json.loads(bundled)
+        self.assertEqual(APPROVED_BASE, recipe["base_image"])
+        self.assertEqual(APPROVED_IMAGE, recipe["output_image"])
+        self.assertEqual(APPROVED_ENV, recipe["environment"])
+        self.fake_recipe.clear()
+        self.fake_recipe.update(recipe)
+        self.assertEqual([], cr.reviewed_image_problems(APPROVED_IMAGE))
+
+    def load_approved_recipe(self):
+        self.fake_recipe.clear()
+        self.fake_recipe.update(json.loads(self.both_copies()[1]))
+
+    @requirements("IMG-1")
+    def test_a_different_reference_still_refuses_before_create(self):
+        self.load_approved_recipe()
+        digest = APPROVED_IMAGE.rsplit(":", 1)[1]
+        # Positive control: the exact approved reference passes the review-gate comparison.
+        self.assertEqual([], cr.reviewed_image_problems(APPROVED_IMAGE))
+        differs = "the image differs from the reviewed recipe output digest"
+        for image in ("localhost/cocolo-child@sha256:" + "0" * 64,  # wrong digest
+                      "localhost/cocolo-child:latest",  # tag only
+                      "localhost/other@sha256:" + digest):  # same digest, other repository
+            with self.subTest(image=image):
+                self.assertEqual([differs], cr.reviewed_image_problems(image))
+                result = self.launch(self.spec(image=image))
+                self.assert_refused(result, "invalid_spec")
+                self.assertIn(differs, result.message)
+        self.assertFalse(self.podman.commands("create"))
+
+    @requirements("IMG-1")
+    def test_effective_environment_uses_the_approved_map(self):
+        names = ["container", "HOSTNAME", "HOME"]
+        env = ["%s=%s" % item for item in APPROVED_ENV.items()] + ["container=podman", "HOME=/", "HOSTNAME=abc"]
+        info = {"HostConfig": {"Init": True}, "Config": {"Hostname": "abc", "Env": env}}
+        recipe = json.loads(self.both_copies()[1])
+        self.assertEqual(names, recipe["engine_environment"])
+        self.fake_recipe.clear()
+        self.fake_recipe.update(recipe)
+        self.assertEqual([], cr.effective_start_problems(info, {}))
+        info["Config"]["Env"][0] = "PATH=/usr/bin:/bin"
+        self.assertTrue(cr.effective_start_problems(info, {}))
+
+    @requirements("IMG-1")
+    def test_activation_stays_blocked(self):
+        self.assertTrue(container_launch.ACTIVATION_BLOCKERS)
+
+    @requirements("IMG-1")
+    def test_approved_recipe_and_reference_still_stop_at_activation_before_proxy_or_create(self):
+        """Production path: launcher_for with the real ACTIVATION_BLOCKERS refuses before machine, state, runtime,
+        proxy or create, even with the approved recipe and the exact approved reference configured."""
+        from unittest import mock
+        self.load_approved_recipe()
+        self.assertEqual([], cr.reviewed_image_problems(APPROVED_IMAGE))
+        config = container_launch.ContainerLaunchConfig(APPROVED_IMAGE, "profile")
+        self.assertIn("reviewed_image", dict(container_launch.ACTIVATION_BLOCKERS))
+        with mock.patch.object(container_launch, "SETTINGS", config), \
+                mock.patch.object(container_launch, "machine_for") as machine, \
+                mock.patch.object(container_launch, "runtime_for") as runtime, \
+                mock.patch.object(container_launch, "networks_for_runtime") as networks:
+            with self.assertRaisesRegex(container_launch.ContainerLaunchRefused, "S26 activation refused") as caught:
+                container_launch.launcher_for("project", object(), runtime_options={"runner": self.podman})
+            self.assertIn("reviewed child image digest has not been approved", str(caught.exception))
+            machine.assert_not_called()
+            runtime.assert_not_called()
+            networks.assert_not_called()
+        self.assertEqual([], self.podman.calls)

@@ -11,8 +11,19 @@ import sys
 import unittest
 from unittest import mock
 
+from tests.support import status_when_ready
 from tests.test_bridge import PARENT_GRANT, cli, null_filled, result
 from tests.test_project_driver import ClaudeChildHarness, DriverHarness
+
+
+
+def ready_status(test):
+    """learning-status right after a run closed or settled: re-read while the collector's records are busy (the designed
+    status_ledger_busy answer), then require the same exit 0 `test.cli` required."""
+    code, report = status_when_ready(lambda: test.attempt('learning-status'))
+    test.assertEqual(0, code, report)
+    return report
+
 
 ACCEPTED = [{'status': 'accepted', 'reason_code': None, 'receipt_id': None}]
 
@@ -332,7 +343,7 @@ class TrialRunDriverTests(DriverHarness):
         self.assertIn(('driver', 'claiming', 'closing'), self.stopped_runs)
         self.assert_closed(runs, given_back, run_handle, 'billing_unverified')
         # The account fenced it: nothing pending, and the orchestration closes without any command for the run.
-        lifecycle = self.cli('learning-status')['ingestion']['managed_lifecycle']
+        lifecycle = ready_status(self)['ingestion']['managed_lifecycle']
         self.assertEqual((0, 1), (lifecycle['host_runs_pending'], lifecycle['host_runs_abandoned']), lifecycle)
         closed = self.cli('learning-close-orchestration', '--orchestration-handle', orchestration, '--status', 'failed')
         self.assertEqual('failed', closed['current']['snapshot']['status'])
@@ -388,7 +399,7 @@ class TrialRunDriverTests(DriverHarness):
 
     def assert_fenced(self, driver, run):
         """The account fenced the run: nothing pending, and its own claim is refused from now on."""
-        lifecycle = self.cli('learning-status')['ingestion']['managed_lifecycle']
+        lifecycle = ready_status(self)['ingestion']['managed_lifecycle']
         self.assertEqual((0, 1), (lifecycle['host_runs_pending'], lifecycle['host_runs_abandoned']), lifecycle)
         late = self.late_claim(driver, run)
         self.assertEqual(('denied', 'claim_not_open'), (late['state'], late['reason_code']), late)
@@ -470,7 +481,7 @@ class TrialRunDriverTests(DriverHarness):
         target = ('--orchestration-handle', orchestration)
         closed = self.cli('learning-close-orchestration', *target, '--status', 'failed')
         self.assertEqual('failed', closed['current']['snapshot']['status'] if 'current' in closed else closed['status'])
-        lifecycle = self.cli('learning-status')['ingestion']['managed_lifecycle']
+        lifecycle = ready_status(self)['ingestion']['managed_lifecycle']
         self.assertEqual(0, lifecycle['host_runs_pending'], lifecycle)
 
     # 5. Verifier pre-checks must not need the legacy ledger to itself.
@@ -517,13 +528,13 @@ class ClaudeChildRunClosingTests(ClaudeChildHarness):
     def test_a_claude_run_denied_at_claim_closes_by_itself(self):
         from codex_agents import providers
         runs, given_back = self.watched_runs()
-        context, route_path, orchestration, run_handle = self.open_claude_run()
+        context, route_path, orchestration, run_handle, _ = self.open_claude_run()
         with mock.patch.object(providers, 'evaluate_launch', return_value='billing_unverified'):
             code, report = self.attempt('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
         self.assertEqual((2, 'billing_unverified'), (code, report.get('reason_code')), report)
         self.assertEqual([], [i for i in self.invocations('claude') if '-p' in i['argv']])
         self.assert_closed(runs, given_back, run_handle, 'billing_unverified')
-        lifecycle = self.cli('learning-status')['ingestion']['managed_lifecycle']
+        lifecycle = ready_status(self)['ingestion']['managed_lifecycle']
         self.assertEqual((0, 1), (lifecycle['host_runs_pending'], lifecycle['host_runs_abandoned']), lifecycle)
         closed = self.cli('learning-close-orchestration', '--orchestration-handle', orchestration, '--status', 'failed')
         self.assertEqual('failed', closed['current']['snapshot']['status'])

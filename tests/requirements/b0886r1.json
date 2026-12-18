@@ -1,0 +1,29 @@
+{
+  "authority": "docs/requirements/b0886r1/REQUIREMENTS.md",
+  "requirements": [
+    {
+      "id": "B0886R1-HOOK-UPGRADE",
+      "statement": "An older installed protected pre-commit hook that forwards to the checkout's .githooks/pre-commit never loops with the new tracked hook: the tracked hook detects re-entry or the legacy installed format and refuses at once with one plain line naming python3 -I scripts/install-publish-hook.py --set-hooks-path."
+    },
+    {
+      "id": "B0886R1-SEAL",
+      "statement": "usage.json and the account generation are published crash-safely: a pending generation is recorded durably before usage is published; after an interruption between any two writes verification fails closed or recovery completes before any launch is authorised; restoring the previous lower-usage record, removing it, or substituting an unsealed record after the first sealed write all fail verification."
+    },
+    {
+      "id": "B0886R1-GROUP",
+      "statement": "An exited group leader is not completed cleanup while any member of its process group may live: custody and the capacity reservation are held until the group is proven empty, and an absent leader never authorises signalling a possibly reused group number."
+    },
+    {
+      "id": "B0886R1-HOME",
+      "statement": "Home redaction includes the account database's raw home spelling before realpath, so a differing HOME or a home alias never survives into stored results."
+    },
+    {
+      "id": "B0886R1-UPGRADE",
+      "statement": "Data produced by real 0.8.85 code (ledger with backup and open, receipts and published bundles, usage, review history, an outstanding claim) is opened by 0.8.86 and verified and reused, not only loaded; the A3 legacy receipt fixture keeps a consistent original command and binding key and is verified and reused after migration."
+    },
+    {
+      "id": "B0886R1-RECEIPT-SKIPPED",
+      "statement": "An older receipt the redaction upgrade cannot rewrite (not a private regular file, oversized, or failing its seal) is never deleted and never left in the store: it is moved whole into a dated, owner-only kept-receipts folder in the owner's state (0700 folders, 0600 file, never overwriting a name) with one plain log line naming where it went; the upgrade marker is written only once every move is confirmed, so a failed move is retried on the next save."
+    }
+  ]
+}

@@ -354,6 +354,181 @@ class P9bAttestationTests(unittest.TestCase):
         self.assertEqual({'billing_attestation'}, {row[0] for row in self.ledger._connection.execute(
             'SELECT DISTINCT record_type FROM temp.capture_candidates')})
 
+    def admission_in_flight(self):
+        """An admission capture a signature job holds (an open's or a billing probe's), and the open's final check of it."""
+        from types import SimpleNamespace
+        from codex_agents import account_original_open
+        from codex_agents.signature_job_intake import SignatureIntakeLimits, SignatureJobIntake
+        intake = SignatureJobIntake(AccountOwnerViews(self.ledger), SignatureIntakeLimits(2, 4, 512, 262_144, 2))
+        work = SQLReadLimits(100_000, 1000, 1_048_576)
+        handle = intake.capture_admission(self.project, 'codex', work)
+        snapshot = intake._jobs[handle].admission
+        request = SimpleNamespace(project_id=self.project, opened_at_ms=0, observation_deadline_at_ms=1 << 62,
+                                  execution=SimpleNamespace(model='gpt-6.1-sol', worker_expires_at_ms=None))
+
+        def final_check():
+            with self.ledger._account_transaction():
+                return account_original_open._fresh_admission(self.ledger, request, intake, snapshot, work)
+        return intake, handle, final_check
+
+    @requirements('P9b-3', why_not_scenario='D1655: maintenance supersession must not change the inputs of an open or probe in flight.')
+    def test_supersession_waits_for_an_in_flight_admission_and_resumes_when_idle(self):
+        newest = self.attest(issued_at=2)  # supersedes self.record (same account) once both are verified
+        intake, handle, final_check = self.admission_in_flight()
+        self.assertEqual({self.record['record_id'], newest['record_id']}, self.capture_ids())
+        final_check()
+        self.ledger.sweep_superseded_attestations(batch=100)  # collector maintenance, while the capture is held
+        final_check()  # the open's own final comparison still accepts what it judged
+        self.assertEqual({self.record['record_id'], newest['record_id']}, self.capture_ids())
+        self.assertEqual('released', intake.cancel(handle))
+        self.ledger.sweep_superseded_attestations(batch=100)  # idle: the supersession is published as before
+        self.assertEqual({newest['record_id']}, self.capture_ids())
+
+    @requirements('P9b-3', why_not_scenario='D1655 negative control: a genuinely changed input is still refused.')
+    def test_a_genuinely_changed_input_is_still_refused_while_supersession_waits(self):
+        from codex_agents import claim_admission
+        from codex_agents.account_open_contracts import OpenError
+        older = self.attest(issued_at=2)
+        intake, handle, final_check = self.admission_in_flight()
+        final_check()
+        newest = self.attest(issued_at=3)  # another writer: a new attestation after the capture
+        self.ledger.sweep_superseded_attestations(batch=100)
+        # The deferral did not publish: every superseded row is still captured, so it cannot hide the new row.
+        self.assertEqual({self.record['record_id'], older['record_id'], newest['record_id']}, self.capture_ids())
+        answers, real = [], claim_admission.same_admission_inputs
+
+        def spy(expected, current):
+            answers.append(real(expected, current))
+            return answers[-1]
+        with mock.patch.object(claim_admission, 'same_admission_inputs', side_effect=spy):
+            with self.assertRaisesRegex(OpenError, '^open_preparation_stale$'):
+                final_check()
+        # The refusal is the freshness comparison's own answer (freshness is neither disabled nor bypassed).
+        self.assertEqual([False], answers)
+        self.assertEqual('released', intake.cancel(handle))
+        self.ledger.sweep_superseded_attestations(batch=100)
+        self.assertEqual({newest['record_id']}, self.capture_ids())  # only the newest survives once idle
+
+    @requirements('P9b-3', why_not_scenario='D1657: the open path keeps its capture job held through its own freshness comparison.')
+    def test_the_open_comparison_runs_while_its_job_is_still_held(self):
+        from codex_agents import account_original_open
+        intake, handle, final_check = self.admission_in_flight()
+        seen = []
+        real = account_original_open._fresh_admission
+        def spy(*args, **kwargs):
+            seen.append(intake.jobs_held())
+            return real(*args, **kwargs)
+        with mock.patch.object(account_original_open, '_fresh_admission', side_effect=spy):
+            final_check()
+        self.assertEqual([True], seen)
+        self.assertTrue(intake.jobs_held())  # still held after it: the owner discards only after the open finishes
+
+    @requirements('P9b-3', why_not_scenario='D1657 round 2: a held job defers supersession only up to a bounded age.')
+    def test_deferral_is_bounded_and_publishing_past_the_cap_fails_the_held_admission_closed(self):
+        from codex_agents import claim_admission
+        from codex_agents.account_open_contracts import OpenError
+        older = self.attest(issued_at=2)
+        newest = self.attest(issued_at=3)
+        intake, handle, final_check = self.admission_in_flight()
+        everything = {self.record['record_id'], older['record_id'], newest['record_id']}
+        cap, clock = attestation_capture.SUPERSESSION_DEFER_MAX_NS, [10 * 10**9]
+        with mock.patch.object(attestation_capture, '_now_ns', side_effect=lambda: clock[0]):
+            self.ledger.sweep_superseded_attestations(batch=100)  # first deferral starts the window
+            self.assertEqual(clock[0], self.ledger._supersession_deferred_since_ns)
+            clock[0] += cap - 1
+            self.ledger.sweep_superseded_attestations(batch=100)  # within the cap: still deferred
+            self.assertEqual(everything, self.capture_ids())
+            clock[0] += 1
+            self.ledger.sweep_superseded_attestations(batch=100)  # at the cap: published although the job is held
+        self.assertTrue(intake.jobs_held())
+        self.assertEqual({newest['record_id']}, self.capture_ids())
+        self.assertIsNone(self.ledger._supersession_deferred_since_ns)  # a new window starts at the next deferral
+        answers, real = [], claim_admission.same_admission_inputs
+
+        def spy(expected, current):
+            answers.append(real(expected, current))
+            return answers[-1]
+        with mock.patch.object(claim_admission, 'same_admission_inputs', side_effect=spy):
+            with self.assertRaisesRegex(OpenError, '^open_preparation_stale$'):
+                final_check()  # fail closed: the held capture no longer matches, never admitted with stale inputs
+        self.assertEqual([False], answers)
+
+    @requirements('P9b-3', why_not_scenario='D1657 round 2: the deferral window resets once nothing is held.')
+    def test_deferral_window_resets_when_the_job_is_released(self):
+        self.attest(issued_at=2)
+        intake, handle, final_check = self.admission_in_flight()
+        with mock.patch.object(attestation_capture, '_now_ns', return_value=5):
+            self.ledger.sweep_superseded_attestations(batch=100)
+            self.assertEqual(5, self.ledger._supersession_deferred_since_ns)
+            self.assertEqual('released', intake.cancel(handle))
+            self.ledger.sweep_superseded_attestations(batch=100)
+        self.assertIsNone(self.ledger._supersession_deferred_since_ns)
+
+    @requirements('P9b-3', why_not_scenario='D1657 round 2: one intake per ledger, so the sweep consults the only one.')
+    def test_a_second_intake_on_the_same_ledger_is_refused_and_the_first_stays_consulted(self):
+        from codex_agents.signature_job_intake import SignatureIntakeLimits, SignatureJobError, SignatureJobIntake
+        intake, handle, final_check = self.admission_in_flight()
+        with self.assertRaises(SignatureJobError) as raised:
+            SignatureJobIntake(AccountOwnerViews(self.ledger), SignatureIntakeLimits(2, 4, 512, 262_144, 2))
+        self.assertEqual('signature_job_unavailable', raised.exception.reason_code)
+        self.assertIs(intake, self.ledger._signature_job_intake)
+        self.assertTrue(self.ledger._signature_job_intake.jobs_held())
+
+    @requirements('P9b-3', why_not_scenario='D1657 round 2: jobs_held reads copies, so owner-thread mutation cannot break it.')
+    def test_jobs_held_is_safe_while_the_owner_thread_reserves_and_releases(self):
+        import threading
+        intake, handle, final_check = self.admission_in_flight()
+        stop, errors = threading.Event(), []
+
+        def churn():
+            try:
+                while not stop.is_set():
+                    other = intake._reserve(self.project, 'codex')
+                    intake._release(other)
+            except BaseException as error:  # pragma: no cover
+                errors.append(error)
+        worker = threading.Thread(target=churn)
+        worker.start()
+        try:
+            for _ in range(3000):
+                self.assertTrue(intake.jobs_held())
+        finally:
+            stop.set()
+            worker.join()
+        self.assertEqual([], errors)
+
+    @requirements('P9b-3', why_not_scenario='D1657: a job whose worker result expired is no longer an open or probe in flight.')
+    def test_an_expired_or_cancelled_job_does_not_hold_supersession_back(self):
+        from types import SimpleNamespace
+        from codex_agents.signature_worker_pool import SignatureWorkerResult
+        newest = self.attest(issued_at=2)
+        intake, handle, final_check = self.admission_in_flight()
+        job = intake._jobs[handle]
+        job.state = 'returned'
+        expired = SignatureWorkerResult('signature_execution_expired', (), None, 0, False)
+        intake._signature_worker_pool = SimpleNamespace(_returned={handle: expired})
+        self.addCleanup(lambda: delattr(intake, '_signature_worker_pool'))
+        self.assertFalse(intake.jobs_held())
+        self.ledger.sweep_superseded_attestations(batch=100)
+        self.assertEqual({newest['record_id']}, self.capture_ids())
+        # A completed returned job is still held.
+        intake._signature_worker_pool = SimpleNamespace(_returned={handle: SignatureWorkerResult(
+            'signature_execution_completed', (), None, 0, False)})
+        self.assertTrue(intake.jobs_held())
+        job.cancel_requested = True  # a cancelled job's capture is never compared again
+        self.assertFalse(intake.jobs_held())
+        job.cancel_requested = False
+
+    @requirements('P9b-3', why_not_scenario='D1657: no silent fallback when the intake attribute is missing.')
+    def test_sweep_does_not_guess_when_the_intake_hook_is_missing(self):
+        self.attest(issued_at=2)
+        self.assertIsNone(self.ledger._signature_job_intake)  # a declared default, not an absent attribute
+        broken = type('Broken', (), {'jobs_held': lambda self: (_ for _ in ()).throw(RuntimeError('boom'))})()
+        self.ledger._signature_job_intake = broken
+        self.addCleanup(lambda: setattr(self.ledger, '_signature_job_intake', None))
+        with self.assertRaisesRegex(RuntimeError, 'boom'):  # the guard is called directly, never skipped
+            self.ledger.sweep_superseded_attestations(batch=100)
+
     @requirements('P9b-3', why_not_scenario='Both SQL deletion and public expiry restore the surviving account/provider predecessor.')
     def test_deleting_newest_restores_predecessor_for_every_record_delete_path(self):
         for number, path in enumerate(('sql', 'sql-without-foreign-keys', 'expiry', 'expiry-report')):

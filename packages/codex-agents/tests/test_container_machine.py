@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+from tests.helper_pins import pin_engine
 
 import tests.support  # noqa: F401
 from tests.support import SHORT_TMP
@@ -168,6 +169,8 @@ class MachineFake(FakePodman):
             target, script = (args[2], args[3]) if len(args) == 4 else (self.default_name, args[2])
             if target not in self.machines or self.machines[target]['State'] != 'running':
                 return cr.PodmanResult(125, '', f'Error: vm "{target}" is not running')
+            if script == 'date +%s.%N':
+                return cr.PodmanResult(0, f'{self.host.time_ms() / 1000:.9f}\n', '')
             if script.startswith('df '):
                 if self.disk_unreadable:
                     return cr.PodmanResult(255, '', 'ssh: connect to host failed')
@@ -180,11 +183,100 @@ class MachineFake(FakePodman):
         return cr.PodmanResult(125, '', 'Error: unknown machine command ' + verb)
 
 
+def isolated_share(case):
+    """H-N09 B4: a machine launch's mounts must lie in a child role of the share layout, so these launch cases use a
+    temporary share strictly inside the case's workspace base and a fresh 0700 run folder under <share>/workspaces/.
+    Returns the share; the case's `workspace` is the run folder."""
+    share = os.path.join(case.root, 'share')
+    os.mkdir(share, 0o700)
+    os.mkdir(os.path.join(share, 'workspaces'), 0o700)
+    case.workspace = tempfile.mkdtemp(dir=os.path.join(share, 'workspaces'))
+    return share
+
+
 def spec(**changes):
     values = dict(name='cocolo', workspace_root=ROOT_DIR, memory_mib=4096, cpus=2, disk_gib=30,
                   workspace_base=BASE_DIR)
     values.update(changes)
     return cr.MachineSpec(**values)
+
+
+class StoredMachineResolutionTests(unittest.TestCase):
+    __why_not_scenario__ = 'Production stored-setting resolver with fake machine inspect; no engine starts.'
+
+    def setUp(self):
+        from codex_agents import user_settings
+        self.fake = MachineFake()
+        self.setting = user_settings.UserSettings(machine=user_settings.MachineSetting(
+            name='cocolo', workspace_root=ROOT_DIR, workspace_base=BASE_DIR,
+            memory_mib=4096, cpus=2, disk_gib=30))
+        self.enterContext(mock.patch.object(container_launch.user_settings, 'load', return_value=self.setting))
+        self.enterContext(mock.patch.object(container_launch, 'SubprocessPodman', return_value=self.fake))
+
+    @requirements('G4A0-AB1')
+    def test_darwin_missing_machine_refuses_without_default_or_direct_run(self):
+        result = container_launch.machine_for('/state', system='darwin')
+        self.assertIsInstance(result, cr.Refusal)
+        self.assertEqual('machine_missing', result.reason)
+        self.assertIn('does not exist', result.message)
+        runtime = container_launch.runtime_for('project', result, runner=self.fake, login_recovery=False)
+        with mock.patch.object(cr, 'reviewed_image_problems', return_value=[]):
+            self.assertEqual(result, runtime.launch(mock.Mock(image='image'), lambda _: self.fail('container created')))
+        self.assertEqual([('machine', 'inspect', 'cocolo')], self.fake.raw_calls)
+
+    @requirements('G4A0-AB1')
+    def test_darwin_stopped_machine_refuses_without_default_or_direct_run(self):
+        self.fake.add_machine(state='stopped')
+        result = container_launch.machine_for('/state', system='darwin')
+        self.assertIsInstance(result, cr.Refusal)
+        self.assertEqual('machine_stopped', result.reason)
+        self.assertIn('not running', result.message)
+        runtime = container_launch.runtime_for('project', result, runner=self.fake, login_recovery=False)
+        with mock.patch.object(cr, 'reviewed_image_problems', return_value=[]):
+            self.assertEqual(result, runtime.launch(mock.Mock(image='image'), lambda _: self.fail('container created')))
+        self.assertEqual([('machine', 'inspect', 'cocolo')], self.fake.raw_calls)
+
+    @requirements('G4A0-AB1')
+    def test_unreadable_settings_refuse_before_any_machine_command(self):
+        from dataclasses import replace
+        with mock.patch.object(container_launch.user_settings, 'load',
+                               return_value=replace(self.setting, warning='unreadable')):
+            result = container_launch.machine_for('/state', system='darwin')
+        self.assertIsInstance(result, cr.Refusal)
+        self.assertEqual('machine_setting_unreadable', result.reason)
+        self.assertIn('could not be read', result.message)
+        self.assertEqual([], self.fake.raw_calls)
+
+    @requirements('G4A0-AB1')
+    def test_linux_keeps_stored_spec_without_machine_inspection(self):
+        self.assertEqual(self.setting.machine.spec(), container_launch.machine_for('/state', system='linux'))
+        self.assertEqual([], self.fake.raw_calls)
+
+    @requirements('G4A0-AB1')
+    def test_darwin_running_stored_machine_returns_its_spec(self):
+        self.fake.add_machine()
+        self.assertEqual(self.setting.machine.spec(), container_launch.machine_for('/state', system='darwin'))
+        self.assertTrue(self.fake.raw_calls, 'Darwin must inspect the stored machine')
+        self.assertEqual(('machine', 'inspect', 'cocolo'), self.fake.raw_calls[0])
+        self.assertTrue(all('podman-machine-default' not in call for call in self.fake.raw_calls))
+
+    @requirements('G4A0-AB1')
+    def test_missing_podman_with_empty_path_returns_plain_refusal(self):
+        with mock.patch.object(container_launch, 'SubprocessPodman', cr.SubprocessPodman), \
+                mock.patch.dict(os.environ, {'PATH': ''}), \
+                mock.patch.object(cr, 'PODMAN_PATHS', ('/nonexistent/cocolo/podman',)), \
+                mock.patch.object(cr, 'run_guarded', side_effect=AssertionError('no engine may run')) as run:
+            result = container_launch.machine_for('/state', system='darwin')
+            self.assertIsInstance(result, cr.Refusal)
+            self.assertEqual('podman_missing', result.reason)
+            self.assertIn('podman is not installed', result.message)
+            self.assertNotIn('Traceback', result.message)
+            runtime = container_launch.runtime_for('project', result, login_recovery=False)
+            with mock.patch.object(cr, 'reviewed_image_problems', return_value=[]):
+                self.assertEqual(result, runtime.launch(mock.Mock(image='image'),
+                                                       lambda _: self.fail('container created')))
+            run.assert_not_called()
+        self.assertEqual([], self.fake.raw_calls)
 
 
 class MachineInitTests(unittest.TestCase):
@@ -289,6 +381,9 @@ class MachineCheckTests(RuntimeCase):
 
     @requirements('S19-2')
     def test_a_machine_that_is_as_set_lets_the_launch_go_on(self):
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        self.machine = spec(workspace_root=share, workspace_base=self.root)
         result = self.launch(runtime=self.machine_runtime())
         self.assertTrue(result.ok, result)
         self.assertIn('inspect', self.podman.verbs())
@@ -388,7 +483,9 @@ class MachineBindingTests(RuntimeCase):
 
     @requirements('S19-3a')
     def test_a_runtime_given_only_the_machine_spec_reads_and_runs_in_the_named_machine(self):
-        result = self.launch(runtime=self.bound())  # no host_files, no machine: the spec alone binds everything
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        result = self.launch(runtime=self.bound(machine_spec=spec(workspace_root=share, workspace_base=self.root)))  # no host_files, no machine: the spec alone binds everything
         self.assertTrue(result.ok, result)
         self.assertIn(('machine', 'inspect', 'cocolo'), self.machine_argv())
         ssh = [call for call in self.machine_argv() if call[1] == 'ssh']
@@ -402,7 +499,10 @@ class MachineBindingTests(RuntimeCase):
 
     @requirements('S19-3a')
     def test_the_exact_commands_of_a_checked_launch(self):
-        self.assertTrue(self.launch(runtime=self.bound(host_files=self.host)).ok)
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        machine = spec(workspace_root=share, workspace_base=self.root)
+        self.assertTrue(self.launch(runtime=self.bound(host_files=self.host, machine_spec=machine)).ok)
         self.assertEqual(('machine', 'inspect', 'cocolo'), self.machine_argv()[0])
         reads = [call for call in self.machine_argv() if call[1] == 'ssh']
         self.assertEqual(('machine', 'ssh', 'cocolo'), reads[0][:3])
@@ -439,12 +539,13 @@ class MachineBindingTests(RuntimeCase):
 
     @requirements('S19-3a')
     def test_the_attach_and_watchdog_client_carries_the_machines_connection(self):
-        runtime = self.bound(runner=cr.SubprocessPodman('/opt/podman/bin/podman', global_args=('--log-level=error',)),
+        engine = pin_engine(self)
+        runtime = self.bound(runner=cr.SubprocessPodman(engine, global_args=('--log-level=error',)),
                              host_files=self.host)
         self.assertIsInstance(runtime.runner, cr.SubprocessPodman)
         self.assertEqual(('--log-level=error', '--connection', 'cocolo'), runtime.runner.global_args)
         argv = runtime.attach_arguments('cocolo-run-x')
-        self.assertEqual(['/opt/podman/bin/podman', 'cocolo-run-x', '--log-level=error', '--connection', 'cocolo'],
+        self.assertEqual([engine, 'cocolo-run-x', '--log-level=error', '--connection', 'cocolo'],
                          argv[4:])
 
 
@@ -581,9 +682,11 @@ class MountCompareTests(RuntimeCase):
 
     @requirements('S19-1b')
     def test_a_realistic_machine_with_only_the_root_is_accepted(self):
-        self.podman.add_machine()
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        self.machine = spec(workspace_root=share, workspace_base=self.root)
         state = cr.inspect_machine(self.podman, self.machine)
-        self.assertEqual((ROOT_DIR,), state.shares)
+        self.assertEqual((share,), state.shares)
         self.assertIsNone(cr.machine_refusal(self.machine, state))
         self.assertTrue(self.launch(runtime=self.runtime_for(self.machine)).ok)
 
@@ -621,8 +724,9 @@ class MountCompareTests(RuntimeCase):
 
     @requirements('S19-1b')
     def test_the_root_given_with_a_trailing_slash_matches_its_share(self):
-        self.podman.add_machine()
-        self.machine = spec(workspace_root=ROOT_DIR + '/')
+        share = isolated_share(self)
+        self.podman.add_machine(shares=(share,))
+        self.machine = spec(workspace_root=share + '/', workspace_base=self.root)
         self.assertTrue(self.launch(runtime=self.runtime_for(self.machine)).ok)
 
 
@@ -766,6 +870,7 @@ class WatchdogBindingTests(unittest.TestCase):
         self.podman_path = os.path.join(self.tmp, 'podman')
         Path(self.podman_path).write_text('#!/bin/sh\nexit 99\n')  # never run: the guarded runner is replaced
         os.chmod(self.podman_path, 0o755)
+        pin_engine(self, self.podman_path)
         self.host = FakeHostFiles()
         self.fake = MachineFake(self.host)
         self.fake.add_machine()
@@ -857,8 +962,9 @@ class WatchdogBindingTests(unittest.TestCase):
         check = health_containers.ContainerCheck(state, runner=self.fake, host_files=self.host, machine='cocolo')
         self.assertEqual([], check._sweep(None))
         listing = [call for call in self.fake.raw_calls if 'ps' in call]
-        self.assertEqual([('--connection', 'cocolo', 'ps', '--all', f'--filter=label={cr.KIND_LABEL}=run',
-                           '--format=json')], listing)
+        # S26 go-live U4 (GL-CUS-3): HM-1 lists the run kind, then the runner kind, both on the machine
+        self.assertEqual([('--connection', 'cocolo', 'ps', '--all', f'--filter=label={cr.KIND_LABEL}={kind}',
+                           '--format=json') for kind in ('run', 'runner')], listing)
         networks = run_network.RunNetworks('cocolo-test-project', self.tmp, 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', runner=self.fake,
                                            machine='cocolo')
         networks.runner(['network', 'ls'], 5)

@@ -1,0 +1,90 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-STORE-1",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-1",
+   "statement": "The runner store sits at <owner state>/projects/<project id>/runner/, resolved from the host project registry and never from a pointer the project writes. (a) The complete round-1 record inventory, including the sibling launch journal and network authority records, moves out of the child's reach; (b) the mount plan refuses any share that includes the store, its siblings or an ancestor (canonical path plus inode), checked against the engine's actual mount table; (c) an incomplete engine or VM inspection refuses; (d) every consumer uses one shared lock protocol; (e) write anchors are fixed, so an out-of-anchor directory never silently becomes its own anchor."
+  },
+  {
+   "id": "GL-STORE-FIX-H1",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-FIX-H1",
+   "statement": "Inspect effective mounted descendants and nested mounts against protected identities using a bounded descriptor walk; incomplete traversal refuses."
+  },
+  {
+   "id": "GL-STORE-FIX-N1",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-FIX-N1",
+   "statement": "Protect the entire owner state root, registry, digest key and other project stores by identity, including case and firmlink aliases."
+  },
+  {
+   "id": "GL-STORE-FIX-H2",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-FIX-H2",
+   "statement": "Require descriptors of actual bound objects, not post-create source path observations; keep checked record descriptors through reads; refuse unresolved VM guest paths."
+  },
+  {
+   "id": "GL-STORE-FIX-M1",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-FIX-M1",
+   "statement": "Require an explicit native or VM backend and complete actual bind evidence; omitted or inconsistent evidence refuses."
+  },
+  {
+   "id": "GL-STORE-FIX-M2",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-FIX-M2",
+   "statement": "Every record reader, writer, aggregate reader and protection inventory takes the shared store lock; get/resume_packet are read-only and snapshot_git writes under the lock."
+  },
+  {
+   "id": "GL-STORE-FIX-M4",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-FIX-M4",
+   "statement": "Test full record paths against an independently built inventory, require reader contention, and cover enclosing directories, source swaps, case aliases and firmlinks."
+  },
+  {
+   "id": "GL-STORE-FIX-L1",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-FIX-L1",
+   "statement": "Reject filesystem-equivalent aliases of the reserved store.lock name."
+  },
+  {
+   "id": "GL-STORE-FIX-L2",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-FIX-L2",
+   "statement": "Record assertion-level red-to-green evidence for all corrected cases, including protected listing bound recovery (the original thirteenth test)."
+  },
+  {
+   "id": "GL-STORE-R2-M1",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-R2-M1",
+   "statement": "Refuse changing mounted or protected trees with a plain change reason; compare directory identities and nanosecond change stamps across two complete walks."
+  },
+  {
+   "id": "GL-STORE-R2-M2",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-R2-M2",
+   "statement": "Scan 600-entry folders under RLIMIT_NOFILE 64 using depth-first directory descriptors and metadata-only regular-file inspection."
+  },
+  {
+   "id": "GL-STORE-R2-M3",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-R2-M3",
+   "statement": "Protection scans preserve existing POSIX record locks and never open, duplicate or close regular-file descriptors."
+  },
+  {
+   "id": "GL-STORE-R2-L1",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-R2-L1",
+   "statement": "Mount admission returns plain Refusal for StoreBusy, StoreRefused and OSError, including lock entry and inventory failures."
+  },
+  {
+   "id": "GL-STORE-R2-L2",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-R2-L2",
+   "statement": "Distinguish historical unverified red claims, fresh behavioural assertion failures, documentation failures and mutation-test failures honestly."
+  },
+  {
+   "id": "GL-STORE-R2-L3",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-R2-L3",
+   "statement": "Source-swap tests require the exact protected-inode refusal and prove the held effective object survives a source-name swap after inspection."
+  },
+  {
+   "id": "GL-STORE-ACC-C1",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-ACC-C1",
+   "statement": "After the final bounded walk, reopen every snapshotted directory relative to its parent without following symlinks and compare its full stamp; a second-walk move into a finished sibling refuses with mount_inspection_changed."
+  },
+  {
+   "id": "GL-STORE-ACC-C2",
+   "source": "tests/requirements/s26-golive-u6a.json#GL-STORE-ACC-C2",
+   "statement": "Compare regular files by device, inode, type and mode only, retaining full directory stamps; benign mounted-file and owner-state content writes are admitted while identity/mode changes and new protected hardlinks still refuse."
+  }
+ ]
+}

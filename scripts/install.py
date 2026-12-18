@@ -47,6 +47,9 @@ if __name__ == '__main__':
 
 import argparse
 import ast
+import contextlib
+import contextvars
+import fcntl
 import errno
 import hashlib
 import importlib.util
@@ -54,6 +57,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import stat
 import subprocess
 import sys
@@ -154,6 +158,9 @@ enforce = importlib.util.module_from_spec(_ENFORCE_SPEC)
 _ENFORCE_SPEC.loader.exec_module(enforce)
 enforce.attest = attest  # one owner-state rule for the installer and the guard's files
 ENFORCE_RECORD = "enforce-record"  # the plan's key for the guard-hooks ownership record in the owner's state
+# D1067 (b0886r2): S53g is switched off in 0.8.86. Setup installs, updates and removes nothing of it; an earlier test
+# install is reported with its rollback command and left as it is. Only the S53g test modules switch this on.
+ENFORCEMENT_OFFERED = enforce.guard.ENFORCEMENT_OFFERED
 # The guard hooks name this machine's interpreter and owner-state folder, so they go in the project's local Claude
 # settings (read by Claude Code with the project settings, edit-protected by PROTECTED_EDITS, never committed).
 CLAUDE_LOCAL_SETTINGS = ".claude/settings.local.json"
@@ -537,6 +544,7 @@ def _python() -> str:
 # package installer or the owner CLI inside the engine's own process and returns (status, stdout, stderr); DEADLINE_CHECK()
 # says the protected scope's end-to-end deadline has passed. Both stay None when this file runs as its own process.
 RUNNER = None
+_PROJECT_WRITER = contextvars.ContextVar("project_writer", default=None)
 DEADLINE_CHECK = None
 
 
@@ -546,14 +554,18 @@ def _deadline_passed() -> bool:
 
 def _run(installer: Path, operation: str, target: Path, apply: bool, extra: list[str]) -> dict:
     command = [_python(), *attest.PYTHON_FLAGS, str(installer), operation, "--target", str(target), *extra]
+    writer = _PROJECT_WRITER.get() if apply else None
     if apply:
         command.append("--apply")
+        if writer is not None:
+            command.extend(["--project-lock-fd", str(writer)])
     if RUNNER is not None:  # the same trust check ran above; the program itself runs in this process
         status, out, err = RUNNER("nested", command[1 + len(attest.PYTHON_FLAGS):])
         result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"),
                                              err.decode("utf-8", "replace"))
     else:
-        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                pass_fds=() if writer is None else (writer,))
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -793,6 +805,72 @@ def _write_new(directory: int, name: str, content: bytes, mode: int) -> None:
             os.close(handle)
 
 
+NOT_SET_UP = "CoCoLo is not set up on this account yet"
+
+
+class OwnerStateNotSetUp(InstallRefused):
+    """A read-only preview found no owner state and no history of it: the account was never set up. Nothing was created."""
+
+
+_FRESH_PREVIEW_REFUSAL = ("Run ./setup.sh first to create your private folder. "
+                          "The installer needs it to preview changes safely.")
+
+
+def _prepare_owner_state(*, preview: bool = False) -> None:
+    """Check the owner location before Git. Only an accepted installation
+    can initialize missing private directories. Guided setup owns migration.
+    Existing state remains subject to all session and admission checks.
+    """
+
+    def present(path: Path) -> bool:
+        # Only an absent entry proves freshness; unreadability is not absence.
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return False
+        return True
+
+    try:
+        base = attest.default_state_root()
+        default = attest.host_paths.default_state_root()
+        legacy = attest.host_paths.legacy_state_root()
+        older = legacy is not None and present(legacy)
+        if older and present(default):
+            raise InstallRefused("both legacy and default learning state folders exist; "
+                                 "resolve the competing roots before installation")
+        if older or base != default:
+            raise InstallRefused("Older records need your approval to move. Run ./setup.sh for guided setup "
+                                 "and review the signer before you approve the move.")
+        if present(base):
+            return
+        admission = attest.clone_module("git_admission")
+        roots = (default,) if legacy is None else (default, legacy)
+        if any(present(admission._anchor_path(root)) for root in roots):
+            raise InstallRefused("the learning state is missing but its Git admission history survives; "
+                                 "restore the state or use explicit owner recovery")
+        # Check history without recovery or writes, even when the whole parent
+        # chain is absent. A lost primary must never become fresh state.
+        admission._load(base)
+        parent = base.parent
+        while not present(parent):
+            parent = parent.parent
+        descriptor, _canonical = attest._open_verified_directory(parent)
+        os.close(descriptor)
+        if preview:
+            raise OwnerStateNotSetUp(_FRESH_PREVIEW_REFUSAL)
+        attest.host_paths.prepare_default_state_root()
+        descriptor, _canonical = attest._open_verified_directory(base.parent)
+        try:
+            state_fd = attest._private_child(descriptor, base.name, create=True)
+            os.close(state_fd)
+        finally:
+            os.close(descriptor)
+    except (attest.AttestError, attest.host_paths.HostPathError) as exc:
+        raise InstallRefused(str(exc)) from None
+    except (OSError, ValueError) as exc:
+        raise InstallRefused("the owner's learning state folder cannot be prepared safely") from exc
+
+
 class OwnerState:
     """The installer's owner-only folder in the owner's learning state, opened by verified
     descriptors. It holds each project's ownership record (which deny rules the installer
@@ -808,11 +886,15 @@ class OwnerState:
             raise InstallRefused(str(exc)) from None
         try:
             if create:
-                base.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if base == attest.host_paths.default_state_root():
+                    attest.host_paths.prepare_default_state_root()
+                    base.mkdir(mode=0o700, exist_ok=True)
+                else:
+                    base.mkdir(mode=0o700, parents=True, exist_ok=True)
             elif not base.is_dir():
                 return
             base_fd, _canonical = attest._open_verified_directory(base)
-        except (OSError, attest.AttestError) as exc:
+        except (OSError, attest.AttestError, attest.host_paths.HostPathError) as exc:
             raise InstallRefused(f"the owner's learning state folder cannot be used safely: {exc}") from None
         try:
             self.fd = attest._private_child(base_fd, self.FOLDER, create=create)
@@ -1103,8 +1185,8 @@ def _settings_report(plan: dict) -> dict:
 
 # --- S53g ENFORCE: the orchestration guard in the Claude settings ------------------------------------------------
 
-GUARD_COMMAND = re.compile(r"/enforce/guard-[0-9a-f]{16}\.py' --host claude --event (pre-tool-use|subagent-start|"
-                           r"session-start) --state '")
+GUARD_COMMAND = re.compile(r"/enforce/guard-[0-9a-f]{16}\.py'( [0-9a-f]{64})? --host claude --event (pre-tool-use|"
+                           r"subagent-start|session-start) --state '")
 
 
 def _handlers(hooks) -> list:
@@ -1153,6 +1235,25 @@ def _load_enforce_record(raw: bytes | None) -> dict | None:
     return record
 
 
+def _group_in_place(hooks, event: str, group: dict) -> bool:
+    """True when `hooks` holds each handler of a desired guard group under `event` as it should be: synchronous, not
+    disabled, with the group's matcher (PreToolUse: '*')."""
+    if not isinstance(hooks, dict) or not isinstance(hooks.get(event), list):
+        return False
+    for handler in group["hooks"]:
+        if event == "PreToolUse":
+            if not enforce.guard.blocking_handler_present(hooks, handler["command"]):
+                return False
+            continue
+        if not any(isinstance(candidate, dict) and isinstance(candidate.get("hooks"), list)
+                   and any(isinstance(item, dict) and item.get("command") == handler["command"]
+                           and item.get("type") == "command" and not item.get("async") and not item.get("disabled")
+                           for item in candidate["hooks"])
+                   for candidate in hooks[event]):
+            return False
+    return True
+
+
 def plan_enforcement(target: Path, operation: str) -> dict:
     """What install or remove does to the guard hooks in .claude/settings.local.json (S53g EN-3, EN-6).
 
@@ -1181,8 +1282,8 @@ def plan_enforcement(target: Path, operation: str) -> dict:
     desired: dict = {}
     interpreter = None
     if operation != "remove":
-        interpreter = _python()
         try:
+            interpreter = enforce.stable_interpreter(_python())
             desired = enforce.claude_hooks(interpreter, enforce.state_path())
         except (enforce.EnforceError, ValueError) as exc:
             raise InstallRefused(f"the orchestration guard cannot be set up: {exc}") from None
@@ -1208,15 +1309,32 @@ def plan_enforcement(target: Path, operation: str) -> dict:
             else:
                 del hooks[event]
     added: list[str] = []
-    present = set(_handlers(hooks))
-    for event, groups in desired.items():
-        for group in groups:
-            if all(handler["command"] in present for handler in group["hooks"]):
-                continue
-            if hooks is None:
-                hooks = updated["hooks"] = {}
-            hooks.setdefault(event, []).append(json.loads(json.dumps(group)))
-            added += [handler["command"] for handler in group["hooks"]]
+    if desired and not all(_group_in_place(hooks, event, group) for event, groups in desired.items()
+                           for group in groups):
+        # R2-H6: a guard handler under the wrong event, with another matcher, async or disabled is repaired: every
+        # handler running this release's guard is taken out and the right groups are added.
+        if hooks is not None:
+            for event in list(hooks):
+                groups = []
+                for group in hooks[event]:
+                    if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                        kept = [handler for handler in group["hooks"]
+                                if not (isinstance(handler, dict) and handler.get("command") in wanted)]
+                        removed += [handler["command"] for handler in group["hooks"] if handler not in kept]
+                        if not kept and group["hooks"]:
+                            continue
+                        group = {**group, "hooks": kept}
+                    groups.append(group)
+                if groups:
+                    hooks[event] = groups
+                else:
+                    del hooks[event]
+        for event, groups in desired.items():
+            for group in groups:
+                if hooks is None:
+                    hooks = updated["hooks"] = {}
+                hooks.setdefault(event, []).append(json.loads(json.dumps(group)))
+                added += [handler["command"] for handler in group["hooks"]]
     if operation == "remove" and record is not None and record["created_hooks"] and hooks == {}:
         del updated["hooks"]
     if operation == "remove" and record is not None and record["created_file"] and updated == {}:
@@ -1282,7 +1400,41 @@ def apply_enforcement(target: Path, plan: dict) -> dict:
     finally:
         owner.close()
         project.close()
+    if plan["operation"] != "remove":
+        report = {**report, **local_settings_excluded(target)}
     return report
+
+
+LOCAL_EXCLUDE_LINE = "/" + CLAUDE_LOCAL_SETTINGS
+# The owner rollback's backups (scripts/enforce-rollback.sh) keep the same machine paths (R2-F).
+BACKUP_EXCLUDE_LINE = "/" + CLAUDE_LOCAL_SETTINGS + ".cocolo-off-*"
+
+
+def local_settings_excluded(target: Path) -> dict:
+    """Keep .claude/settings.local.json (it names this machine's paths) out of every commit: one line in the
+    repository's own .git/info/exclude (local, never committed; added once), and a warning when it is tracked already."""
+    warnings: list[str] = []
+    result = _git_run(target, "rev-parse", "--git-common-dir")
+    if result.returncode != 0 or not result.stdout.strip():
+        return {"warnings": [f"{CLAUDE_LOCAL_SETTINGS} could not be excluded from commits: not a git checkout"]}
+    common = Path(result.stdout.strip())
+    common = common if common.is_absolute() else Path(target) / common
+    exclude = common / "info" / "exclude"
+    try:
+        existing = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
+    except (OSError, UnicodeDecodeError) as exc:
+        raise InstallRefused(f"the repository's info/exclude cannot be read: {exc}") from None
+    missing = [line for line in (LOCAL_EXCLUDE_LINE, BACKUP_EXCLUDE_LINE) if line not in existing.splitlines()]
+    if missing:
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with open(exclude, "a", encoding="utf-8") as handle:
+            handle.write(("" if not existing or existing.endswith("\n") else "\n") + "".join(line + "\n"
+                                                                                            for line in missing))
+    tracked = _git_run(target, "ls-files", "--", CLAUDE_LOCAL_SETTINGS)
+    if tracked.returncode == 0 and tracked.stdout.strip():
+        warnings.append(f"{CLAUDE_LOCAL_SETTINGS} is committed in this repository, but it names this machine's paths: "
+                        f"remove it from the index (git rm --cached {CLAUDE_LOCAL_SETTINGS}) and commit")
+    return {"warnings": warnings} if warnings else {}
 
 
 def restore_enforcement(target: Path, plan: dict) -> None:
@@ -1308,7 +1460,73 @@ def _project_disables_hooks(target: Path) -> str | None:
                 return f"{name} turns all hooks off (disableAllHooks)"
     finally:
         project.close()
+    user = Path(os.environ.get("HOME") or os.path.expanduser("~")) / ".claude" / "settings.json"
+    try:
+        raw = enforce._read(user, MAX_SETTINGS_BYTES)
+        data = json.loads(raw.decode("utf-8")) if raw is not None else None
+    except (enforce.EnforceError, UnicodeDecodeError, ValueError):
+        return "your user Claude settings (~/.claude/settings.json) cannot be read"
+    if isinstance(data, dict) and data.get("disableAllHooks") is True:
+        return "your user Claude settings (~/.claude/settings.json) turn all hooks off (disableAllHooks)"
     return None
+
+
+def _codex_project_level(target: Path) -> tuple[str | None, str | None]:
+    """('project', None) when the project's .codex/hooks.json holds this release's Codex guard as the synchronous
+    PreToolUse handler for every tool (R2-M3; trust-dependent), else (None, why)."""
+    try:
+        folder = enforce.state_dir()
+        install = enforce.read_install(folder)
+        if install is None:
+            return None, "the guard is not installed"
+        expected = enforce.guard.hook_command(install["interpreter"], folder / install["guard"], folder, "codex",
+                                              "pre-tool-use", install["sha256"])
+        project = _Project(target)
+        try:
+            raw = project.read(".codex/hooks.json")
+        finally:
+            project.close()
+        data = json.loads(raw.decode("utf-8")) if raw is not None else None
+    except (InstallRefused, enforce.EnforceError, OSError, ValueError):
+        return None, "the project's .codex/hooks.json cannot be read"
+    if isinstance(data, dict) and enforce.guard.blocking_handler_present(data.get("hooks"), expected):
+        return "project", None
+    return None, "the project's .codex/hooks.json does not hold the guard (Codex has no project-level guard)"
+
+
+def not_offered_report(target: Path) -> dict:
+    """What setup reports while S53g is not offered (D1067): an earlier test install of its guard in this project or
+    the owner's state, with the owner rollback command. Reads only; never raises, never changes a file."""
+    existing: list[str] = []
+    try:
+        project = _Project(target)
+        try:
+            data, _ = _load_local_settings(project)
+        finally:
+            project.close()
+        if any(isinstance(command, str) and GUARD_COMMAND.search(command)
+               for command in _handlers((data or {}).get("hooks"))):
+            existing.append(f"guard hooks in {CLAUDE_LOCAL_SETTINGS}")
+    except (InstallRefused, OSError, ValueError):
+        existing.append(f"{CLAUDE_LOCAL_SETTINGS} could not be read to look for guard hooks")
+    try:
+        owner = EnforceState(create=False)
+        try:
+            if owner.read(_enforce_record_name(target)) is not None:
+                existing.append("this project's guard record in your CoCoLo state")
+        finally:
+            owner.close()
+        folder = enforce.state_dir()
+        if folder is not None and any(folder.glob("guard-*.py")):
+            existing.append("guard files in your CoCoLo state (they do nothing without hooks)")
+    except (InstallRefused, enforce.EnforceError, OSError, ValueError):
+        existing.append("your CoCoLo state could not be read to look for the guard")
+    report: dict = {"action": "not_offered", "note": enforce.guard.NOT_OFFERED, "changed_paths": []}
+    if existing:
+        report["existing"] = existing
+        report["rollback"] = (f"sh {shlex.quote(str(ROOT / 'scripts' / 'enforce-rollback.sh'))} "
+                              f"{shlex.quote(str(target))}")
+    return report
 
 
 def verify_enforcement(target: Path) -> dict:
@@ -1324,21 +1542,23 @@ def verify_enforcement(target: Path) -> dict:
         folder = enforce.state_dir()
         install = enforce.read_install(folder)
         expected = (enforce.guard.hook_command(install["interpreter"], folder / install["guard"], folder, "claude",
-                                               "pre-tool-use") if install else None)
+                                               "pre-tool-use", install["sha256"]) if install else None)
         disabled = _project_disables_hooks(target)
         if expected is None:
             reason = "the guard is not installed"
-        elif expected not in _handlers((data or {}).get("hooks")):
-            reason = "the project's local Claude settings do not hold the guard hook; run setup (Update the install)"
+        elif not enforce.guard.blocking_handler_present((data or {}).get("hooks"), expected):
+            reason = ("the project's local Claude settings do not hold the guard as a synchronous PreToolUse hook for "
+                      "every tool; run setup (Update the install)")
         elif disabled:
             reason = disabled
         else:
             project_level = "project"
     except (InstallRefused, enforce.EnforceError, OSError, ValueError) as exc:
         reason = str(exc)
+    codex_level, codex_reason = _codex_project_level(target)
     hosts = {"claude": enforce.host_status("claude", project_level=project_level, project_reason=reason),
-             "codex": enforce.host_status("codex", project_level=None,
-                                          project_reason="Codex has no project-level guard")}
+             "codex": enforce.host_status("codex", project_level=codex_level, project_reason=codex_reason)}
+    # Codex 'managed-unprobed' or 'not_enforced' never blocks readiness: it needs the owner's admin step and live probe.
     return {"hosts": hosts, "ready": hosts["claude"]["level"] in ("project", "managed")}
 
 
@@ -1364,7 +1584,9 @@ def _owner_cli(target: Path, args: list[str], *, needs_install: bool = True) -> 
         status, out, err = RUNNER("cli", command[1 + len(attest.PYTHON_FLAGS) + 1:])
         result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"), "")
     else:
-        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        writer = _PROJECT_WRITER.get()
+        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                pass_fds=() if writer is None else (writer,))
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -1408,19 +1630,24 @@ def _open_root(target: Path) -> tuple[int, tuple[int, int]]:
     return descriptor, (info.st_dev, info.st_ino)
 
 
-def _open_folder(root: int, parts: list[str], create: bool = False) -> int:
-    """A descriptor for the folder reached from root through parts, following no symbolic link."""
+def _open_folder(root: int, parts: list[str], create: bool = False, modes: dict | None = None) -> int:
+    """A descriptor for the folder reached from root through parts, following no symbolic link. A folder made here
+    takes the mode `modes` saved for its path (a folder an update removed and rollback makes again keeps its mode,
+    for example a private 0700 bytecode folder), else 0755."""
 
     descriptor = os.dup(root)
     try:
-        for part in parts:
+        for count, part in enumerate(parts, 1):
             try:
                 following = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
             except FileNotFoundError:
                 if not create:
                     raise
-                os.mkdir(part, 0o755, dir_fd=descriptor)
+                saved = (modes or {}).get("/".join(parts[:count]))
+                os.mkdir(part, 0o755 if saved is None else saved, dir_fd=descriptor)
                 following = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+                if saved is not None:
+                    os.fchmod(following, saved)
             os.close(descriptor)
             descriptor = following
         return descriptor
@@ -1550,7 +1777,7 @@ def _snapshot(target: Path, name: str, preview: dict) -> dict:
     try:
         _check_roots(root, name)
         paths = _owned_paths(target, name, preview, root)
-        folders = {}
+        folders, modes = {}, {}
         for path in paths:
             parts = path.split("/")[:-1]
             for count in range(1, len(parts) + 1):
@@ -1565,7 +1792,8 @@ def _snapshot(target: Path, name: str, preview: dict) -> dict:
                     info = os.fstat(descriptor)
                     os.close(descriptor)
                     folders[relative] = (info.st_dev, info.st_ino)
-        return {"identity": identity, "files": _scan(root, paths), "folders": folders}
+                    modes[relative] = stat.S_IMODE(info.st_mode)
+        return {"identity": identity, "files": _scan(root, paths), "folders": folders, "modes": modes}
     finally:
         os.close(root)
 
@@ -1760,7 +1988,8 @@ def _undo(target: Path, name: str, snapshot: dict, journal: dict) -> tuple[bool,
             return False, everything
         pending, lock = CLAUDE_CONTROL if name == "claude" else (None, None)
         for relative in sorted(set(entries) - {pending, lock}):
-            if not _undo_one(root, relative, *entries[relative], expected_mode=journal.get("modes", {}).get(relative)):
+            if not _undo_one(root, relative, *entries[relative], expected_mode=journal.get("modes", {}).get(relative),
+                             folder_modes=snapshot.get("modes")):
                 left.append(relative)
         if lock in entries and (left or not _undo_one(root, lock, *entries[lock])):
             left.append(lock)
@@ -1803,7 +2032,8 @@ def _same_entry(folder: int, name: str, identity: tuple[int, int]) -> bool:
     return stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == identity
 
 
-def _undo_one(root: int, relative: str, prior, after: str | None, expected_mode: int | None = None) -> bool:
+def _undo_one(root: int, relative: str, prior, after: str | None, expected_mode: int | None = None,
+              folder_modes: dict | None = None) -> bool:
     """Put one path back to `prior` when it still holds exactly what the package wrote (`after`, a digest). A file
     is renamed over or unlinked only while it is the same entry (st_dev, st_ino) whose content was checked;
     folders are made again only to put back a file the package removed, never for a file someone else
@@ -1818,7 +2048,7 @@ def _undo_one(root: int, relative: str, prior, after: str | None, expected_mode:
         if after is not None:
             return False  # what the package wrote was removed with its folder by someone else
         try:
-            folder = _open_folder(root, parts[:-1], create=True)
+            folder = _open_folder(root, parts[:-1], create=True, modes=folder_modes)
         except OSError:
             return False
     except OSError:
@@ -1997,17 +2227,75 @@ def _roll_back(applied: list[tuple[str, object]], target: Path, records: dict | 
 
 def operate(operation: str, target: Path, *, apply: bool = False, codex_options: list[str] | None = None) -> dict:
     target = target.absolute()
+    if not apply or operation == "verify":
+        return _operate(operation, target, apply=apply, codex_options=codex_options)
+    if _PROJECT_WRITER.get() is not None:
+        # The wizard owns the transaction until registration. Check the
+        # original directory again before the installer can change it.
+        project_writer_fd(target)
+        return _operate(operation, target, apply=apply, codex_options=codex_options)
+    with project_writer(target):
+        return _operate(operation, target, apply=apply, codex_options=codex_options)
+
+
+def project_writer_fd(target: Path) -> int | None:
+    writer = _PROJECT_WRITER.get()
+    if writer is not None:
+        try:
+            if not os.path.samestat(os.fstat(writer), target.lstat()):
+                raise InstallRefused("The installation project changed. Retry setup.")
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise InstallRefused("Cannot confirm the project lock. Retry setup.") from exc
+    return writer
+
+
+@contextlib.contextmanager
+def project_writer(target: Path):
+    """Always take a fresh lock for an independent installation attempt."""
+    try:
+        writer, _ = _open_root(target)
+    except OSError as exc:
+        raise InstallRefused("Cannot open the project for installation. Check the project folder.") from exc
+    try:
+        try:
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise InstallRefused("An installation is in progress for this project. Retry when it finishes.") from None
+        except OSError as exc:
+            raise InstallRefused("Cannot lock the project for installation. Retry setup.") from exc
+        with _PROJECT_WRITER.set(writer):
+            yield
+    finally:
+        # Never LOCK_UN here. A writing child may outlive this caller and
+        # shares the open file description until its own last close.
+        os.close(writer)
+
+
+def _operate(operation: str, target: Path, *, apply: bool, codex_options: list[str] | None) -> dict:
+    summary: dict = {"operation": operation, "target": str(target), "applied": False}
+    if operation == "install":
+        # Diagnose location errors without creating state or reaching guarded Git.
+        # Recheck each call: a reused interpreter may have a different environment.
+        try:
+            attest.host_paths.default_state_root()
+        except attest.host_paths.HostPathError as exc:
+            summary.update(claude_settings={"error": str(exc)}, ok=False)
+            return summary
+        _prepare_owner_state(preview=not apply)
     check_target(target, mutating=apply and operation != "verify")
     codex_options = codex_options or []
-    summary: dict = {"operation": operation, "target": str(target), "applied": False}
     if operation == "verify":
         codex = _run(CODEX_INSTALLER, "verify", target, False, [])
         claude = _run(CLAUDE_INSTALLER, "verify", target, False, [])
         settings = verify_settings(target)
-        enforcement = verify_enforcement(target)
+        enforcement = {**verify_enforcement(target), "offered": ENFORCEMENT_OFFERED}
+        if not ENFORCEMENT_OFFERED:
+            enforcement["note"] = enforce.guard.NOT_OFFERED
         summary.update(codex=codex, claude=claude, claude_settings=settings, enforcement=enforcement)
+        # D1067: while S53g is not offered, readiness never waits for a guard setup does not install.
         summary["ready"] = (codex.get("ready") is True and claude.get("result") == "verified"
-                            and settings["ready"] and enforcement["ready"])
+                            and settings["ready"] and (enforcement["ready"] or not ENFORCEMENT_OFFERED))
         return summary
     # An existing Codex install is adopted through its own update path; unchanged bytes are a no-op.
     codex_operation = operation
@@ -2029,7 +2317,8 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
     except (InstallRefused, OSError) as exc:
         summary["claude_settings"] = {"error": str(exc)}
     try:
-        summary["enforcement"] = _settings_report(plan_enforcement(target, operation))
+        summary["enforcement"] = (_settings_report(plan_enforcement(target, operation)) if ENFORCEMENT_OFFERED
+                                  else not_offered_report(target))
     except (InstallRefused, OSError) as exc:
         summary["enforcement"] = {"error": str(exc)}
     rule_plan = None
@@ -2057,10 +2346,14 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         return True
 
     def enforcement_step() -> bool:
+        if not ENFORCEMENT_OFFERED:
+            return True  # D1067: nothing installed, updated or removed; the report above says why and what exists
         try:
             plan = plan_enforcement(target, operation)
-            files = apply_enforcement(target, plan)
-            summary["enforcement"] = {**_settings_report(plan), **({"files": files} if files else {})}
+            files = dict(apply_enforcement(target, plan))
+            warnings = files.pop("warnings", [])
+            summary["enforcement"] = {**_settings_report(plan), **({"files": files} if files else {}),
+                                      **({"warnings": warnings} if warnings else {})}
         except (InstallRefused, OSError) as exc:
             summary["enforcement"] = {**summary["enforcement"], "error": str(exc)}
             return False
@@ -2167,9 +2460,25 @@ def git_tool(argv: list[str]) -> int:
             signal.signal(number, handler)
 
 
+def owner_state_not_set_up() -> bool:
+    """D1711: read-only. True when this account has never been set up (no owner state, no surviving history).
+    Never creates anything; any other refusal answers False and keeps its ordinary route."""
+    try:
+        _prepare_owner_state(preview=True)
+    except OwnerStateNotSetUp:
+        return True
+    except InstallRefused:
+        return False  # any other refusal keeps its ordinary route: project_changes/install_changes refuse again on their own
+    return False
+
+
 def _git_tool(argv: list[str]) -> int:
     try:
         if len(argv) >= 2 and argv[0] == "changes":
+            # D1711: a read-only summary never prepares owner state; setup prepares it only after the install choice.
+            if owner_state_not_set_up():
+                print(f"(not checked: {NOT_SET_UP})", file=sys.stderr)
+                return 2
             found = project_changes(Path(argv[1]), argv[2:] or list(MANAGED_PATHS))
             sys.stdout.buffer.write(b"".join(item.encode("utf-8", "surrogateescape") + b"\0" for item in found))
             return 0
@@ -2211,6 +2520,10 @@ def main(argv: list[str] | None = None) -> int:
         if exc.code in INSTALL_REFUSAL_CODES:
             report['reason_code'] = exc.code
         print(json.dumps(report, indent=2))
+        return 2
+    except attest.clone_module("providers").NativeLaunchRefused as exc:
+        # Resolve the type only at the reporting boundary; do not move guard imports earlier.
+        print(json.dumps({"operation": args.operation, "refused": str(exc)}, indent=2))
         return 2
     print(json.dumps(summary, indent=2, sort_keys=True))
     if args.operation == "verify":

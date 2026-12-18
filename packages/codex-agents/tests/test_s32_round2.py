@@ -2,12 +2,15 @@
 import json
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from test_framework import requirements
+from tests import golive_native_paths
+from tests.support import SHORT_TMP
 from tests import test_s32_runner as runner_fixtures
 from tests import test_s32_runner_lifetime as lifetime_fixtures
 from codex_agents import core_api as api
@@ -99,17 +102,27 @@ class Corrections(unittest.TestCase):
         replacement._answer_turn()
         self.assertEqual('answered', c.call('queries.get', {'id': q})['query']['state'])
 
-    @requirements('S32-R2-H2')
+    @requirements('S32-R2-H2', 'A4R-9')
     def test_compact_keeps_audit_bytes_inode_and_id_history(self):
         from codex_agents import runner_intake
         r, core = self.core()
         path = core.records / 'commands.jsonl'
-        path.write_text('{"type":"audit","outcome":"intent","command_id":"C-77"}\n')
+        path.write_text('{"type":"audit","outcome":"intent","command_id":"C-77"}\n'
+                        '{"type":"command","state":"requested","command_id":"cmd-a"}\n'
+                        '{"type":"command","state":"requested","command_id":"cmd-b"}\n')
         before, inode = path.read_bytes(), path.stat().st_ino
         ledger = r.ledger
-        ledger.read(lambda line: None)
-        with mock.patch.object(runner_intake, 'READ_MAX', 1):
-            ledger.compact()
+        # A4R-9 (E1): reach the real full condition through intake (IDS_MAX performed ids, acknowledgements
+        # published), then compaction must actually run.
+        with mock.patch.object(runner_intake, 'IDS_MAX', 2):
+            ledger.read(lambda line: (lambda c: c.get('state') == 'requested' and ledger.performed(
+                c['command_id'], {'command_id': c['command_id']}))(json.loads(line)))
+            self.assertTrue(ledger.full)
+            ledger.pending = []
+            generation = ledger.generation
+            self.assertTrue(ledger.compact())
+        self.assertEqual(generation + 1, ledger.generation)
+        self.assertTrue(ledger.seen('cmd-a') and ledger.seen('cmd-b'), 'replay history survives compaction')
         self.assertEqual(before, path.read_bytes())
         self.assertEqual(inode, path.stat().st_ino)
         self.assertEqual(77, core._scan_max_id('C'))
@@ -187,7 +200,7 @@ class Corrections(unittest.TestCase):
         r = self.runner()
         with mock.patch.object(runner_records, 'locked', wraps=runner_records.locked) as lock:
             r.publish_reports({}, None)
-        lock.assert_called_once_with(r.core.dir)
+        lock.assert_called_once_with(r.core.dir, r.project)     # A4-R fix round 1: the same lock, reached from the project
 
     @requirements('S32-R2-L2')
     def test_bad_thread_cannot_reach_argv_or_glob(self):
@@ -210,14 +223,14 @@ class Corrections(unittest.TestCase):
                 path = self.project / 'policy.json'
                 path.write_text(json.dumps({key: value}))
                 with self.assertRaises(ValueError):
-                    self.mod.load_policy(path)
+                    runner_fixtures.load_owner_policy_fixture(self, json.loads(path.read_text()))
 
     @requirements('S32-R2-L4')
     def test_legacy_helper_policy_has_explicit_migration_error(self):
         path = self.project / 'legacy.json'
         path.write_text(json.dumps({'children_check': ['python3', '-I', '-B', '{orch}/orch_children_check.py']}))
         with self.assertRaisesRegex(ValueError, 'runtime|installed'):
-            self.mod.load_policy(path)
+            runner_fixtures.load_owner_policy_fixture(self, json.loads(path.read_text()))
 
     @requirements('S32-R2-L5')
     def test_emit_preserves_unrelated_call_read_cache(self):
@@ -254,6 +267,7 @@ class Corrections(unittest.TestCase):
     @requirements('S32-R2-L2')
     def test_malformed_stream_thread_never_becomes_session_identity(self):
         from codex_agents.adapters.codex_runner import CodexTransport
+        golive_native_paths.codex_home(self)  # D1718: the resume launch is built with the process environment; a runner has no ~/.codex
         t = CodexTransport(self.mod.load_policy())
         proc = SimpleNamespace(stdout=[json.dumps({'type': 'thread.started', 'thread_id': '*'})])
         with mock.patch.object(t, '_reap', return_value=True):
@@ -332,6 +346,11 @@ class LifetimeCorrections(unittest.TestCase):
         import os
         from codex_agents.runner import Runner, load_policy
         from codex_agents.client_runtime import RuntimeOrchestrationError
+        from tests.test_s1_child_launch import isolated_owner_state
+        # D1718: the runner starts the fake agent, and the spawn guard judges every start by the owner state, which a CI
+        # runner lacks: this test holds its own private one (made as the S-1 tests make theirs; the guard itself is untouched).
+        owner_home = self.enterContext(tempfile.TemporaryDirectory(dir=SHORT_TMP))
+        self.enterContext(isolated_owner_state(owner_home))
         life = self.lifetime()
         life.start()
         original, reports = life.endpoint.exchange, life.endpoint.reports

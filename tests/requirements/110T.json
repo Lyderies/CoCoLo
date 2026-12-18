@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/110T/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "T110-1",
+   "source": "tests/requirements/110T.json#T110-1",
+   "statement": "A review step over its table limit is stopped by the real process runner: its whole process group is gone (no surviving grandchild) and project_cli reports review_step_unreadable, on the Claude and Codex paths."
+  },
+  {
+   "id": "T110-2",
+   "source": "tests/requirements/110T.json#T110-2",
+   "statement": "The operational-check limit is derived exactly from the manifest at .codex/orchestration/operational-checks.json under the project (including a sum above the 120 s fallback); a manifest elsewhere is not read; project_cli hands the derived value on."
+  },
+  {
+   "id": "T110-3",
+   "source": "tests/requirements/110T.json#T110-3",
+   "statement": "In the e2e slow-prepare case the prepare delay is proven spent (delayed launch checks recorded by the wrapper, stage time above slow client plus prepare delay)."
+  }
+ ]
+}

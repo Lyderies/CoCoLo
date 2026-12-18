@@ -184,6 +184,9 @@ or a folder above it (a nested project's tree, `.git` and `.claude` included).
 Installs a project with no menu, every answer coming from a JSON file; attest.py still asks for your
 owner-key passphrase. The file is checked before anything changes, and a missing, unknown or invalid
 answer is refused by name (exit 2).
+On a new account, a valid answers file requests installation. Setup creates the private state
+folder before checking Git. If a later check fails, the folder may remain. Moving older records
+and upgrading them still require their separate approvals.
 
 ```json
 {

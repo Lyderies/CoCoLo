@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/109-ps/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "PS-PATH-1",
+   "source": "tests/requirements/109-ps.json#PS-PATH-1",
+   "statement": "The launch-guard test names the system ps by its real path (os.path.realpath('/bin/ps')), so it holds where /bin is a link to /usr/bin."
+  }
+ ]
+}

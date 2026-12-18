@@ -14,7 +14,7 @@ ACCOUNT = 'a' * 64
 PURE = 'Pure classifier and selector cross products have no service or persistence effects.'
 
 
-def head(provider='codex', used=95, at=NOW, reset=None, status=None, account=ACCOUNT):
+def head(provider='codex', used=100, at=NOW, reset=None, status=None, account=ACCOUNT):
     return {'provider': provider, 'account_fingerprint': account, 'observed_at_ms': at,
             'status': status if status is not None else ('allowed' if provider == 'claude' else None),
             'windows': [] if used == 'empty' else [
@@ -28,7 +28,7 @@ def pairs(*records):
 def snapshot(codex='ample', claude='ample'):
     states = {}
     for provider, state in (('codex', codex), ('claude', claude)):
-        records = [] if state == 'unknown' else pairs(head(provider, {'ample': 10, 'constrained': 80, 'exhausted': 95}[state]))
+        records = [] if state == 'unknown' else pairs(head(provider, {'ample': 10, 'constrained': 80, 'exhausted': 100}[state]))
         states[provider] = {**metadata.classify_provider_state(provider, ACCOUNT, records, [], NOW),
                             'account_fingerprint': ACCOUNT, 'identity_evidence': '1' * 64}
     return metadata.ProviderStateSnapshot('project', NOW, states)
@@ -46,7 +46,8 @@ class RouteExhaustedTests(unittest.TestCase):
     @requirements('RT-RX-1', 'RT-RX-2', why_not_scenario=PURE)
     def test_boundaries_unknown_and_billing_share_the_admission_classifier(self):
         for provider, (used, expected) in itertools.product(('codex', 'claude'),
-                ((74.99, 'ample'), (75, 'constrained'), (89.99, 'constrained'), (90, 'exhausted'))):
+                ((74.99, 'ample'), (75, 'constrained'), (89.99, 'constrained'), (90, 'constrained'),
+                 (92, 'constrained'), (99.99, 'constrained'), (100, 'exhausted'))):
             records = pairs(head(provider, used))
             result = metadata.classify_provider_state(provider, ACCOUNT, records, [], NOW)
             self.assertEqual((expected, True), (result['state'], result['known']))
@@ -65,7 +66,7 @@ class RouteExhaustedTests(unittest.TestCase):
     @requirements('RT-RX-3', 'RT-RX-4', 'RT-RX-5', why_not_scenario=PURE)
     def test_chronology_five_hours_explicit_resets_and_rollback(self):
         for provider in ('codex', 'claude'):
-            restrictive = head(provider, 95, at=NOW - 100)
+            restrictive = head(provider, 100, at=NOW - 100)
             favorable = head(provider, 10, at=NOW - 1)
             for later, expected in ((favorable, 'ample'),
                     ({**favorable, 'observed_at_ms': NOW - 100}, 'exhausted'),
@@ -77,10 +78,10 @@ class RouteExhaustedTests(unittest.TestCase):
             for age, expected in ((18_000_000 - 1, 'exhausted'), (18_000_000, 'exhausted'),
                                   (18_000_001, 'unknown'), (-1, 'exhausted')):
                 result = metadata.classify_provider_state(provider, ACCOUNT,
-                    pairs(head(provider, 95, at=NOW - age)), [], NOW)
+                    pairs(head(provider, 100, at=NOW - age)), [], NOW)
                 self.assertEqual(expected, result['state'])
                 self.assertIsNone(result['next_reset_ms'])
-            explicit = head(provider, 95, at=NOW - 100, reset=NOW + 1)
+            explicit = head(provider, 100, at=NOW - 100, reset=NOW + 1)
             self.assertEqual('exhausted', metadata.headroom_state(provider, ACCOUNT, pairs(explicit, favorable), [], NOW)[0])
             self.assertEqual('ample', metadata.headroom_state(provider, ACCOUNT, pairs(explicit, favorable), [], NOW + 1)[0])
         for status, expected in (('rejected', 'exhausted'), ('allowed_warning', 'constrained')):

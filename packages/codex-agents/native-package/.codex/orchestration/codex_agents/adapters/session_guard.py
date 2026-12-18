@@ -272,7 +272,7 @@ def _absolute(value: object) -> Path:
 
 
 def _read_session(
-    folder: int, name: str, thread_id: str, day: str, *, refuse_unsandboxed: bool = False
+    folder: int, name: str, thread_id: str, day: str, *, refuse_unsandboxed: bool = False, tmpdir: str | None = None
 ) -> SessionRecord:
     descriptor = _open_record(folder, name)
     try:
@@ -318,7 +318,7 @@ def _read_session(
             writable.append(Path(os.path.normpath(SLASH_TMP)))
         elif kind == "tmpdir":
             writable.append(Path(os.path.normpath(
-                os.environ.get("TMPDIR") or default_temp_root()
+                tmpdir or os.environ.get("TMPDIR") or default_temp_root()
             )))
         else:
             # The root, the home folder or anything else this code cannot place.
@@ -326,7 +326,7 @@ def _read_session(
     return SessionRecord(thread_id, day, sandbox_type, tuple(writable), tuple(special))
 
 
-def find_session(thread_id: str | None) -> SessionRecord:
+def find_session(thread_id: str | None, *, tmpdir: str | None = None) -> SessionRecord:
     """The record of the session `thread_id` names; refused unless exactly one exists."""
 
     if not thread_id:
@@ -343,7 +343,7 @@ def find_session(thread_id: str | None) -> SessionRecord:
             for name in _names(folder, ROLLOUT_NAME):
                 if ROLLOUT_NAME.fullmatch(name).group(1) == thread_id:
                     matches.append(_read_session(
-                        folder, name, thread_id, day, refuse_unsandboxed=True
+                        folder, name, thread_id, day, refuse_unsandboxed=True, tmpdir=tmpdir
                     ))
     except OSError as exc:
         raise SessionRefused(UNKNOWN_SHAPE) from exc
@@ -532,17 +532,45 @@ def check_record(
             raise SessionRefused(REASONS[key])
 
 
-def check_current_session(
-    copy: Path | None, clone: Path | None, project: Path | None = None
-) -> None:
-    """The guard every primary-host command the rule runs passes first.
+def dependency_context(copy: Path | None, clone: Path | None) -> dict:
+    """Explicit admission-time roots; permissions themselves are never cached."""
+    folders = [("state", p) for p in state_folders()] + [("scratch", p) for p in scratch_folders()]
+    folders += [("tools", Path(p)) for p in TRUSTED_INSTALL_ROOTS]
+    folders += [("codex_home", account_home() / ".codex")]
+    folders += [(key, p) for key, p in (("copy", copy), ("clone", clone)) if p is not None]
+    return {"tmpdir": str(os.environ.get("TMPDIR") or default_temp_root()),
+            "folders": [[key, str(p)] for key, p in folders]}
 
-    `project` is the copy's bound project: no writable folder may strictly
-    contain it or be its `.codex`, `.agents` or `.git`.
-    """
 
-    record = find_session(os.environ.get("CODEX_THREAD_ID"))
-    check_record(record, protected_folders(copy, clone), project)
+def check_session(thread_id: str | None, copy: Path | None, clone: Path | None,
+                  project: Path | None = None, *, dependency_context: dict) -> SessionRecord:
+    """Re-read the subject's latest permissions, protecting admitted AND current roots."""
+    _shape(isinstance(dependency_context, dict) and set(dependency_context) == {"tmpdir", "folders"})
+    tmpdir = _absolute(dependency_context["tmpdir"])
+    folders = dependency_context["folders"]
+    _shape(isinstance(folders, list))
+    protected = protected_folders(copy, clone)
+    for item in folders:
+        _shape(isinstance(item, list) and len(item) == 2 and item[0] in REASONS)
+        protected.append((item[0], _forms(_absolute(item[1]))))
+    record = find_session(thread_id, tmpdir=str(tmpdir))
+    check_record(record, protected, project)
+    return record
+
+
+@dataclass(frozen=True)
+class ValidatedSession:
+    record: SessionRecord
+    context: dict
+
+
+def check_current_session(copy: Path | None, clone: Path | None,
+                          project: Path | None = None) -> ValidatedSession:
+    """Outer-command environment boundary; helpers use an authenticated subject."""
+    context = dependency_context(copy, clone)
+    record = check_session(os.environ.get("CODEX_THREAD_ID"), copy, clone, project,
+                           dependency_context=context)
+    return ValidatedSession(record, context)
 
 
 def session_guard_status(

@@ -28,6 +28,46 @@ def calculate(module, case):
 
 
 class AdmissionMetadataTests(unittest.TestCase):
+    def test_remaining_allowance_reaches_admission_and_launch_for_both_providers(self):
+        cases = {case['name']: case for case in json.loads(FIXTURE.read_text())['cases']}
+        for provider in ('codex', 'claude'):
+            for suffix in ('admitted', 'launch'):
+                for used in (89.99, 90, 92, 99.99, 100):
+                    for refused in (False, True):
+                        with self.subTest(provider=provider, suffix=suffix, used=used, refused=refused):
+                            case = json.loads(json.dumps(cases[provider + '-' + suffix]))
+                            args = case['arguments']
+                            args['headroom'][0][0]['windows'][0]['used_percent'] = used
+                            if refused:
+                                if provider == 'claude':
+                                    args['headroom'][0][0]['status'] = 'rejected'
+                                else:
+                                    args['billing'][0][0]['ordinary_usage_allowed'] = False
+                            result = calculate(admission_metadata, case)
+                            actual = result['reason_code'] if suffix == 'admitted' else result
+                            expected = ('provider_exhausted' if refused or used == 100
+                                        else 'admitted' if suffix == 'admitted' else None)
+                            self.assertEqual(expected, actual)
+
+    def test_remaining_allowance_does_not_override_run_cap_or_paid_usage(self):
+        cases = {case['name']: case for case in json.loads(FIXTURE.read_text())['cases']}
+        for provider in ('codex', 'claude'):
+            for count, expected in ((2, 'admitted'), (3, 'window_run_cap_reached')):
+                case = json.loads(json.dumps(cases[provider + '-admitted']))
+                args = case['arguments']
+                args['headroom'][0][0]['windows'][0]['used_percent'] = 92
+                args['prior_run_admissions'] = [['a' * 64, args['now_ms'] - 1]] * count
+                with self.subTest(provider=provider, count=count):
+                    self.assertEqual(expected, calculate(admission_metadata, case)['reason_code'])
+            for suffix in ('admitted', 'launch'):
+                case = json.loads(json.dumps(cases[provider + '-' + suffix]))
+                args = case['arguments']
+                args['headroom'][0][0]['windows'][0]['used_percent'] = 92
+                args['billing'][0][0]['paid_usage_usable'] = True
+                result = calculate(admission_metadata, case)
+                with self.subTest(provider=provider, suffix=suffix, paid=True):
+                    self.assertEqual('paid_usage_usable', result['reason_code'] if suffix == 'admitted' else result)
+
     def test_mixed_future_reset_evidence_keeps_the_earliest_shared_cap_window(self):
         cases = {case['name']: case for case in json.loads(FIXTURE.read_text())['cases']}
         hour = 3_600_000
@@ -75,7 +115,7 @@ class AdmissionMetadataTests(unittest.TestCase):
                             'provider': provider, 'account_fingerprint': 'a' * 64, 'observed_at_ms': observed,
                             'status': 'rejected' if provider == 'claude' else None, 'run_id': None, 'phase': None,
                             'windows': [{'scope': 'five_hour' if provider == 'claude' else None,
-                                         'window_minutes': 300, 'used_percent': 95 if provider == 'codex' else None,
+                                         'window_minutes': 300, 'used_percent': 100 if provider == 'codex' else None,
                                          'resets_at': now + 10000 if mode == 'future-known-reset' else None}],
                         }))
                         arguments['headroom'].append([record, '9' * 64])

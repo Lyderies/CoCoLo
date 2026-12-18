@@ -7,16 +7,29 @@ consumer creates no grant, substitutes no original, and activates no listener.
 from dataclasses import dataclass, field
 import os
 import threading
+import time
 
 from .bridge_liveness import BridgeLivenessOwner
 from .codex_worker import CodexWorkerHandle, CodexWorkerPool
-from .control_api import ControlScope, scope_data
+from .control_api import ControlError, ControlScope, scope_data
 from .dispatch_api import (
-    DispatchError, decode_dispatch_request, decode_dispatch_response, dispatch_reply, dispatch_request_digest,
+    DispatchError, cause_detail, decode_dispatch_request, decode_dispatch_response, dispatch_reply,
+    dispatch_request_digest,
 )
-from .history_contracts import AttemptBinding, _DIGEST, matches, valid_integer
+from .history_contracts import AttemptBinding, HistoryError, _DIGEST, matches, valid_integer
 from .learning_contracts import canonical_json, parse_bounded_json
 from .result_persistence import ResultPersistenceHandle, ResultPersistenceLane
+
+# D-CAP-1 round 2 (DCAP1-7): a valid result whose hand-over for publication failed for a passing reason is handed over
+# again, after a growing pause, until the run's hard deadline; these refusals no retry can change end it at once.
+HANDOVER_RETRY_SECONDS = 0.25
+HANDOVER_RETRY_MAX_SECONDS = 5.0
+_HANDOVER_REFUSALS = frozenset({'history_result_unavailable', 'history_invalid_input', 'history_conflict',
+                                'history_not_authorized', 'history_result_not_ready'})
+
+
+def _wall_ms():
+    return time.time_ns() // 1_000_000
 
 
 @dataclass(frozen=True, repr=False)
@@ -62,6 +75,9 @@ class _Dispatch:
     supervisor: object = None
     delivery: dict | None = None
     report: bytes | None = None
+    cause: str | None = None  # D-CAP-1: why the job went `unknown`, a fixed identifier
+    handover_failures: int = 0  # D-CAP-1 round 2: transient hand-over failures of its valid result so far
+    retry_at: float | None = None  # monotonic: not stepped again before this
 
 
 class PreparedDispatchService:
@@ -234,15 +250,71 @@ class PreparedDispatchService:
                 job = self._jobs[key]
                 if job.state in {'published', 'unknown'}:
                     continue
+                if job.retry_at is not None and time.monotonic() < job.retry_at:
+                    continue
                 try:
                     self._advance(job)
-                except Exception:
+                except Exception as error:
+                    if self._retry_handover(job, error):
+                        continue  # DCAP1-7: its valid result is handed over again after a pause
+                    job.cause = self._cause(job, error)
                     if job.supervisor is not None:
                         job.supervisor.request_stop('monitor_unavailable')
                     job.state = 'unknown'
                     job.delivery = job.report = None
         finally:
             self._busy = False
+
+    def _retry_handover(self, job, error):
+        """D-CAP-1 round 2 (DCAP1-7): whether a failed `running -> publishing` step is asked again (True) instead of
+        ending the job. Only when its child returned a valid result (no error code) and the failure can pass: not a
+        dispatch refusal (no longer authorized, in conflict), not a refusal no retry changes, and before the run's
+        hard deadline. The child is never launched again: only the owner's result and the lane hand-over repeat."""
+        if (job.state != 'running' or isinstance(error, DispatchError)
+                or (isinstance(error, HistoryError) and error.reason_code in _HANDOVER_REFUSALS)
+                or (isinstance(error, ControlError) and error.reason_code != 'control_unavailable')):
+            return False
+        deadline = None if job.pending is None else job.pending.deadline_ms
+        if type(deadline) is not int or _wall_ms() >= deadline:
+            return False
+        try:
+            worker = self._pool.snapshot(job.context.worker)
+        except Exception:
+            worker = None  # Round 3 (DCAP1-11): the check itself failed; the result may be valid, so ask again.
+        if worker is not None and (not worker['returned'] or worker['error_code'] is not None):
+            return False
+        job.handover_failures += 1
+        job.retry_at = time.monotonic() + min(HANDOVER_RETRY_MAX_SECONDS,
+                                              HANDOVER_RETRY_SECONDS * 2 ** min(job.handover_failures - 1, 16))
+        return True
+
+    def _cause(self, job, error):
+        """D-CAP-1 (DCAP1-1): why one job step failed, as a fixed identifier and never exception text: the worker's own
+        error code when its child returned without a result body, else the step's fixed reason code, else
+        `dispatch_step_failed`."""
+        try:
+            if job.supervisor is not None:
+                code = cause_detail(self._pool.snapshot(job.context.worker).get('error_code'))
+                if code is not None:
+                    return code
+        except Exception:
+            pass
+        code = cause_detail(getattr(error, 'reason_code', None))
+        return code or 'dispatch_step_failed'
+
+    def failure(self, run_handle, attempt):
+        """D-CAP-1: the fixed cause of this run's job if it ended (`unknown`; round 2, DCAP1-6: or `retired`, which
+        `retire_released` reaches only after `published`, kept as a guard), so it can never publish; else None."""
+        job = self._jobs.get((run_handle, attempt))
+        if job is None or job.state not in {'unknown', 'retired'}:
+            return None
+        if job.state == 'retired':
+            return 'dispatch_retired'
+        return job.cause or 'dispatch_step_failed'
+
+    def submitted(self, run_handle, attempt):
+        """D-CAP-1: whether a dispatch of this run was ever accepted (a job exists for it)."""
+        return (run_handle, attempt) in self._jobs
 
     def retire_released(self, context):
         """Trusted owner housekeeping after original release and retirement.

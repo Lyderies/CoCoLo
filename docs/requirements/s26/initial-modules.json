@@ -1,0 +1,114 @@
+[
+  {
+    "module": "tests.test_bridge",
+    "tests": null,
+    "unittest_seconds": null,
+    "result": "interrupted",
+    "log": "test_bridge.txt"
+  },
+  {
+    "module": "tests.test_container_launch_journal",
+    "tests": 31,
+    "unittest_seconds": 0.22,
+    "result": "failed",
+    "log": "test_container_launch_journal.txt"
+  },
+  {
+    "module": "tests.test_container_machine_wiring",
+    "tests": 36,
+    "unittest_seconds": 0.711,
+    "result": "passed",
+    "log": "test_container_machine_wiring.txt"
+  },
+  {
+    "module": "tests.test_container_recovery",
+    "tests": 31,
+    "unittest_seconds": 1.409,
+    "result": "failed",
+    "log": "test_container_recovery.txt"
+  },
+  {
+    "module": "tests.test_container_runtime",
+    "tests": 64,
+    "unittest_seconds": 10.615,
+    "result": "passed",
+    "log": "test_container_runtime.txt"
+  },
+  {
+    "module": "tests.test_container_runtime_2",
+    "tests": 5,
+    "unittest_seconds": 0.0,
+    "result": "passed",
+    "log": "test_container_runtime_2.txt"
+  },
+  {
+    "module": "tests.test_container_runtime_3",
+    "tests": 4,
+    "unittest_seconds": 0.0,
+    "result": "passed",
+    "log": "test_container_runtime_3.txt"
+  },
+  {
+    "module": "tests.test_container_stop",
+    "tests": 55,
+    "unittest_seconds": 333.656,
+    "result": "failed",
+    "log": "test_container_stop.txt"
+  },
+  {
+    "module": "tests.test_health_containers",
+    "tests": 19,
+    "unittest_seconds": 0.75,
+    "result": "passed",
+    "log": "test_health_containers.txt"
+  },
+  {
+    "module": "tests.test_lifetime_cap_guard",
+    "tests": 7,
+    "unittest_seconds": 0.847,
+    "result": "passed",
+    "log": "test_lifetime_cap_guard.txt"
+  },
+  {
+    "module": "tests.test_owned_execution",
+    "tests": 74,
+    "unittest_seconds": 20.029,
+    "result": "failed",
+    "log": "test_owned_execution.txt"
+  },
+  {
+    "module": "tests.test_run_network",
+    "tests": 49,
+    "unittest_seconds": 0.482,
+    "result": "failed",
+    "log": "test_run_network.txt"
+  },
+  {
+    "module": "tests.test_s20_image",
+    "tests": 11,
+    "unittest_seconds": 0.505,
+    "result": "passed",
+    "log": "test_s20_image.txt"
+  },
+  {
+    "module": "tests.test_s20_logins",
+    "tests": 8,
+    "unittest_seconds": 0.237,
+    "result": "passed",
+    "log": "test_s20_logins.txt"
+  },
+  {
+    "module": "tests.test_s20_security",
+    "tests": 16,
+    "unittest_seconds": 0.182,
+    "result": "passed",
+    "log": "test_s20_security.txt"
+  },
+  {
+    "module": "tests.test_s26_container_dispatch",
+    "tests": 13,
+    "unittest_seconds": 0.067,
+    "result": "passed",
+    "log": "test_s26_container_dispatch.txt"
+  }
+]

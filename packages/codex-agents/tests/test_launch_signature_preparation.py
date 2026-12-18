@@ -175,7 +175,7 @@ class LaunchSignaturePreparationTests(unittest.TestCase):
         self.restrict_during_verification({"rateLimits.credits.unlimited": True}, "paid_usage_usable")
 
     def test_other_project_exhaustion_during_verification_refuses_launch(self):
-        self.restrict_during_verification({"rateLimits.primary.usedPercent": 95}, "provider_exhausted")
+        self.restrict_during_verification({"rateLimits.primary.usedPercent": 100}, "provider_exhausted")
 
     def test_billing_freshness_uses_clock_after_signature_verification(self):
         verify = OwnerGrantAuthority.verify_owner_record

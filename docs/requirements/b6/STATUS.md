@@ -1,7 +1,7 @@
 # B6 status (resume here)
 
 Worktree ~/Code/temp/cocolo-b6, branch feat/rsb-b6-close, base 6a1ea9da (0.8.57). Requirements: docs/requirements/b6.md.
-Evidence: docs/requirements/b6/red.md. Assertion ledger: docs/requirements/b6/assertions.md.
+Evidence: red.md (raw file, kept privately by the owner). Assertion ledger: docs/requirements/b6/assertions.md.
 
 ## State: final fix (decision 210) COMPLETE, committed on feat/rsb-b6-close (on 020e530d). No further review round.
 
@@ -93,3 +93,7 @@ Evidence: docs/requirements/b6/red.md. Assertion ledger: docs/requirements/b6/as
 - B7a's holds report still prints `orchestration` as `not_tracked`; rows now exist (B7b's switch).
 - RS-B-B6-6 has no check tagged with its own ID (its evidence is RS-D-2-N1/N2's checks).
 - Runtime digests not refreshed (rule); release bookkeeping untouched.
+
+## Raw evidence removed (decision 1017)
+
+1 raw evidence file(s) were kept in this folder (2026-11-25): red.md. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

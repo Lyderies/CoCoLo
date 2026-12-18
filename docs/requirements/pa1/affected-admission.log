@@ -1,1 +1,0 @@
-cannot inspect swap before heavy run; use --ignore-swap only on CI where swap is not meaningful

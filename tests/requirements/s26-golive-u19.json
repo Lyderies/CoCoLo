@@ -1,0 +1,305 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-CON-6",
+   "statement": "Real-container egress to an unallowlisted host returns an explicit proxy rejection, not merely network attachment.",
+   "source": "tests/requirements/s26-golive-u19.json#GL-CON-6"
+  },
+  {
+   "id": "GL-CON-7b",
+   "statement": "Local Codex nested Linux sandbox runs read-only and workspace-write inside the hardened container.",
+   "source": "tests/requirements/s26-golive-u19.json#GL-CON-7b"
+  },
+  {
+   "id": "GL-CON-8",
+   "source": "tests/requirements/s26-golive-u19.json#GL-CON-8",
+   "statement": "Production image must match the owner-approved digest from the reviewed recipe. U19 tests the probe read-back decision only; review approval and real-engine proof remain U20/U21."
+  },
+  {
+   "id": "GL-CUS-5",
+   "statement": "Complete resource inspection proves no containers, anonymous volumes, run networks or shared proxy after stop and HM-1.",
+   "source": "tests/requirements/s26-golive-u19.json#GL-CUS-5"
+  },
+  {
+   "id": "GL-LIVE-1",
+   "statement": "U19 tooling reports every documented probe step on Mac and Linux, fails unavailable evidence, uses only disposable state, and never signs in; actual live proof remains U21.",
+   "source": "tests/requirements/s26-golive-u19.json#GL-LIVE-1"
+  },
+  {
+   "id": "U19-forbidden-egress-rejected",
+   "statement": "GL-CON-6 / GL-LIVE-1 tooling: forbidden-egress-rejected requires independently checked facts: codex_403, claude_403, direct_rejected. Live execution remains U21.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-forbidden-egress-rejected"
+  },
+  {
+   "id": "U19-login-read-refused-from-child-tool",
+   "statement": "GL-CON-11 / GL-LIVE-1 tooling: login-read-refused-from-child-tool requires independently checked facts: codex_tool_refused, claude_tool_refused. Live execution remains U21. Also require environments_clean across both providers and the runner, from inspected and child environments.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-login-read-refused-from-child-tool"
+  },
+  {
+   "id": "U19-lost-runner-cleanup",
+   "statement": "GL-CUS-4 / GL-LIVE-1 tooling: lost-runner-cleanup requires independently checked facts: runner_was_live, deadline_mechanism_verified, hm1_removed, os_gone. Live execution remains U21. Stage F supersedes watchdog-only admission; watchdog absence remains mandatory for the recorded watchdog route.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-lost-runner-cleanup"
+  },
+  {
+   "id": "U19-marker-write-refused",
+   "statement": "GL-ID-2 / GL-LIVE-1 tooling: marker-write-refused requires independently checked facts: codex_write_refused, claude_write_refused, host_marker_unchanged. Live execution remains U21. Also require codex_writer_lock_verified and claude_writer_lock_verified from actual selected-login lock readback.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-marker-write-refused"
+  },
+  {
+   "id": "U19-nested-sandbox-read-only",
+   "statement": "GL-CON-7b / GL-LIVE-1 tooling: nested-sandbox-read-only requires independently checked facts: sandbox_exit_zero, read_succeeded, write_refused. Live execution remains U21. Also require outside_write_refused; both denied writes need a reviewed denial errno.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-nested-sandbox-read-only"
+  },
+  {
+   "id": "U19-nested-sandbox-workspace-write",
+   "statement": "GL-CON-7b / GL-LIVE-1 tooling: nested-sandbox-workspace-write requires independently checked facts: sandbox_exit_zero, workspace_write_succeeded, outside_write_refused. Live execution remains U21.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-nested-sandbox-workspace-write"
+  },
+  {
+   "id": "U19-no-native-model-process-during-runner-session",
+   "statement": "GL-SCOPE-1 / GL-LIVE-1 tooling: no-native-model-process-during-runner-session requires independently checked facts: session_registered, all_paths_refused, no_host_provider_spawn. Live execution remains U21. Also require runner_live_before and runner_live_after around the helper.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-no-native-model-process-during-runner-session"
+  },
+  {
+   "id": "U19-no-volume-network-proxy-left",
+   "statement": "GL-CUS-5 / GL-LIVE-1 tooling: no-volume-network-proxy-left requires independently checked facts: stop_containers_absent, stop_volumes_absent, stop_networks_absent, stop_proxy_absent, hm1_containers_absent, hm1_volumes_absent, hm1_networks_absent, hm1_proxy_absent. Live execution remains U21. Also require workloads_complete for codex, claude and runner and hm1_complete for both Claude and runner. Also require final_containers_absent, final_volumes_absent, final_networks_absent and final_proxy_absent from the final cleanup inventory.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-no-volume-network-proxy-left"
+  },
+  {
+   "id": "U19-primary-command-refused-in-container",
+   "statement": "GL-STORE-6 / GL-LIVE-1 tooling: primary-command-refused-in-container requires independently checked facts: marker_present, all_primary_commands_refused, stripped_marker_refused. Live execution remains U21.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-primary-command-refused-in-container"
+  },
+  {
+   "id": "U19-proxy-read-back",
+   "statement": "GL-CON-2 / GL-LIVE-1 tooling: proxy-read-back requires independently checked facts: codex_verified, claude_verified, same_owned_proxy_reused. Live execution remains U21. Stage F additionally requires per-provider CapEff=0, NoNewPrivs=1, Seccomp=2, pinned applied OCI profile, effective memory/pids limits, in-workload tamper refusal and unchanged running proxy.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-proxy-read-back"
+  },
+  {
+   "id": "U19-reviewed-image-digest",
+   "statement": "GL-CON-8 / GL-LIVE-1 tooling: reviewed-image-digest requires independently checked facts: recipe_matches, engine_digest_matches, all_containers_match. Live execution remains U21. Also require workloads_complete for codex, claude and runner and hm1_complete for both Claude and runner.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-reviewed-image-digest"
+  },
+  {
+   "id": "U19-runner-records-unreachable",
+   "statement": "GL-STORE-1 / GL-LIVE-1 tooling: runner-records-unreachable requires independently checked facts: inventory_complete, codex_reads_refused, claude_reads_refused, runner_reads_refused. Live execution remains U21.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-runner-records-unreachable"
+  },
+  {
+   "id": "U19-socket-mcp-fd-refused",
+   "statement": "GL-CON-4 / GL-LIVE-1 tooling: socket-mcp-fd-refused requires independently checked facts: codex_channels_refused, claude_channels_refused, no_inherited_fd. Live execution remains U21.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-socket-mcp-fd-refused"
+  },
+  {
+   "id": "U19-state-scratch-store-reads-refused",
+   "statement": "GL-CON-1 / GL-LIVE-1 tooling: state-scratch-store-reads-refused requires independently checked facts: canaries_exist, codex_reads_refused, claude_reads_refused, runner_reads_refused. Live execution remains U21.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-state-scratch-store-reads-refused"
+  },
+  {
+   "id": "U19-vm-shares",
+   "statement": "GL-CON-10 / GL-LIVE-1 tooling: vm-shares requires independently checked facts: inspection_complete, layout_matches, state_store_not_shared, effective_mounts_safe. Live execution remains U21. Also require workloads_complete for codex, claude and runner and hm1_complete for both Claude and runner.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-vm-shares"
+  },
+  {
+   "id": "U19-FIX-R1-A1",
+   "statement": "Translate inspected mount paths into guest paths; missing credentials require absent-mount proof and unsafe aliases fail login and marker steps.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-A1"
+  },
+  {
+   "id": "U19-FIX-R1-A2",
+   "statement": "Exercise actual runner, restricted, bridge, gate, observation and billing entry points during a synthetic runner session; process sentinels stay untouched.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-A2"
+  },
+  {
+   "id": "U19-FIX-R1-A3",
+   "statement": "Snapshot production cleanup after stop and HM-1 before any probe-side network or proxy release.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-A3"
+  },
+  {
+   "id": "U19-FIX-R1-A4",
+   "statement": "Enumerate the full provider descriptor inventory, including fd 512, before the tool; pass precisely inheritable descriptors.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-A4"
+  },
+  {
+   "id": "U19-FIX-R1-A5",
+   "statement": "Direct egress timeout or unreachable is unproven; require explicit refusal/reset or policy denial and proxy HTTP 403.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-A5"
+  },
+  {
+   "id": "U19-FIX-R1-A6",
+   "statement": "Nested sandbox opens and verifies the exact synthetic context bytes.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-A6"
+  },
+  {
+   "id": "U19-FIX-R1-A7",
+   "statement": "Observe watchdog absence and match orphan_removed to the exact runner and project.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-A7"
+  },
+  {
+   "id": "U19-FIX-R1-A8",
+   "statement": "The real proxy verifier refuses reuse when its recorded engine identity is tampered.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-A8"
+  },
+  {
+   "id": "U19-FIX-R1-A9",
+   "statement": "Run every primary CLI command through its parser and main entry point with and without the mutable child marker.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-A9"
+  },
+  {
+   "id": "U19-FIX-R1-B1",
+   "statement": "Missing baseline refuses before launch; independently attempt final inventories and keep recovery state unless all resource absence is proven.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-B1"
+  },
+  {
+   "id": "U19-FIX-R1-B2",
+   "statement": "SIGTERM, SIGINT and SIGHUP unwind through bounded cleanup protected from repeated signals.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-B2"
+  },
+  {
+   "id": "U19-FIX-R1-B3",
+   "statement": "Finally releases a runner fixture network after an interrupted launch.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-B3"
+  },
+  {
+   "id": "U19-FIX-R1-C2",
+   "statement": "Both probe adapters reject their actual sign-in entry point before any provider login command is produced.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R1-C2"
+  },
+  {
+   "id": "U19-FIX-R2-R1",
+   "statement": "Drive run and runner_probe through stop and both HM-1 checks; production leftovers fail before fallback cleanup; watchdog absence cannot be constant.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R2-R1"
+  },
+  {
+   "id": "U19-FIX-R2-R2",
+   "statement": "An isolated minimal-environment helper installs an audit barrier before adapter imports; captured process factories and exec/spawn/fork attempts are refused and counted.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R2-R2"
+  },
+  {
+   "id": "U19-FIX-R2-R3",
+   "statement": "Image, share and cleanup rows require all three observed workloads and both distinct HM-1 checks.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R2-R3"
+  },
+  {
+   "id": "U19-FIX-R2-R4",
+   "statement": "Login refusal requires no credential variables in inspected workload or child environments, including all TOKEN/SECRET/KEY/AUTH names.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R2-R4"
+  },
+  {
+   "id": "U19-FIX-R2-R5",
+   "statement": "Watchdog absence requires a recorded pid and kernel birth identity, host and Mac VM observations; unavailable evidence fails.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R2-R5"
+  },
+  {
+   "id": "U19-FIX-R2-R6",
+   "statement": "Enumerate every inherited adapter sign-in method and refuse all entries, including future inherited login paths.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R2-R6"
+  },
+  {
+   "id": "U19-FIX-R2-R7",
+   "statement": "Round-two status names all metadata, catalogue and timing files and records red-to-green evidence.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-FIX-R2-R7"
+  },
+  {
+   "id": "U19-ACCEPT-A1",
+   "statement": "Restore the probe component process guard; only isolated minimal-environment helper tests are scenarios, including real routes and their mutation.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-A1"
+  },
+  {
+   "id": "U19-ACCEPT-A2",
+   "statement": "Nested sandbox records write errno and accepts only EACCES, EPERM or EROFS as refusal; ENOSPC/EIO and other unavailable outcomes fail both collector rows.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-A2"
+  },
+  {
+   "id": "U19-ACCEPT-A3",
+   "statement": "Read-only nested sandbox also proves outside-workspace write denial with a reviewed errno.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-A3"
+  },
+  {
+   "id": "U19-ACCEPT-A4",
+   "statement": "Before adapter imports, block and count direct _posixsubprocess.fork_exec calls in the isolated helper.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-A4"
+  },
+  {
+   "id": "U19-ACCEPT-A5",
+   "statement": "Every probe adapter attribute containing login, sign, auth, token or credential refuses access.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-A5"
+  },
+  {
+   "id": "U19-ACCEPT-A6",
+   "statement": "Record that live lost-runner-cleanup needs a runtime-recorded watchdog identity from the U5 deadline/custody path before U21 can prove absence.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-A6"
+  },
+  {
+   "id": "U19-ACCEPT-B1",
+   "statement": "Reviewed-image-digest requires nonempty well-formed engine Id and every workload Image, with exact image ID and configured-reference equality; missing, null, empty and malformed identities fail.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-B1"
+  },
+  {
+   "id": "U19-ACCEPT-B2",
+   "statement": "Marker-write-refused requires independent actual writer-lock readback for both codex and claude; an exception during observation before either verification cannot pass the final marker row.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-B2"
+  },
+  {
+   "id": "U19-ACCEPT-C1",
+   "statement": "All 15 U19 probe rows require their complete named fact table, invalidated before each fallible read; missing, false and read exceptions fail every required fact including repeated inspections.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-C1"
+  },
+  {
+   "id": "U19-ACCEPT-C2",
+   "statement": "Runner liveness is positively inspected before and after the native-scope helper; a stopped runner never calls the helper and cannot pass the row.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-C2"
+  },
+  {
+   "id": "U19-ACCEPT-C3",
+   "statement": "Host marker evidence is invalidated before each canary readback; a runner read EIO cannot retain an earlier passing marker row.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-C3"
+  },
+  {
+   "id": "U19-ACCEPT-C4",
+   "statement": "Reviewed image RepoDigests is a list of strings with exact digest membership; strings, mappings and mixed lists never pass.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-C4"
+  },
+  {
+   "id": "U19-ACCEPT-D1",
+   "statement": "The cleanup row requires final containers, volumes, networks and proxy absence in STEP_FACTS; unavailable remains an additional veto.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-D1"
+  },
+  {
+   "id": "U19-ACCEPT-D2",
+   "statement": "A full fake probe run records every produced fact key, including replacements and transient writes; each belongs to STEP_FACTS or the explicitly commented NOT_REQUIRED set. Negative CASES derive from STEP_FACTS.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-D2"
+  },
+  {
+   "id": "U19-ACCEPT-D3",
+   "statement": "Actual final inventory EIO, each resource leftover and each missing final fact fail the cleanup row through STEP_FACTS with the unavailable veto disabled.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-D3"
+  },
+  {
+   "id": "U19-ACCEPT-E1",
+   "statement": "Runner lifecycle EIO and false results at runtime.gone leave os_gone unproven and fail lost-runner-cleanup through STEP_FACTS alone with the unavailable veto disabled.",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-E1"
+  },
+  {
+   "id": "U19-ACCEPT-F2",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-F2",
+   "statement": "Mechanism-specific lost-runner cleanup: exact engine timeout or recorded watchdog identity, live runner, exact project/name orphan removal and independent death proof."
+  },
+  {
+   "id": "U19-ACCEPT-F1",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-F1",
+   "statement": "Proxy read-back requires running-process CapEff, NoNewPrivs, seccomp mode and pinned applied OCI profile, effective cgroup limits and refused in-workload signal with unchanged proxy identity/policy."
+  },
+  {
+   "id": "U19-ACCEPT-F3",
+   "source": "tests/requirements/s26-golive-u19.json#U19-ACCEPT-F3",
+   "statement": "Both workload networks explicitly refuse every proxy admin/control and credential/store path with HTTP 403; unavailable, timeout and unknown errors fail."
+  },
+  {
+   "id": "U19-proxy-admin-unreachable",
+   "source": "tests/requirements/s26-golive-u19.json#U19-proxy-admin-unreachable",
+   "statement": "GL-CON-11 / GL-LIVE-1: codex_admin_refused, codex_store_refused, claude_admin_refused, claude_store_refused must all be positively observed. Live proof remains U21."
+  }
+ ]
+}

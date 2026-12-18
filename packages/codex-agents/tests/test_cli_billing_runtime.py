@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 
 from tests import test_account_billing_jobs as fixtures
+from tests.support import test_bound
 from tests import test_bridge as bridge_fixtures
 from codex_agents.account_ingress import AccountIngress, AccountIngressLimits
 from codex_agents.account_service import AccountService
@@ -33,6 +34,8 @@ class CliBillingRuntimeTests(unittest.TestCase):
         # TESTSPEED-4: the fresh CLIs share one bytecode cache outside the source tree, so only the first compiles.
         cls.bytecode = tempfile.mkdtemp(prefix='cli-pyc-')
         cls.addClassCleanup(shutil.rmtree, cls.bytecode, ignore_errors=True)
+        from tests.helper_pins import shared_fixture_authority
+        cls.authority = shared_fixture_authority()
 
     def setUp(self):
         fixtures.AccountBillingJobTests.setUp(self)
@@ -73,7 +76,7 @@ class CliBillingRuntimeTests(unittest.TestCase):
         self.ingress.pump_owner()
 
     def wait(self, predicate):
-        end = time.monotonic()+15
+        end = time.monotonic()+test_bound(15)
         while not predicate():
             self.pump()
             self.assertLess(time.monotonic(), end, 'bounded billing CLI progress expired')
@@ -87,6 +90,7 @@ class CliBillingRuntimeTests(unittest.TestCase):
             env['CODEX_THREAD_ID'] = 'fixture-billing-primary'
         else:
             env.update(CLAUDECODE='1', CLAUDE_CODE_SESSION_ID='fixture-billing-primary')
+        env['COCOLO_TEST_FIXTURE_AUTHORITY'] = self.authority  # D1758: one installed fixture, not one per fresh CLI
         env['COCOLO_TEST_ENDED_SERVICE_STARTS'] = '1'  # TESTSPEED-3: no collector runs here, so its start ends at once
         env.update(environment or {})
         args = [] if identity is None else ['--request-id', identity]
@@ -250,6 +254,7 @@ class CliBillingRuntimeTests(unittest.TestCase):
         code, alone = self.take(self.start(identity='probe-after-overlap'))
         self.assertEqual((0, None), (code, alone.get('reason_code')), alone)
 
+    @__import__('test_framework').requirements('CIF-3', why_not_scenario='Real fresh CLI process against the real account service; only the fixed time bound scales on CI.')
     def test_second_project_fresh_cli_observes_while_first_probe_process_is_held(self):
         # The first probe is held until the test lets it go, however long a fresh CLI process takes to start
         # on a slow machine (TESTSPEED-5: a gate file, not a fixed 8 s sleep every run pays).
@@ -268,7 +273,7 @@ class CliBillingRuntimeTests(unittest.TestCase):
         start = time.monotonic()
         code, observed = self.take(self.start(root=second_root, billing=False))
         self.assertEqual(0, code, observed)
-        self.assertLess(time.monotonic()-start, 6)
+        self.assertLess(time.monotonic()-start, test_bound(6))
         self.assertIsNone(first.poll())  # Answered while the first probe was still held.
         gate.write_text('go')
         self.assertEqual(0, self.take(first)[0])

@@ -911,7 +911,7 @@ class ReviewRegressionTests(ReplayFixture):
         self.assertEqual((1, 1, 1), self.counts())
 
     def test_driver_observer_rejects_a_later_uncommitted_or_incomplete_settlement(self):
-        from tests.test_publication_replay_driver import StoppedInstanceOrderTests
+        from tests.test_publication_replay_driver_b import StoppedInstanceOrderTests
         observer = StoppedInstanceOrderTests(methodName='runTest')
         observer.store_rows = lambda: dict(terminals=1, usage=1, material=0, states=['committed'])
         bad_later = [('settle', ('committed',), 'target'), ('settled', 'target'),

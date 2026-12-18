@@ -4,6 +4,7 @@ import io
 import json
 import subprocess
 import threading
+import tempfile
 import unittest
 from unittest import mock
 import tests.support  # noqa: F401
@@ -38,6 +39,9 @@ class FakeProcess:
 
 class CodexGateTests(unittest.TestCase):
     __why_not_scenario__ = "Isolates the gate/transport boundary; admitted container write runs remain disabled pending S26/S28 and live owner proof."
+    def setUp(self):
+        self.codex_home = self.enterContext(tempfile.TemporaryDirectory())
+
     def transport(self, owner=None, **options):
         module = importlib.import_module('codex_agents.adapters.codex_gate')
         gate, journal = server('codex', owner=owner)
@@ -138,7 +142,7 @@ class CodexGateTests(unittest.TestCase):
             return fake
         gate, _ = server('codex')
         session = CodexAdapter().open_gate_session(gate, executable='/trusted/codex', cwd='/workspace',
-            environ={'CODEX_HOME': '/isolated'}, model='fixture', effort='high', prompt='edit', popen=popen,
+            environ={'CODEX_HOME': self.codex_home}, model='fixture', effort='high', prompt='edit', popen=popen,
             read_chunk=lambda process, timeout: process.chunks.pop(0) if process.chunks else b'')
         argv, kwargs = launches[0]
         self.assertEqual(argv, ['/trusted/codex', 'app-server',
@@ -148,7 +152,7 @@ class CodexGateTests(unittest.TestCase):
             '--disable', 'computer_use', '--disable', 'in_app_browser', '--disable', 'hooks',
             '--disable', 'skill_mcp_dependency_install',
             '-c', 'features.multi_agent_v2={enabled=false,disable_native_tools=true}',
-            '-c', 'web_search="disabled"', '--listen', 'stdio://'])
+            '-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0', '--listen', 'stdio://'])
         self.assertTrue(kwargs['start_new_session'])
         emitted = self.wire(fake)
         params = next(m['params'] for m in emitted if m.get('method') == 'thread/start')
@@ -297,6 +301,6 @@ class CodexGateTests(unittest.TestCase):
                     mock.patch('codex_agents.adapters.codex_gate.subprocess.Popen', side_effect=OSError('unavailable')) as popen:
                 with self.assertRaises((ValueError, OSError)):
                     CodexAdapter().open_gate_session(gate, executable=executable, cwd='/workspace',
-                        environ={'CODEX_HOME': '/isolated'}, model='fixture', effort='high', prompt='edit')
+                        environ={'CODEX_HOME': self.codex_home}, model='fixture', effort='high', prompt='edit')
                 self.assertTrue(gate.closed)
                 self.assertEqual(popen.call_count, 0 if executable.startswith('/wrong') else 1)

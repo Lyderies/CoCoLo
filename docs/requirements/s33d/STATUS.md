@@ -59,3 +59,7 @@ file. All tests fake execution/native tools. No existing assertions changed.
 Final verification: named runner 21 tests in 6.8 s, metadata_errors: [], failed_units: [].
 Full repository ruff passes; two registry generations byte-identical (SHA-256 in
 GENERATE-round2.log). YAML and 3 bash blocks parsed without execution.
+
+## Raw evidence removed (decision 1017)
+
+14 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): ASSERTION-AUDIT.log, GENERATE-round2.log, GREEN-round2.log, GREEN.log, INTERMEDIATE-round2.log, RED-digest-mutation.log, RED-envelope.log, RED-installer-reader.log, RED-round2.log, RED.log, RUFF-round2.log, RUNNER-round2.log, RUNNER.log, WORKFLOW-round2.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

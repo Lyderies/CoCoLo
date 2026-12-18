@@ -1612,7 +1612,6 @@ class StateRootTests(unittest.TestCase):
             with self.assertRaisesRegex(attest.AttestError, "a folder above the learning state"):
                 attest.default_state_root()
 
-    @unittest.skipUnless(os.path.exists("/usr/bin/ssh-keygen"), "needs ssh-keygen")
     def test_the_legacy_report_shows_the_signer_key_and_whether_it_is_yours(self) -> None:
         legacy = self.home / "Library" / "Application Support" / "codex-agents"
         environment = {"HOME": str(self.home), "XDG_STATE_HOME": str(self.home / ".local" / "state")}
@@ -1621,25 +1620,37 @@ class StateRootTests(unittest.TestCase):
                 mock.patch.object(attest, "ACCOUNT_HOME", str(self.home)):
             self.assertEqual(attest.legacy_state_report(), {"present": False})
             legacy.mkdir(parents=True, mode=0o700)
-            keys = {}
-            for name in ("owner", "other"):
-                subprocess.run(["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f",
-                                str(self.home / name)], check=True, capture_output=True)
-                keys[name] = (self.home / f"{name}.pub").read_text().split()
+            # Public-only serialization fixtures from LegacyDisplayTests: x * 32
+            # and bytes(range(32)). Neither input has a generated private half.
+            keys = {
+                "owner": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4".split(),
+                "other": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f".split(),
+            }
+            owner_shown = "ssh-ed25519 SHA256:lA19YOwnA8sKEBzmWH//YfBfLIamgNX1CzTbbjRJ13M"
+            other_shown = "ssh-ed25519 SHA256:ZkAslGjFiUHdGf/WUL8rQvkib4PTvQatUV0OUQSncCA"
+            self.assertNotEqual(keys["owner"], keys["other"])
+            self.assertNotEqual(owner_shown, other_shown)
             signers = f"codex-agents-owner {keys['owner'][0]} {keys['owner'][1]}\n".encode()
             (legacy / "owner-allowed-signers").write_bytes(signers)
             report = attest.legacy_state_report()
             self.assertEqual(report["signers_sha256"], hashlib.sha256(signers).hexdigest())
             self.assertRegex(report["signer_key"], r"^ssh-ed25519 SHA256:[A-Za-z0-9+/]+$")
+            self.assertEqual(report["signer_key"], owner_shown)
             self.assertRegex(report["created"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
             self.assertIsNone(report["current_key"])
             self.assertIsNone(report["match"])
             (self.home / ".ssh").mkdir(mode=0o700)
             pub = self.home / ".ssh" / "codex-agents-owner.pub"
             pub.write_text(" ".join(keys["owner"]) + "\n")
-            self.assertTrue(attest.legacy_state_report()["match"])
+            report = attest.legacy_state_report()
+            self.assertTrue(report["match"])
+            self.assertEqual(report["signer_key"], owner_shown)
+            self.assertEqual(report["current_key"], owner_shown)
             pub.write_text(" ".join(keys["other"]) + "\n")
-            self.assertFalse(attest.legacy_state_report()["match"])
+            report = attest.legacy_state_report()
+            self.assertFalse(report["match"])
+            self.assertEqual(report["signer_key"], owner_shown)
+            self.assertEqual(report["current_key"], other_shown)
             # A planted type field is never echoed; no signer file approves "none".
             (legacy / "owner-allowed-signers").write_bytes(b"codex-agents-owner \x1b[31mevil AAAA\n")
             self.assertIsNone(attest.legacy_state_report()["signer_key"])
@@ -2005,6 +2016,14 @@ class ProjectRuntimeTests(unittest.TestCase):
 
     def test_the_cores_own_socket_is_allowed_and_nothing_that_only_looks_like_it(self) -> None:
         import socket as socket_module
+        # The wrapper's temporary root can exceed macOS's AF_UNIX pathname limit.
+        # Keep only this socket fixture under the real, short system temporary root.
+        socket_base = Path(tempfile.mkdtemp(prefix="as-", dir=Path("/tmp").resolve()))
+        self.addCleanup(shutil.rmtree, socket_base, True)
+        socket_base.chmod(0o700)
+        short_project = socket_base / "p"
+        shutil.copytree(self.project, short_project)
+        self.project = short_project
         orchestration = self.project / ".codex/orchestration"
         path = orchestration / "core.sock"
         server = socket_module.socket(socket_module.AF_UNIX)
@@ -2416,6 +2435,12 @@ class PassphraseRetryTerminalTests(unittest.TestCase):
     )
 
     def test_the_real_signer_signs_the_approved_bytes_from_memory(self) -> None:
+        # The disposable verifier imports the real launch checks. Its explicit
+        # fixture state is separate from the account's default session directory.
+        folder = self.home
+        for part in (".local", "state", "codex-agents"):
+            folder /= part
+            folder.mkdir(mode=0o700)
         (self.project / ".codex/orchestration/cli.py").write_text(
             self.SIGNING_CLI.format(orchestration=str(_ORCHESTRATION)))
         (self.bundle / ".codex/orchestration/cli.py").write_text(

@@ -15,20 +15,84 @@ from pathlib import Path
 import secrets
 import stat
 import re
-import subprocess
 import sys
 
 from .collector_paths import CollectorPaths, StateError, default_state_root
+from .dispatch_api import cause_detail
 from .host_paths import redact_home
 
 _DIGEST = re.compile(r'[0-9a-f]{64}')
-_SPEC_KEYS = {'id', 'summary', 'packet', 'context', 'objective', 'verify_objective', 'expected_output', 'evidence'}
+_CAPACITY_FIELDS = frozenset({'admission_room', 'result_blockers'})
+_SPEC_KEYS = {'id', 'summary', 'packet', 'context', 'objective', 'verify_objective', 'expected_output', 'evidence',
+              'task'}
+_TASK_KEYS = {'type', 'risk', 'reason', 'prior_findings'}
+_TASK_RISKS = ('low', 'medium', 'high')
+
+# S46r (RT-2; owner decisions 1357, 1358, 1361): the routing facts of each review job type. The worker task takes its
+# row and the spec's risk; the policy then picks the model (RESEARCH-0.4.0-model-routing-deep.md section 5).
+# Columns: family, operation, complexity, ambiguity, context_breadth, acceptance_strength, deterministic_validation.
+REVIEW_TYPES = {
+    'lookup': ('inventory', 'exploration', 'low', 'known', 'repository', 'independent_judgment', False),
+    'summary': ('inventory', 'exploration', 'low', 'known', 'narrow', 'independent_judgment', False),
+    'bounded_research': ('research', 'exploration', 'medium', 'known', 'repository', 'independent_judgment', False),
+    'open_research': ('research', 'exploration', 'high', 'partial', 'cross_system', 'independent_judgment', False),
+    'confirmation': ('coding', 'review', 'low', 'known', 'narrow', 'independent_judgment', False),
+    'code_review': ('coding', 'review', 'high', 'known', 'repository', 'independent_judgment', False),
+    'design_review': ('planning', 'review', 'high', 'high', 'cross_system', 'independent_judgment', False),
+    'security_review': ('security', 'review', 'medium', 'known', 'repository', 'independent_judgment', False),
+    'verification': ('verification', 'review', 'medium', 'known', 'narrow', 'deterministic', True),
+}
+_NEEDS_REASON = {'security_review', 'design_review'}
+
+
+def _task_ok(block) -> bool:
+    """RT2-REVIEW-1: the spec's closed task object."""
+    return (type(block) is dict and set(block) == _TASK_KEYS
+            and type(block['type']) is str and block['type'] in REVIEW_TYPES
+            and type(block['risk']) is str and block['risk'] in _TASK_RISKS
+            and type(block['reason']) is str
+            and (bool(block['reason'].strip()) or (block['type'] not in _NEEDS_REASON and block['risk'] != 'high'))
+            and type(block['prior_findings']) is list
+            and all(type(item) is str and item.strip() for item in block['prior_findings'])
+            and (block['type'] != 'confirmation' or bool(block['prior_findings']))
+            # A security review is always high risk: below it, its verifier child would fall to a weaker model.
+            and (block['type'] != 'security_review' or block['risk'] == 'high'))
+
+
+def _base_task(task_id, objective, owned_paths, risk):
+    return {'id': task_id, 'objective': objective, 'risk': risk, 'routing_evidence_refs': [], 'meaningful': True,
+            'independent_parts': 1, 'parallel_safe': False, 'failed_attempts': 0, 'failure_events': [],
+            'owned_paths': list(owned_paths)}
+
+
+def review_task(task_id, block, objective, owned_paths):
+    """RT2-REVIEW-2: the worker task for a review job type at the spec's risk."""
+    family, operation, complexity, ambiguity, breadth, acceptance, deterministic = REVIEW_TYPES[block['type']]
+    return {**_base_task(task_id, objective, owned_paths, block['risk']), 'family': family, 'operation': operation,
+            'complexity': complexity, 'ambiguity': ambiguity, 'context_breadth': breadth,
+            'acceptance_strength': acceptance, 'deterministic_validation': deterministic}
+
+
+def verifier_task(task_id, block, objective, owned_paths, worker_provider, worker_digest):
+    """RT2-REVIEW-3: the verifier task names the worker's family and keeps the spec's risk."""
+    return {**_base_task(task_id, objective, owned_paths, block['risk']), 'family': 'verification',
+            'operation': 'review', 'complexity': 'medium', 'ambiguity': 'known', 'context_breadth': 'narrow',
+            'acceptance_strength': 'independent_judgment', 'deterministic_validation': False,
+            'verification_for_family': REVIEW_TYPES[block['type']][0],
+            'verification_for_shape': {
+                'confirmation': 'exploratory', 'code_review': 'judgment',
+                'design_review': 'synthesis', 'security_review': 'default',
+            }.get(block['type']),
+            'verification_for_provider': worker_provider, 'verification_for_outcome': worker_digest}
 
 
 class ReviewError(RuntimeError):
-    def __init__(self, reason_code: str, detail: str = '') -> None:
+    def __init__(self, reason_code: str, detail: str = '', *, cause=None) -> None:
         self.reason_code, self.detail = reason_code, detail
-        super().__init__(reason_code)
+        # Fixed diagnostic fields for the outer learning-review reply.
+        self.cause = cause
+        super().__init__('The selected CoCoLo login is busy; retry later.'
+                         if reason_code == 'cocolo_login_busy' else reason_code)
 
 
 def check_spec(spec, project_root: Path) -> None:
@@ -41,7 +105,8 @@ def check_spec(spec, project_root: Path) -> None:
               and type(spec['evidence']) is list and spec['evidence']
               and all(type(item) is dict and set(item) == {'id', 'description'}
                       and type(item['id']) is str and item['id'] and type(item['description']) is str
-                      and item['description'] for item in spec['evidence']))  # F5
+                      and item['description'] for item in spec['evidence'])  # F5
+              and _task_ok(spec['task']))
         if ok:
             root = Path(project_root).resolve()
             packet = (root / spec['packet']).resolve()
@@ -52,16 +117,199 @@ def check_spec(spec, project_root: Path) -> None:
         raise ReviewError('review_invalid_spec')
 
 
-def project_cli(project_root: Path):
-    """The default caller: this project's installed CLI, isolated, one JSON reply per call."""
-    def call(name, *args):
-        done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
-                               '.codex/orchestration/cli.py', name, *args],
-                              cwd=project_root, capture_output=True, text=True)
+class _RefusalRuleError(ValueError):
+    """A refusal rejected by a named RU-1 rule."""
+
+
+def _unique_reply(pairs):
+    reply = dict(pairs)
+    if len(reply) != len(pairs):
+        raise _RefusalRuleError('duplicate_key')
+    return reply
+
+
+def _refused_step(name, reply, returncode):
+    from .capacity_diagnostics_contracts import checked_capacity_diagnostics
+    from .client_runtime import RECHECK_REASONS, START_REASONS
+    from .contracts import RESULT_VALIDATION_REASON_CODES
+    from .dispatch_api import DISPATCH_CAUSES, DISPATCH_REASONS
+    from .history_contracts import HISTORY_REASON_CODES, HistoryError
+    from .refusal_steps import EXACT, next_step
+
+    required = {'ready', 'reason_code', 'error', 'next_step'}
+    allowed = required | {'cause', 'detail'}
+    if type(reply) is not dict:
+        raise _RefusalRuleError('invalid_envelope')
+    has_capacity = reply.get('reason_code') == 'result_capacity_busy' and _CAPACITY_FIELDS <= reply.keys()
+    if has_capacity:
+        allowed |= _CAPACITY_FIELDS
+    if (not required <= reply.keys() <= allowed
+            or reply['ready'] is not False
+            or any(type(reply[key]) is not str for key in ('reason_code', 'error', 'next_step'))
+            or (reply.get('detail') is not None and type(reply['detail']) is not str)):
+        raise _RefusalRuleError('invalid_envelope')
+    if has_capacity:
         try:
-            return json.loads(done.stdout)
+            checked_capacity_diagnostics({key: reply[key] for key in _CAPACITY_FIELDS} | {'recovery_runs': []})
+        except HistoryError:
+            raise _RefusalRuleError('invalid_envelope') from None
+    cause = reply.get('cause')
+    if 'cause' in reply and (type(cause) is not str or cause not in DISPATCH_CAUSES):
+        raise _RefusalRuleError('unknown_cause')
+    code = reply['reason_code']
+    if code == 'cocolo_login_busy':
+        if name == 'learning-open-host-run' and returncode == 2 and reply.keys() == required:
+            return {'ready': False, 'reason_code': code}
+        raise _RefusalRuleError('unexpected_login_retry')
+
+    # The service contracts and explicit CLI refusals define the vocabulary.
+    # A family prefix in the guidance table does not establish a known code.
+    cli_codes = {'collector_code_stale', 'host_client_mismatch', 'observation_unavailable', 'open_failed',
+                 'orchestration_client_unavailable', 'probe_unavailable', 'project_service_other_version',
+                 'result_client_unavailable'}
+    if not any(code in codes for codes in (START_REASONS, DISPATCH_REASONS, HISTORY_REASON_CODES, RECHECK_REASONS,
+                                          RESULT_VALIDATION_REASON_CODES, EXACT, cli_codes)):
+        raise _RefusalRuleError('unknown_reason_code')
+    refusal = {'ready': False, 'reason_code': code, 'next_step': next_step(code), 'step': name}
+    if cause is not None:
+        refusal['cause'] = cause
+    if has_capacity:
+        refusal.update({key: reply[key] for key in _CAPACITY_FIELDS})
+    return refusal
+
+
+def _claude_primary_caller() -> bool:
+    """109v CRV-1..4: whether this review runs for a Claude primary and may run the project's installed CLI.
+
+    Only the existing host detection decides (CRV-3): it must name the Claude provider's host client. An unknown,
+    ambiguous or Codex host, a CoCoLo child session (CRV-4) and a runner inside a protected runtime copy (CRV-2)
+    keep the protected copy, whose own gates decide as in 0.8.108."""
+    from .child_launch import CHILD_SESSION_MARKER
+    from .hosts import HostClientUnknown, detect_host_client
+    from . import installed_helpers
+    from .host_commands import HostCommandError, bound_project_root
+    if CHILD_SESSION_MARKER in os.environ:
+        return False
+    try:
+        if bound_project_root(installed_helpers.RUNTIME_ROOT) is not None:
+            return False
+    except HostCommandError:
+        return False
+    try:
+        host = detect_host_client(os.environ)
+    except HostClientUnknown:
+        return False
+    registry, _ = installed_context()
+    claude = registry.providers.get('claude')
+    return claude is not None and host in claude['host_clients']
+
+
+# 110L: one table of time limits and reply caps for the steps `project_cli` runs. Every limit derives from the real
+# constants of the job it covers (the 15 s that every step once had cut a real dispatch, billing probe and operational
+# check; D1819). Imports are inside the functions: this module is imported without the client runtime.
+REVIEW_CHILD_BOUNDS = {'max_attempts': 2, 'max_steers_per_attempt': 1, 'max_no_progress_events': 2,
+                       'wait_seconds': 60, 'timeout_seconds': 1800, 'max_tool_calls': 30}
+STEP_MARGIN_SECONDS = 60          # slack over a job's own budget (process start, JSON, a slow disk)
+OPEN_STEP_SECONDS = 60            # open, record, close, route and the validation steps: local socket calls
+OPERATIONAL_CHECK_START_SECONDS = 30   # per check: snapshot, sandbox set-up and clean-up around its own timeout
+OPERATIONAL_CHECKS_MAX_SECONDS = 14_400  # the bound: a manifest asking for more is still stopped here
+STEP_REPLY_CAP = 2 << 20          # every review step's reply: headroom over its largest legitimate reply
+DISPATCH_REPLY_CAP = 3 << 20      # a dispatch reply carries a result of up to MAX_RESULT_BODY_BYTES (1 MiB) in a wrapper
+OTHER_STEP_LIMITS = (15, 1 << 20)  # a command that is not a review step (update check, inventory): unchanged
+REVIEW_STEPS = ('learning-open-orchestration', 'learning-route', 'validate-assignment', 'result-preflight',
+                'provider-observe', 'learning-open-host-run', 'dispatch', 'learning-record-host-result',
+                'learning-run-operational-checks', 'learning-record-operational-qa', 'learning-close-orchestration')
+
+
+def _dispatch_seconds() -> int:
+    from .client_runtime import DISPATCH_STOP_WAIT_SECONDS
+    from .contracts import effective_dispatch_limits
+    from .preparation_reasons import PREPARE_WAIT_SECONDS
+    bounds = {'bounds': dict(REVIEW_CHILD_BOUNDS)}
+    seconds, _ = effective_dispatch_limits(bounds, bounds)
+    # the prepare wait, then the child's own wait (seconds + 60, client_runtime._dispatch_enrolled), then the stop wait
+    return int(PREPARE_WAIT_SECONDS + seconds + 60 + DISPATCH_STOP_WAIT_SECONDS + 2 * STEP_MARGIN_SECONDS)
+
+
+def _operational_checks_seconds(project_root) -> int:
+    try:
+        raw = json.loads((Path(project_root) / '.codex/orchestration/operational-checks.json').read_text())
+        checks = [check for group in ('deterministic_checks', 'security_checks') for check in raw[group]]
+        total = sum(int(check['timeout_seconds']) + OPERATIONAL_CHECK_START_SECONDS for check in checks)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return OPEN_STEP_SECONDS + STEP_MARGIN_SECONDS  # the CLI itself refuses an unreadable manifest at once
+    return min(OPERATIONAL_CHECKS_MAX_SECONDS, total + STEP_MARGIN_SECONDS)
+
+
+def step_limits(name, args, project_root):
+    """(time limit in seconds, reply cap in bytes) for one step `project_cli` runs, from the job's real budget (110L-1,
+    110L-2). Commands that are not review steps keep the old 15 s and 1 MiB."""
+    if name == 'dispatch':
+        return _dispatch_seconds(), DISPATCH_REPLY_CAP
+    if name == 'provider-observe':
+        from .bridge import PROBE_DEADLINE_SECONDS
+        # a plain observation waits on the account socket up to 60 s; a billing probe on the probe's own deadline
+        return (PROBE_DEADLINE_SECONDS if '--billing-probe' in args else 60) + STEP_MARGIN_SECONDS, STEP_REPLY_CAP
+    if name == 'learning-run-operational-checks':
+        return _operational_checks_seconds(project_root), STEP_REPLY_CAP
+    if name in REVIEW_STEPS:
+        return OPEN_STEP_SECONDS, STEP_REPLY_CAP
+    return OTHER_STEP_LIMITS
+
+
+def project_cli(project_root: Path, *, diagnose_refusals=False):
+    """The default caller: this project's installed CLI, isolated, one JSON reply per call.
+
+    A Codex primary (and any host that is not plainly Claude) runs the verified protected copy's CLI, whose session
+    guard decides. A Claude primary (109v CRV-1) runs the project's installed CLI after the protected copy has been
+    byte-checked once against the project's installed files; the copy is pinned, the project files are not locked, so
+    a check-to-exec window remains (no wider than the Claude primary's own direct, unchecked CLI calls).
+
+    The review stage enables diagnostics for its saved and outer command replies.
+    """
+    def unreadable(name, rule):
+        refusal = {'ready': False, 'reason_code': 'review_step_unreadable'}
+        if diagnose_refusals:
+            refusal.update(step=name, rejection_rule=rule)
+        return refusal
+
+    def call(name, *args):
+        from .installed_helpers import protected_helper
+        from .immutable_import import parse_json
+        from . import runner_proc
+        with protected_helper('cli.py', project_root) as helper:
+            if _claude_primary_caller():
+                target, cwd = Path(project_root) / '.codex/orchestration/cli.py', Path(project_root)
+            else:
+                target, cwd = helper, helper.parent
+            timeout, cap = step_limits(name, args, project_root)
+            done = runner_proc.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+                                    str(target), name, *args],
+                                   cwd=cwd, timeout=timeout, limit=cap)
+        if done.timed_out:
+            return unreadable(name, 'step_timeout')
+        if done.cut:
+            return unreadable(name, 'output_cut')
+        if done.returncode is None or done.returncode < 0:
+            return unreadable(name, 'unconfirmed_exit')
+        try:
+            if done.returncode == 0:
+                reply = parse_json(done.stdout)
+                if type(reply) is not dict or reply.get('ready') is not False:
+                    return reply
+            # Refusals require unique fields even when the child exits successfully.
+            reply = parse_json(done.stdout, object_pairs_hook=_unique_reply)
+        except _RefusalRuleError as error:
+            return unreadable(name, str(error))
         except (ValueError, RecursionError):
-            return {'ready': False, 'reason_code': 'review_step_unreadable'}
+            return unreadable(name, 'invalid_json')
+        try:
+            return _refused_step(name, reply, done.returncode)
+        except _RefusalRuleError as error:
+            return unreadable(name, str(error))
+        except Exception:
+            # The refusal vocabulary imports and fixed guidance lookup can fail independently of JSON parsing.
+            return unreadable(name, 'refusal_guidance_unavailable')
     return call
 
 
@@ -69,7 +317,7 @@ def record_round(project_root, review_id, results, *, now_ms=None):
     """S35 HM-S1 (decision 641 HIGH-3): a review round with both results is a durable review record in the
     project's runner records: its id, the primary's declared step, the time and the highest severity the results
     state (a level only, never their text). Only a project the runner manages (.orch exists) gets one; a record
-    that cannot be written never stops the review."""
+    that cannot be written never stops the review. A4D-4: written by `finish`, after both stage bindings verified."""
     import time
     from . import spiral_records
     from .health_spiral_drift import InputInvalid
@@ -100,7 +348,7 @@ def run(step, spec, work_dir, project_root, *, cli=None, status='completed', sta
 def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
     project_root = Path(project_root).resolve()  # F3: absolute before any step
     check_spec(spec, project_root)
-    cli = cli or project_cli(project_root)
+    cli = cli or project_cli(project_root, diagnose_refusals=True)
     work = Path(work_dir).resolve()
     work.mkdir(parents=True, exist_ok=True)
     if not work.is_dir():
@@ -200,18 +448,24 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
         # dispatched result before digesting it, so this changes no digested body; if it ever did, the record
         # step refuses the mismatch (the review stops; the path never sits in a passing review).
         reply = redact_home(cli(name, *args))
+        if type(reply) is dict and reply.get('ready') is False and ('cause' in reply or 'detail' in reply):
+            # D-CAP-1 round 3 (DCAP1-15): a refused step's cause fields are saved only as approved codes.
+            reply = {**reply, **{name: cause_detail(reply[name]) for name in ('cause', 'detail') if name in reply}}
         save(out, reply)
         if type(reply) is not dict or reply.get('ready') is False or reply.get('valid') is False:
             code = reply.get('reason_code') if type(reply) is dict else None
-            raise ReviewError(code if type(code) is str else 'review_step_refused', name)
+            cause = None
+            if type(reply) is dict:
+                if cause_detail(reply.get('cause')) is not None:
+                    cause = {'cause': reply['cause']}
+                    if 'detail' in reply:
+                        cause['detail'] = cause_detail(reply['detail'])
+                if code == 'review_step_unreadable' and reply.get('ready') is False and 'rejection_rule' in reply:
+                    cause = {'rejection_rule': reply['rejection_rule']}
+                if code == 'result_capacity_busy' and _CAPACITY_FIELDS <= reply.keys():
+                    cause = {**(cause or {}), **{key: reply[key] for key in _CAPACITY_FIELDS}}
+            raise ReviewError(code if type(code) is str else 'review_step_refused', name, cause=cause)
         return reply
-
-    def task(task_id, family, objective, extra=None):
-        return {'id': task_id, 'objective': objective, 'family': family, 'complexity': 'medium', 'risk': 'high',
-                'operation': 'review', 'ambiguity': 'known', 'context_breadth': 'narrow',
-                'acceptance_strength': 'independent_judgment', 'routing_evidence_refs': [], 'meaningful': True,
-                'deterministic_validation': False, 'independent_parts': 1, 'parallel_safe': False,
-                'failed_attempts': 0, 'failure_events': [], 'owned_paths': [spec['packet']], **(extra or {})}
 
     def assignment(task_id, route, objective, context):
         return {'assignment_id': task_id + '-a1', 'task_id': task_id, 'objective': objective,
@@ -219,8 +473,7 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
                 'effort': route['effort'], 'attempt': 1, 'meaningful': True, 'owned_paths': [spec['packet']],
                 'context': context, 'permissions': grant, 'expected_output': spec['expected_output'],
                 'required_evidence': spec['evidence'], 'verification_required': route['verification_required'],
-                'bounds': {'max_attempts': 2, 'max_steers_per_attempt': 1, 'max_no_progress_events': 2,
-                           'wait_seconds': 60, 'timeout_seconds': 1800, 'max_tool_calls': 30},
+                'bounds': dict(REVIEW_CHILD_BOUNDS),
                 'stopping_conditions': ['Every requirement is assessed from the packet with line references.'],
                 'prohibited_actions': ['Changing any file.']}
 
@@ -301,24 +554,21 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
 
     if step == 'worker':
         orchestration = call('orchestration.json', 'learning-open-orchestration', *root)['orchestration_handle']
-        worker = child('', task(spec['id'], 'security', spec['summary']), spec['objective'], spec['context'],
-                       orchestration)
+        worker = child('', review_task(spec['id'], spec['task'], spec['summary'], [spec['packet']]),
+                       spec['objective'], spec['context'], orchestration)
         save('worker.json', worker)
         return worker
     if step == 'verify':
         orchestration, worker = load('orchestration.json')['orchestration_handle'], load_stage('worker.json', '')
-        verifier = child('v', task(spec['id'] + '-verify', 'verification',
-                                   'Independently check the recorded review: ' + spec['summary'],
-                                   {'verification_for_family': 'security',
-                                    'verification_for_provider': worker['provider'],
-                                    'verification_for_outcome': worker['digest']}),
+        # RT2-REVIEW-3 (review round 1, gap a): the verifier is routed from the job type and risk recorded at the
+        # worker step; a spec whose task now builds another worker task is refused before any verifier is routed.
+        if load('task.json') != review_task(spec['id'], spec['task'], spec['summary'], [spec['packet']]):
+            raise ReviewError('review_task_changed', 'task.json')
+        verifier = child('v', verifier_task(spec['id'] + '-verify', spec['task'],
+                                            'Independently check the recorded review: ' + spec['summary'],
+                                            [spec['packet']], worker['provider'], worker['digest']),
                          spec['verify_objective'], [worker['digest']], orchestration)
         save('verifier.json', verifier)
-        try:
-            results = (load('result.json'), load('vresult.json'))
-        except (ReviewError, OSError, ValueError):
-            results = ()
-        record_round(project_root, spec['id'], results)
         return verifier
     if step == 'finish':
         # Both stages are checked against the files they were made from (so the assignment and result paths
@@ -332,6 +582,9 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
                   checks['check_receipt'], '--evaluator-assignment', str(work / 'assignment.json'),
                   '--evaluator-result', str(work / 'result.json'), '--verifier-assignment',
                   str(work / 'vassignment.json'), '--verifier-result', str(work / 'vresult.json'))
+        # A4D-4: the durable review record holds a severity read from the two results; it is written only now,
+        # after both stage bindings (which cover each result body) verified and the host recorded QA over them.
+        record_round(project_root, spec['id'], (load('result.json'), load('vresult.json')))
         call('close.json', 'learning-close-orchestration', *root, '--orchestration-handle',
              load('orchestration.json')['orchestration_handle'], '--status', status)  # F4
         return {'checks_passed': checks.get('checks_passed'), 'accepted': qa.get('accepted')}

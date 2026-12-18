@@ -68,6 +68,10 @@ class RecordRefusedTests(StarterBase):
     @requirements('E2c-10', why_not_scenario=SCENARIO)
     def test_E2c_10_after_the_collector_s_loss_an_unrecorded_child_keeps_its_claim_until_it_is_gone(self):
         pid, attempt, unserved = self.spawn_unrecorded()
+        # H-110-1: the host's own startup talks to the collector; a collector lost during it ends the host
+        # (runtime_unauthorized), and a child that is gone is rightly released. The loss comes once the host serves.
+        wait_for(self, lambda: self.serving('alpha'), 20,
+                 lambda: f'the host never served: {self.starts("alpha")} {self.events()[-6:]}')
         self.collector.kill()  # lost: no stop step runs
         self.collector.wait(10)
         self.collector = None
@@ -76,7 +80,8 @@ class RecordRefusedTests(StarterBase):
         self.launch(constants={'START_TIMEOUT_SECONDS': self.TIMEOUT, 'START_BACKOFF_FIRST_SECONDS': 60.0},
                     unserved=str(unserved), store={'WORKER_RESULT_SWEEP_SECONDS': 1.0})
         row = self.assert_kept_until_gone(pid, attempt, 4 * self.TIMEOUT + 15)
-        self.assertEqual(('failed', 'start_timeout'), (row['outcome'], row['reason']))
+        self.assertEqual(('failed', 'start_timeout'), (row['outcome'], row['reason']),
+                         f'{row} {self.events()[-8:]}')  # D1745C: CI evidence for a released-then-restarted claim
 
 
 class OwnershipTests(StarterBase):

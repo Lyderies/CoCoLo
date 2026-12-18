@@ -26,3 +26,7 @@ Open for the primary:
    records have a unit and a time only). A writer (the runner at each launch, and the primary updating priority.json when a step
    merges) and the collector wiring (it must know each project's records directory; same site as S35's HM-S1..S5) are follow-ups.
 2. VERSION bump and runtime digest record (test_runtime_release) at the batch.
+
+## Raw evidence removed (decision 1017)
+
+2 raw evidence file(s) were kept in this folder (2026-11-28): R2-red.txt, red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

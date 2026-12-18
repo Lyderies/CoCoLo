@@ -60,3 +60,7 @@ cover build-file references and residual encoded/split secrets, as recorded in
 `s23.md`. This unit enables no launch or landing.
 
 Durable evidence: `round2-evidence.json`, raw red/runner logs and `.run.json` files.
+
+## Raw evidence removed (decision 1017)
+
+10 raw evidence file(s) were kept in this folder (2026-11-28 to 2026-12-04): green.txt, isolation-red.txt, red.txt, round2-first-green.txt, round2-green.txt, round2-guard-green.txt, round2-guard-timings.json, round2-guard-timings.json.run.json, round2-red.txt, round2-timings.json. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

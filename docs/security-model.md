@@ -45,17 +45,62 @@ and tools installed under your home folder, which the rule then runs.
 
 - **Subscription only.** Admission fails closed on an API key in the environment, an unreviewed client
   version, an identity or billing reading over 30 minutes old, a non-subscription plan, a missing
-  attestation, unknown or paid-usage billing, exhausted headroom (90% of a window) or a run cap, and
+  attestation, unknown or paid-usage billing, exhausted headroom (100% of a window, or a provider refusal) or a run cap, and
   re-checks at launch.
-- **Reviewed client versions only.** The installed routing policy admits Claude Code from 2.1.0 up to,
-  not including, 2.2.0, and Codex CLI from 0.164.0 up to, not including, 0.170.0. Codex 0.164.0 was
-  checked live; for 0.169.0 the launch surface was compared without a model call, and the live
-  containment check on 0.169.0 is part of this release's real-install trial. The release is not to be
-  published with that range unless the check passes; otherwise the upper bound goes back to 0.164.1.
+- **Reviewed client versions only.** The installed ranges are `>=2.1.0,<2.2.0` for Claude Code and
+  `>=0.164.0,<0.178.0` for Codex CLI. Codex 0.164.0, 0.169.0, 0.174.0 and 0.177.1 were checked live.
+  For 0.169.0, 0.174.0 and 0.177.1, the production launch denied sub-agent spawning, outside writes
+  and network access, suppressed skill MCP dependency installation and startup, and ignored planted
+  command rules and configuration. The 0.174.0 and 0.177.1 offline comparisons against 0.169.0
+  each used the same build and launch as their respective live checks. Other builds in the
+  range, including 0.175.x, 0.176.x and other 0.177.x builds, are admitted without live evidence.
+  A Codex child loads no project
+  instruction file (`-c project_doc_max_bytes=0` on every Codex model child): an `AGENTS.md` or
+  `AGENTS.override.md` in its working folder, or one above it, reached the child live on 0.169.0 and
+  0.174.0 before this setting (the export can carry a project's `AGENTS.md`) and none did with it; a
+  project `.codex/` folder (configuration, profile, instruction file, prompts, rules) was not loaded either
+  way. Both builds were compared and checked live again under this launch. This S47e instruction-isolation
+  evidence covers only 0.169.0 and 0.174.0; the earlier 0.177.1 containment evidence above is not proof of
+  instruction isolation on that build or other newer clients. The current pins and their history are unchanged.
+  A Claude child loads no user,
+  project or local setting source (`--setting-sources ""`), so a CLAUDE.md, AGENTS.md, `.claude/` file or
+  `.mcp.json` in its working folder is never read (the export never carries one either), and its
+  auto-memory is off (`autoMemoryEnabled: false` in CoCoLo's settings: a populated `MEMORY.md` in the
+  client's memory folder was loaded live without it; no caller variable that forces it back on reaches a
+  Claude child; and a child whose init frame still reports a memory source is stopped,
+  `init_memory_present`, in the bridge run, the billing probe and the runner session, whose process group
+  is stopped at once); the built-in
+  plugin `cc-plugin-verbs` (2.1.333 and later) is switched off, and the `ui_invalidate` frame those builds
+  may write before the init frame is ignored in its exact shape only. Under that launch Claude Code 2.1.337
+  (the newest release) was compared with 2.1.332 and checked live on the same build and launch (a planted
+  instruction file, setting, hook or MCP server was not loaded, run or started; no write, shell, web or
+  sub-agent tool was offered; nothing was kept outside the run's folders), and 2.1.332 was checked live
+  again. Other builds inside the range are admitted without their own check (owner decision 1128 A); a live
+  recheck runs before each release.
   A Claude child also needs Claude Code 2.1.311 or later, the first version shown to hold its result to
-  the result schema (`--json-schema`); an older one is refused before launch, or stopped at its first
+  the result schema (`--json-schema`); an older one is refused before launch, or stopped at its init
   frame (`init_client_unsupported`).
   Widening the range needs the same comparison and a live containment check first.
+  Managed policy is the one Claude source no launch setting removes. Its files on this machine (managed
+  settings, and the managed `CLAUDE.md` and `.claude/rules`) refuse every Claude launch, the runner
+  session included, before any process starts. The remote
+  managed settings and policy limits the client fetches for the signed-in account during a run
+  (`remote-settings.json`, `policy-limits.json` in its config folder; set by the account's organisation
+  administrator and signed by the provider) cannot be refused before a launch: they are an open channel at
+  that administrator tier. This applies only to organisation-managed accounts, whose administrator can set
+  such a policy; a personal subscription has no administrator and receives no organisation-set managed settings, hooks or
+  instructions (the personal account
+  checked live received `{}` as its remote managed settings, and policy limits holding only restriction
+  flags: no settings, hooks or instructions). What an organisation sends this way is outside CoCoLo's
+  control. What they change is stopped only where an init check runs and only when the
+  init frame shows it: the bridge run and the billing probe stop a child whose permission mode, plugins,
+  tools, MCP servers, model or memory differ; the runner session is stopped on memory only; anything else
+  (a managed hook, say) is not seen. The in-image container command is checked against its host plan by
+  the owned bridge reader. For prompt-only direct dispatch, the host checks its init frame for memory,
+  permission mode, plugins, tools and MCP servers; missing or malformed init also fails. The container
+  stop is attempted and tracked on failure; unconfirmed cleanup remains pending until OS death
+  proof is available. Containers remain OFF until the S26 go-live and its native and owner-live
+  acceptance gates are satisfied.
 - **Owner-signed attestation.** Per account in each project, you sign that extra usage and credit
   purchases are off, with your one passphrase-protected owner key. `attest.py` signs only the bytes it
   rebuilt from your answers, keys without a passphrase are refused, and signing runs without `ssh-agent`,
@@ -78,6 +123,10 @@ and tools installed under your home folder, which the rule then runs.
   rejected rate-limit event ([run health](how-it-works.md#run-health)).
 - **Capacity limits.** At most six children run at once on the machine and per provider account, and
   at most three in one project; no request can raise those installed limits ([capacity](how-it-works.md#capacity)).
+- **No orchestrator runner in 0.8.87.** The independent orchestrator runner (`cli.py orch run`) is not offered
+  until the S26 container go-live (owner decision 1048): its sessions and their children would run with your user's
+  rights and its custody records sit in a folder an agent can write. `orch run` refuses with one plain line and
+  starts nothing; `orch status`, `orch handoff-get` and `orch release-custody` still work.
 - **Your terminal cannot start work.** Commands from your own terminal, outside a Codex or Claude Code
   session, may read status and observe providers, but cannot start work or spend usage.
 - **Results bound in the ledger.** `dispatch` fences an invalid result and binds a digest of the one it
@@ -150,34 +199,84 @@ folder containing a set-up project.
 
 ## The orchestration guard
 
-Read-only agent work (review, research, design, planning, audit) runs only through CoCoLo (owner decision 1019).
-Setup installs a blocking guard that refuses every other way to start agent work from a primary session:
+**Not active in 0.8.86.** Agent-side enforcement (S53g) is not active in 0.8.86 (decision 1067, after the
+independent review refused it, decision 1037): setup installs no guard, no hooks and no managed policy;
+`scripts/enforce.py install` and `exception-add` refuse; the health check only says it is not offered. Nothing in
+this release stops an agent from starting work outside CoCoLo or from skipping the publish gate, and the publish
+gate defends against accidental publication only (decision 1040). Until S53g returns, the agent-side measure is the
+temporary project guard: a blocking hook a project's owner installs in that project, outside CoCoLo. If an earlier
+test build installed the guard in a project, setup leaves it as it is, reports it and prints the rollback command
+(`sh scripts/enforce-rollback.sh /path/to/project`, which moves the settings aside and deletes nothing).
+
+The rest of this section describes the guard's design as it was reviewed, kept for its redesign
+(docs/requirements/s53g/R3-INPUT.md); it is not what 0.8.86 does. Read-only agent work (review, research, design,
+planning, audit) is meant to run only through CoCoLo (owner decision 1019). When offered, the guard is a blocking hook
+that refuses every other way to start agent work from a primary session:
 
 - **What it refuses.** Claude's Agent and Task tools, Codex's `spawn_agent` and multi-agent tools, agent-launching
   MCP tools, and `codex exec` / `claude -p` in any shell form (quoted, with options first, behind `env`, `nohup`,
   `timeout`, `sudo`, `xargs`, `npx`, inside `sh -c`, `eval`, `$(...)`, heredocs, piped text or a script run by
   path). Text that only mentions the commands (`grep`, `echo`, commit messages) is not refused. Each refusal says
-  why and names `learning-review` / dispatch.
+  why and names `learning-review` / dispatch. It fails closed on what it cannot read: unparseable text, a program,
+  option, git setting or code known only when it runs (variables it cannot follow, substitutions, aliases, generated
+  code piped into a shell), a script it cannot read fully, and a file change whose target it cannot resolve.
+- **The publication gate.** It also refuses `--no-verify` / `-n` (found by git's own option grammar for each command,
+  so `-S` or `-m x` before it does not hide it), hooks-path and other git configuration outside a short allowlist in
+  every `git config` form (options or subcommands, any scope), alias definitions, running a configured alias whose
+  definition hides one of these (aliases are expanded and decided again), hook-skipping plumbing (`send-pack`,
+  `commit-tree`, `update-ref`), another git configuration source, and any change to `.git/hooks`, the configured hooks
+  folders or any configuration file git reads (repository, worktree, global, XDG, system and every include target),
+  whether by git or by an editor, `sed -i`, a redirection, `mv`, `cp` or `ln`. Configuration it cannot parse as git does
+  refuses every call that changes files until it is fixed.
+- **Paths and folders.** A changed file is resolved the way the kernel does (each symlink followed before a later
+  `..`); one it cannot resolve is refused. Deleting or moving a folder above a protected file (the project's `.claude`,
+  `.git`, the records folder) counts as changing the file. Normal work still passes: `find . -name '*.pyc' -delete`,
+  `rm -rf *` (a `*` does not match `.git`), `git rm -r --cached .`, reading, linting or committing the owner tool's
+  source, and `scripts/enforce.py status`. A committed `.claude/settings.json` is yours to edit in your own editor; the
+  guard refuses an agent that changes it, saying so.
+- **Scripts.** A script run by path, by a shell or by `source` is read with the call's own arguments, so a script that
+  passes them on (`exec "$@"`) does not hide `./run.sh codex exec x`. A launch reached through any script is never
+  covered by an exception grant. Text typed into a running Codex session (`write_stdin`) is limited to answers
+  (y/n/yes/no/q) and control keys, because each piece arrives on its own and a command split across pieces cannot be
+  seen.
 - **Where it lives.** The guard is a read-only copy in your records folder (`enforce/guard-<digest>.py`), outside
   every project. Claude gets it as a PreToolUse hook in the project's `.claude/settings.local.json` (never committed:
   it names this machine's paths). Setup also writes managed-policy files in `enforce/managed/` for you to install
   with admin rights: Claude's managed settings and Codex's `requirements.toml`. Only those make the guard
   independent of project settings and of Codex workspace trust; until then verify reports Claude as `project` and
-  Codex as `not_enforced`. Check the Codex requirement with a live probe before relying on it.
+  Codex as `not_enforced`. With the Codex requirement installed, verify says `managed-unprobed` until a recorded live
+  probe shows Codex runs the hook and refuses before the call. Setup also keeps `.claude/settings.local.json` out of
+  commits through `.git/info/exclude`, and names a Python path that survives upgrades.
 - **Fail closed.** Bad input, an unreadable policy, any error, a signal or the guard's own 4 s deadline refuse the
-  call; the hook command ends in `|| exit 2`, so a missing interpreter or guard file refuses too (every guarded
-  call, until setup runs again). Codex runs a call if the host itself kills a hook at its timeout; the guard's
-  deadline is set well below it.
+  call; the hook command ends in `|| exit 2`, so a missing interpreter refuses too. Before the guard runs, the hook's
+  launcher checks the guard file against the digest recorded at install and runs exactly the bytes it checked; a
+  missing or changed guard refuses every guarded call and says how to get back (run setup again, or the rollback in
+  docs/troubleshooting.md, which needs no Python). Codex runs a call if the host itself kills a hook at its timeout;
+  the guard's deadline is set well below it.
+- **Readiness.** Verify says Codex is `managed` only when a recorded live probe names the `codex` executable found now
+  and the version it reports now; after an upgrade it says `managed-unprobed` until the owner probes again. Setup
+  repairs a guard hook it finds under the wrong event, matcher, `async` or disabled. The managed Claude file setup
+  writes keeps the managed hooks already there; managed-only hooks turn your project and user hooks off.
 - **Exceptions.** Only you make them, in your own terminal: `scripts/enforce.py exception-add --reason ...
   --end-condition ...` prints a one-time grant for a named launch (for example a code-writing builder). It expires,
-  has a use limit and is recorded on use; `scripts/enforce.py status` lists them. A marker or a made-up grant is
-  refused, and the guard refuses an agent that tries to make an exception or edit the guard's files.
+  has a use limit and is recorded on use; `scripts/enforce.py status` lists them. A granted call must be exactly one
+  plain launch in the granted folder. A marker or a made-up grant is refused, and the guard refuses an agent that
+  tries to make or revoke an exception or change the guard's files, in any spelling; the owner tool also refuses to
+  run inside an agent session.
 - **The bypass alarm.** The guard records refusals, exception uses, sub-agent starts and sessions started inside
   another agent session (codes and digests only). The collector's health check raises `bypass_subagent_start` /
-  `bypass_nested_session` for unexcused ones, counts refused attempts, and reports a missing guard, interpreter or
-  unreadable log as degraded.
-- **What it cannot see.** Effects inside a program it allowed (a script that starts a client after it was read),
-  work a primary does itself with no child, and a launch from outside any guarded session.
+  `bypass_nested_session` for unexcused ones (an exception use excuses one start of the matching kind and host, by the
+  same session or parent agent), counts refused attempts, and reports as degraded a missing interpreter, a missing or
+  changed guard file, a lost guard folder on a machine where setup installed it, guard hooks removed or turned off,
+  missing or unreadable project records, a managed policy that no longer holds the guard, and a log that is
+  unreadable, truncated, edited (a hash chain over its lines) or whose record was deleted.
+- **What it cannot see.** Effects inside a program it allowed (a script that starts a client after it was read, a
+  program that is not a shell script), work a primary does itself with no child, and a launch from outside any
+  guarded session. A determined process of your user outside an agent session can rewrite the guard's records, its
+  log and the log's hash chain together (there is no secret key); the guard stops the agent sessions it guards from
+  doing that, not other programs. The Codex host's own hook timeout runs the call (fail-open), Codex's handling of
+  the managed requirement and of child hooks is unproven until the owner's live probe, and installing the managed
+  policy files is the owner's admin step.
 
 ## Trusted installation folders
 
@@ -259,11 +358,25 @@ These are accepted limits of this release. A report that shows one is worse than
   confirm a `control.stop` on its own (the confirm step is not a second factor). This is the owner's known
   boundary for 0.4.0 and is not changed in this release; keeping agents out of the records folder (their
   sandbox) is what separates them. Audit A2 (AUDIT-0.4.0-since-1124.md, finding A1) recorded it; an approval
-  path outside your user account is future work.
-- **Prompt content and a modified package.** Repository text, and your own `AGENTS.md` and Codex skills,
-  reach a child's prompt as instructions (never as authority). The protected copy is checked against
-  this package, not against a signature: an owner who installs a modified package gets that package
-  copied.
+  path outside your user account is future work. A child never inherits CoCoLo's own variables: an exported
+  `COCOLO_TOKEN`, `COCOLO_CORE_SOCKET` or any other `COCOLO_*` name is removed from every child's environment,
+  and only the process-custody markers pass (A2M1-1).
+- **Prompt content and a modified package.** Repository text and Codex skills reach a child's prompt as
+  instructions (never as authority); a project's `AGENTS.md` does not. The protected copy is checked against
+  this package, not against a signature: an owner who installs a modified package gets that package copied.
+- **Personal Codex instructions: enforced by refusal; separate helper home in 0.5.0.** Before every Codex model-child
+  launch, including runner resume, observation and billing, CoCoLo checks the child's effective CODEX_HOME
+  (`HOME/.codex` when unset). Either `AGENTS.md` or `AGENTS.override.md` with content, unreadable metadata or
+  permissions, a symlink, or any non-regular file refuses the launch with `codex_personal_instructions_present`:
+  "Your personal Codex instructions file <path> has content; CoCoLo helpers must not read it. Empty it or move it,
+  then try again." Missing and empty readable regular files are allowed only in an existing real directory owned
+  by the user. A missing, linked, non-directory or foreign-owned CODEX_HOME refuses with the same reason code
+  and a message to choose a valid home. Container commands check the named host login mount; container bridge
+  preparation checks the reserved login (or the named configured login) and refuses an unnamed mount before any process boundary. Containers remain off. Only metadata is inspected; CoCoLo does
+  not read or change these files. The refusal is terminal, not a crash or retry. This pre-launch check does not
+  lock the home against an owner changing files after it; a separate helper home is planned for 0.5.0.
+  Codex's reviewed exec stream reports no loaded-instruction file list to check at init. Launch argv, environment,
+  digest for the bridge and its existing gate evidence stay unchanged; observation and billing gain the zero budget; see [S47e evidence](requirements/s47e/EVIDENCE.md).
 - **Sessions running during an install.** The learning hooks run the project's installed hook code, not
   the protected copy, outside the sandbox. Once installed, that code is protected like
   `.codex/hooks.json` itself, but not from a process that was already writing the project before the
@@ -283,3 +396,20 @@ These are accepted limits of this release. A report that shows one is worse than
   Homebrew and python.org install that way. The per-user cache folder and the records folder were
   verified unwritable only in Codex 0.164's macOS sandbox; `$XDG_RUNTIME_DIR` on Linux was not tested
   live.
+
+Fixed non-model exemptions (Codex): `--version`, `exec --help`, `auth status --json`,
+`login --device-auth`, and `auth login` are exact allow-listed diagnostic/login commands and cannot start a model
+thread. They do not perform the personal-file check and carry no project-document setting. No arbitrary arguments
+are admitted under these purposes. The project-document zero budget covers bridge/worker/client-check, restricted,
+gate app-server, runner start/resume, in-image container commands, observation and billing. The runner's early
+check uses the actual transport environment, before version discovery; transport start/resume check again.
+
+## S26 owner runner policy (still switched off)
+
+COCOLO_CHILD_SESSION is not an isolation boundary: a native child sharing the owner's credentials can unset
+an environment marker. The marker is a refusal guard for cooperating child processes. The real protection is
+U6a's protected directory and mount checks plus the closed containment gates (U9). No native same-user process
+is claimed to be isolated by this policy loader. All activation gates remain closed and SETTINGS remains None.
+The policy reader checks private owner-state parent directories and file identity before/after opening; it never
+imports workspace, scratch, container-mount or project-local policy files. A missing runner folder is created
+privately through the registry store and uses installed defaults when no owner policy exists.

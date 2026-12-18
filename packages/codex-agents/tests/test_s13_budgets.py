@@ -59,6 +59,61 @@ class WorkerCIPolicyTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {'COCOLO_TEST_CI': '0'}, clear=True):
             self.assertEqual(1., ci_factor())
 
+    def test_ci_factor_refuses_missing_nonfinite_or_out_of_range_values(self):
+        """D1747: tests.support.ci_factor scales waits only by a finite value within its stated bounds."""
+        import json
+        import tempfile
+        from tests import support
+        with mock.patch.dict(os.environ, {'COCOLO_TEST_CI': '1'}, clear=True), tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'policy.json'
+            for text, good in (('{"ci_factor": 2.0}', 2.0), ('{"ci_factor": 1}', 1.0), ('{"ci_factor": 3.0}', 3.0)):
+                path.write_text(text)
+                self.assertEqual(good, support.ci_factor(path))
+            for text in ('{"ci_factor": NaN}', '{"ci_factor": Infinity}', '{"ci_factor": 0.5}', '{"ci_factor": 3.1}',
+                         '{"ci_factor": 1e9}', '{"ci_factor": "2"}', '{"ci_factor": true}', '{}', 'not json'):
+                path.write_text(text)
+                with self.assertRaises(ValueError, msg=text):
+                    support.ci_factor(path)
+            with self.assertRaises(ValueError):
+                support.ci_factor(Path(folder) / 'absent.json')
+            self.assertEqual(float(json.loads((support.REPOSITORY_ROOT.parents[1] / 'scripts' /
+                                               'test-budget-policy.json').read_text())['ci_factor']), support.ci_factor())
+        with mock.patch.dict(os.environ, {'COCOLO_TEST_CI': '0'}, clear=True):
+            self.assertEqual(1.0, support.ci_factor(Path('/nonexistent')))
+
+
+@requirements('CIF-1', 'CIF-2', why_not_scenario='Pure helper over an environment flag and a policy file; no service boundary.')
+class TestBoundTests(unittest.TestCase):
+    def test_CIF_1_local_returns_the_exact_value_and_ci_multiplies_by_the_factor(self):
+        import json
+        import tempfile
+        from tests import support
+        with mock.patch.dict(os.environ, {'COCOLO_TEST_CI': '0'}, clear=True):
+            self.assertEqual(6, support.test_bound(6))
+            self.assertEqual(1.15, support.test_bound(1.15))
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(12, support.test_bound(12))
+        factor = float(json.loads((support.REPOSITORY_ROOT.parents[1] / 'scripts' / 'test-budget-policy.json').read_text())['ci_factor'])
+        with mock.patch.dict(os.environ, {'COCOLO_TEST_CI': '1'}, clear=True):
+            self.assertEqual(6 * factor, support.test_bound(6))
+            self.assertEqual(15 * factor, support.test_bound(15))
+        with mock.patch.dict(os.environ, {'COCOLO_TEST_CI': '1'}, clear=True), tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'policy.json'
+            path.write_text('{"ci_factor": 2.0}')
+            self.assertEqual(12.0, support.test_bound(6, policy=path))
+
+    def test_CIF_2_a_bad_policy_on_ci_raises_and_is_never_unscaled(self):
+        import tempfile
+        from tests import support
+        with mock.patch.dict(os.environ, {'COCOLO_TEST_CI': '1'}, clear=True), tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'policy.json'
+            for text in ('not json', '{}', '{"ci_factor": 9}', '{"ci_factor": NaN}'):
+                path.write_text(text)
+                with self.assertRaises(ValueError, msg=text):
+                    support.test_bound(6, policy=path)
+            with self.assertRaises(ValueError):
+                support.test_bound(6, policy=Path(folder) / 'absent.json')
+
 
 def check_b1(test, value):
     test.assertEqual(1, value['warmup_runs'])

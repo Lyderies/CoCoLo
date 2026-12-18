@@ -9,6 +9,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+from tests.runner_owner_support import exercise_owner_run, owner_runner
 from tests.support import ORCHESTRATION_ROOT
 from test_framework import requirements
 from codex_agents.health_monitor import CheckContext, HealthMonitor
@@ -36,11 +37,13 @@ class SpiralTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name).resolve()
+        base = Path(self.tmp.name).resolve()
+        self.root = base / 'project'
+        self.root.mkdir()
         self.records = self.root / '.orch/records'
         self.spiral = importlib.import_module('codex_agents.health_spiral')
         self.store = importlib.import_module('codex_agents.spiral_records')
-        self.state = self.root / 'account-state'
+        self.state = base / 'account-state'
         self.state.mkdir(mode=0o700)
 
     def user_settings(self, **values):
@@ -63,6 +66,30 @@ class SpiralTests(unittest.TestCase):
 
     def reasons(self):
         return [f.reason_code for f in self.check()]
+
+    @requirements('HM-S5', 'S35-LIMITS')
+    def test_explicit_full_allowance_preserves_default_stop_and_other_settings(self):
+        from codex_agents import user_settings
+        self.assertEqual(90, user_settings.load(self.state).usage_stop_percent)
+        for stop in (90, 99, 100):
+            self.user_settings(usage_stop_percent=stop, run_stall_ms=8 * MINUTE)
+            settings = user_settings.load(self.state)
+            self.assertIsNone(settings.warning)
+            self.assertEqual((stop, 8 * MINUTE), (settings.usage_stop_percent, settings.run_stall_ms))
+            limits = self.store.limits(settings)
+            for provider in ('codex', 'claude'):
+                for used in (89.99, 90, 92, 99.99, 100):
+                    with self.subTest(stop=stop, provider=provider, used=used):
+                        self.store.note_usage(self.records, provider,
+                            dict(primary=dict(used_percent=used), observed=NOW / 1000), NOW)
+                        refusal = self.store.launch_block(self.records, NOW, provider, limits)
+                        self.assertEqual(used >= stop, refusal is not None)
+                        if refusal:
+                            self.assertTrue(refusal.startswith('USAGE LIMIT'))
+        for bad in (101, True, 100.0, -1):
+            self.user_settings(usage_stop_percent=bad)
+            loaded = user_settings.load(self.state)
+            self.assertEqual((90, user_settings.WARNING), (loaded.usage_stop_percent, loaded.warning))
 
     @requirements('HM-S1')
     def test_HM_S1_fake_reviews_third_round_and_nonfalling_severity(self):
@@ -385,33 +412,40 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(NOW, self.store.read_usage(self.records)[PROV]['unknown_ms'])
     @requirements('S34b-WRITERS', 'HM-S5')
     def test_runner_records_step_and_end_and_usage_gate_precedes_adapter_start(self):
-        from codex_agents.runner import Runner, load_policy
+        from codex_agents.runner import load_policy
         pol = load_policy()
-        r = Runner(self.root, pol, out=io.StringIO(), clock=lambda: NOW / 1000)
-        r.records.set_step('S35')
-        r.weighted_usage = Mock(return_value=False)
-        r.validate_selection = Mock()
-        r.registry = Mock()
-        transport = r.registry.resolve_provider.return_value.open_runner_session.return_value
-        transport.close.return_value = True
-        transport.unsent.return_value = []
-        transport.argv_for.return_value = []
-        r.send_first = Mock()
-        r.flush_held = Mock()
-        r.records.snapshot_git = Mock()
-        provider = pol['default_provider']
-        self.project(usage={provider: dict(used_pct=90, checked_ms=NOW - MINUTE, handoff_planned=False)})
-        self.assertFalse(r.begin_session(pol['default_provider'], pol['default_model'], pol['default_effort'], 'go'))
-        transport.start.assert_not_called()
-        self.project(usage={provider: dict(used_pct=20, checked_ms=NOW, handoff_planned=False)})
-        self.assertTrue(r.begin_session(pol['default_provider'], pol['default_model'], pol['default_effort'], 'go'))
-        self.assertEqual('S35', self.store.read_launches(self.records)[0]['step_id'])
-        r.clock = lambda: NOW / 1000 + 5
-        r.end_session()
-        rows = self.store.read_launches(self.records)
-        self.assertEqual(1, len(rows))
-        self.assertEqual(NOW + 5000, rows[0]['ended_ms'])
-        self.assertTrue(rows[0]['usage_checked'])
+        r = owner_runner(self.root, pol, self.state, out=io.StringIO(), clock=lambda: NOW / 1000)
+        self.records = r.records.dir
+
+        def exercise():
+            r.records.set_step('S35')
+            r.weighted_usage = Mock(return_value=False)
+            r.validate_selection = Mock()
+            r.registry = Mock()
+            transport = r.registry.resolve_provider.return_value.open_runner_session.return_value
+            transport.close.return_value = True
+            transport.unsent.return_value = []
+            transport.argv_for.return_value = []
+            transport.metered = True
+            transport.is_alive.return_value = False
+            r.send_first = Mock()
+            r.flush_held = Mock()
+            r.records.snapshot_git = Mock()
+            provider = pol['default_provider']
+            self.project(usage={provider: dict(used_pct=90, checked_ms=NOW - MINUTE, handoff_planned=False)})
+            self.assertFalse(r.begin_session(pol['default_provider'], pol['default_model'], pol['default_effort'], 'go'))
+            transport.start.assert_not_called()
+            self.project(usage={provider: dict(used_pct=20, checked_ms=NOW, handoff_planned=False)})
+            self.assertTrue(r.begin_session(pol['default_provider'], pol['default_model'], pol['default_effort'], 'go'))
+            self.assertEqual('S35', self.store.read_launches(self.records)[0]['step_id'])
+            r.clock = lambda: NOW / 1000 + 5
+            r.end_session()
+            rows = self.store.read_launches(self.records)
+            self.assertEqual(1, len(rows))
+            self.assertEqual(NOW + 5000, rows[0]['ended_ms'])
+            self.assertTrue(rows[0]['usage_checked'])
+
+        exercise_owner_run(r, exercise)
 
     @requirements('S35-WIRING')
     def test_collector_registration_uses_active_project_roots_without_sockets(self):
@@ -532,12 +566,16 @@ class Round2Tests(unittest.TestCase):
     def user_settings(self, **values):
         (self.state / 'user-settings.json').write_text(json.dumps(values))
 
-    def runner(self, clock=None):
+    def runner(self, clock=None, *, owner=False):
         from codex_agents.runner import Runner, load_policy
         pol = load_policy()
         kw = {'settings_root': self.state} if 'settings_root' in Runner.__init__.__code__.co_varnames else {}
-        r = Runner(self.root, pol, out=io.StringIO(), clock=clock or (lambda: NOW / 1000), **kw)
-        r.records.set_step('S35')
+        if owner:
+            r = owner_runner(self.root, pol, self.state, out=io.StringIO(), clock=clock or (lambda: NOW / 1000))
+            self.records = r.records.dir
+        else:
+            r = Runner(self.root, pol, out=io.StringIO(), clock=clock or (lambda: NOW / 1000), **kw)
+            r.records.set_step('S35')
         r.weighted_usage = Mock(return_value=False)
         r.validate_selection = Mock()
         r.registry = Mock()
@@ -545,6 +583,9 @@ class Round2Tests(unittest.TestCase):
         transport.close.return_value = True
         transport.unsent.return_value = []
         transport.argv_for.return_value = []
+        if owner:
+            transport.metered = True
+            transport.is_alive.return_value = False
         r.send_first = Mock()
         r.flush_held = Mock()
         r.records.snapshot_git = Mock()
@@ -570,14 +611,19 @@ class Round2Tests(unittest.TestCase):
     # HIGH-1 ---------------------------------------------------------------------------------------------------
     @requirements('S35-R2-H1')
     def test_R2_H1_one_provider_at_90_stops_only_its_own_launches(self):
-        r, pol, transport = self.runner()
-        self.project()
-        r.session.provider = PROV_A
-        r._note_window(reading(95))
-        self.assertFalse(r.begin_session(PROV_A, pol['default_model'], pol['default_effort'], 'go'))
-        transport.start.assert_not_called()
-        self.assertTrue(r.begin_session(PROV_B, pol['default_model'], pol['default_effort'], 'go'))
-        transport.start.assert_called_once()
+        r, pol, transport = self.runner(owner=True)
+
+        def exercise():
+            r.records.set_step('S35')
+            self.project()
+            r.session.provider = PROV_A
+            r._note_window(reading(95))
+            self.assertFalse(r.begin_session(PROV_A, pol['default_model'], pol['default_effort'], 'go'))
+            transport.start.assert_not_called()
+            self.assertTrue(r.begin_session(PROV_B, pol['default_model'], pol['default_effort'], 'go'))
+            transport.start.assert_called_once()
+
+        exercise_owner_run(r, exercise)
 
     # HIGH-2 ---------------------------------------------------------------------------------------------------
     @requirements('S35-R2-H2')
@@ -603,16 +649,21 @@ class Round2Tests(unittest.TestCase):
 
     @requirements('S35-R2-H2')
     def test_R2_H2_newer_runner_reading_survives_an_older_published_snapshot_and_reset_ends_a_stop(self):
-        r, pol, transport = self.runner()
-        r.session.provider = PROV_A
-        r._note_window(reading(95, resets_in_s=60))
-        record = self.project(usage={PROV_A: dict(used_pct=10, checked_ms=NOW - MINUTE, handoff_planned=True)})
-        self.assertEqual(95, self.store.read_usage(self.records)[PROV_A]['used_pct'])
-        self.assertTrue(self.store.read_usage(self.records)[PROV_A]['handoff_planned'])
-        self.assertEqual(record['usage'], self.store.read_project(self.records)['usage'])
-        self.assertFalse(self.start(r, pol, PROV_A))
-        r.clock = lambda: NOW / 1000 + 61  # the window reset: the stop ends, the value is no longer current
-        self.assertTrue(self.start(r, pol, PROV_A))
+        r, pol, transport = self.runner(owner=True)
+
+        def exercise():
+            r.records.set_step('S35')
+            r.session.provider = PROV_A
+            r._note_window(reading(95, resets_in_s=60))
+            record = self.project(usage={PROV_A: dict(used_pct=10, checked_ms=NOW - MINUTE, handoff_planned=True)})
+            self.assertEqual(95, self.store.read_usage(self.records)[PROV_A]['used_pct'])
+            self.assertTrue(self.store.read_usage(self.records)[PROV_A]['handoff_planned'])
+            self.assertEqual(record['usage'], self.store.read_project(self.records)['usage'])
+            self.assertFalse(self.start(r, pol, PROV_A))
+            r.clock = lambda: NOW / 1000 + 61  # the window reset: the stop ends, the value is no longer current
+            self.assertTrue(self.start(r, pol, PROV_A))
+
+        exercise_owner_run(r, exercise)
 
     # HIGH-3 ---------------------------------------------------------------------------------------------------
     @requirements('S35-R2-H3')
@@ -787,7 +838,8 @@ class Round2Tests(unittest.TestCase):
         runner_records.Records(self.records, clock=lambda: NOW / 1000).set_step('S35')
         spec = {'id': 'rev1', 'summary': 'a review', 'packet': 'reviews/x', 'context': ['reviews/x/README.md'],
                 'objective': 'review it', 'verify_objective': 'check it', 'expected_output': 'findings',
-                'evidence': [{'id': 'a', 'description': 'point a'}]}
+                'evidence': [{'id': 'a', 'description': 'point a'}],
+                'task': {'type': 'code_review', 'risk': 'medium', 'reason': '', 'prior_findings': []}}  # S46r: specs name their job type
         (self.root / 'reviews' / 'x').mkdir(parents=True)
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
@@ -800,7 +852,8 @@ class Round2Tests(unittest.TestCase):
         for number in (1, 2):
             work = Path(outside.name).resolve() / ('work%d' % number)
             cli = Cli(verdicts=('ready', 'pass'))
-            for step in ('worker', 'verify'):
+            # A4D-4: the review record is written in `finish` (after both stage bindings verified), never in `verify`.
+            for step in ('worker', 'verify', 'finish'):
                 review_runner.run(step, dict(spec, id='rev%d' % number), work, self.root, cli=cli, state_root=state)
         found = [f for f in self.check() if f.reason_code == 'review_spiral']
         self.assertEqual(['S35'], [f.subject for f in found])  # round 2 at HIGH did not fall from HIGH
@@ -822,7 +875,7 @@ class Round2Tests(unittest.TestCase):
                                 usage_checked=True)
         self.assertIn('run_stalled', self.reasons())
         for bad in ({'no_merge_warning_ms': 3_999_999_999_999}, {'run_stall_ms': 3_999_999_999_999},
-                    {'review_round_limit': 10 ** 12}, {'usage_stop_percent': 100}, {'usage_warning_percent': 95},
+                    {'review_round_limit': 10 ** 12}, {'usage_stop_percent': 101}, {'usage_warning_percent': 95},
                     {'run_stall_ms': True}):
             with self.subTest(bad=bad):
                 self.user_settings(**bad)
@@ -871,6 +924,7 @@ class Round2Tests(unittest.TestCase):
         dead = 2 ** 31 - 2  # no such process
         with self.assertRaises(ProcessLookupError):
             os.kill(dead, 0)
+        r, _, _ = self.runner(owner=True)
         self.project(last_merge_ms=NOW - 91 * MINUTE)
         launch = dict(launch_id='L-2', step_id='S35', started_ms=NOW - 100 * MINUTE, usage_checked=True)
         try:
@@ -878,21 +932,23 @@ class Round2Tests(unittest.TestCase):
         except TypeError:
             self.store.write_launch(self.records, **launch)
         self.assertNotIn('no_merge', self.reasons())
-        r, pol, transport = self.runner()
-        r.acquire_lock()
-        self.addCleanup(lambda: os.close(r._lock_fd))
-        r._close_orphan_launches()
+        exercise_owner_run(r, r._close_orphan_launches)
         self.assertIsNotNone(self.store.read_launches(self.records)[0]['ended_ms'])
 
     @requirements('S35-R2-M3')
     def test_R2_M3_a_launch_after_idle_minutes_within_the_window_is_checked(self):
-        r, pol, transport = self.runner()
-        self.project()
-        r.session.provider = PROV_A
-        r._note_window(reading(40, resets_in_s=5 * 3600, observed_ms=NOW - 30 * MINUTE))
-        self.assertTrue(self.start(r, pol, PROV_A))
-        self.assertTrue(self.store.read_launches(self.records)[-1]['usage_checked'])
-        self.assertNotIn('launch_usage_unchecked', self.reasons())
+        r, pol, transport = self.runner(owner=True)
+
+        def exercise():
+            r.records.set_step('S35')
+            self.project()
+            r.session.provider = PROV_A
+            r._note_window(reading(40, resets_in_s=5 * 3600, observed_ms=NOW - 30 * MINUTE))
+            self.assertTrue(self.start(r, pol, PROV_A))
+            self.assertTrue(self.store.read_launches(self.records)[-1]['usage_checked'])
+            self.assertNotIn('launch_usage_unchecked', self.reasons())
+
+        exercise_owner_run(r, exercise)
 
     # LOW ------------------------------------------------------------------------------------------------------
     @requirements('S35-R2-L1')

@@ -450,6 +450,22 @@ class RecordDueBoundTests(unittest.TestCase):
         value._dispatch = SimpleNamespace(_jobs=dict.fromkeys(range(project_driver.DISPATCH_SLOTS)))
         return value
 
+    @requirements('CAND1-CANCEL-1')
+    def test_unrecorded_ordinary_result_keeps_the_full_publication_window(self):
+        value = driver()
+        value._runtime.pool = mock.Mock()
+        lane = value._runtime.persistence
+        lane.snapshot.return_value = {'state': 'release_acknowledged'}
+        run = fencing_run(state='releasing', released_at=value._clock(), prepared_inputs=SimpleNamespace(worker='w'))
+        value._clock.now += 119.99
+        value._advance(run)
+        lane.finish_release.assert_not_called()
+        self.assertEqual('releasing', run.state)
+        value._clock.now = run.released_at + 120
+        value._advance(run)
+        lane.finish_release.assert_called_once_with('lease-job')
+        self.assertEqual('retiring', run.state)
+
     @requirements('M11-2')
     def test_M11_2_a_cancelled_runs_record_due_holds_the_exhausted_host_for_the_hold_only(self):
         # Pins existing behaviour (the M11 fix); no red step.

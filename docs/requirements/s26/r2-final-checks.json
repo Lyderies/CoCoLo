@@ -1,0 +1,7 @@
+{
+  "ruff": "pass",
+  "git_diff_check": "pass",
+  "wall_seconds": 0.029,
+  "catalogue_sha256": "9d6eb0171914d0acd362018fb80b1a477370bd740546004968d6627d73677268",
+  "head": "7a68c185"
+}

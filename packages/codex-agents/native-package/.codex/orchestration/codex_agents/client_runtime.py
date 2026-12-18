@@ -30,7 +30,8 @@ from .collector_runtime import client_health_snapshot
 from .control_api import ControlClient, ControlScope
 from .contracts import effective_dispatch_bounds, effective_dispatch_limits
 from .admission_metadata import api_keys_present
-from .dispatch_api import DISPATCH_REASONS, DispatchClient, DispatchError
+from .dispatch_api import (DISPATCH_CAUSES, DISPATCH_REASONS, DISPATCH_SETTLED_SUFFIX, DISPATCH_STATES,
+                           DISPATCH_STOPPED_MESSAGE, DispatchClient, DispatchError, cause_detail)
 from .history_api import HistoryClient
 from .history_contracts import HISTORY_REASON_CODES, AttemptBinding, HistoryError, _DIGEST, _ID, _PROJECT, matches
 from .host_result_contracts import HostResultReference
@@ -93,6 +94,11 @@ START_REASONS = frozenset({
     'result_capacity_full', 'result_capacity_busy',
     # O0c M1: the run's child's cleanup could not be confirmed; its slot is held until its service is replaced.
     'run_cleanup_unconfirmed',
+    # D-CAP-1: the run's dispatch ended without a result; its service settles it (its message names the cause).
+    'run_dispatch_failed',
+    # S26 go-live U2 (GL-ID-1): the run's before observation is not the account its CoCoLo login is bound to.
+    'cocolo_login_identity_mismatch',
+    'cocolo_login_identity_lock_busy',
 }) | ACCOUNT_REASON_CODES | CLAIM_DENIAL_CODES | PREPARATION_STAGE_REASONS
 # A run whose project service stopped or crashed: ended abandoned with an unknown outcome.
 # Its capacity is released once the next service saw nothing of it still running.
@@ -579,6 +585,9 @@ def status_client(state_root, project_root):
               # C3 (RS-C-12): this project's run containers by state, each one that could not be
               # stopped named with its reason; each of those is also an owner alert (attention).
               'container_holds': None,
+              # GL-ID-4 (S26 go-live U3): each CoCoLo login a skipped writer lock keeps refused, with the owner's
+              # reconciliation step (also an owner alert). [] none; None: not read.
+              'login_reconciliation': None,
               # HM-0: the health monitor's last pass and the findings this project may see (its own and the
               # machine's); each reported one is also an owner alert (attention). None: not reported.
               'health_monitor': None,
@@ -597,6 +606,11 @@ def status_client(state_root, project_root):
                          'account_health': {'state': 'unknown', 'reason_code': 'account_health_unavailable',
                                             'reasons': ['account_health_unavailable'], 'lanes': None,
                                             'slots': None, 'attention': []}}
+    try:
+        from .login_store import reconciliation_steps
+        report['login_reconciliation'] = reconciliation_steps(state.root)  # read only: never opens a lock
+    except (OSError, ValueError):
+        pass  # Unknown here: None.
     collector_ready = False
     try:
         health = CollectorClient(state.socket, timeout=1).health(project_root)
@@ -646,7 +660,9 @@ def status_client(state_root, project_root):
         from .launch_journal import container_holds, unresolved
         if type(project_id) is str and re.fullmatch(r'prj_[0-9a-f]{32}', project_id):
             report['unresolved_launches'] = unresolved(Path(state.root) / 'projects' / project_id / 'launches')
-            report['container_holds'] = container_holds(Path(state.root) / 'projects' / project_id / 'launches')
+            # GL-ID-1: a CoCoLo login held after an identity mismatch is named there for the owner too.
+            report['container_holds'] = container_holds(Path(state.root) / 'projects' / project_id / 'launches',
+                                                        state_root=Path(state.root))
         enroll_clients(state, project_root, None, account=endpoint)
         owner = AccountClient(endpoint, project_id, COLLECTOR_RUNTIME_DIGEST, timeout=1).owner_key()
         # D36: status is read by AI helpers, so it says whether a key is configured, never which one.
@@ -675,6 +691,7 @@ def status_client(state_root, project_root):
     report['ready'] = collector_ready and owner_ready
     report['account_health'] = _account_health(report, this_project)
     _container_attention(report)
+    _login_attention(report)
     _health_attention(report)
     if report['bytecode'] is not None and type(report.get('account_health')) is dict \
             and type(report['account_health'].get('attention')) is list:
@@ -708,6 +725,23 @@ def _container_attention(report):
     lines = [line for line in holds.get('attention') or [] if type(line) is str]
     if lines:
         health['attention'] = [*health['attention'], *lines]
+        if health.get('state') == 'ok':
+            health['state'] = 'degraded'
+
+
+def _login_attention(report):
+    """GL-ID-4: each CoCoLo login a skipped writer lock keeps refused is an owner alert with its reconciliation step."""
+    steps, health = report.get('login_reconciliation'), report.get('account_health')
+    if type(steps) is not list or type(health) is not dict or type(health.get('attention')) is not list:
+        return
+    from .login_store import MAX_RECONCILE_ALERTS
+    lines = [item['step'] for item in steps if type(item) is dict and type(item.get('step')) is str]
+    if lines:
+        shown = lines[:MAX_RECONCILE_ALERTS]
+        if len(lines) > MAX_RECONCILE_ALERTS:
+            shown.append(f'{len(lines) - MAX_RECONCILE_ALERTS} more CoCoLo logins need reconciliation; '
+                         'see login_reconciliation for every step')
+        health['attention'] = [*health['attention'], *shown]
         if health.get('state') == 'ok':
             health['state'] = 'degraded'
 
@@ -1060,8 +1094,9 @@ def _account_health_of(report, raw_lanes, raw_slots):
 
 
 class RuntimeOpenError(RuntimeError):
-    def __init__(self, reason):
+    def __init__(self, reason, *, message=None):
         self.reason_code = reason if type(reason) is str and reason in ACCOUNT_REASON_CODES | HISTORY_REASON_CODES else 'open_failed'
+        self.message = message
         super().__init__(self.reason_code)
 
 
@@ -1102,11 +1137,21 @@ class RuntimeBillingProbeError(RuntimeError):
 
 def billing_probe_client(state_root, project_root, *, request_id=None):
     """One fixed account probe; retain the ID for explicit lost-reply recovery."""
+    from .child_launch import billing_refusal
+    from .bridge import BridgeRefused
+    refusal = billing_refusal()
+    if refusal is not None:
+        # Existing CLI refusal rendering preserves the plain reason without a new wire/stored code.
+        raise BridgeRefused(refusal)
     identity = 'cli-billing-'+secrets.token_hex(16) if request_id is None else request_id
     if not matches(identity, _ACCOUNT_ID):
         raise RuntimeBillingProbeError('probe_invalid_request')
     if api_keys_present(os.environ):
         raise RuntimeBillingProbeError('provider_api_key_present', request_id=identity)
+    # Identity generation can yield to session registration; do not even open account state then.
+    refusal = billing_refusal()
+    if refusal is not None:
+        raise BridgeRefused(refusal)
     try:
         state = CollectorPaths(state_root)
         try:
@@ -1123,8 +1168,15 @@ def billing_probe_client(state_root, project_root, *, request_id=None):
         if stale is True:
             # The collector's loaded code is older than its files: a live check would run old code.
             raise RuntimeBillingProbeError('collector_code_stale', request_id=identity)
+        refusal = billing_refusal()
+        if refusal is not None:
+            raise BridgeRefused(refusal)
         project_id, endpoint = _account_target(state, project_root, await_start=True)
         enroll_clients(state, project_root, None, account=endpoint)
+        # Health, target resolution and enrollment may wait; recheck at the account probe boundary.
+        refusal = billing_refusal()
+        if refusal is not None:
+            raise BridgeRefused(refusal)
         result = AccountClient(endpoint, project_id, COLLECTOR_RUNTIME_DIGEST, timeout=60).billing_probe(
             request_id=identity)
     except DispatchError:
@@ -1268,6 +1320,18 @@ def holds_report_client(state_root, project_root, *, host_client):
         return history.holds_report()
     except Exception:
         return None  # A diagnostic; no database fallback or private error text.
+
+
+def capacity_diagnostics_client(state_root, project_root, *, host_client):
+    """Read the enrolled project service's diagnostics when the operation is available."""
+    try:
+        state = CollectorPaths(state_root)
+        scope, _, endpoint = read_runtime_hint(state, project_root)
+        history = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=2)
+        enroll_clients(state, project_root, scope, (endpoint,), host_client=host_client)
+        return history.capacity_diagnostics()
+    except Exception:
+        return None
 
 
 def takeover_report_client(state_root, project_root, *, host_client, run_handle=None):
@@ -1728,8 +1792,18 @@ def _run_driver(contexts, control, operation, run_handle, attempt, inputs_digest
     raw = exchange_frame(driver, canonical_json({'protocol': 1, 'operation': operation, 'run_handle': run_handle,
         'attempt': attempt, 'inputs_digest': inputs_digest}), timeout=timeout, response_limit=4_096)
     value = parse_bounded_json(raw, max_bytes=4_096)
-    # S10: a refusal for low disk space (`resource_low`) also carries its plain reason, as one bounded printable line.
-    plain = (value.keys() == {'protocol', 'state', 'reason_code', 'message'} and value['reason_code'] == 'resource_low'
+    # D-CAP-1 round 2 (DCAP1-8): a run view may also carry why its client's dispatch was refused (approved codes).
+    reported = value.get('client_failure') if type(value) is dict else None
+    if reported is not None and (type(reported) is not dict or reported.keys() != {'cause', 'detail'}
+                                 or reported['cause'] not in DISPATCH_CAUSES
+                                 or (reported['detail'] is not None and cause_detail(reported['detail']) is None)):
+        raise ValueError()
+    keys = value.keys() - {'client_failure'} if type(value) is dict else set()
+    # S10 / S26: low disk and container admission refusals carry one bounded printable reason.
+    plain = (keys == {'protocol', 'state', 'reason_code', 'message'}
+             and value['reason_code'] in {'resource_low', 'history_service_unavailable',
+                                          'cocolo_login_unavailable', 'cocolo_login_busy', 'run_dispatch_failed',
+                                          'cocolo_login_identity_mismatch', 'cocolo_login_identity_lock_busy'}
              and type(value['message']) is str and 1 <= len(value['message']) <= 1_000 and value['message'].isprintable())
     usage = (value.keys() == {'protocol', 'state', 'reason_code', 'run_handle', 'reset_at_ms', 'message', 'resets',
                              'orchestration_handle', 'replacement_run_handle'}
@@ -1745,7 +1819,7 @@ def _run_driver(contexts, control, operation, run_handle, attempt, inputs_digest
                   and re.fullmatch(r'hrn_[0-9a-f]{48}', value['replacement_run_handle']) is not None)))
     if usage:
         return value
-    if ((value.keys() != {'protocol', 'state', 'reason_code'} and not plain) or value['protocol'] != 1
+    if ((keys != {'protocol', 'state', 'reason_code'} and not plain) or value['protocol'] != 1
             or value['state'] not in {'preparing', 'ready', 'failed', 'refused'}):
         raise ValueError()
     return value
@@ -1785,10 +1859,33 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
         return {'ready': False, 'reason_code': reason if type(reason) is str else 'control_unavailable',
                 'error': 'run control refused'}
     report = {'ready': True, 'observed_at_ns': view.observed_at_ns, **view.result}
+    if operation == 'project.status':
+        # D-CAP-1 (DCAP1-1): why the run driver ended it; round 2 (DCAP1-8): why its client's dispatch was refused.
+        report.update(_run_failure(state_root, project_root, run_handle, attempt, host_client))
     if report.get('cancellation_state') == 'stop_requested':
         # S37-POOL-1c: a stop is a request; until the run's tree is proven gone this says so, never "stopped".
         report['cleanup_note'] = CLEANUP_NOT_PROVEN_NOTE
     return report
+
+
+def _run_failure(state_root, project_root, run_handle, attempt, host_client):
+    """D-CAP-1 (a diagnostic): `run_failure` {reason_code, cause} of a run whose dispatch its project service ended,
+    and (round 2, DCAP1-8) `client_failure` {cause, detail} its client reported for this attempt; each only if known."""
+    try:
+        state = CollectorPaths(state_root)
+        scope, control, _ = read_runtime_hint(state, project_root)
+        contexts = enroll_clients(state, project_root, scope, (control, Path(control).parent / 'run.sock'),
+                                  host_client=host_client)
+        reply = _run_driver(contexts, control, 'run.describe', run_handle, attempt if type(attempt) is int else 1,
+                            '0' * 64, {}, timeout=5)
+    except Exception:
+        return {}
+    found, cause = {}, dispatch_stop_cause(reply)
+    if cause is not None:
+        found['run_failure'] = {'reason_code': reply['reason_code'], 'cause': cause}
+    if reply.get('client_failure') is not None:
+        found['client_failure'] = dict(reply['client_failure'])
+    return found
 
 
 def _stopped_usage_recovery(state_root, project_root, run_handle, host_client, orchestration_handle):
@@ -2133,6 +2230,11 @@ def open_codex_client(state_root, project_root, orchestration_handle, task, rout
             # S10 backstop: the disk filled after the account admitted the run. It is not reported as started; the
             # account run, never registered here, is refused at dispatch and expires like any unregistered open.
             raise RuntimeResourceRefusal(answer['message'], warning)
+        if (answer is not None and answer['state'] == 'refused'
+                and answer['reason_code'] in {'history_service_unavailable', 'cocolo_login_unavailable',
+                                               'cocolo_login_busy', 'cocolo_login_identity_mismatch',
+                                               'cocolo_login_identity_lock_busy'} and answer.get('message')):
+            raise RuntimeOpenError(answer['reason_code'], message=answer['message'])
     # The legacy open report's fields, projected from the account receipt.
     return {'ready': opened, **reply, **({'settings_warning': warning} if warning else {}),
             'admission': 'admitted' if opened else 'denied',
@@ -2152,12 +2254,77 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
             or api_keys_present(os.environ)):
         raise DispatchError('dispatch_not_authorized')
     state = CollectorPaths(state_root)
-    scope, endpoint, result_endpoint = read_runtime_hint(state, project_root)
-    contexts = enroll_clients(state, project_root, scope, (endpoint, result_endpoint, Path(endpoint).parent / 'run.sock'),
-                              host_client=host_client)
+    try:
+        scope, endpoint, result_endpoint = read_runtime_hint(state, project_root)
+        contexts = enroll_clients(state, project_root, scope,
+                                  (endpoint, result_endpoint, Path(endpoint).parent / 'run.sock'), host_client=host_client)
+    except Exception:
+        # D-CAP-1: say why the service could not be used (content-free codes only).
+        try:
+            hint = _hint_cause(state, project_root)
+        except Exception:
+            hint = None
+        raise DispatchError('dispatch_unavailable', cause='service_unreachable',
+                            detail=hint or 'service_connection_refused') from None
     client = DispatchClient(endpoint, result_endpoint, scope, timeout=2)
     seconds, _ = effective_dispatch_limits(route, assignment)
     digest = open_inputs_digest(assignment, task, route, parent_grant)
+    try:
+        return _dispatch_enrolled(contexts, scope, endpoint, client, run_handle, route, assignment, digest, seconds,
+                                  expected_export_commit)
+    except DispatchError as error:
+        # D-CAP-1 round 3 (DCAP1-14): a service that stopped because its store writer faulted says so.
+        # A transport failure comes after the record is written (it is saved before the service closes); a job seen
+        # `unknown` with no cause from the driver may come just before, so that one waits a moment for it.
+        # Any refusal the service's going away can explain (a dispatch the driver named no cause for) is checked.
+        stopped = error.cause == 'dispatch_stopped' and error.detail in DISPATCH_STATES
+        unexplained = (stopped or error.cause in {'prepare_unreachable', 'submit_unreachable', 'status_unreachable',
+                                                  'service_refused'}
+                       or (error.cause is None and error.reason_code in {'dispatch_unavailable', 'dispatch_invalid_response',
+                                                                          'dispatch_not_authorized', 'dispatch_not_found'}))
+        if unexplained and _writer_faulted(state, scope.project_id, wait=WRITER_FAULT_WAIT_SECONDS if stopped else 0):
+            error = DispatchError('dispatch_unavailable', cause=error.cause or 'service_refused',
+                                  detail='service_writer_fault')
+        # D-CAP-1 round 2 (DCAP1-8): the run driver keeps a client-side cause for this attempt (best effort).
+        _report_client_cause(contexts, endpoint, run_handle, assignment['attempt'], digest, error)
+        raise error from None
+
+
+WRITER_FAULT_WAIT_SECONDS = 3.0
+
+
+def _writer_faulted(state, project_id, *, wait):
+    """D-CAP-1 round 3 (DCAP1-14): whether the project service recorded that its store writer faulted (it then stops,
+    O10 D13, and the next service settles its runs). Waits a moment for the record, which is written as it stops."""
+    from .health_holds import service_findings
+    directory = state.root / 'projects' / project_id
+    end = time.monotonic() + wait
+    while True:
+        try:
+            if any(finding.reason_code == 'service_writer_fault' for finding in service_findings(directory, project_id)):
+                return True
+        except Exception:
+            return False
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
+
+
+def _report_client_cause(contexts, endpoint, run_handle, attempt, digest, error):
+    """D-CAP-1 round 2 (DCAP1-8): tell the run driver why this client refused its dispatch (approved codes only), so
+    run status and learning-status keep it. A stopped job's cause is the driver's own; any failure is ignored."""
+    if error.cause is None or error.cause == 'dispatch_stopped' or not (Path(endpoint).parent / 'run.sock').exists():
+        return
+    try:
+        _run_driver(contexts, endpoint, 'run.dispatch_cause', run_handle, attempt, digest,
+                    {'cause': error.cause, 'detail': error.detail}, timeout=2)
+    except Exception:
+        pass
+
+
+def _dispatch_enrolled(contexts, scope, endpoint, client, run_handle, route, assignment, digest, seconds,
+                       expected_export_commit):
+    """The dispatch of an enrolled client: wait for the prepared run, submit once, poll, read the result."""
     # The project host prepares the admitted run, claims it and consumes its grant
     # before dispatch can name it. Waiting here never extends a run's own bounds.
     # A runtime without a run driver has prepared the run itself.
@@ -2166,17 +2333,23 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
         try:
             prepared = _run_driver(contexts, endpoint, 'run.prepare', run_handle, assignment['attempt'], digest,
                 {'purpose': 'prepare', 'expected_export_commit': expected_export_commit}, timeout=30)
-        except Exception:
-            raise DispatchError('dispatch_unavailable') from None
+        except Exception as error:
+            # D-CAP-1: the transport's own fixed refusal (late, busy, timed out), or an unreadable reply.
+            raise DispatchError('dispatch_unavailable', cause='prepare_unreachable',
+                                detail=getattr(error, 'reason_code', None) or 'unreadable_reply') from None
         if prepared['state'] == 'ready':
             break
         if prepared['state'] == 'refused' and prepared['reason_code'] == 'history_not_authorized':
             raise HostClientMismatch('host_client_mismatch')
         if prepared['state'] in {'failed', 'refused'}:
-            # Say why the run could not start: the driver's or the account's own fixed code.
-            raise DispatchError(prepared.get('reason_code'), known=START_REASONS)
+            # Say why the run could not start: the driver's or the account's own fixed code. D-CAP-1: a code that
+            # is not passed on as the reply's reason is still named, as the cause's detail.
+            code = prepared.get('reason_code')
+            passed_on = code in DISPATCH_REASONS or code in START_REASONS
+            raise DispatchError(code, known=START_REASONS, cause=None if passed_on else 'prepare_refused',
+                                detail=None if passed_on else code)
         if time.monotonic() >= deadline:
-            raise DispatchError('dispatch_unavailable')
+            raise DispatchError('dispatch_unavailable', cause='prepare_timed_out', detail=prepared['state'])
     old = {}
     if threading.current_thread() is threading.main_thread():
         def interrupted(_signum, _frame):
@@ -2184,8 +2357,16 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
         for signum in (signal.SIGINT, signal.SIGTERM):
             old[signum] = signal.signal(signum, interrupted)
     try:
-        result = client.dispatch(run_handle, assignment['attempt'], digest,
-                                 wait_seconds=seconds+60, expected_export_commit=expected_export_commit)
+        try:
+            result = client.dispatch(run_handle, assignment['attempt'], digest,
+                                     wait_seconds=seconds+60, expected_export_commit=expected_export_commit)
+        except DispatchError as error:
+            if error.cause == 'dispatch_stopped':
+                # D-CAP-1: the run driver says why the job stopped (the worker's or the step's fixed code).
+                cause = _dispatch_stop_cause(contexts, endpoint, run_handle, assignment['attempt'], digest)
+                if cause is not None:
+                    raise DispatchError(error.reason_code, cause='dispatch_stopped', detail=cause) from None
+            raise
         if result['bridge_report']['requested_model'] != assignment['model'] or result['bridge_report']['effort'] != assignment['effort']:
             raise DispatchError('dispatch_invalid_response')
         result['bridge_report']['effective_bounds'] = effective_dispatch_bounds(route, assignment)
@@ -2206,10 +2387,53 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
                     ServiceTarget(binding.orchestration_handle, binding.run_handle, binding.attempt))
             except Exception:
                 pass  # A missing cancellation acknowledgement never confirms cleanup.
-        raise DispatchError('dispatch_unavailable') from None
+        raise DispatchError('dispatch_unavailable', cause='interrupted', detail='signal') from None
     finally:
         for signum, handler in old.items():
             signal.signal(signum, handler)
+
+
+# How long a dispatch whose job stopped waits for its service to say why (and then to settle the run, so the
+# orchestration the caller opened can be closed at once); the reply never waits longer.
+DISPATCH_STOP_WAIT_SECONDS = 30.0
+DISPATCH_CAUSE_WAIT_SECONDS = 5.0  # a driver that names no cause by then is not waited for any longer
+
+
+def dispatch_stop_cause(reply, *, settled=False):
+    """The fixed cause a driver view of a `run_dispatch_failed` run carries, or None. With `settled`, (cause, whether
+    its service has settled the run)."""
+    message = reply.get('message') if type(reply) is dict else None
+    if (reply is None or reply.get('state') != 'failed' or reply.get('reason_code') != 'run_dispatch_failed'
+            or type(message) is not str or not message.startswith(DISPATCH_STOPPED_MESSAGE)):
+        return (None, False) if settled else None
+    rest = message[len(DISPATCH_STOPPED_MESSAGE):]
+    done = rest.endswith(DISPATCH_SETTLED_SUFFIX)
+    cause = cause_detail(rest[:-len(DISPATCH_SETTLED_SUFFIX)] if done else rest)
+    return (cause, done and cause is not None) if settled else cause
+
+
+def _dispatch_stop_cause(contexts, endpoint, run_handle, attempt, digest):
+    """D-CAP-1: ask the run driver why the run's dispatch stopped, and wait (bounded) until it has settled the run,
+    so the reservations are free when the reply is given; the cause, or None if it cannot say."""
+    if not (Path(endpoint).parent / 'run.sock').exists():
+        return None
+    start, cause = time.monotonic(), None
+    while True:
+        # Round 2 (DCAP1-9): each exchange gets only what is left of the wait, so a blocking one never overruns it.
+        remaining = (DISPATCH_CAUSE_WAIT_SECONDS if cause is None else DISPATCH_STOP_WAIT_SECONDS) - (
+            time.monotonic() - start)
+        if remaining <= 0:
+            return cause
+        try:
+            found, settled = dispatch_stop_cause(_run_driver(contexts, endpoint, 'run.describe', run_handle, attempt,
+                                                             digest, {}, timeout=min(5.0, remaining)), settled=True)
+        except Exception:
+            found, settled = None, False
+        cause = found or cause
+        elapsed = time.monotonic() - start
+        if settled or elapsed >= DISPATCH_STOP_WAIT_SECONDS or (cause is None and elapsed >= DISPATCH_CAUSE_WAIT_SECONDS):
+            return cause
+        time.sleep(0.1)
 
 
 def runner_exchange_client(state_root, project_root, operation, payload, *, host_client, request_id):

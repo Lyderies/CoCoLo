@@ -6,10 +6,14 @@ runs; this check covers every project of the machine whatever its service is doi
 
 Where the live set comes from: every project service of this machine keeps its launch journal under the
 collector's own state root (`<state root>/projects/<project>/launches`, `project_driver.RunDriver`), so the
-collector reads it there, read only (`launch_journal.container_tokens`: file names only; no lock is taken and
-nothing is written). The live set is C4's: every container entry, whatever its state and whichever instance
-wrote it (this one, another live one, a stopped one whose entry C4's recovery owns), and an entry file that
-cannot be read counts too. So a lock's state never matters here: an entry is live while its file exists.
+collector reads it there, read only (no lock is taken and nothing is written). S26 go-live U4 fix round 1 (M1,
+D-U0 orphans, verifier correction (a)): an entry is no longer live merely because its file exists. Each entry of a
+listed run is graded (`launch_journal.container_intents`): live only when the runner that recorded it is verified
+alive (pid, start time, boot identity), its admitted deadline has not passed and no stop is pending; ended when one
+of those is positively false (a dead, reused-pid or other-boot runner, a passed deadline, a pending stop); uncertain
+when the entry or that evidence cannot be read or checked. Whichever instance wrote it, a lock's state never
+matters here: a stopped instance's entry is C4's to settle, and its container is stopped here only once its runner
+is proven gone.
 
 One pass, on the check's own worker thread (a stop can take the grace and the gone timeout, far longer than
 the check's share of the pass; `run` waits for it only while its share lasts, and a worker still running at
@@ -18,15 +22,19 @@ the next pass is left to finish, never doubled):
 1. Containers off (`container_launch.SETTINGS` None, as shipped) and no container entry in any project's
    journal: nothing at all, no podman call (podman, its machine or service are never started anyway: a
    stopped machine is only "unreachable").
-2. Every run container on this podman is listed once (`container_runtime.list_runs`, label
-   `cocolo.kind=run`); podman unreachable or missing: reported, nothing changed.
+2. Every CoCoLo container on this podman is listed once, run AND runner kind (`container_runtime.list_containers`:
+   label `cocolo.kind=run`, then `cocolo.kind=runner`; S26 go-live GL-CUS-3); podman unreachable or missing, or
+   either listing refused: reported, nothing changed (an incomplete inventory holds everything).
 3. A container whose `cocolo.project` is not a project of this state root (another COCOLO install's, a
    test's, a project id of another shape) is never touched; they are reported together, once.
 4. For each project of this state root in the listing, its live set is read after the listing: every intent
-   is written before its container is created, so a run launched meanwhile is in it. A live set that cannot
-   be read completely (the journal folder missing, not owner-only, unlistable): nothing of that project is
-   stopped, and that is reported to the project.
-5. Each listed container of the project whose run is not live is stopped through the one stop action
+   is written (admitted, with its runner) before its container is created, so a run launched meanwhile is in it.
+   A live set that cannot be read completely (the journal folder missing, not owner-only, unlistable): nothing of
+   that project is stopped, and that is reported to the project.
+5. Each listed container of the project is decided by the one orphan table (`container_runtime.orphan_outcome`,
+   GL-CUS-3), whatever its kind: the runner label never creates a cleanup exemption. A run graded uncertain is held
+   and reported (`live_intent_unverified`): never stopped, never counted live. Each one with no entry, or graded
+   ended, is stopped through the one stop action
    (`ContainerRuntime.stop_orphans`: only a container named as its run's container and carrying the run's
    labels; SIGTERM, the grace, SIGKILL, removal, then "gone" asked of the OS). Removed: `fixed`. Not proven
    gone: `orphan_stop_failed`, reported; it is still listed at the next pass and tried again then. A
@@ -46,9 +54,11 @@ import time
 
 from . import container_launch
 from .container_runtime import (DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, PROJECT_LABEL, RUN_LABEL,
-                                ContainerRuntime, MachineSpec, Refusal, SubprocessPodman, bind_to_machine, list_runs)
+                                ContainerRuntime, MachineSpec, Refusal, SubprocessPodman, bind_to_machine,
+                                list_containers)
 from .health_monitor import MAX_TEXT, PROJECT_ID, SUBJECT, Check, Finding
-from .launch_journal import container_tokens
+from .container_runtime import DeadlineUnverifiable, ORPHAN_HOLD, ORPHAN_LEAVE_RUNNING, orphan_outcome
+from .launch_journal import container_intents, container_tokens
 
 CHECK_NAME = 'containers'
 # Orphans stopped in one pass (each stop may take the grace and the gone timeout); the rest wait for the next.
@@ -155,7 +165,7 @@ class ContainerCheck(Check):
         runner = self._runner if self._runner is not None else SubprocessPodman()
         if machine is not None:
             runner = bind_to_machine(runner, machine)
-        rows = list_runs(runner)
+        rows = list_containers(runner)
         if isinstance(rows, Refusal):
             return [Finding(CHECK_NAME, 'machine', 'podman', 'reported', 'podman_unavailable',
                             _sentence('The container check could not list containers, so it stopped none: '
@@ -171,16 +181,49 @@ class ContainerCheck(Check):
         grace = settings.grace_seconds if settings is not None else DEFAULT_GRACE_SECONDS
         findings, waiting, stops = [], 0, 0
         for project_id in sorted(by_project):
-            live = container_tokens(self.projects / project_id / 'launches')  # after the listing
+            listed = {row['Labels'].get(RUN_LABEL) for row in by_project[project_id]}
+            deadlines = {}
+            live = container_intents(self.projects / project_id / 'launches',  # after the listing
+                                     only={run for run in listed if type(run) is str}, deadlines=deadlines)
             if live is None:
                 findings.append(Finding(CHECK_NAME, 'project', 'launches', 'reported', 'live_set_unreadable',
                                         "This project's launch journal could not be read, so none of its "
                                         'containers was stopped; it is checked again at the next pass.',
                                         project_id))
                 continue
-            candidates = [row for row in by_project[project_id] if row['Labels'].get(RUN_LABEL) not in live]
+            runtime = ContainerRuntime(project_id, name_prefix=prefix, runner=runner, host_files=self._host_files,
+                                       monotonic=self._monotonic, sleep=self._sleep, machine=machine,
+                                       state_root=self.projects.parent,
+                                       login_recovery=settings is not None)  # switched off: login-locks untouched
             due = []
-            for row in candidates:
+            for row in by_project[project_id]:
+                decision = orphan_outcome(row, live, project_id=project_id, expected_name=runtime.expected_name)
+                if decision is None:
+                    continue
+                if decision.outcome == ORPHAN_LEAVE_RUNNING:
+                    # Verify enforcement only AFTER the conservative identity/inventory rows. Inspection
+                    # failure holds; a positively identified workload with lost enforcement must be stopped.
+                    labels = {PROJECT_LABEL: project_id, RUN_LABEL: decision.run_id,
+                              'cocolo.kind': decision.kind}
+                    info = runtime.inspect_container(decision.container_id, labels=labels)
+                    if (not isinstance(info, dict) or info.get('Id') != decision.container_id
+                            or info.get('Name') != decision.name):
+                        live[decision.run_id] = ('uncertain', 'independent deadline inspection is unavailable')
+                    elif (isinstance(info.get('State'), dict)
+                          and isinstance(info['State'].get('Status'), str)
+                          and info['State']['Status'] != 'running'):
+                        # H1: live owners retain created/transitional/exited objects. Only an established
+                        # running workload can positively lose enforcement. This is never death proof.
+                        continue
+                    else:
+                        problem = runtime.deadline_problem(info, deadlines.get(decision.run_id))
+                        if problem is None:
+                            continue
+                        live[decision.run_id] = ('uncertain' if isinstance(problem, DeadlineUnverifiable) else 'ended', problem)
+                    decision = orphan_outcome(row, live, project_id=project_id, expected_name=runtime.expected_name)
+                if decision.outcome == ORPHAN_HOLD:
+                    due.append(row)  # identity and intent holds are reported without consuming a stop slot
+                    continue
                 if stops >= MAX_STOPS_PER_PASS:
                     waiting += 1
                     continue
@@ -188,8 +231,6 @@ class ContainerCheck(Check):
                 due.append(row)
             if not due:
                 continue
-            runtime = ContainerRuntime(project_id, name_prefix=prefix, runner=runner, host_files=self._host_files,
-                                       monotonic=self._monotonic, sleep=self._sleep, machine=machine)
             report = runtime.stop_orphans(due, live, grace_seconds=grace)
             findings.extend(self._finding(project_id, entry) for entry in report.entries)
         if waiting:
@@ -200,8 +241,48 @@ class ContainerCheck(Check):
             findings.append(Finding(CHECK_NAME, 'machine', 'foreign', 'reported', 'foreign_containers',
                                     f'{foreign} COCOLO run container(s) belong to no project of this COCOLO; they '
                                     'were left alone.'))
-        order = {'orphan_stop_failed': 0, 'orphan_stop_refused': 0, 'live_set_unreadable': 1, 'orphan_removed': 2}
+        if settings is not None:
+            findings.extend(self._network_maintenance(settings, runner, machine))
+        order = {'orphan_stop_failed': 0, 'orphan_stop_refused': 0, 'live_set_unreadable': 1,
+                 'live_intent_unverified': 1, 'orphan_removed': 2}
         return sorted(findings, key=lambda item: order.get(item.reason_code, 3))
+
+    def _network_maintenance(self, settings, runner, machine):
+        """CN-1/5: recover network leftovers even after the last container disappeared; repair live proxies."""
+        findings = []
+        try:
+            projects = sorted(self.projects.iterdir())
+        except FileNotFoundError:
+            return findings
+        for path in projects:
+            project = path.name
+            if (PROJECT_ID.fullmatch(project) is None or not self._known(project)
+                    or not (path / 'egress').is_dir()):
+                continue
+            runtime = ContainerRuntime(project, runner=runner, machine=machine, state_root=self.projects.parent)
+            with container_launch.NETWORK_LOCK:
+                try:
+                    manager = container_launch.networks_for_runtime(runtime, settings)
+                except (ValueError, OSError):
+                    # H-N09 fix round 2 (B1): an unknown protected folder (protected_roots) or an unsafe egress
+                    # folder is reported for this project; the other projects are still checked.
+                    findings.append(Finding(CHECK_NAME, 'project', 'networks', 'reported', 'container_check_failed',
+                        _sentence('The container network check could not finish: its egress folders could not be '
+                                  'checked, so no network was changed.'), project))
+                    continue
+                with container_launch.network_policy(manager):
+                    report = manager.sweep_networks(lambda: container_tokens(path / 'launches'))
+                    refusal = report.refusal
+                    if refusal is None and report.kept:
+                        ready = manager.ensure_proxy()
+                        refusal = ready if isinstance(ready, Refusal) else None
+            failed = any(entry.outcome not in ('removed', 'absent') for entry in report.entries)
+            if refusal is not None or failed:
+                findings.append(Finding(CHECK_NAME, 'project', 'networks', 'reported', 'container_check_failed',
+                    _sentence('The container network check could not finish: ' +
+                              (refusal.message if refusal is not None else 'a run network is still in use.')),
+                    project))
+        return findings
 
     @staticmethod
     def _finding(project_id, entry):
@@ -209,6 +290,9 @@ class ContainerCheck(Check):
         if entry.outcome == 'removed':
             outcome, reason = 'fixed', 'orphan_removed'
             text = f'The container {subject} belonged to no live run of this project; it was stopped and removed.'
+        elif entry.outcome == 'held':
+            outcome, reason = 'reported', 'live_intent_unverified'
+            text = f'The container {subject} was held: {entry.detail}; it is checked again at the next pass.'
         elif entry.outcome == 'skipped':
             outcome, reason = 'reported', 'container_not_a_run'
             text = (f"The container {subject} carries this project's labels but is not named as its run's "

@@ -126,3 +126,7 @@ That check is intentionally unperformed under this task's prohibition on real pr
 Trusted install adapter/install.get source still need primary wiring and owner review/allowance.
 Changes remain uncommitted. No real wizard/setup/install step, host tool, provider/Podman, socket,
 network, .git write or live-project mutation occurred. No background test pass remains running.
+
+## Raw evidence removed (decision 1017)
+
+26 raw evidence file(s) were kept in this folder (2026-11-29 to 2026-12-04): GREEN-boundaries.log, GREEN-cleanup.log, GREEN-entry.log, GREEN-final.log, GREEN-import.log, GREEN-initial.log, GREEN-round2-targeted.log, METADATA-REGRESSION-round2.log, METADATA-REGRESSION.log, RED-cleanup.log, RED-entry-exit.log, RED-entry.log, RED-import.log, RED-install-failure.log, RED-launch-boundary.log, RED-lease.log, RED-round2-version-behavior.log, RED-round2.log, RED-source-regression.log, RED.log, RUFF-round2.log, RUFF.log, requirements-1.log, requirements-2.log, requirements-round2-1.log, requirements-round2-2.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

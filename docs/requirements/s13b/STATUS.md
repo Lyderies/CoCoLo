@@ -81,3 +81,7 @@ Primary commits after review and reruns socket-bearing modules in a suitable env
 `codex:tests.test_deadlines_retention`, `codex:tests.test_b7b_budgets` (real startup budgets).
 Use the same Python and short TMPDIR with named `parallel_tests.py --module` arguments.
 The primary also owns the affected/full checks; no schema-change-wide backup/restore rerun is triggered.
+
+## Raw evidence removed (decision 1017)
+
+3 raw evidence file(s) were kept in this folder (2026-11-26 to 2026-12-04): final-registered.log, red-failed-backoff.log, red.log. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

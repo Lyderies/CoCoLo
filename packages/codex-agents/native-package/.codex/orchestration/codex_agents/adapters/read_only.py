@@ -3,16 +3,73 @@
 A stop request uses the owner's execution supervisor. Only the shared lifecycle can
 prove process death and release capacity; a request is never a terminal receipt.
 """
-from ..child_launch import child_launch
+from ..child_launch import child_launch, native_refusal
 from copy import deepcopy
+import json
+import os
 from pathlib import Path
 import time
 import tempfile
 
 from ..provider_registry import ConfigurationError
+from ..contained_arguments import contained_arguments
 
 
 class ReadOnlyAdapter:
+    def prepare_container_bridge(self, execution, arguments, stdin_data, workspace):
+        """Bind the adapter's bridge plan only when this owned run uses containers."""
+        from ..owned_execution import ExecutionTicket
+        if type(execution) is not ExecutionTicket or not execution.container_enabled():
+            return False
+        execution.prepare_container(self, {'bridge_argv': tuple(arguments), 'bridge_stdin': stdin_data,
+                                          'workspace': str(workspace)}, workspace)
+        return True
+
+    def container_bridge_command(self, request, executable):
+        self._container_bridge_request(request)
+        root = request['workspace'].rstrip('/')
+        def mapped(value, option):
+            path = Path(value)
+            if (not path.is_absolute() or '..' in path.parts
+                    or not (value == root or value.startswith(root + '/'))
+                    or not Path(os.path.realpath(value)).is_relative_to(Path(os.path.realpath(root)))):
+                raise ValueError('contained bridge path is outside the mapped workspace')
+            if option in {'-o', '--output-last-message'} and value == root + '/control/last-message.json':
+                return '/tmp/cocolo-last-message.json'
+            return '/workspace' + value[len(root):]
+
+        try:
+            arguments = contained_arguments(self.provider_id, request['bridge_argv'][1:], mapped)
+        except ValueError as exc:
+            raise ValueError(f'contained bridge: {exc}') from None
+        return ('/bin/sh', '-c', 'cd /workspace/export && exec "$@"', 'cocolo-reader', executable, *arguments)
+
+    @staticmethod
+    def _container_bridge_request(request):
+        required = {'bridge_argv', 'bridge_stdin', 'workspace'}
+        if (not isinstance(request, dict) or not required <= request.keys()
+                or request.keys() - required - {'prompt'}
+                or not isinstance(request['workspace'], str) or not os.path.isabs(request['workspace'])
+                or not isinstance(request['bridge_argv'], (tuple, list))
+                or any(not isinstance(value, str) or '\0' in value for value in request['bridge_argv'])):
+            raise ValueError('invalid contained bridge request; owner fields are not accepted')
+
+    def container_bridge_stdin(self, request):
+        from ..bridge import MAX_STDIN_BYTES
+        self._container_bridge_request(request)
+        raw = request['bridge_stdin']
+        if type(raw) is not bytes or len(raw) > MAX_STDIN_BYTES:
+            raise ValueError('invalid contained bridge stdin')
+        root = request['workspace'] + '/'
+        # Claude's stream JSON (and context JSON embedded in prompts) escapes quotes,
+        # backslashes and non-ASCII characters. Replace encoded spellings before raw text.
+        mapped = raw
+        for encoded in (json.dumps(root)[1:-1].encode(), json.dumps(root, ensure_ascii=False)[1:-1].encode(), root.encode()):
+            mapped = mapped.replace(encoded, b'/workspace/')
+        if len(mapped) > MAX_STDIN_BYTES:
+            raise ValueError('mapped contained bridge stdin is too large')
+        return mapped
+
     def check_client(self, *, deadline_ms):
         from ..client_check import adapter_check
         return adapter_check(self, deadline_ms=deadline_ms)
@@ -31,6 +88,9 @@ class ReadOnlyAdapter:
         if type(deadline_ms) is not int or not 0 < deadline_ms <= 60_000:
             raise ValueError('health deadline_ms must be between 1 and 60000')
         deadline = time.monotonic() + deadline_ms / 1000
+        refusal = native_refusal(self.provider_id, 'restricted')
+        if refusal is not None:  # GL-SCOPE-1: unavailable here, in plain words, while a runner session exists
+            return {'provider': self.provider_id, 'status': 'unavailable', 'message': refusal}
         try:
             executable, _ = providers.resolve_client(self.provider_id)
             remaining = deadline - time.monotonic()

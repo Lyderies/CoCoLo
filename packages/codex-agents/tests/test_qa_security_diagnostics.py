@@ -184,6 +184,15 @@ class QaScanInputsTests(unittest.TestCase):
 
 
 class SecurityDiagnosticsEndToEndTests(unittest.TestCase):
+    def setUp(self):
+        # These disposable QA trees stand in for an admitted owner's landed root.
+        # Dedicated U20 tests exercise the unmocked workspace/temporary refusals.
+        from codex_agents import host_paths, git_admission, session_guard
+        from unittest import mock
+        self.enterContext(mock.patch.object(host_paths, 'temp_roots', return_value=set()))
+        self.enterContext(mock.patch.object(session_guard, 'scratch_folders', return_value=[]))
+        self.enterContext(mock.patch.object(git_admission, 'check_outside_workspaces'))
+
     """The shipped template, the real scanner and the parser; nothing supplies its own flag."""
 
     def run_template(self, root: Path, terms: Path) -> tuple[subprocess.CompletedProcess, list[dict]]:
@@ -261,7 +270,7 @@ class SecurityDiagnosticsEndToEndTests(unittest.TestCase):
         diagnostics: list = []
         scratch = Path(self.enterContext(tempfile.TemporaryDirectory(dir=TEMP_ROOT)))
         with mock.patch.dict(os.environ, {"AO_IDENTIFIER_DENYLIST": str(terms)}):
-            report = run_operational_check_suite(root, scratch_root=scratch, diagnostics=diagnostics)
+            report = run_operational_check_suite(root, registered_root=root, scratch_root=scratch, diagnostics=diagnostics)
         self.assertEqual("nonzero_exit", diagnostics[1]["reason_code"], diagnostics)
         paths = {f["path"] for f in diagnostics[1]["findings"]}
         self.assertTrue({"sub/build/x.txt", "doc/sub/a.txt", "forced.txt", "[redacted]"} <= paths, paths)
@@ -282,7 +291,7 @@ class SecurityDiagnosticsEndToEndTests(unittest.TestCase):
                 scratch = Path(self.enterContext(tempfile.TemporaryDirectory(dir=TEMP_ROOT)))
                 with mock.patch.dict(os.environ, {"AO_IDENTIFIER_DENYLIST": str(terms)}), \
                         mock.patch.object(learning_engine, missing, return_value=None):
-                    report = run_operational_check_suite(root, scratch_root=scratch, diagnostics=diagnostics)
+                    report = run_operational_check_suite(root, registered_root=root, scratch_root=scratch, diagnostics=diagnostics)
                 self.assertTrue(report["deterministic_checks"][0]["passed"])
                 self.assertFalse(report["security_checks"][0]["passed"], diagnostics)
                 self.assertEqual(("unavailable", reason),

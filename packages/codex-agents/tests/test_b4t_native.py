@@ -69,7 +69,7 @@ authorize_collector_runtime(state,Path(sys.argv[1])/'cli.py',project_root=Path(s
     def test_B4t_A1_idle_predecessor_updates_without_process_proof(self):
         from codex_agents.takeover_preflight import read_plan
         from codex_agents.takeover_owner import OwnerOperations,run_owner_takeover
-        from tests.support import ORCHESTRATION_ROOT
+        from tests.support import ORCHESTRATION_ROOT,run_installed_takeover
         from codex_agents.takeover_process import Kernel
         # Native (a), then injected EPERM (b). 146955fc refuses at read_plan
         # before intent because its census cannot inspect real Mac processes.
@@ -89,7 +89,9 @@ authorize_collector_runtime(state,Path(sys.argv[1])/'cli.py',project_root=Path(s
                 mock.patch('os.killpg',side_effect=AssertionError('idle group signalled')), \
                 mock.patch.object(signal,'pidfd_send_signal',create=True,side_effect=AssertionError('idle pidfd signal')):
             done=run_owner_takeover(ops)
-        self.assertEqual('account_done',done['phase'])
+            # 0.8.101: the run authorizes; the collector starts only when the installer calls installed().
+            self.assertEqual('authorized',done['phase'])
+            self.assertEqual('installed',run_installed_takeover(self.state,self.project,start)['phase'])
         self.host.wait(timeout=5)
         self.assertEqual(0,self.host.returncode)
         from codex_agents.collector_client import CollectorClient,COLLECTOR_RUNTIME_DIGEST
@@ -99,7 +101,7 @@ authorize_collector_runtime(state,Path(sys.argv[1])/'cli.py',project_root=Path(s
     def test_B4t_A1_idle_predecessor_with_native_identity_updates_without_a_signal(self):
         from codex_agents.takeover_preflight import read_plan
         from codex_agents.takeover_owner import OwnerOperations,run_owner_takeover
-        from tests.support import ORCHESTRATION_ROOT
+        from tests.support import ORCHESTRATION_ROOT,run_installed_takeover
         # Native (a), then injected EPERM (b). 146955fc refuses at read_plan
         # before intent because its census cannot inspect real Mac processes.
         native=read_plan(self.state,self.project)
@@ -117,7 +119,9 @@ authorize_collector_runtime(state,Path(sys.argv[1])/'cli.py',project_root=Path(s
                 mock.patch('os.killpg',side_effect=AssertionError('idle group signalled')), \
                 mock.patch.object(signal,'pidfd_send_signal',create=True,side_effect=AssertionError('idle pidfd signal')):
             done=run_owner_takeover(ops)
-        self.assertEqual('account_done',done['phase'])
+            # 0.8.101: the run authorizes; the collector starts only when the installer calls installed().
+            self.assertEqual('authorized',done['phase'])
+            self.assertEqual('installed',run_installed_takeover(self.state,self.project,start)['phase'])
         self.host.wait(timeout=5)
         self.assertEqual(0,self.host.returncode)
         from codex_agents.collector_client import CollectorClient,COLLECTOR_RUNTIME_DIGEST
@@ -254,7 +258,7 @@ class ResidualStub:
         from codex_agents.takeover_owner import OwnerOperations,run_owner_takeover
         from codex_agents.update_takeover import TakeoverError
         from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
-        from tests.support import ORCHESTRATION_ROOT
+        from tests.support import ORCHESTRATION_ROOT,run_installed_takeover
         from codex_agents import takeover_owner
         self.assertEqual(30.0,takeover_owner.SERVICE_SELF_STOP_SECONDS)
         compiler=shutil.which('cc')
@@ -359,7 +363,8 @@ int main(int argc,char **argv){
                         run_owner_takeover(ops)
                     self.assertEqual('predecessor_lock_inherited',caught.exception.code)
                 else:
-                    self.assertEqual('account_done',run_owner_takeover(ops)['phase'])
+                    self.assertEqual('authorized',run_owner_takeover(ops)['phase'])
+                    self.assertEqual('installed',run_installed_takeover(self.state,self.project,ops.start_collector)['phase'])
             self.assertEqual([stub.pid],sorted({pid for pid,number in sent}))
             self.assertEqual([signal.SIGTERM,signal.SIGKILL] if ignore_term else [signal.SIGTERM],
                              [number for pid,number in sent])
@@ -370,9 +375,13 @@ int main(int argc,char **argv){
             if holder is not None:
                 os.close(holder)
                 holder=None
-                resumed=OwnerOperations(self.state,ORCHESTRATION_ROOT/'cli.py',self.project,lambda:plan['intent'])
+                from codex_agents.takeover_preflight import read_plan
+                # The retry names the journal the first attempt left, as the CLI's fresh plan does.
+                resumed=OwnerOperations(self.state,ORCHESTRATION_ROOT/'cli.py',self.project,
+                                        lambda:read_plan(self.state,self.project,runtime_locked=resumed.descriptor is not None)['intent'])
                 resumed.start_collector=lambda document:self.relaunch()
-                self.assertEqual('account_done',run_owner_takeover(resumed)['phase'])
+                self.assertEqual('authorized',run_owner_takeover(resumed)['phase'])
+                self.assertEqual('installed',run_installed_takeover(self.state,self.project,resumed.start_collector)['phase'])
         finally:
             if holder is not None:
                 os.close(holder)

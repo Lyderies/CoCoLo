@@ -599,3 +599,24 @@ class TokenStoreAndDurability(Helpers, CoreCase):
             with self.assertRaises(self.mod.ApiError):
                 self.mod._mint_token(str(self.records), "read")
         self.assertEqual([], read_jsonl(self.dir / "new.jsonl"))  # nothing was written into an entry not durable
+
+
+class RunAsScript(Helpers, CoreCase):
+    """The setup engine starts the core by file path, not as a package module: its record reads must not need a
+    relative import (a core that stopped at start on `no known parent package` is a 0.8.94 defect)."""
+
+    def test_record_reads_work_when_the_file_is_run_as_a_script(self):
+        import importlib.util
+        source = os.path.join(os.path.dirname(self.mod.__file__), "core_api.py")
+        records = self.dir / "scriptrecords"
+        records.mkdir()
+        jsonl(records / "events.jsonl", [{"seq": 1}, {"seq": 2}])
+        (records / "state.json").write_text(json.dumps({"a": 1}))
+        inserted = os.path.dirname(source)
+        spec = importlib.util.spec_from_file_location("core_api_as_script", source)  # no package, like python core_api.py
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)  # sys.path holds neither a package nor this folder, as under `python -I core_api.py`
+        self.assertNotIn(inserted, __import__("sys").path)
+        rows, bad, cut = script._read_jsonl_file(records / "events.jsonl")
+        self.assertEqual(([{"seq": 1}, {"seq": 2}], 0, False), (rows, bad, cut))
+        self.assertEqual({"a": 1}, script._read_json(records / "state.json"))

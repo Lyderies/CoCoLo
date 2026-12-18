@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-CON-4",
+   "source": "tests/requirements/s26-golive-u17e.json#GL-CON-4",
+   "statement": "No second owner channel (tests.test_golive_channel_mounts and tests.test_golive_channels): refuse unmapped bridge MCP/settings paths, inherited non-stdio descriptors, engine/socket mounts and variables, MCP configuration and forged owner fields; exclude CoCoLo credentials and endpoints from the container environment. Network enforcement stays with U17c; live socket-mcp-fd-refused proof is deferred to U19/U21. U17e fix R1-R6: per-provider allowlists, normalized option spellings, literal prompts, codex/claude executables matched by basename (fixed bridge wrapper stripped), both-provider file/environment cases and real fake-engine descriptor observation (tests.test_golive_channel_fix1). Fix round 2 F1-F5: generic executable compatibility and documented argv scope, conservative Claude MCP variadics, provider subcommand exclusion, and an isolated descriptor leaking control (tests.test_golive_channel_fix1)."
+  }
+ ]
+}

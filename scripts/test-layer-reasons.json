@@ -7,6 +7,10 @@
   "layer": "component",
   "why_not_scenario": "Thread barriers and bounded joins verify concurrent journal updates."
  },
+ "codex:tests.test_batch0888_stop_kinds_journal": {
+  "layer": "component",
+  "why_not_scenario": "Bounded thread joins prove a launch waits on the real launch journal's lock while the serve loop decides the restart's stop."
+ },
  "codex:tests.test_control_loop": {
   "layer": "scenario",
   "why_not_scenario": "Real socketpair traffic verifies the control-loop entry boundary."

@@ -9,7 +9,10 @@ with a per-test project label, and remove exactly those, by name. They never pru
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import ast
 import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -22,10 +25,14 @@ import tempfile
 import textwrap
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
+from tests.helper_pins import pin_engine
+from test_framework import requirements
 
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
+from tests import real_probe
 
 from codex_agents import container_runtime as cr
 
@@ -55,6 +62,29 @@ def option_values(args, flag):
     return [arg[len(prefix):] for arg in args if arg.startswith(prefix)]
 
 
+def run_tmpfs_probe(probe, mounts):
+    """Execute the real probe against mountinfo-escaped fake engine observations."""
+    def escape(path):
+        for character, octal in (('\\', '134'), (' ', '040'), ('\t', '011'), ('\n', '012')):
+            path = path.replace(character, '\\' + octal)
+        return path
+
+    rows = ''.join(f'1 0 0:1 / {escape(path)} rw - {value[0]} none rw\n'
+                   for path, value in mounts.items())
+
+    def statvfs(path):
+        # Without a mask, the underlying directory still has statvfs data, but no tmpfs row.
+        value = mounts.get(path, [None, 0, False])
+        return SimpleNamespace(f_frsize=1, f_blocks=value[1],
+                               f_flag=os.ST_RDONLY if len(value) > 2 and value[2] else 0)
+
+    output = io.StringIO()
+    with mock.patch('builtins.open', mock.mock_open(read_data=rows)), \
+            mock.patch.object(os, 'statvfs', side_effect=statvfs), contextlib.redirect_stdout(output):
+        exec(probe, {})
+    return output.getvalue()
+
+
 class FakeHostFiles:
     """The podman host's files (the VM on macOS): cgroup files and /proc status."""
 
@@ -62,6 +92,9 @@ class FakeHostFiles:
         self.files: dict[str, str] = {}
         self.unreadable = False
         self.reads: list[tuple[str, ...]] = []
+
+    def time_ms(self):
+        return time.time_ns() / 1_000_000
 
     def read(self, paths):
         self.reads.append(tuple(paths))
@@ -126,10 +159,17 @@ class FakePodman:
 
     def _run(self, container):
         container.status = "running"
+        container.started_at = datetime.now(timezone.utc).isoformat()
         container.pid = 40000 + self._next
         self._next += 1
         container.cgroup_path = "/machine.slice/libpod-" + container.id + ".scope"
         args = container.args
+        timeout = option_values(args, '--timeout')
+        container.conmon_pid = container.pid + 10000
+        container.timeout = int(timeout[0]) if timeout else 60
+        self.host.files[f'/proc/{container.conmon_pid}/cmdline'] = (
+            f'/usr/bin/conmon\0-c\0{container.id}\0-T\0{container.timeout}\0')
+        self.host.files[f'/proc/{container.conmon_pid}/status'] = 'Name:\tconmon\nState:\tS (sleeping)\n'
         base = "/sys/fs/cgroup" + container.cgroup_path
         pids = option_values(args, "--pids-limit")
         memory = option_values(args, "--memory")
@@ -190,9 +230,11 @@ class FakePodman:
                  "Pid": container.pid, "ExitCode": container.exit_code}
         if container.status == "running":
             state["CgroupPath"] = container.cgroup_path
+            state['ConmonPid'] = container.conmon_pid
+            state['StartedAt'] = container.started_at
         return {
             "Id": container.id, "Name": container.name, "State": state,
-            "Config": {"Labels": container.labels, "Env": ["PATH=/usr/bin:/bin", *option_values(args, "--env")]},
+            "Config": {"Timeout": getattr(container, "timeout", 0), "Labels": container.labels, "Env": ["PATH=/usr/bin:/bin", *option_values(args, "--env")]},
             "HostConfig": {"Init": "--init" in args, "ReadonlyRootfs": "--read-only" in args,
                            "NetworkMode": "none" if mode == "none" else "bridge"},
             "Mounts": mounts, "NetworkSettings": {"Networks": networks},
@@ -259,7 +301,9 @@ class FakePodman:
                     target, options = value.split(':', 1)
                     size = next(int(option[5:]) for option in options.split(',') if option.startswith('size='))
                     mounts[target] = ['tmpfs', size]
-                return cr.PodmanResult(0, json.dumps(mounts), '')
+                    if target not in ('/tmp', cr.CONTAINER_HOME) and 'readonly_paths' in command[-1]:
+                        mounts[target].append('ro' in options.split(','))
+                return cr.PodmanResult(0, run_tmpfs_probe(command[-1], mounts), '')
             if command[:1] == ("unshare",):
                 if self.unshare_result is not None:
                     return cr.PodmanResult(self.unshare_result[0], "", self.unshare_result[1])
@@ -343,7 +387,7 @@ class RuntimeCase(unittest.TestCase):
 
     def make_runtime(self, runtime_class=None):
         return (runtime_class or cr.ContainerRuntime)(
-            self.project, runner=self.podman, host_files=self.host,
+            self.project, runner=self.podman, host_files=self.host, platform='linux',
             workspace_base=self.root, state_root=os.path.join(self.root, 'state'),
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
 
@@ -357,7 +401,11 @@ class RuntimeCase(unittest.TestCase):
         self.recorded.append(identity)
 
     def launch(self, spec=None, runtime=None):
-        return (runtime or self.runtime).launch(spec or self.spec(), self.record)
+        # Model the enclosing host per launch; some cases rebuild setUp repeatedly.
+        from codex_agents.git_admission import admission_authority
+        selected = runtime or self.runtime
+        with admission_authority(Path(selected.state_root)):
+            return selected.launch(spec or self.spec(), self.record)
 
     def assert_refused(self, result, reason):
         self.assertIsInstance(result, cr.Refusal, result)
@@ -421,7 +469,7 @@ class LaunchIdentityTests(RuntimeCase):
         # Location (decision 501): the copy lives under this run's private profile folder inside the test's state root.
         private = os.path.join(self.root, 'state', 'container-profiles') + os.sep
         self.assertTrue(profiles[0].removeprefix("--security-opt=seccomp=").startswith(private), profiles[0])
-        self.assertEqual([f"{self.workspace}:/workspace:ro"], option_values(args, "--volume"))
+        self.assertEqual([f"{self.workspace}:/workspace:ro", "/dev/null:/.cocolo-contained:ro"], option_values(args, "--volume"))
         self.assertFalse([arg for arg in args if arg.startswith(("--mount", "-v", "--privileged", "--cap-add",
                                                                  "--device", "--env-host", "--pid=", "--ipc=host"))])
         # The image, then the gate entrypoint's arguments: the command itself.
@@ -431,7 +479,7 @@ class LaunchIdentityTests(RuntimeCase):
         launched = self.launch(self.spec(workspace_writable=True))
         self.assertTrue(launched.ok, launched)
         args = self.podman.commands("create")[0]
-        self.assertEqual([f"{self.workspace}:/workspace:rw"], option_values(args, "--volume"))
+        self.assertEqual([f"{self.workspace}:/workspace:rw", "/dev/null:/.cocolo-contained:ro"], option_values(args, "--volume"))
 
     def test_internal_network_is_used(self):
         self.podman.networks["cocolo-run-net"] = True
@@ -799,7 +847,9 @@ class UnavailablePodmanTests(RuntimeCase):
         self.assertEqual("unknown", self.runtime.gone("x").state)
 
     def test_the_subprocess_runner_with_no_podman_binary(self):
-        runner = cr.SubprocessPodman(podman_path=os.path.join(self.root, "no-podman"))
+        missing = pin_engine(self)
+        Path(missing).unlink()  # installed and pinned, then removed: still reports podman_missing
+        runner = cr.SubprocessPodman(podman_path=missing)
         runtime = cr.ContainerRuntime(self.project, runner=runner, host_files=self.host)
         self.assertEqual("podman_missing", runtime.gone("x").refusal.reason)
         self.assertEqual("podman_missing", runtime.sweep_orphans(set()).refusal.reason)
@@ -951,6 +1001,11 @@ KILLABLE_STOP_TOOL = textwrap.dedent('''
     import sys
     sys.path.insert(0, sys.argv[1])
     from codex_agents import container_runtime as cr
+    import hashlib
+    from pathlib import Path
+    from codex_agents import installed_helpers
+    cr.PODMAN_PATHS = (sys.argv[2],)
+    installed_helpers.ENGINE_DIGESTS = {sys.argv[2]: hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()}
     cr.SubprocessPodman(sys.argv[2])(["stop", "x"], 120)
 ''')
 
@@ -965,6 +1020,11 @@ HOLDING_CALLER = textwrap.dedent('''
         time.sleep(600)
 
     cr._end_group = hold
+    import hashlib
+    from pathlib import Path
+    from codex_agents import installed_helpers
+    cr.PODMAN_PATHS = (sys.argv[2],)
+    installed_helpers.ENGINE_DIGESTS = {sys.argv[2]: hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()}
     cr.SubprocessPodman(sys.argv[2])(["stop", "x"], 120)
 ''')
 
@@ -997,6 +1057,7 @@ class StopToolProcessTests(unittest.TestCase):
         Path(self.podman).write_text(FAKE_PODMAN_SCRIPT.replace("@PYTHON@", sys.executable)
                                      .replace("@FOLDER@", repr(self.folder)))
         os.chmod(self.podman, 0o700)
+        pin_engine(self, self.podman)
 
     def cleanup(self):
         for pid in self.pids("call") + self.pids("child"):
@@ -1247,6 +1308,114 @@ class TimeoutBackstopTests(RuntimeCase):
 
 
 
+class PodmanEnvironmentPinTests(unittest.TestCase):
+    """D1659 (real Podman 6.1, d1658-raw.txt): `podman version` failed with `unable to connect to Podman socket: dial unix
+    <TMPDIR>/...` while other commands worked, after the process environment (HOME, TMPDIR) had changed under the client.
+    Podman finds its machine socket from that environment, so every command of one client must see the one environment the
+    client was made with, not whatever the process holds at that call."""
+
+    def make(self, **environment):
+        recorded = []
+
+        def guarded(argv, timeout, **options):
+            recorded.append((tuple(argv), options.get("environment")))
+            return cr.PodmanResult(0, json.dumps({"Client": {"Version": "6.1.0"}, "Server": {"Version": "6.1.4"}}), "")
+
+        with mock.patch.dict(os.environ, environment):
+            client = cr.SubprocessPodman("/opt/podman/bin/podman")
+        return client, recorded, guarded
+
+    def test_every_command_of_a_client_sees_the_environment_it_was_made_with(self):
+        client, recorded, guarded = self.make(HOME="/srv/made", TMPDIR="/private/tmp/made")
+        runtime = cr.ContainerRuntime("cocolo-test-project", runner=client)
+        with mock.patch.object(cr, "run_guarded", guarded), \
+                mock.patch.object(cr.SubprocessPodman, "path", return_value="/opt/podman/bin/podman"), \
+                mock.patch("os.path.isfile", return_value=True), mock.patch("os.access", return_value=True), \
+                mock.patch.dict(os.environ, {"HOME": "/private/tmp/changed", "TMPDIR": "/private/tmp/pt-changed"}):
+            runtime._timeout_backstop(SimpleNamespace(timeout_seconds=90))
+            runtime._podman(["container", "inspect", "x"])
+        self.assertEqual(["version", "container"], [call[0][1] for call in recorded])
+        for argv, environment in recorded:
+            with self.subTest(argv=argv[1:]):
+                self.assertEqual("/srv/made", environment["HOME"])
+                self.assertEqual("/private/tmp/made", environment["TMPDIR"])
+
+    def test_a_machine_bound_client_keeps_the_environment_of_the_client_it_binds(self):
+        client, _, _ = self.make(HOME="/srv/made", TMPDIR="/private/tmp/made")
+        with mock.patch.dict(os.environ, {"HOME": "/private/tmp/changed"}):
+            self.assertEqual(client._environment, cr.MachineBoundPodman(client, "cocolo")._environment)
+
+    def test_an_unchanged_environment_passes_no_override(self):
+        client, recorded, guarded = self.make()
+        with mock.patch.object(cr, "run_guarded", guarded), \
+                mock.patch.object(cr.SubprocessPodman, "path", return_value="/opt/podman/bin/podman"), \
+                mock.patch("os.path.isfile", return_value=True), mock.patch("os.access", return_value=True):
+            client(["version"], 5)
+        self.assertEqual([(("/opt/podman/bin/podman", "version"), None)], recorded)
+
+    def test_run_guarded_starts_the_command_in_exactly_the_given_podman_environment(self):
+        script = "import os; print(os.environ.get('HOME'), os.environ.get('TMPDIR'), os.environ.get('KEEP'))"
+        with mock.patch.dict(os.environ, {"HOME": "/wrong", "TMPDIR": "/wrong", "KEEP": "yes"}):
+            result = cr.run_guarded([sys.executable, "-I", "-S", "-c", script], 30,
+                                    environment={"HOME": "/right", "TMPDIR": "/right-tmp"})
+        self.assertEqual("/right /right-tmp yes\n", result.stdout)
+
+
+class RealTestClientEnvironmentTests(unittest.TestCase):
+    """D1665 (real Podman 6.1, d1664-raw.txt): the real-Podman test fixtures (`tests.helper_pins.pin_helpers`, through
+    `ServiceLaunchTests.located`, test_dupd1_service_launch.py:35-40) replace HOME for the whole test, after class set-up. A
+    client made in set-up (HOME real) and one made in the test (HOME fake) therefore differ, and the one made later could not
+    find Podman's connection configuration under $HOME/.config/containers and fell back to a socket under the lane TMPDIR
+    (`version`: exit 125). Production builds one client per process in the service's own environment and has no such change.
+    The test client `real_probe.runner` must give every command the Podman environment the account really has."""
+
+    def test_a_test_client_made_under_a_fixture_home_runs_commands_in_the_real_podman_environment(self):
+        recorded = []
+
+        def guarded(argv, timeout, **options):
+            recorded.append(options.get("environment"))
+            return cr.PodmanResult(0, "{}", "")
+
+        real_home = os.environ["HOME"]
+        with mock.patch.dict(os.environ, {"HOME": "/private/tmp/fixture-home"}):
+            client = real_probe.runner("/opt/podman/bin/podman")
+            with mock.patch.object(cr, "run_guarded", guarded), \
+                    mock.patch.object(cr.SubprocessPodman, "path", return_value="/opt/podman/bin/podman"), \
+                    mock.patch("os.path.isfile", return_value=True), mock.patch("os.access", return_value=True):
+                client(["version", "--format=json"], 5)
+                client(["container", "inspect", "x"], 5)
+        self.assertEqual(2, len(recorded))
+        for environment in recorded:
+            self.assertIsNotNone(environment, "the command ran in the fixture's environment")
+            self.assertEqual(real_home, environment["HOME"])
+
+    def test_round1_the_test_snapshot_names_exactly_the_product_podman_environment(self):
+        """D1667 round 1: real_probe keeps a hand-written copy (it cannot import codex_agents at import time); it must
+        never drift from the product constant PODMAN_ENVIRONMENT."""
+        source = Path(real_probe.__file__).read_text()
+        start = source.index("_IMPORT_PODMAN_ENVIRONMENT = ")
+        names = ast.literal_eval(source[source.index("(", source.index("for name in", start)):
+                                        source.index(")", source.index("for name in", start)) + 1])
+        self.assertEqual(tuple(cr.PODMAN_ENVIRONMENT), tuple(names))
+
+    def test_round2_a_child_gets_the_complete_snapshot_podman_environment_and_no_fixture_only_variable(self):
+        """D1671 round 2: product run_guarded strips every PODMAN_ENVIRONMENT name before applying its own; the child
+        environment of a real test must REPLACE that whole set (snapshot values only; absent names stay absent)."""
+        snapshot = real_probe._IMPORT_PODMAN_ENVIRONMENT
+        extra = next(name for name in cr.PODMAN_ENVIRONMENT if name not in snapshot)
+        script = ("import json, os, sys; s = json.loads(os.environ[sys.argv[1]]); "
+                  "print(json.dumps({'same': all(os.environ.get(n) == v for n, v in s.items()), "
+                  "'home': os.environ.get('HOME') == s['HOME'], 'extra': sys.argv[2] in os.environ, "
+                  "'only': sorted(n for n in sys.argv[3].split(',') if n in os.environ and n not in s)}))")
+        with mock.patch.dict(os.environ, {"HOME": "/private/tmp/fixture-home", extra: "fixture-only"}):
+            environment = real_probe.child_environment()
+        done = subprocess.run([sys.executable, "-c", script, real_probe.SNAPSHOT_VARIABLE, extra,
+                               ",".join(cr.PODMAN_ENVIRONMENT)], env=environment, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        report = json.loads(done.stdout)
+        self.assertEqual({"same": True, "home": True, "extra": False, "only": []}, report)
+
+
 class SeccompProfileTests(unittest.TestCase):
     """The profile: the host's default with nested user namespaces denied (spike PC-2 gap 1)."""
 
@@ -1284,7 +1453,30 @@ class SeccompProfileTests(unittest.TestCase):
 REAL_IMAGE = "python:3.12-slim"
 
 
+@contextlib.contextmanager
+def probe_owner_state():
+    """D1757: the import-time podman probe starts processes, and the runtime's native-spawn guard (loaded with
+    child_launch) refuses them while the account has no owner state, as on a fresh CI runner. The probe runs under a
+    private account home holding a prepared empty owner state; the guard itself is untouched."""
+    from codex_agents import host_paths
+    with tempfile.TemporaryDirectory(dir=SHORT_TMP) as directory:
+        home = Path(os.path.realpath(directory)) / "probe-home"
+        home.mkdir(mode=0o700)
+        state = home
+        for name in (".local", "state", "codex-agents"):
+            state = state / name
+            state.mkdir(mode=0o700)
+        with mock.patch.object(host_paths, "account_home", return_value=home), \
+                mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}):
+            yield
+
+
 def real_podman_reason():
+    with probe_owner_state():
+        return _real_podman_reason()
+
+
+def _real_podman_reason():
     path = next((p for p in cr.PODMAN_PATHS if os.path.isfile(p) and os.access(p, os.X_OK)), None)
     if path is None:
         return None, "podman is not installed"
@@ -1304,11 +1496,34 @@ def real_podman_reason():
     return path, ""
 
 
+class ProbeOwnerStateTests(unittest.TestCase):
+    @requirements('CI-OWNER-STATE-2', why_not_scenario='Import-time probe with a stand-in executable; no container is started.')
+    def test_the_import_time_probe_runs_on_an_account_without_owner_state(self):
+        """D1757: on a fresh runner account the spawn guard refuses every process; the probe carries its own state."""
+        from codex_agents import child_launch, host_paths  # noqa: F401  (importing child_launch installs the spawn guard)
+        with tempfile.TemporaryDirectory(dir=SHORT_TMP) as directory:
+            empty_home = Path(os.path.realpath(directory)) / "fresh"
+            empty_home.mkdir(mode=0o700)
+            podman = Path(directory) / "podman"
+            podman.write_text("#!/bin/sh\necho v1\n")
+            podman.chmod(0o700)
+            with mock.patch.object(host_paths, "account_home", return_value=empty_home), \
+                    mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}), \
+                    mock.patch.object(cr, "PODMAN_PATHS", (str(podman),)):
+                path, reason = real_podman_reason()
+        self.assertIsNone(path)
+        self.assertIn("not v2", reason)
+
+
 REAL_PODMAN, REAL_SKIP_REASON = (None, "not probed")
-if os.environ.get("COCOLO_SKIP_REAL_PODMAN") != "1":
-    REAL_PODMAN, REAL_SKIP_REASON = real_podman_reason()
-else:
+if os.environ.get("COCOLO_SKIP_REAL_PODMAN") == "1":
     REAL_SKIP_REASON = "COCOLO_SKIP_REAL_PODMAN=1"
+elif real_probe.process_free_worker():
+    # A unit/component module that imports these fakes (S26: test_s26_container_dispatch) runs no real-podman class,
+    # and its worker refuses any process start, so the probe is not made there.
+    REAL_SKIP_REASON = f"a {real_probe.process_free_worker()} test worker starts no process"
+else:
+    REAL_PODMAN, REAL_SKIP_REASON = real_podman_reason()
 
 # The survivor: main forks, the child calls setsid and forks again; the grandchild ignores
 # TERM, HUP and INT and sleeps. Main then sleeps (or ignores TERM and sleeps forever).

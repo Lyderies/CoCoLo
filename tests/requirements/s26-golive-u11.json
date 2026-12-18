@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/s26/GO-LIVE-REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "GL-CUS-1",
+   "source": "tests/requirements/s26-golive-u11.json#GL-CUS-1",
+   "statement": "One launch journal owns runner containers and host helpers. Both domains must prove gone before a successor, settlement or lease release; identity and cgroup precede task delivery. Recovery compares checked helper evidence under the journal lock; failed helper forks terminate their intent, and stop and lease completion share the provenance guard."
+  },
+  {
+   "id": "GL-CUS-7",
+   "source": "tests/requirements/s26-golive-u11.json#GL-CUS-7",
+   "statement": "Unreadable evidence is preserved before replacement, copies have distinct names, and host reboot proves only host-process death. Evidence-copy staging files are removed on both success and failure."
+  },
+  {
+   "id": "GL-CUS-9",
+   "source": "tests/requirements/s26-golive-u11.json#GL-CUS-9",
+   "statement": "Host helpers retain stale-PID, reused-leader, partial-scan, exited-descendant and signal identity protections."
+  },
+  {
+   "id": "GL-CUS-10",
+   "source": "tests/requirements/s26-golive-u11.json#GL-CUS-10",
+   "statement": "Interrupted custody publication remains blocking across restart; missing boot identity never proves death and status names release-custody. Pending fork and scan operations survive every interleaved publication; failed writes retain newly verified descendants for retry. Each successful or aborted pre-fork and runner operation completes once, and durable completion leaves no stale pending marker. Scan exceptions complete their operation exactly once, retain partial verified evidence with reconcilable uncertainty, and disowned groups never publish again."
+  }
+ ]
+}

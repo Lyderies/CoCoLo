@@ -1,0 +1,9 @@
+{
+  "authority": "docs/requirements/g4f5/REQUIREMENTS.md",
+  "requirements": [
+    {
+      "id": "G4F5-1",
+      "statement": "Contained Claude output is admitted only after the same init checks as the bridge; every init refusal, missing or malformed init stops its container with the precise code before any result, worktree change or child ledger entry is trusted. Valid init proceeds."
+    }
+  ]
+}

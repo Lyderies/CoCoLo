@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/g4ruf3/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "RU-F3-1",
+   "source": "tests/requirements/g4ruf3.json#RU-F3-1",
+   "statement": "A well-formed extended step refusal surfaces the step, reason and fixed guidance, plus an allow-listed cause if present, and discards the child's detail."
+  },
+  {
+   "id": "RU-F3-2",
+   "source": "tests/requirements/g4ruf3.json#RU-F3-2",
+   "statement": "Unknown reasons and causes, duplicate fields, malformed JSON, and cut or incomplete captures stay review_step_unreadable."
+  },
+  {
+   "id": "RU-F3-3",
+   "source": "tests/requirements/g4ruf3.json#RU-F3-3",
+   "statement": "The saved step and review command reply identify the RU-1 rejection rule using a fixed name without child text."
+  }
+ ]
+}

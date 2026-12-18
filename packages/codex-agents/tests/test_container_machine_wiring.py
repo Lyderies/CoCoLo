@@ -15,6 +15,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
+from tests.helper_pins import pin_engine
 
 import tests.support  # noqa: F401
 from tests.support import SHORT_TMP
@@ -23,7 +24,7 @@ from tests.test_container_runtime import FakeHostFiles
 from tests import test_learning_store as store_tests
 from codex_agents import container_launch, health_containers, health_resources, health_vm, learning_store
 from codex_agents import container_runtime as cr
-from codex_agents import health_workspaces, project_driver, user_settings
+from codex_agents import health_workspaces, project_driver, user_settings, codex_preparation, contained_custody, host_paths
 from codex_agents.history_contracts import HistoryError
 from test_framework import requirements
 
@@ -49,6 +50,32 @@ class StateCase(unittest.TestCase):
         self.root.mkdir(parents=True)
         self.enterContext(mock.patch.object(cr, 'reviewed_recipe', return_value={
             'output_image': 'python@sha256:' + 'a' * 64, 'environment': {'PATH': '/usr/bin:/bin'}}))
+        # The resolver now inspects a stored machine on Darwin. Supply its fake
+        # read-back while preserving the runtime engines and watchdog type checks.
+        inspect_machine = cr.inspect_machine
+        machine_for = container_launch.machine_for
+        def resolve_stored(*args, **kwargs):
+            settings = kwargs.get('settings')
+            if settings is None and args and args[0] is not None:
+                settings = user_settings.load(args[0])
+            expected = settings.machine.spec() if settings is not None and settings.machine is not None else None
+
+            def inspect_stored(runner, machine, *inspect_args, **inspect_kwargs):
+                if isinstance(runner, cr.SubprocessPodman) and runner.podman_path is None:
+                    self.assertEqual(1, inspection.call_count, 'duplicate resolver inspection')
+                    self.assertEqual(expected, machine)
+                    self.assertEqual((), inspect_args)
+                    self.assertEqual({}, inspect_kwargs)
+                    fake = MachineFake(FakeHostFiles())
+                    fake.add_machine(machine.name, shares=(machine.workspace_root,),
+                                     memory=machine.memory_mib, cpus=machine.cpus, disk=machine.disk_gib)
+                    return inspect_machine(fake, machine, *inspect_args, **inspect_kwargs)
+                return inspect_machine(runner, machine, *inspect_args, **inspect_kwargs)
+
+            with mock.patch.object(cr, 'inspect_machine', side_effect=inspect_stored) as inspection:
+                self.resolver_inspection = inspection
+                return machine_for(*args, **kwargs)
+        self.enterContext(mock.patch.object(container_launch, 'machine_for', resolve_stored))
 
     def machine(self, **changes):
         value = {'name': 'cocolo', 'memory_mib': 4096, 'cpus': 2, 'disk_gib': 30,
@@ -176,6 +203,22 @@ class ResolverTests(StateCase):
             self.assertIsInstance(found, cr.MachineSpec, system)
             self.assertEqual('cocolo-two', found.name)
 
+    @requirements('G4A0-AB1', why_not_scenario='The running-machine stand-in is scoped to resolver inspection; all other engine commands are forbidden.')
+    def test_running_machine_fixture_never_masks_extra_inspect_or_direct_run(self):
+        self.write({'machine': self.machine()})
+        expected = cr.MachineSpec(**self.machine())
+        runner = cr.SubprocessPodman()
+        with mock.patch.object(cr.SubprocessPodman, '__call__', side_effect=no_podman):
+            with mock.patch.object(container_launch, 'SubprocessPodman', return_value=runner):
+                self.assertEqual(expected, container_launch.machine_for(self.state, system='darwin'))
+            self.assertEqual('cocolo', expected.name)
+            self.assertEqual(1, self.resolver_inspection.call_count)
+            self.resolver_inspection.assert_called_once_with(runner, expected)
+            with self.assertRaisesRegex(AssertionError, 'a podman command was issued'):
+                cr.inspect_machine(runner, user_settings.load(self.state).machine.spec())
+            with self.assertRaisesRegex(AssertionError, 'a podman command was issued'):
+                runner(['run', 'image'], 1)
+
     @requirements('S19b-2')
     def test_no_machine_on_a_mac_refuses_and_elsewhere_runs_podman_directly(self):
         refused = container_launch.machine_for(self.state, system='darwin')
@@ -198,10 +241,12 @@ class ResolverTests(StateCase):
 class LauncherTests(StateCase):
     def setUp(self):
         super().setUp()
+        # launcher_for refuses explicit settings too while a go-live gate is open (0.8.108 M1): these tests build one.
+        self.enterContext(mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ()))
         self.podman = self.tmp / 'podman'
         self.podman.write_text('#!/bin/sh\nexit 99\n')  # never run
         self.podman.chmod(0o755)
-        self.enterContext(mock.patch.object(cr, 'PODMAN_PATHS', (str(self.podman),)))
+        pin_engine(self, self.podman)
         self.seccomp = self.tmp / 'seccomp.json'
         self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
 
@@ -283,7 +328,7 @@ class CollectorWiringTests(StateCase):
         checks = {check.name: check for check in server.health_monitor._checks}
         return store, server, checks
 
-    @requirements('S19b-2b')
+    @requirements('S19b-2b', 'GL-CUS-3')
     def test_the_sweep_resolves_the_machine_at_each_pass(self):
         projects = self.state / 'projects' / PROJECT / 'launches'
         projects.mkdir(parents=True, mode=0o700)
@@ -296,13 +341,17 @@ class CollectorWiringTests(StateCase):
         self.assertEqual([], fake.raw_calls)
         self.write({'machine': self.machine()})  # stored while the collector runs: used from the next pass
         self.assertEqual([], check._sweep(None))
-        self.assertEqual([('--connection', 'cocolo', 'ps')], [call[:3] for call in fake.raw_calls])
+        # S26 go-live U4 (GL-CUS-3): one listing per container kind (run, then runner), each on the machine; U4 fix
+        # round 1 L2: the kind filter is pinned too, so a duplicated run listing fails here
+        self.assertEqual([('--connection', 'cocolo', 'ps', '--all', f'--filter=label=cocolo.kind={kind}')
+                          for kind in ('run', 'runner')], [call[:5] for call in fake.raw_calls])
 
     @requirements('S19b-2b', 'S19b-3', 'S19b-3a')
     def test_the_collector_wires_its_checks_to_the_stored_machine(self):
         store, server, checks = self.collector()
         root = store.ledger.state.root
-        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm'],
+        # S53g fix round 2 (R2-M2): the enforcement check is always registered (quiet: setup never installed it here)
+        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm', 'enforcement'],
                          [check.name for check in server.health_monitor._checks])
         self.assertIsInstance(checks['vm'], health_vm.VmCheck)
         with mock.patch.object(container_launch, 'sys', SimpleNamespace(platform='darwin')):
@@ -403,17 +452,28 @@ class MachineLaunchCase(StateCase):
     """A project service's launcher over a real launch journal and a fake podman with two CoCoLo machines."""
 
     def setUp(self):
+        from tests.test_container_launch import isolate_preparation_registry
+
+        isolate_preparation_registry(self)
         super().setUp()
         from tests.test_container_launch_journal import BRIDGE, write_intent, TimeoutPodman
         from tests.test_container_runtime import FakeClock
         from codex_agents.launch_journal import LaunchJournal
         self.bridge, self.write_intent = BRIDGE, write_intent
-        self.workspace = self.root / 'run'
-        self.workspace.mkdir()
+        # Private preparation custody is outside the machine's shared export tree.
+        self.root.chmod(0o700)
+        self.private = self.tmp / 'private'
+        self.private.mkdir(mode=0o700)
+        self.workspace = self.private / 'unregistered'
+        self.enterContext(mock.patch.object(host_paths, 'host_scratch_base', return_value=str(self.private)))
         self.seccomp = self.tmp / 'seccomp.json'
         self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-                                                             seccomp_profile=str(self.seccomp), grace_seconds=1)
+                                                             seccomp_profile=str(self.seccomp), grace_seconds=1,
+                                                             # S26: the launcher checks run workspaces against the
+                                                             # config's base, else the host scratch base (which this
+                                                             # fixture's run folder is not in); name it explicitly.
+                                                             workspace_base=str(self.base))
         class Fake(MachineFake, TimeoutPodman):  # TimeoutPodman: inspect reports the configured --timeout
             reported_timeout = None
             down = set()  # machines whose podman service does not answer
@@ -438,10 +498,28 @@ class MachineLaunchCase(StateCase):
         self.launch_journal = LaunchJournal(self.journal_folder)
         self.addCleanup(self.launch_journal.release)
         self.enterContext(mock.patch.object(container_launch, 'sys', SimpleNamespace(platform='darwin')))
+        self.enterContext(mock.patch.object(container_launch, 'ACTIVATION_BLOCKERS', ()))  # fixture only
+        self.enterContext(mock.patch.object(container_launch, 'SETTINGS', self.config))
 
     def launcher(self):
-        return container_launch.launcher_for('cocolo-test-project', self.launch_journal, self.config,
-                                             runtime_options=self.options)
+        launcher = container_launch.launcher_for('cocolo-test-project', self.launch_journal, self.config,
+                                                 runtime_options=self.options)
+        self.addCleanup(launcher.close)
+        # Use the same binder as ProjectRuntime.bind_preparation, never fake owner fields.
+        container_launch.bind_preparation_launcher(launcher, launcher.runtime)
+        if launcher.runtime.unavailable is None:
+            self.fresh_preparation(launcher, launcher.runtime)
+        return launcher
+
+    def fresh_preparation(self, launcher, runtime=None):
+        runtime = runtime if runtime is not None else launcher.preparation_runtime()
+        private = Path(tempfile.mkdtemp(dir=self.private))
+        (private / 'export').mkdir(mode=0o700)
+        export = contained_custody.contained_export(private, runtime)
+        prepared = codex_preparation.PreparedCodexInputs(None, private, (), '', (), export)
+        launcher.register_preparation(prepared, runtime)
+        self.workspace = export
+        return prepared
 
     def prepared(self, launcher, bridge=None):
         token = self.write_intent(launcher)
@@ -471,8 +549,8 @@ class TransitionTests(MachineLaunchCase):
 
     @requirements('S19b-2c')
     def test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call(self):
-        for change, reason in ((lambda path: path.unlink(), 'machine_not_set'),
-                               (lambda path: path.write_text('{"machine": '), 'machine_setting_unreadable')):
+        for reason, change in (('machine_not_set', lambda path: path.unlink()),
+                               ('machine_setting_unreadable', lambda path: path.write_text('{"machine": '))):
             path = self.write({'machine': self.machine()})
             launcher = self.launcher()
             self.assertEqual('cocolo', launcher.runtime.machine)  # the service started with a machine set
@@ -482,7 +560,7 @@ class TransitionTests(MachineLaunchCase):
             with self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
                 self.start(launcher)
             self.assertEqual(reason, caught.exception.reason)
-            self.assertEqual(before, len(self.fake.raw_calls), reason)  # zero podman calls
+            self.assertEqual(before, len(self.fake.raw_calls))  # zero podman calls
             self.assertEqual({}, self.fake.containers)
             for entry in self.launch_journal.entries():
                 self.launch_journal._path(entry['token']).unlink()
@@ -494,11 +572,70 @@ class TransitionTests(MachineLaunchCase):
         self.write({'machine': self.machine()})
         token = self.prepared(launcher)
         self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
+        self.fresh_preparation(launcher)
         started = self.start(launcher)
         self.assertEqual('cocolo', started.machine)
+        self.assertEqual('started', self.launch_journal.entry(token)['state'])
+        self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
         self.assertEqual({'cocolo'}, self.machines_used(self.fake.raw_calls))
+
+    @requirements('S19b-2c', 'G4C-1')
+    def test_new_machine_still_refuses_an_unregistered_workspace(self):
+        launcher = self.launcher()
+        self.write({'machine': self.machine()})
+        token = self.prepared(launcher)
+        before = len(self.fake.raw_calls)
+        with self.assertRaisesRegex(codex_preparation.PreparationError, 'preparation_not_authorized'):
+            self.start(launcher)
+        self.assertEqual(before, len(self.fake.raw_calls))
+        self.assertEqual({}, self.fake.containers)
+        self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
+        self.assertEqual('intent', self.launch_journal.entry(token)['state'])
+
+    @requirements('S19b-2c', 'G4C-1')
+    def test_ordinary_launch_accepts_unregistered_shared_workspace(self):
+        self.write({'machine': self.machine()})
+        launcher = container_launch.launcher_for('cocolo-test-project', self.launch_journal,
+            self.config, runtime_options=self.options)
+        self.addCleanup(launcher.close)
+        self.workspace = self.root / 'bridge-inputs' / 'ordinary'
+        self.workspace.mkdir(parents=True, mode=0o700)
+        token = self.prepared(launcher)
+        started = self.start(launcher)
+        self.assertEqual({}, launcher._preparations)
+        self.assertIsNone(codex_preparation.preparation_at(os.path.realpath(self.workspace)))
+        self.assertEqual('cocolo', started.machine)
         self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
         self.assertEqual('started', self.launch_journal.entry(token)['state'])
+        self.assertEqual({'cocolo'}, self.machines_used(self.fake.raw_calls))
+
+    @requirements('S19b-2c', 'G4C-1', 'G4C-2')
+    def test_fresh_preparation_moves_machine_but_old_exports_and_children_do_not(self):
+        self.write({'machine': self.machine()})
+        launcher = self.launcher()
+        self.prepared(launcher)
+        old_export = self.workspace
+        old = self.start(launcher)
+        self.write({'machine': self.machine(name='cocolo-b')})
+        second_bridge = 'brg_' + 'e'*32
+        # MachineFake otherwise deliberately exposes process files only on cocolo.
+        # This second available machine has fake child/monitor facts too.
+        ssh_files = self.fake._ssh_files
+        self.enterContext(mock.patch.object(self.fake, '_ssh_files', side_effect=lambda name, script:
+            ssh_files('cocolo' if name == 'cocolo-b' else name, script)))
+        self.prepared(launcher, second_bridge)
+        before = len(self.fake.raw_calls)
+        with self.assertRaises(codex_preparation.PreparationError):
+            self.start(launcher, second_bridge)
+        self.assertEqual(before, len(self.fake.raw_calls))
+        self.fresh_preparation(launcher)
+        self.assertNotEqual(old_export, self.workspace)
+        new = self.start(launcher, second_bridge)
+        self.assertEqual('cocolo-b', new.machine)
+        for child, machine in ((old, 'cocolo'), (new, 'cocolo-b')):
+            before = len(self.fake.raw_calls)
+            self.assertTrue(launcher.stop(child, now=True))
+            self.assertEqual({machine}, self.machines_used(self.fake.raw_calls[before:]))
 
     @requirements('S19b-2c')
     def test_a_setting_changed_between_intent_and_start_refuses_before_podman(self):
@@ -551,6 +688,7 @@ class TransitionTests(MachineLaunchCase):
         podman = self.tmp / 'podman'
         podman.write_text('#!/bin/sh\nexit 99\n')
         podman.chmod(0o755)
+        pin_engine(self, podman)
         self.write({'machine': self.machine()})
         self.options['runner'] = cr.SubprocessPodman(str(podman))
         launcher = self.launcher()
@@ -574,6 +712,13 @@ class TransitionTests(MachineLaunchCase):
 
 class RecoveryCase(MachineLaunchCase):
     """A ContainerRecovery over the launcher's journal; the account's answers are stand-ins."""
+
+    def prepared(self, launcher, bridge=None):
+        from tests.test_container_recovery import complete_recovery_intent
+        from tests.test_container_launch_journal import deadline_ms
+        token = complete_recovery_intent(launcher)
+        self.launch_journal.admitted(token, bridge or self.bridge, deadline_ms())
+        return token
 
     def recovery(self, launcher):
         from codex_agents.container_recovery import ContainerRecovery

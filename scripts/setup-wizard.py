@@ -213,8 +213,12 @@ def hidden(argv: list[str]) -> int | None:
         return 0
     if name == "--print-uncommitted":
         helpers = effects.git_helpers(args[0])
-        print(steps.uncommitted_display(effects.git_changes(args[0], list(flow.MANAGED)) if helpers == [] else None,
-                                        helpers == []))
+        why: list[str] = []
+        records = effects.git_changes(args[0], list(flow.MANAGED), why) if helpers == [] else None
+        if records is None and helpers == [] and why == [effects.installer().NOT_SET_UP]:
+            print(f"(not checked: {why[0]})")  # D1711: a fresh account is left untouched and told so plainly
+            return 0
+        print(steps.uncommitted_display(records, helpers == []))
         return 0
     if name == "--print-changed-paths":
         records = effects.git_changes(args[0], args[1:]) if effects.git_helpers(args[0]) == [] else None
@@ -365,6 +369,15 @@ def _wizard_main(argv: list[str]) -> int:
     signal.signal(signal.SIGWINCH, on_resize)
     code = 0
     try:
+        # A validated --answers file explicitly requests installation. Prepare
+        # only a confirmed fresh home before the first guarded machine check.
+        # Interactive choice and legacy approval stay in the wizard.
+        if scripted:
+            try:
+                if effects.fresh_default_owner_state():
+                    inproc.prepare_fresh_owner_state()
+            except effects.EffectRefused as exc:
+                raise terminal.Stop(1, str(exc), stderr=True) from exc
         wizard.main()
     except terminal.Stop as stop:
         code = stop.code
@@ -382,6 +395,15 @@ def main(argv: list[str], *, reviewed=None) -> int:
             return 2
         from setup_wizard import engine
         return engine.main()
+    if argv[:1] == ["--reviewed-install"] and reviewed is not None:
+        from types import SimpleNamespace
+        adapter = reviewed
+
+        def inspect():
+            effects.require_reviewed_owner_state()
+            return adapter.inspect()
+
+        reviewed = SimpleNamespace(inspect=inspect, install=adapter.install)
     return terminal_actions.dispatch(argv, wizard=_wizard_main, reviewed=reviewed)
 
 

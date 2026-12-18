@@ -2,10 +2,19 @@
 # Thin forwarder to the owner's protected pre-commit gate (decision 1040). This tracked file never scans: it runs the
 # digest-verified copy installed outside the repository by scripts/install-publish-hook.py. Missing copy: refused.
 # It protects against ACCIDENTAL publication; a deliberate publisher can skip it (--no-verify).
+# An older installed copy (design A) ran this file again, which would loop for ever: re-entry and that format are
+# refused with the reinstall command (b0886r1, B0886R1-HOOK-UPGRADE).
 set -eu
 hook="${HOME:?}/.config/codex-claude-agent-orchestration/publish-gate/hooks/pre-commit"
-if [ ! -x "$hook" ]; then
-    echo "REFUSED: the protected publish gate is not installed. From a reviewed checkout run once: python3 -I scripts/install-publish-hook.py --set-hooks-path" >&2
+reinstall="python3 -I scripts/install-publish-hook.py --set-hooks-path"
+if [ -n "${COCOLO_PUBLISH_GATE_FORWARDED:-}" ] || { [ -f "$hook" ] && grep -q 'exec \.githooks/pre-commit' "$hook"; }; then
+    echo "REFUSED: the installed publish gate is an older version that runs this hook again. From a reviewed checkout reinstall it: $reinstall" >&2
     exit 2
 fi
+if [ ! -x "$hook" ]; then
+    echo "REFUSED: the protected publish gate is not installed. From a reviewed checkout run once: $reinstall" >&2
+    exit 2
+fi
+COCOLO_PUBLISH_GATE_FORWARDED=1
+export COCOLO_PUBLISH_GATE_FORWARDED
 exec "$hook" "$@"

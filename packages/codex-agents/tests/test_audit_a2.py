@@ -131,6 +131,12 @@ class RestartRecoveryIdentityTests(StarterHarness):
             self.kernel.now_ms += 10_000
             starter._watch_reserved()
         self.assertEqual([], self.kernel.signals)
+        # B0886R1-GROUP (assertions.md): custody and the slot are held while its group lives, then it is reported
+        self.assertEqual([], ledger.finished)
+        self.assertEqual(['att1'], list(starter._reserved))
+        del self.kernel.table[PID]  # the unproven group ends by itself
+        starter._watch_reserved()
+        self.assertEqual([], self.kernel.signals)
         self.assertEqual([('failed', 'child_unverified')], ledger.finished)
 
     @requirements('A2-P1', why_not_scenario=WHY_FAKES)
@@ -186,6 +192,84 @@ class RestartRecoveryIdentityTests(StarterHarness):
             starter._reconcile_stranded()
         self.assertEqual([('prj_a', 'att1', PID, BIRTH)], ledger.children)
         self.assertEqual([], self.kernel.signals)
+
+
+class LeaderlessGroupTests(unittest.TestCase):
+    """B0886R1-GROUP: a real disposable leader exits and leaves a live descendant in its own process group."""
+
+    def setUp(self):
+        import os
+        import subprocess
+        import time
+        self.now_ms = 10_000_000
+        for patch in (mock.patch.object(project_start, '_now_ms', lambda: self.now_ms),
+                      mock.patch.object(project_start.project_host_client, 'project_host_serving', lambda *a, **k: False),
+                      mock.patch.object(project_start, 'START_TIMEOUT_SECONDS', 1.0)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        # its own session (setsid, like the starter's child); the leader exits once its stdin closes
+        self.leader = subprocess.Popen(['/bin/sh', '-c', 'sleep 60 & echo $!; read line'], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, text=True, start_new_session=True)
+        self.descendant = int(self.leader.stdout.readline())
+        self.addCleanup(self._stop_descendant)
+        self.birth = project_start._leader_birth(self.leader.pid)
+        self.assertTrue(self.birth)
+        self.leader.stdin.close()
+        self.leader.wait(timeout=10)  # the leader exited and is reaped: no record under its pid any more
+        self.leader.stdout.close()
+        deadline = time.monotonic() + 5
+        while project_start.process_tree.process_record(self.leader.pid) is not None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertIsNone(project_start.process_tree.process_record(self.leader.pid))
+        self.assertTrue(project_start._group_alive(self.leader.pid))  # the descendant keeps the group alive
+        self.os = os
+
+    def _stop_descendant(self):
+        try:
+            self.os.kill(self.descendant, signal.SIGKILL)  # by its own pid, never by pattern
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    def _wait_group_gone(self):
+        import time
+        deadline = time.monotonic() + 10
+        while project_start._group_alive(self.leader.pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(project_start._group_alive(self.leader.pid))
+
+    @requirements('A2-P1', 'B0886R1-GROUP', why_not_scenario='Real disposable processes; only the clock, the timeout and '
+                                                              'the host-serving probe are fixed, and the ledger is a recorder.')
+    def test_an_exited_leader_with_a_live_group_member_keeps_custody_and_the_slot_and_is_never_signalled(self):
+        ledger = FakeLedger({'project_id': 'prj_a', 'attempt': 'att1', 'claimed_at_ms': self.now_ms,
+                             'canonical_root': '/nonexistent/project', 'child_pid': self.leader.pid,
+                             'child_birth': self.birth})
+        server = types.SimpleNamespace(ledger=ledger, state=types.SimpleNamespace(root='/nonexistent/state'),
+                                       _sweeps_stop=threading.Event(), sweep_error=None)
+        starter = project_start.ProjectStarter(server)
+        sent = []
+        real_killpg = project_start.os.killpg
+
+        def killpg(group, sig):
+            if sig != 0:
+                sent.append((group, sig))
+            return real_killpg(group, sig)
+        with mock.patch.object(project_start.os, 'killpg', killpg):
+            starter._reconcile_stranded()  # the collector restarts: the stranded claim is reconciled
+            self.assertEqual([], ledger.finished)  # custody kept while a member of the group may live
+            self.assertEqual(['att1'], list(starter._reserved))  # its capacity reservation is held
+            for _ in range(3):  # past twice the start timeout: still no signal by a number whose leader is gone
+                self.now_ms += 10_000
+                starter._watch_reserved()
+            self.assertEqual([], sent)
+            self.assertEqual([], ledger.finished)
+            self.assertEqual(['att1'], list(starter._reserved))
+            self.os.kill(self.descendant, 0)  # never signalled: still running
+            self._stop_descendant()
+            self._wait_group_gone()
+            starter._watch_reserved()  # the group is proven empty: custody ends and the slot is freed
+        self.assertEqual([], sent)
+        self.assertEqual([('failed', 'child_unverified')], ledger.finished)
+        self.assertEqual({}, starter._reserved)
 
 
 class LedgerBirthTests(unittest.TestCase):

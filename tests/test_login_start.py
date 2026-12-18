@@ -1119,7 +1119,9 @@ class CommandAuthorizationTests(TempHome):
                     pass
             if starts:
                 self.assertEqual(1, len(started), out.getvalue())  # past the check: the collector host is started
-                self.assertEqual(["--state-root", str(state)], started[0][-2:])
+                # 0.8.102: the host's argv ends with the startup-lock descriptor the CLI passes down.
+                self.assertEqual(["--state-root", str(state), "--startup-lock-fd"], started[0][-4:-1])
+                self.assertTrue(started[0][-1].isdigit(), started[0])
             else:
                 self.assertEqual([], started)
                 self.assertNotEqual(0, status)

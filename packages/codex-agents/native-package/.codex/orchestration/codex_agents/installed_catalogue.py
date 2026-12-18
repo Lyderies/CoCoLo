@@ -49,9 +49,9 @@ def using_context(registry, catalogue):
 
 @lru_cache(maxsize=1)
 def installed_policy():
-    import json
+    from .immutable_import import snapshot, parse_json
     root = Path(__file__).resolve().parent.parent / 'config'
-    return json.loads((root / 'routing-policy.json').read_text())
+    return parse_json(snapshot(root / 'routing-policy.json', 1_048_576))
 
 
 def load_context(configuration_root):

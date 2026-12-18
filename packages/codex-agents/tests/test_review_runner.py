@@ -6,13 +6,15 @@ without running a child.
 import inspect
 import json
 import os
+import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
 import tests.support  # noqa: F401
-from codex_agents import review_runner
+from codex_agents import installed_helpers, refusal_steps, review_runner, runner_proc
 from test_framework import requirements
 
 ROUTE = {'agent_type': 'codex_agents_security_reviewer', 'effort': 'high', 'verification_required': True,
@@ -54,23 +56,117 @@ class FakeCli:
 TAKES_STATE = 'state_root' in inspect.signature(review_runner.run).parameters
 
 
+class ReviewStepRefusalTests(unittest.TestCase):
+    command = 'learning-open-host-run'
+    unreadable = {'ready': False, 'reason_code': 'review_step_unreadable'}
+
+    def setUp(self):
+        project = Path('/fixture/project')
+        helper = project / '.codex/orchestration/cli.py'
+        self.enterContext(mock.patch.object(installed_helpers, 'protected_helper', return_value=nullcontext(helper)))
+        self.enterContext(mock.patch.object(review_runner, '_claude_primary_caller', return_value=False))
+        self.process = self.enterContext(mock.patch.object(runner_proc, 'run'))
+        self.call = review_runner.project_cli(project)
+
+    def refusal(self, code='result_capacity_busy', *, returncode=2):
+        raw = json.dumps({'ready': False, 'reason_code': code,
+                          'error': 'child error', 'next_step': 'child guidance'}).encode()
+        self.process.return_value = runner_proc.Result(returncode, raw, b'', False, False)
+        return self.call(self.command)
+
+    @requirements('RU-1', why_not_scenario='Exhaustive vocabulary coverage uses synthetic completed process replies.')
+    def test_every_known_review_refusal_has_fixed_guidance(self):
+        from codex_agents.client_runtime import RECHECK_REASONS, START_REASONS
+        from codex_agents.contracts import RESULT_VALIDATION_REASON_CODES
+        from codex_agents.dispatch_api import DISPATCH_REASONS
+        from codex_agents.history_contracts import HISTORY_REASON_CODES
+
+        cli_codes = {'collector_code_stale', 'host_client_mismatch', 'observation_unavailable', 'open_failed',
+                     'orchestration_client_unavailable', 'probe_unavailable', 'project_service_other_version',
+                     'result_client_unavailable'}
+        codes = set().union(START_REASONS, DISPATCH_REASONS, HISTORY_REASON_CODES, RECHECK_REASONS,
+                            RESULT_VALIDATION_REASON_CODES, refusal_steps.EXACT, cli_codes)
+        fixed_steps = {refusal_steps.DEFAULT, refusal_steps.RESULT_STEP,
+                       *refusal_steps.EXACT.values(), *refusal_steps.FAMILY.values()}
+        for code in sorted(codes):
+            with self.subTest(code=code):
+                step = refusal_steps.next_step(code)
+                self.assertIs(type(step), str)
+                self.assertTrue(step.strip())
+                self.assertIn(step, fixed_steps)
+                expected = {'ready': False, 'reason_code': code}
+                if code != 'cocolo_login_busy':
+                    expected.update(next_step=step, step=self.command)
+                self.assertEqual(expected, self.refusal(code))
+
+    @requirements('RU-1', why_not_scenario='Fault injection at the guidance lookup uses a completed process fixture.')
+    def test_guidance_lookup_exceptions_make_the_review_step_unreadable(self):
+        for error in (KeyError, RuntimeError, TypeError, ValueError):
+            with self.subTest(error=error), mock.patch.object(refusal_steps, 'next_step', side_effect=error) as lookup:
+                self.assertEqual(self.unreadable, self.refusal())
+                lookup.assert_called_once_with('result_capacity_busy')
+
+    @requirements('RU-1', why_not_scenario='Fault injection blocks the local guidance import after process completion.')
+    def test_guidance_import_failure_makes_the_review_step_unreadable(self):
+        with mock.patch.dict(sys.modules, {refusal_steps.__name__: None}):
+            self.assertEqual(self.unreadable, self.refusal())
+
+    @requirements('RU-1', why_not_scenario='Missing exit status and signal termination use synthetic process results.')
+    def test_unconfirmed_process_exit_makes_the_review_step_unreadable(self):
+        for returncode in (None, -15):
+            with self.subTest(returncode=returncode):
+                self.assertEqual(self.unreadable, self.refusal(returncode=returncode))
+
+    @requirements('RU-1', why_not_scenario='A completed process fixture isolates the refusal boundary.')
+    def test_exit_zero_refusal_has_runner_owned_guidance(self):
+        code = 'result_capacity_busy'
+        self.assertEqual({'ready': False, 'reason_code': code, 'next_step': refusal_steps.next_step(code),
+                          'step': self.command}, self.refusal(code, returncode=0))
+
+    @requirements('RU-1', why_not_scenario='A completed process fixture supplies invalid refusal envelopes.')
+    def test_invalid_exit_zero_refusals_are_unreadable(self):
+        refusal = {'ready': False, 'reason_code': 'result_capacity_busy',
+                   'error': 'child error', 'next_step': 'child guidance'}
+        raw = json.dumps(refusal).encode()
+        cases = {
+            'unknown code': json.dumps({**refusal, 'reason_code': 'result_unregistered'}).encode(),
+            'missing field': json.dumps({key: value for key, value in refusal.items() if key != 'error'}).encode(),
+            'extra field': json.dumps({**refusal, 'step': 'child step'}).encode(),
+            'duplicate field': raw[:-1] + b', "ready": false}',
+            'wrong field type': json.dumps({**refusal, 'next_step': None}).encode(),
+        }
+        for name, reply in cases.items():
+            with self.subTest(name=name):
+                self.process.return_value = runner_proc.Result(0, reply, b'', False, False)
+                self.assertEqual(self.unreadable, self.call(self.command))
+
+    def test_exit_zero_ready_reply_is_returned_as_emitted(self):
+        reply = {'ready': True, 'result': {'summary': 'done'}}
+        self.process.return_value = runner_proc.Result(0, json.dumps(reply).encode(), b'', False, False)
+        self.assertEqual(reply, self.call(self.command))
+
+
 class ReviewRunnerTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.guard_real_state()
-        self.root = Path(temporary.name) / 'project'
+        # TMPDIR may spell macOS /private/tmp as /tmp; protected state rejects
+        # symlink components, so use the disposable directory's canonical path.
+        temporary_root = Path(temporary.name).resolve()
+        self.root = temporary_root / 'project'
         (self.root / 'reviews' / 'x').mkdir(parents=True)
-        self.work = Path(temporary.name) / 'work'
+        self.work = temporary_root / 'work'
         # The host's private state: its folder (0700) and the digest key in it (0600, 32 bytes).
-        self.state = Path(temporary.name) / 'state'
+        self.state = temporary_root / 'state'
         self.state.mkdir(mode=0o700)
         key = self.state / 'digest.key'
         key.write_bytes(bytes(range(32)))
         key.chmod(0o600)
         self.spec = {'id': 'rev1', 'summary': 'a review', 'packet': 'reviews/x', 'context': ['reviews/x/README.md'],
                      'objective': 'review it', 'verify_objective': 'check it', 'expected_output': 'findings',
-                     'evidence': [{'id': 'a', 'description': 'point a'}]}
+                     'evidence': [{'id': 'a', 'description': 'point a'}],
+                     'task': {'type': 'code_review', 'risk': 'medium', 'reason': '', 'prior_findings': []}}  # S46r: specs name their job type
 
     def guard_real_state(self):
         """No test may read the developer's real host state (its digest key): a runner that is not given a
@@ -204,6 +300,38 @@ class ReviewVerifierCorrectionTests(ReviewRunnerTests):
 
 
 class ReviewCommandTests(ReviewRunnerTests):
+    @requirements('RU-2', why_not_scenario='The real CLI and review runner receive a synthetic completed dispatch process.')
+    def test_learning_review_prints_and_saves_fixed_step_refusal(self):
+        import contextlib
+        import io
+        from tests.test_bridge import cli
+
+        spec = self.work.parent / 'spec.json'
+        spec.write_text(json.dumps(self.spec))
+        code = 'result_capacity_busy'
+        raw = json.dumps({'ready': False, 'reason_code': code,
+                          'error': 'child error', 'next_step': 'child guidance'}).encode()
+        caller = review_runner.project_cli(self.root)
+        fake = FakeCli()
+
+        def invoke(name, *args):
+            return caller(name, *args) if name == 'dispatch' else fake(name, *args)
+
+        argv = ['cli.py', 'learning-review', 'worker', '--project-root', str(self.root), '--spec', str(spec),
+                '--work-dir', str(self.work), '--state-root', str(self.state)]
+        stdout = io.StringIO()
+        with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(stdout), \
+                mock.patch.object(review_runner, 'project_cli', return_value=invoke), \
+                mock.patch.object(review_runner, '_claude_primary_caller', return_value=False), \
+                mock.patch.object(installed_helpers, 'protected_helper',
+                                  return_value=nullcontext(self.root / 'cli.py')), \
+                mock.patch.object(runner_proc, 'run', return_value=runner_proc.Result(0, raw, b'', False, False)):
+            self.assertEqual(2, cli.main())
+        expected = {'ready': False, 'reason_code': code, 'step': 'dispatch',
+                    'next_step': refusal_steps.next_step(code)}
+        self.assertEqual({**expected, 'error': 'review stopped'}, json.loads(stdout.getvalue()))
+        self.assertEqual(expected, json.loads((self.work / 'dispatch.json').read_text()))
+
     def test_H1d_1_4_the_learning_review_command_refuses_a_bad_spec_with_its_next_step(self):
         import contextlib
         import io
@@ -307,7 +435,8 @@ class ReviewRunnerDefaultStateTests(unittest.TestCase):
             (home / 'reviews' / 'x').mkdir(parents=True)
             spec = {'id': 'fresh', 'summary': 'fresh install review', 'packet': 'reviews/x',
                     'context': [], 'objective': 'review it', 'verify_objective': 'check it',
-                    'expected_output': 'findings', 'evidence': [{'id': 'a', 'description': 'point a'}]}
+                    'expected_output': 'findings', 'evidence': [{'id': 'a', 'description': 'point a'}],
+                    'task': {'type': 'code_review', 'risk': 'medium', 'reason': '', 'prior_findings': []}}
             environment = {key: value for key, value in os.environ.items() if key != 'XDG_STATE_HOME'}
             with mock.patch.dict(os.environ, environment, clear=True), \
                     mock.patch.object(host_paths, 'account_home', return_value=home), \
@@ -343,7 +472,8 @@ class ReviewRunnerDefaultStateTests(unittest.TestCase):
             spec = {'id': 'fresh', 'summary': 'fresh install review', 'packet': 'reviews/x',
                     'context': ['reviews/x/README.md'], 'objective': 'review it',
                     'verify_objective': 'check it', 'expected_output': 'findings',
-                    'evidence': [{'id': 'a', 'description': 'point a'}]}
+                    'evidence': [{'id': 'a', 'description': 'point a'}],
+                    'task': {'type': 'code_review', 'risk': 'medium', 'reason': '', 'prior_findings': []}}
             environment = {key: value for key, value in os.environ.items() if key != 'XDG_STATE_HOME'}
             with mock.patch.dict(os.environ, environment, clear=True), \
                     mock.patch.object(host_paths, 'account_home', return_value=home), \

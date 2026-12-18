@@ -188,18 +188,27 @@ def _source_bytes(path):
         os.close(descriptor)
 
 
+def declared_runtime_files(source):
+    """The RUNTIME_FILES tuple a `codex_agents/runtime_files.py` source declares, read without executing it.
+
+    UPD-0888-1: the installer also reads an OLDER installed version's own list with this, so that version's bytecode
+    is judged by the digest it used itself, never by the running release's list."""
+    import ast
+    tree = ast.parse(source)
+    names = next(ast.literal_eval(node.value) for node in tree.body
+                 if isinstance(node, ast.Assign)
+                 and any(isinstance(t, ast.Name) and t.id == 'RUNTIME_FILES' for t in node.targets))
+    if not isinstance(names, tuple) or len(names) != len(set(names)) or not all(isinstance(n, str) for n in names):
+        raise ValueError('bytecode runtime file set is invalid')
+    return names
+
+
 def runtime_contents(root):
     """Read our own declared runtime set without executing supplied Python policy."""
-    import ast
     root = Path(root)
     declaration = root / 'codex_agents/runtime_files.py'
     if declaration.exists():
-        tree = ast.parse(_source_bytes(declaration))
-        names = next(ast.literal_eval(node.value) for node in tree.body
-                     if isinstance(node, ast.Assign)
-                     and any(isinstance(t, ast.Name) and t.id == 'RUNTIME_FILES' for t in node.targets))
-        if not isinstance(names, tuple) or len(names) != len(set(names)):
-            raise ValueError('bytecode runtime file set is invalid')
+        names = declared_runtime_files(_source_bytes(declaration))
     else:
         # Small source-only installs also have a deterministic identity.
         names = sorted(path.relative_to(root).as_posix() for path in root.rglob('*.py')

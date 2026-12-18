@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -437,7 +438,17 @@ class ContractTests(unittest.TestCase):
     def test_result_preflight_uses_project_mapped_agent(self) -> None:
         # Every Codex child is bridged and read-only, so a mapped agent that
         # needs workspace-write is never routed (see test_write_agents_are_never_routed).
-        with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as temporary:
+        from tests.test_s1_child_launch import isolated_owner_state
+        with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as temporary, \
+                tempfile.TemporaryDirectory(dir=TEMP_ROOT) as account:
+            # D1745A: Git runs in this process and in the result-preflight process (project routing trust reads
+            # the committed mapping); the spawn guard of each needs an owner state a CI runner lacks. Give both a
+            # private prepared one: this process through the patched account home, the child through HOME and
+            # XDG_STATE_HOME, which the child's state lookup honours.
+            home = Path(os.path.realpath(account)) / "home"
+            self.enterContext(isolated_owner_state(home))
+            self.enterContext(mock.patch.dict(
+                os.environ, {"HOME": str(home), "XDG_STATE_HOME": str(home / ".local" / "state")}))
             root = Path(temporary)
             agents = root / ".codex/agents"
             orchestration = root / ".codex/orchestration"
@@ -509,7 +520,7 @@ class ContractTests(unittest.TestCase):
                 check=False,
             )
 
-        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
         report = json.loads(completed.stdout)
         self.assertTrue(report["ready"])
         self.assertEqual("assignment-1", report["template"]["assignment_id"])
@@ -540,13 +551,17 @@ class ContractTests(unittest.TestCase):
         )
 
     def assignment(self) -> dict:
+        policy = getattr(self, "policy", None)
+        if policy is None:
+            policy = load_policy(ORCHESTRATION_ROOT / "config" / "routing-policy.json")
+        route = route_task(self.task(), policy)
         return {
             "assignment_id": "assignment-1",
             "task_id": "task-1",
             "objective": "Read one fixture",
             "role": "codex_agents_researcher",
-            "model": "gpt-6.1-sol",
-            "effort": "high",
+            "model": route["model"],
+            "effort": route["effort"],
             "attempt": 1,
             "meaningful": True,
             "owned_paths": [],

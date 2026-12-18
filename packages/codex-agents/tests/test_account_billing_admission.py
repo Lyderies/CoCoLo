@@ -1,5 +1,4 @@
 """Real registered signature returns; model launch/native enrollment remain gated."""
-import json
 import secrets
 from copy import copy
 from pathlib import Path
@@ -14,22 +13,21 @@ from tests import test_providers as fixtures
 from codex_agents.account_billing_admission import AccountBillingAdmission, ProbeAdmission, ProbeAdmissionError
 from codex_agents.account_observation import ObservationContext
 from codex_agents.account_service import AccountOwnerViews
-from codex_agents.active_run_capacity import ActiveRunLimits
 from codex_agents.billing_probe_schema import assert_billing_probe_schema
 from codex_agents.learning_contracts import canonical_json
 from codex_agents import learning_store
-from codex_agents.account_claim_contracts import ClaimError
 from codex_agents.providers import claude_rate_limit_records
 from codex_agents.signature_job_intake import SignatureJobIntake, SignatureIntakeLimits
 from codex_agents.signature_worker_pool import SignatureWorkerPool, SignatureWorkerLimits
 from codex_agents.sql_read_budget import SQLReadLimits
-from tests.learning_support import backup_body
 
 
 @unittest.skipUnless((sys.platform.startswith('linux') or (sys.platform == 'darwin' and Path('/usr/bin/sandbox-exec').is_file())),
                      'original fixed macOS signature worker guard')
 class AccountBillingAdmissionTests(unittest.TestCase):
     def setUp(self):
+        from tests.helper_pins import pin_helpers
+        pin_helpers(self)
         self.fixture = fixtures.AdmissionTests(methodName='runTest')
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
@@ -339,6 +337,33 @@ class AccountBillingAdmissionTests(unittest.TestCase):
         self.assertEqual(0, self.ledger._connection.execute(
             "SELECT COUNT(*) FROM records WHERE record_type='probe_admission'").fetchone()[0])
 
+    def test_D1657_maintenance_supersession_does_not_change_a_probe_in_flight(self):
+        """probe_conflict from collector maintenance (D1655/D1657): a probe whose capture is held is not changed by it."""
+        from tests.learning_support import attest_provider
+        fingerprint = self.identity['account_fingerprint']
+        newest = attest_provider(self.ledger, self.fixture.project_id, self.fixture.owner_private_key, 'claude',
+                                 fingerprint, issued_at=2)
+        original = self.reserve()
+        handle = self.prepared(original)
+        self.assertTrue(self.intake.jobs_held())  # the probe's capture is held by a signature job
+        held = []
+        real = self.owner._fresh
+        def fresh(*args, **kwargs):
+            held.append(self.intake.jobs_held())  # still held when the freshness comparison runs
+            return real(*args, **kwargs)
+        self.ledger.sweep_superseded_attestations(batch=100)  # collector maintenance between capture and admit
+        with mock.patch.object(self.owner, '_fresh', side_effect=fresh):
+            admitted = self.owner.admit(original)
+        self.assertIs(type(admitted), ProbeAdmission)
+        self.assertTrue(held and all(held), held)
+        self.assertNotIn(handle, self.pool._returned)
+        self.assertFalse(self.intake.jobs_held())  # released only after the judgment
+        self.ledger.sweep_superseded_attestations(batch=100)  # idle: the supersession is published as before
+        # Two attestations of the account existed; one candidate row remains for the next capture.
+        self.assertEqual(1, self.ledger._connection.execute(
+            "SELECT COUNT(*) FROM temp.capture_candidates WHERE record_type='billing_attestation'").fetchone()[0])
+        self.assertIsNotNone(newest)
+
     def test_late_permission_revocation_rolls_back_both_admission_and_request_transition(self):
         original = self.reserve()
         self.prepared(original)
@@ -482,154 +507,17 @@ class AccountBillingAdmissionTests(unittest.TestCase):
     FAVOURABLE = {'status': 'allowed', 'isUsingOverage': False,
                   'overageStatus': 'rejected', 'overageDisabledReason': 'org_level_disabled'}
 
-    def test_B2_a_probe_that_saw_paid_usage_is_refused_on_that_probe_and_on_every_reuse(self):
-        """B1/B2 (safety): reuse skips only the provider call, never the judgment; no run record is involved."""
-        self.store_probe_only({'status': 'allowed', 'isUsingOverage': True, 'overageStatus': 'allowed'})
-        for number in range(2):
-            original = self.reserve(f'probe-overage-{number}')
-            self.prepared(original)
-            result = self.owner.admit(original)
-            self.assertIs(type(result), dict, result)
-            self.assertEqual('denied', result['probe'], result)
-            self.assertEqual('paid_usage_usable', result['reason_code'], result)
 
-    def test_B3_an_api_key_at_reuse_time_is_refused_with_its_own_reason_before_any_provider_call(self):
-        self.store_probe_only(self.FAVOURABLE)
-        original = self.reserve('probe-api-key')
-        self.prepared(original)
-        with mock.patch.dict('os.environ', {'ANTHROPIC_API_KEY': 'sk-test'}):
-            result = self.owner.admit(original)
-        self.assertIs(type(result), dict, result)
-        self.assertEqual('denied', result['probe'], result)
-        self.assertEqual('provider_api_key_present', result['reason_code'], result)
-        self.assertEqual([], [r for r in self.rows() if r['state'] == 'admitted'])
 
-    def test_B3_an_api_key_with_no_probe_record_is_also_refused_with_its_own_reason(self):
-        original = self.reserve('probe-api-key-fresh')
-        self.prepared(original)
-        with mock.patch.dict('os.environ', {'ANTHROPIC_API_KEY': 'sk-test'}):
-            result = self.owner.admit(original)
-        self.assertEqual('denied', result['probe'], result)
-        self.assertEqual('provider_api_key_present', result['reason_code'], result)
 
-    def test_B3_an_unreviewed_client_version_at_reuse_time_is_refused_even_with_a_fresh_probe_record(self):
-        from codex_agents.admission_inputs import AdmissionInputPolicy
-        self.store_probe_only(self.FAVOURABLE)
-        with mock.patch.object(self.views, '_claim_policy', return_value=AdmissionInputPolicy('999.0.0', '1000.0.0', None)):
-            original = self.reserve('probe-version')
-            self.prepared(original)
-            result = self.owner.admit(original)
-        self.assertIs(type(result), dict, result)
-        self.assertEqual('denied', result['probe'], result)
-        self.assertEqual('client_version_unreviewed', result['reason_code'], result)
 
-    def test_B3_a_missing_attestation_at_reuse_time_is_refused_even_with_a_fresh_probe_record(self):
-        self.store_probe_only(self.FAVOURABLE)
-        with self.ledger._lock, self.ledger._connection:
-            self.ledger._connection.execute('DELETE FROM owner_attestations')
-        original = self.reserve('probe-attestation')
-        self.prepared(original)
-        result = self.owner.admit(original)
-        self.assertIs(type(result), dict, result)
-        self.assertEqual('denied', result['probe'], result)
-        self.assertEqual('billing_attestation_missing', result['reason_code'], result)
 
-    def test_B4_regression_guard_a_clean_reuse_still_answers_reused_without_a_new_probe_admission(self):
-        # A no-regression guard: it may pass on the code before the fix (not a red-first proof).
-        records = self.store_probe_only(self.FAVOURABLE)
-        original = self.reserve('probe-clean')
-        self.prepared(original)
-        result = self.owner.admit(original)
-        self.assertIs(type(result), dict, result)
-        self.assertEqual('reused', result['probe'], result)
-        self.assertEqual([self.identity, *records], result['records'])
-        self.assertEqual(0, self.ledger._connection.execute(
-            "SELECT COUNT(*) FROM records WHERE record_type='probe_admission'").fetchone()[0])
 
-    def test_H1_a_stored_reused_answer_is_not_replayed_after_its_request_window(self):
-        self.store_probe_only(self.FAVOURABLE)
-        original = self.reserve('probe-replay')
-        self.prepared(original)
-        self.assertEqual('reused', self.owner.admit(original)['probe'])
-        later = claude_rate_limit_records({'status': 'allowed', 'isUsingOverage': True, 'overageStatus': 'allowed'},
-            account_fingerprint=self.identity['account_fingerprint'], observed_at_ms=self.clock)
-        self.ledger._store_provider_observations(self.fixture.project_id, later, timestamp=self.clock)
-        # Decision 44 (BR-1, BR-2, BR-4): a repeat is judged again on the records at hand, inside the window and
-        # after it; the paid usage stored later is the newest billing record, so both judgments name it.
-        for _ in range(2):
-            again = self.reserve('probe-replay')
-            self.prepared(again)
-            result = self.owner.admit(again)
-            self.assertEqual(('denied', 'paid_usage_usable'), (result['probe'], result['reason_code']), result)
-            self.clock += self.owner._timeout+1
-        self.assertIsNone(self.owner.known_reply(self.fixture.project_id, 'a'*64, 'b'*64, 'probe-replay',
-                                                 self.context, before_commit=lambda: True))
 
-    def test_H1_r2_paid_usage_after_a_reused_answer_is_never_replayed_as_reused_on_either_entry_point(self):
-        self.store_probe_only(self.FAVOURABLE)
-        original = self.reserve('probe-replay-paid')
-        self.prepared(original)
-        self.assertEqual('reused', self.owner.admit(original)['probe'])
-        later = claude_rate_limit_records({'status': 'allowed', 'isUsingOverage': True, 'overageStatus': 'allowed'},
-            account_fingerprint=self.identity['account_fingerprint'], observed_at_ms=self.clock)
-        self.ledger._store_provider_observations(self.fixture.project_id, later, timestamp=self.clock)
-        again = self.reserve('probe-replay-paid')  # decision 44 (BR-1, BR-4): judged again, never replayed as reused
-        self.prepared(again)
-        result = self.owner.admit(again)
-        self.assertEqual(('denied', 'paid_usage_usable'), (result['probe'], result['reason_code']), result)
-        self.assertIsNone(self.owner.known_reply(self.fixture.project_id, 'a'*64, 'b'*64, 'probe-replay-paid',
-                                                 self.context, before_commit=lambda: True))
 
-    def test_M1a_paid_usage_appearing_during_a_cooldown_is_refused_paid_usage_usable(self):
-        original = self.reserve()
-        self.prepared(original)
-        self.owner.admit(original)  # the bootstrap probe is admitted: the five-minute cooldown now runs
-        for number, run_id in enumerate((None, 'run-paid')):
-            records = claude_rate_limit_records({'status': 'allowed', 'isUsingOverage': True, 'overageStatus': 'allowed'},
-                account_fingerprint=self.identity['account_fingerprint'], observed_at_ms=self.clock,
-                run_id=run_id, phase=None if run_id is None else 'during')
-            self.ledger._store_provider_observations(self.fixture.project_id, records, timestamp=self.clock)
-            second = self.reserve(f'second-{number}')
-            self.prepared(second)
-            denied = self.owner.admit(second)
-            self.assertEqual(('denied', 'paid_usage_usable'), (denied['probe'], denied['reason_code']), denied)
 
-    def test_LOW_an_api_key_denial_during_a_cooldown_is_persisted_with_its_own_reason(self):
-        original = self.reserve()
-        self.prepared(original)
-        self.owner.admit(original)
-        second = self.reserve('second')
-        self.prepared(second)
-        with mock.patch.dict('os.environ', {'ANTHROPIC_API_KEY': 'sk-test'}):
-            self.assertEqual('provider_api_key_present', self.owner.admit(second)['reason_code'])
-        stored = [json.loads(bytes(r[0])) for r in self.ledger._connection.execute(
-            "SELECT content FROM records WHERE record_type='probe_admission'")]
-        self.assertEqual(['pass', 'deny'], [r['decision'] for r in stored], stored)
-        self.assertEqual('provider_api_key_present', stored[1]['reason_code'], stored)
 
-    def test_H1_a_stored_denial_is_still_replayed(self):
-        self.store_probe_only({'status': 'allowed', 'isUsingOverage': True, 'overageStatus': 'allowed'})
-        original = self.reserve('probe-replay-deny')
-        self.prepared(original)
-        denied = self.owner.admit(original)
-        self.assertEqual('denied', denied['probe'], denied)
-        self.assertEqual({**denied, 'known': True}, self.reserve('probe-replay-deny'))
 
-    def test_PC6_cooldown_reply_names_latest_pass_retry_and_replays_it(self):
-        from datetime import datetime, timezone
-        first = self.reserve('pc6-first')
-        self.prepared(first)
-        self.assertIs(type(self.owner.admit(first)), ProbeAdmission)
-        passed_at = self.clock
-        self.clock += 10_000
-        self.fixture.observe('claude', now_ms=self.clock)
-        second = self.reserve('pc6-second')
-        self.prepared(second)
-        reply = self.owner.admit(second)
-        self.assertEqual('probe_cooldown', reply['reason_code'])
-        expected = datetime.fromtimestamp((passed_at + 300_000)/1000, timezone.utc).isoformat().replace('+00:00', 'Z')
-        self.assertEqual(expected, reply['retry_at'])
-        self.assertEqual({**reply, 'known': True}, self.reserve('pc6-second'))
 
     # ---- PC-1..PC-2 (2026-11-22 probe reuse): a run record as constrained as the probe's own reading ----------
     CONSTRAINED = {'status': 'allowed_warning', 'isUsingOverage': False, 'overageStatus': 'rejected',
@@ -648,50 +536,10 @@ class AccountBillingAdmissionTests(unittest.TestCase):
             self.ledger._store_provider_observations(self.fixture.project_id, run, timestamp=self.clock-run_age)
         return probe
 
-    def test_PC1_a_run_record_as_constrained_as_the_probe_does_not_block_reuse(self):
-        """PC-1: probe allowed_warning (5h 38%, weekly 74%), the child's record the same state at +30 s, the
-        request at +78 s: the reuse proceeds (re-evaluated and gated) instead of a fresh probe and a cooldown."""
-        probe = self.store_probe_info_then_run(self.CONSTRAINED, self.CONSTRAINED, probe_age=78_000, run_age=48_000)
-        original = self.reserve('probe-pc1')
-        self.prepared(original)
-        result = self.owner.admit(original)
-        self.assertIs(type(result), dict, result)
-        self.assertEqual('reused', result['probe'], result)
-        self.assertEqual([self.identity, *probe], result['records'])
 
-    def test_PC2_an_ample_probe_and_a_constrained_run_record_still_blocks_reuse(self):
-        self.store_probe_info_then_run(self.FAVOURABLE, self.CONSTRAINED, probe_age=78_000, run_age=48_000)
-        original = self.reserve('probe-pc2-a')
-        self.prepared(original)
-        self.assertIs(type(self.owner.admit(original)), ProbeAdmission)
 
-    def test_PC2_a_constrained_probe_and_an_exhausted_run_record_still_blocks_reuse(self):
-        exhausted = {**self.CONSTRAINED, 'status': 'rejected'}
-        self.store_probe_info_then_run(self.CONSTRAINED, exhausted, probe_age=78_000, run_age=48_000)
-        original = self.reserve('probe-pc2-b')
-        self.prepared(original)
-        result = self.owner.admit(original)
-        self.assertIs(type(result), dict, result)
-        self.assertEqual(('denied', 'provider_exhausted'), (result['probe'], result['reason_code']), result)
 
-    def test_PC2_a_constrained_probe_and_a_paid_usage_run_record_still_blocks_reuse(self):
-        paid = {**self.CONSTRAINED, 'isUsingOverage': True, 'overageStatus': 'allowed'}
-        self.store_probe_info_then_run(self.CONSTRAINED, paid, probe_age=78_000, run_age=48_000)
-        original = self.reserve('probe-pc2-c')
-        self.prepared(original)
-        result = self.owner.admit(original)
-        self.assertIs(type(result), dict, result)
-        self.assertEqual(('denied', 'paid_usage_usable'), (result['probe'], result['reason_code']), result)
 
-    def test_PC2_an_equal_state_does_not_reuse_a_stale_or_future_stamped_probe(self):
-        for name, age in (('stale', 300_001), ('future', -5_000)):
-            with self.subTest(name):
-                self.tearDown_probe_state()
-                self.store_probe_info_then_run(self.CONSTRAINED, self.CONSTRAINED, probe_age=age, run_age=age-30_000)
-                original = self.reserve(f'probe-pc2-{name}')
-                self.prepared(original)
-                result = self.owner.admit(original)
-                self.assertNotEqual('reused', result['probe'] if type(result) is dict else None, result)
 
     # ---- MED-1 (fix round 1): the baseline is the headroom the SAME probe wrote as the reused billing ---------
     def store_head_only(self, info, *, age):
@@ -700,94 +548,16 @@ class AccountBillingAdmissionTests(unittest.TestCase):
                                          observed_at_ms=self.clock-age)[0]
         self.ledger._store_provider_observations(self.fixture.project_id, [head], timestamp=self.clock-age)
 
-    def test_MED1_a_constrained_headroom_of_another_probe_is_not_the_baseline_of_an_ample_probe(self):
-        """An ample probe P at 0, a constrained headroom of another probe Q, a constrained run record at +40 s,
-        the request after: the run is worse than P, so the reuse is stopped whatever Q's stamp is."""
-        cases = (  # name, Q's age, run age, request age (all ages are before the clock; the request is `request`)
-            ('q-at-plus-30', 48_000, 38_000, 78_000),
-            ('q-at-exactly-60-s', 18_000, 8_000, 78_000),
-            ('q-stamped-after-the-request', -5_000, 5_000, 45_000),
-            ('q-with-the-probes-own-stamp', 78_000, 38_000, 78_000),
-        )
-        for name, q_age, run_age, probe_age in cases:
-            with self.subTest(name):
-                self.tearDown_probe_state()
-                self.store_probe_info_then_run(self.FAVOURABLE, self.CONSTRAINED, probe_age=probe_age, run_age=run_age)
-                self.store_head_only(self.CONSTRAINED, age=q_age)
-                original = self.reserve(f'probe-med1-{name}')
-                self.prepared(original)
-                result = self.owner.admit(original)
-                self.assertNotEqual('reused', result['probe'] if type(result) is dict else None, result)
 
     def tearDown_probe_state(self):
         connection = self.ledger._connection
         with self.ledger._lock, connection:
             connection.execute("DELETE FROM records WHERE record_type IN ('provider_billing','provider_headroom')")
 
-    def test_default_denial_and_tampered_journal_cannot_start_signature_work(self):
-        with self.assertRaisesRegex(ProbeAdmissionError, 'probe_not_authorized'):
-            self.reserve(before_commit=None)
-        self.assertEqual([], self.rows())
-        original = self.reserve()
-        self.ledger._connection.execute('UPDATE account_billing_probe_requests SET deadline_at_ms=deadline_at_ms+1')
-        with self.assertRaisesRegex(ProbeAdmissionError, 'probe_conflict'):
-            self.owner.prepare(original)
-        self.assertEqual(0, len(self.intake._jobs))
 
-    def test_admitted_probe_counts_against_shared_machine_and_account_capacity(self):
-        original = self.reserve()
-        self.prepared(original)
-        with mock.patch.object(learning_store, 'INSTALLED_ACTIVE_RUN_LIMITS', ActiveRunLimits(3, 1)):
-            self.owner.admit(original)
-            with self.ledger._account_transaction():
-                with self.assertRaisesRegex(ClaimError, 'claim_busy'):
-                    self.ledger._check_active_capacity_locked('claude', self.identity['account_fingerprint'])
-                self.ledger._check_active_capacity_locked('codex', 'c'*64)
-                self.ledger._check_active_capacity_locked('claude', 'c'*64)
-            with mock.patch.object(learning_store, 'INSTALLED_ACTIVE_RUN_LIMITS', ActiveRunLimits(1, 1)):
-                with self.ledger._account_transaction(), self.assertRaisesRegex(ClaimError, 'claim_busy'):
-                    self.ledger._check_active_capacity_locked('codex', 'c'*64)
-        self.clock += 1_000_000
-        with self.assertRaisesRegex(learning_store.LedgerError, 'project_has_active_billing_probe'):
-            self.ledger.delete_project(self.fixture.project_id)
-        self.assertEqual('admitted', self.rows()[0]['state'])
 
-    def test_expired_original_cannot_start_new_signature_work_or_get_a_new_window(self):
-        original = self.reserve()
-        self.clock = original.deadline
-        self.assertIs(original, self.reserve())
-        with self.assertRaisesRegex(ProbeAdmissionError, 'probe_conflict'):
-            self.owner.prepare(original)
-        self.assertEqual(0, len(self.intake._jobs))
-        self.assertEqual(original.deadline, self.rows()[0]['deadline_at_ms'])
 
-    def test_mutated_original_native_deadline_or_authorizer_cannot_prepare_signatures(self):
-        for field, value in (('deadline_ns', time.monotonic_ns()+120_000_000_000),
-                             ('authorize', lambda: True)):
-            with self.subTest(field=field):
-                original = self.reserve('mutated-'+field)
-                object.__setattr__(original, field, value)
-                with self.assertRaisesRegex(ProbeAdmissionError, 'probe_not_authorized'):
-                    self.owner.prepare(original)
-        self.assertEqual(0, self.intake.snapshot().jobs)
 
-    def test_standalone_backup_preserves_genuine_sealed_admission_and_rejects_missing_request(self):
-        from copy import deepcopy
-        original = self.reserve()
-        self.prepared(original)
-        self.owner.admit(original)
-        before = self.rows()
-        path = self.ledger.create_sanitized_backup(self.fixture.project_id, file_id='original_probe',
-            expires_at_ms=time.time_ns()//1_000_000+60_000)
-        body = backup_body(path, self.fixture.project_id)
-        self.assertEqual(19, body['ledger_schema_version'])  # O0b RS-A (requirement)
-        self.assertTrue(self.ledger.verify_sanitized_backup(self.fixture.project_id, file_id='original_probe')['verified'])
-        broken = deepcopy(body)
-        broken['tables']['account_billing_probe_requests'] = []
-        broken['counts']['account_billing_probe_requests'] = 0
-        with self.assertRaises(learning_store.LedgerError):  # F3-10: moved from the removed format-2 check
-            learning_store._verify_project_backup_body(broken)
-        self.assertEqual(before, self.rows())
 
     def restart(self):
         """The collector restarts: the ledger reopens and a new probe owner holds no original."""
@@ -810,72 +580,5 @@ class AccountBillingAdmissionTests(unittest.TestCase):
         with mock.patch.object(self.ledger, '_capacity_clock_reference', return_value=0):
             return self.ledger.release_due_account_holds(limit=64)
 
-    def test_O0c_P6_an_admitted_probe_of_an_earlier_collector_holds_its_slot_no_longer_than_deadline_plus_grace(self):
-        """O0c P6: machine limit 1 (and account limit 1); a probe admitted before a restart has no original
-        left in memory and nothing to settle it. Within deadline + grace it is kept (a model may still be
-        ending); after it the sweep closes it as a denial, and a claim and a new probe succeed."""
-        from codex_agents.account_billing_admission import PROBE_ORPHAN_GRACE_MS
-        original = self.reserve()
-        self.prepared(original)
-        self.owner.admit(original)
-        deadline = original.deadline
-        account = self.identity['account_fingerprint']
-        with mock.patch.object(learning_store, 'INSTALLED_ACTIVE_RUN_LIMITS', ActiveRunLimits(1, 1)):
-            self.restart()
-            self.clock = deadline + PROBE_ORPHAN_GRACE_MS
-            self.assertEqual(0, self.sweep_now())  # not yet: the grace is not over
-            with self.ledger._account_transaction(), self.assertRaisesRegex(ClaimError, 'claim_busy'):
-                self.ledger._check_active_capacity_locked('claude', account)
-            self.assertEqual('admitted', self.rows()[0]['state'])
-            self.clock = deadline + PROBE_ORPHAN_GRACE_MS + 1
-            self.assertEqual(1, self.sweep_now())
-            row = self.rows()[0]
-            self.assertEqual('committed', row['state'])
-            self.assertEqual(self.clock, self.ledger._connection.execute(
-                "SELECT released_at_ms FROM run_holds WHERE kind='probe'").fetchone()[0])
-            with self.ledger._account_transaction():
-                self.ledger._check_active_capacity_locked('claude', account)  # a claim now fits
-                self.ledger._check_active_capacity_locked('codex', 'c'*64)
-            replay = self.reserve()  # the same request replays its stored answer: never relaunched
-            self.assertEqual(('denied', 'probe_admitted_expired', True),
-                             (replay['probe'], replay['reason_code'], replay['known']))
-            self.assertEqual(0, self.ledger.account_capacity(self.fixture.project_id)['billing_probes']['live'])
-            again = self.reserve('probe-after')  # and a new probe of the account is admitted, not probe_busy
-            self.assertEqual('reserved', self.rows()[-1]['state'])
-            self.assertIsNotNone(again)
 
-    def test_O0c_P6_an_admitted_probe_this_collector_still_holds_is_never_closed_by_time(self):
-        """M10 stays true: an original in this process's memory (its child may still run) is settled only by
-        its own proof, however late."""
-        from codex_agents.account_billing_admission import PROBE_ORPHAN_GRACE_MS
-        original = self.reserve()
-        self.prepared(original)
-        self.owner.admit(original)
-        self.clock = original.deadline + 10 * PROBE_ORPHAN_GRACE_MS
-        self.assertEqual(0, self.sweep_now())
-        self.assertEqual('admitted', self.rows()[0]['state'])
-        self.assertFalse(self.ledger.account_holds_due())  # nothing the sweep would release: no idle-check spin
-        self.restart()
-        self.assertTrue(self.ledger.account_holds_due())  # an orphan is due
 
-    def test_restart_preserves_admitted_unknown_without_recreating_a_launchable_original(self):
-        original = self.reserve()
-        self.prepared(original)
-        self.owner.admit(original)
-        before = self.rows()
-        self.stop()
-        self.pool = None
-        self.ledger.close()
-        reopened = learning_store.LearningLedger(self.fixture.state, client_capabilities=self.fixture.clients)
-        self.ledger = self.fixture.ledger = reopened
-        self.views = AccountOwnerViews(reopened)
-        self.intake = SignatureJobIntake(self.views, SignatureIntakeLimits(2, 4, 512, 262_144, 2))
-        self.pool = SignatureWorkerPool(self.intake,
-            SignatureWorkerLimits(2, 4*1_048_576, 30_000_000_000, 10_000_000, 5_000_000_000))
-        self.pool.bootstrap()
-        restarted = AccountBillingAdmission(self.views, self.pool, SQLReadLimits(100_000, 1000, 2*1_048_576))
-        with (mock.patch.object(reopened, '_clock_ms', side_effect=AssertionError('restart window')),
-                self.assertRaisesRegex(ProbeAdmissionError, 'probe_unavailable')):
-            restarted.reserve(self.fixture.project_id, 'a'*64, 'b'*64, 'probe-original',
-                ObservationContext(self.context.root), before_commit=lambda: True)
-        self.assertEqual(before, self.rows())

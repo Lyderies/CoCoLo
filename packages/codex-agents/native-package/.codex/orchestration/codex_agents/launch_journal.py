@@ -43,6 +43,13 @@ bridge run id comes with the account's reply, and their states are:
   ``released``), or, for an intent whose claim was never admitted, the account
   closed its claim request for good (``fenced``).
 
+S26 go-live U4 fix round 1 (M1, D-U0 orphans, verifier correction (a)): a container entry also names the
+runner that recorded it (``runner``: its pid, kernel start time and boot identity, `runner_identity`), written
+with the intent and replaced by an adopter's own (`adopt`); an entry without it (written before, or when this
+process's identity could not be read) is readable, and graded uncertain. HM-1 grades every entry read only
+(`container_intents`, `intent_verdict`): live only with that runner verified alive, an unexpired admitted
+deadline and no stop pending.
+
 The process rule (`tree_state`) never reads a container entry as gone: only the
 container's own recovery may settle it. C4: a later service takes custody of a
 stopped instance's container entry (`adopt`, only once that instance's lock is
@@ -78,8 +85,11 @@ import re
 import secrets
 import stat
 import subprocess
+import threading
 import time
 
+from .account_restart import boot_identity
+from .container_runtime import INTENT_ENDED, INTENT_LIVE, INTENT_UNCERTAIN
 from .process_tree import (GONE, RUN_TAG, _born_before, process_gone, process_record, scan_until_stable,
                            session_reused_at, tagged_process_running)
 
@@ -91,6 +101,10 @@ CONTAINER_KIND_LABELS = ('cocolo.project', 'cocolo.run', 'cocolo.kind')
 CONTAINER_STOP_REASONS = frozenset({
     'cancel_requested', 'startup_silence', 'work_silence', 'absolute_deadline', 'monitor_unavailable',
     'service_close', 'run_ended', 'launch_refused', 'record_failed', 'service_lost',
+    'init_memory_present', 'init_permission_mode_mismatch', 'init_plugin_not_allowed',
+    'init_plugin_not_disabled', 'init_tool_not_allowed', 'init_mcp_server_loaded',
+    'init_api_key_source', 'init_model_mismatch', 'init_additional_directories_present',
+    'init_client_unsupported', 'missing_init_frame', 'unparseable_stream',
 })
 # Plain words for status, one per reason.
 STOP_REASON_WORDS = {
@@ -99,6 +113,18 @@ STOP_REASON_WORDS = {
     'monitor_unavailable': 'its monitor stopped', 'service_close': 'its service was closing',
     'run_ended': 'its run had ended', 'launch_refused': 'its launch was refused',
     'record_failed': 'its start could not be recorded', 'service_lost': 'the service that started it had stopped',
+    'init_memory_present': 'its init reported memory',
+    'init_permission_mode_mismatch': 'its init reported an unexpected permission mode',
+    'init_plugin_not_allowed': 'its init reported an unapproved plugin',
+    'init_plugin_not_disabled': 'its init reported a plugin that should be disabled',
+    'init_tool_not_allowed': 'its init reported an unapproved tool',
+    'init_mcp_server_loaded': 'its init reported an MCP server',
+    'init_api_key_source': 'its init reported an API key source',
+    'init_model_mismatch': 'its init reported an unexpected model',
+    'init_additional_directories_present': 'its init reported additional directories',
+    'init_client_unsupported': 'its init reported an unsupported client',
+    'missing_init_frame': 'it did not provide the required init frame',
+    'unparseable_stream': 'its output could not be parsed',
 }
 # The container states status counts (settled entries are no longer held).
 CONTAINER_HELD_STATES = ('intent', 'started', 'stopping', 'gone', 'stop_failed')
@@ -124,6 +150,14 @@ RECHECK_SECONDS = 0.2
 MAX_MARKER_BYTES = 4_096
 PS_PATHS = ('/bin/ps', '/usr/bin/ps')
 PS_TIMEOUT_SECONDS = 5
+# UNFREEZE FIX-R1 H1: how long a launch gate closed for learning-restart-service stays closed before its service
+# begins stopping (`commit_restart_stop`, at its next serve pass); a service that has not begun by then withdraws the
+# stop and launches again. The command waits longer than this (service_restart.STOP_WAIT_SECONDS) before it reports.
+RESTART_COMMIT_SECONDS = 10.0
+# UNFREEZE FIX-R2 P2: the longest the service's own restart decision may take from the request (whatever deadline the
+# command sent): past it the decision is refused and nothing changes. Never longer than the command's request
+# (service_restart.STOP_REQUEST_SECONDS), so a decision is never made after the command gave up on its answer.
+RESTART_DECISION_SECONDS = 15.0
 _BRIDGE = re.compile(r'brg_[0-9a-f]{32}')
 _TOKEN = re.compile(r'lnc_[0-9a-f]{32}')
 _PROCESS_TOKEN = re.compile(r'pit_[0-9a-f]{32}')  # A process intent's file name (version 3).
@@ -132,6 +166,7 @@ _CONTAINER_PROJECT = re.compile(r'[A-Za-z0-9][A-Za-z0-9:._-]{0,127}')
 _CONTAINER_ID = re.compile(r'[0-9a-f]{12,64}')
 _CGROUP = re.compile(r'/[A-Za-z0-9@._:/-]{1,1023}')
 _INSTANCE = re.compile(r'[0-9a-f]{32}')
+_BOOT_ID = re.compile(r'[0-9A-Fa-f-]{16,64}')  # account_restart.boot_identity's own rule
 _LOCK_TEMPORARY = re.compile(r'\.[0-9a-f]{32}\.lock\.tmp')
 _HANDLE = re.compile(r'hrn_[0-9a-f]{48}')
 _DIGEST = re.compile(r'[0-9a-f]{64}')
@@ -177,19 +212,63 @@ def _identity(value):
             and value['pid'] > 1 and type(value['birth']) is str and 0 < len(value['birth']) <= 64)
 
 
+def _runner(value):
+    """U4 fix round 1 M1: the recording runner's host identity: pid, kernel start time and boot identity."""
+    return (type(value) is dict and value.keys() == {'pid', 'birth', 'boot'} and type(value['pid']) is int
+            and value['pid'] > 1 and type(value['birth']) is str and 0 < len(value['birth']) <= 64
+            and _matches(value['boot'], _BOOT_ID))
+
+
+def runner_identity():
+    """This process as the runner recording an entry ({'pid', 'birth', 'boot'}), or None when its start time or
+    this boot's identity cannot be read (its entries are then graded uncertain: held, never kept live)."""
+    pid = os.getpid()
+    record = process_record(pid)
+    value = {'pid': pid, 'birth': record[2] if record is not None else None, 'boot': boot_identity()}
+    return value if _runner(value) else None
+
+
 def _checked_container_entry(value):
     # S19b-2c: an entry of a container bound to CoCoLo's machine also names it (`machine`); one without the key was
-    # launched unbound (every entry written before S19b).
-    if (value.keys() - {'machine'} != _CONTAINER_FIELDS or value['kind'] != 'container'
+    # launched unbound (every entry written before S19b). U4 fix round 1 M1: `runner`, the recording runner's
+    # identity; an entry without it was written before, or by a process whose identity could not be read.
+    if (value.keys() - {'machine', 'runner', 'helpers', 'container_gone', 'identity_outcome', 'identity_pending', 'identity_binding'} != _CONTAINER_FIELDS or value['kind'] != 'container'
             or value['state'] not in CONTAINER_STATES):
         return None
+    if 'identity_outcome' in value and value['identity_outcome'] not in {'admitted', 'cocolo_login_identity_mismatch'}:
+        return None
+    if 'identity_pending' in value and value['identity_pending'] not in {'unresolved', 'mismatch', 'uncertain'}:
+        return None
+    if 'identity_pending' in value and 'identity_outcome' in value:
+        return None
+    if 'identity_binding' in value:
+        binding = value['identity_binding']
+        if (type(binding) is not dict or binding.keys() != {'provider', 'login', 'fingerprint'}
+                or binding['provider'] not in {'codex', 'claude'}
+                or type(binding['login']) is not str
+                or re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}', binding['login']) is None
+                or not _matches(binding['fingerprint'], _DIGEST)):
+            return None
+    if 'helpers' in value:
+        helper = value['helpers']
+        if (type(helper) is not dict or helper.keys() != {'state', 'record'}
+                or helper['state'] not in {'pending', 'recorded', 'gone'}
+                or (helper['record'] is not None and type(helper['record']) is not dict)
+                or type(value.get('container_gone')) is not bool
+                or (value['state'] in {'gone', 'settled'}
+                    and not (value['container_gone'] and helper['state'] == 'gone'))):
+            return None
+    elif 'container_gone' in value:
+        return None
     if 'machine' in value and not _matches(value['machine'], _MACHINE):
+        return None
+    if 'runner' in value and not _runner(value['runner']):
         return None
     if (not _matches(value['instance'], _INSTANCE) or not _matches(value['token'], _TOKEN)
             or not _matches(value['project_id'], _CONTAINER_PROJECT)
             or not _matches(value['container_name'], _CONTAINER_NAME)
             or value['labels'] != {'cocolo.project': value['project_id'], 'cocolo.run': value['token'],
-                                   'cocolo.kind': 'run'}
+                                   'cocolo.kind': 'runner' if 'helpers' in value else 'run'}
             or not _matches(value['run_handle'], _HANDLE) or type(value['attempt']) is not int
             or type(value['host_client']) is not str or type(value['lease']) is not dict
             or not _matches(value['identity_digest'], _DIGEST) or type(value['claim_request_id']) is not str
@@ -268,6 +347,12 @@ def checked_entry(value):
     return value
 
 
+class Listing(list):
+    """One listing of journal entries; `complete` is True only when it holds every entry file (A4D-1)."""
+
+    complete = False
+
+
 class LaunchJournal:
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -279,6 +364,15 @@ class LaunchJournal:
         except OSError as error:
             raise JournalError('launch journal is unavailable') from error
         self._released = False
+        # UNF-2b: every entry write and removal takes this lock, and the launch gate (claim intents, spawns, container
+        # creation) is checked under it, so a restart's final decision (`close_for_restart`) sees no write half-way.
+        # FIX-R1 L-M: each write and removal counts one generation, so that decision reads the entries outside the
+        # lock and only compares the generation under it.
+        self._gate = threading.RLock()
+        self._generation = 0
+        # FIX-R1 H1: closed for a restart until this monotonic time unless the stop is committed by then.
+        self._restart_until = None
+        self._restart_committed = False
         self._lock_pid = os.getpid()
         # Where the next bounded listing starts, per purpose: successive passes reach every file.
         self._cursors = {}
@@ -346,6 +440,60 @@ class LaunchJournal:
         if self._released:
             raise JournalError('launch journal is released')
 
+    def _launch_open(self):
+        """UNF-2b: called under `_gate` before anything that leads to a claim or a child; refused while closed for a
+        restart: for good once the stop is committed, else until the commit window ends (FIX-R1 H1)."""
+        if self._restart_committed or (self._restart_until is not None and time.monotonic() < self._restart_until):
+            raise JournalError('launch journal is closed for a restart')
+
+    def close_for_restart(self, digest, deadline=None):
+        """UNF-2b (learning-restart-service): the service's own final decision. True, and from then on no claim
+        intent, spawn or container creation (until the stop is committed or its window ends), only when
+
+        - FIX-R1 M1: no entry may have a child starting or alive or a container that may exist (`_restart_blocks`),
+          whatever digest was sent: the service checks this itself; and
+        - the entries are exactly those the restart proved (`proof_digest`).
+
+        FIX-R1 L-M: the entries are read and checked outside the lock every entry write takes (bounded: at most
+        MAX_ENTRIES files, each at most MAX_ENTRY_BYTES), so a slow read never holds up a claim or a settlement;
+        under the lock only the write generation is compared, and any write meanwhile refuses. False: nothing
+        changed (the gate stays as it was).
+
+        FIX-R2 P2: decided by `deadline` (a `time.monotonic()` value; at most RESTART_DECISION_SECONDS from now): a
+        decision that would come later (the reads took too long) is refused, so the service never acts on a stop
+        the command has already given up on."""
+        cap = time.monotonic() + RESTART_DECISION_SECONDS
+        deadline = cap if deadline is None else min(deadline, cap)
+        with self._gate:
+            if self._released or digest is None:
+                return False
+            if self._restart_committed:
+                return True  # already stopping
+            if time.monotonic() >= deadline:
+                return False
+            generation = self._generation
+        if _restart_snapshot(self.directory, check=True, deadline=deadline) != digest:
+            return False
+        with self._gate:
+            if self._released or self._generation != generation or time.monotonic() >= deadline:
+                return False
+            if not self._restart_committed:
+                self._restart_until = time.monotonic() + RESTART_COMMIT_SECONDS
+            return True
+
+    def commit_restart_stop(self):
+        """FIX-R1 H1: the service begins its restart stop (its serve loop, before it leaves). True: the gate stays
+        closed for good; False when no closure is pending or its window ended (withdrawn: the gate is open again and
+        the service serves on as before)."""
+        with self._gate:
+            if self._restart_committed:
+                return True
+            if self._restart_until is not None and time.monotonic() < self._restart_until:
+                self._restart_committed = True
+                return True
+            self._restart_until = None
+            return False
+
     def _sync_directory(self):
         descriptor = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -355,7 +503,12 @@ class LaunchJournal:
 
     def _write(self, bridge_run_id, value):
         """Replace the entry atomically and durably: the file, then the folder, reach the disk."""
+        with self._gate:
+            self._write_locked(bridge_run_id, value)
+
+    def _write_locked(self, bridge_run_id, value):
         self._writable()
+        self._generation += 1
         value = {name: item for name, item in value.items() if name != 'marker_path'}
         if checked_entry(value) is None or entry_key(value) != bridge_run_id:
             raise JournalError('launch entry is invalid')
@@ -409,6 +562,7 @@ class LaunchJournal:
         if type(storage_evidence) is not bytes:
             raise JournalError('storage evidence is invalid')
         value = {'version': 2, 'kind': 'container', 'state': 'intent', 'instance': self.instance, 'token': token,
+                 'identity_pending': 'unresolved',
                  'project_id': project_id, 'container_name': container_name, 'labels': labels,
                  'run_handle': run_handle, 'attempt': attempt, 'host_client': host_client, 'lease': lease,
                  'identity_digest': identity_digest, 'claim_request_id': claim_request_id,
@@ -418,11 +572,16 @@ class LaunchJournal:
                  'stop_reason': None, 'stop_attempts': 0, 'outcome': None, 'settled_at_ms': None}
         if machine is not None:
             value['machine'] = machine
+        runner = runner_identity()
+        if runner is not None:
+            value['runner'] = runner
         if checked_entry(value) is None:
             raise JournalError('launch entry is invalid')
-        if self._path(token).exists():
-            raise JournalError('launch entry already exists')
-        self._write(token, value)
+        with self._gate:
+            self._launch_open()
+            if self._path(token).exists():
+                raise JournalError('launch entry already exists')
+            self._write(token, value)
 
     # -- process intents (version 3, B4s r1 HIGH 3)
     def process_intent(self, token, *, run_handle, attempt, host_client, lease, identity_digest, claim_request_id,
@@ -440,9 +599,11 @@ class LaunchJournal:
                  'workspace': None if workspace is None else str(workspace), 'outcome': None, 'settled_at_ms': None}
         if checked_entry(value) is None:
             raise JournalError('launch entry is invalid')
-        if self._path(token).exists():
-            raise JournalError('launch entry already exists')
-        self._write(token, value)
+        with self._gate:
+            self._launch_open()
+            if self._path(token).exists():
+                raise JournalError('launch entry already exists')
+            self._write(token, value)
 
     def _container(self, token, states):
         value = self.entry(token)
@@ -478,9 +639,101 @@ class LaunchJournal:
 
         Only an admitted intent of this instance, for exactly this container, lets it be created.
         """
-        value = self._container(token, {'intent'})
+        with self._gate:
+            self._launch_open()
+            value = self._container(token, {'intent'})
         if value['bridge_run_id'] is None or value['container_name'] != container_name:
             raise JournalError('launch entry is not the admitted intent of this container')
+
+    def bind_identity_observation(self, token, provider, login, fingerprint):
+        """Keep the checked before binding on this admitted intent, before any container effect."""
+        with self._gate:
+            value = self._container(token, {'intent'})
+            binding = {'provider': provider, 'login': login, 'fingerprint': fingerprint}
+            if value['bridge_run_id'] is None or value.get('identity_binding', binding) != binding:
+                raise JournalError('the admitted identity binding cannot be replaced')
+            self._write(token, {**value, 'identity_binding': binding})
+
+    def consume_identity_observation(self, token):
+        """Do not restore a consumed comparison after a crash or failed decision/hold writes."""
+        with self._gate:
+            value = self._container(token, CONTAINER_STATES - {'settled'})
+            if 'identity_binding' in value:
+                value.pop('identity_binding')
+                self._write(token, value)
+
+    def identity_pending(self, token, decision):
+        """Durable run-local intent, before writing a login hold that re-sign-in may remove."""
+        if decision not in {'mismatch', 'uncertain'}:
+            raise ValueError('unknown pending identity decision')
+        with self._gate:
+            value = self._container(token, CONTAINER_STATES - {'settled'})
+            self._write(token, {**value, 'identity_pending': decision})
+
+    def identity_admitted(self, token):
+        """Persist the trusted matching observation before ordinary settlement is eligible."""
+        with self._gate:
+            value = self._container(token, CONTAINER_STATES - {'settled'})
+            if (value.get('identity_outcome') == 'cocolo_login_identity_mismatch'
+                    or value.get('identity_pending') == 'mismatch'):
+                raise JournalError('a recorded mismatch cannot become admitted')
+            value.pop('identity_pending', None)
+            self._write(token, {**value, 'identity_outcome': 'admitted'})
+
+    def identity_mismatch(self, token):
+        """Keep the trusted after-observation outcome through login reconciliation and recovery."""
+        with self._gate:
+            value = self._container(token, CONTAINER_STATES - {'settled'})
+            value.pop('identity_pending', None)
+            self._write(token, {**value, 'identity_outcome': 'cocolo_login_identity_mismatch'})
+
+    def runner_custody(self, token):
+        """Before create: one journal owns the container and its future host attach."""
+        with self._gate:
+            value = self._container(token, {'intent'})
+            if 'helpers' not in value:
+                self._write(token, {**value, 'labels': {**value['labels'], 'cocolo.kind': 'runner'},
+                    'helpers': {'state': 'gone', 'record': None}, 'container_gone': False})
+
+    def helpers(self, token, state, record=None, *, expected=None):
+        with self._gate:
+            value = self._container(token, CONTAINER_STATES - {'settled'})
+            if 'helpers' not in value:
+                raise JournalError('this entry has no host-helper domain')
+            if expected is not None and value != expected:
+                return False
+            changes = {'helpers': {'state': state, 'record': record}}
+            if value['container_gone']:
+                changes['state'] = 'gone' if state == 'gone' else 'stop_failed'
+            self._write(token, {**value, **changes})
+            return True
+
+    def custody_closed(self, token):
+        value = self.entry(token)
+        if value is None:
+            return False
+        if 'helpers' not in value:
+            return value['state'] in {'gone', 'settled'}
+        return (value['container_gone'] is True and value['helpers']['state'] == 'gone'
+                and value['state'] in {'gone', 'settled'})
+
+    def recover_helpers(self, token):
+        from .runner_proc import release_check
+        value = self.entry(token)
+        if value is None:
+            return False
+        if 'helpers' not in value:
+            return value['version'] == 2  # Container-only: no helper domain was ever recorded.
+        helper = value['helpers']
+        if helper['state'] == 'gone':
+            return True
+        if helper['state'] != 'recorded' or helper['record'] is None:
+            return False
+        _, blockers = release_check(helper['record'])
+        if blockers:
+            return False
+        # Compare the checked content while holding the same lock as helper publication.
+        return self.helpers(token, 'gone', expected=value)
 
     def started(self, token, container_id, cgroup_path):
         """Podman returned the started (and checked) container."""
@@ -502,6 +755,9 @@ class LaunchJournal:
     def stopped(self, token, gone, detail):
         """The stop's answer: `gone` only when the OS says so, else `stop_failed` (the slot stays held)."""
         value = self._container(token, {'stopping'})
+        if 'helpers' in value:
+            value = {**value, 'container_gone': gone is True}
+            gone = gone is True and value['helpers']['state'] == 'gone'
         self._write(token, {**value, 'state': 'gone' if gone is True else 'stop_failed',
                             'stop_detail': str(detail)[:MAX_STOP_DETAIL]})
 
@@ -511,14 +767,26 @@ class LaunchJournal:
         Only when that instance's lock is free (none of its threads can launch or own anything any
         more); the entry is then this instance's, so its stops and settlement are written here, and a
         later instance takes it over the same way if this one dies too.
+        U11 acceptance (D1227): the stopped instance's lock is TAKEN and held, with this journal's gate, across the
+        read-check-write, so two recovering instances never both adopt one entry (the second finds the lock held,
+        and once it is free again the entry already names the first adopter).
         """
         self._writable()
-        value = self.entry(token)
-        if (value is None or value['version'] != 2 or value['state'] == 'settled' or value['instance'] != instance
-                or not self.instance_stopped(instance)):
-            raise JournalError('launch entry is not a stopped instance\'s')
-        value = {**value, 'instance': self.instance}
-        self._write(token, value)
+        stopped_lock = (_holding_stopped_instance(self.directory, instance) if instance != self.instance
+                        else contextlib.nullcontext(False))
+        with self._gate, stopped_lock as stopped:
+            value = self.entry(token)
+            if (value is None or value['version'] != 2 or value['state'] == 'settled' or value['instance'] != instance
+                    or not stopped):
+                raise JournalError('launch entry is not a stopped instance\'s')
+            value = {**value, 'instance': self.instance}
+            if 'identity_outcome' not in value and 'identity_pending' not in value:
+                value['identity_pending'] = 'unresolved'
+            value.pop('runner', None)
+            runner = runner_identity()  # U4 fix round 1 M1: the adopter is the runner of this entry from now on
+            if runner is not None:
+                value['runner'] = runner
+            self._write(token, value)
         return value
 
     def tokens(self):
@@ -572,7 +840,9 @@ class LaunchJournal:
 
     def spawning(self, bridge_run_id):
         """Immediately before the child is created; a failure here means it is never created."""
-        self._advance(bridge_run_id, 'claimed', state='spawning')
+        with self._gate:
+            self._launch_open()
+            self._advance(bridge_run_id, 'claimed', state='spawning')
 
     def launched(self, bridge_run_id, pid, birth, run_tag):
         self._advance(bridge_run_id, 'spawning', state='launched', child={'pid': pid, 'birth': birth},
@@ -603,6 +873,8 @@ class LaunchJournal:
             raise JournalError('launch entry is unavailable')
         if value['state'] == 'settled':
             return
+        if 'helpers' in value and not self.custody_closed(bridge_run_id):
+            raise JournalError('both custody domains must close before settlement')
         self._write(bridge_run_id, {**value, 'state': 'settled', 'outcome': outcome,
                                     'settled_at_ms': int(time.time() * 1000) if now_ms is None else now_ms})
         if value['version'] == 1:
@@ -612,8 +884,16 @@ class LaunchJournal:
 
     def remove(self, bridge_run_id):
         """A run whose capacity its own service released: nothing is left to settle."""
+        with self._gate:
+            self._remove_locked(bridge_run_id)
+
+    def _remove_locked(self, bridge_run_id):
         self._writable()
+        self._generation += 1
         path = self._path(bridge_run_id)
+        value = self.entry(bridge_run_id)
+        if value is not None and 'helpers' in value and not self.custody_closed(bridge_run_id):
+            raise JournalError('both custody domains must close before removal')
         if _matches(bridge_run_id, _BRIDGE):
             with contextlib.suppress(OSError):
                 self.marker_path(bridge_run_id).unlink()
@@ -630,9 +910,14 @@ class LaunchJournal:
         """At most MAX_ENTRIES entries; one that cannot be read is {'bridge_run_id', 'state': None}.
 
         Each call goes on where the last one stopped, so successive calls go round
-        every entry file however many there are (O10 D6).
+        every entry file however many there are (O10 D6). The list's `complete` says
+        whether this one listing holds every entry file (A4D-1): False when the folder
+        could not be listed or held more than MAX_ENTRIES files.
         """
-        return self._window('entries')
+        names = self._names()
+        listing = Listing(self._window('entries', [] if names is None else names))
+        listing.complete = names is not None and len(names) <= MAX_ENTRIES
+        return listing
 
     def _names(self):
         """Every entry file's name, sorted; None when the folder cannot be listed."""
@@ -648,9 +933,9 @@ class LaunchJournal:
             value = None  # An entry that kept changing is unknown here, as an unreadable one always was.
         return value if value is not None else {'bridge_run_id': name[:-5], 'state': None}
 
-    def _window(self, purpose):
+    def _window(self, purpose, names=None):
         """The next MAX_ENTRIES entries after this purpose's cursor, wrapping round to the first."""
-        names = self._names() or []
+        names = (self._names() if names is None else names) or []
         if len(names) > MAX_ENTRIES:
             cursor = self._cursors.get(purpose)
             start = 0 if cursor is None else next((index for index, name in enumerate(names) if name > cursor), 0)
@@ -846,6 +1131,67 @@ def unresolved(directory, *, now_ms=None):
     return report
 
 
+def proof_digest(directory):
+    """UNF-2b: one digest of every entry file in that folder (name and checked content), as a restart proved them
+    and as the service checks them again at its stop; None when the folder or an entry cannot be read, or it holds
+    more than MAX_ENTRIES entry files (FIX-R1 L-M: bounded). A missing folder is an empty journal."""
+    return _restart_snapshot(directory)
+
+
+def _restart_blocks(directory, value):
+    """FIX-R1 M1: whether this entry keeps a restart from closing the launch gate, whatever digest was sent.
+
+    Never blocks: a settled entry; a run still `claimed` (never spawned: the closed gate refuses its spawn) or
+    recorded `gone`; a container entry the OS reported gone, or an intent not yet admitted (a container is created
+    only from an admitted intent read back under the open gate); a process intent (no child exists before its
+    `claimed` entry and a spawn). Blocks: a run spawning or launched; a watched run whose child is not proven gone
+    (`tree_state`); a container intent admitted, started, stopping or not proven stopped."""
+    state, version = value['state'], value['version']
+    if state == 'settled':
+        return False
+    if version == 1:
+        if state in ('claimed', 'gone'):
+            return False
+        if state == 'watched':
+            return tree_state({**value, 'marker_path': str(Path(directory) / (value['bridge_run_id'] + '.done'))}) \
+                != 'gone'
+        return True
+    if version == 2:
+        return not (state == 'gone' or (state == 'intent' and value['bridge_run_id'] is None))
+    return False
+
+
+def _restart_snapshot(directory, *, check=False, deadline=None):
+    """The proof digest of that folder (see `proof_digest`); with `check`, None also when any entry blocks a
+    restart (`_restart_blocks`); with `deadline` (monotonic), None once it has passed (FIX-R2 P2)."""
+    import hashlib
+    directory = Path(directory)
+    try:
+        names = sorted(name for name in os.listdir(directory) if _entry_name(name))
+    except FileNotFoundError:
+        names = []
+    except OSError:
+        return None
+    if len(names) > MAX_ENTRIES:
+        return None
+    rows = []
+    for name in names:
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+        try:
+            value = _read_entry(directory / name)
+        except JournalError:
+            return None
+        if value is None:
+            if not (directory / name).exists():
+                continue  # removed since it was listed
+            return None
+        if check and _restart_blocks(directory, value):
+            return None
+        rows.append([name, value])
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode('ascii')).hexdigest()
+
+
 def container_tokens(directory):
     """HM-1: the launch token of every container entry in that journal folder, read only; None when the
     folder is missing, is not an owner-only folder of this user, or cannot be listed.
@@ -866,7 +1212,97 @@ def container_tokens(directory):
     return {name[:-5] for name in names if name.endswith('.json') and _matches(name[:-5], _TOKEN)}
 
 
-def container_holds(directory, *, now_ms=None):
+# U4 fix round 1 M1: an entry whose run's container is being stopped or has ended: never a live intent.
+_STOP_PENDING_STATES = frozenset({'stopping', 'stop_failed', 'gone', 'settled'})
+
+
+def intent_verdict(entry, *, now_ms, boot, record=process_record, gone=process_gone):
+    """U4 fix round 1 M1 (D-U0 orphans, verifier correction (a)): (verdict, reason) for one container entry.
+
+    INTENT_LIVE only when no stop is pending, the admitted deadline has not passed, and the runner that recorded it
+    is verified alive: same boot, and its pid is still the process started at the recorded time. INTENT_ENDED when one
+    is positively false: a pending stop (`stopping`, `stop_failed`, `gone`, `settled`), a passed deadline, another
+    boot, a pid gone or now another process's, a runner that exited. INTENT_UNCERTAIN when the evidence cannot be
+    read or checked: an unreadable entry, no admission recorded, no runner named, this boot's identity unreadable, a
+    pid neither readable nor proven gone. `record(pid)` is `process_record` (parent, group, birth, exited)."""
+    if type(entry) is not dict or entry.get('version') != 2 or entry.get('kind') != 'container':
+        return INTENT_UNCERTAIN, 'its journal entry could not be read'
+    if entry['state'] in _STOP_PENDING_STATES:
+        return INTENT_ENDED, f'its stop is pending or done ({entry["state"]})'
+    deadline = entry['deadline_at_ms']
+    if type(deadline) is not int:
+        return INTENT_UNCERTAIN, 'its admission (deadline) is not recorded'
+    if deadline <= now_ms:
+        return INTENT_ENDED, 'its admitted deadline has passed'
+    runner = entry.get('runner')
+    if not _runner(runner):
+        return INTENT_UNCERTAIN, 'the runner that recorded it is not named'
+    if type(boot) is not str:
+        return INTENT_UNCERTAIN, "this boot's identity could not be read"
+    if runner['boot'] != boot:
+        return INTENT_ENDED, 'the runner that recorded it ran in another boot'
+    found = record(runner['pid'])
+    if found is None:
+        if gone(runner['pid']):
+            return INTENT_ENDED, 'the runner that recorded it is gone'
+        return INTENT_UNCERTAIN, 'the runner that recorded it could not be checked'
+    if found[2] != runner['birth']:
+        return INTENT_ENDED, "the runner's pid now belongs to another process"
+    if found[3]:
+        return INTENT_ENDED, 'the runner that recorded it has exited'
+    return INTENT_LIVE, 'its runner is alive and its deadline has not passed'
+
+
+def container_intents(directory, *, only=None, now_ms=None, boot=None, deadlines=None):
+    """HM-1 (U4 fix round 1 M1): {token: (verdict, reason)} for every container entry in that journal folder (only
+    the tokens in `only`, when given), read only; None when the folder cannot be read (`container_tokens`).
+
+    The tokens come from the file names, so an entry file that cannot be read is still listed, graded uncertain. No
+    lock is taken and nothing is written."""
+    tokens = container_tokens(directory)
+    if tokens is None:
+        return None
+    if only is not None:
+        tokens = tokens & set(only)
+    now_ms = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    boot = boot_identity() if boot is None else boot
+    graded = {}
+    for token in tokens:
+        try:
+            entry = _read_entry(Path(directory) / (token + '.json'))
+        except JournalError:
+            entry = None
+        graded[token] = intent_verdict(entry, now_ms=now_ms, boot=boot)
+        if deadlines is not None and entry is not None:
+            deadlines[token] = entry.get('deadline_at_ms')
+    return graded
+
+
+def container_holds(directory, *, now_ms=None, state_root=None):
+    """The report below (`_container_holds`). S26 go-live U2 (GL-ID-1): with `state_root`, each CoCoLo login held
+    after an identity mismatch also gets one owner line (read only, like the rest)."""
+    report = _container_holds(directory, now_ms=now_ms)
+    if state_root is not None:
+        from .login_store import IdentityLockBusy, identity_holds
+        try:
+            held = identity_holds(state_root)
+        except IdentityLockBusy:
+            held = ((None, 'busy, retry', None),)
+        for provider, name, container in held:
+            if provider is None:
+                report['attention'].append('CoCoLo login identity status is busy, retry shortly.' if name == 'busy, retry'
+                    else 'Cannot inspect login-identities; stop the project service and restore private directory access; runs remain held.')
+                continue
+            run = f'run container {container}' if container is not None else 'a run container (its record is unreadable)'
+            report['attention'].append(
+                f'CoCoLo login {provider}/{name} was found signed in as another account than the one that admitted '
+                f'{run}: that run is settled as an identity mismatch and not counted against the admitted account. '
+                f'The login is held and no run starts on it until you sign in again on that login as the account '
+                f'you want it to use.')
+    return report
+
+
+def _container_holds(directory, *, now_ms=None):
     """C3 (RS-C-12): the project's run containers by state, for status, and an owner alert for each
     one that could not be stopped.
 
@@ -1045,19 +1481,31 @@ def _entry_name(name):
 
 def instance_stopped(directory, instance):
     """Positive lock evidence that an instance can no longer spawn its admitted child."""
+    with _holding_stopped_instance(directory, instance) as stopped:
+        return stopped
+
+
+@contextlib.contextmanager
+def _holding_stopped_instance(directory, instance):
+    """Yield whether the instance is stopped (its lock could be taken), HOLDING that lock until the block ends, so
+    a caller's decision based on it cannot be raced by another process taking the same proof (D1227)."""
     if not _matches(instance, _INSTANCE):
-        return False
+        yield False
+        return
     try:
         descriptor = os.open(Path(directory) / (instance + '.lock'), os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0))
     except OSError:
-        return False
+        yield False
+        return
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return False
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
     finally:
         os.close(descriptor)
-    return True
 
 
 def _lock_held(path):
@@ -1104,7 +1552,7 @@ MAX_SESSION_SCAN_PROCESSES = 32768
 
 def _listed_pids():
     """Every process's pid and listed parent from a fixed-path `ps`, without that `ps`; None when unavailable."""
-    path = next((candidate for candidate in PS_PATHS if os.path.isfile(candidate)), None)
+    path = next((os.path.realpath(candidate) for candidate in PS_PATHS if os.path.isfile(candidate)), None)
     if path is None:
         return None
     try:

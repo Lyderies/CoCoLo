@@ -1,0 +1,30 @@
+{
+ "authority": "docs/requirements/s26/requirements.md",
+ "requirements": [
+  {
+   "id": "S26-DISPATCH",
+   "source": "tests/requirements/s26.json#S26-DISPATCH",
+   "statement": "With reviewed container configuration enabled, both read-only provider dispatches use installed adapter-owned in-image commands, stdin task delivery, labelled read-only containers, and distinct fail-closed per-run proxy networks; bridge results remain recordable."
+  },
+  {
+   "id": "S26-GONE",
+   "source": "tests/requirements/s26.json#S26-GONE",
+   "statement": "Container custody and its run network are released only after podman and the host cgroup prove gone; a populated cgroup keeps custody through stop retries."
+  },
+  {
+   "id": "S26-ORPHAN",
+   "source": "tests/requirements/s26.json#S26-ORPHAN",
+   "statement": "HM-1 removes an engine container with no live launch intent, respects the canonical project/label/name boundary, and leaves live containers alone."
+  },
+  {
+   "id": "S26-REFUSAL",
+   "source": "tests/requirements/s26.json#S26-REFUSAL",
+   "statement": "Missing podman refuses with a plain reason and no host-process fallback; read-only dispatch cannot enable writable workspaces and failed launches release networks only after known cleanup."
+  },
+  {
+   "id": "S26-OFF",
+   "source": "tests/requirements/s26.json#S26-OFF",
+   "statement": "The shipped reviewed source switch remains SETTINGS = None, independent of child environment, preserving process mode until IP-C."
+  }
+ ]
+}
