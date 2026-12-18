@@ -389,10 +389,10 @@ class RecordLog:
                 raise TimeoutError('record persistence deadline expired')
             if errors:
                 raise errors[0]
-        except (TimeoutError, ValueError) as error:
+        except (OSError, ValueError) as error:
             # A configuration/record-limit ValueError must follow the same audited
             # refusal path as a timeout, never escape an owner callback as ValueError.
-            exc = error if isinstance(error, TimeoutError) else OSError('record_limit_invalid')
+            exc = OSError('record_limit_invalid') if isinstance(error, ValueError) else error
             if isinstance(error, ValueError):
                 exc.reason_code = 'record_limit_invalid'
                 record = self._limit_record(record)
@@ -476,7 +476,7 @@ class RecordLog:
     @contextlib.contextmanager
     def _sequence(self, deadline):
         # Publish reservations atomically across destinations/instances. Never
-        # hold this flock during row I/O or fsync: fallback stays independent.
+        # hold this flock during row I/O: fallback stays independent of row sync.
         # Retained rows recover the high-water mark even if a crash lost a newer
         # counter rename. A reservation without a row may leave a harmless gap.
         counter = self.path + '.sequence'
@@ -485,21 +485,23 @@ class RecordLog:
             with self._flock(counter, deadline):
                 previous = 0
                 try:
-                    source = os.open(counter, os.O_RDONLY | os.O_NOFOLLOW)
-                except FileNotFoundError:
-                    pass
+                    source = os.open(counter, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+                except OSError:
+                    pass  # retained rows recover unreadable counter metadata
                 else:
                     try:
                         self._safe_sequence_file(source)
-                        raw = os.pread(source, 34, 0)
-                        if len(raw) != 33 or raw[-1:] != b'\n' or not raw[:32].isdigit():
-                            raise OSError('invalid record sequence counter')
-                        previous = int(raw)
+                        try:
+                            raw = os.pread(source, 34, 0)
+                        except OSError:
+                            raw = b''
+                        if len(raw) == 33 and raw[-1:] == b'\n' and raw[:32].isdigit():
+                            previous = int(raw)
                     finally:
                         os.close(source)
                 for name in (self.path, self.path + '.1', self.path + '.refused', self.path + '.refused.1'):
                     try:
-                        source = os.open(name, os.O_RDONLY | os.O_NOFOLLOW)
+                        source = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
                     except OSError as exc:
                         if exc.errno in (errno.ENOENT, errno.ELOOP):
                             continue
@@ -512,7 +514,7 @@ class RecordLog:
                             for line in rows:
                                 try:
                                     row = json.loads(line) if line.endswith(b'\n') else None
-                                except (ValueError, UnicodeError):
+                                except (ValueError, UnicodeError, RecursionError):
                                     continue
                                 value = row.get('_record_sequence') if isinstance(row, dict) else None
                                 if type(value) is int:
@@ -529,7 +531,13 @@ class RecordLog:
                 data = f'{sequence:032d}\n'.encode('ascii')
                 if os.pwrite(descriptor, data, 0) != len(data):
                     raise OSError('short record sequence reservation')
+                os.fsync(descriptor)
                 os.replace(counter + '.pending', counter)
+                directory = os.open(os.path.dirname(self.path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
             yield sequence
             # The row is already durable. Counter metadata is an optimization:
             # retained rows recover its high-water mark if a crash loses it.

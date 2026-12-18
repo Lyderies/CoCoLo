@@ -665,6 +665,16 @@ class ProxyTransport:
         if not self.ready or self.peer is None or peer != self.peer.peer:
             _refuse()
 
+    def _record_connect_refusal(self, peer):
+        recorded = False
+        try:
+            if callable(self.record):
+                self.record(peer, "", "deny", "CONNECT refused")
+                recorded = True
+        except Exception as exc:
+            recorded = getattr(exc, 'refusal_recorded', False) is True
+        _refuse(recorded=recorded)
+
     def check_peer(self, peer):
         """Refuse and audit before either acceptor reads untrusted head bytes."""
         try:
@@ -672,21 +682,13 @@ class ProxyTransport:
                 self._check_peer(peer)
             return
         except ProxyRefused:
-            if self.record is not None:
-                with contextlib.suppress(OSError, ValueError):
-                    self.record(peer, "", "deny", "CONNECT refused")
-        _refuse(recorded=True)
+            self._record_connect_refusal(peer)
 
     def connect_host(self, peer, head):
         try:
             return self._connect_host(peer, head)
         except Exception:
-            if self.record is not None:
-                try:
-                    self.record(peer, "", "deny", "CONNECT refused")
-                except (OSError, ValueError):
-                    pass  # owner recorder attempted fallback; never record the exchange twice
-        _refuse(recorded=True)
+            self._record_connect_refusal(peer)
 
     def _connect_host(self, peer, head):
         with self._mutex:

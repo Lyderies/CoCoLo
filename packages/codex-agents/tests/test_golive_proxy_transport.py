@@ -287,9 +287,13 @@ class TransportTests(unittest.TestCase):
                         return owner.record_attempt(peer, host, decision, reason, **kwargs)
                 self.transport.record = record
                 fsyncs, rollbacks = [], []
+                row_path = Path(owner.record_log.path + ('.refused' if destination == 'fallback' else ''))
+                fsync = os.fsync
                 def fail_sync(fd):
-                    fsyncs.append(fd)
-                    raise OSError('sync failed')
+                    if row_path.exists() and os.path.samestat(os.fstat(fd), row_path.stat()):
+                        fsyncs.append(fd)
+                        raise OSError('sync failed')
+                    return fsync(fd)
                 def fail_rollback(fd, size):
                     rollbacks.append(fd)
                     raise OSError('rollback failed')
@@ -645,7 +649,13 @@ class TransportTests(unittest.TestCase):
                     log.write({'run': 'prefix', 'padding': 'x' * 300})
                     row = {'completion_id': 'recover', 'run': 'failed'}
                     truncate = os.ftruncate
-                    with mock.patch.object(egress_proxy.os, 'fsync', side_effect=OSError('proof failed')), \
+                    row_path = Path(log.path)
+                    fsync = os.fsync
+                    def fail_sync(fd):
+                        if row_path.exists() and os.path.samestat(os.fstat(fd), row_path.stat()):
+                            raise OSError('proof failed')
+                        return fsync(fd)
+                    with mock.patch.object(egress_proxy.os, 'fsync', side_effect=fail_sync), \
                             mock.patch.object(egress_proxy.os, 'ftruncate',
                                 side_effect=OSError('truncate failed') if truncate_fails else truncate):
                         with self.assertRaises(OSError):
@@ -667,8 +677,10 @@ class TransportTests(unittest.TestCase):
         owner.token, owner.audit_required, owner.record_log = 'synthetic', False, proxy.log
         errors = []
         fsync = os.fsync
+        row_path = Path(proxy.log.path)
         def stall(fd):
-            if threading.current_thread().name in ('direct-write', 'egress-record-direct-write'):
+            if threading.current_thread().name in ('direct-write', 'egress-record-direct-write') \
+                    and row_path.exists() and os.path.samestat(os.fstat(fd), row_path.stat()):
                 entered.set()
                 release.wait(10)
             return fsync(fd)
@@ -912,8 +924,10 @@ class TransportTests(unittest.TestCase):
         proxy.address_allowed = lambda _: True
         entered, release = threading.Event(), threading.Event()
         fsync = os.fsync
+        row_path = Path(proxy.log.path)
         def stall(fd):
-            if threading.current_thread().name == 'egress-record-stalled-record':
+            if threading.current_thread().name == 'egress-record-stalled-record' \
+                    and row_path.exists() and os.path.samestat(os.fstat(fd), row_path.stat()):
                 entered.set()
                 release.wait(10)
             return fsync(fd)
