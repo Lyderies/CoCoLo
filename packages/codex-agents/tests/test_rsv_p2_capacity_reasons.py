@@ -12,7 +12,9 @@ from tests import test_deadlines_retention as dr
 from tests import test_holds_report as b7a
 from tests.learning_support import assignment
 from tests.test_result_leases import lease_binding
-from codex_agents import client_runtime, history_api, launch_journal, project_driver as pd, review_runner, service_restart
+from tests.test_review_runner import FakeCli
+from codex_agents import client_runtime, history_api, installed_helpers, launch_journal, project_driver as pd
+from codex_agents import refusal_steps, review_runner, runner_proc, service_restart
 from codex_agents.capacity_diagnostics_contracts import MAX_DIAGNOSTIC_RUNS
 from codex_agents.dispatch_api import DispatchError
 from codex_agents.history_contracts import HistoryError
@@ -230,18 +232,67 @@ class ReportingTests(dr.LeaseBackedFixture):
 
     @requirements('RSV-P5', why_not_scenario=WHY)
     def test_review_step_recognizes_the_enriched_busy_refusal(self):
+        import cli
+
         handle = self.releasing_reservation()
         self.store._result_capacity = replace(self.store._result_capacity, max_reserved_bytes=MAX_RESULT_BODY_BYTES)
         refusal = self.busy_refusal(handle)
-        projected = review_runner._refused_step('dispatch', refusal, 2)
-        self.assertEqual('result_capacity_busy', projected['reason_code'])
-        for invalid in (
+        legacy = self.busy_refusal(handle, older=True)
+        expected = {'ready': False, 'reason_code': 'result_capacity_busy', 'step': 'dispatch',
+                    'next_step': refusal_steps.next_step('result_capacity_busy')}
+        enriched = {**expected, 'admission_room': refusal['admission_room'], 'result_blockers': refusal['result_blockers']}
+        unreadable = {'ready': False, 'reason_code': 'review_step_unreadable', 'step': 'dispatch',
+                      'rejection_rule': 'invalid_envelope', 'next_step': refusal_steps.next_step('review_step_unreadable')}
+
+        root = self.fixture.directory / 'review-project'
+        (root / 'packet').mkdir(parents=True)
+        work = self.fixture.directory / 'review-work'
+        state = self.fixture.directory / 'review-state'
+        state.mkdir(mode=0o700)
+        key = state / 'digest.key'
+        key.write_bytes(bytes(range(32)))
+        key.chmod(0o600)
+        spec = self.fixture.directory / 'review-spec.json'
+        spec.write_text(json.dumps({
+            'id': 'capacity-review', 'summary': 'check capacity', 'packet': 'packet', 'context': [],
+            'objective': 'review', 'verify_objective': 'verify', 'expected_output': 'findings',
+            'evidence': [{'id': 'capacity', 'description': 'capacity diagnostics'}],
+            'task': {'type': 'code_review', 'risk': 'medium', 'reason': '', 'prior_findings': []},
+        }))
+        args = cli.build_parser().parse_args(['learning-review', 'worker', '--project-root', str(root),
+                                             '--spec', str(spec), '--work-dir', str(work), '--state-root', str(state)])
+        caller = review_runner.project_cli(root, diagnose_refusals=True)
+        fake = FakeCli()
+
+        def invoke(name, *args):
+            if name == 'dispatch':
+                return caller(name, *args)
+            if name == 'learning-route':
+                return {**fake(name, *args), 'provider': 'codex'}
+            return fake(name, *args)
+
+        invalid_replies = (
             {**refusal, 'reason_code': 'result_capacity_full'},
             {**refusal, 'result_blockers': [{'private': 'synthetic'}]},
             {k: v for k, v in refusal.items() if k != 'admission_room'},
-        ):
-            with self.assertRaisesRegex(ValueError, 'invalid_envelope'):
-                review_runner._refused_step('dispatch', invalid, 2)
+        )
+        cases = [(legacy, expected), (refusal, enriched)]
+        cases.extend((invalid, unreadable) for invalid in invalid_replies)
+        for child_reply, expected_reply in cases:
+            result = runner_proc.Result(2, json.dumps(child_reply).encode(), b'', False, False)
+            with self.subTest(reply=child_reply), contextlib.redirect_stdout(io.StringIO()) as stdout, \
+                 mock.patch.object(review_runner, 'project_cli', return_value=invoke), \
+                 mock.patch.object(review_runner, '_claude_primary_caller', return_value=False), \
+                 mock.patch.object(review_runner, 'provider_adapter', return_value=SimpleNamespace(needs_billing_probe=False)), \
+                 mock.patch.object(installed_helpers, 'protected_helper', return_value=contextlib.nullcontext(root / 'cli.py')), \
+                 mock.patch.object(runner_proc, 'run', return_value=result), \
+                 mock.patch.object(cli, '_require_protected_runtime'), mock.patch.object(cli, '_require_own_roots'):
+                self.assertEqual(2, cli.main.__wrapped__(args))
+                self.assertEqual({**expected_reply, 'error': 'review stopped'}, json.loads(stdout.getvalue()))
+                saved = json.loads((work / 'dispatch.json').read_text())
+                self.assertEqual(expected_reply['reason_code'], saved['reason_code'])
+                for field in ('admission_room', 'result_blockers'):
+                    self.assertEqual(expected_reply.get(field), saved.get(field))
 
     @requirements('RSV-P5', why_not_scenario=WHY)
     def test_retiring_null_body_is_still_charged(self):
