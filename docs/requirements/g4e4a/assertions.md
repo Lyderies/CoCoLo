@@ -1,0 +1,27 @@
+# E4a assertions and incoming IDs
+
+D1849 authorizes decided assertion/pin updates, never requirement weakening.
+Incoming: UAB6 (activation register lines 15–18); D1891 (accepted E1e base); D1849 (pin authority); D1902 (two existing test edits authorized); H-G4E4A-2 (test half only; caller half to E4a2 after F5); H-G4E4A-3 (sequenced row byte boundary).
+G4E4A-1 through G4E4A-9 are the local evidence IDs for UAB6.
+H-G4E1E-1 and H-G4E1E-2 stay with E1f/primary as instructed; no claim of closure and no changes to E1f-owned tests.
+UAB1/UAB3/UAB5 protections are retained; UAB2 belongs to E3, UAB4 and journal UAB6 items to E4b, UAB7 to E5.
+H-U17A stays with F9. No runner/container/live activation is authorized.
+
+## Applied pins
+
+- codex_agents/egress_proxy.py module AST digest (and existing spawn entries): `4c3f448a9e175e61b794655b0432c96460905863294f6eb47dd0f32c0c321c48` -> `a4a6616c3eaa147c3f99867640d8ce0afca937125638f8f6ed262fb4a0058741`; G4E4A-1..9. No new process spawn.
+- codex_agents/login_proxy.py module AST digest (and existing spawn entries): `e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8` -> `e56450a2841e0e3a8fc9edb4f388067d876a0e805c5f70a6697f7a1a1300b5b3`; G4E4A-1..9. No new process spawn.
+
+- lifetime_caps.json egress_proxy.py::_append: checks 1 -> 2; rotation remains and a single oversized row now refuses. Evidence moves from the old pre-sequence size fixture to test_oversized_record_refuses_once_and_next_record_recovers plus test_read_records_keeps_cross_destination_append_order.
+- New module registered as component/integration; no existing stage/layer/check is removed.
+
+## Applied
+
+- D1902/D1849, H-G4E4A-2 test half, G4E4A-7: `owner.record_attempt('peer', 'host', 'allow', 'provider request completed')` -> the same call with `completion_id=completion_id`; new per-subcase binding is `completion_id = 'synthetic-completion-' + destination + '-' + close_target`, outside the retry loop. All four subcases and every close-fault, attempts==1, rows==1 and decision=='allow' assertion remain unchanged. The production caller half remains open for E4a2 after F5 merges; container_launch.py is untouched.
+- D1902/D1849, H-G4E4A-3, G4E4A-5: `size = len((json.dumps(record, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii'))` -> `size = len((json.dumps(serialized_record, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii'))`, where `serialized_record = {**record, '_record_sequence': sequence}`, with `sequence = 123456789` and `egress_proxy.time.monotonic_ns` fixed to that value for all three writes. Each original assertion remains: `size * 2 == current bytes` after two writes, then `size == current bytes` and `size * 2 == rotated bytes` after the third; only their indentation changes under the fake-clock context. No assertion or requirement is weakened.
+
+## New-test fixture correction
+
+The first ordering fixture used six 300-byte payloads, which caused the bounded refusal log to legitimately discard its oldest rotation. Eight 200-byte payloads now exercise both rotations while retaining all eight rows. Expected sequence remains exact and repeatable; no retention requirement changed.
+
+- New lifetime_caps site at the end of sites: egress_proxy.py::_limit_record (scanner checks=0); explicit 32-character routing summaries and a 256-byte encoded identity budget, proven by escaped-field refusal and untruncated/omitted identity checks.

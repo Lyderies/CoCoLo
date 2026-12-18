@@ -250,6 +250,7 @@ class TransportTests(unittest.TestCase):
                             raise OSError('close failed after append')
                     # Each attempt calls the same production owner recorder. A
                     # marked durable error must stop retrying, as complete does.
+                    completion_id = 'synthetic-completion-' + destination + '-' + close_target
                     attempts = 0
                     with mock.patch.object(egress_proxy.os, 'open', side_effect=track_open), \
                             mock.patch.object(egress_proxy.os, 'close', side_effect=close):
@@ -258,7 +259,8 @@ class TransportTests(unittest.TestCase):
                             for _ in range(2):
                                 attempts += 1
                                 try:
-                                    owner.record_attempt('peer', 'host', 'allow', 'provider request completed')
+                                    owner.record_attempt('peer', 'host', 'allow', 'provider request completed',
+                                                         completion_id=completion_id)
                                 except OSError as exc:
                                     if getattr(exc, 'completion_recorded', False) is True:
                                         break

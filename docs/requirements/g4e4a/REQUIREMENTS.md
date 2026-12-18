@@ -1,0 +1,26 @@
+# E4a — proxy side of UAB6
+
+Authority: UAB6, activation register lines 15–18, D1849; batch/0.8.114.
+Runner and containers remain OFF. Every fixture is synthetic. Requirements precede tests.
+
+- G4E4A-1: Reject an untrusted CONNECT peer before reading any head bytes, in both acceptors.
+- G4E4A-2: Refresh credentials for every forward; rotation is visible on the second request and revocation refuses it.
+- G4E4A-3: A record-limit ValueError becomes a named record_limit_invalid refusal, with exactly one refusal row and no uncaught ValueError at the proxy request boundary.
+- G4E4A-4: Relative and absolute spellings use one abspath record key and one production writer; conflicting limits refuse.
+- G4E4A-5: read_records returns append sequence order across main/refusal rotation, repeatably and independently of listing order. Legacy rows retain deterministic file/line order.
+- G4E4A-6: One refused listener exchange records once, including owner-refused CONNECT and forward responses; malformed local input still records.
+- G4E4A-7: Record completion derives from a structured completion_id, never message/body/reason text or the legacy completed flag alone.
+- G4E4A-8: RecordLog.lock is the outer main-record lock, before writer and persistence locks. Independent refusal persistence must remain possible while the main lock is held.
+- G4E4A-9: Competing production writers share ownership; a held writer excludes a competitor until release. Negative malformed-record cases fail closed without corrupting later rows.
+
+Merge bar: deterministic regression tests, named affected suites, canonical metadata_errors=[], lint, and primary native socket/process run before acceptance. No weakening of E1e audit, fallback, admission or custody requirements.
+
+_attempt is not in E4a files: E4b. Journal cleanup, callbacks and _network_lock remain E4b. E1f retains E1e native/admission/fstat/dedup evidence obligations.
+
+Acceptance details: oversized serialized records must take G4E4A-3's bounded refusal path, not exceed max_bytes. Malformed listener RPC frames are not acknowledged as already recorded. A structured completion ID is a nonempty string; invalid types and empty IDs are ordinary attempts.
+
+G4E4A-2 also requires a successful forward to finish both its forwarding worker and its completion helper within the existing deadline before it returns; an immediate next forward must not be refused because a completed helper is still exiting.
+
+G4E4A-3 includes the standalone proxy CLI startup boundary: invalid or conflicting max_bytes returns a refusal status with record_limit_invalid and one audit row before opening a listener, rather than leaking the configuration ValueError.
+
+D1902 scope extension (D1849 assertion authority): H-G4E4A-2's existing close-error test must supply one stable synthetic completion_id per each of its four destination/close-target subcases, preserving the close fault, one attempt, one allow row and no duplicate completion assertions (G4E4A-7). H-G4E4A-3's existing byte-boundary test must size the actual sequenced serialized row under a fixed fake monotonic_ns clock, preserving two rows exactly at max_bytes and third-write rotation to exactly two rotated rows and one current row (G4E4A-5). The H-G4E4A-2 production caller change is deferred to E4a2 after F5 merges; container_launch.py is outside this extension's edits.

@@ -2662,6 +2662,87 @@
   "source": "tests/requirements/g4c.json#G4C-2",
   "statement": "AB4: production preparation cleanup stops every associated child and proves it gone before removing contained trees; uncertain stop retains custody through discard, shutdown and retry. Positive launcher child-death proof survives settled-journal pruning; missing journal state alone never authorizes cleanup."
  },
+ "G4E4A-1": {
+  "checks": [
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_inprocess_peer_refused_before_head_read",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_listener_peer_refusal_precedes_read_and_is_not_recorded_twice",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_production_peer_rpc_records_once_and_marks_refusal"
+  ],
+  "source": "tests/requirements/g4e4a.json#G4E4A-1",
+  "statement": "Reject an untrusted CONNECT peer before reading any head bytes, in both acceptors."
+ },
+ "G4E4A-2": {
+  "checks": [
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_each_forward_refreshes_rotated_then_revoked_credentials",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_success_waits_for_completion_helper_exit_before_next_forward"
+  ],
+  "source": "tests/requirements/g4e4a.json#G4E4A-2",
+  "statement": "Refresh credentials for every forward; rotation is visible on the second request and revocation refuses it."
+ },
+ "G4E4A-3": {
+  "checks": [
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_cli_invalid_and_conflicting_record_limits_refuse_without_listener",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_limit_refusal_is_bounded_with_escaped_fields_and_never_truncates_identity",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_oversized_record_refuses_once_and_next_record_recovers",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_production_owner_marks_audit_and_does_not_duplicate_limit_refusal",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_record_limit_valueerror_becomes_one_named_refusal"
+  ],
+  "source": "tests/requirements/g4e4a.json#G4E4A-3",
+  "statement": "A record-limit ValueError becomes a named record_limit_invalid refusal, with exactly one refusal row and no uncaught ValueError at the proxy request boundary."
+ },
+ "G4E4A-4": {
+  "checks": [
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_relative_and_absolute_paths_share_stable_absolute_writer"
+  ],
+  "source": "tests/requirements/g4e4a.json#G4E4A-4",
+  "statement": "Relative and absolute spellings use one abspath record key and one production writer; conflicting limits refuse."
+ },
+ "G4E4A-5": {
+  "checks": [
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_read_records_keeps_cross_destination_append_order"
+  ],
+  "source": "tests/requirements/g4e4a.json#G4E4A-5",
+  "statement": "read_records returns append sequence order across main/refusal rotation, repeatably and independently of listing order. Legacy rows retain deterministic file/line order."
+ },
+ "G4E4A-6": {
+  "checks": [
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_listener_local_parse_failure_still_records_once",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_listener_owner_connect_refusal_is_not_recorded_twice",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_listener_owner_forward_refusal_is_not_recorded_twice",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_listener_peer_refusal_precedes_read_and_is_not_recorded_twice",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_malformed_rpc_is_not_falsely_acknowledged_as_recorded",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_owner_connect_record_oserror_does_not_request_second_refusal",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_production_peer_rpc_records_once_and_marks_refusal",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_production_owner_marks_audit_and_does_not_duplicate_limit_refusal"
+  ],
+  "source": "tests/requirements/g4e4a.json#G4E4A-6",
+  "statement": "One refused listener exchange records once, including owner-refused CONNECT and forward responses; malformed local input still records."
+ },
+ "G4E4A-7": {
+  "checks": [
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_completion_uses_identity_and_never_reason_or_body_text",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_invalid_completion_fields_do_not_deduplicate_ordinary_attempts",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_limit_refusal_is_bounded_with_escaped_fields_and_never_truncates_identity"
+  ],
+  "source": "tests/requirements/g4e4a.json#G4E4A-7",
+  "statement": "Record completion derives from a structured completion_id, never message/body/reason text or the legacy completed flag alone."
+ },
+ "G4E4A-8": {
+  "checks": [
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_record_lock_is_outermost_and_fallback_is_independent"
+  ],
+  "source": "tests/requirements/g4e4a.json#G4E4A-8",
+  "statement": "RecordLog.lock is the outer main-record lock, before writer and persistence locks. Independent refusal persistence must remain possible while the main lock is held."
+ },
+ "G4E4A-9": {
+  "checks": [
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_competing_shared_writer_cannot_append_under_held_outer_lock",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_invalid_completion_fields_do_not_deduplicate_ordinary_attempts",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_malformed_and_nonobject_rows_do_not_hide_following_valid_rows"
+  ],
+  "source": "tests/requirements/g4e4a.json#G4E4A-9",
+  "statement": "Competing production writers share ownership; a held writer excludes a competitor until release. Negative malformed-record cases fail closed without corrupting later rows."
+ },
  "G4F6-OWNER": {
   "checks": [
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_clean_legacy_run_refuses_before_provider_construction",
