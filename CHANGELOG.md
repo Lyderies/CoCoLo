@@ -106,6 +106,10 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
     to 2.1.336 and later 2.1.x among them) are admitted without being checked themselves; a quick live recheck of the
     builds installed at the time runs before each release.
 
+- Local package 0.8.114
+  - Learning status explains why each pending run has yet to settle. Learning status and busy refusals show how much room is available for new runs and identify the runs holding it. Restart reports the holds still pending and tells you when they continue to count against capacity.
+  - The G4 container runner and containers stay off. This release improves credential scrubbing (F4e), makes network and launch locks follow a consistent order (E2), preserves uncertain run outcomes after restart (F7a), and keeps recovery blocked until cleanup is recorded durably (F2e).
+  - Reviews explain valid dispatch refusals and name the rule when a reply is rejected (RU-F3). Contained Claude output must pass startup checks before it can be used (F5). The login proxy checks the connecting peer, refreshes credentials for each forwarded request, and records refusals once in a consistent audit order (E4a).
 - Local package 0.8.113
   - Reviews now show the reason for a recognized refusal, the step where it happened, and what to do next (R-UNREAD).
   - The G4 container runner stays off. This release adds checks for the Mac container machine and its shared folders (A0), verifies when login state can be released (F1), and makes proxy audit records more reliable when a request is refused or times out (E1).
