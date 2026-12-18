@@ -3500,7 +3500,7 @@ class RunDriver:
             notes = getattr(getattr(getattr(self, '_runtime', None), 'persistence', None), 'recovery_notes', None)
             if notes is not None and not complete:
                 settled = fenced | {handle for handle, (_, state) in lost.items() if state == 'released'}
-                notes.clear_settled_details(settled - pending)
+                notes.clear_settled_runs(settled - pending)
             if notes is not None and complete:
                 counts = dict.fromkeys(RECOVERY_REASONS, 0)
                 counts.update(needs_settlement=len(pending), needs_process_evidence=len(process_pending),

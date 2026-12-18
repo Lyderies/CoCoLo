@@ -1,5 +1,12 @@
 # RSV-P2, RSV-P5 and RSV-P7 status
 
+## Review 3 correction
+
+- A stopped instance's observed pending run awaiting process evidence previously produced an empty `recovery_pending.runs` list. Learning-status now lists its abbreviated handle with `reason_unknown`. Known codes take precedence, and confirmed settlements still disappear even after an incomplete sweep. The 256-row limit and release, retirement and retry behavior remain intact.
+- On `5e3971b90`, `test_learning_status_lists_pending_lost_run_without_known_reason` failed at the empty-list assertion in `packages/codex-agents/tests/test_rsv_p2_capacity_reasons.py` (0.027 s). The final focused run passed all 40 tests in 9.566 s, including the existing settlement regression, reply-shape compatibility, B7b recovery, lifetime cap guard and spawn inventory.
+- The RSV-only reply replay passed 13 cases. The additional audit batch passed 122 cases in 79.796 s, and root metadata and launch checks passed nine cases in 35.814 s. The catalogue reported `metadata_errors: []`. Ruff and `git diff --check` passed.
+- All eight `test_result_lifetime_b` cases failed during collector endpoint setup in the sandbox (9.851 s). Automatic approval review rejected the native retry with `approval request failed`. The named tests ran directly with a clean fake home and `COCOLO_SKIP_REAL_PODMAN=1` because `tools/run-tests.sh` writes raw logs. The changes are uncommitted.
+
 ## Primary native results (authoritative; builder figures below are sandbox runs)
 
 - Red 49010f46e: 8 tests, 14 failures + 2 errors (contracts module copied in uncommitted so the module imports).

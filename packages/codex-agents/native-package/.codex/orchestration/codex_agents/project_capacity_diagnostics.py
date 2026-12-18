@@ -39,8 +39,8 @@ def capacity_diagnostics(history):
     lease_charges = []
     room = max(0, min(history._result_admission_room(*history._result_counts(lease_charges=lease_charges))))
     notes = getattr(history, '_recovery_notes', None)
-    reasons = {} if notes is None else notes.pending_details()
-    runs = ({'run_handle': handle[:RUN_PREFIX_LENGTH], 'reason': reason}
+    reasons = {} if notes is None else notes.pending_runs()
+    runs = ({'run_handle': handle[:RUN_PREFIX_LENGTH], 'reason': reason or 'reason_unknown'}
             for handle, reason in sorted(reasons.items()) if matches(handle, _RUN))
     return {
         'admission_room': room,

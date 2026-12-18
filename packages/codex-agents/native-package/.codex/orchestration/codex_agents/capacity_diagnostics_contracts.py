@@ -14,12 +14,13 @@ REPORT_FIELDS = frozenset({'admission_room', 'result_blockers', 'recovery_runs'}
 RECOVERY_FIELDS = frozenset({'run_handle', 'reason'})
 BLOCKER_FIELDS = RECOVERY_FIELDS | {'hold_state', 'request_digest_prefix'}
 HOLD_STATES = frozenset({'held', 'releasing', 'released', 'untracked'})
-RECOVERY_CODES = frozenset({
+_KNOWN_RECOVERY_CODES = frozenset({
     'settle_failed:arbitrate_publication', 'settle_failed:open_account_settlement',
     'settle_failed:settle_lost_run', 'settle_failed:lost_run_closure', 'settle_failed:record_account_settlement',
     'unverified_skipped', 'workspace_not_removed', 'journal_not_settled', 'stop_failed',
 })
-BLOCKER_CODES = RECOVERY_CODES | {'unverified', 'releasing', 'charged'}
+RECOVERY_CODES = _KNOWN_RECOVERY_CODES | {'reason_unknown'}
+BLOCKER_CODES = _KNOWN_RECOVERY_CODES | {'unverified', 'releasing', 'charged'}
 
 
 def _closed(value, fields):

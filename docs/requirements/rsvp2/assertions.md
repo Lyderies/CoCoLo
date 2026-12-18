@@ -72,3 +72,16 @@ The before column uses `843e08f0c`, the base before D1911 reporting. The after c
 | Spawn inventory `project_history.py` | `5b860d290efc9a65c17b63007aeaa2119dcc754ac4482cbeb065b51b7c87b271` | `6f63df2b8458fcceb51dbb69c6319070cd22812fbb885e2209226c6337b69e97` |
 | Spawn inventory `recovery_report.py` | `69941d187fab2ef64220694e73034d83394de83f091393602b42f78a48212df5` | `3717ea212ede3b27a0f3dcae7edee921d1c9c0a7d8ae34e52c546a6c9fe0059a` |
 | Spawn inventory `service_restart.py` | `b13e739686c9ba68b0dd6cb9d3442de7f622debcb5072464f195f28559b019f8` | `c22d9efec470a317f8e273c103f7e7192157f16ebf142c56215488e633be1815` |
+
+## Review 3 correction for RSV-P2
+
+| Assertion or pin | At `5e3971b90` | After |
+| --- | --- | --- |
+| `test_learning_status_lists_pending_lost_run_without_known_reason` | A stopped instance's pending run awaiting process evidence was absent from `recovery_pending.runs` | The list contains its abbreviated handle with `reason_unknown`. The existing test still requires a confirmed settlement to disappear from the list after an incomplete sweep. |
+| Recovery diagnostics wire reason codes | The closed set had no code for an unknown reason | The closed set includes `reason_unknown`, with the same 256-row limit. |
+| Spawn inventory `capacity_diagnostics_contracts.py` | `57aee9321e72f6985c9062fa5f0704c25ae762710ee6d72a14da4fe85f79d840` | `bb33dc67ac9b3b355f2d75416aa0331c323a9792a9560c39ae5558d617f5ec49` |
+| Spawn inventory `project_capacity_diagnostics.py` | `9f27ac59374435dc8310dfb6780f43db788b5c04a518009d1ce74460fdb8ac62` | `3bc54df179dde79c501d307bb2dd1efdbded55825bf0f5dc62332513dff5a1e1` |
+| Spawn inventory `project_driver.py` | `ab7c04707848d8957bf9a768c82c816fc60598280bfc59a4dfdc5a4962bbba08` | `8ce6a6da99ea9db63df55de0fd37e0c60598ad020677e55e8f2350b558cc0584` |
+| Spawn inventory `recovery_report.py` | `3717ea212ede3b27a0f3dcae7edee921d1c9c0a7d8ae34e52c546a6c9fe0059a` | `03c95689241da59bd47d6b81cedb2d43248750f843c92b0a7787dc1c031413db` |
+
+The spawn inventory changes are limited to module digests. The process boundaries and arguments match the previous inventory.

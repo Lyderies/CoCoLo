@@ -34,24 +34,24 @@ class RecoveryNotes:
             raise ValueError('invalid recovery counts')
         identities = None if runs is None else tuple(frozenset(runs.get(name, ())) for name in RECOVERY_REASONS)
         previous = self._observation[3] if self._observation is not None else {}
-        # Keep the last known reason while the same run waits for its next retry.
+        # Keep every observed pending run, with its last known reason if available.
         pending = frozenset() if identities is None else identities[0]
-        known = {handle: reason for handle, reason in {**previous, **(details or {})}.items()
-                 if handle in pending}
-        self._observation = (self._clock(), counts, identities, known)
+        reasons_by_run = {**previous, **(details or {})}
+        pending_by_run = {handle: reasons_by_run.get(handle) for handle in pending}
+        self._observation = (self._clock(), counts, identities, pending_by_run)
 
-    def pending_details(self):
+    def pending_runs(self):
         observation = self._observation
         if observation is None or self._clock() - observation[0] > 2 * EXPIRY_SECONDS:
             return {}
         return observation[3].copy()
 
-    def clear_settled_details(self, handles):
+    def clear_settled_runs(self, handles):
         """Drop confirmed successes even if another entry prevented publishing the sweep."""
         if self._observation is not None and handles:
-            observed, counts, identities, details = self._observation
+            observed, counts, identities, pending_by_run = self._observation
             self._observation = (observed, counts, identities,
-                                 {handle: reason for handle, reason in details.items() if handle not in handles})
+                                 {handle: reason for handle, reason in pending_by_run.items() if handle not in handles})
 
     def snapshot(self, *, pending=()):
         observation = self._observation
