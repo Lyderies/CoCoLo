@@ -72,6 +72,8 @@ class BridgeRefusalTests(unittest.TestCase):
     ticket = results.ContainedResultsTests.ticket
 
     def run_lines(self, payload, callback=None, finish_refusal=False):
+        from tests.test_bridge import init_frame
+        payload = json.dumps(init_frame(tools=['Read', 'Glob', 'Grep'])).encode() + b'\n' + payload
         (self.store.login('claude', 'reader').path / 'auth.json').write_text(json.dumps({'access_token': TOKEN}))
         registry, ticket = self.ticket()
         ticket.prepare_container(ClaudeAdapter(), {'prompt': 'fixture'}, Path(self.workspace))
@@ -90,6 +92,8 @@ class BridgeRefusalTests(unittest.TestCase):
             tree.run_tag = registry._entry(ticket).tree.run_tag
             return tree
         def receive(frame):
+            if frame.get('type') == 'system' and frame.get('subtype') == 'init':
+                return
             observed.append(frame)
             if callback:
                 callback(frame)

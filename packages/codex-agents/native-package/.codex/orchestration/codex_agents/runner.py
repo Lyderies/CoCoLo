@@ -438,7 +438,21 @@ class Runner:
         self._child_exchange = exchange
         return exchange
 
+    def _cancel_dispatch_monitor(self):
+        """Queue owned cleanup independently of reader completion or further polling."""
+        pending = getattr(self, '_dispatch_monitor', None)
+        if pending is not None:
+            pending['cancel'].set()
+            if not pending.get('stop_requested'):
+                pending['stop_requested'] = True
+                # request_stop records custody synchronously and hands the attempt
+                # to the launcher's stop component, outside journal/policy locks.
+                with contextlib.suppress(Exception):
+                    pending['stop_future'] = pending['launcher'].request_stop(
+                        pending['result']['started'], 'cancel_requested')
+
     def close_child_exchange(self):
+        self._cancel_dispatch_monitor()
         exchange = getattr(self, '_child_exchange', None)
         if exchange is not None:
             exchange.close()
@@ -466,6 +480,19 @@ class Runner:
         All launch authority/paths come from the host. No generic/native launch callback.
         An uncertain start is never replayed; normal launcher custody owns reconciliation.
         """
+        pending = getattr(self, '_dispatch_monitor', None)
+        if pending is not None:
+            if self.dispatch_block() or getattr(self, '_child_exchange', None) is not pending['exchange']:
+                self._cancel_dispatch_monitor()
+            if not pending['done'].is_set():
+                return None
+            self._dispatch_monitor = None
+            if pending['error'] is not None:
+                raise pending['error']
+            if pending['cancel'].is_set():
+                from .container_launch import ContainerLaunchRefused
+                raise ContainerLaunchRefused('cancel_requested', 'The contained dispatch was cancelled.', may_exist=True)
+            return pending['result']
         why = self.dispatch_block()
         if why:
             return why
@@ -502,7 +529,40 @@ class Runner:
         provenance = exchange.take('dispatch')
         started = launcher.start_dispatch(bridge_run_id, adapter, request, workspace=workspace,
                                           run_tag=run_tag, deadline_ns=deadline_ns)
-        return {'provenance': provenance, 'started': started}
+        result = {'provenance': provenance, 'started': started}
+        if getattr(adapter, 'provider_id', None) == 'claude':
+            # One in-flight admission per runner; the control thread only polls.
+            # The worker owns follower cleanup and container refusal stops.
+            from .container_launch import ContainerLaunchRefused
+            pending = {'cancel': threading.Event(), 'done': threading.Event(),
+                       'exchange': exchange, 'result': result, 'launcher': launcher,
+                       'error': ContainerLaunchRefused('monitor_unavailable',
+                           'The contained Claude monitor is unavailable.', may_exist=True)}
+            self._dispatch_monitor = pending
+            def monitor():
+                from .container_launch import ContainerLaunchRefused
+                try:
+                    launcher.monitor_dispatch(started, adapter, request, workspace=workspace,
+                        deadline_ns=deadline_ns, cancel=pending['cancel'].is_set)
+                    pending['error'] = None
+                except ContainerLaunchRefused as error:
+                    pending['error'] = error
+                except Exception:
+                    with contextlib.suppress(Exception):
+                        launcher.request_stop(started, 'monitor_unavailable')
+                finally:
+                    pending['done'].set()
+            try:
+                threading.Thread(target=monitor, name='contained-init', daemon=True).start()
+            except Exception:
+                self._dispatch_monitor = None
+                with contextlib.suppress(Exception):
+                    launcher.request_stop(started, 'monitor_unavailable')
+                from .container_launch import ContainerLaunchRefused
+                raise ContainerLaunchRefused('monitor_unavailable',
+                    'The contained Claude monitor is unavailable.', may_exist=True) from None
+            return None
+        return result
 
     def weighted_usage(self, provider):
         return provider is not None and getattr(self.registry.resolve_provider(provider), 'runner_weighted_usage', False)
@@ -1478,6 +1538,7 @@ class Runner:
     # ---- control -----------------------------------------------------------------------------
     def request_stop(self, reason="stop"):
         self._stop = self._stop or reason
+        self.close_child_exchange()
 
     def stopping(self):
         if getattr(self, '_shutdown_requested', False) or getattr(self, '_checks_stopped', False):
@@ -1717,6 +1778,7 @@ class Runner:
             if self.paused():
                 return "refused", "It is already paused.", None
             self._marker("PAUSE", "paused by owner")
+            self._cancel_dispatch_monitor()
             return "done", "Paused. Nothing is sent until you resume.", None
         if a == "resume":
             if not self.paused():
@@ -1792,10 +1854,12 @@ class Runner:
     def dispatch_block(self):
         """The gate plus the session's own budget block (RT-19 plan window, unreadable Codex usage)."""
         why = self._gate()
+        if not why:
+            blk = getattr(self.session.adapter, "blocked", None)
+            why = blk.get("reason", "blocked") if isinstance(blk, dict) else None
         if why:
-            return why
-        blk = getattr(self.session.adapter, "blocked", None)
-        return blk.get("reason", "blocked") if isinstance(blk, dict) else None
+            self._cancel_dispatch_monitor()
+        return why
 
     def flush_held(self):
         """Send held messages in order; stops at the first failure and keeps the rest held.

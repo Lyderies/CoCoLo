@@ -2678,6 +2678,38 @@
   "source": "tests/requirements/g4e2.json#G4E2-REENTRANT",
   "statement": "UAB4: launcher _network_lock is reentrant; production start preparation failure calls real _release_network under that lock with successful same-thread nested acquisition, balanced release and availability to another thread. Authority: docs/requirements/g4e2/REQUIREMENTS.md."
  },
+ "G4F5-1": {
+  "checks": [
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_malformed_init_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_mcp_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_memory_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_missing_init_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_permission_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_plugin_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_pre_init_ui_limit_and_fresh_valid_stream",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_same_verdict_as_bridge_for_each_init_frame",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_tools_stop_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_valid_init_proceeds",
+   "codex:tests.test_g4_f5_contained_init.FirstStopReasonTests.test_cleanup_race_preserves_first_recorded_reason",
+   "codex:tests.test_g4_f5_contained_init.InitStopRecoveryTests.test_all_exact_codes_survive_stop_status_restart_and_recovery",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_completed_monitor_close_stops_without_poll",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_direct_route_ui_cap_and_malformed_ui_before_valid_init",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_failed_watchdog_reap_refuses_valid_init",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_late_cancel_cleanup_exception_cannot_escape_to_alerts",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_production_budget_gate_cancels_pending_monitor_without_poll",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_production_pause_cancels_pending_monitor_without_poll",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_production_prompt_route_refuses_each_reason_before_returning_trust",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_production_prompt_route_valid_control",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_production_stop_marker_cancels_pending_monitor_without_poll",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_production_stop_request_cancels_pending_monitor_without_poll",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_prompt_command_matches_bridge_policy",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_silent_open_pipe_deadline_keeps_controls_responsive",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_silent_open_pipe_exchange_close_cancels",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_unexpected_monitor_exception_is_fixed_refusal"
+  ],
+  "source": "tests/requirements/g4f5.json#G4F5-1",
+  "statement": "Contained Claude output is admitted only after the same init checks as the bridge; every init refusal, missing or malformed init stops its container with the precise code before any result, worktree change or child ledger entry is trusted. Valid init proceeds."
+ },
  "G4F6-OWNER": {
   "checks": [
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_clean_legacy_run_refuses_before_provider_construction",

@@ -1487,6 +1487,55 @@ class ContainerLauncher:
             raise ContainerLaunchRefused('invalid_spec', 'The contained provider launch failed; ' +
                 ('cleanup still needs OS death proof.' if may_exist else 'no child was started.'), may_exist=may_exist) from None
 
+    def monitor_dispatch(self, started, adapter, request, *, workspace, deadline_ns, cancel=None):
+        """F5: admit prompt-only Claude init before returning its running handle.
+
+        No output from this route is published. The shared bounded bridge reader
+        validates framing, and the adapter's host policy admits init before any
+        later frame. Successful admission ends only the local log follower, not
+        the container: the runner must keep handling control requests. This runs
+        after start_dispatch has released its admission,
+        journal and policy locks; stopping must never re-enter network_policy
+        from a journal method or callback.
+        """
+        from . import bridge
+        reason = 'monitor_unavailable'
+        try:
+            fence = adapter.container_init_fence(request)
+            def admit(frame):
+                if fence.feed(frame):
+                    # The bridge confirms follower/watchdog cleanup before this
+                    # host-only sentinel can count as successful admission.
+                    raise bridge._Abort('contained_init_admitted')
+            outcome = bridge.run_child(self.attach_arguments(started),
+                environment=self.attach_environment(started, {}), cwd=Path(workspace),
+                deadline_seconds=max(0, (deadline_ns - time.monotonic_ns()) / 1_000_000_000),
+                on_frame=admit, cancel=cancel)
+            if outcome['abort'] == 'contained_init_admitted' and fence.initialized:
+                if cancel is None or not cancel():
+                    return
+                outcome['abort'] = 'cancelled'
+            if outcome['abort'] is None:
+                fence.finish()
+            abort = outcome['abort']
+            reason = (abort if abort in CONTAINER_STOP_REASONS else
+                      'absolute_deadline' if abort == 'timed_out' else
+                      'cancel_requested' if abort == 'cancelled' else
+                      'monitor_unavailable' if abort == 'watchdog_unavailable' else
+                      'launch_refused')
+        except bridge._Abort as error:
+            reason = error.reason if error.reason in CONTAINER_STOP_REASONS else 'monitor_unavailable'
+        except Exception:
+            # Neither child text nor local exception details cross the runner's
+            # alert boundary. The container still requires the normal stop proof.
+            reason = 'monitor_unavailable'
+        try:
+            gone = self.stop(started, reason)
+        except Exception:
+            gone = False
+        raise ContainerLaunchRefused(reason, 'The contained Claude output was refused; ' +
+            ('the container is stopped.' if gone else 'cleanup still needs OS death proof.'), may_exist=not gone) from None
+
     def result_scrubber(self, provider, bridge_run_id=None, *, session_id=None):
         """Only host-selected login roots supply secrets; nothing is sent to the engine."""
         from .result_scrubbing import REFUSAL, ResultScrubber
@@ -2303,9 +2352,9 @@ class ContainerLauncher:
         called once the container is proven gone, now or by a later retry.
         """
         gone = False
+        record = self._stop_record(started, reason, on_gone)
         with self._creation_for(started.token) as acquired:
             if not acquired:
-                record = self._stop_record(started, reason, on_gone)
                 record.queue_retry(self._clock())
                 return False
             record = self._stop_record(started, reason, on_gone)
@@ -2490,6 +2539,7 @@ class ContainerLauncher:
             if gone:
                 self._child_deaths[token] = generation
             record = self._stop_record(generation, reason, None)
+            reason = record.reason
             record.queue_retry(self._clock())
             if not record.lock.acquire(timeout=RUN_LOCK_WAIT_SECONDS):
                 return False
