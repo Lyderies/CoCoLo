@@ -4,7 +4,6 @@ import contextlib
 import functools
 import inspect
 from pathlib import Path
-import textwrap
 import threading
 import time
 from types import SimpleNamespace
@@ -15,20 +14,109 @@ from test_framework import requirements
 from tests.test_container_launch_journal import (BRIDGE, OTHER_BRIDGE, HANDLE, IDENTITY, CLAIM, EVIDENCE,
                                                  deadline_ms, fake_launcher, lease_dict, write_intent)
 from codex_agents import container_launch as cl
+from codex_agents import launch_journal as lj
 from codex_agents.launch_journal import LaunchJournal
 
 
-def tree(function):
-    return ast.parse(textwrap.dedent(inspect.getsource(inspect.unwrap(function))))
+def resolved(node, bindings):
+    """Conservative name paths: retain every possible binding across branches."""
+    if isinstance(node, ast.Name):
+        return {node.id} | bindings.get(node.id, set())
+    if isinstance(node, ast.Attribute):
+        # Only the final receiver/member pair is needed for self calls and the
+        # forbidden symbol names. This finite domain also handles a = a.member
+        # and mutually recursive aliases without unbounded path expansion.
+        return {base.split('.')[-1] + '.' + node.attr for base in resolved(node.value, bindings)}
+    return set()
+
+
+def bindings_for(node, inherited=None):
+    bindings = {name: set(values) for name, values in (inherited or {}).items()}
+    for child in ast.walk(node):
+        if isinstance(child, (ast.Import, ast.ImportFrom)):
+            for alias in child.names:
+                name = alias.asname or alias.name.split('.')[0]
+                path = ((child.module or '') + '.' if isinstance(child, ast.ImportFrom) else '') + alias.name
+                bindings.setdefault(name, set()).add(path.lstrip('.'))
+    def bind(target, value):
+        if isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)):
+            return any([bind(left, right) for left, right in zip(target.elts, value.elts)])
+        if not isinstance(target, ast.Name):
+            return False
+        old = bindings.setdefault(target.id, set())
+        additions = resolved(value, bindings) - old
+        old.update(additions)
+        return bool(additions)
+
+    # Fixed point follows alias chains regardless of source/branch order.
+    changed = True
+    while changed:
+        changed = False
+        for child in ast.walk(node):
+            if isinstance(child, (ast.Assign, ast.AnnAssign)):
+                targets = child.targets if isinstance(child, ast.Assign) else [child.target]
+                for target in targets:
+                    changed = bind(target, child.value) or changed
+    return bindings
+
+
+def is_policy(node, bindings):
+    return any(name.split('.')[-1] == 'network_policy' for name in resolved(node, bindings))
+
+
+def is_earlier_lock(node, bindings):
+    return any(name.split('.')[-1] in {'NETWORK_LOCK', '_network_lock'}
+               for name in resolved(node, bindings))
+
+
+def inspect_closure(source, class_name, roots):
+    """Follow self methods and module helpers; reject resolved policy/lock access.
+
+    This is a static closure within the supplied production module, not a Python
+    interpreter: imported external helper implementations are outside its scope.
+    Aliases from imports and simple/annotated local assignments are unioned so
+    an unexecuted branch or rebinding cannot hide a forbidden acquisition.
+    """
+    module = ast.parse(source)
+    functions = {node.name: node for node in module.body if isinstance(node, ast.FunctionDef)}
+    cls = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == class_name)
+    methods = {node.name: node for node in cls.body if isinstance(node, ast.FunctionDef)}
+    globals_ = bindings_for(ast.Module(body=[node for node in module.body
+                                          if not isinstance(node, (ast.ClassDef, ast.FunctionDef))], type_ignores=[]))
+    found_methods, found_helpers = {}, {}
+    pending = [(True, name) for name in roots]
+    while pending:
+        method, name = pending.pop()
+        found = found_methods if method else found_helpers
+        if name in found:
+            continue
+        node = (methods if method else functions)[name]
+        found[name] = node
+        bindings = bindings_for(node, globals_)
+        for child in ast.walk(node):
+            if isinstance(child, ast.Call):
+                if is_policy(child.func, bindings):
+                    raise AssertionError(class_name + ' re-enters network_policy: ' + name)
+                if any(target in {lock + '.' + operation for lock in {'NETWORK_LOCK', '_network_lock'}
+                                  for operation in {'acquire', '__enter__'}}
+                       for target in resolved(child.func, bindings)):
+                    raise AssertionError(class_name + ' acquires earlier lock: ' + name)
+                for target in resolved(child.func, bindings):
+                    if target.startswith('self.') and target[5:] in methods:
+                        pending.append((True, target[5:]))
+                    elif target in functions:
+                        pending.append((False, target))
+            if isinstance(child, (ast.With, ast.AsyncWith)):
+                for item in child.items:
+                    if is_earlier_lock(item.context_expr, bindings):
+                        raise AssertionError(class_name + ' acquires earlier lock: ' + name)
+    return found_methods, found_helpers
 
 
 def journal_closure():
-    """Discover policy bodies and owner call chains, plus every installed custody callback.
-
-    This is deliberately conservative: every branch in a policy body is included,
-    and every self-call in its owner/journal/custody methods is followed.
-    """
-    module = ast.parse(inspect.getsource(cl))
+    """Discover launcher policy bodies, owner callbacks and installed custody guards."""
+    source = inspect.getsource(cl)
+    module = ast.parse(source)
     roots, callbacks, owner_roots = set(), set(), set()
 
     def collect(node):
@@ -44,11 +132,12 @@ def journal_closure():
             if isinstance(fn, ast.Name) and fn.id == 'TrustedRunOwner':
                 owner_roots.add('__init__')
 
+    bindings = bindings_for(module)
     for node in ast.walk(module):
         if isinstance(node, ast.With):
             for item in node.items:
                 call = item.context_expr
-                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == 'network_policy':
+                if isinstance(call, ast.Call) and is_policy(call.func, bindings):
                     collect(node)
         if isinstance(node, ast.Assign):
             if any(isinstance(target, ast.Attribute) and target.attr == 'custody_guard' for target in node.targets):
@@ -56,44 +145,18 @@ def journal_closure():
                     raise AssertionError('unresolved custody callback')
                 callbacks.add(node.value.attr)
 
-    def closure(cls, names, forbid_policy=False):
-        found = {}
-        pending = list(names)
-        while pending:
-            name = pending.pop()
-            if name in found:
-                continue
-            method = getattr(cls, name)
-            if not inspect.isfunction(method):
-                raise AssertionError('unresolved method: ' + name)
-            found[name] = method
-            node = tree(method)
+    def closure(cls, names):
+        methods, helpers = inspect_closure(inspect.getsource(inspect.getmodule(cls)), cls.__name__, names)
+        for node in (*methods.values(), *helpers.values()):
             collect(node)
-            for call in ast.walk(node):
-                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
-                    continue
-                fn = call.func
-                if isinstance(fn.value, ast.Name) and fn.value.id == 'self' and hasattr(cls, fn.attr):
-                    if inspect.isfunction(getattr(cls, fn.attr)):
-                        pending.append(fn.attr)
-            if forbid_policy:
-                # Journal methods cannot gain policy access through a renamed import.
-                for call in ast.walk(node):
-                    if isinstance(call, ast.Call):
-                        fn = call.func
-                        if (isinstance(fn, ast.Name) and fn.id == 'network_policy'
-                                or isinstance(fn, ast.Attribute) and fn.attr == 'network_policy'):
-                            raise AssertionError(cls.__name__ + ' re-enters network_policy: ' + name)
-        return found
+        return {name: inspect.unwrap(getattr(cls, name)) for name in methods}, helpers
 
-    # ProxyTransport calls back to stop/recover/before_unlock through the owner
-    # adapter. Conservatively inspect every owner method, including those indirect
-    # callbacks, rather than relying on only statically visible self-calls.
+    # ProxyTransport's indirect owner callbacks are included conservatively.
     owner_roots.update(name for name, _ in inspect.getmembers(cl.TrustedRunOwner, inspect.isfunction))
-    owners = closure(cl.TrustedRunOwner, owner_roots, forbid_policy=True)
-    custody = closure(cl.ContainerLauncher, callbacks, forbid_policy=True)
-    journals = closure(LaunchJournal, roots, forbid_policy=True)
-    return roots, owners, custody, journals
+    owners, _ = closure(cl.TrustedRunOwner, owner_roots)
+    custody, _ = closure(cl.ContainerLauncher, callbacks)
+    journals, helpers = closure(LaunchJournal, roots)
+    return roots, owners, custody, journals, {name: inspect.unwrap(getattr(lj, name)) for name in helpers}
 
 
 class LockTrace:
@@ -203,8 +266,33 @@ class LockOrderTests(unittest.TestCase):
             self.enterContext(mock.patch.object(cls, name, wrapped))
 
     @requirements('G4E2-ORDER')
+    def test_static_closure_resolves_aliases_helpers_and_earlier_locks(self):
+        cases = {
+            'renamed policy import': 'from .container_launch import network_policy as policy\ndef helper(self):\n    with policy(None): pass',
+            'local policy alias': 'def helper(self):\n    alias = network_policy\n    alias(None)',
+            'module alias': 'from . import container_launch as launch\ndef helper(self):\n    alias = launch.network_policy\n    alias(None)',
+            'renamed lock import': 'from .container_launch import NETWORK_LOCK as lock\ndef helper(self):\n    with lock: pass',
+            'local lock alias': 'def helper(self):\n    lock = self._network_lock\n    lock.acquire()',
+            'bound acquire alias': 'def helper(self):\n    take = NETWORK_LOCK.acquire\n    take()',
+            'tuple aliases': 'def helper(self):\n    policy, lock = network_policy, NETWORK_LOCK\n    policy(None)',
+            'unexecuted lock branch': 'def helper(self):\n    if False:\n        with NETWORK_LOCK: pass',
+            'annotated lock alias': 'def helper(self):\n    lock: object = NETWORK_LOCK\n    with lock: pass',
+        }
+        for label, body in cases.items():
+            with self.subTest(label=label):
+                source = body + '\nclass Journal:\n    def entry(self):\n        helper(self)\n'
+                with self.assertRaisesRegex(AssertionError, 'earlier lock|re-enters network_policy'):
+                    inspect_closure(source, 'Journal', {'entry'})
+        methods, helpers = inspect_closure(
+            'def leaf(): pass\ndef helper():\n    runner = runner.unbound\n    leaf()\nclass Journal:\n    def entry(self):\n        local = helper\n        local()\n',
+            'Journal', {'entry'})
+        self.assertEqual({'entry'}, set(methods))
+        self.assertEqual({'helper', 'leaf'}, set(helpers))
+
+    @requirements('G4E2-ORDER')
     def test_introspected_policy_journal_and_custody_closure_obeys_order(self):
-        roots, owners, custody, journals = journal_closure()
+        roots, owners, custody, journals, helpers = journal_closure()
+        self.assertIn('_read_entry', helpers)
         self.assertEqual({'entry', 'entries', 'custody_closed'}, roots)
         self.assertEqual({'_custody_release_allowed'}, set(custody))
         self.assertTrue({'__init__', 'prepare', 'release', 'read_record', 'phase'} <= set(owners))
@@ -216,6 +304,8 @@ class LockOrderTests(unittest.TestCase):
                              storage_evidence=EVIDENCE, workspace=None)
         seen_journal, seen_custody = set(), set()
         self.instrument(LaunchJournal, journals, seen_journal)
+        seen_helpers = set()
+        self.instrument(lj, helpers, seen_helpers)
         self.instrument(cl.ContainerLauncher, custody, seen_custody)
         self.launcher.runtime.custody_guard = self.launcher._custody_release_allowed
         # ProxyTransport's owner adapter calls these indirectly during retirement.
@@ -239,11 +329,24 @@ class LockOrderTests(unittest.TestCase):
             self.journal.stopped(self.token, True, 'fake child gone')
             self.assertTrue(self.launcher.runtime._login_custody_closed(self.name))
             self.assertTrue(owner.stop(None))
+            with mock.patch.object(self.manager, '_inspect_network', side_effect=[
+                    {'labels': {'cocolo.network-owner': 'fake-owner'}}, None]):
+                def release_run(token):
+                    self.assertEqual(self.token, token)
+                    self.assertEqual([('network', 0), ('policy', 1), ('network', 0), ('owner', 2)],
+                                     self.trace.held)
+                    self.assertIn('stop', self.trace.callbacks)
+                    return SimpleNamespace(outcome='removed')
+                with mock.patch.object(self.manager, 'release_run', create=True, side_effect=release_run) as release:
+                    owner.data['owner_id'] = 'fake-owner'
+                    self.assertTrue(owner.stop(None))
+                    release.assert_called_once_with(self.token)
             self.assertTrue(owner.recover(None))
             owner.before_unlock()
         self.assertEqual(owner_callbacks, seen_owner)
-        self.assertEqual(set(journals), seen_journal, 'every introspected journal helper must execute')
+        self.assertEqual(set(journals), seen_journal, 'every introspected journal method must execute')
         self.assertEqual(set(custody), seen_custody)
+        self.assertIn('_read_entry', seen_helpers)
         self.assertEqual([], self.trace.held)
         self.assertEqual(self.network.acquired, self.network.released)
         self.assertTrue(any(event[:2] == ('acquire', 'journal') for event in self.trace.events))

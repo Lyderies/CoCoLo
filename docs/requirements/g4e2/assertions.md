@@ -2,7 +2,8 @@
 
 Incoming ID: UAB4 (activation register lines 12–13); requirement IDs
 G4E2-ORDER and G4E2-REENTRANT. D1849 permits the pin change below.
-No existing test assertions changed or requirements weakened. New witnesses live
+The original round changed no existing test assertions. Fix-round strengthening
+is listed below; no requirement is weakened. New witnesses live
 only in packages/codex-agents/tests/test_g4_e2_lock_order.py.
 D1897 Cd alias/stop-preparation logic is unchanged.
 
@@ -15,3 +16,19 @@ D1897 Cd alias/stop-preparation logic is unchanged.
 The expanded network_policy docstring changes the AST digest. All executable
 launcher statements, inventory keys and process-call expressions are unchanged.
 No release/engine pin or lifetime-cap entry changes.
+
+## Fix round 1 (review 040-g4-e2-review-run-20261218-132618)
+
+Incoming IDs: UAB4; G4E2-ORDER and G4E2-REENTRANT remain the requirement IDs.
+G4E2-ORDER assertions old -> new (D1849):
+- Literal policy-name/self-method inspection -> import/local/annotated/tuple
+  aliases, bound acquire aliases, and recursive module-helper inspection;
+  journal/custody paths reject direct earlier-lock acquisitions on every branch.
+- Nine journal methods only -> same nine methods plus discovered module helpers;
+  `_read_entry` must be discovered and executed under instrumentation.
+- Owner stop with absent networks only -> absent and owned/present cases, exactly
+  one release_run call and the held network/policy/owner order at that call.
+The synthetic positive closure case compares dictionary keys as sets; it still
+requires exactly entry/helper/leaf. Existing reentrant and reverse-order witnesses
+are retained. No new production/inventory pin changes in this fix round.
+Only G4E2-ORDER gains the new named static regression check in the catalogue.

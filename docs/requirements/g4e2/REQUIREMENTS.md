@@ -19,8 +19,12 @@ outside journal/custody callbacks, and does not permit nesting OS flocks.
 
 Introspect policy bodies, reachable owner methods and custody_guard assignments;
 recursively enumerate journal methods and callback methods, including private
-helpers. Exercise the real journal and installed custody callback with recorded
-acquisitions. A deterministic mutation must fail for policy reentry and for
+and module-level helpers (in container_launch.py and launch_journal.py). Resolve
+renamed imports and local bindings of network_policy and NETWORK_LOCK; reject
+direct earlier-lock acquisition through with/acquire as well as policy reentry,
+including branches not executed by the dynamic witness. Exercise owner.stop
+with both absent and owned/present networks and assert held lock order at release.
+Exercise the real journal and installed custody callback with recorded acquisitions. A deterministic mutation must fail for policy reentry and for
 reverse journal-gate -> policy acquisition. Fakes and private temporary state only.
 
 ## G4E2-REENTRANT
@@ -39,8 +43,10 @@ checks run, no activation, no real engines/sign-ins, no Cd alias/stop changes.
 
 Journal roots: `entry`, `entries`, `custody_closed`. Transitive journal methods:
 `_entry_or_unknown`, `_names`, `_path`, `_read`, `_window`, `custody_closed`,
-`entries`, `entry`, `marker_path`. All nine execute under instrumented policy
-custody, including the legacy version-1 marker branch and open/closed helpers.
+`entries`, `entry`, `marker_path`. The method inventory is supplemented by the
+recursively discovered module-helper closure, including `_read_entry` and validation helpers. Methods execute under
+instrumented policy custody, including the legacy version-1 marker branch and
+open/closed helpers.
 
 Installed runtime custody callback: `ContainerLauncher._custody_release_allowed`,
 reached through production `ContainerRuntime._login_custody_closed`. Indirect
@@ -49,6 +55,7 @@ their production bodies also execute under instrumented policy custody.
 Conservative owner-method introspection includes `__init__`, `before_unlock`,
 `bind_workload`, `check_public_certificate`, `phase`, `prepare`, `read_record`,
 `record_attempt`, `recover`, `release`, `stop`. Every branch of every enumerated
-owner/journal/custody method is inspected for direct policy reentry. No list of
+owner/journal/custody method and reachable module helper is inspected for resolved
+policy reentry and direct earlier-lock acquisition. No list of
 journal helpers is substituted for introspection; discovered and executed method
 sets must agree. The explicit inventory above records the current closure.
