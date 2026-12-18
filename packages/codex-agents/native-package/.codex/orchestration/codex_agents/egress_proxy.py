@@ -653,9 +653,12 @@ class RecordLog:
             raise errors[0]
         return completed
 
-    def _append(self, path, line):
+    def _check_record_size(self, line):
         if len(line) > self.max_bytes:
             raise RecordLimitError('record exceeds max_bytes')
+
+    def _append(self, path, line):
+        self._check_record_size(line)
         try:
             info = os.lstat(path)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
