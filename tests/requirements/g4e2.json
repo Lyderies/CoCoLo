@@ -1,0 +1,12 @@
+{
+ "requirements": [
+  {
+   "id": "G4E2-ORDER",
+   "statement": "UAB4: canonical launcher/network policy/owner/journal lock order; introspect every reachable journal method and custody callback, record acquisitions, and reject policy reentry or reverse order. Authority: docs/requirements/g4e2/REQUIREMENTS.md."
+  },
+  {
+   "id": "G4E2-REENTRANT",
+   "statement": "UAB4: launcher _network_lock is reentrant; production start preparation failure calls real _release_network under that lock with successful same-thread nested acquisition, balanced release and availability to another thread. Authority: docs/requirements/g4e2/REQUIREMENTS.md."
+  }
+ ]
+}

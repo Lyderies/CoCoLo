@@ -2662,6 +2662,22 @@
   "source": "tests/requirements/g4c.json#G4C-2",
   "statement": "AB4: production preparation cleanup stops every associated child and proves it gone before removing contained trees; uncertain stop retains custody through discard, shutdown and retry. Positive launcher child-death proof survives settled-journal pruning; missing journal state alone never authorizes cleanup."
  },
+ "G4E2-ORDER": {
+  "checks": [
+   "codex:tests.test_g4_e2_lock_order.LockOrderTests.test_instrumented_locks_reject_reverse_order_before_policy_entry",
+   "codex:tests.test_g4_e2_lock_order.LockOrderTests.test_introspected_policy_journal_and_custody_closure_obeys_order",
+   "codex:tests.test_g4_e2_lock_order.LockOrderTests.test_static_closure_resolves_aliases_helpers_and_earlier_locks"
+  ],
+  "source": "tests/requirements/g4e2.json#G4E2-ORDER",
+  "statement": "UAB4: canonical launcher/network policy/owner/journal lock order; introspect every reachable journal method and custody callback, record acquisitions, and reject policy reentry or reverse order. Authority: docs/requirements/g4e2/REQUIREMENTS.md."
+ },
+ "G4E2-REENTRANT": {
+  "checks": [
+   "codex:tests.test_g4_e2_lock_order.LockOrderTests.test_start_failure_releases_network_with_successful_balanced_nested_lock"
+  ],
+  "source": "tests/requirements/g4e2.json#G4E2-REENTRANT",
+  "statement": "UAB4: launcher _network_lock is reentrant; production start preparation failure calls real _release_network under that lock with successful same-thread nested acquisition, balanced release and availability to another thread. Authority: docs/requirements/g4e2/REQUIREMENTS.md."
+ },
  "G4F6-OWNER": {
   "checks": [
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_clean_legacy_run_refuses_before_provider_construction",

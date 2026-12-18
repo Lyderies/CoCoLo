@@ -306,7 +306,15 @@ class NetworkPolicyBusy(RuntimeError):
 @contextmanager
 def network_policy(manager, *, wait=None):
     """Serialize S26 proxy edits across the project host AND the collector's HM-1 process, waiting at most `wait`
-    seconds (default NETWORK_POLICY_WAIT_SECONDS, read at each call); NetworkPolicyBusy when the lock stays held."""
+    seconds (default NETWORK_POLICY_WAIT_SECONDS, read at each call); NetworkPolicyBusy when the lock stays held.
+
+    UAB4 canonical order: _network_lock (the shared reentrant NETWORK_LOCK) ->
+    network_policy OS flock -> owner record read/publication -> launch journal
+    and its gate. Owner records have no separate lock. Journal methods and custody
+    callbacks must not acquire policy or an earlier lock; never nest OS flocks.
+    Reentrant local acquisition lets start's preparation failure call
+    _release_network while _network_lock is held, after the policy flock exits.
+    """
     # Lock order for registration/preparation/release/recovery: policy lock ->
     # owner record -> launch journal. Owner records have no independent lock;
     # this policy flock serializes their reads/writes across processes. Never
@@ -1108,6 +1116,8 @@ class ContainerLauncher:
         self._clock = clock
         self._stops, self._stops_lock = {}, threading.RLock()  # token -> _Stop
         self._executor, self._closed = None, False
+        # UAB4: keep the SAME reentrant lock as network_policy/HM-1. start's
+        # failed preparation releases its owner while still holding this lock.
         self._network_lock = NETWORK_LOCK
         self._networks = {}  # machine -> network manager; shared proxy policy changes are serialized
         self._network_runs = {}  # active/uncertain provider runs; HM-1 owns any failed release after OS death
