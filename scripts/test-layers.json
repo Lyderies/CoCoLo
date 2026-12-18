@@ -1,5 +1,6 @@
 {
  "root:test_publish_gate": "scenario",
+ "codex:tests.test_g4_f4e_scrub": "component",
  "codex:tests.test_prompt_stdin": "scenario",
  "codex:tests.test_cr1_reboot_clock": "scenario",
  "codex:tests.test_s17c_installed_catalogue": "unit",

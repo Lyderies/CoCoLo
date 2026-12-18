@@ -536,10 +536,10 @@ class ResultScrubber:
     def _text(self, value, protected=False):
         from .bridge import _SECRET_ASSIGNMENT
         spans = [*self._short_base64_spans(value), *self._long_base64_spans(value)]
-        if protected and spans:
-            raise ValueError(REFUSAL)
         for matcher in (self._protected_matchers if protected else self._matchers):
             spans.extend(match.span() for match in _overlapping_matches(matcher, value))
+        if protected and spans:
+            raise ValueError(REFUSAL)
         if not protected:
             for matcher in _shape_patterns():
                 spans.extend((match.end(1) if matcher is _SECRET_ASSIGNMENT else match.start(), match.end())
@@ -552,10 +552,7 @@ class ResultScrubber:
 
     def _scrub(self, value, protected=False):
         if isinstance(value, str):
-            clean = self._text(value, protected)
-            if protected and clean != value:
-                raise ValueError(REFUSAL)
-            return clean
+            return self._text(value, protected)
         if isinstance(value, dict):
             result = {}
             for key, item in value.items():
