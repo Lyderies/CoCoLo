@@ -89,6 +89,22 @@ class ReportingTests(dr.LeaseBackedFixture):
         driver._journal.instances.return_value = []
         return driver, entry
 
+    @requirements('RSV-P2', why_not_scenario=WHY)
+    def test_learning_status_lists_pending_lost_run_without_known_reason(self):
+        driver, entry = self.recovery_fixture()
+        handle = entry['run_handle']
+        driver._journal.entries.return_value = launch_journal.Listing([dict(entry, state='started')])
+        driver._journal.entries.return_value.complete = True
+        driver._settle_entry = mock.Mock()
+        with mock.patch.object(pd, 'tree_state', return_value='unknown'):
+            sweep = driver._settle_lost(False)
+        self.assertTrue(sweep.complete)
+        self.assertIn(handle, sweep.pending)
+        driver._settle_entry.assert_not_called()
+        pending = self.learning_status()['recovery_pending']
+        self.assertEqual(1, pending['reasons']['needs_process_evidence'])
+        self.assertEqual([{'run_handle': handle[:16], 'reason': 'reason_unknown'}], pending['runs'])
+
     def test_successful_settlement_clears_reason_even_when_sweep_is_incomplete(self):
         driver, entry = self.recovery_fixture()
         handle = entry['run_handle']

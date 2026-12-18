@@ -10583,6 +10583,7 @@
  "RSV-P2": {
   "checks": [
    "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_diagnostics_wire_rejects_private_fields_and_overlong_lists",
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_learning_status_lists_pending_lost_run_without_known_reason",
    "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_sweep_reports_fixed_reasons_through_learning_status"
   ],
   "source": "tests/requirements/rsvp2.json#RSV-P2",
