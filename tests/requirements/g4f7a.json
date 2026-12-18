@@ -1,0 +1,6 @@
+{
+ "requirements": [
+  {"id": "G4F7A-UNCERTAIN", "statement": "H-N21: production driver completion/recovery persists uncertain identity for missing-before restart or lost-child observation, without admitted account/project settlement; death-proof capacity release remains separate. Authority: docs/requirements/g4f7a/REQUIREMENTS.md."},
+  {"id": "G4F7A-IDENTITY", "statement": "H-N21: real-driver/ledger production after-observation never settles mismatch as admitted, while matching identity settles normally; recover only trustworthy durable before evidence. Authority: docs/requirements/g4f7a/REQUIREMENTS.md."}
+ ]
+}

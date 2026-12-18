@@ -790,5 +790,6 @@
  "codex:tests.test_review_step_stop_process": "scenario",
  "root:test_e2e_review_limits": "scenario",
  "codex:tests.test_contained_preparation": "scenario",
- "codex:tests.test_g4f6_owner": "scenario"
+ "codex:tests.test_g4f6_owner": "scenario",
+ "codex:tests.test_g4_f7a_observe_after": "scenario"
 }
