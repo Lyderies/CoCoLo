@@ -1687,7 +1687,19 @@ class ProjectHistory:
         body_room = (limits.max_reserved_bytes - written) // MAX_RESULT_BODY_BYTES - charged
         return limits.max_entries - entries, body_room
 
-    def _result_counts(self):
+    @classmethod
+    def result_counts_from_snapshot(cls, connection, project_id, result_key):
+        """Count from an existing read-only snapshot without opening a history writer."""
+        reader = cls.__new__(cls)
+        reader._closed = False
+        reader._pid = os.getpid()
+        reader._thread = threading.current_thread()
+        reader._connection = connection
+        reader.project_id = project_id
+        reader._result_key = result_key
+        return reader._result_counts()
+
+    def _result_counts(self, *, lease_charges=None):
         """Live entries, results in flight (charged a whole body) and bytes written: the counts the
         result limits use, and so the counts learning-status shows (0.3.4 R9)."""
         counts = self._connection.execute(
@@ -1734,6 +1746,8 @@ class ProjectHistory:
             if value.state not in {"bound", "expired"}:
                 entries += 1
                 charged += 1
+                if lease_charges is not None:
+                    lease_charges.append(position)
         # The verified-row caches follow the live leases: whatever finished or was purged is dropped here.
         for name in ("_verified_leases", "_verified_cleanups"):
             cache = self.__dict__.get(name)

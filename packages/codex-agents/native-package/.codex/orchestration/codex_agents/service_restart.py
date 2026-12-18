@@ -620,7 +620,7 @@ def _remaining_after_stop(state, project_id):
     import sqlite3
     from contextlib import closing
     from .collector_paths import _check_owner_mode
-    from .project_history import RESULT_RESERVATION_CHARGED
+    from .project_history import MAX_HISTORY_ROW_BYTES, ProjectHistory
     from .recovery_report import pending_settlement_runs
 
     path = _record_path(state, project_id)
@@ -638,13 +638,13 @@ def _remaining_after_stop(state, project_id):
             except FileNotFoundError:
                 pass
         with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=0.25)) as db:
+            db.row_factory = sqlite3.Row
+            db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_HISTORY_ROW_BYTES)
+            db.execute('PRAGMA trusted_schema=OFF')
             db.execute('PRAGMA query_only=ON')
             db.execute('BEGIN')
             pending = len(pending_settlement_runs(db, project_id))
-            in_flight = db.execute(
-                f"SELECT (SELECT COUNT(*) FROM result_reservations WHERE project_id=? AND {RESULT_RESERVATION_CHARGED})"
-                " + (SELECT COUNT(*) FROM result_leases WHERE project_id=? AND state IN ('reserved','claim_pending'))",
-                (project_id, project_id)).fetchone()[0]
+            _, in_flight, _ = ProjectHistory.result_counts_from_snapshot(db, project_id, state.digest_key())
             return pending, in_flight
     except Exception:
         return None, None  # A reporting failure must not recast an already completed stop as a refusal.

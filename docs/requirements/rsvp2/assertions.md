@@ -31,7 +31,7 @@ The runtime package inventory adds the contracts and report modules. The reviewe
 
 | Module | Before | After |
 | --- | --- | --- |
-| `cli.py` | `3be4715c20cdb2053cf94d139967527fbc83970891bd47f83bf3fca5886e6d19` | `e576fdb0fa1712998fb0429024f7c0dd2b99317115695881ee1e9b7fb54dd016` |
+| `cli.py` | `3be4715c20cdb2053cf94d139967527fbc83970891bd47f83bf3fca5886e6d19` | `778c0d9f100a63fead2e478762458cf38e14826fb5c03dda7da0f2d9614aa493` |
 | `codex_agents/capacity_diagnostics_contracts.py` | `absent` | `57aee9321e72f6985c9062fa5f0704c25ae762710ee6d72a14da4fe85f79d840` |
 | `codex_agents/client_runtime.py` | `606251362a390f40f54cfbda5295b35a5ea88a2527a9eb3f14cd4daaf39beb78` | `9e7f6ac6ca21479952152d95ae87d88459bd9a45d6fef4adfc2017e075a2cfe9` |
 | `codex_agents/container_recovery.py` | `cdf3f8fd6492ba90d72067bf48737787fc42f93e5e856ba714b8367c6ec46060` | `29e87e43c5e4981293d7b126eaedd214fb447bc36dc64085f86ff3de953eb722` |
@@ -47,3 +47,28 @@ The runtime package inventory adds the contracts and report modules. The reviewe
 | `codex_agents/runtime_files.py` | `c17d3f6b2fc15fb4adeb56bdfe1a51a1a296bd42f31674c97d82020db855670f` | `f9b2d3f022dfbb97dfd249f7bee78fd2d8a2a41fd5dda1f70a64f3e38f5a8d0d` |
 | `codex_agents/service_host.py` | `4381074730454a17e19f9bf937f1725716b71fa03a1b68aa2d5a6badf5681eef` | `74bb178e1ec1552d51368ce857f9e852c3b426dcd8c1f7893d0cbc32b524b2e9` |
 | `codex_agents/service_restart.py` | `4cdf98f4bcfbe81a554aad2bd2d77c200b69b2bbf830540cfef76cec7e2e5880` | `b13e739686c9ba68b0dd6cb9d3442de7f622debcb5072464f195f28559b019f8` |
+
+## Restart reply and message audit for D1849
+
+The before column uses `843e08f0c`, the base before D1911 reporting. The after column includes review 1.
+
+| RSV-P7 shape | Before | After |
+| --- | --- | --- |
+| CLI `stopped` reply | `ready`, `outcome`, `reason_code`, `held_slots`, `released_at_stop`, `recorded`, `message` | Adds `needs_settlement` and `results_in_flight`. Both are integers from the same snapshot or both are null when the snapshot fails. |
+| Stopped with no held slots | “The next CoCoLo request starts a fresh one.” | “The next CoCoLo request starts a fresh service.” Adds the charge sentence when the snapshot shows remaining custody. |
+| Stopped with held slots and zero or unknown releases | “The next CoCoLo request starts a fresh service, which releases them.” | “The next CoCoLo request starts a fresh service. Any remaining reservation stays charged until the fresh service completes settlement.” |
+| Stopped with a positive release count | “N of them was/were released as it stopped; the next CoCoLo request starts a fresh service, which releases the rest.” | “N of them was/were released as it stopped. The next CoCoLo request starts a fresh service.” Adds the charge sentence if the snapshot shows remaining custody or if fewer slots were released than held. |
+
+`test_unfreeze_restart` pins the stopped outcome, held and released counts, and the `stopped` and `not running` message fragments. `test_unfreeze_live` pins the stopped outcome with zero held slots. Refusal message fragments are covered by `test_unfreeze_refusals` and `test_unfreeze_trust`. The not-running CLI envelope has the seven original fields. The refused envelope adds `error`. The frozen reply catalogue covers `service.stop_for_restart` with exactly `stopping`, and restart-use records pin `at_ms`, `outcome`, `reason_code`, `held_slots`, and `released_at_stop`. The checkout contains no pin for the full old stopped CLI envelope or the replaced message suffixes. The RSV tests exercise the zero-release, positive-release and unavailable-count replies.
+
+## Review 1 pins
+
+| Pin | At `dd055539e` | After |
+| --- | --- | --- |
+| RSV-P5 S14g blocker query | Lease SQL labels selected as charged | Verified charged lease identities supplied by admission's count. The full `(project_id, kind, identity)` hold join remains pinned. |
+| RSV-P7 lifetime-cap inventory | Two restart-only SQL counts | Restart uses `project_history.py::_result_counts`, already pinned for its bounded lease checks. |
+| Spawn inventory `project_capacity_diagnostics.py` | `83675af3058a4905f4270b36dfeffc94c071867613aa32bcf8e22f7cf4496284` | `9f27ac59374435dc8310dfb6780f43db788b5c04a518009d1ce74460fdb8ac62` |
+| Spawn inventory `project_driver.py` | `da921c531b58ce71c78a904bae0e256b9d9420c694eed584173261ef98784f1b` | `ab7c04707848d8957bf9a768c82c816fc60598280bfc59a4dfdc5a4962bbba08` |
+| Spawn inventory `project_history.py` | `5b860d290efc9a65c17b63007aeaa2119dcc754ac4482cbeb065b51b7c87b271` | `6f63df2b8458fcceb51dbb69c6319070cd22812fbb885e2209226c6337b69e97` |
+| Spawn inventory `recovery_report.py` | `69941d187fab2ef64220694e73034d83394de83f091393602b42f78a48212df5` | `3717ea212ede3b27a0f3dcae7edee921d1c9c0a7d8ae34e52c546a6c9fe0059a` |
+| Spawn inventory `service_restart.py` | `b13e739686c9ba68b0dd6cb9d3442de7f622debcb5072464f195f28559b019f8` | `c22d9efec470a317f8e273c103f7e7192157f16ebf142c56215488e633be1815` |

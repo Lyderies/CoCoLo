@@ -1,12 +1,13 @@
 # RSV-P2, RSV-P5 and RSV-P7 status
 
-COCOLO-EXCEPTION on `fix/114-rsvp2` at `a9ae7c96e`. The R9 correction remains uncommitted. Its red test module is `packages/codex-agents/tests/test_rsv_p2_capacity_reasons.py`.
+COCOLO-EXCEPTION on `fix/114-rsvp2` at `dd055539e`, with the review corrections in the worktree. The red test module is `packages/codex-agents/tests/test_rsv_p2_capacity_reasons.py`.
 
 ## R9 correction
 
 - The primary's 1,268-test native run found one failure in `test_034_R9_status_shows_each_project_limit_with_its_live_count`. Learning-status now reports `admission_room` and `result_blockers` under the sibling key `capacity_diagnostics` when the service supplies the diagnostics. Every `project_capacity` entry has `limit` and `live`. Recovery details remain at `recovery_pending.runs`. The original R9 test is intact.
 - The nine-test RSV module showed four red assertions on `a9ae7c96e`, including both non-dictionary entries, and passed after the correction. The focused fake-only batch passed 94 tests in 1.759 s, including the RSV module, reply-shape compatibility, review refusal and provenance coverage, and the lifetime cap guard. The wrapper writes raw logs, so these tests ran directly with an empty fake home and `COCOLO_SKIP_REAL_PODMAN=1`.
 - Root metadata and launch tests passed all 9 cases in 29.968 s and reported `metadata_errors: []`. The additional 51-test run passed 42 cases, including spawn inventory, replay lanes, and review verdict requirements. All 8 lifetime B cases stopped at collector endpoint setup, including R9. One activation case could not read macOS boot identity. The approval mechanism rejected the native retry. Ruff and `git diff --check` passed.
+- The primary's later native runs at `dd055539e` passed 213 codex tests across 13 modules in 68.101 s and 9 root tests in 19.154 s. The codex list includes lifetime B, reply-shape compatibility, spawn inventory, holds reporting and unfreeze refusals. The holds socket, reply-shape process and live lanes, and restart integration modules were outside that run.
 
 ## Implementation
 
@@ -16,9 +17,18 @@ COCOLO-EXCEPTION on `fix/114-rsvp2` at `a9ae7c96e`. The R9 correction remains un
 - The review wrapper recognizes and checks the diagnostics pair on a busy dispatch refusal. It continues to return the fixed reason and review guidance.
 - The RSV-P7 restart result retains its read-only post-stop counts and describes why reservations remain charged when stop released no holds. Restart reuses the durable recovery count query.
 
+## Review 1 corrections
+
+- RSV-P5 blocker identities come from the same verified lease pass that calculates admission room. RSV-P7 restart uses that count on its read-only snapshot. An unverifiable lease makes the snapshot counts unavailable.
+- RSV-P2 clears a confirmed settlement's per-run reason even when a different entry prevents publication of the sweep. Existing back-off timing still governs when settlement is attempted.
+- The 11-test red run at `dd055539e` plus the new tests reproduced two failures in 0.607 s. Both passed after the corrections.
+- A further restart test reproduced a missing count when verification followed a bound lease to its kept result. It failed in the 12-test run in 0.661 s, then passed with the snapshot reader using the normal read guard.
+- The final focused Codex run passed 222 tests across 14 modules in 94.549 s, including all 12 RSV tests, reply compatibility, spawn inventory, the S14g query audit, holds reporting and stop-journal coverage. It reported `metadata_errors: []`. Ruff and `git diff --check` passed.
+- The root audit passed 73 tests in 119.579 s with `metadata_errors: []`. The expanded Codex pass hit sandbox failures in collector endpoint, Unix socket and process fixtures, and the live reply replay timed out. The approval mechanism rejected the direct native retry. The named wrapper writes raw logs, so verification used the pinned interpreter with an empty fake home and `COCOLO_SKIP_REAL_PODMAN=1`.
+
 ## Verification before the R9 correction
 
-- Red baseline reproduced ten missing reporting assertions in 0.123 s. The inherited RSV-P7 and retiring NULL-body corrections passed on that baseline. The new review-refusal consumer test also reproduced an invalid envelope before its fix and passed afterward.
+- The primary's native red run at `49010f46e` ran 8 tests with 14 failures and 2 errors in 0.181 s. The failures included the RSV-P7 restart report and the RSV-P5 retiring NULL-body holder. The new review-refusal consumer test also reproduced an invalid envelope before its fix and passed afterward.
 - The final focused fake-only run passed 252 tests in 22.703 s. It covered eight RSV tests, frozen reply shapes, replay lane contract, B4s, holds, takeover owner, recovery, refusal codes, result leases, lifetime caps, spawn inventory and S14g query audit.
 - Operation inventory and verdict catalogue passed 66 tests in 58.802 s. Root metadata and launch metadata passed 9 tests in 29.555 s. The broader root run passed 97 tests in 35.537 s. The catalogue reported `metadata_errors: []`. Two disposable installed-package checks passed in 3.844 s. Ruff and `git diff --check` passed.
 - The RSV-only replay produced the real diagnostics reply with eight passing cases and no attribution issues. A combined lane with account and holds producers verified 90 real reply associations with zero unexplained replies. Its native account socket cases were blocked.

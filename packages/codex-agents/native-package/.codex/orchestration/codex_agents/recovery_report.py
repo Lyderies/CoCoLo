@@ -46,6 +46,13 @@ class RecoveryNotes:
             return {}
         return observation[3].copy()
 
+    def clear_settled_details(self, handles):
+        """Drop confirmed successes even if another entry prevented publishing the sweep."""
+        if self._observation is not None and handles:
+            observed, counts, identities, details = self._observation
+            self._observation = (observed, counts, identities,
+                                 {handle: reason for handle, reason in details.items() if handle not in handles})
+
     def snapshot(self, *, pending=()):
         observation = self._observation
         if observation is None:

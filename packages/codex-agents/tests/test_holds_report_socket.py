@@ -113,6 +113,7 @@ with mock.patch.object(cli, '_require_protected_runtime'), \\
             self.assertEqual(expected, value[name])
         for private in (unit.PROJECT_A, unit.PROJECT_B, 'PRIVATE', '.context-', '.result-', str(self.endpoint)):
             self.assertNotIn(private, json.dumps(value))
+        # S44a adds the run-usage read. B4t D2.8 adds the project read for the hand-over lines.
         self.assertEqual(['history.holds_report', 'history.capacity_diagnostics', 'history.run_usage', 'history.takeover_report'],
                          [r['operation'] for r in self.requests])
 

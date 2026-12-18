@@ -3339,6 +3339,7 @@ class RunDriver:
         inspected = set()
         entries = journal.entries()
         pending, process_pending, stops, unreachable = set(), set(), set(), set()
+        fenced = set()
         details = {}
         complete = True  # no entry was unreadable and no step failed (the recovery notes are published only then)
         # A4D-1: a clean stop also needs this listing to hold every entry file (a plain list does not say so).
@@ -3363,6 +3364,8 @@ class RunDriver:
                             inspected.add(launch_journal_key(entry))
                             if entry['outcome'] != 'fenced':
                                 lost[handle] = (host_client, 'released')
+                            else:
+                                fenced.add(handle)
                         elif own and entry['instance'] == journal.instance:
                             # A4D-1: this instance's own outstanding intent (a failed `_forget_intent`, or a claim
                             # sent with no answer) is not settled at its own stop: held for the next service.
@@ -3381,6 +3384,8 @@ class RunDriver:
                                 pending.discard(handle)
                                 if outcome == 'settled':
                                     lost[handle] = (host_client, 'released')
+                                else:
+                                    fenced.add(handle)
                             elif outcome != 'removed':
                                 pending.add(handle)
                         continue
@@ -3493,6 +3498,9 @@ class RunDriver:
                     except Exception:
                         pass  # Asked again on the next sweep.
             notes = getattr(getattr(getattr(self, '_runtime', None), 'persistence', None), 'recovery_notes', None)
+            if notes is not None and not complete:
+                settled = fenced | {handle for handle, (_, state) in lost.items() if state == 'released'}
+                notes.clear_settled_details(settled - pending)
             if notes is not None and complete:
                 counts = dict.fromkeys(RECOVERY_REASONS, 0)
                 counts.update(needs_settlement=len(pending), needs_process_evidence=len(process_pending),
