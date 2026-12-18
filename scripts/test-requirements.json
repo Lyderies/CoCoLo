@@ -3588,6 +3588,9 @@
  },
  "GL-CON-5": {
   "checks": [
+   "codex:tests.test_g4_f4e_scrub.F4eScrubTests.test_marker_collision_refuses_protected_raw_on_detection",
+   "codex:tests.test_g4_f4e_scrub.F4eScrubTests.test_shape_search_has_nonzero_linear_work",
+   "codex:tests.test_g4_f4e_scrub.F4eScrubTests.test_six_active_state_indices_have_bounded_work_and_shape",
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_claude_result_is_recorded",
    "codex:tests.test_golive_results.ContainedResultsTests.test_contained_results_scrub_login_material",
    "codex:tests.test_golive_results.ContainedResultsTests.test_fix1_complete_base64_has_exact_residual_for_each_remainder",
