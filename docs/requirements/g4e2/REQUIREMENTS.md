@@ -22,7 +22,12 @@ recursively enumerate journal methods and callback methods, including private
 and module-level helpers (in container_launch.py and launch_journal.py). Resolve
 renamed imports and local bindings of network_policy and NETWORK_LOCK; reject
 direct earlier-lock acquisition through with/acquire as well as policy reentry,
-including branches not executed by the dynamic witness. Exercise owner.stop
+including branches not executed by the dynamic witness. Calls passing a resolved
+earlier-lock-bearing argument must be rejected conservatively when helper
+argument bindings are not propagated, including positional/keyword arguments
+and aliases on unexecuted branches. Require set equality between discovered and
+executed module helpers, as for journal methods and custody callbacks.
+Exercise owner.stop
 with both absent and owned/present networks and assert held lock order at release.
 Exercise the real journal and installed custody callback with recorded acquisitions. A deterministic mutation must fail for policy reentry and for
 reverse journal-gate -> policy acquisition. Fakes and private temporary state only.

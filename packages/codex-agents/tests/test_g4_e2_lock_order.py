@@ -95,6 +95,12 @@ def inspect_closure(source, class_name, roots):
         bindings = bindings_for(node, globals_)
         for child in ast.walk(node):
             if isinstance(child, ast.Call):
+                # No argument-to-parameter analysis: refuse lock-bearing calls
+                # conservatively, even in dead branches or external helpers.
+                arguments = [*child.args, *(keyword.value for keyword in child.keywords)]
+                if any(is_earlier_lock(part, bindings) for argument in arguments
+                       for part in ast.walk(argument)):
+                    raise AssertionError(class_name + ' passes earlier lock to call: ' + name)
                 if is_policy(child.func, bindings):
                     raise AssertionError(class_name + ' re-enters network_policy: ' + name)
                 if any(target in {lock + '.' + operation for lock in {'NETWORK_LOCK', '_network_lock'}
@@ -231,7 +237,9 @@ class LockOrderTests(unittest.TestCase):
 
     def setUp(self):
         self.launcher = fake_launcher(self)
-        self.token = write_intent(self.launcher)
+        with mock.patch.object(lj, 'runner_identity', return_value={
+                'pid': 424242, 'birth': 'fake-birth', 'boot': 'a' * 32}):
+            self.token = write_intent(self.launcher)
         self.journal.admitted(self.token, BRIDGE, deadline_ms())
         self.name = self.journal.entry(self.token)['container_name']
         self.trace = LockTrace()
@@ -277,12 +285,19 @@ class LockOrderTests(unittest.TestCase):
             'tuple aliases': 'def helper(self):\n    policy, lock = network_policy, NETWORK_LOCK\n    policy(None)',
             'unexecuted lock branch': 'def helper(self):\n    if False:\n        with NETWORK_LOCK: pass',
             'annotated lock alias': 'def helper(self):\n    lock: object = NETWORK_LOCK\n    with lock: pass',
+            'helper lock argument': 'def leaf(lock):\n    lock.acquire()\ndef helper(self):\n    if False:\n        leaf(NETWORK_LOCK)',
+            'helper keyword lock alias': 'def leaf(lock):\n    lock.acquire()\ndef helper(self):\n    alias = NETWORK_LOCK\n    if False:\n        leaf(lock=alias)',
+            'unresolved helper lock argument': 'def helper(self):\n    if False:\n        external_helper(self._network_lock)',
         }
         for label, body in cases.items():
             with self.subTest(label=label):
                 source = body + '\nclass Journal:\n    def entry(self):\n        helper(self)\n'
                 with self.assertRaisesRegex(AssertionError, 'earlier lock|re-enters network_policy'):
                     inspect_closure(source, 'Journal', {'entry'})
+        with self.assertRaisesRegex(AssertionError, 'earlier lock'):
+            inspect_closure(
+                'def helper(lock):\n    lock.acquire()\nclass Journal:\n    def entry(self):\n        if False:\n            helper(NETWORK_LOCK)\n',
+                'Journal', {'entry'})
         methods, helpers = inspect_closure(
             'def leaf(): pass\ndef helper():\n    runner = runner.unbound\n    leaf()\nclass Journal:\n    def entry(self):\n        local = helper\n        local()\n',
             'Journal', {'entry'})
@@ -302,6 +317,12 @@ class LockOrderTests(unittest.TestCase):
         self.journal.claimed(OTHER_BRIDGE, run_handle=HANDLE, attempt=1, host_client='codex-host-v1',
                              lease=lease_dict(), identity_digest=IDENTITY, claim_request_id=CLAIM,
                              storage_evidence=EVIDENCE, workspace=None)
+        self.journal.spawning(OTHER_BRIDGE)
+        self.journal.launched(OTHER_BRIDGE, 424243, 'fake-child-birth', '0' * 32)
+        self.journal.process_intent('pit_' + 'f' * 32, run_handle=HANDLE, attempt=1,
+                                    host_client='codex-host-v1', lease=lease_dict(),
+                                    identity_digest=IDENTITY, claim_request_id=CLAIM,
+                                    storage_evidence=EVIDENCE, workspace=None)
         seen_journal, seen_custody = set(), set()
         self.instrument(LaunchJournal, journals, seen_journal)
         seen_helpers = set()
@@ -346,7 +367,7 @@ class LockOrderTests(unittest.TestCase):
         self.assertEqual(owner_callbacks, seen_owner)
         self.assertEqual(set(journals), seen_journal, 'every introspected journal method must execute')
         self.assertEqual(set(custody), seen_custody)
-        self.assertIn('_read_entry', seen_helpers)
+        self.assertEqual(set(helpers), seen_helpers, 'every introspected journal helper must execute')
         self.assertEqual([], self.trace.held)
         self.assertEqual(self.network.acquired, self.network.released)
         self.assertTrue(any(event[:2] == ('acquire', 'journal') for event in self.trace.events))
