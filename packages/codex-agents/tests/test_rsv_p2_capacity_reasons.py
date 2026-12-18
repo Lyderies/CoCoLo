@@ -10,6 +10,7 @@ from unittest import mock
 
 from tests import test_deadlines_retention as dr
 from tests import test_holds_report as b7a
+from tests.learning_support import assignment
 from tests.test_result_leases import lease_binding
 from codex_agents import client_runtime, history_api, launch_journal, project_driver as pd, review_runner, service_restart
 from codex_agents.capacity_diagnostics_contracts import MAX_DIAGNOSTIC_RUNS
@@ -64,8 +65,7 @@ class ReportingTests(dr.LeaseBackedFixture):
             self.assertEqual(0, cli.main.__wrapped__(args))
         return json.loads(stdout.getvalue())
 
-    @requirements('RSV-P2', why_not_scenario=WHY)
-    def test_sweep_reports_fixed_reasons_through_learning_status(self):
+    def recovery_fixture(self):
         lease = lease_binding()
         handle = lease.run_handle
         entry = dict(version=1, state='gone', instance='old', lease=lease.as_data(), host_client=CODEX_HOST_CLIENT,
@@ -87,6 +87,32 @@ class ReportingTests(dr.LeaseBackedFixture):
         driver._journal.instance_stopped.return_value = True
         driver._journal.prune.return_value = []
         driver._journal.instances.return_value = []
+        return driver, entry
+
+    def test_successful_settlement_clears_reason_even_when_sweep_is_incomplete(self):
+        driver, entry = self.recovery_fixture()
+        handle = entry['run_handle']
+        driver._journal.entries.return_value = [dict(entry, state='settled')]
+        driver._clock = mock.Mock(return_value=1.0)
+        driver._settlement_step = mock.Mock(side_effect=[RuntimeError('synthetic failure'), {'state': 'settled'}])
+        self.assertIn(handle, driver._settle_lost(False).pending)
+        expected = [{'run_handle': handle[:16], 'reason': 'settle_failed:open_account_settlement'}]
+        self.assertEqual(expected, self.learning_status()['recovery_pending']['runs'])
+        self.assertIn(handle, driver._settle_lost(False).pending)
+        driver._settlement_step.assert_called_once()
+
+        driver._clock.return_value = next(iter(driver._settled_retry.values()))[1]
+        driver._journal.entries.return_value.append({'state': None})
+        sweep = driver._settle_lost(False)
+        self.assertFalse(sweep.complete)
+        self.assertNotIn(handle, sweep.pending)
+        self.assertEqual(2, driver._settlement_step.call_count)
+        self.assertEqual([], self.learning_status()['recovery_pending']['runs'])
+
+    @requirements('RSV-P2', why_not_scenario=WHY)
+    def test_sweep_reports_fixed_reasons_through_learning_status(self):
+        driver, entry = self.recovery_fixture()
+        handle = entry['run_handle']
         private = RuntimeError('synthetic-private-exception')
         for stage, code in (
             ('arbitrate_publication', 'settle_failed:arbitrate_publication'),
@@ -282,12 +308,10 @@ class ReportingTests(dr.LeaseBackedFixture):
         with self.assertRaisesRegex(HistoryError, 'history_invalid_request'):
             history_api.encode_history_request(replace(request, payload={'private': 'synthetic'}))
 
-    @requirements('RSV-P7', why_not_scenario=WHY)
-    def test_restart_reports_reservations_when_stop_released_nothing(self):
-        self.releasing_reservation()
-        state = SimpleNamespace(root=self.fixture.directory)
+    def restart_reply(self, *, released=False):
+        state = SimpleNamespace(root=self.fixture.directory, digest_key=lambda: self.store._result_key)
         directory = state.root / 'projects' / self.store.project_id / 'launches'
-        directory.mkdir(parents=True, mode=0o700)
+        directory.mkdir(parents=True, mode=0o700, exist_ok=True)
         directory.parent.chmod(0o700)
         directory.parent.parent.chmod(0o700)
         with contextlib.closing(sqlite3.connect(directory.parent / 'history.sqlite3')) as copy:
@@ -297,14 +321,53 @@ class ReportingTests(dr.LeaseBackedFixture):
         with mock.patch.object(service_restart, '_host_refusal', return_value=None), \
              mock.patch.object(service_restart, '_owner_state'), \
              mock.patch('codex_agents.learning_store.LearningState', return_value=state), \
-             mock.patch.object(service_restart, '_held_runs', return_value=(self.store.project_id, held)), \
+             mock.patch.object(service_restart, '_held_runs', side_effect=[
+                 (self.store.project_id, held), (self.store.project_id, [] if released else held)]), \
              mock.patch.object(service_restart, '_service', return_value=('fake',)), \
              mock.patch.object(launch_journal, 'proof_digest', return_value='fake'), \
              mock.patch.object(service_restart, 'prove_no_child', return_value=set()), \
              mock.patch.object(service_restart, '_stop', return_value='stopped'), \
              mock.patch.object(service_restart, '_record', return_value=True):
-            reply = service_restart.restart_service(state.root, state.root)
+            return service_restart.restart_service(state.root, state.root)
+
+    @requirements('RSV-P7', why_not_scenario=WHY)
+    def test_restart_reports_reservations_when_stop_released_nothing(self):
+        self.releasing_reservation()
+        reply = self.restart_reply()
         self.assertEqual(('stopped', 0), (reply['outcome'], reply['released_at_stop']))
         self.assertIn('stays charged until the fresh service completes settlement', reply['message'])
         self.assertEqual(1, reply.get('needs_settlement'))
         self.assertEqual(1, reply.get('results_in_flight'))
+
+    def test_restart_and_blockers_use_admissions_verified_leases(self):
+        self.releasing_reservation()
+        lease = self.store.reserve_result_lease(replace(lease_binding(2), run_handle='hrn_' + 'b' * 48), assignment())
+        self.store._result_capacity = replace(self.store._result_capacity, max_reserved_bytes=2 * MAX_RESULT_BODY_BYTES)
+        handle = lease.binding.run_handle
+        with self.history_transport() as client:
+            diagnostics = client.capacity_diagnostics()
+            self.assertEqual(0, diagnostics['admission_room'])
+            self.assertIn(handle[:16], {blocker['run_handle'] for blocker in diagnostics['result_blockers']})
+        reply = self.restart_reply(released=True)
+        self.assertEqual(('stopped', 1, 2), (reply['outcome'], reply['released_at_stop'], reply['results_in_flight']))
+        self.assertIn('1 of them was released as it stopped.', reply['message'])
+        self.assertIn('stays charged until the fresh service completes settlement', reply['message'])
+
+        self.store._connection.execute("UPDATE result_leases SET state_digest=? WHERE run_handle=?", ('0' * 64, handle))
+        with self.assertRaisesRegex(HistoryError, 'history_incompatible'):
+            self.store._check_result_capacity()
+        with self.history_transport() as client, self.assertRaisesRegex(HistoryError, 'history_incompatible'):
+            client.capacity_diagnostics()
+        reply = self.restart_reply()
+        self.assertEqual(('stopped', None, None), (reply['outcome'], reply['needs_settlement'], reply['results_in_flight']))
+        self.assertIn('stays charged until the fresh service completes settlement', reply['message'])
+
+    def test_restart_verifies_bound_lease_with_a_kept_result(self):
+        self.bound()
+        self.publish()
+        # A held register row forces admission to verify the bound lease and its retained result record.
+        self.store._connection.execute(
+            "UPDATE project_holds SET state='held', released_at_ms=NULL, release_kind=NULL WHERE kind='lease'")
+        self.base.reserve(2)
+        self.assertEqual(1, self.store._result_counts()[1])
+        self.assertEqual(1, self.restart_reply()['results_in_flight'])
