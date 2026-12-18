@@ -8,3 +8,7 @@
 | RU-F1, RU-F2 | Deferred to 0.5.0. |
 
 Existing test assertions and pins required no edits.
+
+## Pin applied by the primary (D1849)
+
+golive_spawn_inventory.json review_runner.py module_ast_sha256 `cbddd367f5fafa79e708beb27654730237f70bf40fc9a8314e5245e861c6c48a` -> `9b790b56a50f9d8602b67d9f42e30cc990442ca1eff5278eb01757d2ad07fc3f` (RU-F3 change to review_runner.py; no spawn site changed).
