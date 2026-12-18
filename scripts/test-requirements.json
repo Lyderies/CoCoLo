@@ -2712,6 +2712,34 @@
   "source": "tests/requirements/g4f6.json#G4F6-RELEASE",
   "statement": "H-N19 / D1252: production runner.main billing record release waits or refuses during a registered runner, proven with concurrent real threads and OS locks, and succeeds after shutdown. Authority: docs/requirements/g4f6/REQUIREMENTS.md."
  },
+ "G4F7A-IDENTITY": {
+  "checks": [
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_child_lost_without_before_observation_persists_uncertain",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_completion_matching_control_settles_normally",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_completion_mismatch_never_settles_as_admitted",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_lost_child_unavailable_observation_stays_uncertain",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_new_launcher_value_error_through_completion_stays_uncertain",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_recovery_matching_control_settles_normally",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_recovery_mismatch_never_settles_as_admitted",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_restart_without_before_observation_persists_uncertain"
+  ],
+  "source": "tests/requirements/g4f7a.json#G4F7A-IDENTITY",
+  "statement": "H-N21: real-driver/ledger production after-observation never settles mismatch as admitted, while matching identity settles normally; recover only trustworthy durable before evidence. Authority: docs/requirements/g4f7a/REQUIREMENTS.md."
+ },
+ "G4F7A-UNCERTAIN": {
+  "checks": [
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_child_lost_without_before_observation_persists_uncertain",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_completion_matching_control_settles_normally",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_completion_mismatch_never_settles_as_admitted",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_lost_child_unavailable_observation_stays_uncertain",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_new_launcher_value_error_through_completion_stays_uncertain",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_recovery_matching_control_settles_normally",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_recovery_mismatch_never_settles_as_admitted",
+   "codex:tests.test_g4_f7a_observe_after.ProductionObserveAfterTests.test_restart_without_before_observation_persists_uncertain"
+  ],
+  "source": "tests/requirements/g4f7a.json#G4F7A-UNCERTAIN",
+  "statement": "H-N21: production driver completion/recovery persists uncertain identity for missing-before restart or lost-child observation, without admitted account/project settlement; death-proof capacity release remains separate. Authority: docs/requirements/g4f7a/REQUIREMENTS.md."
+ },
  "G4F8-1": {
   "checks": [
    "codex:tests.test_golive_u21_binding.ProviderVMEntryTests.test_adopted_zombie_is_reaped_before_absence_decision",
