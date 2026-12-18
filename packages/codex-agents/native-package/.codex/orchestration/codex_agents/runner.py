@@ -502,6 +502,8 @@ class Runner:
         provenance = exchange.take('dispatch')
         started = launcher.start_dispatch(bridge_run_id, adapter, request, workspace=workspace,
                                           run_tag=run_tag, deadline_ns=deadline_ns)
+        if getattr(adapter, 'provider_id', None) == 'claude':
+            launcher.monitor_dispatch(started, adapter, request, workspace=workspace, deadline_ns=deadline_ns)
         return {'provenance': provenance, 'started': started}
 
     def weighted_usage(self, provider):

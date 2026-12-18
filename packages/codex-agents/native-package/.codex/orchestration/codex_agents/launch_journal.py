@@ -101,6 +101,10 @@ CONTAINER_KIND_LABELS = ('cocolo.project', 'cocolo.run', 'cocolo.kind')
 CONTAINER_STOP_REASONS = frozenset({
     'cancel_requested', 'startup_silence', 'work_silence', 'absolute_deadline', 'monitor_unavailable',
     'service_close', 'run_ended', 'launch_refused', 'record_failed', 'service_lost',
+    'init_memory_present', 'init_permission_mode_mismatch', 'init_plugin_not_allowed',
+    'init_plugin_not_disabled', 'init_tool_not_allowed', 'init_mcp_server_loaded',
+    'init_api_key_source', 'init_model_mismatch', 'init_additional_directories_present',
+    'init_client_unsupported', 'missing_init_frame', 'unparseable_stream',
 })
 # Plain words for status, one per reason.
 STOP_REASON_WORDS = {
@@ -109,6 +113,18 @@ STOP_REASON_WORDS = {
     'monitor_unavailable': 'its monitor stopped', 'service_close': 'its service was closing',
     'run_ended': 'its run had ended', 'launch_refused': 'its launch was refused',
     'record_failed': 'its start could not be recorded', 'service_lost': 'the service that started it had stopped',
+    'init_memory_present': 'its init reported memory',
+    'init_permission_mode_mismatch': 'its init reported an unexpected permission mode',
+    'init_plugin_not_allowed': 'its init reported an unapproved plugin',
+    'init_plugin_not_disabled': 'its init reported a plugin that should be disabled',
+    'init_tool_not_allowed': 'its init reported an unapproved tool',
+    'init_mcp_server_loaded': 'its init reported an MCP server',
+    'init_api_key_source': 'its init reported an API key source',
+    'init_model_mismatch': 'its init reported an unexpected model',
+    'init_additional_directories_present': 'its init reported additional directories',
+    'init_client_unsupported': 'its init reported an unsupported client',
+    'missing_init_frame': 'it did not provide the required init frame',
+    'unparseable_stream': 'its output could not be parsed',
 }
 # The container states status counts (settled entries are no longer held).
 CONTAINER_HELD_STATES = ('intent', 'started', 'stopping', 'gone', 'stop_failed')

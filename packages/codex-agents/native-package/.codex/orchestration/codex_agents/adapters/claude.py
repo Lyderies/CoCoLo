@@ -14,6 +14,42 @@ CLAUDE_AGENT_ALLOWED_KEYS = {"name", "description", "tools", "model", "maxTurns"
 CLAUDE_READ_ONLY_TOOLS = {"Read", "Glob", "Grep"}
 
 
+# The prompt-only contained route has no routing argv. Select its model explicitly
+# so a child cannot appoint its own expected model in its init frame.
+CLAUDE_CONTAINED_MODEL = 'claude-opus-5-5'
+
+
+class _ContainedInitFence:
+    """Host-side admission, before scrubbing, callbacks or result persistence."""
+    def __init__(self, model, allowed, *, schema_held):
+        self.model, self.allowed, self.schema_held = model, allowed, schema_held
+        self.initialized = False
+        self.pre_init_ui = 0
+
+    def feed(self, frame):
+        from .. import bridge
+        CLAUDE_PRE_INIT_UI_FRAMES_MAX = bridge.CLAUDE_PRE_INIT_UI_FRAMES_MAX
+        if self.initialized:
+            return True
+        if bridge._claude_pre_init_frame_ignored(frame):
+            self.pre_init_ui += 1
+            if self.pre_init_ui > CLAUDE_PRE_INIT_UI_FRAMES_MAX:
+                raise bridge._Abort('missing_init_frame')
+            return False
+        if frame.get('type') != 'system' or frame.get('subtype') != 'init':
+            raise bridge._Abort('missing_init_frame')
+        violation = bridge._check_claude_init(frame, self.model, self.allowed, schema_held=self.schema_held)
+        if violation is not None:
+            raise bridge._Abort('init_' + violation)
+        self.initialized = True
+        return True
+
+    def finish(self):
+        from .. import bridge
+        if not self.initialized:
+            raise bridge._Abort('missing_init_frame')
+
+
 class GatedLaunch:
     """One checked Claude gated launch. No production caller spawns write children yet (S20)."""
     __slots__ = ('_adapter', '_prompt', 'settings', 'argv', 'cwd', 'env', '_digest', '_stdin_data')
@@ -82,13 +118,22 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             self.container_stdin(request)
             return self.container_bridge_command(request, '/usr/local/bin/claude')
         self.container_stdin(request)
-        # S47D-K1: EXCLUDED from the init fences while containers are off. CoCoLo parses no frame of this fixed
-        # in-image command, so none of the init checks runs on it (no init_memory_present, no permission mode,
-        # plugin, tool or MCP check); a contained bridge (above) goes through the bridge run's checks. It is reached
-        # only through a container launcher, which container_launch.launcher_for refuses while any S26 activation
-        # gate is open; docs/requirements/s26/GO-LIVE-BLOCKERS.md requires the same init checks here before then.
+        # S47D-K1 / S26 GO-LIVE-BLOCKERS: an owned run_child reader installs
+        # container_init_fence before accepting output (init_memory_present included).
+        # The runner's prompt-only dispatch uses ContainerLauncher.monitor_dispatch.
+        # Containers remain OFF pending the native and owner-live acceptance gates.
         return tuple(child_launch('claude', ['/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
-                '--input-format', 'stream-json', '--tools', 'Read,Glob,Grep'], path='container').argv)
+                '--input-format', 'stream-json', '--model', CLAUDE_CONTAINED_MODEL,
+                '--tools', 'Read,Glob,Grep'], path='container').argv)
+
+    def container_init_fence(self, request):
+        """Use only the host-owned plan, never an output frame, as admission policy."""
+        from .. import bridge
+        if 'bridge_argv' in request:
+            arguments = request['bridge_argv']
+            model = arguments[arguments.index('--model') + 1]
+            return _ContainedInitFence(model, bridge.CLAUDE_RUN_TOOLS, schema_held=True)
+        return _ContainedInitFence(CLAUDE_CONTAINED_MODEL, bridge.CLAUDE_TOOLS, schema_held=False)
 
     def container_stdin(self, request):
         if isinstance(request, dict) and 'bridge_argv' in request:

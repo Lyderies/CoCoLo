@@ -1477,6 +1477,51 @@ class ContainerLauncher:
             raise ContainerLaunchRefused('invalid_spec', 'The contained provider launch failed; ' +
                 ('cleanup still needs OS death proof.' if may_exist else 'no child was started.'), may_exist=may_exist) from None
 
+    def monitor_dispatch(self, started, adapter, request, *, workspace, deadline_ns):
+        """F5: admit prompt-only Claude init before returning its running handle.
+
+        No output from this route is published. The shared bounded bridge reader
+        validates framing, and the adapter's host policy admits init before any
+        later frame. Successful admission ends only the local log follower, not
+        the container: the runner must keep handling control requests. This runs
+        after start_dispatch has released its admission,
+        journal and policy locks; stopping must never re-enter network_policy
+        from a journal method or callback.
+        """
+        from . import bridge
+        reason = 'monitor_unavailable'
+        outcome = None
+        admitted = False
+        try:
+            fence = adapter.container_init_fence(request)
+            def admit(frame):
+                if fence.feed(frame):
+                    # Host-only control flow; never a durable container stop code.
+                    raise bridge._Abort('contained_init_admitted')
+            outcome = bridge.run_child(self.attach_arguments(started),
+                environment=self.attach_environment(started, {}), cwd=Path(workspace),
+                deadline_seconds=max(0, (deadline_ns - time.monotonic_ns()) / 1_000_000_000),
+                on_frame=admit)
+            admitted = outcome['abort'] == 'contained_init_admitted' and fence.initialized
+            if admitted:
+                return
+            if outcome['abort'] is None:
+                try:
+                    fence.finish()
+                except bridge._Abort as error:
+                    outcome['abort'] = error.reason
+            abort = outcome['abort']
+            reason = (abort if abort in CONTAINER_STOP_REASONS else
+                      'absolute_deadline' if abort == 'timed_out' else
+                      'launch_refused' if abort or outcome['returncode'] != 0 else 'run_ended')
+        finally:
+            if not admitted:
+                gone = self.stop(started, reason)
+        if not gone or outcome['abort'] is not None or outcome['returncode'] != 0:
+            raise ContainerLaunchRefused(reason, 'The contained Claude output was refused; ' +
+                ('the container is stopped.' if gone else 'cleanup still needs OS death proof.'), may_exist=not gone)
+        return outcome
+
     def result_scrubber(self, provider, bridge_run_id=None, *, session_id=None):
         """Only host-selected login roots supply secrets; nothing is sent to the engine."""
         from .result_scrubbing import REFUSAL, ResultScrubber

@@ -4750,6 +4750,12 @@
    "kind": "count",
    "ends": "Unresolved auth separator state belongs to one stream; resolving, closing, finishing or refusing clears it. It is bounded by MAX_SECRET_BYTES, independently of frame count.",
    "test": "test_f4d_round2_whitespace_auth_work_and_release"
+  },
+  "adapters/claude.py::feed": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "At most four exact UI invalidation frames may precede init. The fifth stops the container; the counter is per-stream and discarded with the fence. A fresh valid stream proceeds.",
+   "test": "test_pre_init_ui_limit_and_fresh_valid_stream"
   }
  }
 }

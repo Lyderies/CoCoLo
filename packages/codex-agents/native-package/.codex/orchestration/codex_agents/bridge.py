@@ -884,9 +884,15 @@ def run_child(
         except ExecutionCustodyError:
             return {"returncode": None, "abort": "launch_failed"}
     scrub = None
+    init_fence = None
     scrub_refused = False
     if _execution is not None and _execution.container_enabled():
         try:
+            # The immutable owned plan, not caller argv or child output, identifies
+            # the provider whose frames require init admission.
+            plan = _execution._registry._entry(_execution).provider_container
+            if plan is not None and plan[0].provider_id == 'claude':
+                init_fence = plan[0].container_init_fence(plan[1])
             scrub = _execution.result_scrubber()
         except Exception:
             with contextlib.suppress(ExecutionCustodyError):
@@ -897,6 +903,8 @@ def run_child(
         deliver = on_frame
         def on_frame(frame):
             nonlocal scrub_refused
+            if init_fence is not None and not init_fence.feed(frame):
+                return
             try:
                 clean = scrub.feed(frame)
             except ValueError:
@@ -1071,6 +1079,8 @@ def run_child(
             if buffer.strip():
                 check_running()
                 _deliver(buffer, on_frame)
+        if init_fence is not None:
+            init_fence.finish()
         if scrub is not None:
             try:
                 clean = scrub.finish()
@@ -1116,6 +1126,12 @@ def run_child(
                 # liveness clock asked for keeps its own reason).
                 reason = {"timed_out": "absolute_deadline", "cancelled": "cancel_requested"}.get(
                     outcome["abort"], "run_ended")
+                if init_fence is not None and (outcome['abort'] in {'missing_init_frame', 'unparseable_stream'}
+                                               or str(outcome['abort']).startswith('init_')):
+                    from .launch_journal import CONTAINER_STOP_REASONS
+                    # An older journal must still stop safely if it cannot store
+                    # the more precise code. The outcome retains that code.
+                    reason = outcome['abort'] if outcome['abort'] in CONTAINER_STOP_REASONS else 'launch_refused'
                 cleanup_entered, _ = cleanup_step(lambda: _execution.begin_cleanup(reason))
             cleanup_step(lambda: _stop_child(process, tree))
         elif _execution is not None:

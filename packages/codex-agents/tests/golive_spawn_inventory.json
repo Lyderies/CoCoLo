@@ -97,11 +97,11 @@
   "module_ast_sha256": "db3a968693c3aa338bcba374e169c62b338bb9af737900d3d30b65ffa872f0e3"
  },
  "codex_agents/adapters/claude.py": {
-  "module_ast_sha256": "db19b01f2e3268af49f74e6ce356836e41bd5f004d2e799fec26b33e47aa2a62"
+  "module_ast_sha256": "e682c7617f334d1c18d7eeb155b85a5cb6fda996fa51cd626ed9f0d15ef654a4"
  },
  "codex_agents/adapters/claude.py:GatedLaunch.spawn:subprocess.Popen:0": {
   "call": "popen(launch.argv, cwd=self.cwd, env=launch.environment, close_fds=True, start_new_session=True, stdin=stdin, **streams)",
-  "module_ast_sha256": "db19b01f2e3268af49f74e6ce356836e41bd5f004d2e799fec26b33e47aa2a62"
+  "module_ast_sha256": "e682c7617f334d1c18d7eeb155b85a5cb6fda996fa51cd626ed9f0d15ef654a4"
  },
  "codex_agents/adapters/claude_activity.py": {
   "module_ast_sha256": "598f97fa3292d3b71db66c638ed07b5491084851a16c4d59c03af144501ea953"
@@ -176,11 +176,11 @@
   "module_ast_sha256": "0936cda9b94b478dbe5a3e1b3b6c15fe62271ddaa14b68a8fc7900ec06790f53"
  },
  "codex_agents/bridge.py": {
-  "module_ast_sha256": "a04eaec3d0fa5882356aeb7b94e5c79c7b8785ac0ecabe5302776cde57a7017f"
+  "module_ast_sha256": "707642bb214ca19db51c92a8bf9f26203c7dd2d615430d0b147a7ab09cddf12f"
  },
  "codex_agents/bridge.py:_WatchdogOwner.start:subprocess.Popen:0": {
   "call": "subprocess.Popen([sys.executable, *PYTHON_ISOLATION_FLAGS, str(helper), str(root), birth, repr(deadline_monotonic), *tail], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True, env=environment)",
-  "module_ast_sha256": "a04eaec3d0fa5882356aeb7b94e5c79c7b8785ac0ecabe5302776cde57a7017f"
+  "module_ast_sha256": "707642bb214ca19db51c92a8bf9f26203c7dd2d615430d0b147a7ab09cddf12f"
  },
  "codex_agents/bridge_liveness.py": {
   "module_ast_sha256": "a98d8ee01940aa37eba90cd2ddb8b82d6ac377099c96a4d8e4a89cb17060b064"
@@ -192,7 +192,7 @@
   "module_ast_sha256": "e192384e51e268adaa4ae158606d30c8ee1437c6b7ccf54054ed096511873339"
  },
  "codex_agents/child_launch.py": {
-  "module_ast_sha256": "6ff932e75d0f801bbc1811040acd83088ae3fd36e384bfbf9f92ec30527f3045"
+  "module_ast_sha256": "0b09409569daf51185967532655ec0e987c522b6922ba3d10148f10bf180aeae"
  },
  "codex_agents/claim_admission.py": {
   "module_ast_sha256": "5d047e925f4f3c03310096e55f0542ec46c4cc4e8897b82dfe04ed392feeb557"
@@ -259,7 +259,7 @@
   "module_ast_sha256": "27114789d0c7ca5f96484e740f3021fcc24503700ce984713a3a30279b1ffc67"
  },
  "codex_agents/container_launch.py": {
-  "module_ast_sha256": "5fcb9d8366caa2cb044b08df8d65a2ed170bafb515c447df078ed8420779049b"
+  "module_ast_sha256": "3f2d4ea1177bde6426714cc1a38dd088f2589e25f5988c4ebf0ed3e112048f33"
  },
  "codex_agents/container_recovery.py": {
   "module_ast_sha256": "cdf3f8fd6492ba90d72067bf48737787fc42f93e5e856ba714b8367c6ec46060"
@@ -421,11 +421,11 @@
   "module_ast_sha256": "b153c246a4ca8d63a6c76154edf200337ae65763a0ed4423390c6c9f6a3285b9"
  },
  "codex_agents/launch_journal.py": {
-  "module_ast_sha256": "2603b973f9d5627cb680fa51c27bc07fba549720423a5ef3731214c97ca2a251"
+  "module_ast_sha256": "f9fb294e96ef3e98be25f26670a6c3b8a1419114e1b424feb9559249af69b5d1"
  },
  "codex_agents/launch_journal.py:_listed_pids:subprocess.Popen:0": {
   "call": "subprocess.Popen([path, '-A', '-o', 'pid=,ppid='], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={'PATH': os.defpath, 'LC_ALL': 'C'})",
-  "module_ast_sha256": "2603b973f9d5627cb680fa51c27bc07fba549720423a5ef3731214c97ca2a251"
+  "module_ast_sha256": "f9fb294e96ef3e98be25f26670a6c3b8a1419114e1b424feb9559249af69b5d1"
  },
  "codex_agents/learning_adapters.py": {
   "module_ast_sha256": "f23c31b049850340f856e608232d14875e66fabb553e969c74658c26e686051b"
@@ -445,16 +445,16 @@
  "codex_agents/learning_engine.py": {
   "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
  },
+ "codex_agents/learning_engine.py:OwnerGrantAuthority._verify_payload:subprocess.run:0": {
+  "call": "subprocess.run([str(executable), '-Y', 'verify', '-f', str(signers), '-I', OWNER_SIGNER_IDENTITY, '-n', namespace, '-s', str(signature_path)], input=payload, stdout=subprocess.PIPE if self.raise_verifier_failures else subprocess.DEVNULL, stderr=subprocess.PIPE if self.raise_verifier_failures else subprocess.DEVNULL, timeout=5, check=False)",
+  "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
+ },
  "codex_agents/learning_engine.py:operational_sandbox_preflight:subprocess.run:0": {
   "call": "subprocess.run([str(sandbox), '-p', profile, str(executable)], env={'PATH': os.defpath}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2, check=False)",
   "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
  },
  "codex_agents/learning_engine.py:run_operational_check_suite:subprocess.Popen:0": {
   "call": "subprocess.Popen(command, cwd=root, env=check_environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr_descriptor, start_new_session=True, preexec_fn=_qa_resource_limiter(check['timeout_seconds']))",
-  "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
- },
- "codex_agents/learning_engine.py:OwnerGrantAuthority._verify_payload:subprocess.run:0": {
-  "call": "subprocess.run([str(executable), '-Y', 'verify', '-f', str(signers), '-I', OWNER_SIGNER_IDENTITY, '-n', namespace, '-s', str(signature_path)], input=payload, stdout=subprocess.PIPE if self.raise_verifier_failures else subprocess.DEVNULL, stderr=subprocess.PIPE if self.raise_verifier_failures else subprocess.DEVNULL, timeout=5, check=False)",
   "module_ast_sha256": "0e825a22cdda89e9b162ce2ee9d5f075c0bf9c7f9b63c122e6313b4619f4a010"
  },
  "codex_agents/learning_migration.py": {
@@ -487,16 +487,16 @@
  "codex_agents/login_proxy.py": {
   "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
  },
- "codex_agents/login_proxy.py:ProxyTransport._openssl:subprocess.run:0": {
-  "call": "subprocess.run(['/usr/bin/openssl', *args], cwd=self.tls_path, env={'PATH': '/usr/bin:/bin'}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=10)",
+ "codex_agents/login_proxy.py:ListenerProcess._members:subprocess.run:0": {
+  "call": "subprocess.run([os.path.realpath('/bin/ps'), '-axo', 'pid=,uid=,command='], capture_output=True, text=True, check=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}, timeout=min(1, max(0.001, deadline - time.monotonic())) if deadline is not None else 1)",
   "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
  },
  "codex_agents/login_proxy.py:ListenerProcess.start:subprocess.Popen:0": {
   "call": "subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=runner.client_environment() if hasattr(runner, 'client_environment') else {'PATH': '/usr/bin:/bin'}, start_new_session=True, bufsize=0)",
   "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
  },
- "codex_agents/login_proxy.py:ListenerProcess._members:subprocess.run:0": {
-  "call": "subprocess.run([os.path.realpath('/bin/ps'), '-axo', 'pid=,uid=,command='], capture_output=True, text=True, check=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}, timeout=min(1, max(0.001, deadline - time.monotonic())) if deadline is not None else 1)",
+ "codex_agents/login_proxy.py:ProxyTransport._openssl:subprocess.run:0": {
+  "call": "subprocess.run(['/usr/bin/openssl', *args], cwd=self.tls_path, env={'PATH': '/usr/bin:/bin'}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=10)",
   "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
  },
  "codex_agents/login_store.py": {
@@ -779,7 +779,7 @@
   "module_ast_sha256": "d02340dca2672ee741d791c0a3de87ab3cb714367e67289c888de46dbb5d1d29"
  },
  "codex_agents/runner.py": {
-  "module_ast_sha256": "686d312039526ddaede9faf61a8cc3a03108512e463f1a9951ca94c3fd7d4457"
+  "module_ast_sha256": "ddf5e649f189405c866ccb08b1a63a20636b4a3b73b1ec485b3f904a3f34cf8e"
  },
  "codex_agents/runner_archive.py": {
   "module_ast_sha256": "20c2e10dedc45a37afbf280ed72caaf281adf86d6b06cceeb874e19ed4c3888e"

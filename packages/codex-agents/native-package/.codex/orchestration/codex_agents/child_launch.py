@@ -74,9 +74,9 @@ CLAUDE_DISABLED_PLUGINS = (
 #   arrive during the run, so no presence check can refuse them; they stay an open channel at that administrator
 #   tier. What such a policy changes is stopped only where an init check runs and only when the init frame shows it
 #   (S47D-K1): the bridge run and the billing probe check the permission mode, plugins, tools, MCP servers, model and
-#   memory; the runner session checks memory only (`init_memory_present`); the fixed in-image container command
-#   parses no init frame and checks none (containers are off until the S26 go-live, which requires those checks
-#   first: docs/requirements/s26/GO-LIVE-BLOCKERS.md). Anything else it sets (a managed hook, say) is not seen
+#   memory; the runner session checks memory only (`init_memory_present`). An owned bridge reader also checks
+#   the fixed command against its host plan. The runner's direct dispatch now monitors init on the host;
+#   containers stay OFF pending S26 (docs/requirements/g4f5/STATUS.md). Anything else it sets (a managed hook, say) is not seen
 #   (docs/security-model.md, docs/requirements/s47d/EVIDENCE.md R3).
 CLAUDE_NO_SETTING_SOURCES = ''
 
@@ -118,9 +118,9 @@ def claude_init_reports_memory(frame):
     """S47D-R4/K4: True when a Claude init frame reports a memory source: a non-empty explicit memory field
     (CLAUDE_INIT_MEMORY_FIELDS), or, failing closed for a later build that renames or adds one, any other top-level
     field whose name contains "memory" with a non-empty value (the reviewed builds write none). The bridge run (a
-    contained bridge too), the billing probe and the runner session stop on it (`init_memory_present`); the fixed
-    in-image container command parses no init frame and is excluded while containers are off (until the S26 go-live,
-    docs/requirements/s26/GO-LIVE-BLOCKERS.md)."""
+    contained bridge too), the billing probe and the runner session stop on it (`init_memory_present`). The fixed
+    in-image container command is checked by the owned bridge reader or the runner's host dispatch monitor
+    (docs/requirements/g4f5/STATUS.md); containers stay OFF until S26."""
     if not isinstance(frame, dict):
         return False
     if any(_memory_value_present(frame.get(field)) for field in CLAUDE_INIT_MEMORY_FIELDS):
