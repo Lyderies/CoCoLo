@@ -796,5 +796,6 @@
  "codex:tests.test_g4_e2_lock_order": "scenario",
  "codex:tests.test_g4_f7a_observe_after": "scenario",
  "codex:tests.test_g4_ruf3_dispatch_refusal": "unit",
- "codex:tests.test_g4_f5_contained_init": "component"
+ "codex:tests.test_g4_f5_contained_init": "component",
+ "codex:tests.test_g4_e4a_proxy": "component"
 }

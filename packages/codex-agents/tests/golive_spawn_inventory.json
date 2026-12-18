@@ -294,7 +294,7 @@
   "module_ast_sha256": "b24eadf0e0d66cfe440e2f8b6eee699c49b99082b27ad2d0fc3a10fb5b85f483"
  },
  "codex_agents/egress_proxy.py": {
-  "module_ast_sha256": "4c3f448a9e175e61b794655b0432c96460905863294f6eb47dd0f32c0c321c48"
+  "module_ast_sha256": "7b565a161abb362b4ac2554c24d72d41739cd6816bf3a36c6b04afe48485b159"
  },
  "codex_agents/enforce_guard.py": {
   "module_ast_sha256": "bdfa8c0a0b9a701bae2221f08bcc7bc10f087b735b2d7ec57657570a636f1f36"
@@ -485,19 +485,19 @@
   "module_ast_sha256": "4aff4559501834bdc81778be768da00cafc217017f483bdfcf4249cb6375619e"
  },
  "codex_agents/login_proxy.py": {
-  "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
+  "module_ast_sha256": "d7432b1fa9050b7407044599533e16810bc65d2c6ae787a4894fed47cbd6bde7"
  },
  "codex_agents/login_proxy.py:ProxyTransport._openssl:subprocess.run:0": {
   "call": "subprocess.run(['/usr/bin/openssl', *args], cwd=self.tls_path, env={'PATH': '/usr/bin:/bin'}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=10)",
-  "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
+  "module_ast_sha256": "d7432b1fa9050b7407044599533e16810bc65d2c6ae787a4894fed47cbd6bde7"
  },
  "codex_agents/login_proxy.py:ListenerProcess.start:subprocess.Popen:0": {
   "call": "subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=runner.client_environment() if hasattr(runner, 'client_environment') else {'PATH': '/usr/bin:/bin'}, start_new_session=True, bufsize=0)",
-  "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
+  "module_ast_sha256": "d7432b1fa9050b7407044599533e16810bc65d2c6ae787a4894fed47cbd6bde7"
  },
  "codex_agents/login_proxy.py:ListenerProcess._members:subprocess.run:0": {
   "call": "subprocess.run([os.path.realpath('/bin/ps'), '-axo', 'pid=,uid=,command='], capture_output=True, text=True, check=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}, timeout=min(1, max(0.001, deadline - time.monotonic())) if deadline is not None else 1)",
-  "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
+  "module_ast_sha256": "d7432b1fa9050b7407044599533e16810bc65d2c6ae787a4894fed47cbd6bde7"
  },
  "codex_agents/login_store.py": {
   "module_ast_sha256": "4fe2bad1ca05e95f7de47d3079a80228d43940a9dbb60b98906b518c88a9a675"

@@ -174,8 +174,10 @@ def unavailable_credentials(selected):
     return None
 
 
-def _refuse():
-    raise ProxyRefused('Trusted proxy transport refused.')
+def _refuse(*, recorded=False):
+    error = ProxyRefused('Trusted proxy transport refused.')
+    error.refusal_recorded = recorded
+    raise error
 
 
 MAX_HEADER_BYTES = 65536
@@ -663,16 +665,30 @@ class ProxyTransport:
         if not self.ready or self.peer is None or peer != self.peer.peer:
             _refuse()
 
+    def _record_connect_refusal(self, peer):
+        recorded = False
+        try:
+            if callable(self.record):
+                self.record(peer, "", "deny", "CONNECT refused")
+                recorded = True
+        except Exception as exc:
+            recorded = getattr(exc, 'refusal_recorded', False) is True
+        _refuse(recorded=recorded)
+
+    def check_peer(self, peer):
+        """Refuse and audit before either acceptor reads untrusted head bytes."""
+        try:
+            with self._mutex:
+                self._check_peer(peer)
+            return
+        except ProxyRefused:
+            self._record_connect_refusal(peer)
+
     def connect_host(self, peer, head):
         try:
             return self._connect_host(peer, head)
         except Exception:
-            if self.record is not None:
-                try:
-                    self.record(peer, "", "deny", "CONNECT refused")
-                except TimeoutError:
-                    pass  # record_attempt retained the refusal; CONNECT still refuses below
-        _refuse()
+            self._record_connect_refusal(peer)
 
     def _connect_host(self, peer, head):
         with self._mutex:
@@ -693,6 +709,7 @@ class ProxyTransport:
     def forward(self, *, peer, host, method, path, headers, body):
         operation = None
         response = None
+        recorded = False
 
         def complete(current, deadline=None):
             # Serialize persistence independently: stop never waits for this lock.
@@ -735,8 +752,8 @@ class ProxyTransport:
             # Callers never acquire completion_mutex or run a recorder. The helper
             # is published at admission, so stop cannot miss its cleanup custody.
             current.completion_requested.set()
-            if current.completion_recorded:
-                return time.monotonic() < current.deadline
+            # Durable persistence can precede helper exit. Join even after the
+            # row is recorded so a sequential request sees completed custody.
             pending = current.completion_thread
             if pending is None or pending.ident is None:
                 return False
@@ -766,6 +783,7 @@ class ProxyTransport:
         try:
             if self.record is not None:
                 self.record(peer, host, "error", "request pending policy check")
+                recorded = True
             with self._mutex:
                 self._check_peer(peer)
                 if (host not in self.policy.hosts or (method, host, path) not in self.policy.endpoints
@@ -823,6 +841,10 @@ class ProxyTransport:
                 if not timely:
                     operation.cancel(deadline=operation.deadline)
                     _refuse()
+            # done is published in the worker's finally, just before thread exit.
+            # Join within the same deadline so a sequential forward cannot mistake
+            # that completed worker for an unfinished exchange.
+            operation.thread.join(operation.remaining())
             # Persistence can outlive the caller, but cannot extend its deadline.
             if not caller_complete(operation):
                 _refuse()
@@ -834,8 +856,8 @@ class ProxyTransport:
                         or not 200 <= candidate.status < 300):
                     _refuse()
                 response = candidate
-        except Exception:
-            pass
+        except Exception as exc:
+            recorded = recorded or getattr(exc, 'refusal_recorded', False) is True
         finally:
             # A cancelled worker may not have returned yet. Retain a persistence
             # participant without making the caller wait past its deadline.
@@ -848,7 +870,7 @@ class ProxyTransport:
                     response = None
         if response is not None:
             return response
-        _refuse()
+        _refuse(recorded=recorded or (operation is not None and operation.completion_recorded))
 
     def _accept(self):
         while self.ready:
@@ -875,6 +897,7 @@ class ProxyTransport:
 
     def _serve(self, client, peer):
         client.settimeout(10)
+        self.check_peer(peer)
         # Unbuffered CONNECT read cannot consume bytes from the subsequent TLS handshake.
         with client.makefile('rb', buffering=0) as stream:
             host = self.connect_host(peer, _head(stream))
@@ -1079,14 +1102,18 @@ class ListenerProcess:
             if frame['op'] == 'record':
                 self.owner.record_attempt(frame['peer'], '', 'deny', 'malformed proxy request')
                 return {}
+            if frame['op'] == 'peer':
+                self.owner.transport.check_peer(frame['peer'])
+                return {}
             if frame['op'] == 'connect':
                 return {'host': self.owner.transport.connect_host(frame['peer'], bytes.fromhex(frame['head']))}
             if frame['op'] == 'forward':
                 response = self.owner.transport.forward(peer=frame['peer'], host=frame['host'],
                     method=frame['method'], path=frame['path'], headers=frame['headers'], body=bytes.fromhex(frame['body']))
                 return {'status': response.status, 'body': response.body.hex()}
-        except Exception:
-            pass
+        except Exception as exc:
+            if getattr(exc, 'refusal_recorded', False):
+                return {'refused': True, 'recorded': True}
         return {'refused': True}
 
     @staticmethod
@@ -1177,7 +1204,9 @@ def listener_worker():
         emit(frame)
         reply = receive()
         if reply.get('refused'):
-            _refuse()
+            error = ProxyRefused('Trusted proxy transport refused.')
+            error.refusal_recorded = reply.get('recorded') is True
+            raise error
         return reply
 
     config = receive()
@@ -1201,6 +1230,7 @@ def listener_worker():
             with client:
                 client.settimeout(FORWARD_TIMEOUT_SECONDS)
                 try:
+                    rpc({'op': 'peer', 'peer': address[0]})
                     with client.makefile('rb', buffering=0) as stream:
                         head = _head(stream)
                     host = rpc({'op': 'connect', 'peer': address[0], 'head': head.hex()})['host']
@@ -1213,8 +1243,9 @@ def listener_worker():
                         response = bytes.fromhex(reply['body'])
                         tls.sendall(f"HTTP/1.1 {reply['status']} OK\r\nContent-Length: {len(response)}\r\n"
                                     'Connection: close\r\n\r\n'.encode() + response)
-                except Exception:
-                    with contextlib.suppress(Exception):
-                        rpc({'op': 'record', 'peer': address[0]})
+                except Exception as exc:
+                    if not getattr(exc, 'refusal_recorded', False):
+                        with contextlib.suppress(Exception):
+                            rpc({'op': 'record', 'peer': address[0]})
                     with contextlib.suppress(OSError):
                         client.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')

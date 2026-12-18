@@ -4756,6 +4756,24 @@
    "kind": "count",
    "ends": "At most four exact UI invalidation frames may precede init. The fifth stops the container; the counter is per-stream and discarded with the fence. A fresh valid stream proceeds.",
    "test": "test_pre_init_ui_limit_and_fresh_valid_stream"
+  },
+  "egress_proxy.py::_limit_record": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "G4E4A-3: refusal summaries retain at most four 32-character printable routing fields and an exact completion identity only if its JSON representation fits 256 bytes; oversized identities are omitted without acknowledging completion. Each summary fits the minimum 1024-byte rotating log.",
+   "test": "test_limit_refusal_is_bounded_with_escaped_fields_and_never_truncates_identity"
+  },
+  "egress_proxy.py::write_refusal": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "G4E4A-3: measure the full audit envelope with a maximum-width sequence; oversized refusals become fixed bounded named summaries before persistence. Current and rotated destinations remain bounded by max_bytes.",
+   "test": "test_main_timeout_refusal_overflow_is_bounded_and_durable"
+  },
+  "egress_proxy.py::_check_record_size": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "G4E4A-3/5: each serialized row must fit max_bytes before append or rotation; oversized input refuses once and later bounded writes recover. Current and rotated files each remain bounded by max_bytes.",
+   "test": "test_oversized_record_refuses_once_and_next_record_recovers"
   }
  }
 }
