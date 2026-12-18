@@ -500,7 +500,7 @@
   "module_ast_sha256": "e945667d9a2d5fd1d671e207b968c5eadbded72ebd71a5d9125c68cf43dbade8"
  },
  "codex_agents/login_store.py": {
-  "module_ast_sha256": "4ce04d4bd1494ffb2bafbd8118a4147794bdb914903b163456dc692e3dba4044"
+  "module_ast_sha256": "4fe2bad1ca05e95f7de47d3079a80228d43940a9dbb60b98906b518c88a9a675"
  },
  "codex_agents/lost_run_closure.py": {
   "module_ast_sha256": "fae1d346cf08307a35f45953da3edca6c99d9abc25d3fd5ff455c49a4c33911a"

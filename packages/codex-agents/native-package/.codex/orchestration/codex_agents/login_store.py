@@ -1496,12 +1496,24 @@ def _finish_recovery_intent(path):
     """Remove only a fresh successful intent or one replaced by durable refusal.
 
     An earlier intent always takes the refusal path, never authorizes a truncate.
+    Clean completion uses a temporary durable .refused successor while syncing
+    intent removal. Its final unlink commits success; an unsynced removal can
+    only resurrect refusal after a crash, never authorize an unfinished recovery.
     """
     directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         # Establish directory durability before risking the only refusal signal.
         # In particular, an unavailable directory must leave the intent intact.
         os.fsync(directory)
+        successor = path.with_suffix('.refused')
+        temporary = not os.path.lexists(successor)
+        # Never risk the last durable refusal on fallible restoration. Even a
+        # clean completion needs independent custody across its post-unlink sync.
+        # Retry synchronization of existing permanent records as well.
+        if temporary:
+            _persist_refusal(path.with_suffix('.lock'))
+        else:
+            _sync_refusal(successor)
         try:
             path.unlink()
         except FileNotFoundError:
@@ -1509,14 +1521,17 @@ def _finish_recovery_intent(path):
         try:
             os.fsync(directory)
         except OSError:
-            # Removal is not confirmed. Recreate independent custody before the
-            # caller attempts fallible record/note/chmod publication. If syncing
-            # the replacement also fails, its existence still refuses reuse and
-            # the caller retains journal custody for a later durability retry.
+            # Preserve the intent when possible, but refusal no longer depends
+            # on replacement creation or fsync: the successor is already durable.
             _sync_refusal(path)
             raise
     finally:
         os.close(directory)
+    if temporary:
+        # Last operation, after closing the directory: success needs no durable
+        # deletion of refusal. Failed unlink leaves durable refusal; rollback
+        # after a crash conservatively refuses again.
+        successor.unlink()
 
 
 def _safe_lock(info):
