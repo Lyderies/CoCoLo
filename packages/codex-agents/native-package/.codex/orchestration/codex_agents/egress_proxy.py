@@ -399,12 +399,12 @@ class RecordLog:
                 completed = self._completion_id(record) is not None
             exc.refusal_attempted = True
             try:
-                self.write_refusal(record, completed=completed, deadline=fallback_deadline)
+                completion_recorded = self.write_refusal(record, completed=completed, deadline=fallback_deadline)
             except OSError:
                 pass  # independent fallback already emitted observable evidence
             else:
                 exc.refusal_recorded = True
-                exc.completion_recorded = completed
+                exc.completion_recorded = completion_recorded
             raise exc from None
 
     def _completion_present(self, identity):
@@ -473,6 +473,85 @@ class RecordLog:
             with contextlib.suppress(OSError):
                 os.close(fd)
 
+    @contextlib.contextmanager
+    def _sequence(self, deadline):
+        # Publish reservations atomically across destinations/instances. Never
+        # hold this flock during row I/O or fsync: fallback stays independent.
+        # Retained rows recover the high-water mark even if a crash lost a newer
+        # counter rename. A reservation without a row may leave a harmless gap.
+        counter = self.path + '.sequence'
+        descriptor = None
+        try:
+            with self._flock(counter, deadline):
+                previous = 0
+                try:
+                    source = os.open(counter, os.O_RDONLY | os.O_NOFOLLOW)
+                except FileNotFoundError:
+                    pass
+                else:
+                    try:
+                        self._safe_sequence_file(source)
+                        raw = os.pread(source, 34, 0)
+                        if len(raw) != 33 or raw[-1:] != b'\n' or not raw[:32].isdigit():
+                            raise OSError('invalid record sequence counter')
+                        previous = int(raw)
+                    finally:
+                        os.close(source)
+                for name in (self.path, self.path + '.1', self.path + '.refused', self.path + '.refused.1'):
+                    try:
+                        source = os.open(name, os.O_RDONLY | os.O_NOFOLLOW)
+                    except OSError as exc:
+                        if exc.errno in (errno.ENOENT, errno.ELOOP):
+                            continue
+                        raise
+                    try:
+                        info = os.fstat(source)
+                        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                            continue  # unsafe main must still permit refusal persistence
+                        with os.fdopen(os.dup(source), 'rb') as rows:
+                            for line in rows:
+                                try:
+                                    row = json.loads(line) if line.endswith(b'\n') else None
+                                except (ValueError, UnicodeError):
+                                    continue
+                                value = row.get('_record_sequence') if isinstance(row, dict) else None
+                                if type(value) is int:
+                                    previous = max(previous, value)
+                    finally:
+                        os.close(source)
+                sequence = max(previous + 1, time.monotonic_ns())
+                if sequence >= 10 ** 32:
+                    raise OSError('record sequence exhausted')
+                descriptor = os.open(counter + '.pending', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+                self._safe_sequence_file(descriptor)
+                if os.fstat(descriptor).st_size > 33:
+                    raise OSError('invalid pending record sequence')
+                data = f'{sequence:032d}\n'.encode('ascii')
+                if os.pwrite(descriptor, data, 0) != len(data):
+                    raise OSError('short record sequence reservation')
+                os.replace(counter + '.pending', counter)
+            yield sequence
+            # The row is already durable. Counter metadata is an optimization:
+            # retained rows recover its high-water mark if a crash loses it.
+            # A metadata error must not invalidate that row and duplicate audit.
+            with contextlib.suppress(OSError):
+                os.fsync(descriptor)
+                directory = os.open(os.path.dirname(self.path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+        finally:
+            if descriptor is not None:
+                with contextlib.suppress(OSError):
+                    os.close(descriptor)
+
+    @staticmethod
+    def _safe_sequence_file(descriptor):
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+            raise OSError('unsafe record sequence file')
+
     def _persist(self, record, path, deadline):
         identity = self._completion_id(record)
         # Separate processes/instances share this flock across BOTH destinations.
@@ -491,13 +570,12 @@ class RecordLog:
                 if identity is not None and pending is not None and pending[2] == identity:
                     with self._flock(other, deadline):
                         self._reconcile(other)
-                # Monotonic append-admission sequence spans both destinations and
-                # processes on this host; retained across rotation and repeated reads.
-                record = {**record, '_record_sequence': time.monotonic_ns()}
-                line = (json.dumps(record, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii')
-                if time.monotonic() >= deadline:
-                    raise TimeoutError('record persistence deadline expired')
-                self._append(path, line)
+                with self._sequence(deadline) as sequence:
+                    record = {**record, '_record_sequence': sequence}
+                    line = (json.dumps(record, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii')
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('record persistence deadline expired')
+                    self._append(path, line)
 
     def _write(self, record: dict, *, deadline=None, completed=False) -> None:
         deadline = time.monotonic() + 1 if deadline is None else deadline
@@ -537,6 +615,10 @@ class RecordLog:
         deadline = time.monotonic() + .25 if deadline is None else deadline
         completed = self._completion_id(record) is not None
         refusal = self._refusal(record, completed)
+        measured = {**refusal, '_record_sequence': 10 ** 32 - 1}
+        if len((json.dumps(measured, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii')) > self.max_bytes:
+            refusal = self._refusal(self._limit_record(record), completed=False)
+            completed = False
         done, errors = threading.Event(), []
         if not self._fallback_slots.acquire(timeout=max(0, deadline - time.monotonic())):
             self._stderr(refusal)
@@ -569,6 +651,7 @@ class RecordLog:
         if errors:
             self._stderr(refusal)
             raise errors[0]
+        return completed
 
     def _append(self, path, line):
         if len(line) > self.max_bytes:

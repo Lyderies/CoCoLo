@@ -707,6 +707,7 @@ class ProxyTransport:
     def forward(self, *, peer, host, method, path, headers, body):
         operation = None
         response = None
+        recorded = False
 
         def complete(current, deadline=None):
             # Serialize persistence independently: stop never waits for this lock.
@@ -780,6 +781,7 @@ class ProxyTransport:
         try:
             if self.record is not None:
                 self.record(peer, host, "error", "request pending policy check")
+                recorded = True
             with self._mutex:
                 self._check_peer(peer)
                 if (host not in self.policy.hosts or (method, host, path) not in self.policy.endpoints
@@ -852,8 +854,8 @@ class ProxyTransport:
                         or not 200 <= candidate.status < 300):
                     _refuse()
                 response = candidate
-        except Exception:
-            pass
+        except Exception as exc:
+            recorded = recorded or getattr(exc, 'refusal_recorded', False) is True
         finally:
             # A cancelled worker may not have returned yet. Retain a persistence
             # participant without making the caller wait past its deadline.
@@ -866,7 +868,7 @@ class ProxyTransport:
                     response = None
         if response is not None:
             return response
-        _refuse(recorded=True)
+        _refuse(recorded=recorded or (operation is not None and operation.completion_recorded))
 
     def _accept(self):
         while self.ready:
