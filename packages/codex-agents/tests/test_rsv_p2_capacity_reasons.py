@@ -165,9 +165,8 @@ class ReportingTests(dr.LeaseBackedFixture):
         self.assertEqual('result_capacity_busy', refusal['reason_code'])
         self.assertEqual(expected, refusal.get('result_blockers'))
         self.assertEqual(0, refusal.get('admission_room'))
-        status = self.learning_status()['project_capacity']
-        self.assertEqual(0, status.get('admission_room'))
-        self.assertEqual(expected, status.get('result_blockers'))
+        diagnostics = self.learning_status().get('capacity_diagnostics')
+        self.assertEqual({'admission_room': 0, 'result_blockers': expected}, diagnostics)
         self.assertEqual(changes, self.store._connection.total_changes)
         self.assertEqual({k: v for k, v in refusal.items() if k not in ('admission_room', 'result_blockers')},
                          self.busy_refusal(handle, older=True))
@@ -176,6 +175,16 @@ class ReportingTests(dr.LeaseBackedFixture):
         older = self.learning_status(older=True)
         self.assertEqual(legacy_capacity, older['project_capacity'])
         self.assertEqual(legacy_holds['recovery_pending'], older['recovery_pending'])
+        self.assertNotIn('capacity_diagnostics', older)
+
+    @requirements('RSV-P5', why_not_scenario=WHY)
+    def test_learning_status_project_capacity_contains_only_limit_entries(self):
+        capacity = self.learning_status()['project_capacity']
+        self.assertTrue(capacity)
+        for name, entry in capacity.items():
+            with self.subTest(name=name):
+                self.assertIsInstance(entry, dict)
+                self.assertEqual({'limit', 'live'}, entry.keys())
 
     @requirements('RSV-P5', why_not_scenario=WHY)
     def test_review_step_recognizes_the_enriched_busy_refusal(self):
@@ -207,14 +216,14 @@ class ReportingTests(dr.LeaseBackedFixture):
                                               max_reserved_bytes=MAX_RESULT_BODY_BYTES)
         with self.assertRaisesRegex(HistoryError, 'history_result_capacity$'):
             self.store._check_result_capacity()
-        capacity = self.learning_status()['project_capacity']
-        self.assertEqual(0, capacity['results_in_flight']['live'])
-        self.assertEqual(0, capacity.get('admission_room'))
+        status = self.learning_status()
+        self.assertEqual(0, status['project_capacity']['results_in_flight']['live'])
+        self.assertEqual(0, status.get('capacity_diagnostics', {}).get('admission_room'))
         self.store._result_capacity = replace(self.store._result_capacity, max_reserved_bytes=3 * MAX_RESULT_BODY_BYTES)
         self.store._check_result_capacity()
-        self.assertEqual(2, self.learning_status()['project_capacity']['admission_room'])
+        self.assertEqual(2, self.learning_status()['capacity_diagnostics']['admission_room'])
         self.store._result_capacity = replace(self.store._result_capacity, max_entries=2)
-        self.assertEqual(1, self.learning_status()['project_capacity']['admission_room'])
+        self.assertEqual(1, self.learning_status()['capacity_diagnostics']['admission_room'])
 
     @requirements('RSV-P5', why_not_scenario=WHY)
     def test_blocker_reports_stop_failure_and_durable_unverified_reason(self):
