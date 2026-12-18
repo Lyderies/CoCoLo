@@ -1,5 +1,16 @@
 # RSV-P2, RSV-P5 and RSV-P7 status
 
+## Primary native results (authoritative; builder figures below are sandbox runs)
+
+- Red 49010f46e: 8 tests, 14 failures + 2 errors (contracts module copied in uncommitted so the module imports).
+- a9ae7c96e: 52 modules, 1268 tests, only R9 failed -> correction red d6b97909c (5 failures), green dd055539e 213 tests OK.
+- Review-1 correction red 979f591c0 (2 failures), green 054bebe1c: 35 modules, 598 tests; two holds_report_socket failures reproduced
+  by a control run on the pre-correction product (lane interference: an s15 module installs a process-wide no-socket audit hook) and
+  green in their own lane; b7b budgets green.
+- 054bebe1c: reply-shape (lanes, lanes_process, live, compatibility), S14g hold queries, spawn guard, git inventory, activation,
+  lifetime caps, verdict and contained-preparation modules: 132 tests OK in 11 lanes (same command on the base batch: 132 OK). In 4
+  lanes the live replay timed out (lane packing; the live module alone passes, 5 tests in 662 s). Root metadata 9 OK.
+
 COCOLO-EXCEPTION on `fix/114-rsvp2` at `dd055539e`, with the review corrections in the worktree. The red test module is `packages/codex-agents/tests/test_rsv_p2_capacity_reasons.py`.
 
 ## R9 correction
