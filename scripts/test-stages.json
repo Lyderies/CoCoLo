@@ -790,5 +790,6 @@
  "codex:tests.test_review_step_stop_process": "integration",
  "root:test_e2e_review_limits": "e2e",
  "codex:tests.test_contained_preparation": "integration",
- "codex:tests.test_g4f6_owner": "integration"
+ "codex:tests.test_g4f6_owner": "integration",
+ "codex:tests.test_g4_f5_contained_init": "integration"
 }

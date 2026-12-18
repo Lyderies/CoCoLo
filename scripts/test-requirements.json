@@ -2662,6 +2662,25 @@
   "source": "tests/requirements/g4c.json#G4C-2",
   "statement": "AB4: production preparation cleanup stops every associated child and proves it gone before removing contained trees; uncertain stop retains custody through discard, shutdown and retry. Positive launcher child-death proof survives settled-journal pruning; missing journal state alone never authorizes cleanup."
  },
+ "G4F5-1": {
+  "checks": [
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_malformed_init_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_mcp_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_memory_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_missing_init_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_permission_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_plugin_stops_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_pre_init_ui_limit_and_fresh_valid_stream",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_same_verdict_as_bridge_for_each_init_frame",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_tools_stop_before_acceptance",
+   "codex:tests.test_g4_f5_contained_init.ContainedInitTests.test_valid_init_proceeds",
+   "codex:tests.test_g4_f5_contained_init.InitStopRecoveryTests.test_all_exact_codes_survive_stop_status_restart_and_recovery",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_production_prompt_route_refuses_each_reason_before_returning_trust",
+   "codex:tests.test_g4_f5_contained_init.PromptDispatchInitTests.test_production_prompt_route_valid_control"
+  ],
+  "source": "tests/requirements/g4f5.json#G4F5-1",
+  "statement": "Contained Claude output is admitted only after the same init checks as the bridge; every init refusal, missing or malformed init stops its container with the precise code before any result, worktree change or child ledger entry is trusted. Valid init proceeds."
+ },
  "G4F6-OWNER": {
   "checks": [
    "codex:tests.test_g4f6_owner.OwnerConstructionTests.test_clean_legacy_run_refuses_before_provider_construction",
