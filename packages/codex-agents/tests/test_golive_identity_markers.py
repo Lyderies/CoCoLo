@@ -607,7 +607,8 @@ class DeathProofTests(MarkerCase):
             'cgroup unreadable': (self.host, ('unreadable',)),
             'engine unreachable': (self.podman, ('unreachable',)),
         }
-        with mock.patch.object(ls.LoginStore, '_note_skipped', autospec=True,
+        with mock.patch.object(ls, '_write_note', wraps=ls._write_note) as writing, \
+                mock.patch.object(ls.LoginStore, '_note_skipped', autospec=True,
                                side_effect=ls.LoginStore._note_skipped) as noting:
             for label, (target, faults) in cases.items():
                 with self.subTest(label):
@@ -624,11 +625,17 @@ class DeathProofTests(MarkerCase):
                     self.assertEqual((bound, bound), (self.lock.read_text(), self.unsafe.read_text()))
                     self.assertFalse((self.state / ls.RECONCILE_FOLDER).exists())
             noting.assert_not_called()
+            writing.assert_not_called()
             # Positive control: the OS proves the container gone, then (only then) recovery clears and notes.
             launched = self.launch()
             result = self.stop(launched)
             self.assertTrue(result.gone, result)
-            noting.assert_called_once()
+            skipped_calls = [c for c in noting.call_args_list if c.args[3]]
+            self.assertEqual(1, len(skipped_calls))
+            self.assertEqual({'claude-unsafe.lock': 'unsafe'}, skipped_calls[0].args[3])
+            writing.assert_called_once()
+            self.assertEqual('claude-unsafe.json', writing.call_args.args[1])
+            self.assertEqual(launched.identity.name, writing.call_args.args[2]['container'])
         self.assertEqual('', self.lock.read_text())
         self.assertEqual(f'container:{launched.identity.name}\n', self.unsafe.read_text())
         [item] = self.steps(self.status())
