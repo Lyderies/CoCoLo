@@ -98,7 +98,8 @@ and tools installed under your home folder, which the rule then runs.
   (a managed hook, say) is not seen. The in-image container command is checked against its host plan by
   the owned bridge reader. For prompt-only direct dispatch, the host checks its init frame for memory,
   permission mode, plugins, tools and MCP servers; missing or malformed init also fails. The container
-  is stopped on failure. Containers remain OFF until the S26 go-live and its native and owner-live
+  stop is attempted and tracked on failure; unconfirmed cleanup remains pending until OS death
+  proof is available. Containers remain OFF until the S26 go-live and its native and owner-live
   acceptance gates are satisfied.
 - **Owner-signed attestation.** Per account in each project, you sign that extra usage and credit
   purchases are off, with your one passphrase-protected owner key. `attest.py` signs only the bytes it
