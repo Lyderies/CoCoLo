@@ -4774,6 +4774,16 @@
    "kind": "bytes",
    "ends": "G4E4A-3/5: each serialized row must fit max_bytes before append or rotation; oversized input refuses once and later bounded writes recover. Current and rotated files each remain bounded by max_bytes.",
    "test": "test_oversized_record_refuses_once_and_next_record_recovers"
+  },
+  "capacity_diagnostics_contracts.py::checked_capacity_diagnostics": {
+   "checks": 1,
+   "ends": "Each diagnostic reply independently validates both run lists.",
+   "kind": "validation"
+  },
+  "project_capacity_diagnostics.py::_blockers": {
+   "checks": 1,
+   "ends": "A bounded read of charged reservations and the verified lease identities supplied by the admission count, for one diagnostic reply.",
+   "kind": "read_only"
   }
  }
 }

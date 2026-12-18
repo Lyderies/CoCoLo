@@ -71,6 +71,7 @@
  "codex:tests.test_b6_unattended_close": "integration",
  "codex:tests.test_b7b_budgets": "integration",
  "codex:tests.test_b7b_recovery": "integration",
+ "codex:tests.test_rsv_p2_capacity_reasons": "integration",
  "codex:tests.test_b7b_terminal": "integration",
  "codex:tests.test_backup_installed_project": "integration",
  "codex:tests.test_backup_reply_private": "integration",

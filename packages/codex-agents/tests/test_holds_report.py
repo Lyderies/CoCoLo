@@ -45,7 +45,8 @@ def service_for(store):
         if token is not TOKEN:
             return None
         return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
-                                    'host', frozenset({'history.holds_report', 'history.capacity_report'}))
+                                    'host', frozenset({'history.holds_report', 'history.capacity_report',
+                                                       'history.capacity_diagnostics'}))
     return HistoryService(store.project_id, RUNTIME, lambda: store, authorizer=authorize, close_history=False)
 
 

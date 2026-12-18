@@ -418,7 +418,7 @@ class AuthorityTests(unittest.TestCase):
         # S39a evaluations and S39c project lifecycle routing.
         'history.learning_evaluation', 'history.learning_routing',
         'history.orchestration_report', 'history.capacity_report', 'history.result_reference',
-        'history.holds_report',
+        'history.holds_report', 'history.capacity_diagnostics',
         # T7 S2 (L14.1): learning-status reads this project's orchestrations from its store (s2fix, assertions.md).
         'history.orchestration_counts',
         # S44a: learning-status reads each provider's run-usage coverage from the project's service.

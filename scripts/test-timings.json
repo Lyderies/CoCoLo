@@ -598,6 +598,7 @@
  "codex:tests.test_b7b_budgets.BudgetMeasurements.test_service_startup_owns_real_writer_and_driver_and_cleans_up": 1.1,
  "codex:tests.test_b7b_budgets.BudgetMeasurements.test_successful_outcome_lookup_at_zero_and_100000_tombstones": 12.82,
  "codex:tests.test_b7b_recovery": 1.24,
+ "codex:tests.test_rsv_p2_capacity_reasons": 0.2,
  "codex:tests.test_b7b_terminal": 3.27,
  "codex:tests.test_backup_installed_project": 1.98,
  "codex:tests.test_backup_installed_project.InstalledBackupManifestTests.test_schema_eight_claim_and_receipt_restore_with_parent_uniqueness": 0.6,

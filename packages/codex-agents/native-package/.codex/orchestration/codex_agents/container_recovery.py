@@ -117,11 +117,13 @@ class ContainerRecovery:
     run on the caller's thread (the driver's sweep thread), never on its foreground account thread.
     """
 
-    def __init__(self, launcher, journal, *, fence, settle, remove_workspace, release_capacity=None, observe_after=None, clock=time.monotonic):
+    def __init__(self, launcher, journal, *, fence, settle, remove_workspace, release_capacity=None,
+                 observe_after=None, note_pending=None, clock=time.monotonic):
         self.launcher, self.journal = launcher, journal
         self._fence, self._settle, self._remove_workspace = fence, settle, remove_workspace
         self._observe_after = observe_after
         self._release_capacity = release_capacity
+        self._note_pending = note_pending
         self._clock = clock
         self.adopted = set()  # tokens of entries this instance took over and has not settled yet
         self._later = {}  # token -> (failures, when it is tried again)
@@ -305,6 +307,8 @@ class ContainerRecovery:
             except Exception:
                 gone = False
             if not gone:
+                if self._note_pending is not None:
+                    self._note_pending(entry, 'stop_failed')
                 self._back_off(token)  # `stop_failed` (or not yet due): held
                 return None
             entry = self.journal.entry(token) or entry
@@ -363,11 +367,15 @@ class ContainerRecovery:
             self._back_off(token)  # The account is unreachable or refused: asked again later.
             return None
         if not self._remove_workspace(entry['workspace']):
+            if self._note_pending is not None:
+                self._note_pending(entry, 'workspace_not_removed')
             self._back_off(token)  # B4s r1 (MED 2): not confirmed gone; the settlement is replayed later
             return None
         try:
             self.journal.settled(token, outcome)
         except JournalError:
+            if self._note_pending is not None:
+                self._note_pending(entry, 'journal_not_settled')
             self._back_off(token)  # The account's answer is stored; asked again, it gives the same one.
             return None
         self.adopted.discard(token)

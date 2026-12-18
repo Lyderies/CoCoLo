@@ -10694,6 +10694,35 @@
   "source": "tests/requirements/rsf-s6.json#RSF-S6-6",
   "statement": "**RSF-S6-6 \u2014 Late publication refusal.** The B4s releasing fence and verified\nlost settlement each refuse a late publication with zero changes to terminal,\nrecord, context, body or reservation state. Resume classification without\nreplacing existing duty/settlement evidence. Verify bounded batches and atomic\ncursor rollback under real process death and a revoked S2 epoch.\n\nFix round LOW-1: both `publish_result` and `commit_result` must refuse with the\nspecific reason `history_result_expired` before and after lost settlement and\nafter reopen, with zero database or artifact changes."
  },
+ "RSV-P2": {
+  "checks": [
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_diagnostics_wire_rejects_private_fields_and_overlong_lists",
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_learning_status_lists_pending_lost_run_without_known_reason",
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_sweep_reports_fixed_reasons_through_learning_status"
+  ],
+  "source": "tests/requirements/rsvp2.json#RSV-P2",
+  "statement": "Learning-status identifies pending lost runs and their fixed settlement failure or skip reasons without exposing exception text or changing retries."
+ },
+ "RSV-P5": {
+  "checks": [
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_blocker_reports_stop_failure_and_durable_unverified_reason",
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_busy_refusal_and_learning_status_name_releasing_run",
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_diagnostics_wire_rejects_private_fields_and_overlong_lists",
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_kept_result_bytes_reduce_admission_room",
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_learning_status_project_capacity_contains_only_limit_entries",
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_retiring_null_body_is_still_charged",
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_review_step_recognizes_the_enriched_busy_refusal"
+  ],
+  "source": "tests/requirements/rsvp2.json#RSV-P5",
+  "statement": "Learning-status uses admission's result counts to report admission room. It and busy dispatch refusals identify blocking runs by handle, hold state, request digest prefix and fixed reason. Retiring rows without a body are charged as in-flight."
+ },
+ "RSV-P7": {
+  "checks": [
+   "codex:tests.test_rsv_p2_capacity_reasons.ReportingTests.test_restart_reports_reservations_when_stop_released_nothing"
+  ],
+  "source": "tests/requirements/rsvp2.json#RSV-P7",
+  "statement": "After stopping the service, restart reports remaining needs_settlement and results_in_flight. Remaining reservations stay charged until the fresh service completes settlement."
+ },
  "RT-18a": {
   "checks": [
    "codex:tests.test_s32_runner.RunnerTests.test_soft_phase_and_hard_safe_point",

@@ -1,4 +1,4 @@
-"""How near a project's store is to each of its limits (0.3.4 R9): counts and limits only.
+"""How near a project's store is to each of its limits (0.3.4 R9).
 
 Each live count follows the same rule its limit enforces, so the report and the refusal agree.
 """
@@ -6,7 +6,7 @@ Each live count follows the same rule its limit enforces, so the report and the 
 from .history_contracts import HistoryError
 from .orchestration_store import OrchestrationOwner
 from .project_cleanup import MAX_CLEANUP_RESERVATIONS
-from .project_history import MAX_RESULT_BODY_BYTES
+from .project_history import MAX_RESULT_BODY_BYTES, RESULT_RESERVATION_CHARGED
 from .project_qa_checks import MAX_CHECK_RECEIPTS
 
 CAPACITY_NAMES = ('results', 'results_in_flight', 'orchestrations', 'cleanup_reservations', 'operational_qa', 'qa_check_receipts')
@@ -47,11 +47,11 @@ def result_holders(history):
 
     `live`: not yet written (a running child, or a run still holding its reservation), each charged a whole body;
     `committed_unclosed`: written, kept until its orchestration closes or retention ends (its bytes count);
-    `retiring`: settled or closed, given back at the store's next expiry pass."""
+    `retiring`: settled or closed with a body still charged by size."""
     history._require_owner()
     row = history._connection.execute(
-        "SELECT SUM(CASE WHEN state='reserved' OR (state='committed' AND body_size IS NULL) THEN 1 ELSE 0 END),"
+        f"SELECT SUM(CASE WHEN {RESULT_RESERVATION_CHARGED} THEN 1 ELSE 0 END),"
         "SUM(CASE WHEN state='committed' AND body_size IS NOT NULL THEN 1 ELSE 0 END),"
-        "SUM(CASE WHEN state='retiring' THEN 1 ELSE 0 END) "
+        "SUM(CASE WHEN state='retiring' AND body_size IS NOT NULL THEN 1 ELSE 0 END) "
         "FROM result_reservations WHERE project_id=?", (history.project_id,)).fetchone()
     return {'live': row[0] or 0, 'committed_unclosed': row[1] or 0, 'retiring': row[2] or 0}

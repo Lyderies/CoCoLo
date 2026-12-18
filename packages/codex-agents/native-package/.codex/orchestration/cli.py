@@ -148,7 +148,7 @@ from codex_agents.client_runtime import (  # noqa: E402
     RuntimeResultError, dispatch_codex_client,
     billing_probe_client, observe_provider_client, open_codex_client, orchestration_client, record_codex_result_client, status_client,
     HostOutcomeUnknown, _host_pair, operational_checks_client, record_operational_qa_client, learning_cycle_client,
-    provider_state_snapshot_client, routing_evidence_client, owner_learning_client, orchestration_report_client, orchestration_counts_client, run_usage_client, capacity_report_client, holds_report_client, runtime_hint_path,
+    provider_state_snapshot_client, routing_evidence_client, owner_learning_client, orchestration_report_client, orchestration_counts_client, run_usage_client, capacity_report_client, capacity_diagnostics_client, holds_report_client, runtime_hint_path,
     run_control_client, bridged_run_owner, abandon_bridged_run, stored_run_route,
 )
 from codex_agents.dispatch_api import DispatchError  # noqa: E402
@@ -3442,6 +3442,14 @@ def main(args) -> int:
             holds = holds_report_client(args.state_root, args.project_root, host_client=label)
             for name in ('project_holds', 'result_custody', 'result_retirement_repairs', 'recovery_pending'):
                 report[name] = None if holds is None else holds[name]
+            diagnostics = capacity_diagnostics_client(args.state_root, args.project_root, host_client=label)
+            if diagnostics is not None:
+                report['capacity_diagnostics'] = {
+                    'admission_room': diagnostics['admission_room'],
+                    'result_blockers': diagnostics['result_blockers'],
+                }
+                if holds is not None:
+                    report['recovery_pending'] = {**report['recovery_pending'], 'runs': diagnostics['recovery_runs']}
             # S44a: where each provider's per-run usage is.
             report['run_usage'] = status_run_usage(run_usage_client(args.state_root, args.project_root, host_client=label))  # the service's reading; the client opens no database
             if holds is not None and holds['recovery_pending']['stale']:
@@ -5205,6 +5213,7 @@ def main(args) -> int:
         return 2
     except DispatchError as exc:
         error = "dispatch unavailable"
+        details = {}
         if exc.reason_code == "result_capacity_full":
             error = ("the project's result store is full: close finished orchestrations "
                      "(learning-close-orchestration), or wait for their results to pass their retention")
@@ -5212,11 +5221,17 @@ def main(args) -> int:
             error = ("the space for results is used up: running children reserve room, and finished results stay "
                      "until closed; wait for one, or close still-open finished orchestrations "
                      "(learning-close-orchestration); unattended closes wait for retention")
-        cause = {}
-        if exc.reason_code == "dispatch_unavailable":
+            try:
+                label = _host_client()
+            except HostClientUnknown:
+                label = OWNER_CLIENT
+            diagnostics = capacity_diagnostics_client(args.state_root, args.project_root, host_client=label)
+            if diagnostics is not None:
+                details = {name: diagnostics[name] for name in ('admission_room', 'result_blockers')}
+        elif exc.reason_code == "dispatch_unavailable":
             # D-CAP-1 (DCAP1-1): never without its cause, a fixed code plus a fixed detail identifier.
-            cause = {"cause": getattr(exc, "cause", None) or "unclassified", "detail": getattr(exc, "detail", None)}
-        _print({"ready": False, "error": error, "reason_code": exc.reason_code, **cause})
+            details = {"cause": getattr(exc, "cause", None) or "unclassified", "detail": getattr(exc, "detail", None)}
+        _print({"ready": False, "error": error, "reason_code": exc.reason_code, **details})
         return 2
     except RuntimeResourceRefusal as exc:
         # S10 HM-6: no run was opened; the plain reason (folder, free and needed space, how to change the limit) is
