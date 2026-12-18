@@ -942,10 +942,10 @@
    "test": "test_original_wire_peeks_and_proxy_head_cross_actual_byte_limits"
   },
   "egress_proxy.py::_append": {
-   "checks": 1,
-   "ends": "Actual journal JSON passes at its exact reduced file ceiling and reading/writing refuses one byte beyond without replacing it. A real cleanup marker gains one byte and stops proving cleanup. Three actual log records cross a two-record byte ceiling, rotating exactly two records and retaining one in the current log.",
+   "checks": 2,
+   "ends": "G4E4A-3/5: serialized rows must fit max_bytes; main and refusal files rotate at max_bytes and retain only current/.1. Oversized input refuses once, and later bounded writes recover and rotate.",
    "kind": "bytes",
-   "test": "test_launch_journal_file_marker_and_rotation_cross_byte_limits"
+   "test": "test_oversized_record_refuses_once_and_next_record_recovers"
   },
   "evaluation.py::_project_evaluation_rows": {
    "checks": 2,
@@ -4750,6 +4750,12 @@
    "kind": "count",
    "ends": "Unresolved auth separator state belongs to one stream; resolving, closing, finishing or refusing clears it. It is bounded by MAX_SECRET_BYTES, independently of frame count.",
    "test": "test_f4d_round2_whitespace_auth_work_and_release"
+  },
+  "egress_proxy.py::_limit_record": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "G4E4A-3: refusal summaries retain at most four 32-character printable routing fields and an exact completion identity only if its JSON representation fits 256 bytes; oversized identities are omitted without acknowledging completion. Each summary fits the minimum 1024-byte rotating log.",
+   "test": "test_limit_refusal_is_bounded_with_escaped_fields_and_never_truncates_identity"
   }
  }
 }
