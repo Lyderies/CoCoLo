@@ -1013,7 +1013,7 @@ class RealLedgerRecoveryTests(unittest.TestCase):
                 self.assert_sweep()
                 self.assert_identity_settlement_held()
                 cleanup.assert_called_once()
-            self.assertEqual('unresolved', self.journal.entry(self.token).get('identity_pending'))
+            self.assertEqual('uncertain', self.journal.entry(self.token).get('identity_pending'))
             self.assertEqual(self.before_usage, self.usage())
 
     def test_C1_both_writes_fail_mismatch_stays_held_through_restart_and_signin(self):

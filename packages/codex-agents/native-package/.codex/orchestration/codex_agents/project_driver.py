@@ -3043,10 +3043,26 @@ class RunDriver:
         try:
             provider = self._containers.restore_observation(entry['token'])
         except Exception:
-            return  # Binding could not be restored: settlement stays held; capacity can still be freed.
-        if provider is not None:
-            self._observe_contained_entry_after(entry, provider, 'after-recovery-' + hashlib.sha256(
-                (self._journal.instance + entry['token']).encode()).hexdigest()[:32])
+            provider = None
+        if provider is None:
+            # Missing/consumed before evidence cannot be replaced by today's sign-in.
+            # Persist the failed comparison so later services do not retry it as unresolved.
+            self._mark_contained_identity_uncertain(entry['token'])
+            return  # Settlement stays held; death proof can still free capacity.
+        self._observe_contained_entry_after(entry, provider, 'after-recovery-' + hashlib.sha256(
+            (self._journal.instance + entry['token']).encode()).hexdigest()[:32])
+
+    def _mark_contained_identity_uncertain(self, token):
+        """Record an unavailable after comparison without replacing a durable decision."""
+        try:
+            entry = self._journal.entry(token)
+            if (entry is not None and entry['instance'] == self._journal.instance
+                    and self._journal.custody_closed(token)
+                    and entry.get('identity_outcome') is None
+                    and entry.get('identity_pending') in {None, 'unresolved'}):
+                self._journal.identity_pending(token, 'uncertain')
+        except Exception:
+            pass  # The admission's durable unresolved guard still refuses settlement.
 
     def _observe_contained_entry_after(self, entry, provider, request_id):
         """Shared account observer and identity decision for live completion and restart recovery."""
@@ -3072,13 +3088,7 @@ class RunDriver:
                 entry['container_id'], entry['cgroup_path'] or '', machine=entry.get('machine'))
             return self._containers.observe_after(started, identities[0].get('account_fingerprint')).outcome
         except Exception:
-            try:
-                entry = self._journal.entry(token)
-                if entry is not None and entry.get('identity_outcome') is None and entry.get(
-                        'identity_pending') in {None, 'unresolved'}:
-                    self._journal.identity_pending(token, 'uncertain')
-            except Exception:
-                pass  # The admission's durable unresolved guard still refuses settlement.
+            self._mark_contained_identity_uncertain(token)
         finally:
             call.role = call.host_client = call.context = None
         return None

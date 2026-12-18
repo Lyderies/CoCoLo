@@ -602,7 +602,7 @@
   "module_ast_sha256": "370dd79a944245f3f6acfb6a7956ef9caf011be22e5690980c6db3b2e754d2f6"
  },
  "codex_agents/project_driver.py": {
-  "module_ast_sha256": "83548e075c0d1628c41b6c6661886a9831b2d73c28680b03009365c7d5f7940e"
+  "module_ast_sha256": "637b514afbf7b524c5ff1f345013315c24686ada3a3e7a49facce69880010387"
  },
  "codex_agents/project_history.py": {
   "module_ast_sha256": "28b7c2bbc6fc529a6636061b406e27539078f3d8888c7a5fe9aa7e76a8d52659"
